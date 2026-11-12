@@ -1,6 +1,6 @@
 import Vue from 'vue'
 
-import store from '../app/store'
+import { registerAnchor, unregisterAnchor } from '../utilities/guide/anchor-registry'
 
 // v-guide-anchor — registers an element as a guide anchor: the area a guide card's numbered explanation and its
 // Locate button point at. The directive binds the element it is used on, so the anchor is the real area (a panel,
@@ -28,22 +28,26 @@ const guideAnchor = {
     const registration = { id: binding.value, owner: ownerOf(vnode) }
 
     el[REGISTRATION] = registration
-    store.commit('guide/registerAnchor', { id: registration.id, el, owner: registration.owner })
+    el.setAttribute('data-guide-anchor', registration.id)
+    vnode.context.$store.commit('guide/bumpRevision', registerAnchor({ id: registration.id, el, owner: registration.owner }))
   },
   componentUpdated (el, binding, vnode) {
     const current = el[REGISTRATION]
 
-    if (binding.value && (!current || current.id !== binding.value)) {
-      guideAnchor.unbind(el)
+    if (!binding.value || !current || current.id !== binding.value || current.owner !== ownerOf(vnode)) {
+      guideAnchor.unbind(el, binding, vnode)
       guideAnchor.bind(el, binding, vnode)
     }
   },
-  unbind (el) {
+  unbind (el, _binding, vnode) {
     const registration = el[REGISTRATION]
 
     if (!registration) return
 
-    store.commit('guide/unregisterAnchor', { id: registration.id, owner: registration.owner })
+    const revision = unregisterAnchor({ id: registration.id, owner: registration.owner, el })
+
+    if (revision !== null) vnode.context.$store.commit('guide/bumpRevision', revision)
+    el.removeAttribute('data-guide-anchor')
     delete el[REGISTRATION]
   },
 }

@@ -1,0 +1,170 @@
+[
+  {
+    "file": "components/minerals/DeficitSites.vue",
+    "route": "shared:minerals",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/minerals/DeficitSites.vue",
+    "route": "shared:minerals",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/minerals/MineralSupply.vue",
+    "route": "shared:minerals",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/notebook/ChangeDigest.vue",
+    "route": "shared:notebook",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/colony-outlook.vue",
+    "route": "/colony-outlook",
+    "pattern": "footer",
+    "count": 3,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/colony-outlook.vue",
+    "route": "/colony-outlook",
+    "pattern": "title",
+    "count": 3,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/habitability.vue",
+    "route": "/habitability",
+    "pattern": "tooltip",
+    "count": 14,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/habitability.vue",
+    "route": "/habitability",
+    "pattern": "title",
+    "count": 3,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/mineral-outlook.vue",
+    "route": "/mineral-outlook",
+    "pattern": "footer",
+    "count": 3,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/mineral-outlook.vue",
+    "route": "/mineral-outlook",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/mineral-outlook.vue",
+    "route": "/mineral-outlook",
+    "pattern": "title",
+    "count": 2,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/minerals.vue",
+    "route": "/minerals",
+    "pattern": "footer",
+    "count": 6,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/minerals.vue",
+    "route": "/minerals",
+    "pattern": "tooltip",
+    "count": 6,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/minerals.vue",
+    "route": "/minerals",
+    "pattern": "title",
+    "count": 19,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/notebook.vue",
+    "route": "/notebook",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/notebook.vue",
+    "route": "/notebook",
+    "pattern": "title",
+    "count": 1,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/planner/BodyDetail.vue",
+    "route": "shared:planner",
+    "pattern": "footer",
+    "count": 4,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/planner/BodyDetail.vue",
+    "route": "shared:planner",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/planner/BodyDetail.vue",
+    "route": "shared:planner",
+    "pattern": "title",
+    "count": 4,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/planner/ColonyWorksheet.vue",
+    "route": "shared:planner",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "B",
+    "reason": "Unmigrated B slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/planner/ColonyWorksheet.vue",
+    "route": "shared:planner",
+    "pattern": "title",
+    "count": 1,
+    "owner": "B",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  }
+]

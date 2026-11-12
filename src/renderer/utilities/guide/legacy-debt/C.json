@@ -1,0 +1,202 @@
+[
+  {
+    "file": "components/hauling/RouteDesires.vue",
+    "route": "shared:hauling",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/hauling/RouteGroups.vue",
+    "route": "shared:hauling",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/logistics/EmpireSummary.vue",
+    "route": "shared:logistics",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/logistics/EmpireSummary.vue",
+    "route": "shared:logistics",
+    "pattern": "title",
+    "count": 3,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/logistics/FuelReserves.vue",
+    "route": "shared:logistics",
+    "pattern": "title",
+    "count": 2,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/logistics/MspSupply.vue",
+    "route": "shared:logistics",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/logistics/MspSupply.vue",
+    "route": "shared:logistics",
+    "pattern": "title",
+    "count": 1,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/logistics/ResourceReserves.vue",
+    "route": "shared:logistics",
+    "pattern": "footer",
+    "count": 2,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/logistics/ResourceReserves.vue",
+    "route": "shared:logistics",
+    "pattern": "title",
+    "count": 7,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/routes/StopList.vue",
+    "route": "shared:routes",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/routes/StopList.vue",
+    "route": "shared:routes",
+    "pattern": "title",
+    "count": 6,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/hauling.vue",
+    "route": "/hauling",
+    "pattern": "footer",
+    "count": 8,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/hauling.vue",
+    "route": "/hauling",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/hauling.vue",
+    "route": "/hauling",
+    "pattern": "title",
+    "count": 4,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/information.vue",
+    "route": "/information",
+    "pattern": "footer",
+    "count": 6,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/information.vue",
+    "route": "/information",
+    "pattern": "title",
+    "count": 6,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/logistics.vue",
+    "route": "/logistics",
+    "pattern": "footer",
+    "count": 4,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/logistics.vue",
+    "route": "/logistics",
+    "pattern": "title",
+    "count": 10,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/routes.vue",
+    "route": "/routes",
+    "pattern": "footer",
+    "count": 3,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/routes.vue",
+    "route": "/routes",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/routes.vue",
+    "route": "/routes",
+    "pattern": "title",
+    "count": 2,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/fleets/FleetStations.vue",
+    "route": "shared:fleets",
+    "pattern": "footer",
+    "count": 2,
+    "owner": "C",
+    "reason": "Unmigrated C slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/fleets/FleetStations.vue",
+    "route": "shared:fleets",
+    "pattern": "title",
+    "count": 1,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/page/FleetProfile.vue",
+    "route": "shared:page",
+    "pattern": "title",
+    "count": 1,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/page/HandlingBreakdown.vue",
+    "route": "shared:page",
+    "pattern": "title",
+    "count": 1,
+    "owner": "C",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  }
+]

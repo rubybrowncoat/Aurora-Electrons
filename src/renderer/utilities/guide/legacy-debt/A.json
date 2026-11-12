@@ -1,0 +1,202 @@
+[
+  {
+    "file": "components/log/ArchivePanel.vue",
+    "route": "shared:log",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/log/DiagnosticPanel.vue",
+    "route": "shared:log",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/log/LogPresets.vue",
+    "route": "shared:log",
+    "pattern": "title",
+    "count": 2,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/log/PinnedPanel.vue",
+    "route": "shared:log",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/production/ComponentCalculator.vue",
+    "route": "shared:production",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/production/ComponentCalculator.vue",
+    "route": "shared:production",
+    "pattern": "title",
+    "count": 2,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/production/ProcurementManifest.vue",
+    "route": "shared:production",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/production/ProcurementManifest.vue",
+    "route": "shared:production",
+    "pattern": "title",
+    "count": 3,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/commanders.vue",
+    "route": "/commanders",
+    "pattern": "footer",
+    "count": 7,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/commanders.vue",
+    "route": "/commanders",
+    "pattern": "title",
+    "count": 10,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/designed-tech.vue",
+    "route": "/designed-tech",
+    "pattern": "footer",
+    "count": 2,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/designed-tech.vue",
+    "route": "/designed-tech",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/designed-tech.vue",
+    "route": "/designed-tech",
+    "pattern": "title",
+    "count": 3,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/log.vue",
+    "route": "/log",
+    "pattern": "footer",
+    "count": 2,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/log.vue",
+    "route": "/log",
+    "pattern": "title",
+    "count": 6,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/production.vue",
+    "route": "/production",
+    "pattern": "footer",
+    "count": 4,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/production.vue",
+    "route": "/production",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/production.vue",
+    "route": "/production",
+    "pattern": "title",
+    "count": 2,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/warnings.vue",
+    "route": "/warnings",
+    "pattern": "title",
+    "count": 8,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/missiles/MissileHitScenarios.vue",
+    "route": "shared:missiles",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/missiles/MissileHitScenarios.vue",
+    "route": "shared:missiles",
+    "pattern": "tooltip",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/missiles/MissileHitScenarios.vue",
+    "route": "shared:missiles",
+    "pattern": "title",
+    "count": 1,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/research/FieldsView.vue",
+    "route": "shared:research",
+    "pattern": "title",
+    "count": 1,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/research/LinesView.vue",
+    "route": "shared:research",
+    "pattern": "title",
+    "count": 1,
+    "owner": "A",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/research/PathView.vue",
+    "route": "shared:research",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "A",
+    "reason": "Unmigrated A slice; no new occurrences permitted."
+  }
+]

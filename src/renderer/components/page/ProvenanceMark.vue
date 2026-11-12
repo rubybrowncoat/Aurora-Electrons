@@ -1,15 +1,19 @@
 <template>
-  <span v-if="mark" class="provenance-mark" :class="`provenance-mark--${kind}`" role="img" :aria-label="text" :title="text">
-    <v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span>
+  <span v-if="mark" class="provenance-mark" :class="`provenance-mark--${kind}`" role="img" :aria-label="text">
+    <help-popover v-if="result || rule" :label="text" :tab-index="inTableCell ? -1 : 0" compact title="Provenance"><template #activator><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></template>{{ text }}</help-popover>
+    <help-tooltip v-else :text="text" placement="bottom"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></span></template></help-tooltip>
   </span>
 </template>
 
 <script>
+import HelpPopover from '../help/HelpPopover.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import { STATUS_MARKS, describeResult, describeRule, getRule } from '../../utilities/provenance'
 
-// The mark of how far a figure can be trusted: an icon whose shape differs for confirmed, estimated, assumed and unavailable, so the four tell apart without colour, with the status, rule, versions and assumptions as its title. It stands for one of: `result`, a provenance envelope (utilities/provenance.js); `rule`, a registered rule id, with the rule's verification as the status; or `status`, a bare status, as a legend entry gives it. `label` adds the status as a word beside the icon.
+// A status legend uses the short surface; a result or rule opens its single provenance description on demand.
 export default {
   name: 'ProvenanceMark',
+  components: { HelpPopover, HelpTooltip },
   props: {
     result: {
       type: Object,
@@ -28,6 +32,9 @@ export default {
       default: false,
     },
   },
+  data() {
+    return { inTableCell: false }
+  },
   computed: {
     kind() {
       return this.result ? this.result.status : this.rule ? (getRule(this.rule) || {}).verification : this.status
@@ -38,6 +45,10 @@ export default {
     text() {
       return this.result ? describeResult(this.result) : this.rule ? describeRule(this.rule) : this.mark ? this.mark.meaning : ''
     },
+  },
+  mounted() {
+    // Repeated cell rules stay on the column's keyboard help; the icon remains clickable.
+    this.inTableCell = Boolean(this.$el.parentElement && this.$el.parentElement.closest('td'))
   },
 }
 </script>

@@ -1,7 +1,7 @@
-// Composes a page's or panel's guide context: the topics it owns, registered under this instance so a departing
-// component can never clear a replacement's registration. The definitions are plain data — title, a stable `id`,
-// a subtitle and cards (`title`, `body`, optional `detail`, optional `anchor`) — and never read the database or
-// recalculate anything; existing state supplies what is available.
+import { clearAnchors } from '../utilities/guide/anchor-registry'
+import { publishTopics } from '../utilities/guide/registration'
+
+// Route pages own guide topics. Selectors choose literal copy from values already held by the page; anchor availability comes from the registry, not from selecting or removing cards.
 export default {
   data () {
     // The id of this instance as a guide owner; anchors and topics registered under it, and it alone, can clear them.
@@ -16,23 +16,20 @@ export default {
   },
   watch: {
     guideTopics: 'registerGuideTopics',
+    guideState: { handler: 'registerGuideTopics', deep: true },
     '$route.path': 'registerGuideTopics',
   },
   beforeDestroy () {
     this.$store.commit('guide/clearTopics', this.guideOwner)
-    this.$store.commit('guide/clearAnchors', this.guideOwner)
+    const revision = clearAnchors(this.guideOwner)
+
+    if (revision !== null) this.$store.commit('guide/bumpRevision', revision)
   },
   methods: {
     registerGuideTopics () {
-      const topics = this.guideTopics
+      if (!this.guideTopics) return
 
-      if (!topics) return
-
-      if (process.env.NODE_ENV !== 'production' && topics.some(({ id }) => !id)) {
-        console.warn('guide-topics: every topic needs a stable id', this.$options.name, topics.map(({ title }) => title))
-      }
-
-      this.$store.commit('guide/setTopics', { topics, owner: this.guideOwner, key: this.$route.path })
+      publishTopics(this.$store, { source: this.guideTopics, state: this.guideState, owner: this.guideOwner, key: this.$route.path })
     },
   },
 }

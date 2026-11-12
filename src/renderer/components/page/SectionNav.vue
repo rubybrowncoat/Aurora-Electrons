@@ -12,14 +12,15 @@
       </div>
     </nav>
 
-    <help-panel />
+    <button v-if="pageGuide.length" type="button" class="section-nav__help" :style="helpStyle" :aria-label="`Explain ${pageGuide[0].title}`" data-help-button @click="explain"><v-icon small>mdi-help-circle-outline</v-icon></button>
   </div>
 </template>
 
 <script>
-import HelpPanel from './HelpPanel.vue'
+import { overviewTopicsFor } from '../../utilities/glossary'
+import { publishOverview } from '../../utilities/guide/registration'
 
-// A column of ticks at the right edge of the window, one for each section of the page, that scrolls to a section when one is clicked and shows its title, figures and summary when one is hovered. A section is a `.panel` with a `.panel-head` (styles/page-chrome.scss): its title is the text of the head's first element, its figures the chips and secondary notes in the head and the size of its table, and its summary the panel's `data-summary` attribute, shown in full. The ticks show once a page has two sections and is too long for the window. The page's help (HelpPanel) is mounted beside them, so every page of the navigation gets one, whatever its sections.
+// Section ticks scroll to existing panels; the Explain entry opens the shared page overview without changing page state.
 
 const SCAN_DELAY = 200
 
@@ -85,7 +86,6 @@ const describe = (panel) => {
 }
 
 export default {
-  components: { HelpPanel },
   data () {
     return {
       sections: [],
@@ -97,6 +97,8 @@ export default {
     }
   },
   computed: {
+    pageGuide () { return overviewTopicsFor(this.$route.path) },
+    helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
     visible () {
       return this.sections.length > 1 && this.scrolls
     },
@@ -116,6 +118,7 @@ export default {
       this.pin = null
       this.sections = []
       this.show(null)
+      this.$nextTick(this.registerFallbackGuide)
       this.$nextTick(this.scan)
     },
   },
@@ -146,6 +149,7 @@ export default {
     }
 
     this.scan()
+    this.registerFallbackGuide()
   },
   beforeDestroy () {
     this.observer.disconnect()
@@ -163,6 +167,13 @@ export default {
     cancelAnimationFrame(this.trackFrame)
   },
   methods: {
+    registerFallbackGuide () {
+      if (this.$store.state.guide.key !== this.$route.path) publishOverview(this.$store, { owner: 'page-overview', key: this.$route.path })
+    },
+    explain () {
+      this.registerFallbackGuide()
+      this.$store.dispatch('guide/openTopic', { topicId: this.pageGuide[0].id })
+    },
     scanSoon () {
       if (!this.scanTimer) {
         this.scanTimer = setTimeout(this.scan, SCAN_DELAY)
@@ -272,6 +283,8 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.section-nav__help { position: fixed; z-index: 7; width: 24px; height: 24px; padding: 0; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
+.section-nav__help:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 2px; }
 .section-nav-root {
   display: contents;
 }

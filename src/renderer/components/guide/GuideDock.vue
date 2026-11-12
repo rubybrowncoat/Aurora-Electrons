@@ -1,6 +1,6 @@
 <template>
   <div class="guide-root">
-    <div v-if="showMarkers" class="guide-markers" aria-hidden="true">
+    <div v-if="showMarkers" class="guide-markers">
       <button v-for="marker in markers"
               :key="marker.card"
               type="button"
@@ -28,21 +28,15 @@
         </button>
       </header>
 
-      <div v-if="!reference" class="topicbar" role="tablist" aria-label="Guide topics">
-        <button v-for="topic in topics"
-                :key="topic.id"
-                type="button"
-                role="tab"
-                class="topic-tab"
-                :class="{ 'topic-tab--active': topic.id === currentTopicId }"
-                :aria-selected="topic.id === currentTopicId ? 'true' : 'false'"
-                @click="pickTopic(topic.id)">
+      <div v-if="!reference && topics.length" class="topicbar" role="tablist" aria-label="Guide topics">
+        <button v-for="topic in topics" :id="`guide-tab-${topic.id}`" :key="topic.id" type="button" role="tab" class="topic-tab" :class="{ 'topic-tab--active': topic.id === currentTopicId }" :aria-selected="topic.id === currentTopicId ? 'true' : 'false'" :tabindex="topic.id === currentTopicId ? 0 : -1" aria-controls="guide-topic-panel" @keydown="moveTopic($event, topic.id)" @click="pickTopic(topic.id)">
           {{ topic.title }}
         </button>
         <span class="view-count">{{ topicIndex + 1 }} / {{ topics.length || 1 }}</span>
       </div>
 
-      <div class="guide-body" :role="reference ? null : 'tabpanel'" tabindex="0" @keydown.esc="close">
+      <div id="guide-topic-panel" class="guide-body" :role="reference || !topics.length ? null : 'tabpanel'" :aria-labelledby="currentTopic ? `guide-tab-${currentTopic.id}` : null" tabindex="0">
+        <p v-if="!topics.length" data-guide-empty>This page has no guidance yet.</p>
         <template v-if="!reference">
           <div v-for="(card, ci) in cards"
                :key="card.title"
@@ -59,10 +53,11 @@
               <button v-if="card.detail" type="button" class="text-button" @click.stop="detailOpen = detailOpen === ci ? null : ci">
                 {{ detailOpen === ci ? 'Less detail' : 'More detail' }}
               </button>
-              <span v-if="card.anchor && !available[card.anchor]" class="guide-unavailable" title>Not on this screen</span>
+              <span v-if="card.anchor && !available[card.anchor]" class="guide-unavailable">Not on this screen</span>
               <button v-else-if="card.anchor" type="button" class="text-button" @click.stop="locate(card.anchor)">Locate</button>
             </div>
           </div>
+          <help-terms v-if="currentTopic && currentTopic.terms && currentTopic.terms.length" :ids="currentTopic.terms" />
         </template>
         <template v-else>
           <section v-for="topic in topics" :key="`ref-${topic.id}`" class="guide-reference-topic">
@@ -74,14 +69,15 @@
                 <dd :key="`dd-${topic.id}-${card.title}`">{{ card.body }}<template v-if="card.detail"> {{ card.detail }}</template></dd>
               </template>
             </dl>
+            <help-terms v-if="topic.terms && topic.terms.length" :ids="topic.terms" />
           </section>
         </template>
       </div>
 
       <footer class="guide-bottom">
-        <span class="guide-hint">Select a number to read its explanation. The page stays usable.</span>
-        <button type="button" class="text-button" @click="reference = !reference">{{ reference ? 'Back to this topic' : 'Full reference' }}</button>
-        <div class="guide-pager">
+        <span v-if="topics.length" class="guide-hint">Guidance does not change the page.</span>
+        <button v-if="topics.length" type="button" class="text-button" @click="reference = !reference">{{ reference ? 'Back to this topic' : 'Full reference' }}</button>
+        <div v-if="topics.length > 1" class="guide-pager">
           <button type="button" :disabled="topicIndex === 0" @click="step(-1)"><v-icon small>mdi-chevron-left</v-icon> Previous</button>
           <button type="button" :disabled="topicIndex >= topics.length - 1" @click="step(1)">Next <v-icon small>mdi-chevron-right</v-icon></button>
         </div>
@@ -97,7 +93,9 @@
 <script>
 import { mapGetters, mapMutations, mapActions } from 'vuex'
 
-import { pushHelpSurface, removeHelpSurface, isTopHelpSurface } from '../../utilities/help-surfaces'
+import HelpTerms from '../help/HelpTerms.vue'
+import { pushHelpSurface, removeHelpSurface } from '../../utilities/help-surfaces'
+import { readAnchors } from '../../utilities/guide/anchor-registry'
 
 // The contextual guide: a docked, non-modal overlay of named topics, each a small group of explanations tied to
 // numbered markers over the areas they describe. It is off until opened, closes and stays closed, minimizes to a
@@ -105,33 +103,22 @@ import { pushHelpSurface, removeHelpSurface, isTopHelpSurface } from '../../util
 // Content comes from the `guide-topics` mixin's definitions, never a second copy.
 export default {
   name: 'GuideDock',
+  components: { HelpTerms },
   data () {
     return {
+      anchors: readAnchors(),
       detailOpen: null,
       reference: false,
       // The rect of each anchored area, refreshed on scroll and resize; empty while the guide is closed.
       rects: {},
+      available: {},
     }
   },
   computed: {
-    ...mapGetters('guide', ['open', 'collapsed', 'topics', 'cards', 'currentTopic', 'topicIndex', 'anchors']),
+    ...mapGetters('guide', ['open', 'collapsed', 'topics', 'cards', 'currentTopic', 'topicIndex']),
     currentTopicId () { return this.currentTopic ? this.currentTopic.id : null },
     activeCard () { return this.$store.state.guide.activeCard },
     showMarkers () { return this.open && !this.collapsed && !this.reference },
-    // Whether each anchor of the current topic is actually mounted and visible.
-    available () {
-      const seen = {}
-
-      this.cards.forEach(({ anchor }) => {
-        if (anchor) {
-          const el = this.anchors[anchor] && this.anchors[anchor].el
-
-          seen[anchor] = Boolean(el) && document.contains(el) && el.offsetParent !== null
-        }
-      })
-
-      return seen
-    },
     markers () {
       return this.cards
         .map((card, cardIndex) => ({ card: cardIndex, title: card.title, anchor: card.anchor }))
@@ -149,30 +136,37 @@ export default {
         this.$nextTick(() => { this.refreshRects(); this.measureDock() })
       } else {
         removeHelpSurface(this)
+        this.clearOutline()
         this.stopTracking()
         this.stopDockObserver()
         this.rects = {}
-        document.documentElement.style.setProperty('--guide-space', '0px')
+        document.documentElement.style.removeProperty('--guide-space')
       }
     },
     collapsed () { this.refreshRects(); this.measureDock() },
     // A topic or card change can bring new areas into the page; re-measure before painting markers.
-    currentTopicId () { this.$nextTick(this.refreshRects) },
+    currentTopicId () { this.detailOpen = null; this.clearOutline(); this.$nextTick(this.refreshRects) },
     activeCard () { this.$nextTick(this.refreshRects) },
-    '$route.path' () { this.$nextTick(this.refreshRects) },
+    '$store.state.guide.revision' () { this.anchors = readAnchors() },
+    anchors () { this.observeAnchors(); this.$nextTick(this.refreshRects) },
+    '$route.path' () { this.clearOutline(); this.reference = false; this.detailOpen = null; this.$nextTick(this.refreshRects) },
   },
   mounted () {
-    // One document-level Escape arbiter: the guide yields to a surface it sits behind (a dialog, a menu, a
-    // provenance popover), and closes itself when focus is elsewhere, keeping the close button's promise.
-    document.addEventListener('keydown', this.onEscape)
     if (this.open) {
       pushHelpSurface(this)
       this.trackLayout()
     }
   },
+  updated () {
+    if (this.$refs.dock !== this.observedDock) {
+      this.stopDockObserver()
+      if (this.$refs.dock) this.measureDock()
+      else document.documentElement.style.removeProperty('--guide-space')
+    }
+  },
   beforeDestroy () {
-    document.removeEventListener('keydown', this.onEscape)
     removeHelpSurface(this)
+    this.clearOutline()
     this.stopTracking()
     this.stopDockObserver()
     document.documentElement.style.removeProperty('--guide-space')
@@ -191,22 +185,7 @@ export default {
         this.$nextTick(() => trigger && trigger.focus())
       }
     },
-    onEscape (event) {
-      if (event.key !== 'Escape' || !this.open || this.collapsed) return
-
-      // Another help surface opened after the guide (a popover, a menu): it owns the press.
-      if (!isTopHelpSurface(this)) return
-
-      const active = document.activeElement
-      const insideDock = this.$refs.dock && active && this.$refs.dock.contains(active)
-      const onToggle = active && active.closest && active.closest('[data-guide-toggle]')
-      // A surface stacked above the guide (a dialog, a menu, a popover) owns the key; the guide must not
-      // dismiss it, and must not close in the same press.
-      const aboveOverlay = active && active.closest && active.closest('.v-dialog, .v-menu__content, .v-overflowed-activate')
-
-      if (aboveOverlay) return
-      if (insideDock || onToggle || !active || active === document.body) this.close()
-    },
+    onHelpEscape () { this.close(); return true },
     measureDock () {
       const dock = this.$refs.dock
 
@@ -219,6 +198,7 @@ export default {
       if (this._dockObserver || typeof ResizeObserver === 'undefined') return
 
       this._dockObserver = new ResizeObserver(() => this.measureDock())
+      this.observedDock = this.$refs.dock
       this._dockObserver.observe(this.$refs.dock)
     },
     stopDockObserver () {
@@ -226,8 +206,17 @@ export default {
 
       this._dockObserver.disconnect()
       this._dockObserver = null
+      this.observedDock = null
     },
     pickTopic (id) { this.setTopicId(id); this.detailOpen = null },
+    moveTopic (event, id) {
+      const index = this.topics.findIndex((topic) => topic.id === id)
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? this.topics.length - 1 : event.key === 'ArrowRight' ? (index + 1) % this.topics.length : event.key === 'ArrowLeft' ? (index + this.topics.length - 1) % this.topics.length : null
+      if (next === null) return
+      event.preventDefault()
+      this.pickTopic(this.topics[next].id)
+      this.$nextTick(() => this.$refs.dock.querySelectorAll('[role="tab"]')[next].focus())
+    },
     step (direction) {
       const next = this.topics[this.topicIndex + direction]
 
@@ -243,7 +232,16 @@ export default {
       if (!el || !document.contains(el)) return
 
       el.scrollIntoView({ behavior: this.reducedMotion() ? 'auto' : 'smooth', block: 'center' })
+      this.clearOutline()
+      el.classList.add('guide-located')
+      this.outlined = el
+      this.outlineTimer = setTimeout(this.clearOutline, 1800)
       this.refreshRects()
+    },
+    clearOutline () {
+      clearTimeout(this.outlineTimer)
+      if (this.outlined) this.outlined.classList.remove('guide-located')
+      this.outlined = null
     },
     trackLayout () {
       if (this._onReflow) return
@@ -251,6 +249,13 @@ export default {
       this._onReflow = () => this.scheduleRects()
       window.addEventListener('scroll', this._onReflow, true)
       window.addEventListener('resize', this._onReflow)
+      this._anchorObserver = new ResizeObserver(this._onReflow)
+      this.observeAnchors()
+    },
+    observeAnchors () {
+      if (!this._anchorObserver) return
+      this._anchorObserver.disconnect()
+      Object.values(this.anchors).forEach(({ el }) => { if (document.contains(el)) this._anchorObserver.observe(el) })
     },
     stopTracking () {
       if (!this._onReflow) return
@@ -258,6 +263,8 @@ export default {
       window.removeEventListener('scroll', this._onReflow, true)
       window.removeEventListener('resize', this._onReflow)
       this._onReflow = null
+      if (this._anchorObserver) this._anchorObserver.disconnect()
+      this._anchorObserver = null
       if (this._rectFrame) cancelAnimationFrame(this._rectFrame)
       this._rectFrame = null
     },
@@ -271,6 +278,10 @@ export default {
     },
     refreshRects () {
       if (!this.showMarkers) { this.rects = {}; return }
+      this.available = Object.fromEntries(this.cards.filter(({ anchor }) => anchor).map(({ anchor }) => {
+        const entry = this.anchors[anchor]
+        return [anchor, Boolean(entry && document.contains(entry.el) && entry.el.getClientRects().length)]
+      }))
 
       const rects = {}
 
@@ -280,18 +291,22 @@ export default {
 
         if (!el || !document.contains(el) || el.offsetParent === null) return
 
-        const { top, left, bottom } = el.getBoundingClientRect()
-
-        if (bottom < 0 || top > window.innerHeight) return
-
-        rects[anchor] = { top: Math.max(4, top) - 10, left: Math.max(4, left) - 10 }
+        const rect = el.getBoundingClientRect()
+        const clip = { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
+        for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+          const style = getComputedStyle(parent)
+          if (!/(auto|scroll|hidden|clip)/.test(`${style.overflowX} ${style.overflowY}`)) continue
+          const bounds = parent.getBoundingClientRect()
+          clip.top = Math.max(clip.top, bounds.top)
+          clip.left = Math.max(clip.left, bounds.left)
+          clip.right = Math.min(clip.right, bounds.right)
+          clip.bottom = Math.min(clip.bottom, bounds.bottom)
+        }
+        if (rect.bottom <= clip.top || rect.top >= clip.bottom || rect.right <= clip.left || rect.left >= clip.right) return
+        rects[anchor] = { top: Math.max(14, rect.top, clip.top) - 10, left: Math.max(14, rect.left, clip.left) - 10 }
       })
 
-      // Markers follow the active card's anchor; the rest of the topic's anchors show their number as well.
-      const activeAnchor = (this.cards[this.activeCard] || {}).anchor
-
-      if (activeAnchor && !rects[activeAnchor]) this.rects = {}
-      else this.rects = rects
+      this.rects = rects
     },
   },
 }
@@ -417,6 +432,10 @@ export default {
 .guide-reference-topic dd { margin: 0; font-size: calc(11px * var(--ae-font-scale)); line-height: calc(16px * var(--ae-font-scale)); }
 
 .guide-hint { color: var(--ae-muted); }
+.guide-bottom { flex-wrap: wrap; }
+.guide-hint { flex-basis: 100%; }
+.guide-root .text-button { background: none; border: 0; padding: 0; color: var(--ae-primary); font-size: calc(11px * var(--ae-font-scale)); text-transform: none; letter-spacing: normal; white-space: nowrap; }
+.guide-pager button { display: inline-flex; align-items: center; white-space: nowrap; }
 .guide-pager { margin-left: auto; display: flex; gap: 6px; }
 
 @media (max-height: 640px) {

@@ -1,0 +1,98 @@
+[
+  {
+    "file": "components/sensors/SensorTechLevels.vue",
+    "route": "shared:sensors",
+    "pattern": "title",
+    "count": 1,
+    "owner": "E",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/shipyards/PlatformPaths.vue",
+    "route": "shared:shipyards",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/missile-designer.vue",
+    "route": "/missile-designer",
+    "pattern": "footer",
+    "count": 8,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/propulsion.vue",
+    "route": "/propulsion",
+    "pattern": "footer",
+    "count": 6,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/propulsion.vue",
+    "route": "/propulsion",
+    "pattern": "title",
+    "count": 1,
+    "owner": "E",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/sensors.vue",
+    "route": "/sensors",
+    "pattern": "footer",
+    "count": 14,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/sensors.vue",
+    "route": "/sensors",
+    "pattern": "title",
+    "count": 4,
+    "owner": "E",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "pages/shipyards.vue",
+    "route": "/shipyards",
+    "pattern": "footer",
+    "count": 6,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "pages/shipyards.vue",
+    "route": "/shipyards",
+    "pattern": "title",
+    "count": 14,
+    "owner": "E",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  },
+  {
+    "file": "components/missiles/MissileCompareTable.vue",
+    "route": "shared:missiles",
+    "pattern": "tooltip",
+    "count": 2,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/planner/MissionBriefPanel.vue",
+    "route": "shared:planner",
+    "pattern": "footer",
+    "count": 1,
+    "owner": "E",
+    "reason": "Unmigrated E slice; no new occurrences permitted."
+  },
+  {
+    "file": "components/planner/MissionBriefPanel.vue",
+    "route": "shared:planner",
+    "pattern": "title",
+    "count": 2,
+    "owner": "E",
+    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
+  }
+]

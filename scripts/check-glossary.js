@@ -25,9 +25,9 @@ const { inParallel, runChild } = require('./lib/check-pool')
 const rendererDirectory = path.resolve(__dirname, '..', 'src', 'renderer')
 const MODULES = ['glossary', 'navigation', 'provenance']
 const RULE_MODULES = ['logistics', 'research', 'colony-minerals', 'haul-plan', 'mineral-outlook', 'design-rules', 'minerals', 'colonization', 'commanders', 'route-time', 'colonies']
-const COPIED = ['utilities', path.join('components', 'page')]
+const COPIED = ['utilities', path.join('components', 'page'), path.join('components', 'guide')]
 
-const HELP_PANEL = path.join('components', 'page', 'HelpPanel.vue')
+const HELP_PANEL = path.join('components', 'guide', 'GuideDock.vue')
 
 // The packages the utilities import, as the least a load of them needs: dates, numerals and the store are never used by a case here.
 const STUBS = {
@@ -476,7 +476,7 @@ const MUTATIONS = [
   ['the mark of a result names a column of a table', path.join('utilities', 'provenance.js'), '`${STATUS_MARKS[result.status].label}: ${result.rule.note}`', '`${STATUS_MARKS[result.status].label}: ${result.rule.note} (FCT_Ship.CurrentCrew)`', ['no text a result gives a tooltip']],
   // eslint-disable-next-line no-template-curly-in-string
   ['the footer of a chart names a property of an object', path.join('utilities', 'finances.js'), "(result ? STATUS_MARKS[result.status].label : '')", '(result ? `${STATUS_MARKS[result.status].label}: ledger.series2` : \'\')', ['no text a result gives a tooltip']],
-  ['the help card speaks to the reader', HELP_PANEL, 'Definitions kept in the app', 'Your definitions kept in the app', ['the help speaks in the impersonal voice']],
+  ['the guide speaks to the reader', HELP_PANEL, 'Guidance does not change the page.', 'Your guidance does not change the page.', ['the help speaks in the impersonal voice']],
   ['a page overview speaks to the reader', GLOSSARY, 'overview: \'Production Recap lists every job', 'overview: \'Your Production Recap lists every job', ['the help speaks in the impersonal voice']],
   ['a page usage note is blank', GLOSSARY, '    usage: [\n      \'Show picks', '    usage: [\n      \'\',\n      \'Show picks', ['every planner route of the registry has help with an overview']],
   ['a page loses its overview', GLOSSARY, 'overview: \'Production Recap lists every job', 'about: \'Production Recap lists every job', ['every planner route of the registry has help with an overview']],
@@ -558,6 +558,7 @@ const run = async () => {
     process.exit(0)
   }
 
+  await require('./check-help-coverage').runCoverage(check)
   const ruleModules = ruleModuleNames(path.join(rendererDirectory, 'utilities'))
 
   // The mutations and the control run in children, side by side, while this process runs the checks of the real sources; the results print in order. A quick run has neither: the control repeats the checks of the real sources.

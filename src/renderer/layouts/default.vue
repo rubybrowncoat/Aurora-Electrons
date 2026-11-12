@@ -3,14 +3,14 @@
     <v-navigation-drawer app permanent mini-variant mini-variant-width="80" class="rail">
       <div class="rail__empire" :class="{ 'rail__empire--active': onEmpiresPage, 'rail__empire--peek': flyoutId === EMPIRES_ID, 'rail__empire--invite': !RaceID && !onEmpiresPage }" :style="neutralStyle" role="link" tabindex="0" @click="goEmpires" @keydown.enter="goEmpires" @mouseenter="onEmpiresPage || peekSection(EMPIRES_ID)" @mouseleave="leaveRail">
         <empire-avatar :race="selectedRace" :size="40" />
-        <div class="rail__label" title="Empires">Empires</div>
+        <div class="rail__label">Empires</div>
       </div>
 
       <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
         <div class="rail__pill">
           <v-icon>{{ section.icon }}</v-icon>
         </div>
-        <div class="rail__label" :title="section.title">{{ section.title }}</div>
+        <div class="rail__label">{{ section.title }}</div>
       </div>
 
       <div class="rail__spacer" />
@@ -19,14 +19,14 @@
         <div class="rail__pill">
           <v-icon>mdi-wrench</v-icon>
         </div>
-        <div class="rail__label" title="Settings">Settings</div>
+        <div class="rail__label">Settings</div>
       </div>
 
       <div class="rail__item" :class="{ 'rail__item--active': page.route === '/about' }" :style="neutralStyle" role="link" tabindex="0" @click="go('/about')" @keydown.enter="go('/about')">
         <div class="rail__pill">
           <v-icon>mdi-information-outline</v-icon>
         </div>
-        <div class="rail__label" title="About">About</div>
+        <div class="rail__label">About</div>
       </div>
     </v-navigation-drawer>
 
@@ -59,12 +59,7 @@
         <v-icon small class="mr-1">mdi-help-circle-outline</v-icon>Guide
       </v-btn>
 
-      <v-btn v-if="appearance.mode === 'dark'" icon :title="lampTitle" :aria-label="lampTitle" data-theme-toggle="light" @click="switchTheme">
-        <v-icon>mdi-lightbulb-on-outline</v-icon>
-      </v-btn>
-      <v-btn v-else icon :title="lampTitle" :aria-label="lampTitle" data-theme-toggle="dark" @click="switchTheme">
-        <v-icon>mdi-lightbulb-on</v-icon>
-      </v-btn>
+      <help-tooltip :text="lampTitle" placement="bottom"><template #activator="{ on, attrs }"><v-btn icon :aria-label="lampTitle" :data-theme-toggle="appearance.mode === 'dark' ? 'light' : 'dark'" v-bind="attrs" v-on="on" @click="switchTheme"><v-icon>{{ appearance.mode === 'dark' ? 'mdi-lightbulb-on-outline' : 'mdi-lightbulb-on' }}</v-icon></v-btn></template></help-tooltip>
 
       <template v-if="showTabs" #extension>
         <v-tabs class="section-tabs" :style="pageStyle" :value="tabIndex" show-arrows height="44">
@@ -123,6 +118,7 @@ import SectionFlyout from '../components/navigation/SectionFlyout.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
 import GuideDock from '../components/guide/GuideDock.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
@@ -141,6 +137,7 @@ export default {
   components: {
     CapabilityState,
     GuideDock,
+    HelpTooltip,
     EmpireAvatar,
     EmpireList,
     FlyoutPanel,

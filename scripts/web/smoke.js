@@ -28,6 +28,7 @@ const VIEWPORTS = process.env.SMOKE_VIEWPORTS ? process.env.SMOKE_VIEWPORTS.spli
   return { width, height, label: `${width}x${height}` }
 }) : null
 const DARK = process.env.SMOKE_THEME === 'dark'
+const GUIDE = process.env.SMOKE_GUIDE === '1'
 
 const SETTLE_MS = 1500
 const PAGE_TIMEOUT_MS = 90000
@@ -133,6 +134,11 @@ const LAYOUT_CHECK = () => {
 
     if (title && !panel.parentElement.closest('.panel') && panel.getClientRects().length && !(panel.dataset.summary || '').trim()) {
       problems.push(`summary: section "${title.slice(0, 40)}" has no data-summary`)
+    }
+    if (document.documentElement.hasAttribute('data-smoke-guide') && title && !panel.parentElement.closest('.panel') && panel.getClientRects().length) {
+      const id = panel.getAttribute('data-guide-anchor')
+      const cards = window.$app.$store.state.guide.topics.flatMap(({ cards }) => cards)
+      if (!id || !cards.some(({ anchor }) => anchor === id)) problems.push(`guide: section "${title.slice(0, 40)}" has no anchor or card`)
     }
   })
 
@@ -277,6 +283,40 @@ const run = async () => {
         problems.push(`navigation: ${route} arrived, then the page on screen became ${await page.evaluate(() => window.$app.$route.path)}`)
       }
 
+      if (GUIDE) {
+        await page.evaluate(() => document.documentElement.setAttribute('data-smoke-guide', ''))
+        if (!(await page.locator('.guide-dock').isVisible())) await page.locator('[data-guide-toggle]').click()
+        await page.locator('.guide-dock').waitFor()
+        const topicCount = await page.locator('.topic-tab').count()
+        for (let topic = 0; topic < topicCount; topic++) {
+          await page.locator('.topic-tab').nth(topic).click()
+          const guideProblems = await page.evaluate(async () => {
+            const { readAnchors } = await import('./utilities/guide/anchor-registry.js')
+            const anchors = readAnchors()
+            const state = window.$app.$store.state.guide
+            const current = state.topics.find(({ id }) => id === state.topicId)
+            const errors = []
+            Object.entries(anchors).forEach(([id, { el }]) => {
+              if (!document.contains(el) || el.getAttribute('data-guide-anchor') !== id) errors.push(`guide: registered anchor ${id} lacks its DOM identity or has a wrong target`)
+            })
+            ;(current ? current.cards : []).forEach((card, index) => {
+              if (!card.anchor) return
+              const entry = anchors[card.anchor]
+              const mounted = entry && document.contains(entry.el) && entry.el.getClientRects().length
+              const shown = document.querySelectorAll('.guide-card')[index]
+              if (!mounted && (!shown || !shown.querySelector('.guide-unavailable') || shown.querySelector('.guide-unavailable').textContent.trim() !== 'Not on this screen' || (shown.querySelector('.text-button') && shown.querySelector('.text-button').textContent.trim() === 'Locate'))) errors.push(`guide: ${card.anchor} is unavailable without truthful copy`)
+              if (mounted && entry.el.getAttribute('data-guide-anchor') !== card.anchor) errors.push(`guide: ${card.anchor} resolves to the wrong target`)
+            })
+            return errors
+          })
+          problems.push(...guideProblems)
+        }
+        if (topicCount) await page.locator('.topic-tab').first().click()
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        const measured = await page.evaluate(() => ({ height: document.querySelector('.guide-dock').offsetHeight, space: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--guide-space')) }))
+        if (!(Math.abs(measured.space - measured.height - 24) <= 1)) problems.push(`guide: reservation ${measured.space}px does not track dock ${measured.height}px plus its 24px clearance`)
+        console.log(`guide ${route}: dock=${measured.height}px reserved=${measured.space}px topics=${topicCount}`)
+      }
       // A route with a query (`/propulsion?class=12`) names its file without the characters Windows refuses (`propulsion_class=12`).
       const name = route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')
       const suffix = viewport ? `-${viewport.label}${DARK ? '-dark' : ''}` : ''

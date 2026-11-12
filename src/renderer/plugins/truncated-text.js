@@ -1,4 +1,5 @@
-// Text that ends in an ellipsis keeps its whole value in reach. Under the pointer, an element that can end in an ellipsis takes its full text as a title while the text is cut, and a field whose label is cut gives the label as the title of its slot; where an ancestor has a title of its own, the full text is put in front of it, so that note stays readable. On the keyboard, a control that holds cut text shows the full text in a small popup while it has focus: not while the control's own menu is open (the popup would cover the options), and Escape dismisses it. The text stays whole in the page, so assistive technology reads all of it; the popup is tied to the control by aria-describedby only while it is shown, and not when the control's own name (aria-labelledby, aria-label, its native labels or its text) already holds the whole text. Only the element under the pointer or the focus is watched, whether its text is cut or fits: its text and size are followed, so the title or the popup keeps up with a change under a pointer that does not move or a focus that stays, and is dropped as soon as the text fits.
+// Ordinary cut text keeps its full value in reach. Shared help triggers use their own surface, never a native reveal or an independent keyboard popup. Explanatory ancestor titles are not copied into a native reveal.
+import { pushHelpSurface, removeHelpSurface } from '../utilities/help-surfaces'
 const MARK = 'data-truncated-title'
 const REACH = 8
 const GAP = 6
@@ -7,6 +8,7 @@ const POPUP = 'truncated-text-tip'
 const COMPOSITE = '.v-input, .v-btn, .v-tab, .v-chip, .v-list-item'
 // A control whose own menu or list is open: Vuetify's select, autocomplete, combobox and menu activator say so.
 const OPEN = '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]'
+const SHARED_HELP = '[data-help-trigger], .ae-help-marker, .ae-help-popover__trigger, .guide-dock, .guide-restore, .guide-marker, .provenance-mark'
 
 const normal = (text) => (text || '').replace(/\s+/g, ' ').trim()
 
@@ -25,17 +27,6 @@ const isCut = (element) => {
 
 // A title that is not the one this plugin wrote belongs to the page, which a plugin never overwrites.
 const owns = (element) => element.hasAttribute('title') && element.getAttribute('title') !== element.getAttribute(MARK)
-
-// The nearest element from `element` up with a title of the page's, which is the one the browser would show.
-const authorOf = (element) => {
-  for (let current = element; current && current !== document.documentElement; current = current.parentElement) {
-    if (owns(current)) {
-      return current
-    }
-  }
-
-  return null
-}
 
 // The element at or above `start` that is cut, else the nearest that could be, and the element whose text it is: the same one, or the label of a field's slot. One that fits is returned too, so it is followed and gets its title when it comes to be cut.
 const lookup = (start) => {
@@ -56,17 +47,8 @@ const lookup = (start) => {
   return found
 }
 
-// What the title of `host` is to say: the full text, with a title of an ancestor's after it, or nothing where a title already holds the full text.
-const titleFor = (host, source) => {
-  const full = normal(source.textContent)
-  const author = authorOf(host)
-
-  if (!author) {
-    return full
-  }
-
-  return author === host || normal(author.getAttribute('title')).includes(full) ? '' : `${full}\n${author.getAttribute('title')}`
-}
+// An authored title on the cut element remains its owner's; ancestors never contribute explanatory prose.
+const titleFor = (host, source) => owns(host) ? '' : normal(source.textContent)
 
 // Puts `text` on the element as its title, or takes a title of this plugin's off when there is none to show.
 const apply = (host, text) => {
@@ -83,17 +65,12 @@ const apply = (host, text) => {
   }
 }
 
-// Calls `run` when the source's text or size, the host's size or the page's title above the host changes; returns what stops it.
+// Watch the cut value and its geometry, not an unrelated ancestor explanation.
 const watch = (host, source, run) => {
   const changes = new MutationObserver(run)
   const sizes = new ResizeObserver(run)
-  const author = authorOf(host)
 
   changes.observe(source, { characterData: true, childList: true, subtree: true })
-
-  if (author && author !== host) {
-    changes.observe(author, { attributes: true, attributeFilter: ['title'] })
-  }
 
   sizes.observe(source)
   sizes.observe(host)
@@ -115,7 +92,7 @@ const stopHover = () => {
 }
 
 const overElement = (event) => {
-  const found = event.target.nodeType === 1 ? lookup(event.target) : null
+  const found = event.target.nodeType === 1 && !event.target.closest(SHARED_HELP) ? lookup(event.target) : null
 
   if (hover && found && hover.host === found.host && hover.source === found.source) {
     return
@@ -172,6 +149,8 @@ const restore = ({ control, described }) => {
 // Takes the popup out of the page, and with it the control's tie to it.
 const hide = (state) => {
   state.popup.remove()
+  removeHelpSurface(state)
+  state.popupWasOpen = false
   restore(state)
 }
 
@@ -187,6 +166,7 @@ const focused = (event) => {
   const control = event.target
 
   stopFocus()
+  if (control.nodeType === 1 && control.closest(SHARED_HELP)) { stopHover(); return }
 
   if (control.nodeType !== 1 || !document.querySelector('.v-application')) {
     return
@@ -218,6 +198,8 @@ const focused = (event) => {
 
       popup.textContent = texts.join('\n')
       document.querySelector('.v-application').appendChild(popup)
+      if (!keyed.popupWasOpen) pushHelpSurface(keyed)
+      keyed.popupWasOpen = true
       place(keyed)
 
       if (texts.every((text) => name.includes(text))) {
@@ -244,6 +226,7 @@ const focused = (event) => {
     popup,
     described,
     dismissed: false,
+    onHelpEscape () { this.dismissed = true; hide(this); return true },
     stop: () => {
       changes.disconnect()
       sizes.disconnect()
@@ -258,11 +241,3 @@ document.addEventListener('mouseover', overElement, { passive: true })
 document.addEventListener('mouseout', (event) => !event.relatedTarget && stopHover(), { passive: true })
 document.addEventListener('focusin', focused, { passive: true })
 document.addEventListener('focusout', stopFocus, { passive: true })
-// In the capture phase, before the page's own handlers: an Escape that closes the field's menu must find the popup as it was when the key went down (not shown), however soon the page updates the field.
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && keyed && keyed.popup.isConnected) {
-    keyed.dismissed = true
-    hide(keyed)
-    event.stopPropagation()
-  }
-}, { capture: true, passive: true })

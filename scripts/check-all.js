@@ -27,6 +27,7 @@ const BROWSER_SCRIPTS = new Set([
   'check-formation-observations.js',
   'check-fuel-donors.js',
   'check-history-clear.js',
+  'check-help-browser.js',
   'check-jump-infrastructure.js',
   'check-log-diagnostics.js',
   'check-maintenance-pools.js',

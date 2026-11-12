@@ -209,7 +209,7 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
 
 // Shared help tooltip (components/help/HelpTooltip.vue). Compact, readable, themed.
 .ae-help-tooltip.v-tooltip__content {
-  background: var(--ae-card);
+  background: rgb(from var(--ae-card) r g b / 1);
   color: var(--ae-ink);
   border: 1px solid var(--ae-border);
   border-radius: 6px;
@@ -218,18 +218,20 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
   font-size: calc(12px * var(--ae-font-scale));
   line-height: calc(17px * var(--ae-font-scale));
   max-width: 320px;
+  pointer-events: auto;
+  opacity: 1;
 }
 
 // Guide locate highlight.
-.guide-highlight { outline: 3px solid var(--ae-primary); outline-offset: 2px; transition: outline .2s; }
+.guide-located { outline: 3px solid var(--ae-primary); outline-offset: 2px; }
 
 // Reserve space for the guide dock so it never hides page content.
-.v-container.fluid {
+.v-main > .v-main__wrap > .container.container--fluid {
   padding-bottom: calc(16px + var(--guide-space, 0px));
 }
 
 .ae-help-popover.v-menu__content {
-  background: var(--ae-card);
+  background: rgb(from var(--ae-card) r g b / 1);
   color: var(--ae-ink);
   border: 1px solid var(--ae-border);
   border-radius: 6px;

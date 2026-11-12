@@ -29,12 +29,15 @@ const FILES = {
   ledger: path.join(root, 'src', 'renderer', 'utilities', 'finances.js'),
   component: path.join(root, 'src', 'renderer', 'components', 'finances', 'ShippingRunway.vue'),
   page: path.join(root, 'src', 'renderer', 'pages', 'finances.vue'),
+  guide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'finances.js'),
 }
 const U = 'utility'
 const L = 'ledger'
 const V = 'component'
 const P = 'page'
-const NAMES = ['shipping-runway', 'finances', 'provenance', 'civilian-tariff']
+const G = 'guide'
+const GUIDE_BODY = /(?<=title: 'Compare scenarios', body: ')[^']*(?=')/
+const NAMES = ['shipping-runway', 'finances', 'provenance', 'civilian-tariff', 'guide/finances']
 const SAVES = [fixtureSave()]
 
 const STUBS = {
@@ -161,7 +164,6 @@ const tagsOf = (text, { name, has = {}, span = 'start' }) => [...text.matchAll(n
   .filter(({ attributes }) => Object.entries(has).every(([key, expected]) => (typeof expected === 'function' ? expected(attributes[key]) : attributes[key] === expected)))
   .map(({ match, attributes }) => ({ text: text.slice(match.index, span === 'element' && !/\/>$/.test(match[0]) ? text.indexOf(`</${name}>`, match.index) + name.length + 3 : match.index + match[0].length), attributes }))
 const isText = (value) => typeof value === 'string'
-const hasClass = (name) => (value) => isText(value) && value.split(/\s+/).includes(name)
 
 const PRONOUNS = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
 const SOURCE_NAMES = /\b[A-Z][a-z]\w*\.[A-Z]\w*\b|\b(?:s?method_\d+|G(?:Class|Enum)\d+)\b|\.cs\b/
@@ -173,6 +175,7 @@ const APP_NAMES = new Set([
   'FinancesPage', // the page component that mounts the panel
   'GameID', // the saved game key every read is scoped by
   'GameTime', // the saved time the window and its scale are read from
+  'HelpMarker', // the shared header explanation
   'LoadState', // the shared component that shows a read's loading and failed states
   'ProvenanceMark', // the shared component that names the rule behind a figure
   'RaceID', // the saved race key every read is scoped by
@@ -913,13 +916,13 @@ const componentChecks = (ctx) => {
 
     return state.length === 1 && body && classesOf(body).includes('panel-body') ? true : 'the load state'
   })
-  add('component: the panel is one card of class panel whose summary is a plain attribute of the card, a head first and one foot', () => {
+  add('component: the panel is one card of class panel whose summary is a plain attribute of the card, a head first and no legacy foot', () => {
     const ast = panelAst()
     const summary = attrOf(ast, 'data-summary')
     const bound = [':data-summary', 'v-bind:data-summary'].some((name) => attrOf(ast, name) !== undefined)
     const first = childElements(ast)[0]
 
-    return ast.tag === 'v-card' && classesOf(ast).includes('panel') && typeof summary === 'string' && summary.trim() !== '' && !bound && !ast.if && !ast.for && first && classesOf(first).includes('panel-head') && elementsOf(ast, (el) => classesOf(el).includes('panel-foot')).length === 1 ? true : short([ast.tag, classesOf(ast), summary, bound])
+    return ast.tag === 'v-card' && classesOf(ast).includes('panel') && typeof summary === 'string' && summary.trim() !== '' && !bound && !ast.if && !ast.for && first && classesOf(first).includes('panel-head') && elementsOf(ast, (el) => classesOf(el).includes('panel-foot')).length === 0 ? true : short([ast.tag, classesOf(ast), summary, bound])
   })
   add('component: the summary of the panel is the same in every state, the loading and the failed read, no tax, no history and a table over a long horizon, and Vue renders each without a warning or an error', () => {
     const loading = { loading: true, failed: '', error: '' }
@@ -941,6 +944,10 @@ const componentChecks = (ctx) => {
     const errors = templateErrors(componentText)
 
     return errors.length ? short(errors) : !PRONOUNS.test(componentText.replace(/<style[\s\S]*$/, '').replace(/<script[\s\S]*?<\/script>/, (script) => script.replace(/\/\/[^\n]*/g, ''))) && !namesCode(componentText) ? true : 'a pronoun or a source name'
+  })
+  add('component: guide prose and visible limits retain the content policy formerly enforced on the foot', () => {
+    const text = JSON.stringify([m.guide.FINANCE_TOPICS, m.guide.FINANCE_NOTICES])
+    return !PRONOUNS.test(text) && !namesCode(text) && !/\b[23]\.\d(?:\.\d)?\b/.test(text) ? true : 'a pronoun, release or source name in guidance'
   })
   add('component: every figure shown in the panel carries a provenance mark, its own or its row\'s, the cells of the balance table having theirs on the column heads', () => {
     const ast = panelAst()
@@ -1295,15 +1302,15 @@ const MUTATIONS = [
   { name: 'the panel links nowhere for the observed rate', file: V, tag: { name: 'router-link', has: { to: '/history' }, span: 'element' }, to: (text) => text.replace(/^<router-link\b(?:"[^"]*"|'[^']*'|[^>"'])*>|<\/router-link>$/g, ''), fails: ['component'] },
   { name: 'the panel works out the observed rate itself', file: V, at: /historyRecorded: \{ type: Boolean, default: false \},/, to: (m) => `${m[0]}\n    stockRate: { type: Number, default: 0 },`, fails: ['component'] },
   { name: 'the panel speaks to the reader', file: V, tag: { name: 'v-text-field', has: { ':value': 'futureTaxShown' } }, to: (text) => setAttribute(text, 'hint', 'Untouched: your rate carries on'), fails: ['component'] },
-  { name: 'the panel names a code file with a line cite', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}${['Specimen', 'cs'].join('.')}:12-15 `, fails: ['component'] },
-  { name: 'the panel names a qualified member call', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}Specimen.ForbiddenCall() `, fails: ['component'] },
-  { name: 'the panel names a qualified member reference', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}Specimen.ForbiddenReference `, fails: ['component'] },
-  { name: 'the panel names a standalone numbered member', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}${['method', '900001'].join('_')} `, fails: ['component'] },
-  { name: 'the panel names a standalone numbered static member', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}${['smethod', '900001'].join('_')} `, fails: ['component'] },
-  { name: 'the panel names a numbered class', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}G${'Class'}900001 `, fails: ['component'] },
-  { name: 'the panel names a numbered enum', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}G${'Enum'}900001 `, fails: ['component'] },
-  { name: 'the panel names a standalone named member of two parts', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}WidgetTotals `, fails: ['component'] },
-  { name: 'the panel names a standalone named member of three parts', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') } }, to: (text) => `${text}RecalculateWidgetTotals `, fails: ['component'] },
+  { name: 'the guide names a code file with a line cite', file: G, at: GUIDE_BODY, to: () => 'Specimen.cs:12-15 Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a qualified member call', file: G, at: GUIDE_BODY, to: () => 'Specimen.ForbiddenCall() Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a qualified member reference', file: G, at: GUIDE_BODY, to: () => 'Specimen.ForbiddenReference Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a standalone numbered member', file: G, at: GUIDE_BODY, to: () => 'method_900001 Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a standalone numbered static member', file: G, at: GUIDE_BODY, to: () => 'smethod_900001 Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a numbered class', file: G, at: GUIDE_BODY, to: () => 'GClass900001 Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a numbered enum', file: G, at: GUIDE_BODY, to: () => 'GEnum900001 Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a standalone named member of two parts', file: G, at: GUIDE_BODY, to: () => 'WidgetTotals Scenario comparison.', fails: ['component'] },
+  { name: 'the guide names a standalone named member of three parts', file: G, at: GUIDE_BODY, to: () => 'RecalculateWidgetTotals Scenario comparison.', fails: ['component'] },
   { name: 'the horizon is left out of the words for an exhaustion past it', file: V, at: /(case 'beyond':\s*return )`[^`]*`/, to: (m) => `${m[1]}'Lasts, to'`, fails: ['component'] },
   { name: 'the exhaustion is not dated', file: V, at: /(case 'exhausted':\s*return )`[^`]*`/, to: (m) => `${m[1]}'Exhausted'`, fails: ['component'] },
   { name: 'the page waits for the tax read', file: P, at: /const OPTIONAL_INPUTS = \[[^\]]*\]/, to: () => 'const OPTIONAL_INPUTS = []', fails: ['page'] },
@@ -1360,7 +1367,7 @@ const BENIGN = [
   { name: 'the label of the no-change scenario reworded', file: U, at: /(id\s*:\s*'none'\s*,\s*label\s*:\s*)'[^']*'/, to: (m) => `${m[1]}'Unchanged'` },
   { name: 'the label of the delay scenario reworded', file: U, at: /(scenario\(\s*'delay'\s*,\s*)'[^']*'/, to: (m) => `${m[1]}'Contracts held back'` },
   { name: 'the estimated suffix of the scenario lines reworded', file: V, at: new RegExp(`(this\\.legend\\.forEach\\(\\(entry\\) => \\{\\s*datasets\\.push\\(\\{\\s*label\\s*:\\s*)(?:${STRING})`), to: (m) => `${m[1]}\`\${entry.label}, projected\`` },
-  { name: 'the foot of the panel reworded', file: V, tag: { name: 'div', has: { class: hasClass('panel-foot') }, span: 'element' }, to: (text) => text.replace(/>[^<]*<\/div>$/, '>Every figure of a scenario is an estimate from the logged window.</div>') },
+  { name: 'the guide instruction reworded', file: G, at: GUIDE_BODY, to: () => 'Set the scenarios beside the unchanged runway and other obligations.' },
   { name: 'the attributes of the mount reordered', file: P, tag: { name: 'shipping-runway' }, to: reverseTag },
   { name: 'whitespace around the equals sign of the tax on the mount', file: P, at: attribute(':tax'), to: (m) => `:tax  =  ${m[1]}` },
   { name: 'the label of the tax read reworded', file: P, at: /(shippingTax\s*:\s*)'[^']*'/, to: (m) => `${m[1]}'the tax rate of the shipping lines'` },
@@ -1455,15 +1462,15 @@ const omittedContext = (name) => new Proxy({}, { get: () => { throw new HarnessE
 const contextOf = async (sources, keys = null) => {
   const needed = contextInputs(keys)
   const changed = (name) => sources[name] !== TEXTS[name]()
-  const sourcesFor = { ...(changed(U) ? { 'shipping-runway': sources[U] } : {}), ...(changed(L) ? { finances: sources[L] } : {}) }
-  const utilitySources = { ...(changed(U) ? { 'utilities/shipping-runway': sources[U] } : {}), ...(changed(L) ? { 'utilities/finances': sources[L] } : {}) }
+  const sourcesFor = { 'guide/finances': sources[G], ...(changed(U) ? { 'shipping-runway': sources[U] } : {}), ...(changed(L) ? { finances: sources[L] } : {}) }
+  const utilitySources = { 'utilities/guide/finances': sources[G], ...(changed(U) ? { 'utilities/shipping-runway': sources[U] } : {}), ...(changed(L) ? { 'utilities/finances': sources[L] } : {}) }
   const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources: sourcesFor })
   const modules = { 'components/charts/theme': THEME_STUB }
   const componentOptions = needed.has('component') ? await loadPage('components/finances/ShippingRunway', { stubs: STUBS, modules, sources: { 'components/finances/ShippingRunway': sources[V], ...utilitySources } }) : omittedContext('component')
   const pageOptions = needed.has('page') ? await loadPage('pages/finances', { stubs: STUBS, modules, sources: { 'pages/finances': sources[P], 'components/finances/ShippingRunway': sources[V], ...utilitySources } }) : omittedContext('page')
   const pageReal = needed.has('pageReal') ? await loadPage('pages/finances', { stubs: STUBS, modules: { ...modules, 'mixins/load-state': null }, sources: { 'pages/finances': sources[P], 'components/finances/ShippingRunway': sources[V], ...utilitySources } }) : omittedContext('pageReal')
 
-  return { m: { sr: subjectModule(loaded['shipping-runway'], 'shipping runway'), finances: subjectModule(loaded.finances, 'finances'), provenance: subjectModule(loaded.provenance, 'provenance'), tariff: subjectModule(loaded['civilian-tariff'], 'civilian tariff') }, componentOptions, pageOptions, pageReal, componentText: sources[V], pageText: sources[P], utilityText: sources[U] }
+  return { m: { sr: subjectModule(loaded['shipping-runway'], 'shipping runway'), finances: subjectModule(loaded.finances, 'finances'), provenance: subjectModule(loaded.provenance, 'provenance'), tariff: subjectModule(loaded['civilian-tariff'], 'civilian tariff'), guide: loaded['guide/finances'] }, componentOptions, pageOptions, pageReal, componentText: sources[V], pageText: sources[P], utilityText: sources[U] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))

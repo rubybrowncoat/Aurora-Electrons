@@ -1,4 +1,4 @@
-// The local glossary behind each page's help (components/page/HelpPanel.vue). A term is defined here in full, so the help reads the same with no network.
+// Page guidance and local glossary definitions share one source for the guide and help popovers.
 //
 // How far a figure holds is stated by its mark (components/page/ProvenanceMark.vue), never by a definition: no entry names a rule or a verification. scripts/check-glossary.js enforces it.
 
@@ -145,14 +145,13 @@ const PAGE_HELP = Object.freeze({
   '/finances': {
     overview: 'Finances adds up the wealth the game logs each production cycle, income and spending by category, and sets the treasury beside it. It reads the race\'s wealth log and treasury from the save, and the history snapshots the app has recorded on this branch. What the game does not log as income or spending is missing from the totals, the shipping scenarios are estimates entered here, and the save is only read.',
     usage: [
-      'Window sets the days of the log the sections read, from 30 d to 365 d; the save keeps no more than 365 d of the log.',
-      'Income and spending lists each production cycle\'s income, spending and net by category, as a chart or a table.',
-      'Income and spending by source turns the window into yearly totals and shares for each source of income and kind of spending, each placed on the income or the spending side by its Income flag in the wealth use table.',
-      'Treasury charts the balance over the window.',
-      'Treasury against the log compares the stored treasury between two recorded snapshots with the logged cycles between them and names the residual the log does not account for; a dash is a span that cannot be compared.',
-      'Civilian shipping-line payouts shows the rates a line is paid, and a worked payout estimate takes a Category, the Units carried and the One-way loaded distance, billion km.',
-      'Treasury runway under shipping scenarios projects when the treasury runs out over the Horizon in years chosen, with the scenario set by Future shipping tax, %; Contracts paused, years; Government transports, running cost per year; and new contracts added with Add a contract. It starts from the treasury now and the rates of the wealth log\'s window, its past is worked back from the log, and the scenario is the app\'s own. The observed past rate of the treasury is the Stock rates panel of Empire History.',
-      'Logged amounts are observed; every runway and payout is an estimate with a mark.',
+      'Window selects 30 d, 90 d, 180 d or 365 d of wealth history.',
+      'The chart and table buttons switch the cycle view. Table headers sort the rows; the pagination control changes the number listed.',
+      'The source comparison groups the categories and Treasury charts the reconstructed balance; the Wealth flows topic explains how to read them.',
+      'Treasury against the log lists snapshot spans. The topic of the same name explains the comparison.',
+      'The payout estimator takes a Category, Units carried and One-way loaded distance, billion km.',
+      'Shipping scenarios takes the Horizon in years, Future shipping tax, %, Contracts paused, years and Government transports, running cost per year. Add a contract adds a planned line; its Remove button drops it.',
+      'Each figure has a provenance mark. Activate it to read the basis and assumptions without changing the figure.',
     ],
     terms: ['wealth', 'production-cycle', 'civilian-shipping', 'civilian-mining', 'runway', 'estimated-output'],
   },
@@ -412,6 +411,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['refit', 'retool', 'slipway', 'build-points', 'hull-space', 'estimated-output'],
   },
 })
+// Freeze the backing graph before an importer can change copy used by overview definitions.
+for (const entry of Object.values(PAGE_HELP)) {
+  Object.freeze(entry.usage)
+  Object.freeze(entry.terms)
+  Object.freeze(entry)
+}
 
 const termById = Object.freeze(Object.fromEntries(TERMS.map((entry) => [entry.id, entry])))
 
@@ -436,4 +441,17 @@ export const helpFor = (route) => {
     usage: entry.usage,
     terms: entry.terms.map((id) => termById[id]),
   }
+}
+
+export const overviewTopicsFor = (route) => {
+  const page = PAGES.find((item) => item.route === route)
+  if (!page || page.planned) return []
+  const help = helpFor(route)
+  return [{
+    id: `${route === '/' ? 'empires' : route.slice(1)}.overview`,
+    title: page.title,
+    subtitle: 'Page overview and controls.',
+    cards: help ? [{ title: 'About this page', body: help.overview }, ...help.usage.map((body, index) => ({ title: `Using this page ${index + 1}`, body }))] : [{ title: page.title, body: page.blurb }],
+    terms: help ? help.terms.map(({ id }) => id) : [],
+  }]
 }

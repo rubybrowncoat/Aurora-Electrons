@@ -51,6 +51,7 @@ const FILES = {
   runway: path.join(root, 'src', 'renderer', 'utilities', 'shipping-runway.js'),
   glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   financesPage: path.join(root, 'src', 'renderer', 'pages', 'finances.vue'),
+  guide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'finances.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
@@ -75,9 +76,9 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(async () => {
-    const loaded = await loadUtilities(['finances', 'glossary'], { stubs: STUBS, sources: { finances: texts.finances, glossary: texts.glossary } })
+    const loaded = await loadUtilities(['finances', 'glossary', 'guide/finances'], { stubs: STUBS, sources: { finances: texts.finances, glossary: texts.glossary, 'guide/finances': texts.guide } })
 
-    return { finances: loaded.finances, glossary: loaded.glossary }
+    return { finances: loaded.finances, glossary: loaded.glossary, guide: loaded['guide/finances'] }
   }),
 })
 
@@ -377,29 +378,24 @@ check('scan', 'no id of the uses 52 to 55 and no name of them is written in the 
   assert.ok(/income: row\.Income/.test(w.texts.finances), 'the ledger reads the side from the row\'s Income')
 })
 
-check('retention', 'the Finances page states under its sources panel the retention of the log (365 days, a row a year old or older dropped at saving, the 365 d window the whole history, a shorter log scaled to a year, each use placed by its Income flag), the page help says the same, and the constant is 365 days', async (w) => {
-  const { finances: f, glossary: g } = await w.modules()
+check('retention', 'the sources panel keeps the retention limit visible and its guide states classification from the Income flag', async (w) => {
+  const { finances: f, guide } = await w.modules()
   const text = w.texts.financesPage
-  const from = text.indexOf('<v-card class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares."')
+  const heading = text.indexOf('data-summary="Compare income sources and spending categories')
+  const from = text.lastIndexOf('<v-card', heading)
   const card = text.slice(from, text.indexOf('</v-card>', from))
-  const foot = card.slice(card.indexOf('<div class="panel-foot caption text--secondary">'))
-
-  assert.equal(f.HISTORY_DAYS, 365, 'the history the yearly figures scale to is 365 days')
-  assert.ok(from >= 0 && /<div class="panel-foot caption text--secondary">/.test(foot), 'the sources panel has a footer')
-  assert.ok(/^<div class="panel-foot caption text--secondary">Use it to /.test(foot), 'it opens with what the panel is for')
-  assert.ok(/The save keeps 365 days of the log/.test(foot), `it states the 365 days: ${foot.slice(0, 120)}`)
-  assert.ok(/drops a row a year old or older when it saves/.test(foot), 'and the row it drops')
-  assert.ok(/the 365 d window is the whole history/.test(foot), 'and what the longest window holds')
-  assert.ok(/a log that spans less than a year is scaled to a year by the time it spans/.test(foot), 'and how a shorter log is read')
-  assert.ok(/by its Income flag in the wealth use table, never by a list kept in the app/.test(foot), 'and that the sides come from the table')
-  assert.ok(/engineering, ordnance and ground unit projects and Lost to Independence are marked as spending/.test(foot), 'and which uses of the item the table marks as spending')
-  assert.ok(!/\b(I|we|you|your|our)\b/i.test(foot.replace(/<[^>]*>/g, '')), 'in the impersonal voice')
-  assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(foot), 'with no release number')
-
-  const help = g.PAGE_HELP['/finances']
-
-  assert.ok(help.usage.some((line) => /the save keeps no more than 365 d of the log/.test(line)), `the page help states the retention: ${help.usage[0]}`)
-  assert.ok(help.usage.some((line) => /by its Income flag in the wealth use table/.test(line)), 'and where the sides come from')
+  const notice = guide.FINANCE_NOTICES.retention
+  const detail = guide.FINANCE_TOPICS.flatMap(({ cards }) => cards).find(({ anchor }) => anchor === 'finances.sources').detail
+  assert.equal(f.HISTORY_DAYS, 365, 'the yearly scaling uses 365 days')
+  assert.ok(card.includes('{{ financeNotices.retention }}'), 'the retention limit stays visible at the yearly figures')
+  assert.ok(/The save keeps 365 days of the log/.test(notice), 'the retained span')
+  assert.ok(/drops a row a year old or older when it saves/.test(notice), 'the dropped row')
+  assert.ok(/the 365 d window is the whole history/.test(notice), 'the longest window')
+  assert.ok(/a log that spans less than a year is scaled to a year by the time it spans/.test(notice), 'the scaling')
+  assert.ok(/Classification follows the Income flag in the wealth use table, never an app-owned list/.test(detail), 'classification from the save')
+  assert.ok(/Engineering, ordnance and ground unit projects and Lost to Independence are spending uses/.test(detail), 'the classified uses')
+  assert.ok(!/\b(I|we|you|your|our)\b/i.test(notice + detail), 'impersonal voice')
+  assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(notice + detail), 'no release number')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -421,11 +417,11 @@ const FAULTS = [
   { name: 'the page reads the last 30 days of the log only', target: 'financesPage', from: '${HISTORY_DAYS * SECONDS_PER_DAY}', to: '${30 * SECONDS_PER_DAY}', fails: ['page'] },
   { name: 'the page puts the spending uses under Income', target: 'financesPage', from: 'items: categories.filter((category) => !category.income).sort', to: 'items: categories.filter((category) => category.income).sort', fails: ['page'] },
   { name: 'the page keeps a list of the project use ids', target: 'financesPage', from: 'const WINDOW_DAYS = [30, 90, 180, 365]', to: 'const WINDOW_DAYS = [30, 90, 180, 365]\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
-  { name: 'the page states no retention of the log', target: 'financesPage', from: FOOT_RETENTION, to: '', fails: ['retention'] },
-  { name: 'the page states 366 days of the log', target: 'financesPage', from: 'The save keeps 365 days of the log', to: 'The save keeps 366 days of the log', fails: ['retention'] },
-  { name: 'the page states no source of the sides', target: 'financesPage', from: 'by its Income flag in the wealth use table, never by a list kept in the app', to: 'by the app', fails: ['retention'] },
-  { name: 'the sources panel has no footer', target: 'financesPage', from: '<div class="panel-foot caption text--secondary">Use it to see which uses earn and which spend', to: '<div class="caption text--secondary">See which uses earn and which spend', fails: ['retention'] },
-  { name: 'the page help leaves the retention out', target: 'glossary', from: '; the save keeps no more than 365 d of the log', to: '', fails: ['retention'] },
+  { name: 'the guide states no retention of the log', target: 'guide', from: FOOT_RETENTION, to: '', fails: ['retention'] },
+  { name: 'the guide states 366 days of the log', target: 'guide', from: 'The save keeps 365 days of the log', to: 'The save keeps 366 days of the log', fails: ['retention'] },
+  { name: 'the guide states no source of the sides', target: 'guide', from: 'Classification follows the Income flag in the wealth use table, never an app-owned list', to: 'Classification follows the app', fails: ['retention'] },
+  { name: 'the sources panel hides the retention limit', target: 'financesPage', from: '{{ financeNotices.retention }}', to: '', fails: ['retention'] },
+  { name: 'the guide leaves the dropped row out', target: 'guide', from: 'drops a row a year old or older when it saves', to: 'keeps rows', fails: ['retention'] },
   { name: 'the shipping runway keeps a list of the project use ids', target: 'runway', from: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY', to: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
   { name: 'the treasury log names Lost to Independence in its code', target: 'anchors', from: 'import { isChain } from \'./history\'', to: 'import { isChain } from \'./history\'\nconst LOST = \'Lost to Independence\'', fails: ['scan'] },
 ]

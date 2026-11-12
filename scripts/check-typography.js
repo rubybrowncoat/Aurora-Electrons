@@ -755,6 +755,7 @@ const mount = (cut) => {
     <div class="v-input" id="fx-fits-field"><div class="v-input__slot"><div id="fx-fits-text" style="width:300px;${cut}">Fits</div><input id="fx-fits-input" readonly aria-describedby="fx-note-other"></div></div>
     <button id="fx-named" style="display:block;width:70px;overflow:hidden"><span id="fx-named-text" style="display:block;width:70px;${cut}">Save everything now</span></button>
     <button id="fx-labelled" aria-label="Save" style="display:block;width:70px;overflow:hidden"><span style="display:block;width:70px;${cut}">Save everything now</span></button>
+    <button id="fx-help" data-help-trigger style="display:block;width:60px;${cut}">Full value carried by shared help</button>
   `
   document.querySelector('.v-application').appendChild(holder)
 }
@@ -778,7 +779,7 @@ const fixtures = async (page) => {
   const note = await titleAt(page, await hoverOn(page, '#fx-note-value'))
   const value = await textOf(page, '#fx-note-value')
 
-  expect('pointer: a cut value under a title of the page shows the value and keeps the page title', Boolean(note) && note.startsWith(value) && note.includes('Estimated: from the survey of twelve systems'), JSON.stringify(note))
+  expect('pointer: a cut value reveals only its full value, without merging explanatory ancestor titles', note === value && !note.includes('Estimated: from the survey of twelve systems'), JSON.stringify(note))
 
   const own = await titleAt(page, await hoverOn(page, '#fx-page'))
 
@@ -941,6 +942,12 @@ const fixtures = async (page) => {
 
   expect('keyboard: a button named by a shorter label is described by the popup', labelled.text === 'Save everything now' && labelled.tied, JSON.stringify(labelled))
   await page.evaluate(() => document.getElementById('fx-labelled').blur())
+  expect('pointer: a shared-help trigger gets no native reveal', (await titleAt(page, await hoverOn(page, '#fx-help'))) === null)
+  await page.evaluate(() => { const control = document.getElementById('fx-help'); control.onkeydown = (event) => { if (event.key === 'Escape') control.dataset.escaped = 'yes' }; control.focus() })
+  await page.waitForTimeout(150)
+  expect('keyboard: a shared-help trigger gets no independent cut-text popup', (await tip('#fx-help')).text === null)
+  await page.keyboard.press('Escape')
+  expect('keyboard: no cut-text popup leaves Escape unconsumed', await page.locator('#fx-help').getAttribute('data-escaped') === 'yes')
 
   await page.evaluate(() => document.getElementById('ae-fixture').remove())
 

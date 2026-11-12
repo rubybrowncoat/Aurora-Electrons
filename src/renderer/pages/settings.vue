@@ -265,6 +265,7 @@ import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
 import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
+import { SETTINGS_TOPICS } from '../utilities/guide/settings'
 import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
 import { KIND_LABELS, MAX_BYTES as FILE_BYTES, appearanceFileName } from '../utilities/appearance-file'
 import { ACKNOWLEDGEMENT_WORDS } from '../utilities/appearance-contrast'
@@ -327,18 +328,7 @@ export default {
     return {
       // The settings file as last read; the counts come from it.
       stored: {},
-      guideTopics: [
-        {
-          title: 'Settings',
-          subtitle: 'Display, number format, computer-run empires, theme, export/import.',
-          cards: [
-            { title: 'Display', body: 'Thousands separator and whether computer-run empire data can be opened. Both apply at once and are kept in the settings file.' },
-            { title: 'Reset views', body: 'Reset remembered views to each page defaults. App-wide, except empire-specific things kept per empire.' },
-            { title: 'Theme', body: 'Try a preset or theme and return to a plain theme. System follows the OS. Apply keeps it; Cancel returns to kept.' },
-            { title: 'Export / import', body: 'Carry preferences to another copy. A file holds only chosen categories. Whole file checked before writing.' },
-          ],
-        },
-      ],
+      guideTopics: SETTINGS_TOPICS,
       spyNPR: false,
       // The reset waiting for its confirmation: { scope, title, text }.
       pending: null,
