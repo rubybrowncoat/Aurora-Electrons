@@ -208,6 +208,7 @@ import ShippingRunway from '../components/finances/ShippingRunway.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import loadState from '../mixins/load-state'
+import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { gameTime } from '../utilities/aurora'
@@ -265,6 +266,7 @@ export default {
   components: { ChartCanvas, LoadState, ProvenanceMark, SeriesKey, ShippingRunway },
   mixins: [
     loadState(INPUT_LABELS),
+    guideTopics,
     persistedView({
       windowDays: { key: 'financesWindowDays', default: 365 },
       flowsView: { key: 'financesFlowsView', default: 'chart', valid: oneOf(FLOWS_VIEWS) },
@@ -282,6 +284,18 @@ export default {
       tariffCategory: 'tradeGood',
       tariffQuantity: '100',
       tariffDistance: '5',
+      guideTopics: [
+        {
+          id: 'finances.overview',
+          title: 'Finances',
+          subtitle: 'Wealth use, treasury movement, civilian shipping.',
+          cards: [
+            { title: 'Uses', body: 'Which uses earn and which spend, and what each is worth over a year. Each use sits on a side by its Income flag in the wealth use table.' },
+            { title: 'Treasury movement', body: 'Find spans where the treasury moved by something the log does not hold. Residual of 0 means the log accounts for the whole change.' },
+            { title: 'Civilian shipping', body: 'Read a payout against logged civilian flows without mixing the two. The save keeps 365 days of the log.' },
+          ],
+        },
+      ],
     }
   },
   computed: {

@@ -263,5 +263,6 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && keyed && keyed.popup.isConnected) {
     keyed.dismissed = true
     hide(keyed)
+    event.stopPropagation()
   }
 }, { capture: true, passive: true })

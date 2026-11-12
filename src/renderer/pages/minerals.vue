@@ -4,7 +4,7 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div class="toolbar">
+        <div v-guide-anchor="'minerals.toolbar'" class="toolbar">
           <div class="tool tool--mineral">
             <div class="tool__label caption text--secondary">Mineral</div>
             <v-select v-model="focusId" :items="mineralItems" item-text="name" item-value="id" aria-label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
@@ -54,7 +54,7 @@
 
         <v-row>
           <v-col cols="12" xl="7">
-            <v-card class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
+            <v-card v-guide-anchor="'minerals.by-mineral'" class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
               <div class="panel-head">
                 <span>By mineral<provenance-mark rule="minerals.colonyStock" /></span>
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
@@ -115,7 +115,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="5">
-            <v-card class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
+            <v-card v-guide-anchor="'minerals.map'" class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
               <div class="panel-head">
                 <span>Deposits by system</span>
                 <span class="legend">
@@ -132,7 +132,7 @@
           </v-col>
         </v-row>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
+        <v-card v-guide-anchor="'minerals.deposits'" class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} deposits` : 'Bodies with deposits' }}<provenance-mark rule="minerals.potential" /></span>
             <span class="head-tools">
@@ -283,7 +283,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
+        <v-card v-guide-anchor="'minerals.orbital'" class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
           <div class="panel-head">
             <span>Civilian mining candidates<provenance-mark rule="minerals.cmcCandidate" /></span>
             <span class="head-tools body-2">
@@ -380,7 +380,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each system's civilian mining potential and the wealth its complexes move." elevation="1">
+        <v-card v-guide-anchor="'minerals.cmc-systems'" class="panel" data-summary="Compare each system's civilian mining potential and the wealth its complexes move." elevation="1">
           <div class="panel-head">
             <span>Civilian mining by system<provenance-mark rule="cmcSummary.system" /></span>
             <span class="head-tools body-2">
@@ -419,7 +419,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
+        <v-card v-guide-anchor="'minerals.colonies'" class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} in the colonies` : 'Minerals in the colonies' }}<provenance-mark rule="minerals.colonyStock" /></span>
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
@@ -486,7 +486,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
+        <v-card v-guide-anchor="'minerals.cmc-policy'" class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining policy<provenance-mark rule="cmcPolicy.choice" /></span>
             <span class="head-tools body-2">
@@ -575,6 +575,7 @@ import StatTiles from '../components/page/StatTiles.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
@@ -658,6 +659,7 @@ export default {
     capabilityGates,
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       focusId: { key: 'mineralsFocus', default: 0, scope: 'race', valid: oneOf(MINERALS.map((mineral) => mineral.id)) },
@@ -683,6 +685,29 @@ export default {
       selectedSystemIds: [],
       selectedBodies: [],
       selectedRows: [],
+      guideTopics: [
+        {
+          id: 'minerals.overview',
+          title: 'Mineral breakdown',
+          subtitle: 'Deposits to mine, and stock against reserves and queues in each colony.',
+          cards: [
+            { title: 'Choosing the mineral and the systems', body: 'The mineral picked scopes every figure on the page. Systems narrows the ground counts; a pick from the map or a row replaces the whole-system view until it is cleared.', anchor: 'minerals.toolbar' },
+            { title: 'By mineral', body: 'One row per mineral: what is in the chosen systems, how much is mined, what the race holds and what colonies still need. A dash is a figure the save does not record, never 0.', anchor: 'minerals.by-mineral' },
+            { title: 'Where to mine', body: 'Surveyed bodies ranked by the deposit of the picked mineral and how easily it can be worked, with the map beside them.', anchor: 'minerals.deposits' },
+            { title: 'Colony stocks', body: 'What each colony holds of the picked mineral against its own reserve and its build queues, and the shortfall behind a queue that exceeds the stock.', anchor: 'minerals.colonies' },
+          ],
+        },
+        {
+          id: 'minerals.cmc',
+          title: 'Civilian mining complexes',
+          subtitle: 'System potential, and the purchase or tax policy at colonies with complexes.',
+          cards: [
+            { title: 'Bodies for complexes', body: 'Surveyed bodies that could host a civilian mining complex, by the reserve in their deposits and how easily they can be reached.', anchor: 'minerals.orbital' },
+            { title: 'System potential', body: 'Each surveyed system\'s civilian mining potential and the wealth its complexes move, sorted by the chosen ranking.', anchor: 'minerals.cmc-systems' },
+            { title: 'Policy per colony', body: 'Complexes that produce: what the colony buys and at what price, and the tax the race takes. Acknowledging a policy change here records it on the site; the game is untouched.', anchor: 'minerals.cmc-policy' },
+          ],
+        },
+      ],
       depositExpanded: [],
       colonyExpanded: [],
       pageSizes: PAGE_SIZES,
