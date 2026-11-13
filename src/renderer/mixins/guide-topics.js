@@ -1,7 +1,7 @@
 import { clearAnchors } from '../utilities/guide/anchor-registry'
 import { publishTopics } from '../utilities/guide/registration'
 
-// Route pages own guide topics. Selectors choose literal copy from values already held by the page; anchor availability comes from the registry, not from selecting or removing cards.
+// A route page owns its guide topics and publishes them under its own owner, so topics of pages mounted together never replace each other. Selectors choose literal copy from values already held by the page; anchor availability comes from the registry, not from selecting or removing cards.
 export default {
   data () {
     // The id of this instance as a guide owner; anchors and topics registered under it, and it alone, can clear them.
@@ -17,7 +17,6 @@ export default {
   watch: {
     guideTopics: 'registerGuideTopics',
     guideState: { handler: 'registerGuideTopics', deep: true },
-    '$route.path': 'registerGuideTopics',
   },
   beforeDestroy () {
     this.$store.commit('guide/clearTopics', this.guideOwner)
@@ -29,7 +28,7 @@ export default {
     registerGuideTopics () {
       if (!this.guideTopics) return
 
-      publishTopics(this.$store, { source: this.guideTopics, state: this.guideState, owner: this.guideOwner, key: this.$route.path })
+      publishTopics(this.$store, { source: this.guideTopics, state: this.guideState, owner: this.guideOwner })
     },
   },
 }

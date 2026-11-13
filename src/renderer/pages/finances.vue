@@ -28,14 +28,15 @@
         </v-row>
 
         <template v-if="steps.length">
-          <v-card v-guide-anchor="'finances.cycles'" class="panel" data-summary="Track wealth earned and spent by category in each production cycle, with the net change." elevation="1">
+          <v-card class="panel" data-summary="Track wealth earned and spent by category in each production cycle, with the net change." elevation="1">
             <div class="panel-head">
               <span>Income and spending, every {{ stepLabel }}<provenance-mark :result="ledger.cycle" /><provenance-mark :result="ledger.stepLedger" label /></span>
-              <v-btn-toggle v-model="flowsView" mandatory dense>
+              <v-btn-toggle v-model="flowsView" v-guide-anchor="'finances.cycles.view'" mandatory dense>
                 <v-btn value="chart" small><v-icon small>mdi-chart-bar</v-icon></v-btn>
                 <v-btn value="table" small><v-icon small>mdi-table</v-icon></v-btn>
               </v-btn-toggle>
             </div>
+            <section-guide topic="finances.cycles" />
             <div class="panel-body">
               <template v-if="flowsView === 'chart'">
                 <div class="legend">
@@ -57,12 +58,13 @@
 
           <v-row>
             <v-col cols="12" lg="6">
-              <v-card v-guide-anchor="'finances.sources'" class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares." elevation="1">
+              <v-card class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares." elevation="1">
                 <div class="panel-head">
                   <span>Income and spending by source</span>
                   <span><v-chip small>Per year, last {{ coverageText }}</v-chip><provenance-mark :result="ledger.coverage" /></span>
                 </div>
-                <div class="panel-body">
+                <section-guide topic="finances.sources" />
+                <div v-guide-anchor="'finances.sources.categories'" class="panel-body">
                   <p class="caption text--secondary">{{ financeNotices.retention }}</p>
                   <div v-for="group in categoryGroups" :key="group.label" class="category-group">
                     <div class="category-group-head">
@@ -83,30 +85,32 @@
               </v-card>
             </v-col>
             <v-col cols="12" lg="6">
-              <v-card v-guide-anchor="'finances.treasury'" class="panel" data-summary="Track the treasury balance over the selected window." elevation="1">
+              <v-card class="panel" data-summary="Track the treasury balance over the selected window." elevation="1">
                 <div class="panel-head">
                   <span>Treasury<provenance-mark :result="ledger.treasurySeries" label /></span>
                 </div>
+                <section-guide topic="finances.treasury" />
                 <div class="panel-body">
                   <div v-if="treasurySeriesMissing" class="caption text--secondary">{{ treasurySeriesMissing }}</div>
-                  <chart-canvas v-else type="line" :data="treasuryChart" :options="treasuryOptions" :height="280" label="Treasury balance over the window, worked back from today" />
+                  <chart-canvas v-else v-guide-anchor="'finances.treasury.chart'" type="line" :data="treasuryChart" :options="treasuryOptions" :height="280" label="Treasury balance over the window, worked back from today" />
                 </div>
               </v-card>
             </v-col>
           </v-row>
         </template>
 
-        <v-card v-guide-anchor="'finances.reconciliation'" class="panel" data-summary="Compare stored treasury changes with logged cycles between recorded snapshots." elevation="1">
+        <v-card class="panel" data-summary="Compare stored treasury changes with logged cycles between recorded snapshots." elevation="1">
           <div class="panel-head">
             <span>Treasury against the log<provenance-mark rule="finances.treasuryResidual" label /></span>
             <v-chip small>Every recorded snapshot on this branch</v-chip>
           </div>
+          <section-guide topic="finances.reconciliation" />
           <div class="panel-body">
             <p class="caption text--secondary">{{ financeNotices.residual }}</p>
             <div v-if="anchorCheck.reason" class="caption text--secondary">{{ anchorCheck.reason }}.</div>
             <template v-else>
               <div v-if="anchorCheck.total" class="mb-3">Whole span, {{ date(anchorCheck.total.from) }} to {{ date(anchorCheck.total.to) }}: the treasury changed by <span class="font-weight-medium">{{ signed(anchorCheck.total.storedChange) }}</span>, the logged cycles add up to <span class="font-weight-medium">{{ signed(anchorCheck.total.loggedNet) }}</span>, and the log does not hold <span class="font-weight-medium">{{ residualText(anchorCheck.total.residual) }}</span><provenance-mark :result="anchorCheck.total.result" /></div>
-              <v-data-table :headers="anchorHeaders" :items="anchorRows" item-key="key" :custom-sort="sortSteps" :sort-by.sync="anchorsTable.sortBy" :sort-desc.sync="anchorsTable.sortDesc" :items-per-page.sync="anchorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: anchorPageSizes }" dense>
+              <v-data-table v-guide-anchor="'finances.reconciliation.table'" :headers="anchorHeaders" :items="anchorRows" item-key="key" :custom-sort="sortSteps" :sort-by.sync="anchorsTable.sortBy" :sort-desc.sync="anchorsTable.sortDesc" :items-per-page.sync="anchorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: anchorPageSizes }" dense>
                 <template #[`item.from`]="{ item }">{{ date(item.from) }}</template>
                 <template #[`item.to`]="{ item }">{{ date(item.to) }}</template>
                 <template #[`item.days`]="{ item }">{{ daysText(item.days) }}</template>
@@ -119,11 +123,12 @@
           </div>
         </v-card>
 
-        <v-card v-guide-anchor="'finances.payouts'" class="panel" data-summary="Estimate civilian shipping-line payouts using rates per unit carried and per billion km." elevation="1">
+        <v-card class="panel" data-summary="Estimate civilian shipping-line payouts using rates per unit carried and per billion km." elevation="1">
           <div class="panel-head">
             <span>Civilian shipping-line payouts<provenance-mark rule="civilianTariff.rates" label /></span>
             <v-chip small>{{ tariffVersionText }}</v-chip>
           </div>
+          <section-guide topic="finances.payouts" />
           <div class="panel-body">
             <p class="caption text--secondary">{{ financeNotices.rates }}</p>
             <v-row>
@@ -147,7 +152,7 @@
                 </v-simple-table>
                 <div v-else class="caption text--secondary">{{ tariffGap }}</div>
               </v-col>
-              <v-col cols="12" lg="6">
+              <v-col v-guide-anchor="'finances.payouts.estimate'" cols="12" lg="6">
                 <div class="subtitle-2 mb-1">Worked estimate of a payout</div>
                 <v-row dense>
                   <v-col cols="12" sm="4">
@@ -205,6 +210,7 @@ import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import ShippingRunway from '../components/finances/ShippingRunway.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -265,7 +271,7 @@ const compact = (value) => {
 
 export default {
   name: 'FinancesPage',
-  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SeriesKey, ShippingRunway },
+  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SectionGuide, SeriesKey, ShippingRunway },
   mixins: [
     loadState(INPUT_LABELS),
     guideTopics,

@@ -5,6 +5,7 @@
         <v-col cols="12" md="6" class="d-flex flex-column">
           <v-card class="panel flex-grow-1" data-summary="Set number formatting and whether computer-run empires appear alongside player empires." elevation="1">
             <div class="panel-head"><span>Number format and Computer-run empires</span></div>
+            <section-guide topic="settings.format" />
             <div class="panel-body">
               <div class="setting">
                 <div class="setting__text">
@@ -31,6 +32,7 @@
               <span>Remembered views</span>
               <v-chip small>{{ count(totalCount) }} {{ totalCount === 1 ? 'value' : 'values' }}</v-chip>
             </div>
+            <section-guide topic="settings.views" />
             <div class="panel-body">
               <div class="setting">
                 <div class="setting__text">
@@ -56,6 +58,7 @@
         <v-col cols="12" class="d-flex flex-column">
           <v-card class="panel flex-grow-1" data-summary="Choose the theme, section colours, colour preset, typeface and text size." elevation="1">
             <div class="panel-head"><span>Display</span></div>
+            <section-guide topic="settings.display" />
             <div class="panel-body">
               <div class="setting" data-theme-policy>
                 <div class="setting__text">
@@ -134,6 +137,7 @@
               <span>Export and import preferences</span>
               <v-chip v-if="backup" small>Undo kept</v-chip>
             </div>
+            <section-guide topic="settings.transfer" />
             <div class="panel-body">
               <div class="setting setting--block">
                 <div class="setting__text">
@@ -259,6 +263,7 @@
 import { mapActions, mapGetters, mapState } from 'vuex'
 import Config from 'electron-store'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import AppearanceFile from '../components/settings/AppearanceFile.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
@@ -322,7 +327,7 @@ const download = (text, name) => {
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, FontChoice, PresetCard, PresetReference },
+  components: { AppearanceFile, FontChoice, PresetCard, PresetReference, SectionGuide },
   mixins: [countFormat, guideTopics],
   data() {
     return {

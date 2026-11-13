@@ -44,9 +44,10 @@
             <div class="panel-head">
               <div class="subtitle-2">{{ panel.group.title }} <span class="caption text--secondary">{{ panelCaption(panel) }}<provenance-mark rule="warnings.summary" /></span></div>
             </div>
+            <section-guide topic="warnings.group" :label="panel.group.title" />
 
             <section v-for="section in panel.sections" :key="section.check.key" class="check" :class="{ 'check--muted': section.checkMuted }" :data-check="section.check.key">
-              <div class="check-head">
+              <div v-guide-anchor="'warnings.group.checks'" class="check-head">
                 <v-icon small :color="section.severity.color" :title="section.severity.label" :aria-label="section.severity.label">{{ section.severity.icon }}</v-icon>
                 <span class="check-title">{{ sectionTitle(section) }}</span><provenance-mark :rule="section.check.provenance" />
                 <span v-if="section.newCount" class="new-label">{{ count(section.newCount) }} new</span>
@@ -59,7 +60,7 @@
               </div>
 
               <div v-if="section.failure" class="check-failure caption error--text">Could not be read: {{ section.failure }}. The check reads the save again when it changes.<span v-if="section.keptSnoozes"> {{ count(section.keptSnoozes) }} {{ section.keptSnoozes === 1 ? 'snooze is' : 'snoozes are' }} kept and not evaluated.</span></div>
-              <v-simple-table v-else dense>
+              <v-simple-table v-else v-guide-anchor="'warnings.group.rows'" dense>
                 <template #default>
                   <thead>
                     <tr>
@@ -172,12 +173,14 @@
 <script>
 import { mapGetters, mapState } from 'vuex'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import { readRegistry } from '../utilities/campaign'
@@ -186,6 +189,7 @@ import { campaignStorage } from '../utilities/history'
 import { branchLineage, gameDateText, gameSecondsOf } from '../utilities/history-milestones'
 import { joinLabels, tracked } from '../utilities/load-tracking'
 import { isKnownNumber } from '../utilities/math'
+import { WARNING_TOPICS } from '../utilities/guide/warnings'
 import { describeRule } from '../utilities/provenance'
 import { CHECKS, GROUPS, IDLE_FLEETS_KEY, PARKED_PLACES, SEPARATOR_WORDS, SEVERITIES, checkByKey, checkLabel, describeSignature, normalizeRows } from '../utilities/warnings'
 import { ENDED, REASON_LENGTH, addRecord, emptyStore, endRecords, evaluate, forBranch, makeRecord, pruned, readStamps, readStore, seeded, untilText } from '../utilities/warnings/snoozes'
@@ -228,10 +232,11 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { LoadState, PageLink, ProvenanceMark, StatTiles },
+  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       filters: {
@@ -283,6 +288,8 @@ export default {
     contextKey() {
       return this.racePrefix
     },
+
+    guideTopics() { return WARNING_TOPICS },
 
     // Every read has settled: a read that failed still counts, as its check shows the failure in place of rows (a stale or empty read is never a clean zero).
     ready() {

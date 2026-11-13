@@ -385,7 +385,7 @@ check('retention', 'the sources panel keeps the retention limit visible and its 
   const from = text.lastIndexOf('<v-card', heading)
   const card = text.slice(from, text.indexOf('</v-card>', from))
   const notice = guide.FINANCE_NOTICES.retention
-  const detail = guide.FINANCE_TOPICS.flatMap(({ cards }) => cards).find(({ anchor }) => anchor === 'finances.sources').detail
+  const detail = guide.FINANCE_TOPICS.flatMap(({ cards }) => cards).find(({ anchor }) => anchor === 'finances.sources.categories').detail
   assert.equal(f.HISTORY_DAYS, 365, 'the yearly scaling uses 365 days')
   assert.ok(card.includes('{{ financeNotices.retention }}'), 'the retention limit stays visible at the yearly figures')
   assert.ok(/The save keeps 365 days of the log/.test(notice), 'the retained span')

@@ -179,6 +179,7 @@ const APP_NAMES = new Set([
   'LoadState', // the shared component that shows a read's loading and failed states
   'ProvenanceMark', // the shared component that names the rule behind a figure
   'RaceID', // the saved race key every read is scoped by
+  'SectionGuide', // the shared in-flow guide of a section
   'SeriesKey', // the legend key of a chart series
   'ShippingLineTax', // the tax field of the shipping tax read
   'ShippingRunway', // the panel component the page mounts

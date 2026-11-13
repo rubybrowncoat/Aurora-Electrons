@@ -7,7 +7,6 @@
       <div ref="content" class="ae-help-popover__body" role="dialog" aria-modal="false" tabindex="-1" :aria-label="label">
         <h3 v-if="title" class="ae-help-popover__title">{{ title }}</h3>
         <div class="ae-help-popover__content"><slot /><help-terms v-if="termIds.length" :ids="termIds" /></div>
-        <div v-if="guideTopic" class="ae-help-popover__foot"><button type="button" class="text-button" @click="openGuide">Open in the guide</button></div>
       </div>
     </v-menu>
   </span>
@@ -26,7 +25,6 @@ export default {
     compact: { type: Boolean, default: false },
     title: { type: String, default: '' },
     maxWidth: { type: [Number, String], default: 420 },
-    guideTopic: { type: String, default: null },
     termIds: { type: Array, default: () => [] },
   },
   data () { return { open: false, attachTarget: false } },
@@ -39,7 +37,6 @@ export default {
   beforeDestroy () { removeHelpSurface(this) },
   methods: {
     onHelpEscape () { this.open = false; this.$nextTick(() => this.$refs.trigger && this.$refs.trigger.isConnected && this.$refs.trigger.focus()); return true },
-    openGuide () { this.open = false; this.$store.dispatch('guide/openTopic', { topicId: this.guideTopic }) },
   },
 }
 </script>
@@ -51,5 +48,4 @@ export default {
 .ae-help-popover__body { padding: 10px 12px; }
 .ae-help-popover__title { margin: 0 0 6px; font-size: calc(13px * var(--ae-font-scale)); }
 .ae-help-popover__content { white-space: pre-line; font-size: calc(12px * var(--ae-font-scale)); line-height: 1.4; }
-.ae-help-popover__foot { margin-top: 8px; }
 </style>

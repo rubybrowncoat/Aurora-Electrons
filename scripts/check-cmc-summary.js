@@ -254,7 +254,7 @@ const panel = (ctx) => {
 
     return card.length > 0 && summary && summary[1].length > 20 && card.includes('<div class="panel-foot caption text--secondary">') && card.includes('Use it to ') && !RELEASE.test(card) ? true : short(card.slice(0, 200))
   })
-  add('panel: the summary panel registers the guide anchor its topic points at', () => card.includes(`v-guide-anchor="'minerals.cmc-systems'"`) && text.includes("anchor: 'minerals.cmc-systems'") ? true : short([card.slice(0, 200), /anchor: 'minerals\.cmc-systems'/.test(text)]))
+  add('panel: the summary panel hosts its section guide and registers the table anchor its topic points at', () => card.includes('<section-guide topic="minerals.cmc-systems" />') && card.includes('v-guide-anchor="\'minerals.cmc-systems.table\'"') ? true : short([card.slice(0, 200), card.includes('<section-guide topic="minerals.cmc-systems" />')]))
   add('panel: the table shows the summary rows and keeps the tab\'s sort, by name until the reader picks a column', () => card.includes(':items="summary.rows"') && card.includes(':custom-sort="sortNullLast"') && card.includes(':sort-by.sync="summaryTable.sortBy"') && card.includes(':sort-desc.sync="summaryTable.sortDesc"') ? true : short(card.slice(0, 300)))
   add('panel: every column carries its rule\'s mark, and a figure that is not known shows a dash with its mark', () => {
     const script = require('vue/compiler-sfc').parse({ source: text }).script.content

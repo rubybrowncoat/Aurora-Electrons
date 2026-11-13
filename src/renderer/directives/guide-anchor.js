@@ -2,14 +2,14 @@ import Vue from 'vue'
 
 import { registerAnchor, unregisterAnchor } from '../utilities/guide/anchor-registry'
 
-// v-guide-anchor — registers an element as a guide anchor: the area a guide card's numbered explanation and its
+// v-guide-anchor — registers an element as a guide anchor: the part a section guide's numbered explanation and its
 // Locate button point at. The directive binds the element it is used on, so the anchor is the real area (a panel,
-// a header, a table) instead of a wrapper span sitting inside flex and table layouts.
+// a control, a table) instead of a wrapper span sitting inside flex and table layouts.
 //
 // The owner is the guide-context component that carries `guideOwner` (the `mixins/guide-topics` mixin), found up
 // the component chain, so a page's anchors clear with that page and never with a replacement registered later.
-// An anchor id belongs to one element at a time: a re-used id takes over the registration, so a highlight can
-// never land on a stale neighbour instance.
+// An id may name several elements, one per drawn copy of a templated section; a guide resolves it inside its own
+// section (anchor-registry.js), so a highlight never lands on a sibling instance or on a stale element.
 
 const REGISTRATION = Symbol('guide-anchor')
 

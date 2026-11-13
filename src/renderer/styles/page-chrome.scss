@@ -225,11 +225,6 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
 // Guide locate highlight.
 .guide-located { outline: 3px solid var(--ae-primary); outline-offset: 2px; }
 
-// Reserve space for the guide dock so it never hides page content.
-.v-main > .v-main__wrap > .container.container--fluid {
-  padding-bottom: calc(16px + var(--guide-space, 0px));
-}
-
 .ae-help-popover.v-menu__content {
   background: rgb(from var(--ae-card) r g b / 1);
   color: var(--ae-ink);

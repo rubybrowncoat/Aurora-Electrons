@@ -55,9 +55,6 @@
         <span class="hidden-xs-only">Go to page</span>
         <kbd class="hidden-xs-only">Ctrl K</kbd>
       </div>
-      <v-btn text small class="guide-toggle" data-guide-toggle :aria-pressed="guideOpen ? 'true' : 'false'" @click="toggleGuide">
-        <v-icon small class="mr-1">mdi-help-circle-outline</v-icon>Guide
-      </v-btn>
 
       <help-tooltip :text="lampTitle" placement="bottom"><template #activator="{ on, attrs }"><v-btn icon :aria-label="lampTitle" :data-theme-toggle="appearance.mode === 'dark' ? 'light' : 'dark'" v-bind="attrs" v-on="on" @click="switchTheme"><v-icon>{{ appearance.mode === 'dark' ? 'mdi-lightbulb-on-outline' : 'mdi-lightbulb-on' }}</v-icon></v-btn></template></help-tooltip>
 
@@ -89,7 +86,6 @@
           <router-view :key="$route.path" />
         </template>
         <section-nav :style="pageStyle" />
-        <guide-dock />
       </v-container>
     </v-main>
 
@@ -117,7 +113,6 @@ import SaveStatus from '../components/navigation/SaveStatus.vue'
 import SectionFlyout from '../components/navigation/SectionFlyout.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
-import GuideDock from '../components/guide/GuideDock.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
@@ -136,7 +131,6 @@ const FLYOUT_CLOSE_DELAY = 220
 export default {
   components: {
     CapabilityState,
-    GuideDock,
     HelpTooltip,
     EmpireAvatar,
     EmpireList,
@@ -249,11 +243,6 @@ export default {
     },
     pageStyle () {
       return this.currentSection ? this.currentSection.style : this.neutralStyle
-    },
-
-    // Whether the contextual guide is open (store/guide.js); the toggle shows it pressed while it is.
-    guideOpen () {
-      return this.$store.state.guide.open
     },
 
     showTabs () {
@@ -425,9 +414,6 @@ export default {
     openPalette () {
       this.flyoutId = null
       this.paletteOpen = true
-    },
-    toggleGuide () {
-      this.$store.dispatch('guide/toggle')
     },
 
     onKeydown (event) {

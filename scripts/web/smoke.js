@@ -136,9 +136,7 @@ const LAYOUT_CHECK = () => {
       problems.push(`summary: section "${title.slice(0, 40)}" has no data-summary`)
     }
     if (document.documentElement.hasAttribute('data-smoke-guide') && title && !panel.parentElement.closest('.panel') && panel.getClientRects().length) {
-      const id = panel.getAttribute('data-guide-anchor')
-      const cards = window.$app.$store.state.guide.topics.flatMap(({ cards }) => cards)
-      if (!id || !cards.some(({ anchor }) => anchor === id)) problems.push(`guide: section "${title.slice(0, 40)}" has no anchor or card`)
+      if (![...panel.children].some((child) => child.matches('.section-guide'))) problems.push(`guide: section "${title.slice(0, 40)}" hosts no section guide`)
     }
   })
 
@@ -285,37 +283,79 @@ const run = async () => {
 
       if (GUIDE) {
         await page.evaluate(() => document.documentElement.setAttribute('data-smoke-guide', ''))
-        if (!(await page.locator('.guide-dock').isVisible())) await page.locator('[data-guide-toggle]').click()
-        await page.locator('.guide-dock').waitFor()
-        const topicCount = await page.locator('.topic-tab').count()
-        for (let topic = 0; topic < topicCount; topic++) {
-          await page.locator('.topic-tab').nth(topic).click()
-          const guideProblems = await page.evaluate(async () => {
-            const { readAnchors } = await import('./utilities/guide/anchor-registry.js')
-            const anchors = readAnchors()
-            const state = window.$app.$store.state.guide
-            const current = state.topics.find(({ id }) => id === state.topicId)
-            const errors = []
-            Object.entries(anchors).forEach(([id, { el }]) => {
-              if (!document.contains(el) || el.getAttribute('data-guide-anchor') !== id) errors.push(`guide: registered anchor ${id} lacks its DOM identity or has a wrong target`)
-            })
-            ;(current ? current.cards : []).forEach((card, index) => {
-              if (!card.anchor) return
-              const entry = anchors[card.anchor]
-              const mounted = entry && document.contains(entry.el) && entry.el.getClientRects().length
-              const shown = document.querySelectorAll('.guide-card')[index]
-              if (!mounted && (!shown || !shown.querySelector('.guide-unavailable') || shown.querySelector('.guide-unavailable').textContent.trim() !== 'Not on this screen' || (shown.querySelector('.text-button') && shown.querySelector('.text-button').textContent.trim() === 'Locate'))) errors.push(`guide: ${card.anchor} is unavailable without truthful copy`)
-              if (mounted && entry.el.getAttribute('data-guide-anchor') !== card.anchor) errors.push(`guide: ${card.anchor} resolves to the wrong target`)
-            })
-            return errors
-          })
-          problems.push(...guideProblems)
-        }
-        if (topicCount) await page.locator('.topic-tab').first().click()
+        const before = await page.evaluate(() => document.documentElement.scrollHeight)
+        // Every guide is opened through the page index, the one control that opens them all.
+        await page.getByRole('button', { name: /^About / }).click()
+        await page.getByRole('button', { name: 'Open every guide', exact: true }).click()
+        await page.keyboard.press('Escape')
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        const measured = await page.evaluate(() => ({ height: document.querySelector('.guide-dock').offsetHeight, space: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--guide-space')) }))
-        if (!(Math.abs(measured.space - measured.height - 24) <= 1)) problems.push(`guide: reservation ${measured.space}px does not track dock ${measured.height}px plus its 24px clearance`)
-        console.log(`guide ${route}: dock=${measured.height}px reserved=${measured.space}px topics=${topicCount}`)
+        await page.waitForTimeout(300)
+        const guide = await page.evaluate(() => {
+          const errors = []
+          const sections = []
+          const owner = window.$app.$router.currentRoute.matched.map((record) => record.instances.default).find((vm) => vm && vm.guideOwner)
+          const roots = [...document.querySelectorAll('.section-guide')]
+          roots.forEach((root) => {
+            const topic = root.dataset.guideTopic
+            const host = root.parentElement
+            const region = root.querySelector('.section-guide__region')
+            const box = host.getBoundingClientRect()
+            const definition = owner ? window.$app.$store.getters['guide/topicOf'](owner.guideOwner, topic) : null
+            if (!region) { errors.push(`guide: ${topic} did not open`); return }
+            const area = region.getBoundingClientRect()
+            if (area.left < box.left - 1 || area.right > box.right + 1) errors.push(`guide: ${topic} region spans ${Math.round(area.left)} to ${Math.round(area.right)} outside its section ${Math.round(box.left)} to ${Math.round(box.right)}`)
+            const items = region.querySelectorAll('.section-guide__item').length
+            const compact = region.classList.contains('section-guide__region--compact')
+            const absent = (region.querySelector('.section-guide__unavailable > button') || { textContent: '' }).textContent.match(/\((\d+)\)/)
+            const unavailable = absent ? Number(absent[1]) : 0
+            const cards = definition ? definition.cards.length : 0
+            // A compact region shows one item at a time behind its strip; the strip carries every item.
+            const listed = compact ? region.querySelectorAll('.section-guide__chip').length : items
+            if (listed + unavailable !== cards) errors.push(`guide: ${topic} lists ${listed} and withholds ${unavailable} of ${cards} cards`)
+            const parts = definition ? definition.cards.filter((card) => card.anchor && card.anchor.startsWith(`${topic}.`)).length : 0
+            const marks = host.querySelectorAll('.section-guide__mark').length
+            if (marks + unavailable < parts) errors.push(`guide: ${topic} has ${parts} part anchors but ${marks} marks and ${unavailable} reasons`)
+            const marksOutside = [...host.querySelectorAll('.section-guide__mark')].filter((mark) => { const spot = mark.getBoundingClientRect(); return spot.left < box.left - 1 || spot.right > box.right + 1 || spot.top < box.top - 1 || spot.bottom > box.bottom + 1 }).length
+            if (marksOutside) errors.push(`guide: ${topic} draws ${marksOutside} marks outside its section`)
+            sections.push({ topic, height: Math.round(area.height), compact, listed, unavailable, marks })
+          })
+          if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) errors.push(`guide: opening every guide adds a horizontal scroll (${document.documentElement.scrollWidth} of ${document.documentElement.clientWidth})`)
+          return { errors, sections, roots: roots.length }
+        })
+        problems.push(...guide.errors)
+        // Nothing of a guide may stand above the app bar or the section tabs: with every guide element hit-testable for the moment, the 8 px grid over the bar finds only chrome on top, at the top, middle and end of the page.
+        let stray = 0
+        for (const place of [0, 0.5, 1]) {
+          await page.evaluate((place) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * place), place)
+          await page.waitForTimeout(150)
+          stray += await page.evaluate(() => {
+            const probe = document.createElement('style')
+            probe.textContent = '.section-guide, .section-guide * { pointer-events: auto !important }'
+            document.head.appendChild(probe)
+            const box = document.querySelector('.v-app-bar').getBoundingClientRect()
+            let count = 0
+            for (let y = Math.max(1, Math.ceil(box.top)); y < box.bottom - 1; y += 8) {
+              for (let x = 1; x < box.right - 1; x += 8) {
+                const stack = document.elementsFromPoint(x, y)
+                const guideAt = stack.findIndex((el) => el.closest('.section-guide'))
+                const chromeAt = stack.findIndex((el) => el.closest('.v-app-bar, .v-navigation-drawer'))
+                if (guideAt !== -1 && (chromeAt === -1 || guideAt < chromeAt)) count++
+              }
+            }
+            probe.remove()
+            return count
+          })
+        }
+        if (stray) problems.push(`guide: ${stray} sampled points of the app bar and section tabs are covered by a guide element`)
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.screenshot({ path: path.join(OUT, `guide-${route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')}${viewport ? '-' + viewport.label : ''}.png`) })
+        await page.getByRole('button', { name: /^About / }).click()
+        await page.getByRole('button', { name: 'Close every guide', exact: true }).click()
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(300)
+        const after = await page.evaluate(() => document.documentElement.scrollHeight)
+        if (Math.abs(after - before) > 1) problems.push(`guide: closing every guide leaves the page ${after} px tall against ${before} px before`)
+        console.log(`guide ${route}: sections=${guide.roots} regions=${JSON.stringify(guide.sections.map(({ topic, height, compact, listed, unavailable, marks }) => ({ topic, height, compact, listed, unavailable, marks })))} height ${before} -> ${after}`)
       }
       // A route with a query (`/propulsion?class=12`) names its file without the characters Windows refuses (`propulsion_class=12`).
       const name = route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')

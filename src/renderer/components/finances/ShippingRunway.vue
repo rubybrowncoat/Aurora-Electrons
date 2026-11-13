@@ -1,11 +1,12 @@
 <template>
-  <v-card v-guide-anchor="'finances.shipping'" class="panel shipping-runway" data-summary="Compare when the treasury runs out under civilian shipping scenarios." elevation="1">
+  <v-card class="panel shipping-runway" data-summary="Compare when the treasury runs out under civilian shipping scenarios." elevation="1">
     <div class="panel-head">
       <span>Treasury runway under shipping scenarios<provenance-mark rule="shippingRunway.exhaustion" label /></span>
       <v-btn-toggle v-model="horizon" mandatory dense aria-label="Horizon in years">
         <v-btn v-for="span in horizons" :key="span" :value="span" small>{{ span }} y</v-btn>
       </v-btn-toggle>
     </div>
+    <section-guide topic="finances.shipping" />
     <div v-if="taxState.loading || taxState.failed" class="px-4 py-2">
       <load-state :failed="taxState.failed" :error="taxState.error" :loading="taxState.loading" @retry="$emit('retry')" />
     </div>
@@ -57,7 +58,7 @@
       <div v-if="model.taxRate.value === null" class="caption warning--text">{{ limitationText(model.taxRate) }}</div>
       <p class="caption text--secondary">{{ financeNotices.tax }}</p>
 
-      <div v-guide-anchor="'finances.assumptions'" class="d-flex flex-wrap align-center mt-4 mb-2">
+      <div v-guide-anchor="'finances.shipping.assumptions'" class="d-flex flex-wrap align-center mt-4 mb-2">
         <v-chip small label color="warning" outlined class="mr-2">Estimated</v-chip>
         <span class="subtitle-2">Scenario assumptions</span>
       </div>
@@ -100,7 +101,7 @@
         <v-chip small label color="warning" outlined class="mr-2">Estimated</v-chip>
         <span class="subtitle-2">Reserves under each scenario, {{ horizon }}-year horizon</span>
       </div>
-      <v-simple-table dense class="shipping-table">
+      <v-simple-table v-guide-anchor="'finances.shipping.scenarios'" dense class="shipping-table">
         <thead>
           <tr>
             <th>Scenario</th>
@@ -200,6 +201,7 @@
 import ChartCanvas from '../charts/ChartCanvas.vue'
 import SeriesKey from '../charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../charts/theme'
+import SectionGuide from '../guide/SectionGuide.vue'
 import HelpMarker from '../help/HelpMarker.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
@@ -235,7 +237,7 @@ const blankLine = () => ({ id: ++lineCount, category: PLAN_CATEGORIES[0], quanti
 
 export default {
   name: 'ShippingRunway',
-  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SeriesKey },
+  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SectionGuide, SeriesKey },
   mixins: [
     persistedView({
       horizon: { key: 'financesShippingHorizon', default: DEFAULT_HORIZON, valid: oneOf(HORIZONS) },

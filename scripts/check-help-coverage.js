@@ -33,6 +33,8 @@ const TITLE_PROPS = [
   { file: 'layouts/default.vue', tags: ['flyout-panel', 'capability-state', 'wip-notice'], reason: 'Heading of the flyout or visible capability notice.' },
   { file: 'components/help/HelpMarker.vue', tags: ['help-popover'], reason: 'Heading inside the deliberately opened shared popover.' },
   { file: 'components/page/ProvenanceMark.vue', tags: ['help-popover'], reason: 'Heading inside the provenance popover.' },
+  { file: 'components/guide/SectionGuide.vue', tags: ['help-popover'], reason: 'Heading inside the definition popover of a section guide.' },
+  { file: 'components/page/SectionNav.vue', tags: ['help-popover'], reason: 'Heading inside the page index popover.' },
 ]
 const FIRST_OR_SECOND_PERSON = /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 const FIRST_PERSON_I = /\bI(?:['’](?:m|ll|ve|d))?\b/
@@ -228,27 +230,27 @@ const overviewAdmission = (record) => {
   return [...problems.values()]
 }
 
+const OVERVIEW_OWNER = 'page-overview'
 const runtimeContext = async () => {
   const Vue = require('vue')
   const Vuex = require('vuex')
   Vue.use(Vuex)
   const registration = await import('../src/renderer/utilities/guide/registration.js')
   const guide = await import('../src/renderer/store/guide.js')
+  const anchors = await import('../src/renderer/utilities/guide/anchor-registry.js')
   const mixin = (await import('../src/renderer/mixins/guide-topics.js')).default
   const finances = await import('../src/renderer/utilities/guide/finances.js')
   const minerals = await import('../src/renderer/utilities/guide/minerals.js')
   const settings = await import('../src/renderer/utilities/guide/settings.js')
+  const warnings = await import('../src/renderer/utilities/guide/warnings.js')
   const store = new Vuex.Store({ modules: { guide: { namespaced: true, ...guide } } })
   const vm = { $store: store, $root: { $store: store }, guideTopics: finances.FINANCE_TOPICS, guideState: {}, guideOwner: 'runtime-fixture', $route: { path: '/finances' } }
-  return { Vue, registration, mixin, finances, minerals, settings, store, vm }
+  return { Vue, registration, anchors, mixin, finances, minerals, settings, warnings, store, vm }
 }
-const readTopics = (store) => ({
-  topics: store.getters['guide/topics'],
-  topicIndex: store.getters['guide/topicIndex'],
-  currentTopic: store.getters['guide/currentTopic'],
-  cards: store.getters['guide/cards'],
-})
-const snapshot = (store) => JSON.stringify({ state: store.state.guide, getters: readTopics(store) })
+// What a reader of one owner gets: the list and one topic of it, both through the stored-list read gate.
+const readOwner = (store, owner, id = '') => ({ topics: store.getters['guide/topicsOf'](owner), topic: store.getters['guide/topicOf'](owner, id) })
+const EMPTY = { topics: [], topic: null }
+const snapshot = (store) => JSON.stringify({ state: store.state.guide, owners: Object.fromEntries(Object.keys(store.state.guide.lists).map((owner) => [owner, store.getters['guide/topicsOf'](owner)])) })
 const runtimeLine = (value) => console.log('RUNTIME_CASE ' + JSON.stringify(value))
 const runRuntimeCase = async ({ row = 'probe', origin = 'reviewer', expression, expected = 'refusal', context = null }) => {
   const ctx = context || await runtimeContext()
@@ -257,8 +259,8 @@ const runRuntimeCase = async ({ row = 'probe', origin = 'reviewer', expression, 
   vm.$route.path = '/finances'
   mixin.methods.registerGuideTopics.call(vm)
   const before = snapshot(store)
-  const list = store.state.guide.topics
-  const memory = store.state.guide.memory
+  const lists = store.state.guide.lists
+  const list = lists[vm.guideOwner]
   const diagnostics = []
   const error = console.error
   let thrown = null
@@ -266,11 +268,11 @@ const runRuntimeCase = async ({ row = 'probe', origin = 'reviewer', expression, 
   try {
     try { runInNewContext(`(function (payload) { "use strict"; ${expression} }).call(vm, vm.payload)`, { vm }) } catch (failure) { thrown = failure }
   } finally { console.error = error }
-  const unchanged = before === snapshot(store) && list === store.state.guide.topics && memory === store.state.guide.memory
+  const unchanged = before === snapshot(store) && lists === store.state.guide.lists && list === store.state.guide.lists[vm.guideOwner]
   const codes = diagnostics.map((args) => args[0])
   const observed = { codes, threw: thrown ? `${thrown.name}: ${thrown.message}` : null, committing: store._committing }
   runtimeLine({ row, origin, expression, expected, observed, unchanged })
-  assert.ok(unchanged, `${row}: state, memory, revision, selection and getter copy stay unchanged`)
+  assert.ok(unchanged, `${row}: state, revision, request and getter copy stay unchanged`)
   assert.equal(store._committing, false, `${row}: Vuex commit bookkeeping is restored`)
   if (expected === 'refusal') {
     assert.equal(thrown, null, `${row}: refusal must not throw`)
@@ -285,7 +287,7 @@ const runRuntimeCase = async ({ row = 'probe', origin = 'reviewer', expression, 
     assert.equal(diagnostics.length, 0)
   }
   store.commit('guide/clearTopics', vm.guideOwner)
-  assert.equal(store.state.guide.topics, registration.NONE, `${row}: current owner still clears after the attempt`)
+  assert.equal(store.getters['guide/topicsOf'](vm.guideOwner), registration.NONE, `${row}: current owner still clears after the attempt`)
   return { ...ctx, observed, unchanged }
 }
 const runOverviewCases = async (context = null) => {
@@ -315,60 +317,100 @@ const runOverviewCases = async (context = null) => {
   console.error = (...args) => diagnostics.push(args)
   try {
     for (const key of pristine.keys()) {
-      registration.publishTopics(store, { source: finances.FINANCE_TOPICS, state: {}, owner: vm.guideOwner, key })
-      assert.equal(JSON.stringify(store.getters['guide/topics'].slice(0, 1)), pristine.get(key), `${key}: mixin path retains admitted overview copy`)
-      registration.publishOverview(store, { owner: vm.guideOwner, key, topics: [{ body: 'VIR_SECRET' }] })
-      const admitted = store.getters['guide/topics']
-      assert.equal(JSON.stringify(admitted), pristine.get(key), `${key}: fallback path retains admitted overview copy`)
-      registration.publishOverview(store, { owner: vm.guideOwner, key })
-      assert.equal(store.getters['guide/topics'], admitted, `${key}: fallback reuses the load-time definition`)
+      // The page feed carries only the page's own topics; the overview is an owner of its own and is never merged into it.
+      registration.publishTopics(store, { source: finances.FINANCE_TOPICS, state: {}, owner: vm.guideOwner })
+      assert.deepEqual(store.getters['guide/topicsOf'](vm.guideOwner), finances.FINANCE_TOPICS, `${key}: mixin path publishes only the page's own topics`)
+      registration.publishOverview(store, { owner: OVERVIEW_OWNER, key, topics: [{ body: 'VIR_SECRET' }] })
+      const admitted = store.getters['guide/topicsOf'](OVERVIEW_OWNER)
+      assert.equal(JSON.stringify(admitted), pristine.get(key), `${key}: page overview owner retains admitted overview copy`)
+      registration.publishOverview(store, { owner: OVERVIEW_OWNER, key })
+      assert.equal(store.getters['guide/topicsOf'](OVERVIEW_OWNER), admitted, `${key}: page overview reuses the load-time definition`)
+      assert.deepEqual(store.getters['guide/topicsOf'](vm.guideOwner), finances.FINANCE_TOPICS, `${key}: the overview owner never replaces the page's list`)
+      store.commit('guide/clearTopics', OVERVIEW_OWNER)
     }
     assert.equal(diagnostics.length, 0, 'failed writes do not poison legitimate publication')
     const forged = glossary.overviewTopicsFor('/finances')
     forged[0].cards[0].body = 'VIR_SECRET'
-    store.state.guide.topics = forged
-    for (let i = 0; i < 2; i++) assert.deepEqual(readTopics(store), { topics: [], topicIndex: 0, currentTopic: null, cards: [] })
+    store.state.guide.lists = { ...store.state.guide.lists, [OVERVIEW_OWNER]: forged }
+    for (let i = 0; i < 2; i++) assert.deepEqual(readOwner(store, OVERVIEW_OWNER, 'finances.overview'), EMPTY)
     assert.deepEqual(diagnostics.map((args) => args[0]), [registration.GUIDE_UNAUTHORIZED_PUBLICATION])
-    runtimeLine({ row: 'R15', origin: 'S0-R6', expression: 'forged overview list assigned to state; all four topic getters read twice', expected: 'no forged copy; one read refusal', observed: { codes: diagnostics.map((args) => args[0]), reads: 8, committing: store._committing }, unchanged: 'admitted getter copy protected' })
-    registration.publishOverview(store, { owner: vm.guideOwner, key: '/finances' })
-    assert.equal(JSON.stringify(store.getters['guide/topics']), pristine.get('/finances'))
-    store.commit('guide/clearTopics', vm.guideOwner)
-    assert.equal(store.getters['guide/topics'], registration.NONE)
+    runtimeLine({ row: 'R15', origin: 'S0-R6', expression: 'forged overview list assigned to state; both owner getters read twice', expected: 'no forged copy; one read refusal', observed: { codes: diagnostics.map((args) => args[0]), reads: 4, committing: store._committing }, unchanged: 'admitted getter copy protected' })
+    registration.publishOverview(store, { owner: OVERVIEW_OWNER, key: '/finances' })
+    assert.equal(JSON.stringify(store.getters['guide/topicsOf'](OVERVIEW_OWNER)), pristine.get('/finances'))
+    store.commit('guide/clearTopics', OVERVIEW_OWNER)
+    assert.equal(store.getters['guide/topicsOf'](OVERVIEW_OWNER), registration.NONE)
     assert.equal(diagnostics.length, 1)
   } finally { console.error = error }
   vm.generatedOverview = glossary.overviewTopicsFor('/finances')
   await runRuntimeCase({ row: 'R16', origin: 'S0-R6', expression: 'this.guideTopics = this.generatedOverview; this.register()', expected: 'registrar error', context: ctx })
   return ctx
 }
+// A stand-in for an element: the registry needs only containment and document order, which a list of them supplies.
+const fakeElements = (names) => {
+  const order = []
+  return names.map((name) => {
+    const element = { name, compareDocumentPosition: (other) => (order.indexOf(element) < order.indexOf(other) ? 4 : 2) }
+    order.push(element)
+    return element
+  })
+}
+const anchorProblems = (anchors) => {
+  const [a, b, c] = fakeElements(['a', 'b', 'c'])
+  const names = (list) => list.map(({ name }) => name)
+  const problems = []
+  const expect = (label, actual, wanted) => { if (JSON.stringify(actual) !== JSON.stringify(wanted)) problems.push(`${label}: ${JSON.stringify(actual)} instead of ${JSON.stringify(wanted)}`) }
+  const hostOfA = { contains: (element) => element === a }
+  const hostOfB = { contains: (element) => element === b }
+  const id = 'finances.fixture.part'
+  anchors.registerAnchor({ id, el: b, owner: 'one' })
+  anchors.registerAnchor({ id, el: a, owner: 'one' })
+  anchors.registerAnchor({ id, el: c, owner: 'two' })
+  expect('one id names every drawn copy, in document order', names(anchors.anchorElements({ id, owner: 'one' })), ['a', 'b'])
+  expect('a part resolves inside the host it belongs to (first copy)', names(anchors.anchorElements({ id, owner: 'one', host: hostOfA })), ['a'])
+  expect('a part resolves inside the host it belongs to (second copy)', names(anchors.anchorElements({ id, owner: 'one', host: hostOfB })), ['b'])
+  expect('a sibling owner never reaches another owner copies', names(anchors.anchorElements({ id, owner: 'two' })), ['c'])
+  anchors.registerAnchor({ id, el: a, owner: 'one' })
+  expect('registering the same element twice keeps one entry', names(anchors.anchorElements({ id, owner: 'one' })), ['a', 'b'])
+  expect('unregistering one copy keeps the others', (anchors.unregisterAnchor({ id, el: a, owner: 'one' }), names(anchors.anchorElements({ id, owner: 'one' }))), ['b'])
+  anchors.clearAnchors('one')
+  anchors.clearAnchors('two')
+  expect('clearing an owner leaves no entries behind', Object.keys(anchors.readAnchors()).filter((key) => key === id), [])
+  if (!Object.isFrozen(anchors.readAnchors())) problems.push('the registry read surface must stay frozen')
+  const absent = anchors.UNAVAILABLE.absent
+  for (const [label, query, wanted] of [
+    ['a part of a folded section', { part: true, folded: true, registered: true, hostedTitle: '' }, anchors.UNAVAILABLE.folded],
+    ['a target registered but drawn on another page', { part: false, folded: false, registered: true, hostedTitle: 'Finances' }, 'Shown on Finances'],
+    ['a target that is not in this state', { part: false, folded: false, registered: false, hostedTitle: '' }, absent],
+    ['a part that is not in this state', { part: true, folded: false, registered: false, hostedTitle: '' }, absent],
+    ['a part never reports another page', { part: true, folded: false, registered: true, hostedTitle: 'Finances' }, absent],
+  ]) expect(`unavailable reason, ${label}`, anchors.unavailableReason(query), wanted)
+  if (new Set([anchors.UNAVAILABLE.folded, anchors.UNAVAILABLE.absent, 'Shown on Finances']).size !== 3) problems.push('the three unavailable reasons must read differently')
+  return problems
+}
 const wiringProblems = async () => {
   try {
     const ctx = await runtimeContext()
-    const { Vue, registration, mixin, store, vm, finances, minerals, settings } = ctx
+    const { Vue, registration, anchors, mixin, store, vm, finances, minerals, settings, warnings } = ctx
     const diagnostics = []
     const error = console.error
     console.error = (...args) => diagnostics.push(args)
     try {
-      assert.deepEqual(readTopics(store), { topics: [], topicIndex: 0, currentTopic: null, cards: [] })
-      for (const [key, source] of [['finances', finances.FINANCE_TOPICS], ['minerals', minerals.MINERAL_TOPICS], ['settings', settings.SETTINGS_TOPICS]]) {
+      assert.deepEqual(readOwner(store, vm.guideOwner, 'finances.cycles'), EMPTY)
+      for (const [key, source] of [['finances', finances.FINANCE_TOPICS], ['minerals', minerals.MINERAL_TOPICS], ['settings', settings.SETTINGS_TOPICS], ['warnings', warnings.WARNING_TOPICS]]) {
         vm.guideTopics = source
         vm.$route.path = `/${key}`
         mixin.methods.registerGuideTopics.call(vm)
-        for (const topic of source) {
-          const delivered = store.getters['guide/topics'].find(({ id }) => id === topic.id)
-          if (topic.id === `${key}.overview`) continue
-          assert.deepEqual(delivered, topic)
-          store.commit('guide/setTopicId', topic.id)
-          assert.deepEqual(store.getters['guide/cards'], topic.cards)
-        }
-        assert.ok(Object.isFrozen(store.state.guide.topics))
+        for (const topic of source) assert.deepEqual(store.getters['guide/topicOf'](vm.guideOwner, topic.id), topic, `${key}: ${topic.id} is delivered as declared`)
+        assert.deepEqual(store.getters['guide/topicsOf'](vm.guideOwner), source, `${key}: the list is exactly the declared topics, with no overview in front`)
+        assert.ok(Object.isFrozen(store.getters['guide/topicsOf'](vm.guideOwner)))
       }
       store.commit('guide/clearTopics', vm.guideOwner)
-      assert.equal(store.state.guide.topics, registration.NONE)
-      readTopics(store)
+      assert.equal(store.getters['guide/topicsOf'](vm.guideOwner), registration.NONE)
+      readOwner(store, vm.guideOwner)
       assert.equal(diagnostics.length, 0, 'initial, legitimate and cleared lists are readable without refusal')
     } finally { console.error = error }
 
-    const payload = "{ topics: [], owner: this, key: '/finances' }"
+    const payload = '{ topics: [], owner: this.guideOwner }'
     for (const [row, origin, expression] of [
       ['R1', 'terra-s0r3-bypass.cjs:11', `this.$store.commit('guide/' + 'setTopics', ${payload})`],
       ['R2', 'terra-s0r3-admission.cjs:10', `this.$store['commit']('guide/setTopics', ${payload})`],
@@ -377,7 +419,7 @@ const wiringProblems = async () => {
       ['R5', 'Sol', `const target = this.$store; target.commit('guide/setTopics', ${payload})`],
       ['R6', 'council', "this.$store._mutations['guide/setTopics'][0](payload)"],
     ]) {
-      vm.payload = { topics: [], owner: vm, key: '/finances' }
+      vm.payload = { topics: [], owner: vm.guideOwner }
       await runRuntimeCase({ row, origin, expression, context: ctx })
     }
     const unsubscribe = store.subscribe(({ type, payload }) => { if (type === 'guide/setTopics') vm.payload = payload })
@@ -393,39 +435,40 @@ const wiringProblems = async () => {
     vm.guideTopics = minerals.MINERAL_TOPICS
     vm.$route.path = '/minerals'
     mixin.methods.registerGuideTopics.call(vm)
-    store.commit('guide/setTopicId', 'minerals.cmc')
     const admitted = vm.guideTopics[0].cards[0].body
     const storedLiteral = vm.guideTopics[1].cards[0].body
     const before = snapshot(store)
     const typeErrors = []
-    for (const expression of ["this.guideTopics[0].cards[0].body = 'VIR_SECRET'", "this.$store.getters['guide/cards'][0].body = 'VIR_SECRET'"]) {
+    for (const expression of ["this.guideTopics[0].cards[0].body = 'VIR_SECRET'", "this.$store.getters['guide/topicsOf'](this.guideOwner)[1].cards[0].body = 'VIR_SECRET'"]) {
       try { runInNewContext(`(function () { "use strict"; ${expression} }).call(vm)`, { vm }) } catch (failure) { typeErrors.push(failure.name) }
     }
     mixin.methods.registerGuideTopics.call(vm)
-    const unchanged = before === snapshot(store) && vm.guideTopics[0].cards[0].body === admitted && store.getters['guide/cards'][0].body === storedLiteral
-    runtimeLine({ row: 'R9', origin: 'terra-s0r4-extra.cjs:11; council', expression: "this.guideTopics[0].cards[0].body = 'VIR_SECRET'; stored card body write; republish", expected: 'admitted literals unchanged', observed: { typeErrors, definition: vm.guideTopics[0].cards[0].body, stored: store.getters['guide/cards'][0].body }, unchanged })
+    const unchanged = before === snapshot(store) && vm.guideTopics[0].cards[0].body === admitted && store.getters['guide/topicOf'](vm.guideOwner, 'minerals.by-mineral').cards[0].body === storedLiteral
+    runtimeLine({ row: 'R9', origin: 'terra-s0r4-extra.cjs:11; council', expression: "this.guideTopics[0].cards[0].body = 'VIR_SECRET'; stored card body write; republish", expected: 'admitted literals unchanged', observed: { typeErrors, definition: vm.guideTopics[0].cards[0].body, stored: store.getters['guide/topicOf'](vm.guideOwner, 'minerals.by-mineral').cards[0].body }, unchanged })
     assert.ok(unchanged, 'R9: both frozen copy surfaces retain the admitted literal')
+    assert.deepEqual(typeErrors, ['TypeError', 'TypeError'], 'R9: both writes fail loudly')
 
     const readDiagnostics = []
     console.error = (...args) => readDiagnostics.push(args)
     try {
-      store.state.guide.topics = [{ id: 'minerals.forged', title: 'VIR_SECRET', cards: [{ title: 'Forged', body: 'VIR_SECRET' }] }]
-      for (let i = 0; i < 2; i++) assert.deepEqual(readTopics(store), { topics: [], topicIndex: 0, currentTopic: null, cards: [] })
+      store.state.guide.lists = { ...store.state.guide.lists, [vm.guideOwner]: [{ id: 'minerals.forged', title: 'VIR_SECRET', cards: [{ title: 'Forged', body: 'VIR_SECRET' }] }] }
+      for (let i = 0; i < 2; i++) assert.deepEqual(readOwner(store, vm.guideOwner, 'minerals.forged'), EMPTY)
       assert.deepEqual(readDiagnostics.map((args) => args[0]), [registration.GUIDE_UNAUTHORIZED_PUBLICATION])
       mixin.methods.registerGuideTopics.call(vm)
-      assert.equal(store.getters['guide/cards'][0].body, storedLiteral)
+      assert.equal(store.getters['guide/topicOf'](vm.guideOwner, 'minerals.by-mineral').cards[0].body, storedLiteral)
       store.commit('guide/clearTopics', vm.guideOwner)
-      readTopics(store)
+      readOwner(store, vm.guideOwner)
       assert.equal(readDiagnostics.length, 1)
     } finally { console.error = error }
-    runtimeLine({ row: 'R10', origin: 'council', expression: 'this.$store.state.guide.topics = [<forged topic with VIR_SECRET>]; all four topic getters read twice', expected: 'no forged copy; one read refusal; legitimate publication and clear readable', observed: { codes: readDiagnostics.map((args) => args[0]), reads: 8, committing: store._committing }, unchanged: 'admitted getter copy protected' })
+    runtimeLine({ row: 'R10', origin: 'council', expression: 'this.$store.state.guide.lists[owner] = [<forged topic with VIR_SECRET>]; both owner getters read twice', expected: 'no forged copy; one read refusal; legitimate publication and clear readable', observed: { codes: readDiagnostics.map((args) => args[0]), reads: 4, committing: store._committing }, unchanged: 'admitted getter copy protected' })
     await runOverviewCases(ctx)
 
     let calls = 0
     const selector = (s) => { calls++; return s.nested.ready ? { body: 'Ready copy.', detail: 'Ready detail.' } : { body: 'Waiting copy.' } }
-    const source = registration.admitTopics('finances', [{ id: 'finances.fixture', title: 'Fixture', subtitle: 'State fixture.', cards: [{ title: 'State card', anchor: 'finances.fixture', state: selector }, { title: 'Static card', body: 'Static copy.', detail: 'Static detail.' }] }])
+    const source = registration.admitTopics('finances', [{ id: 'finances.fixture', title: 'Fixture', subtitle: 'State fixture.', cards: [{ title: 'State card', anchor: 'finances.fixture.part', state: selector }, { title: 'Static card', body: 'Static copy.', detail: 'Static detail.' }] }])
     assert.equal(mixin.watch.guideTopics, 'registerGuideTopics')
-    assert.equal(mixin.watch['$route.path'], 'registerGuideTopics')
+    // Retired with the route key: a page no longer republishes when the route changes, because its list is owned by the instance and cleared with it.
+    assert.ok(!Object.prototype.hasOwnProperty.call(mixin.watch, '$route.path'), 'publication no longer depends on the route key')
     assert.deepEqual(mixin.watch.guideState, { handler: 'registerGuideTopics', deep: true })
     assert.ok(!mixin.computed || !Object.prototype.hasOwnProperty.call(mixin.computed, 'resolvedGuideTopics'))
     const reactive = new Vue({ mixins: [mixin], store, data: () => ({ guideTopics: source, guideState: { nested: { ready: true } } }), beforeCreate () { this.$route = { path: '/finances' } } })
@@ -434,23 +477,40 @@ const wiringProblems = async () => {
       if (ready) reactive.registerGuideTopics()
       else { reactive.guideState.nested.ready = false; await Vue.nextTick() }
       assert.equal(calls, before + 1, 'one resolution per nested state change')
-      const card = store.getters['guide/topics'].find(({ id }) => id === 'finances.fixture').cards[0]
-      assert.deepEqual(card, ready ? { title: 'State card', anchor: 'finances.fixture', body: 'Ready copy.', detail: 'Ready detail.' } : { title: 'State card', anchor: 'finances.fixture', body: 'Waiting copy.' })
+      const card = store.getters['guide/topicOf'](reactive.guideOwner, 'finances.fixture').cards[0]
+      assert.deepEqual(card, ready ? { title: 'State card', anchor: 'finances.fixture.part', body: 'Ready copy.', detail: 'Ready detail.' } : { title: 'State card', anchor: 'finances.fixture.part', body: 'Waiting copy.' })
       assert.ok(!Object.prototype.hasOwnProperty.call(card, 'state'))
       assert.equal(source[0].cards[0].state, selector)
       assert.ok(!Object.prototype.hasOwnProperty.call(source[0].cards[0], 'body'))
     }
     reactive.$destroy()
-    registration.publishOverview(store, { owner: 'overview', key: '/finances', topics: [{ body: 'VIR_SECRET' }] })
-    assert.deepEqual(store.getters['guide/topics'].map(({ id }) => id), ['finances.overview'])
-    store.commit('guide/clearTopics', 'overview')
-    assert.equal(store.getters['guide/topics'], registration.NONE)
+    assert.equal(store.getters['guide/topicsOf'](reactive.guideOwner), registration.NONE, 'a destroyed instance clears its own list')
+
+    // Two mixin instances on one route each keep a list of their own, and destroying one leaves the other readable.
+    const instance = (guideTopics) => new Vue({ mixins: [mixin], store, data: () => ({ guideTopics, guideState: {} }), beforeCreate () { this.$route = { path: '/finances' } } })
+    const first = instance(finances.FINANCE_TOPICS)
+    const second = instance(warnings.WARNING_TOPICS)
+    assert.notEqual(first.guideOwner, second.guideOwner, 'two instances never share an owner')
+    assert.deepEqual(store.getters['guide/topicsOf'](first.guideOwner), finances.FINANCE_TOPICS, 'the first instance is readable beside the second')
+    assert.deepEqual(store.getters['guide/topicsOf'](second.guideOwner), warnings.WARNING_TOPICS, 'the second instance is readable beside the first')
+    first.$destroy()
+    assert.equal(store.getters['guide/topicsOf'](first.guideOwner), registration.NONE, 'destroying one instance clears its list')
+    assert.deepEqual(store.getters['guide/topicOf'](second.guideOwner, 'warnings.group'), warnings.WARNING_TOPICS[0], 'destroying one instance leaves the other readable')
+    second.$destroy()
+    assert.ok(![first.guideOwner, second.guideOwner].some((owner) => Object.prototype.hasOwnProperty.call(store.state.guide.lists, owner)), 'no list outlives its instance')
+
+    // The page overview is an owner of its own: publication under it never touches a page list, and the read gate covers it.
+    registration.publishOverview(store, { owner: OVERVIEW_OWNER, key: '/finances', topics: [{ body: 'VIR_SECRET' }] })
+    assert.deepEqual(store.getters['guide/topicsOf'](OVERVIEW_OWNER).map(({ id }) => id), ['finances.overview'])
+    store.commit('guide/clearTopics', OVERVIEW_OWNER)
+    assert.equal(store.getters['guide/topicsOf'](OVERVIEW_OWNER), registration.NONE)
     vm.guideTopics = finances.FINANCE_TOPICS
     vm.$route.path = '/finances'
     mixin.methods.registerGuideTopics.call(vm)
-    assert.deepEqual(store.getters['guide/topics'].slice(1), finances.FINANCE_TOPICS)
+    assert.deepEqual(store.getters['guide/topicsOf'](vm.guideOwner), finances.FINANCE_TOPICS)
+    store.commit('guide/clearTopics', vm.guideOwner)
     assert.equal(store._committing, false)
-    return []
+    return anchorProblems(anchors)
   } catch (error) { return [`registration/mixin/store: ${error.message}`] }
 }
 let wiring
@@ -619,7 +679,7 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
           if (node.type !== 'ImportDeclaration' || !node.specifiers.length || node.specifiers.some((item) => item.type !== 'ImportSpecifier' || !allow(file).includes(item.imported.name))) fail(record, node.source, 'module.acquisition', 'registration imports are confined by export name to content modules and trusted adapters; re-exports are forbidden')
         }
         if (target === protectedModules[1] && file !== registrationFile) fail(record, node.source, 'module.acquisition', 'only the registration module imports the guide resolver')
-        if (target === 'utilities/glossary' && node.specifiers && node.specifiers.some((item) => item.type !== 'ImportSpecifier' || ['overviewTopicsFor', 'helpFor'].includes(item.imported.name)) && ![registrationFile, 'components/page/SectionNav.vue'].includes(file)) fail(record, node.source, 'module.acquisition', 'overview/help generators are imported only by registration and the display-only SectionNav')
+        if (target === 'utilities/glossary' && node.specifiers && node.specifiers.some((item) => item.type !== 'ImportSpecifier' || ['overviewTopicsFor', 'helpFor'].includes(item.imported.name)) && file !== registrationFile) fail(record, node.source, 'module.acquisition', 'overview/help generators are imported only by the registration module')
       }
       if (node.type === 'ImportExpression') {
         if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') fail(record, node.source, 'module.acquisition', 'non-literal import() cannot prove registration confinement')
@@ -638,6 +698,8 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     })
   }
   const registered = new Map()
+  const unreadable = new Set()
+  const malformed = new Set()
   for (const [file, record] of records) {
     const data = valueOf(record.options, 'data')
     const computed = valueOf(record.options, 'computed')
@@ -653,9 +715,9 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
       let rootNode = null
       if (dataOwns(data, node)) rootNode = node.value
       else if (propertyOf(computed, 'guideTopics') === node) rootNode = returnRoot(node.value)
-      if (!rootNode) { fail(record, node.value, 'guideTopics', `unreadable ${node.value.type}; expected data property or computed body exactly return <root>`); return }
+      if (!rootNode) { unreadable.add(file); fail(record, node.value, 'guideTopics', `unreadable ${node.value.type}; expected data property or computed body exactly return <root>`); return }
       const result = resolve(record, rootNode, pageKey(file))
-      if (!result) { fail(record, rootNode, 'guideTopics', `topics are declared only in an admitted content-module constant; unreadable root ${rootNode.type}`); return }
+      if (!result) { unreadable.add(file); fail(record, rootNode, 'guideTopics', `topics are declared only in an admitted content-module constant; unreadable root ${rootNode.type}`); return }
       const topics = topicArray(result.record, result.node, 'guideTopics')
       registered.set(file, [...(registered.get(file) || []), ...topics])
     })
@@ -705,11 +767,16 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
   }
   const fallback = records.get('components/page/SectionNav.vue')
   if (fallback) {
-    const rootNode = returnRoot(valueOf(valueOf(fallback.options, 'computed'), 'pageGuide'))
-    if (!rootNode || !same(rootNode, 'overviewTopicsFor(this.$route.path)')) fail(fallback, rootNode || fallback.options, 'pageGuide', 'fallback topics must be overviewTopicsFor output')
+    // The page overview is an owner of its own, read through the stored-list getter by the page index; no computed page guide merges it into a page list.
+    const computed = valueOf(fallback.options, 'computed')
+    const index = returnRoot(valueOf(computed, 'pageIndex'))
+    if (!index || !same(index, "this.$store.getters['guide/topicsOf'](OVERVIEW_OWNER)[0] || null")) fail(fallback, index || fallback.options, 'pageIndex', 'the page index reads only the overview owner through the topicsOf getter')
+    if (propertyOf(computed, 'pageGuide')) fail(fallback, propertyOf(computed, 'pageGuide'), 'pageGuide', 'the overview is not merged into a page guide; pageGuide is retired')
+    const owner = fallback.bindings.get('OVERVIEW_OWNER')
+    if (!owner || literal(owner.node) !== 'page-overview') fail(fallback, owner ? owner.node : fallback.options, 'OVERVIEW_OWNER', 'the overview owner is the literal page-overview')
     const method = valueOf(valueOf(fallback.options, 'methods'), 'registerFallbackGuide')
-    const expected = expression("function () { if (this.$store.state.guide.key !== this.$route.path) publishOverview(this.$store, { owner: 'page-overview', key: this.$route.path }) }")
-    if (!method || shape(method.body) !== shape(expected.body)) fail(fallback, method || fallback.options, 'registerFallbackGuide', 'fallback publishes only through publishOverview')
+    const expected = expression('function () { publishOverview(this.$store, { owner: OVERVIEW_OWNER, key: this.$route.path }) }')
+    if (!method || shape(method.body) !== shape(expected.body)) fail(fallback, method || fallback.options, 'registerFallbackGuide', 'the page overview publishes only through publishOverview under its own owner')
   }
   const sink = records.get('store/guide.js')
   if (sink) {
@@ -718,18 +785,23 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     const guard = expression('function (state, payload) { if (!consume(payload)) { refuse(payload); return } }')
     if (!setTopics || setTopics.params.length !== 2 || setTopics.params[0].name !== 'state' || setTopics.params[1].name !== 'payload' || shape(setTopics.body.body[0]) !== shape(guard.body.body[0])) fail(sink, setTopics || sink.ast, 'setTopics', 'raw payload and first-statement consume/refuse guard are required')
     for (const mutation of mutations ? mutations.properties : []) {
+      const name = keyOf(mutation)
       visit(mutation.value.body, (node) => {
-        if (node.type === 'AssignmentExpression' && same(node.left, 'state.topics')) {
-          const name = keyOf(mutation)
-          if (!(name === 'setTopics' && same(node.right, 'topics')) && !(name === 'clearTopics' && same(node.right, 'NONE'))) fail(sink, node, name, 'only setTopics writes admitted topic copy; clearTopics assigns only NONE')
+        if (node.type === 'AssignmentExpression' && same(node.left, 'state.lists')) {
+          if (!(name === 'setTopics' && same(node.right, '{ ...state.lists, [owner]: topics }')) && !(name === 'clearTopics' && same(node.right, 'rest'))) fail(sink, node, name, 'only setTopics writes admitted topic copy; clearTopics writes only a copy without its owner')
         }
-        if (keyOf(mutation) !== 'setTopics' && node.type === 'MemberExpression' && same(node, 'payload.topics')) fail(sink, node, keyOf(mutation), 'only setTopics may read payload.topics')
+        if (name !== 'setTopics' && node.type === 'MemberExpression' && same(node, 'payload.topics')) fail(sink, node, name, 'only setTopics may read payload.topics')
+        if (name !== 'setTopics' && node.type === 'VariableDeclarator' && node.id.type === 'ObjectPattern' && node.init && node.init.type === 'Identifier' && node.init.name === 'payload') fail(sink, node, name, 'only setTopics may read payload.topics')
       })
     }
+    const getters = (sink.bindings.get('getters') || {}).node
+    if (!getters || /state\.lists/.test(textOf(sink, getters)) || !textOf(sink, getters).includes('read(state')) fail(sink, getters || sink.ast, 'getters', 'every getter reads lists through the stored-list read gate and never state.lists directly')
   }
   const legacy = []
   const remaining = new Map()
   const sites = new Map()
+  const hostTags = []
+  const usages = new Map()
   const graphs = new Map()
   const templates = new Map()
   for (const [file, source] of Object.entries(sources).filter(([file]) => file.endsWith('.vue'))) {
@@ -779,6 +851,19 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
       seen.add(node)
       if (node.tag === 'component' && Object.keys(node.attrsMap || {}).some((name) => name === ':is' || name === 'v-bind:is')) dynamicEdges.push(`${file}: unresolved dynamic render edge <component :is>`)
       if (node.tag) used.add(kebab(node.tag))
+      const target = node.tag ? all.get(kebab(node.tag)) : null
+      if (target) usages.set(target, [...(usages.get(target) || []), { file, node }])
+      if (node.tag && kebab(node.tag) === 'section-guide') {
+        const names = Object.keys(node.attrsMap || {}).filter((name) => /^(?::|v-bind:)?topic$/.test(name))
+        for (const name of names.filter((item) => item !== 'topic')) {
+          const at = (offsets.get(`${name}:${node.attrsMap[name]}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
+          fail(rawRecord, at, 'binding', `unreadable host binding ${name}=${JSON.stringify(node.attrsMap[name])}; expected a string literal topic`)
+        }
+        const at = (offsets.get(`topic:${(node.attrsMap || {}).topic}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
+        const section = node.parent
+        const direct = Boolean(section && (((section.attrsMap || {}).class || '').split(/\s+/).includes('panel') || (section.attrsMap || {})['data-guide-host'] !== undefined))
+        hostTags.push({ file, node, section, direct, bound: names.some((name) => name !== 'topic'), id: names.includes('topic') && node.attrsMap.topic ? node.attrsMap.topic : null, location: location(rawRecord, at) })
+      }
       for (const [name, value] of Object.entries(node.attrsMap || {})) {
         if (!/v-guide-anchor/.test(name)) continue
         const at = (offsets.get(`${name}:${value}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
@@ -789,7 +874,7 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
           if (name === 'v-guide-anchor' && expression.type === 'Literal' && typeof expression.value === 'string' && expression.value) id = expression.value
         } catch (_) {}
         if (!id) { fail(rawRecord, at, 'binding', `unreadable binding ${name}=${JSON.stringify(value)}; expected one string Literal with no argument or modifier`); continue }
-        sites.set(id, [...(sites.get(id) || []), { file, at, location: location(rawRecord, at) }])
+        sites.set(id, [...(sites.get(id) || []), { file, at, node, location: location(rawRecord, at) }])
       }
       for (const child of node.children || []) nodes(child)
       for (const condition of node.ifConditions || []) nodes(condition.block)
@@ -838,6 +923,7 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     const key = pageKey(page)
     const ids = new Set()
     for (const topic of topics) {
+      if (topic.id && (!topic.id.startsWith(`${key}.`) || topic.id.length === key.length + 1 || ids.has(topic.id))) malformed.add(page)
       if (topic.id && (!topic.id.startsWith(`${key}.`) || topic.id.length === key.length + 1 || ids.has(topic.id))) anchors.set(`${page}:${topic.idNode.start}`, `${page}: topic ${topic.id}: page key ${key} for route ${routeFor(key)}${ids.has(topic.id) ? ', duplicate topic id' : ', prefix mismatch'}`)
       ids.add(topic.id)
       for (const card of topic.cards) {
@@ -870,6 +956,62 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     else if (!(references.get(id) || []).includes(page)) anchors.set(`site:${id}`, `${owners[0].location}: ${id}: element has no guide card on ${page}`)
     for (const problem of reached.unresolved) anchors.set(`edge:${problem}`, problem)
   }
+  // RC-1: every topic has exactly one literal host tag in its own section, and every host tag names a declared topic of its own page. Pages whose topic ids or root could not be read are diagnosed once above, so their host relations are not proven twice.
+  const hostProblems = new Map()
+  const hostsById = new Map()
+  const inside = (file, node, section, seen = new Set()) => {
+    for (let at = node; at; at = at.parent) if (at === section) return true
+    if (seen.has(file)) return false
+    seen.add(file)
+    return (usages.get(file) || []).some((usage) => inside(usage.file, usage.node, section, seen))
+  }
+  for (const host of hostTags) {
+    const graph = graphs.get(host.file)
+    if (graph.all.get('section-guide') !== 'components/guide/SectionGuide.vue') hostProblems.set(`resolve:${host.file}`, `${host.file}: <section-guide> does not resolve to components/guide/SectionGuide.vue`)
+    if (host.id === null) {
+      if (!host.bound) hostProblems.set(`topicless:${host.location}`, `${host.location}: host tag has no topic`)
+      continue
+    }
+    const key = host.id.split('.')[0]
+    const page = pageFor(key)
+    if (malformed.has(page) || unreadable.has(page)) continue
+    if (/^pages\//.test(host.file) && host.file !== page) { hostProblems.set(`foreign:${host.location}`, `${host.location}: host ${host.id} sits in ${host.file}, a page that does not own key ${key}`); continue }
+    if (!(registered.get(page) || []).some((topic) => topic.id === host.id)) { hostProblems.set(`undeclared:${host.location}`, `${host.location}: host ${host.id} names a topic that ${page} does not declare`); continue }
+    if (!host.direct) hostProblems.set(`direct:${host.location}`, `${host.location}: host ${host.id} must be a direct child of its section (a .panel or a [data-guide-host] element)`)
+    hostsById.set(host.id, [...(hostsById.get(host.id) || []), host])
+  }
+  for (const [page, topics] of registered) {
+    if (malformed.has(page) || unreadable.has(page)) continue
+    for (const topic of topics) {
+      if (!topic.id) continue
+      const found = hostsById.get(topic.id) || []
+      if (!found.length) { hostProblems.set(`none:${topic.id}`, `${page}: topic ${topic.id} has no <section-guide topic="${topic.id}" /> host tag`); continue }
+      if (found.length > 1) { hostProblems.set(`many:${topic.id}`, `${page}: topic ${topic.id} has duplicate host tags ${found.map(({ location }) => location).join(', ')}`); continue }
+      if (!found[0].direct) continue
+      for (const card of topic.cards) {
+        if (!card.anchor || !card.anchor.startsWith(`${topic.id}.`)) continue
+        const owners = sites.get(card.anchor) || []
+        if (owners.length === 1 && !inside(owners[0].file, owners[0].node, found[0].section)) hostProblems.set(`part:${card.anchor}`, `${owners[0].location}: part anchor ${card.anchor} sits outside the section of ${topic.id} (${found[0].location})`)
+      }
+    }
+  }
+  // Guide chrome stays in the flow of its section: nothing fixed, every section its own stacking context, marks paint only.
+  const chrome = []
+  const guideStyles = (file) => (sources[file] ? [...sources[file].matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(([, css]) => css).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '') : null)
+  const rulesOf = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }))
+  for (const file of Object.keys(sources).filter((name) => /^components\/guide\/[^/]+\.vue$/.test(name))) {
+    const css = guideStyles(file)
+    if (/position\s*:\s*fixed/.test(css)) chrome.push(`${file}: a section guide never uses position: fixed; guidance stays in the flow of its section`)
+  }
+  const sectionStyles = guideStyles('components/guide/SectionGuide.vue')
+  if (sectionStyles === null) chrome.push('components/guide/SectionGuide.vue: the section guide component is missing')
+  else {
+    const rules = rulesOf(sectionStyles)
+    const stated = (rule) => (/pointer-events\s*:\s*([\w-]+)/.exec(rule.body) || [])[1]
+    for (const rule of rules.filter((item) => /\.section-guide__marks?\b/.test(item.selector) && stated(item) !== undefined && stated(item) !== 'none')) chrome.push(`components/guide/SectionGuide.vue: ${rule.selector}: marks paint only; pointer-events must be none, not ${stated(rule)}`)
+    for (const selector of ['.section-guide__marks', '.section-guide__mark']) if (!rules.some((rule) => rule.selector.split(',').map((part) => part.trim()).includes(selector) && stated(rule) === 'none')) chrome.push(`components/guide/SectionGuide.vue: ${selector} must declare pointer-events: none`)
+    if (!rules.some((rule) => rule.selector.includes(':has(> .section-guide)') && /isolation\s*:\s*isolate/.test(rule.body))) chrome.push('components/guide/SectionGuide.vue: a section hosting a guide must isolate its stacking context')
+  }
   const duplicate = []
   const footerTexts = [...templates.values()].flatMap((source) => [...source.matchAll(/<div[^>]*class="[^"]*\bpanel-foot\b[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map(([, text]) => text.replace(/<[^>]*>/g, '').trim()))
   for (const [key, leaf] of leaves) {
@@ -898,6 +1040,8 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
   add('tooltip policy is centralized at 350 ms open 120 ms close and 320 px with top placement', /openDelay:\s*\{[^}]*default:\s*350\b/.test(tooltip) && /closeDelay:\s*\{[^}]*default:\s*120\b/.test(tooltip) && /maxWidth:\s*\{[^}]*default:\s*320\b/.test(tooltip) && /placement:\s*\{[^}]*default:\s*'top'/.test(tooltip) ? [] : ['shared tooltip defaults differ from the frozen contract'])
   add('every navigation page has a guide topic', overview)
   add('topic anchors resolve in their owning component with conditional reasons', [...anchors.values()])
+  add('every guide topic has one host tag in its own section and every host tag names a declared topic', [...hostProblems.values()])
+  add('section guide chrome stays in flow, isolated, and its marks take no input', chrome)
   add('guide prose retains the footer content policy', [...prose.values()])
   if (!wiring) wiring = wiringProblems()
   add('state-dependent guide factories cover populated empty filtered-empty insufficient-data unavailable', [...bodies.values(), ...await wiring])
@@ -909,7 +1053,7 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
 const FAULTS = [
   ['a footer returns', 'pages/finances.vue', '<template>', '<template><div class="panel-foot">Legacy instructions</div>', 'legacy help patterns'],
   ['a raw tooltip returns', 'pages/finances.vue', '<template>', '<template><v-tooltip>Legacy explanation</v-tooltip>', 'legacy help patterns'],
-  ['an anchor dangles', 'pages/finances.vue', 'v-guide-anchor="\'finances.sources\'"', '', 'topic anchors'],
+  ['an anchor dangles', 'pages/finances.vue', 'v-guide-anchor="\'finances.sources.categories\'"', '', 'topic anchors'],
   ['a page loses its topic', 'utilities/glossary.js', 'if (!page || page.planned) return []', "if (!page || page.planned || route === '/finances') return []", 'every navigation page'],
   ['guide prose names game code', 'utilities/guide/finances.js', 'Compare each scenario', 'Specimen.ForbiddenCall() Compare each scenario', 'guide prose'],
   ['an element has no guide card', 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.unused\'"></div>', 'topic anchors'],
@@ -948,12 +1092,12 @@ const runCoverage = async (report) => {
     }
     const drained = debt.find(({ pattern }) => pattern === 'footer')
     await checkFault('a drained pattern cannot retain its allowance', { ...sources, [drained.file]: sources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns')
-    await checkFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar', '/finances', 'key minerals', 'duplicate sites'], 1)
-    await checkFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1)
-    await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles'", "anchor: 'minerals.toolbar'"), 'topic anchors', ['utilities/guide/finances.js', 'Income and spending', 'prefix mismatch'])
+    await checkFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar.picks\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar.picks', '/finances', 'key minerals', 'duplicate sites'], 1)
+    await checkFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles.view\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1)
+    await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Income and spending', 'prefix mismatch'])
     const shippingTag = sources['pages/finances.vue'].match(/<shipping-runway\b[^>]*\/>/)[0]
-    await checkFault('4 import without rendered tag', replace(sources, 'pages/finances.vue', shippingTag, ''), 'topic anchors', ['finances.shipping', 'finances.assumptions', 'pages/finances.vue', 'components/finances/ShippingRunway.vue', 'missing tag edge'])
-    await checkFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Mining locations'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[0].cards[2].title', "'VIR' + '_SECRET'"], 1)
+    await checkFault('4 import without rendered tag', replace(sources, 'pages/finances.vue', shippingTag, ''), 'topic anchors', ['finances.shipping.scenarios', 'finances.shipping.assumptions', 'pages/finances.vue', 'components/finances/ShippingRunway.vue', 'missing tag edge'])
+    await checkFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Mining locations'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[3].cards[0].title', "'VIR' + '_SECRET'"], 1)
     await checkFault('6 computed directive binding', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.\' + \'unused\'"></div>'), 'statically readable', ['pages/finances.vue', 'binding', "'finances.' + 'unused'"], 1)
     const calledRoot = replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: settingsTopics()')
     await checkFault('7 call as topic root', calledRoot, 'statically readable', ['pages/settings.vue', 'guideTopics', 'CallExpression'], 1)
@@ -963,8 +1107,24 @@ const runCoverage = async (report) => {
     const selector = (body) => replace(sources, 'utilities/guide/finances.js', "body: 'Switch between the cycle chart and the sortable table.'", body)
     await checkFault('10 unreachable selector leaf', selector("state: (s) => s.ready ? { body: 'Clean wording.' } : { body: 'VIR_SECRET' }"), 'guide prose', ['utilities/guide/finances.js', 'cards[0]', 'state.branch', 'VIR_SECRET'], 1)
     await checkFault('11 selector guard call', selector("state: (s) => Date.now() > 0 ? { body: 'Clean wording.' } : { body: 'Waiting wording.' }"), 'statically readable', ['utilities/guide/finances.js', 'cards[0]', 'CallExpression'], 1)
-    await checkFault('12 foreign topic id', replace(sources, 'utilities/guide/settings.js', "id: 'settings.preferences'", "id: 'finances.preferences'"), 'topic anchors', ['pages/settings.vue', 'finances.preferences', 'page key settings'], 1)
+    await checkFault('12 foreign topic id', replace(sources, 'utilities/guide/settings.js', "id: 'settings.format'", "id: 'finances.format'"), 'topic anchors', ['pages/settings.vue', 'finances.format', 'page key settings'], 1)
+    // RC-1: the host tag of a topic, checked both ways.
+    const hostTag = (topic) => `<section-guide topic="${topic}" />`
+    await checkFault('21 host names a topic of another page', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('minerals.toolbar')}`), 'host tag', ['pages/finances.vue', 'minerals.toolbar', 'does not own key minerals'], 1)
+    await checkFault('22 host names an undeclared topic', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('finances.invented')}`), 'host tag', ['pages/finances.vue', 'finances.invented', 'does not declare'], 1)
+    await checkFault('23 topic without a host', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), ''), 'host tag', ['pages/finances.vue', 'finances.cycles', 'no <section-guide'], 1)
+    await checkFault('24 computed host topic', replace(sources, 'pages/finances.vue', '<template>', '<template><section-guide :topic="\'finances.\' + \'unused\'" />'), 'statically readable', ['pages/finances.vue', 'binding', ':topic', "'finances.' + 'unused'"], 1)
+    const movedAnchor = replace(replace(sources, 'pages/finances.vue', 'v-model="flowsView" v-guide-anchor="\'finances.cycles.view\'"', 'v-model="flowsView"'), 'pages/finances.vue', '<v-card class="stat-tile"', '<v-card v-guide-anchor="\'finances.cycles.view\'" class="stat-tile"')
+    await checkFault('25 part anchor sited outside its section', movedAnchor, 'host tag', ['pages/finances.vue', 'finances.cycles.view', 'sits outside the section of finances.cycles'], 1)
+    await checkFault('26 duplicate host', replace(sources, 'pages/finances.vue', hostTag('finances.sources'), hostTag('finances.sources') + hostTag('finances.cycles')), 'host tag', ['pages/finances.vue', 'finances.cycles', 'duplicate host tags'], 1)
+    await checkFault('27 host not directly inside its section', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), `<div>${hostTag('finances.cycles')}</div>`), 'host tag', ['pages/finances.vue', 'finances.cycles', 'direct child'], 1)
+    await checkFault('28 host tag resolves to another component', replace(sources, 'pages/settings.vue', "import SectionGuide from '../components/guide/SectionGuide.vue'", "import SectionGuide from '../components/settings/AppearanceFile.vue'"), 'host tag', ['pages/settings.vue', 'does not resolve to components/guide/SectionGuide.vue'], 1)
+    // RC-3: guide chrome stays in flow, every section isolated, marks paint only.
+    await checkFault('29 guide layer turns fixed', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide { display: contents; }', '.section-guide { display: contents; position: fixed; }'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'position: fixed'], 1)
+    await checkFault('30 marks take pointer events', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }'), 'chrome stays in flow', ['.section-guide__marks', 'pointer-events'], 2)
+    await checkFault('31 section loses its stacking context', replace(sources, 'components/guide/SectionGuide.vue', '  position: relative;\n  isolation: isolate;\n', '  position: relative;\n'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'isolate'], 1)
     // Retired: 13 interpolated commit selector, 14 identifier commit selector, 15 computed store commit member. R1–R5 exercise the sink instead.
+    // Retired with the dock: the overview-merge assertions (the mixin no longer prepends the overview), the getters.cards, getters.topics, topicIndex and currentTopic reads, the setTopicId commit, the route-key watcher assertion and the pageGuide fallback shape. Each is retargeted to the per-owner topicsOf and topicOf getters above.
     await checkFault('16 computed component declaration key', replace(sources, 'components/finances/ShippingRunway.vue', 'computed: {', 'computed: {\n    [topicKey]() { return [] },'), 'statically readable', ['components/finances/ShippingRunway.vue', 'component.declaration.key', 'topicKey', 'computed declaration key'], 1)
     await checkFault('17 post-declaration copy mutation', replace(sources, 'utilities/guide/finances.js', 'export const FINANCE_ANCHORS', "FINANCE_TOPICS[0].cards[0].body = 'Replacement wording.'\n\nexport const FINANCE_ANCHORS"), 'statically readable', ['utilities/guide/finances.js', 'FINANCE_TOPICS[0].cards[0].body', 'exported const declarations'], 1)
     const mutable = replace(sources, 'utilities/guide/finances.js', "admitTopics('finances', [", 'Object.freeze([')

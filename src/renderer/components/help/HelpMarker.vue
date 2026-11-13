@@ -1,5 +1,5 @@
 <template>
-  <help-popover v-if="structured" :label="`Explain ${subject}`" :title="subject" :guide-topic="guideTopic" class="ae-help-marker"><template #activator><v-icon small>mdi-help-circle-outline</v-icon></template><slot>{{ text }}</slot></help-popover>
+  <help-popover v-if="structured" :label="`Explain ${subject}`" :title="subject" class="ae-help-marker"><template #activator><v-icon small>mdi-help-circle-outline</v-icon></template><slot>{{ text }}</slot></help-popover>
   <help-tooltip v-else ref="surface" :text="text"><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" v-bind="attrs" :aria-label="`Explain ${subject}`" v-on="on" @keydown="$refs.surface.open && $event.stopPropagation()" @click.stop.prevent><v-icon small>mdi-help-circle-outline</v-icon></button></template></help-tooltip>
 </template>
 
@@ -13,10 +13,9 @@ export default {
   props: {
     subject: { type: String, required: true },
     text: { type: String, default: '' },
-    guideTopic: { type: String, default: null },
   },
   computed: {
-    structured () { return Boolean(this.$slots.default || this.guideTopic || this.text.length > 48 || /\n|https?:/.test(this.text)) },
+    structured () { return Boolean(this.$slots.default || this.text.length > 48 || /\n|https?:/.test(this.text)) },
   },
 }
 </script>

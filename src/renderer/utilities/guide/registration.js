@@ -54,8 +54,8 @@ export const listOf = (list) => {
   return NONE
 }
 
-const publish = (store, topics, owner, key) => {
-  const envelope = Object.freeze({ topics: freezeContent(topics), owner, key })
+const publish = (store, topics, owner) => {
+  const envelope = Object.freeze({ topics: freezeContent(topics), owner })
   pending.add(envelope)
   try {
     store.commit('guide/setTopics', envelope)
@@ -76,14 +76,13 @@ const definitionOf = (source) => {
   return source
 }
 
-const overviewFor = (key) => definitionOf(overviews.get(key) || NONE)
+const overviewFor = (route) => definitionOf(overviews.get(route) || NONE)
 
-export const publishTopics = (store, { source, state, owner, key }) => {
-  const topics = resolveGuideTopics(definitionOf(source), state)
-  const overview = overviewFor(key)
-  publish(store, [...overview, ...topics.filter(({ id }) => !overview.some((item) => item.id === id))], owner, key)
+// A page publishes only its own topics under its own owner; the page overview is a separate owner of its own (publishOverview).
+export const publishTopics = (store, { source, state, owner }) => {
+  publish(store, resolveGuideTopics(definitionOf(source), state), owner)
 }
 
 export const publishOverview = (store, { owner, key }) => {
-  publish(store, overviewFor(key), owner, key)
+  publish(store, overviewFor(key), owner)
 }

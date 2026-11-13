@@ -4,8 +4,9 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div v-guide-anchor="'minerals.toolbar'" class="toolbar">
-          <div class="tool tool--mineral">
+        <div class="toolbar" data-guide-host>
+          <section-guide topic="minerals.toolbar" />
+          <div v-guide-anchor="'minerals.toolbar.picks'" class="tool tool--mineral">
             <div class="tool__label caption text--secondary">Mineral</div>
             <v-select v-model="focusId" :items="mineralItems" item-text="name" item-value="id" aria-label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
           </div>
@@ -54,12 +55,13 @@
 
         <v-row>
           <v-col cols="12" xl="7">
-            <v-card v-guide-anchor="'minerals.by-mineral'" class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
+            <v-card class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
               <div class="panel-head">
                 <span>By mineral<provenance-mark rule="minerals.colonyStock" /></span>
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
               </div>
-              <v-simple-table dense class="overview-table">
+              <section-guide topic="minerals.by-mineral" />
+              <v-simple-table v-guide-anchor="'minerals.by-mineral.table'" dense class="overview-table">
                 <thead>
                   <tr>
                     <th>Mineral</th>
@@ -124,15 +126,16 @@
                   <span class="legend-item"><span class="dot dot-ring" :style="{ borderColor: theme.ink }" />Colonies</span>
                 </span>
               </div>
+              <section-guide topic="minerals.map" />
               <div class="panel-body">
-                <system-map :systems="mapNodes" :links="mapLinks" :selected="mapSelected" :height="mapHeight" :aria-label="`Known systems sized by the ${focusName} in their deposits`" @select="selectSystem" />
+                <system-map v-guide-anchor="'minerals.map.canvas'" :systems="mapNodes" :links="mapLinks" :selected="mapSelected" :height="mapHeight" :aria-label="`Known systems sized by the ${focusName} in their deposits`" @select="selectSystem" />
                 <div class="caption text--secondary">Positions as on the game's galactic map. Size shows the tonnes of {{ focusName }} in the deposits that pass the options and the deposit view; colour, the best accessibility among them. Click a system to list only its deposits and colonies, and again to show them all.</div>
               </div>
             </v-card>
           </v-col>
         </v-row>
 
-        <v-card v-guide-anchor="'minerals.deposits'" class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
+        <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} deposits` : 'Bodies with deposits' }}<provenance-mark rule="minerals.potential" /></span>
             <span class="head-tools">
@@ -142,13 +145,14 @@
               <v-text-field v-model="search" label="Search" placeholder="Body or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
             </span>
           </div>
+          <section-guide topic="minerals.deposits" />
           <div v-if="selectedRows.length" class="selection-bar">
             <span class="body-2">{{ counted(selectedRows.length, 'body', 'bodies') }} picked</span>
             <v-btn small outlined :to="plannerLink(selectedRows)">Open in Colonization Planner</v-btn>
             <v-btn small text @click="selectedRows = []">Clear</v-btn>
           </div>
           <div v-if="unreadableCount" class="selection-bar caption warning--text">{{ counted(unreadableCount, 'deposit', 'deposits') }} in view {{ unreadableCount === 1 ? 'has' : 'have' }} no recorded amount or accessibility and {{ unreadableCount === 1 ? 'is' : 'are' }} left out of the figures and tables.<provenance-mark :result="unreadableResult" /></div>
-          <v-data-table v-model="selectedRows" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'">
+          <v-data-table v-model="selectedRows" v-guide-anchor="'minerals.deposits.table'" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'">
             <template #[`item.nameSort`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div>
@@ -283,7 +287,7 @@
           </div>
         </v-card>
 
-        <v-card v-guide-anchor="'minerals.orbital'" class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
+        <v-card class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
           <div class="panel-head">
             <span>Civilian mining candidates<provenance-mark rule="minerals.cmcCandidate" /></span>
             <span class="head-tools body-2">
@@ -293,6 +297,7 @@
               </v-btn-toggle>
             </span>
           </div>
+          <section-guide topic="minerals.candidates" />
           <div class="candidate-tools">
             <v-text-field v-for="field in settingFields" :key="field.key" v-model="cmcPreference[field.key]" :label="field.label" :hint="field.hint" :error-messages="settingError(field)" :maxlength="settingMaxText" persistent-hint dense outlined class="candidate-field" />
             <v-btn text small class="candidate-reset" @click="resetPreference">Reset to defaults</v-btn>
@@ -302,7 +307,7 @@
           <ul class="candidate-assumptions caption text--secondary">
             <li v-for="line in candidates.lines" :key="line.key"><span>{{ line.label }}: </span><strong>{{ line.value === null ? (line.note ? '' : '—') : `${count(line.value, 2)}${line.unit}` }}</strong><span v-if="line.note"><span v-if="line.value !== null"> · </span>{{ line.note }}</span><provenance-mark :result="line.result" /></li>
           </ul>
-          <v-data-table :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText">
+          <v-data-table v-guide-anchor="'minerals.candidates.table'" :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText">
             <template v-for="(rule, column) in candidateRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -380,15 +385,16 @@
           </div>
         </v-card>
 
-        <v-card v-guide-anchor="'minerals.cmc-systems'" class="panel" data-summary="Compare each system's civilian mining potential and the wealth its complexes move." elevation="1">
+        <v-card class="panel" data-summary="Compare each system's civilian mining potential and the wealth its complexes move." elevation="1">
           <div class="panel-head">
             <span>Civilian mining by system<provenance-mark rule="cmcSummary.system" /></span>
             <span class="head-tools body-2">
               <span class="text--secondary">{{ summaryText }}</span>
             </span>
           </div>
+          <section-guide topic="minerals.cmc-systems" />
           <div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
-          <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
+          <v-data-table v-guide-anchor="'minerals.cmc-systems.table'" :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -419,12 +425,13 @@
           </div>
         </v-card>
 
-        <v-card v-guide-anchor="'minerals.colonies'" class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
+        <v-card class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} in the colonies` : 'Minerals in the colonies' }}<provenance-mark rule="minerals.colonyStock" /></span>
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
-          <v-data-table :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
+          <section-guide topic="minerals.colonies" />
+          <v-data-table v-guide-anchor="'minerals.colonies.table'" :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -486,7 +493,7 @@
           </div>
         </v-card>
 
-        <v-card v-guide-anchor="'minerals.cmc-policy'" class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
+        <v-card class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining policy<provenance-mark rule="cmcPolicy.choice" /></span>
             <span class="head-tools body-2">
@@ -494,7 +501,8 @@
               <router-link v-if="policyHasStockpiling" :to="stockpilingLink">Stockpiling check in Warnings</router-link>
             </span>
           </div>
-          <v-data-table :headers="policyHeaders" :items="policyRows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="policyTable.sortBy" :sort-desc.sync="policyTable.sortDesc" disable-pagination hide-default-footer no-data-text="No colony of the race has civilian mining complexes that produce.">
+          <section-guide topic="minerals.cmc-policy" />
+          <v-data-table v-guide-anchor="'minerals.cmc-policy.table'" :headers="policyHeaders" :items="policyRows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="policyTable.sortBy" :sort-desc.sync="policyTable.sortDesc" disable-pagination hide-default-footer no-data-text="No colony of the race has civilian mining complexes that produce.">
             <template v-for="(rule, column) in policyRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -568,6 +576,7 @@ import { mapGetters } from 'vuex'
 
 import SystemMap from '../components/exploration/SystemMap.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -655,7 +664,7 @@ const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.Populat
 
 export default {
   name: 'MineralsPage',
-  components: { LoadState, PageLink, ProvenanceMark, StatTiles, SystemMap },
+  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     capabilityGates,
     countFormat,

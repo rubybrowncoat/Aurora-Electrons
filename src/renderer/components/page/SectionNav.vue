@@ -12,15 +12,34 @@
       </div>
     </nav>
 
-    <button v-if="pageGuide.length" type="button" class="section-nav__help" :style="helpStyle" :aria-label="`Explain ${pageGuide[0].title}`" data-help-button @click="explain"><v-icon small>mdi-help-circle-outline</v-icon></button>
+    <help-popover v-if="pageIndex" class="section-nav__help" :style="helpStyle" :label="`About ${pageIndex.title}`" :title="pageIndex.title" :term-ids="pageIndex.terms || []" :max-width="480">
+      <div class="page-index">
+        <p class="page-index__overview">{{ overview }}</p>
+        <div v-if="guides" class="page-index__actions">
+          <button type="button" class="text-button" @click="$store.dispatch('guide/openAll')">Open every guide</button>
+          <button type="button" class="text-button" @click="$store.dispatch('guide/closeAll')">Close every guide</button>
+        </div>
+        <template v-if="usage.length">
+          <div class="page-index__title">Using this page</div>
+          <ul class="page-index__usage"><li v-for="line in usage" :key="line">{{ line }}</li></ul>
+        </template>
+        <dl class="page-index__legend">
+          <div><dt><v-icon x-small>mdi-help-circle-outline</v-icon> Help button</dt><dd>Explains what it follows. In a section head it opens the guide of that section.</dd></div>
+          <div><dt><span class="page-index__term">Dotted word</span></dt><dd>Has a definition. Point at it or focus it to read it.</dd></div>
+          <div><dt>Status mark</dt><dd>States how far a figure holds: confirmed, estimated, assumed or unavailable.</dd></div>
+          <div><dt><span class="page-index__number">1</span></dt><dd>Marks the part that the matching item of an open guide explains.</dd></div>
+        </dl>
+      </div>
+    </help-popover>
   </div>
 </template>
 
 <script>
-import { overviewTopicsFor } from '../../utilities/glossary'
+import HelpPopover from '../help/HelpPopover.vue'
 import { publishOverview } from '../../utilities/guide/registration'
 
-// Section ticks scroll to existing panels; the Explain entry opens the shared page overview without changing page state.
+// Section ticks scroll to existing panels. The help button opens the page index: what the page is for, how it is worked and what the help marks mean, with the controls that open or close every section guide on the page. The index reads the page overview from the store like any other guide copy, under an owner of its own; it never changes page state.
+const OVERVIEW_OWNER = 'page-overview'
 
 const SCAN_DELAY = 200
 
@@ -86,6 +105,7 @@ const describe = (panel) => {
 }
 
 export default {
+  components: { HelpPopover },
   data () {
     return {
       sections: [],
@@ -94,10 +114,13 @@ export default {
       shown: null,
       card: null,
       cardTop: 0,
+      guides: 0,
     }
   },
   computed: {
-    pageGuide () { return overviewTopicsFor(this.$route.path) },
+    pageIndex () { return this.$store.getters['guide/topicsOf'](OVERVIEW_OWNER)[0] || null },
+    overview () { return this.pageIndex.cards[0].body },
+    usage () { return this.pageIndex.cards.slice(1).map(({ body }) => body) },
     helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
     visible () {
       return this.sections.length > 1 && this.scrolls
@@ -168,11 +191,7 @@ export default {
   },
   methods: {
     registerFallbackGuide () {
-      if (this.$store.state.guide.key !== this.$route.path) publishOverview(this.$store, { owner: 'page-overview', key: this.$route.path })
-    },
-    explain () {
-      this.registerFallbackGuide()
-      this.$store.dispatch('guide/openTopic', { topicId: this.pageGuide[0].id })
+      publishOverview(this.$store, { owner: OVERVIEW_OWNER, key: this.$route.path })
     },
     scanSoon () {
       if (!this.scanTimer) {
@@ -194,6 +213,7 @@ export default {
       this.panels = found.map(({ panel }) => panel)
       this.sections = found.map(({ title }, index) => ({ key: `${index}:${title}`, title }))
       this.scrolls = scroller.scrollHeight > scroller.clientHeight + 1
+      this.guides = root.querySelectorAll('.section-guide__activator').length
 
       if (this.shown !== null && this.shown >= this.sections.length) {
         this.show(null)
@@ -283,8 +303,21 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.section-nav__help { position: fixed; z-index: 7; width: 24px; height: 24px; padding: 0; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
-.section-nav__help:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 2px; }
+.section-nav__help { position: fixed; z-index: 7; }
+.section-nav__help ::v-deep .ae-help-popover__trigger { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
+// A definite width keeps the popover from being squeezed against the right edge of the window; a tall page index scrolls inside itself.
+.page-index { width: min(440px, calc(100vw - 96px)); max-height: calc(100vh - 140px); overflow: auto; }
+.page-index__overview { margin: 0 0 8px; white-space: normal; }
+.page-index__title { margin: 8px 0 2px; font-weight: 600; }
+.page-index__usage { margin: 0 0 8px; padding-left: 18px; white-space: normal; }
+.page-index__usage li { margin-bottom: 4px; }
+.page-index__actions { display: flex; gap: 16px; margin: 8px 0; }
+.page-index__actions .text-button { padding: 0; border: 0; background: none; color: var(--ae-primary); font: inherit; letter-spacing: normal; text-transform: none; cursor: pointer; }
+.page-index__legend { display: grid; gap: 4px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--ae-border); white-space: normal; }
+.page-index__legend dt { font-weight: 600; }
+.page-index__legend dd { margin: 0; color: var(--ae-muted); }
+.page-index__term { border-bottom: 1px dotted currentColor; }
+.page-index__number { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ae-primary); color: var(--ae-on-fill); font-size: calc(11px * var(--ae-font-scale)); font-weight: 700; }
 .section-nav-root {
   display: contents;
 }

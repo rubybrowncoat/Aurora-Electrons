@@ -8,7 +8,7 @@ const POPUP = 'truncated-text-tip'
 const COMPOSITE = '.v-input, .v-btn, .v-tab, .v-chip, .v-list-item'
 // A control whose own menu or list is open: Vuetify's select, autocomplete, combobox and menu activator say so.
 const OPEN = '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]'
-const SHARED_HELP = '[data-help-trigger], .ae-help-marker, .ae-help-popover__trigger, .guide-dock, .guide-restore, .guide-marker, .provenance-mark'
+const SHARED_HELP = '[data-help-trigger], .ae-help-marker, .ae-help-popover__trigger, .section-guide, .provenance-mark'
 
 const normal = (text) => (text || '').replace(/\s+/g, ' ').trim()
 

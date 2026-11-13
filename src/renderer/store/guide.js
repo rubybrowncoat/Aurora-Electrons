@@ -1,64 +1,33 @@
 import { consume, refuse, listOf, NONE } from '../utilities/guide/registration'
 
-const owners = new WeakMap()
+// Topics are stored per owner (a route page, or the page overview) so that several pages mounted on one route, as the sections of a custom page are, never replace each other. Open state is local to each section guide; the store carries only the "open every guide" request.
+export const state = () => ({ lists: {}, request: { seq: 0, open: false }, revision: 0 })
 
-export const state = () => ({ open: false, collapsed: false, topicId: null, activeCard: 0, topics: NONE, key: null, memory: {}, revision: 0 })
-const topicOf = (state) => {
-  const topics = listOf(state.topics)
-  return topics.find(({ id }) => id === state.topicId) || topics[0] || null
-}
+// Every read goes through the stored-list check: a list written by any path but the registration module's one-use commit reads as empty.
+const read = (state, owner) => (Object.prototype.hasOwnProperty.call(state.lists, owner) ? listOf(state.lists[owner]) : NONE)
 
 export const mutations = {
   bumpRevision (state, revision) { state.revision = revision },
-  setOpen (state, value) { state.open = value },
-  setCollapsed (state, value) { state.collapsed = value },
-  setTopicId (state, value) {
-    if (listOf(state.topics).some(({ id }) => id === value)) {
-      state.topicId = value
-      if (state.key) state.memory = { ...state.memory, [state.key]: value }
-    }
-    state.activeCard = 0
-  },
-  setActiveCard (state, value) { state.activeCard = value },
   setTopics (state, payload) {
     if (!consume(payload)) { refuse(payload); return }
-    const { topics, owner, key } = payload
-    const previousTopic = state.key === key ? state.topicId : null
-    const previousCard = state.activeCard
-    owners.set(state, owner)
-    state.topics = topics
-    state.key = key || null
-    const remembered = state.key && topics.some(({ id }) => id === state.memory[state.key]) ? state.memory[state.key] : null
-    state.topicId = remembered || (topics[0] && topics[0].id) || null
-    state.activeCard = previousTopic === state.topicId ? Math.min(previousCard, Math.max(0, ((topicOf(state) || {}).cards || []).length - 1)) : 0
+    const { topics, owner } = payload
+    state.lists = { ...state.lists, [owner]: topics }
   },
   clearTopics (state, owner) {
-    if (owners.get(state) !== owner) return
-    owners.delete(state)
-    state.topics = NONE
-    state.key = null
-    state.topicId = null
-    state.activeCard = 0
+    if (!Object.prototype.hasOwnProperty.call(state.lists, owner)) return
+    const rest = { ...state.lists }
+    delete rest[owner]
+    state.lists = rest
   },
+  requestGuides (state, open) { state.request = { seq: state.request.seq + 1, open } },
 }
 
 export const actions = {
-  toggle ({ commit, dispatch, state }) { return state.open ? dispatch('close') : commit('setOpen', true) },
-  close ({ commit }) { commit('setOpen', false); commit('setCollapsed', false); commit('setActiveCard', 0) },
-  openTopic ({ commit, state }, { topicId, card = 0 } = {}) {
-    if (topicId && !listOf(state.topics).some(({ id }) => id === topicId)) return
-    commit('setOpen', true)
-    commit('setCollapsed', false)
-    if (topicId) commit('setTopicId', topicId)
-    commit('setActiveCard', card)
-  },
+  openAll ({ commit }) { commit('requestGuides', true) },
+  closeAll ({ commit }) { commit('requestGuides', false) },
 }
 
 export const getters = {
-  open: (state) => state.open,
-  collapsed: (state) => state.collapsed,
-  topics: (state) => listOf(state.topics),
-  topicIndex: (state) => Math.max(0, listOf(state.topics).findIndex(({ id }) => id === state.topicId)),
-  currentTopic: topicOf,
-  cards: (state) => (topicOf(state) || {}).cards || [],
+  topicsOf: (state) => (owner) => read(state, owner),
+  topicOf: (state) => (owner, id) => read(state, owner).find((topic) => topic.id === id) || null,
 }
