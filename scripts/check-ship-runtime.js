@@ -252,7 +252,7 @@ check('eligible-repair-cost', 'only failure-eligible threshold slices contribute
 
   near(cost.value, 10, 'an immune 100-MSP half and an eligible 10-MSP half')
   assert.equal(cost.status, 'estimated')
-  assert.equal(provenance.ruleSupports(cost.rule.id, '3.2.x'), true)
+  assert.equal(provenance.ruleSupports(cost.rule.id, '3.3.x'), true)
   near(rules.averageRepairCost({ components: pair.map((row) => ({ ...row, noMaintFailure: Boolean(row.noMaintFailure) })), maxDacRoll: 10 }).value, 10, 'boolean flags')
   const mixed = [{ chanceToHit: 0, cost: 9999, noMaintFailure: true }, { chanceToHit: 2, cost: 10, noMaintFailure: false }, { chanceToHit: 7, cost: 500, noMaintFailure: 1 }, { chanceToHit: 10, cost: 30, noMaintFailure: 0 }, { chanceToHit: 12, cost: 5000, noMaintFailure: true }]
   const before = JSON.stringify(mixed)
@@ -279,7 +279,7 @@ check('eligible-maintenance-life', 'the yearly life series uses the eligible ave
   const series = life(30)
 
   assert.equal(series.status, 'estimated')
-  assert.equal(provenance.ruleSupports(series.rule.id, '3.2.x'), true)
+  assert.equal(provenance.ruleSupports(series.rule.id, '3.3.x'), true)
   assert.equal(series.value.life, 2)
   assert.equal(series.value.firstYear, 10)
   assert.equal(series.value.fiveYear, 150)
@@ -303,7 +303,7 @@ check('eligible-runtime-draw', 'the real class query carries maintenance immunit
   near(ship.class.life.value.life, 2)
   near(ship.maintenance.supplyDraw.value, 10)
   assert.equal(ship.maintenance.supplyDraw.status, 'estimated')
-  assert.equal(provenance.ruleSupports(ship.maintenance.supplyDraw.rule.id, '3.2.x'), true)
+  assert.equal(provenance.ruleSupports(ship.maintenance.supplyDraw.rule.id, '3.3.x'), true)
   assert.ok(ship.maintenance.supplyDraw.inputs.present.includes('component maintenance immunity'), 'the eligible-cost inputs survive composition')
 
   const allImmune = byId(await read(w, await newDatabase(`${edits} update FCT_ShipDesignComponents set NoMaintFailure = 1;`)))[1]
@@ -723,7 +723,7 @@ check('version', 'the hangar clock and the shore-leave recovery are given for a 
   const ships = byId(old)
   const now = byId(current)
 
-  assert.equal(current.formulaVersion, '3.2.x')
+  assert.equal(current.formulaVersion, '3.3.x')
   assert.equal(old.formulaVersion, null, 'a save without the columns of the line has no version')
   assert.equal(now[1].deployment.recovery.status, 'estimated')
   assert.equal(now[3].maintenance.clockMode, 'advanced')
@@ -930,7 +930,7 @@ const FAULTS = [
   ['the yard age rate is given under the ordinary age rule', 'runtime', 'ofRule({ rule: YARD_AGE_RATE,', 'ofRule({ rule: AGE_RATE,', ['shipyard-tasks']],
   ['the yard age rate carries the no-yard-task assumption', 'runtime', 'rule: YARD_AGE_RATE, value: 0, ', 'rule: YARD_AGE_RATE, value: 0, assumptions: [\'no yard task refits the ship, which would hold the age as it is\'], ', ['shipyard-tasks']],
   ['a task state the save does not show is taken as an ordinary ship', 'runtime', 'yardTask === null) {', 'yardTask === null && false) {', ['shipyard-tasks']],
-  ['the version is taken as the stated one without asking the save', 'runtime', 'version: formulaVersion, npr', 'version: \'3.2.x\', npr', ['version']],
+  ['the version is taken as the stated one without asking the save', 'runtime', 'version: formulaVersion, npr', 'version: \'3.3.x\', npr', ['version']],
   ['a missing hit threshold is read as 1', 'runtime', "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : 'null'", "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : '1'", ['old-schema-thresholds']],
   ['an empty list of classes reads every class', 'runtime', 'classIds === null || classIds === undefined', 'classIds === null || classIds === undefined || classIds.length === 0', ['class-selection']],
   ['an id that is not a whole number is dropped without a word', 'runtime', '...asked.invalid, ', '', ['class-selection']],
@@ -988,7 +988,7 @@ const VERSION_CHECKS = new Set(['provenance', 'increment', 'clock-modes', 'recov
 const rulesHold = async (w) => {
   const { provenance } = await w.modules()
 
-  return ['shipRuntime.shoreLeaveRecovery', 'shipRuntime.maintenanceAgeRate'].every((rule) => provenance.ruleSupports(rule, '3.2.x') === true)
+  return ['shipRuntime.shoreLeaveRecovery', 'shipRuntime.maintenanceAgeRate'].every((rule) => provenance.ruleSupports(rule, '3.3.x') === true)
 }
 
 const main = async () => {

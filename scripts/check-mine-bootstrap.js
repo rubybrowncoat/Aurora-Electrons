@@ -80,7 +80,7 @@ const fixtures = (m) => {
   const B3 = { colony: { PopulationID: 4, PopName: 'Idle', SystemID: 10, Xcor: 1e6, Ycor: 0, ShuttleCapacity: 1, ServiceNames: 'Spaceport' }, rate: cap(0), stock: { 10: 5000 } }
   const FREIGHTER = { ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }
   const options = (requirement = req()) => m['mine-bootstrap'].builderOptions({ requirement, target: T, builders: [B3, B2, B1], jumpPoints: [] })
-  const importing = (over = {}) => ({ builder: options()[0], freighters: [FREIGHTER], shuttleTechnology: 1, version: '3.2.x', workers: { now: split(249.9), later: split(249.9), cost: 0 }, ...over })
+  const importing = (over = {}) => ({ builder: options()[0], freighters: [FREIGHTER], shuttleTechnology: 1, version: '3.3.x', workers: { now: split(249.9), later: split(249.9), cost: 0 }, ...over })
   const runImport = (over = {}, requirement = req()) => m['mine-bootstrap'].importRoute({ requirement, target: T, ...importing(over) })
   const form = (id, over = {}) => ({ FormationID: id, Name: `F${id}`, PopulationID: 1, ShipID: 0, ParentFormationID: 0, ownSize: 5000, hq: 6000, rating: 0, commander: null, ...over })
   const power = (formations, population = 1) => m['mine-bootstrap'].engineerPower(formations, population)
@@ -91,7 +91,7 @@ const fixtures = (m) => {
     form(3, { PopulationID: 0, ShipID: 9, rating: 3, commander: { bonus: 1.3 } }),
     form(4, { PopulationID: 1, rating: 2, commander: { bonus: 1.1 } }),
   ]
-  const ground = (over = {}) => ({ requirement: req(), target: T, ground: { gaps: [], formations: groundFormations() }, factor: FACTOR, capacity: cap(1000), usage: undefined, version: '3.2.x', troopCapacity: { lift: 16000, ships: 2, classes: [{ TroopCapacity: 8000, Ships: 2 }] }, ...over })
+  const ground = (over = {}) => ({ requirement: req(), target: T, ground: { gaps: [], formations: groundFormations() }, factor: FACTOR, capacity: cap(1000), usage: undefined, version: '3.3.x', troopCapacity: { lift: 16000, ships: 2, classes: [{ TroopCapacity: 8000, Ships: 2 }] }, ...over })
   const runGround = (over = {}) => m['mine-bootstrap'].groundRoute(ground(over))
 
   return { cap, split, MINE, AUTO, req, local, T, B1, B2, B3, FREIGHTER, options, importing, runImport, form, power, FACTOR, groundFormations, ground, runGround }
@@ -199,7 +199,7 @@ const pure = (ctx) => {
   const runLocal = (over = {}) => mb.localRoute(local(over))
 
   add('rules: the four rules keep their verification, with repaired worker and route dependencies on the current line', () => {
-    const expected = { 'mineBootstrap.requirements': ['confirmed', '3.2.x'], 'mineBootstrap.localBuild': ['estimated', '3.2.x'], 'mineBootstrap.import': ['estimated', '3.2.x'], 'mineBootstrap.groundAssistance': ['estimated', '3.2.x'] }
+    const expected = { 'mineBootstrap.requirements': ['confirmed', '3.3.x'], 'mineBootstrap.localBuild': ['estimated', '3.3.x'], 'mineBootstrap.import': ['estimated', '3.3.x'], 'mineBootstrap.groundAssistance': ['estimated', '3.3.x'] }
     const bad = Object.entries(expected).filter(([id, [verification, version]]) => { const rule = provenance.getRule(id); return !rule || rule.verification !== verification || rule.versions.length !== 1 || !rule.versions.includes(version) }).map(([id]) => id)
 
     assert.deepEqual(bad, [])
@@ -484,9 +484,9 @@ const pure = (ctx) => {
   })
   add('haul: a haul of installations counts one cargo point to the tonne and a haul of minerals two, and the default is minerals', () => {
     const haul = { tonnes: 100000, km: 1e6, from: B1.colony, to: T }
-    const installations = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.2.x', 'installations')
-    const minerals = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.2.x', 'minerals')
-    const byDefault = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.2.x')
+    const installations = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x', 'installations')
+    const minerals = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x', 'minerals')
+    const byDefault = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x')
 
     assert.equal(installations.holds, 1)
     assert.equal(minerals.holds, 2)
@@ -779,9 +779,9 @@ const pure = (ctx) => {
   })
   add('ground-mapped: the engineers at the colony are counted by the mapped command rule in the colony\'s own capacity, so its baseline holds exactly what the route calls present', () => {
     const formations = groundFormations()
-    const mapped = mb.withMappedEngineers(MAPPING, { gaps: [], formations }, '3.2.x', 1)
-    const over = mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: 10, commander: { bonus: 1.2 }, ownSize: 7000 })] }, '3.2.x', 1)
-    const none = mb.withMappedEngineers(MAPPING, { gaps: [], formations: [] }, '3.2.x', 1)
+    const mapped = mb.withMappedEngineers(MAPPING, { gaps: [], formations }, '3.3.x', 1)
+    const over = mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: 10, commander: { bonus: 1.2 }, ownSize: 7000 })] }, '3.3.x', 1)
+    const none = mb.withMappedEngineers(MAPPING, { gaps: [], formations: [] }, '3.3.x', 1)
     const route = runGround({ factor: { ConstructionProduction: 12 }, ground: { gaps: [], formations } })
 
     near(mapped.GroundConstructionPower, 2.2)
@@ -798,9 +798,9 @@ const pure = (ctx) => {
 
     assert.equal(mb.withMappedEngineers(MAPPING, ground, '2.6.5', 1), null)
     assert.equal(mb.withMappedEngineers(MAPPING, ground, null, 1), null)
-    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: ['FCT_GroundUnitClass.HQCapacity'], formations: [] }, '3.2.x', 1), null)
-    assert.equal(mb.withMappedEngineers(undefined, ground, '3.2.x', 1), null)
-    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: null })] }, '3.2.x', 1), null)
+    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: ['FCT_GroundUnitClass.HQCapacity'], formations: [] }, '3.3.x', 1), null)
+    assert.equal(mb.withMappedEngineers(undefined, ground, '3.3.x', 1), null)
+    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: null })] }, '3.3.x', 1), null)
 
     return true
   })
@@ -1538,7 +1538,7 @@ const pageStatements = (ctx) => {
     { PopulationID: 2, name: 'Builder', Efficiency: 1, workersNow: split(100), workersLater: split(100), r: { construction: cap(600), cost: cap(0) } },
   ]
   const sources = (over = {}) => ({ types: [MINE, AUTO], colonies: [T, { ...B1.colony, stock: { 10: 5000 } }].map((colony) => ({ stock: { 10: 5000 }, ...colony })), projects: [], freighters: [FREIGHTER], troops: { lift: 16000, ships: 2, classes: [{ TroopCapacity: 8000, Ships: 2 }] }, ground: { gaps: [], formations: [f.form(1, { PopulationID: 5, rating: 10, commander: { bonus: 1.2 } })] }, jumpPoints: [], shuttleTechnology: 1, problems: [], ...over })
-  const mount = (data = {}, database = null) => instantiate(pageOptions, { ...store, database, GameID: 1, RaceID: 1, data: { rows: rows(), bootstrapSources: sources(), bootstrapVersion: '3.2.x', bootstrapColonyId: 1, populationProductionModifiers: { 1: MODIFIERS }, ...data } })
+  const mount = (data = {}, database = null) => instantiate(pageOptions, { ...store, database, GameID: 1, RaceID: 1, data: { rows: rows(), bootstrapSources: sources(), bootstrapVersion: '3.3.x', bootstrapColonyId: 1, populationProductionModifiers: { 1: MODIFIERS }, ...data } })
   const stubDatabase = () => ({ queries: [], query(sql) { this.queries.push(sql); return Promise.resolve([[]]) } })
   // Every read the page labels settled, as when the page is shown with no colony picked.
   const settledInputs = () => Object.fromEntries([...(((pageText.match(/const INPUT_LABELS = \{([\s\S]*?)\n\}/) || [])[1] || '').matchAll(/^ {2}(\w+):/gm))].map((match) => [match[1], null]))
@@ -1833,7 +1833,7 @@ const pageStatements = (ctx) => {
     return true
   })
   add('page: a freighter class with a fuel input the save leaves null leaves the import unavailable, naming it, and the local route as it was', () => {
-    const routes = routesOf(mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.2.x' }))
+    const routes = routesOf(mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.3.x' }))
 
     assert.equal(routes.import.status, 'unavailable')
     assert.ok(routes.import.missing.includes('the engine power of Hauler'))
@@ -1843,7 +1843,7 @@ const pageStatements = (ctx) => {
     return true
   })
   add('page: an import that stops before the haul is timed marks its hauling and total time rows with a result naming what is missing', () => {
-    const vm = mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.2.x' })
+    const vm = mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.3.x' })
     const rows = Object.fromEntries(vm.routeFigures(routesOf(vm).import).map((figure) => [figure.label, figure]))
 
     ;['Hauling time', 'Hauling and build time'].forEach((label) => {

@@ -1,5 +1,5 @@
 /*
-  Checks the ID-keyed lookup constants of the app against the Aurora 3.2.0 export (.github/exports/, the CSV export of the shipped 3.2.0 database, 213 files).
+  Checks the ID-keyed lookup constants of the app against the Aurora 3.3.0 export (.github/exports/, the CSV export of the fresh 3.3.0 database, 213 files).
 
   bun scripts/check-lookups.js [--no-mutations] (bun: the terrain IDs of the bodies of the default save are read with bun:sqlite)
 

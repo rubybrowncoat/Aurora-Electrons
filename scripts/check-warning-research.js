@@ -284,7 +284,7 @@ const CASES = [
     name: 'labels',
     run: (modules) => {
       for (const key of ['idleResearchLabs', 'deadResearchProjects', 'stalledResearchProjects']) {
-        assert.deepEqual(modules.provenance.getRule(`warnings.${key}`).versions, ['3.2.x'], `${key}: the repaired rule supports the expected formula line`)
+        assert.deepEqual(modules.provenance.getRule(`warnings.${key}`).versions, ['3.3.x'], `${key}: the repaired rule supports the expected formula line`)
       }
     },
   },

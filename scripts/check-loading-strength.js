@@ -38,7 +38,7 @@ const root = path.resolve(__dirname, '..')
 const SAVE = FIXTURE.file
 const GAME = FIXTURE.gameId
 const RACE = FIXTURE.raceId
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 // The Logistics commander bonus (DIM_CommanderBonusType 24) and the cargo shuttle bay component type (DIM_ComponentType 14).
 const LOGISTICS = 24
 const BAY_TYPE = 14
@@ -629,10 +629,10 @@ check('versions', 'the loading rules hold for the 3.2 line only (the order of th
   const note = (id) => (provenance.getRule(id) || {}).note || ''
 
   for (const id of ['transport.cargoEligibility', 'transport.handlingStrength', 'transport.ownStrength', 'transport.shuttleTechnology', 'transport.colonyAddition', 'transport.handlingTime', 'transport.logisticsBonuses']) {
-    assert.deepEqual(versions(id), ['3.2.x'], `${id} is a 3.2 rule`)
+    assert.deepEqual(versions(id), ['3.3.x'], `${id} is a 3.2 rule`)
   }
 
-  assert.equal(transport.loadingRulesHold('3.2.x'), true, 'the loading rules hold for the 3.2 line')
+  assert.equal(transport.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the 3.2 line')
   assert.equal(transport.loadingRulesHold('3.0.0'), false, 'and not for another line')
   assert.equal(transport.loadingRulesHold(null), false, 'a save that states no game rules has no verdict')
   assert.ok(at(transport, { extra: { Size: 20, ShuttleStrength: 0, DesignedShuttleStrength: 0 } }).strength > 0, 'a bayless freighter has a strength on the 3.2 line')
@@ -896,8 +896,8 @@ const FAULTS = [
   { name: 'the stop does not tell the destination of its order to the category', target: 'transport', from: 'transferCategory(order.MoveActionID, order.DestinationType)', to: 'transferCategory(order.MoveActionID)', fails: ['components'] },
   { name: 'an unload of one component takes every component', target: 'cargo', from: 'new Set([141, 177, 179])', to: 'new Set([177, 179])', fails: ['components'] },
   { name: 'a load of one component loads no item', target: 'cargo', from: 'new Set([140, 176, 178, 180])', to: 'new Set([176, 178, 180])', fails: ['components'] },
-  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.2.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['formula', 'bays', 'load-all', 'unserved', 'versions', 'fixture', 'recorded'] },
-  { name: 'the loading rules are registered for another line besides', target: 'transport', from: "const LOADING_VERSIONS = ['3.2.x']", to: "const LOADING_VERSIONS = ['3.0.x', '3.2.x']", fails: ['versions'] },
+  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['formula', 'bays', 'load-all', 'unserved', 'versions', 'fixture', 'recorded'] },
+  { name: 'the loading rules are registered for another line besides', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x', '3.3.x']", fails: ['versions'] },
   { name: 'a ship with no undamaged bays is refused at a colony with no service', target: 'transport', from: '} else if (loadingRulesHold(version)) {', to: '} else if (false) {', fails: ['unserved', 'versions', 'fixture'] },
   { name: 'a craft of 10 hull spaces or less is let load as a ship with no bays', target: 'transport', from: 'ship.Size <= SMALL_CRAFT_SIZE ? `a craft of', to: 'false ? `a craft of', fails: ['unserved'] },
   { name: 'a ship whose bays are not in the save waits for them to be told whether it loads', target: 'transport', from: "} else if (loadingRulesHold(version)) {\n    return verdict('permitted'", to: "} else if (loadingRulesHold(version) && Number.isFinite(bays)) {\n    return verdict('permitted'", fails: ['unserved'] },
@@ -917,7 +917,7 @@ const FAULTS = [
   { name: 'the plan footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
   { name: 'the routes footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load or unload at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
   { name: 'the footer of Information says loading at a colony with no service is not settled', target: 'informationPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.2.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
+  { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.3.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
   { name: 'the landing size is 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['bays', 'fixture'] },
   { name: 'the rows carry the ship term for the base', target: 'transport', from: '    base: breakdown.base,\n', to: '    base: breakdown.ownTerm,\n', fails: ['formula'] },
   { name: 'a typed unload treats unknown bulk composition as its selected type', target: 'hauling', from: 'item !== null && entries.some((entry) => entry.item === null && entry.amount > 0)', to: 'false', fails: ['component-types'] },

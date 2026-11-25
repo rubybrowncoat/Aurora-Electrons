@@ -21,7 +21,7 @@ left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody
 const BODY_COLUMNS = 'FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName'
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
-const FEATURE_VERSIONS = ['3.2.x']
+const FEATURE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'map.ruinState',
@@ -303,7 +303,7 @@ where ${where} and (${fields}) is not null and (FCT_AtmosphericGas.GasAtm is nul
 }
 
 // The colony cost of the three rules below is the planner's own (utilities/habitability.js). The bands are counted as the game's Galaxy Map counts them, for the species the race lives as, by the Galaxy Map's own options for each band; the tactical map's gravity gate is not used. The game's option to count by the worst cost over the orbit is not followed: the cost is the cost now.
-const COST_VERSIONS = ['3.2.x']
+const COST_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'map.bestBand',

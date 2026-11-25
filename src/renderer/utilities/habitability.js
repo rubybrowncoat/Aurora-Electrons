@@ -68,7 +68,7 @@ const WATER_FREEZING_KELVIN = 245
 // Under this pressure, in atm, water above its freezing point does not stay on a body.
 const MINIMUM_WATER_PRESSURE = 0.006
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 registerRule({

@@ -18,7 +18,7 @@ const NPR_GAP = 'the stock of the capital, which a spied empire\'s colony builds
 // The workforce breakdown combines the repaired workforce split with industrial completion dates under their stated forecast assumptions.
 registerRule({
   id: RULE,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'M workers',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProductionID, ProductionType, Amount, PartialCompletion', 'DIM_PlanetaryInstallation.Workers, ConversionFrom', 'FCT_Shipyard.TaskType, SYType, Capacity, Slipways, CapacityTarget, RequiredBP, CompletedBP, PauseActivity, ParentShipID', 'FCT_Population.Duranium, Neutronium', 'the production cycle forecast rules', 'the worker and population projection rules'],

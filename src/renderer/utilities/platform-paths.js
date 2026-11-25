@@ -7,9 +7,9 @@ import { ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { refitRate, retoolCost, retoolTime, yardEligibility } from './refits'
 import { yardWorkers } from './workforce-demand'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 // The versions the rules hold for: the components a station project takes from the colony's stock for the whole batch, and the floor of a platform's cost.
-const LINE_VERSIONS = ['3.2.x']
+const LINE_VERSIONS = ['3.3.x']
 const DAYS_PER_YEAR = 365
 const EPSILON = 1e-9
 // The share of a colony's construction capacity, as a percentage, that a project may take at most.

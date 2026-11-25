@@ -853,7 +853,7 @@ check('text', 'the toggle names the light naval ships, the feet open with what t
   assert.ok(/A class whose main function is not stored, or is one the game does not name, may be a light naval class and has no post, unless it has no officers or is not declared and over 20 hull spaces, which no function makes light naval/.test(note), 'and what a class with no stored main function is')
   assert.ok(/so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared/.test(note), 'when a stored function counts')
   assert.ok(/A Light Naval class whose officers, size or declaration are not stored has no post/.test(note), 'and when there is no post')
-  assert.deepEqual([...c.specialistPost({ ...SHIP }).rule.versions], ['3.2.x'], 'the rule is registered for the line it was read from')
+  assert.deepEqual([...c.specialistPost({ ...SHIP }).rule.versions], ['3.3.x'], 'the rule is registered for the line it was read from')
 
   const source = w.texts.commanders
   const at = source.indexOf('registerRule({\n  id: POST,')

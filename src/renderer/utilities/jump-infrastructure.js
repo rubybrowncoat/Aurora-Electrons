@@ -3,7 +3,7 @@
 import { jumpPointNumbers } from './places'
 import { ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // DIM_MoveAction 'Stabilise Jump Point'; a destination of type 1 is the jump point of the order.
 export const STABILISE_JUMP_POINT = 64
@@ -28,7 +28,7 @@ registerRule({
 // The salvo rule: the game's orbital position update sets the position of a missile salvo whose `OrbitLagrangeID` names a Lagrange point to the point's, after the point itself has moved.
 registerRule({
   id: 'jumpInfrastructure.ownObjects',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'salvos',
   verification: 'estimated',
   structure: ['FCT_MissileSalvo.MissileSalvoID', 'FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.MissileSpeed', 'FCT_MissileSalvo.LurkerMode', 'FCT_MissileSalvo.SystemID', 'FCT_MissileSalvo.Xcor', 'FCT_MissileSalvo.Ycor', 'FCT_MissileType.SecondStageID', ...STRUCTURE_POINT],

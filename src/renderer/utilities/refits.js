@@ -6,7 +6,7 @@ import { commercialSizeFactor, finishDays, flagOf, shipRate, shipyardFinish, shi
 import { UNVERIFIED_SAVE, combine, envelope, getRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 import { SHIPYARD_TYPE } from './shipyard-types'
 
-const REFIT_VERSIONS = ['3.2.x']
+const REFIT_VERSIONS = ['3.3.x']
 // A refit adds 20% for the yard work, and the size change adds its own share of the added cost.
 export const REFIT_OVERHEAD = 0.2
 // The size window the Refits view lists its pairs by, so that a save with many classes shows the comparable ones: a filter on the screen, not a retool rule.

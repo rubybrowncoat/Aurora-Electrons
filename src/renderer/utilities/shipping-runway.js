@@ -8,7 +8,7 @@ import { CIVILIAN_USES, NPR_PAYOUT_MODIFIER, payoutEstimate, receiptOf } from '.
 import { HISTORY_DAYS, SECONDS_PER_DAY, buildLedger, runwayOf } from './finances'
 import { STATUS, combine, envelope, isAvailable, ofRule, registerRule, ruleSupports, sumResults, unavailable, valueOrNull, weakestStatus } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const WEALTH_STRUCTURE = ['FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Description, Income', 'FCT_Game.GameTime']
 
 export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY

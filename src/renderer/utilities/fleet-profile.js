@@ -20,8 +20,8 @@ const ENGINEERING = 31
 const MIN_SPEED = 1
 
 // The line's parasite transfer decides both rules below: the parasite is moved into the target fleet's list and takes that fleet (the game adds each ship whose mother ship is the transferred one to the target fleet and writes the new fleet to it), so a hangared ship counts under the fleet its own row names, and the fleet's speed is recomputed by the member that holds a hand-set speed to the maximum and never raises it (the game does so for both fleets after a transfer). Both are exercised on the interim fixture and on a save the game wrote under the present line by scripts/check-fleet-profile.js.
-const FLEET_MEMBERSHIP_VERSIONS = ['3.2.x']
-const FLEET_VERSIONS = ['3.2.x']
+const FLEET_MEMBERSHIP_VERSIONS = ['3.3.x']
+const FLEET_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'transport.fleetSpeed',

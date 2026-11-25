@@ -16,7 +16,7 @@ const identity = (value) => Number.isInteger(value) && value > 0 && value <= Num
 // The saved-state assignment estimate does not simulate a later, interleaved population pass.
 registerRule({
   id: RULE,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   verification: 'estimated',
   units: '',
   structure: ['FCT_Population', 'FCT_SystemBody', 'FCT_Fleet', 'FCT_Ship', 'FCT_ShipClass', 'FCT_ClassComponent', 'FCT_ShipDesignComponents', 'FCT_DamagedComponent', 'FCT_ShipCargo', 'FCT_MoveOrders', 'FCT_Species'],

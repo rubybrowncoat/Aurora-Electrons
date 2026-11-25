@@ -226,7 +226,7 @@ check('factor', 'a captain of a ship of 20 hull spaces or less, the limit includ
 check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in full and a larger ship\'s halved, each ship by its own size, a rate that rests on the full bonus says so while one that does not stays confirmed, a sensor ship whose class size is not stored gives no rate and names it, and a ship without a captain, a ship whose captain\'s Survey bonus is 1 even with a science officer, or a ship without a sensor of the kind needs no size', async (w) => {
   const { survey: s } = await w.modules()
   const scientist = { HasScienceOfficer: true, ScienceBonus: 1.3, ScienceDepartments: 1 }
-  const rate = (ships, speed = 100) => s.fleetSurveyRate(ships, 'geo', { speed, admin: 1, version: '3.2.0' })
+  const rate = (ships, speed = 100) => s.fleetSurveyRate(ships, 'geo', { speed, admin: 1, version: '3.3.0' })
   const light = rate([sensorShip(1, 10)])
   const limit = rate([sensorShip(1, 20)])
   const over = rate([sensorShip(1, 20.5)])
@@ -317,7 +317,7 @@ check('save', 'on the fixture the two survey ships of the class Intrepid rate by
     rows.forEach((row) => {
       const expected = oracle.find((one) => one.ShipID === row.ShipID)
       const factor = s.officerFactor(row)
-      const rate = s.fleetSurveyRate([row], 'geo', { speed: SURVEY_SPEED, admin: 1, version: '3.2.0' })
+      const rate = s.fleetSurveyRate([row], 'geo', { speed: SURVEY_SPEED, admin: 1, version: '3.3.0' })
 
       assert.ok(near(row.ClassSize, size), `${label}: the loader's class size ${row.ClassSize} is the stored ${size}`)
       assert.ok(near(factor, oracleFactor(expected)), `${label}: ship ${row.ShipID}'s officer factor ${factor}, worked out ${oracleFactor(expected)}`)
@@ -364,14 +364,14 @@ check('landing', 'the 10 hull space limit is the game\'s shuttle branch, over wh
   const ship = (size) => ({ ShipName: 'Hauler', ClassName: 'Hauler', Size: size, ShuttleStrength: 0, DesignedShuttleStrength: 0, CurrentCrew: 10, ClassCrew: 10 })
   const verdict = (size, version) => t.shipEligibility(ship(size), colony, version)
 
-  assert.equal(t.loadingRulesHold('3.2.x'), true, 'the loading rules hold for the 3.2 line')
-  assert.equal(verdict(5, '3.2.x').status, 'permitted', 'a small craft loads at a colony with no spaceport on the 3.2 line')
-  assert.equal(verdict(10, '3.2.x').status, 'permitted', 'the limit included')
-  assert.deepEqual(verdict(10, '3.2.x').via, ['a craft of 500 t or less'], 'a craft of 10 hull spaces loads as a craft of 500 t or less')
+  assert.equal(t.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the 3.2 line')
+  assert.equal(verdict(5, '3.3.x').status, 'permitted', 'a small craft loads at a colony with no spaceport on the 3.2 line')
+  assert.equal(verdict(10, '3.3.x').status, 'permitted', 'the limit included')
+  assert.deepEqual(verdict(10, '3.3.x').via, ['a craft of 500 t or less'], 'a craft of 10 hull spaces loads as a craft of 500 t or less')
 
   for (const size of [10.5, 15, 20]) {
-    assert.equal(verdict(size, '3.2.x').status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport on the 3.2 line, not ${verdict(size, '3.2.x').status}: its ship term counts one bay`)
-    assert.deepEqual(verdict(size, '3.2.x').via, ['one bay counted for a ship with no undamaged cargo shuttle bays'], `a bayless craft of ${size} hull spaces is over the shuttle branch of 10 hull spaces, whatever the light naval limit`)
+    assert.equal(verdict(size, '3.3.x').status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport on the 3.2 line, not ${verdict(size, '3.3.x').status}: its ship term counts one bay`)
+    assert.deepEqual(verdict(size, '3.3.x').via, ['one bay counted for a ship with no undamaged cargo shuttle bays'], `a bayless craft of ${size} hull spaces is over the shuttle branch of 10 hull spaces, whatever the light naval limit`)
   }
 
   const unknown = verdict(15, null)

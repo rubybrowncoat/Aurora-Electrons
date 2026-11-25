@@ -7,7 +7,7 @@ import { missingBodyInputs, surfaceTemperature } from './habitability'
 import { navalAdminChain } from './minerals'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const TERRAFORMER_COMPONENT_TYPE = 33
 const TERRAFORMING_BONUS = 9
 const NONE = new Set()
@@ -65,7 +65,7 @@ registerRule({
 // The game's Environment tab lists "Add Aestusium for one year" and "Add Frigusium for one year" for a colony whose annual terraform capacity is above 0. Its sums are the atm of unfrozen greenhouse gas (G) and the atm of unfrozen anti-greenhouse gas (A) (a gas flagged both counts as greenhouse); the colony's capacity spread over the body (C) is the rate of the rule above; the current surface temperature is recomputed before the lines are taken, and one temperature estimate works each line. Aestusium is the estimate with G raised by C and A as it is, Frigusium the estimate with G raised by a tenth of C and A raised by C, each minus the current surface temperature.
 registerRule({
   id: 'terraform.oneYearTemperature',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'K',
   verification: 'estimated',
   structure: ['FCT_SystemBody.BaseTemp, Albedo, AtmosPress, DustLevel, SurfaceTemp, Year, Eccentricity, OrbitalDistance, DistanceToParent', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas.GasAtm, FrozenOut', 'DIM_Gases.GHGas, AntiGHGas', 'production.terraformRate'],

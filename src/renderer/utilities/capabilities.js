@@ -1,4 +1,4 @@
-// What the opened save supports: which of the tables and columns each report reads it has, and whether the lookup rows the planners key on mean what they expect. A save carries no version label, so structure (the columns a report reads) and meaning (what an ID stands for, the formula version) are checked apart, and neither stands in for the other. Whether the save is of the Aurora line the app reads at all is decided by its shape alone (`lineResult`): a save without the seven columns Aurora 3.0 added over the releases before it is refused as a save from before Aurora 3.0, while a save of 3.0, 3.1 or 3.2 is of the 3.2 line, the three being schema-identical. The formula version rests on the same seven (`formulaResult`): a save with all of them is the stated one, assumed, and a save missing any of them states none.
+// What the opened save supports: which of the tables and columns each report reads it has, and whether the lookup rows the planners key on mean what they expect. A save carries no version label, so structure (the columns a report reads) and meaning (what an ID stands for, the formula version) are checked apart, and neither stands in for the other. Whether the save is of the Aurora line the app reads at all is decided by its shape alone (`lineResult`): a save without the seven columns Aurora 3.0 added over the releases before it is refused as a save from before Aurora 3.0, while a save of 3.0, 3.1, 3.2 or 3.3 is of the 3.3 line, the four being schema-identical. The formula version rests on the same seven (`formulaResult`): a save with all of them is the stated one, assumed, and a save missing any of them states none.
 //
 // The reads of every report come from utilities/capability-reads.js, written by `node scripts/check-capabilities.js --write` from the pages' own queries, one entry per tracked input (`tracked('<key>', ...)` in a page, a check of the warnings page, the app shell's reads). This module adds what the scan cannot know: the columns a query builds by name or lists without its table (`EXTRA_READS`, `MARKER_COLUMNS`, and `MARKER_USES` where a page uses a known part of what it builds), the reads that guard themselves (`TOLERATED`), which inputs a page can really do without (`OPTIONAL`), the column groups a report can lose without the rest (`SOFT`), the lookup rows whose meaning is checked (`BONUS_NAMES`, `COMPONENT_TYPES`) and the 3.1 tables and columns declared before a page reads them (`DECLARED`, which gate nothing).
 //
@@ -6,9 +6,9 @@
 import { READS } from './capability-reads'
 import { fieldWords, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
-export const STATED_FORMULA_VERSION = '3.2.x'
+export const STATED_FORMULA_VERSION = '3.3.x'
 
-// The columns Aurora 3.0 added over the releases before it, by table, which tell a save of the 3.2 line from one from before it: every save of the line has all of them, and a save without all of them is from before it, so one that lacks some but not all is still read as the line, damaged. Aurora 3.0, 3.1 and 3.2 are not told apart, since the shipped 3.0.0, 3.1.0 and 3.2.0 databases are identical in tables and columns and a save holds no version string, so all three are read as the 3.2 line. Read from the diff of the shipped databases of the last release before it and of 3.0.0: every other table and column is the same. The fields are built from the pairs, not written out, so that the scan of the pages does not take them for reads of the pages.
+// The columns Aurora 3.0 added over the releases before it, by table, which tell a save of the 3.3 line from one from before it: every save of the line has all of them, and a save without all of them is from before it, so one that lacks some but not all is still read as the line, damaged. Aurora 3.0, 3.1, 3.2 and 3.3 are not told apart, since the shipped 3.0.0, 3.1.0, 3.2.0 and fresh 3.3.0 databases are identical in tables and columns and a save holds no version string, so all four are read as the 3.3 line. Read from the diff of the shipped databases of the last release before it and of 3.0.0: every other table and column is the same. The fields are built from the pairs, not written out, so that the scan of the pages does not take them for reads of the pages.
 const SIGNATURE_COLUMNS = Object.freeze({
   FCT_Game: Object.freeze(['LostColonies', 'GenerateNonOxygenRaces', 'NoShieldTechnology', 'OrbitalMovementInSubPulse']),
   FCT_Ship: Object.freeze(['ShipSeniorCO']),
@@ -364,7 +364,7 @@ export const DECLARED = Object.freeze([
 
 ])
 
-// The saves the app says it reads, as About, the refusal notice, the release title and the first line of the release notes word them ('3.x'): every minor of the stated major, since a 3.0, 3.1 and 3.2 save is read as one line (owner decision 2026-11-07). It is the stated version's major, so a move of the line moves it, while `STATED_FORMULA_VERSION` stays what the formula and the package line are checked against.
+// The saves the app says it reads, as About, the refusal notice, the release title and the first line of the release notes word them ('3.x'): every minor of the stated major, since a 3.0, 3.1, 3.2 and 3.3 save is read as one line (owner decision 2026-11-07). It is the stated version's major, so a move of the line moves it, while `STATED_FORMULA_VERSION` stays what the formula and the package line are checked against.
 export const READ_SAVES = `${STATED_FORMULA_VERSION.split('.')[0]}.x`
 
 // The words of a refusal, by the reason of `lineResult`: `notice` is the sentence the Unsupported save panel opens with, `status` the line the save status says.
@@ -431,7 +431,7 @@ export const formulaResult = (schema) => {
   return ofRule({ rule: FORMULA, value: STATED_FORMULA_VERSION, inputs: { present: FORMULA_COLUMNS } })
 }
 
-// Which Aurora line the save is of, from its schema: { status: 'refused' | 'accepted', reason: 'not-aurora' | 'pre-3.0' | null, line, missing }. A schema with no FCT_Game table is no Aurora save, and one with none of LINE_SIGNATURE is a save from before Aurora 3.0: both are refused. A schema with any of it is of the stated line (`line`), whichever of the columns it lacks (`missing`): a damaged 3.2 save is not refused, and `formulaResult` and the report gating say what it lacks. Aurora 3.0, 3.1 and 3.2 are not told apart: the three shipped databases are identical in schema, and all read as the 3.2 line.
+// Which Aurora line the save is of, from its schema: { status: 'refused' | 'accepted', reason: 'not-aurora' | 'pre-3.0' | null, line, missing }. A schema with no FCT_Game table is no Aurora save, and one with none of LINE_SIGNATURE is a save from before Aurora 3.0: both are refused. A schema with any of it is of the stated line (`line`), whichever of the columns it lacks (`missing`): a damaged 3.3 save is not refused, and `formulaResult` and the report gating say what it lacks. Aurora 3.0, 3.1, 3.2 and 3.3 are not told apart: the shipped 3.0.0, 3.1.0, 3.2.0 and fresh 3.3.0 databases are identical in schema, and all read as the 3.3 line.
 export const lineResult = (schema) => {
   if (!hasTable(schema, 'FCT_Game')) {
     return Object.freeze({ status: 'refused', reason: 'not-aurora', line: null, missing: Object.freeze([]) })
@@ -450,7 +450,7 @@ export const lineResult = (schema) => {
   return Object.freeze({ status: 'accepted', reason: null, line: STATED_FORMULA_VERSION, missing: Object.freeze(missing) })
 }
 
-// The formula version the save's schema stands for: the stated one ('3.2.x') for a save with every column of the line's signature, null for any other shape, and the loading rules are then not settled (`loadingRulesHold`). The signature spans four tables, so all of them are read here.
+// The formula version the save's schema stands for: the stated one ('3.3.x') for a save with every column of the line's signature, null for any other shape, and the loading rules are then not settled (`loadingRulesHold`). The signature spans four tables, so all of them are read here.
 export const loadFormulaResult = async (database) => {
   const tables = [...new Set(FORMULA_COLUMNS.map((field) => field.split('.')[0]))]
   const [rows] = await database.query(schemaSql(tables))

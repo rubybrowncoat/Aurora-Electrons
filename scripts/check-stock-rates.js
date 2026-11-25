@@ -618,11 +618,11 @@ const pure = (ctx) => {
       const problems = Object.entries(expected).filter(([id, verification]) => {
         const rule = getRule(id)
 
-        return !(rule && rule.verification === verification && equal(rule.versions, [id === 'stockRates.colonyStock' || id === 'stockRates.rate' ? '3.2.x' : 'x']) && rule.note.length > 40)
+        return !(rule && rule.verification === verification && equal(rule.versions, [id === 'stockRates.colonyStock' || id === 'stockRates.rate' ? '3.3.x' : 'x']) && rule.note.length > 40)
       }).map(([id]) => id)
       const a = run(DECLINING)
 
-      return problems.length === 0 && ruleSupports('stockRates.depletion', '3.2.0') === true && ruleSupports('stockRates.depletion', '2.6.4') === true && getRule('stockRates.depletion').assumptions.length === 3 && a.depletion.rule.id === 'stockRates.depletion' && a.depletion.status === 'estimated' ? true : short([problems, ruleSupports('stockRates.depletion', '2.6.4')])
+      return problems.length === 0 && ruleSupports('stockRates.depletion', '3.3.0') === true && ruleSupports('stockRates.depletion', '2.6.4') === true && getRule('stockRates.depletion').assumptions.length === 3 && a.depletion.rule.id === 'stockRates.depletion' && a.depletion.status === 'estimated' ? true : short([problems, ruleSupports('stockRates.depletion', '2.6.4')])
     }],
     ['random: invariants hold over random series with gaps, duplicates and zeros', () => {
       let seed = 12345
@@ -956,7 +956,7 @@ const MUTATIONS = [
   { name: 'a colony with no figure read as 0', file: U, find: 'return isKnownNumber(value) ? ofRule(', replace: 'return true ? ofRule(', fails: ['colony'] },
   { name: 'a snapshot without the colony counted as unrecorded', file: U, find: 'return entry ? [{ t: snapshot.t, result: colonyResult(entry, stock, columns) }] : []', replace: 'return [{ t: snapshot.t, result: entry ? colonyResult(entry, stock, columns) : unavailable({ rule: \'stockRates.colonyStock\', missing: [\'colony\'], units: stock.unit }) }]', fails: ['colony'] },
   { name: 'the treasury offered for a colony', file: U, find: '(scope === SCOPES.COLONY ? stock.colony !== null : true)', replace: '(scope === SCOPES.COLONY ? true : true)', fails: ['colony', 'panel-colony', 'panel-defaults'] },
-  { name: 'the rules registered for the 2.6 line', file: U, find: 'const STOCK_VERSIONS = [\'3.2.x\']', replace: 'const STOCK_VERSIONS = [\'2.6.x\']', fails: ['registry'] },
+  { name: 'the rules registered for the 2.6 line', file: U, find: 'const STOCK_VERSIONS = [\'3.3.x\']', replace: 'const STOCK_VERSIONS = [\'2.6.x\']', fails: ['registry'] },
   { name: 'the rate registered as estimated', file: U, find: 'id: \'stockRates.rate\',\n  versions: STOCK_VERSIONS,\n  units: \'per game year\',\n  verification: \'confirmed\',', replace: 'id: \'stockRates.rate\',\n  versions: STOCK_VERSIONS,\n  units: \'per game year\',\n  verification: \'estimated\',', fails: ['registry', 'estimate', 'csv'] },
   { name: 'the panel\'s window ignored', file: V, find: 'years: this.rateWindow', replace: 'years: 0', fails: ['panel-defaults'] },
   { name: 'the colony chosen ignored', file: V, find: 'return this.colonyOptions.some((option) => option.value === this.rateColony) ? this.rateColony :', replace: 'return false ? this.rateColony :', fails: ['panel-colony'] },

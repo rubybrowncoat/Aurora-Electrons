@@ -3,7 +3,7 @@
 
 import { STATUS, UNVERIFIED_SAVE, envelope, getRule, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull, weakestStatus } from './provenance'
 
-const INTELLIGENCE_VERSIONS = ['3.2.x']
+const INTELLIGENCE_VERSIONS = ['3.3.x']
 const START_YEAR = 'the game\'s start year'
 
 export const SECONDS_PER_YEAR = 31536000
@@ -145,7 +145,7 @@ registerRule({
   note: 'A figure the save stores and the page shows as it is: an observed class\'s speed, armour and shields, a colony\'s signatures and counts, a sensor\'s strength and range, a ground unit\'s counters, race intelligence points and damage received. A missing one is unavailable, never 0.',
 })
 
-const LINE_VERSIONS = ['3.2.x']
+const LINE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'intelligence.raceColour',

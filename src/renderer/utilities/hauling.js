@@ -51,7 +51,7 @@ export const CARGO_COMPOSITION = 'The cargo of this cycle is not worked out: a t
 export const CARGO_TRANSFER = 'The cargo of this cycle is not worked out: the component unload to another fleet has a handling timer, but its transfer outcome is not established. The hold has an unknown remainder, not a guaranteed empty hold.'
 
 // The rules this module implements, registered once (utilities/provenance.js). Loading time is `transport.handlingTime`, whose strength and landing rules the Hauling page shares with Transport. Evidence: docs/plans/backlog/evidence/AE-080-01.md.
-const HAULING_VERSIONS = ['3.2.x']
+const HAULING_VERSIONS = ['3.3.x']
 export const ORDER_OFFSET_ASSUMPTION = 'a cycle with a minimum-distance order keeps the destinations at their saved positions; moving-body arrivals with an offset are not predicted'
 export const CYCLE_START_ASSUMPTION = 'a cycle starts at a saved exit fixed by a transit or an order without a distance offset; when none exists, one traversal starts at the first saved exit and the yearly forecast assumes that traversal repeats'
 

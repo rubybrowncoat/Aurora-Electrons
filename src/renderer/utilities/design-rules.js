@@ -1453,7 +1453,7 @@ export const beamFireControlForRequest = ({ rangeKm, trackingKmS, distanceRating
 }
 
 // The rule registry: each rule above registered once, with the game versions it is known for and how far it is checked. `scripts/check-design-rules.js` reads these entries and reports each check under its rule id. The planners' results carry the id (utilities/provenance.js); a rule whose evidence changes is edited here, once.
-const DESIGN_VERSIONS = ['3.2.x']
+const DESIGN_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'design.engineDesign',

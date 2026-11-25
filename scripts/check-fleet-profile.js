@@ -67,7 +67,7 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 const TECH = 1.5
 const KM = 1e6
 
@@ -1026,7 +1026,7 @@ check('order-offset-status', 'all-offset fixed-endpoint distances and every leg 
   const rule = provenance.getRule('hauling.routeDistance')
 
   assert.equal(rule.verification, 'estimated')
-  assert.deepEqual(rule.versions, ['3.2.x'])
+  assert.deepEqual(rule.versions, ['3.3.x'])
   assert.deepEqual(rule.assumptions, [hauling.ORDER_OFFSET_ASSUMPTION, hauling.CYCLE_START_ASSUMPTION])
   for (const [minimum, expected, legs] of [[2, 14, [8, 6]], [0, 20, [10, 10]]]) {
     const row = rowOf(minimum)
@@ -1603,7 +1603,7 @@ const eachSave = async (name, body) => {
 check('tonnage', 'the race\'s military and commercial tonnage is the hull spaces of its ships summed as the class sizes are stored and converted once at 50 t each: on every save it equals a sum written apart from the module, while a cut of the summed hull spaces or a rounding of each class size gives another figure', async (w) => {
   const { history, provenance } = await w.history()
 
-  assert.deepEqual(provenance.getRule('history.fleetTonnage').versions, ['3.2.x'], 'the tonnage rule holds for the line')
+  assert.deepEqual(provenance.getRule('history.fleetTonnage').versions, ['3.3.x'], 'the tonnage rule holds for the line')
 
   await eachSave('tonnage', async (database, save) => {
     const { snapshot } = await history.takeSnapshot(database, { GameID: save.game, RaceID: save.race })
@@ -1626,7 +1626,7 @@ check('tonnage', 'the race\'s military and commercial tonnage is the hull spaces
 check('parasites', 'a parasite counts under the fleet its own row names, the fleet the game\'s transfer writes, with the role its links give it and its holds left out of that fleet\'s cargo: every carried ship rides a carrier of the same fleet on the saves, the profile holds exactly the fleet\'s rows, and the fixture witnesses a hangar while the played save witnesses a tow', async (w) => {
   const { 'fleet-profile': fp, provenance } = await w.modules()
 
-  assert.ok(provenance.getRule('transport.fleetCargo').versions.includes('3.2.x'), 'the holds rule holds for this line')
+  assert.ok(provenance.getRule('transport.fleetCargo').versions.includes('3.3.x'), 'the holds rule holds for this line')
   let hangars = 0
 
   await eachSave('parasites', async (database, save) => {
@@ -1669,7 +1669,7 @@ check('parasites', 'a parasite counts under the fleet its own row names, the fle
 check('manual-speed', 'the fleet sails at its hand-set speed held to its maximum, never raised to it, and at its maximum when the fleet is set to it: no saved fleet is hand-set, so the case is planted on the real fleet rows of the saves', async (w) => {
   const { 'fleet-profile': fp, provenance } = await w.modules()
 
-  assert.ok(provenance.getRule('transport.fleetSpeed').versions.includes('3.2.x'), 'the fleet speed rule holds for this line')
+  assert.ok(provenance.getRule('transport.fleetSpeed').versions.includes('3.3.x'), 'the fleet speed rule holds for this line')
 
   await eachSave('manual-speed', async (database, save) => {
     const ships = await fp.loadFleetShips(database, { GameID: save.game, RaceID: save.race })

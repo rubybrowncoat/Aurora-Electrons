@@ -6,7 +6,7 @@ import { miningSum, orbitalRateResult, surfaceRateResult } from './mineral-outlo
 import { loadNavalAdmins } from './naval-admins'
 import { combine, isAvailable, ofRule, registerRule, ruleSupports, sumResults, unavailable } from './provenance'
 
-const POLICY_VERSIONS = ['3.2.x']
+const POLICY_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'cmcPolicy.choice',
@@ -64,7 +64,7 @@ registerRule({
 
 registerRule({
   id: 'cmcPolicy.throughput',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population mineral stocks and reserves', 'surface and orbital mining rates', 'DIM_PlanetaryInstallation.MassDriverValue, MiningProductionValue'],

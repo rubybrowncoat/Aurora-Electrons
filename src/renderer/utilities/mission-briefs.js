@@ -20,7 +20,7 @@ export const MAX_AXES = 3
 export const KM_PER_BN = 1e9
 export const CARGO_POINTS_PER_HS = 50
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 const EMPTY_LIST = Object.freeze([])
 

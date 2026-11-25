@@ -7,7 +7,7 @@ import { isAvailable, registerRule } from './provenance'
 
 registerRule({
   id: 'production.componentPlan',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'share of the construction capacity',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.Cost and the mineral columns', 'FCT_PopComponent.Amount', 'FCT_IndustrialProjects.Queue, Percentage, ProductionType', 'production.populationCapacity', 'the production cycle forecast'],

@@ -47,7 +47,7 @@ export const NO_OUTLOOK = { known: false, minerals: {} }
 // A mineral the outlook says nothing of (no outlook read yet) counts once, as holding; `rankBodies` reports that as an assumption while the outlook is not known.
 const HOLDING = scarcityResult(Infinity)
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js). The colony cost and the infrastructure per million are in habitability.js, the species' population in colonization-data.js.
 registerRule({
@@ -240,7 +240,7 @@ export const cmcStarInReach = (star, stars, lagrangePoints) => {
 // Before the race's rules load, no body is a ready site.
 export const NO_CMC_RULES = { allowed: false, shipyard: false, settledColonies: 0, largestColony: {} }
 
-const CMC_VERSIONS = ['3.2.x']
+const CMC_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'cmcSite.excluded',

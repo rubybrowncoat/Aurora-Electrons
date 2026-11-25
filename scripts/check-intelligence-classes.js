@@ -985,7 +985,7 @@ check('text', 'the class table is grouped by the branch under the game\'s own he
 
   assert.ok(/A rating below 1 rests on what the prisoners add, so where a group's processed count is not saved such a rating is unavailable and names it/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note) && /a rating of 1 or more does not rest on the prisoners and stays as it is/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note), 'the contact rule\'s note says that a rating below 1 has no figure where the prisoners\' count is not saved')
   assert.ok(/so the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden/.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), 'the class rule\'s note says that the grouping is by the recomputed type and the saved type is read beside it')
-  assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.2.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.2.x', 'each rule is registered for the line it was read from')
+  assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.3.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.3.x', 'each rule is registered for the line it was read from')
 })
 
 check('played', 'on the played 3.2.0 save, which has met no alien race, the class, prisoner and diplomacy-ship reads run and give nothing, the page shows no race, class or communication panel, the Intelligence report is whole, Communications is named as the save names it and is not blocked, and the captains hold it as a multiplier', async (w) => {

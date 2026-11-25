@@ -28,7 +28,7 @@ export const STAGE_ASSUMPTIONS = Object.freeze([
 // The temperature of a stage is the game's. The game blends the climate of the present orbital distance with the circular-orbit temperature by a dampening: min(0.5, AtmosPress / 10) + min(0.3, HydroExt / 100 * 0.3), times min(1, 1 / sqrt(Year / 8760)), a moon taking its parent's distance, eccentricity and year and its own pressure and water; the temperature at periapsis and apoapsis is given the same way. Those two terms are the dampening levers: pressure and surface water. The terraformer adds the gas of a pressure lever at the colony's rate and the surface gains water only as added water vapour condenses (40 percent of the surface for each atm of vapour).
 registerRule({
   id: 'habitability.terraformLimits',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'colony cost',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Gravity, SurfaceTemp, BaseTemp, Albedo, AtmosPress, DustLevel, HydroExt, HydroID, TidalLock, Eccentricity, Year, StarLuminosity', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas', 'DIM_Gases', 'FCT_Species'],

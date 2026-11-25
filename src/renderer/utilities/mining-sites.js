@@ -6,7 +6,7 @@ import { countText } from './math'
 import { wholeCapacity, withinOrbitalReach } from './minerals'
 import { registerRule, ruleSupports } from './provenance'
 
-const SITE_VERSIONS = ['3.2.x']
+const SITE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'miningSites.deposit',

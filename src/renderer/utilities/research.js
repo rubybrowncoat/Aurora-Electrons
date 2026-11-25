@@ -15,9 +15,9 @@ export const AVAILABLE = 'available'
 export const LOCKED = 'locked'
 export const BLOCKED = 'blocked'
 
-const RESEARCH_VERSIONS = ['3.2.x']
+const RESEARCH_VERSIONS = ['3.3.x']
 // Saved points and continuous carry into the queued technologies.
-const SAVED_VERSIONS = ['3.2.x']
+const SAVED_VERSIONS = ['3.3.x']
 const RATE_RULE = 'research.projectRate'
 const LANDING_RULE = 'research.landing'
 // The key a construct row with no research field is kept under, so every field's bonus reads as unknown.

@@ -4,9 +4,9 @@ import { CATEGORIES, UNMODELLED } from './legacy-consumption'
 import { CRITICAL_RUNWAY_YEARS, WARNING_RUNWAY_YEARS, depositForecast, orbitalChainGap, orbitalMinerRate, stockProjection, surfaceRate } from './minerals'
 import { STATUS, combine, envelope, isAvailable, ofRule, registerRule, sumResults, unavailable, valueOrNull } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 // The two rates a played save of the line reproduces against the game's own mineral ledger (scripts/check-orbital-mining.js on the played saves).
-const LEDGER_VERSIONS = ['3.2.x']
+const LEDGER_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'mineral.stock',
@@ -104,7 +104,7 @@ registerRule({
 
 registerRule({
   id: 'mineral.queueDemand',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 't',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProjectID, Pause, Amount, ProdPerUnit, Percentage, Queue, <mineral>', 'each colony\'s production capacity (production.populationCapacity)', 'FCT_Game.MinConstructionPeriod'],

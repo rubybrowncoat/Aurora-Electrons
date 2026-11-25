@@ -6,7 +6,7 @@ import { CMC_PURCHASE_COST, CMC_TAX_INCOME } from './cmc-policy'
 import { CMC_MINERAL_IDS, depositReadable, qualifiesForCmc, wholeCapacity } from './minerals'
 import { ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 
-const SUMMARY_VERSIONS = ['3.2.x']
+const SUMMARY_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'cmcSummary.system',

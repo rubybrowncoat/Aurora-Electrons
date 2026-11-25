@@ -844,7 +844,7 @@ check('registry', 'the rules of the credit and of the stored box are of the line
     const rule = provenance.getRule(id)
 
     assert.ok(rule, `the rule ${id} is registered`)
-    assert.deepEqual(rule.versions, ['3.2.x'], `${id} holds on the line`)
+    assert.deepEqual(rule.versions, ['3.3.x'], `${id} holds on the line`)
     assert.equal(rule.verification, verification, `${id} is ${verification}`)
   }
 
@@ -881,7 +881,7 @@ check('text', 'the Industry panel foot says what the lines of a Light Naval or S
 
   for (const sentence of sentences) {
     assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence.replace(/Use it to/g, '')), `in the impersonal voice: ${sentence.slice(0, 120)}`)
-    assert.ok(!/\b[23]\.[012](\.\d+|\.x)?\b/.test(sentence.replace(/\d[\d'.,]*/g, '#')), `with no release number: ${sentence.slice(0, 120)}`)
+    assert.ok(!/\b[23]\.[0123](\.\d+|\.x)?\b/.test(sentence.replace(/\d[\d'.,]*/g, '#')), `with no release number: ${sentence.slice(0, 120)}`)
   }
 })
 

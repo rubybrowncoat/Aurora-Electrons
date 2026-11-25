@@ -34,7 +34,7 @@ const STUBS = {
   'lodash/partition': 'export default (list, test) => list.reduce((parts, item) => { parts[test(item) ? 0 : 1].push(item); return parts }, [[], []])',
 }
 const KEY = 'mining-redeployment'
-const VERSION = '3.2.0'
+const VERSION = '3.3.0'
 const MISSING = (result) => (result && result.inputs ? result.inputs.missing : [])
 
 let failures = 0
@@ -621,7 +621,7 @@ const registryStatements = (m) => [
       assert.ok(rule && rule.structure.length > 0 && ['confirmed', 'estimated', 'assumed'].includes(rule.verification), id)
     })
     assert.equal(m.provenance.getRule('miningRedeployment.queue').verification, 'estimated')
-    assert.equal(m.provenance.ruleSupports('miningRedeployment.queue', '3.2.0'), true)
+    assert.equal(m.provenance.ruleSupports('miningRedeployment.queue', '3.3.0'), true)
     assert.equal(m.provenance.ruleSupports('miningRedeployment.queue', '2.6.4'), false)
     assert.equal(m.provenance.ruleSupports('miningRedeployment.queue', null), null)
   }],

@@ -1350,9 +1350,9 @@ check('rules', 'the rules of the remaining RP and of the landing year are regist
     const rule = provenance.getRule(id)
 
     assert.ok(rule, `${id} is registered`)
-    assert.deepEqual(rule.versions, ['3.2.x'], `${id} is registered for the line`)
+    assert.deepEqual(rule.versions, ['3.3.x'], `${id} is registered for the line`)
   }
-  assert.deepEqual(provenance.getRule('production.timeline').versions, ['3.2.x'], 'the joint industrial and training repairs release the broad timeline')
+  assert.deepEqual(provenance.getRule('production.timeline').versions, ['3.3.x'], 'the joint industrial and training repairs release the broad timeline')
 
   assert.ok(/saved points are read as stored, decimals included, and the cost is the stored one whatever its size/.test(provenance.getRule('research.remaining').note), 'the remaining RP rule says what it reads')
   assert.ok(/The game hands the part of a landing increment the project does not need to the next queued tech at that tech's own rate/.test(provenance.getRule('research.landing').note), 'the landing rule says how the game carries')
@@ -1430,7 +1430,7 @@ const FAULTS = [
   { name: 'a prerequisite not researched is never marked', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [...(tech.ruinOnly ? [\'ruin\'] : [])] : []', fails: ['saved', 'view'] },
   { name: 'every listed tech is marked not researchable', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [\'ruin\'] : []', fails: ['saved', 'view'] },
   { name: 'the reason of a ruin-only tech reads as another', target: 'research', from: 'ruin: \'Found only in ancient ruins\',', to: 'ruin: \'Found in ruins\',', fails: ['view'] },
-  { name: 'the remaining RP rule is registered for another line only', target: 'research', from: 'const SAVED_VERSIONS = [\'3.2.x\']', to: 'const SAVED_VERSIONS = [\'3.0.x\']', fails: ['rules'] },
+  { name: 'the remaining RP rule is registered for another line only', target: 'research', from: 'const SAVED_VERSIONS = [\'3.3.x\']', to: 'const SAVED_VERSIONS = [\'3.0.x\']', fails: ['rules'] },
   { name: 'the landing rule says nothing of the carry', target: 'research', from: 'The game hands the part of a landing increment the project does not need to the next queued tech at that tech\\\'s own rate, so this figure is the carry in continuous time: the game lands the tech at the end of the first increment at or after it. ', to: '', fails: ['rules'] },
   { name: 'the points of a view are rounded to a whole number', target: 'fieldsView', from: POINTS, to: 'return this.count(value, 0)', fails: ['view'] },
   { name: 'the points of a view keep one decimal', target: 'fieldsView', from: POINTS, to: 'return this.count(value, Number.isInteger(value) ? 0 : 1)', fails: ['view'] },

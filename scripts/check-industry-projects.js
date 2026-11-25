@@ -906,7 +906,7 @@ check('text', 'the Industry panel foot says what the line under a development jo
   }
 
   for (const sentence of [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 })]) {
-    assert.ok(!/\b[23]\.[012](\.\d+|\.x)?\b/.test(sentence), `with no release number: ${sentence}`)
+    assert.ok(!/\b[23]\.[0123](\.\d+|\.x)?\b/.test(sentence), `with no release number: ${sentence}`)
   }
 })
 

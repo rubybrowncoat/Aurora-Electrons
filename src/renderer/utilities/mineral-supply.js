@@ -6,7 +6,7 @@ import { MINERALS, civilianPacketShare, massDriverRateResult, wholeCapacity } fr
 import { miningSum, orbitalRateResult, surfaceRateResult } from './mineral-outlook'
 import { combine, isAvailable, ofRule, registerRule, sumResults, unavailable, valueOrNull } from './provenance'
 
-const SUPPLY_VERSIONS = ['3.2.x']
+const SUPPLY_VERSIONS = ['3.3.x']
 
 // The route of a site's civilian output: a colony of a player race that buys its civilian complexes' output (PurchaseCivilianMinerals) and has a mass driver destination (MassDriverDest, not null) builds a packet bound for that destination; with no destination it purchases locally (the output stays in its stockpile), and a colony that does not buy taxes the complexes and builds none. That makes the packet the potential route of the output, not what is sent: what goes into it is what the reserve top-up of mineralSupply.packetOutput leaves, so a colony whose stock is below its reserve keeps the output up to the shortfall and one at or above its reserve sends all of it.
 registerRule({

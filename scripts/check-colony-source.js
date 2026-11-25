@@ -388,7 +388,7 @@ const CASES = [
       const result = c.bodyCapacityResult(colony())
 
       near(result.value, 12082.927346323946)
-      assert.deepEqual(result.rule.versions, ['3.2.x'], 'the capacity rule is on the line')
+      assert.deepEqual(result.rule.versions, ['3.3.x'], 'the capacity rule is on the line')
     },
   },
   {

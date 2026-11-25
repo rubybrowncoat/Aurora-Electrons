@@ -12,7 +12,7 @@ import { UNKNOWN_TEXT, countText, isKnownNumber } from './math'
 import { MINERALS } from './minerals'
 import { combine, exportFields, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
-const STOCK_VERSIONS = ['3.2.x']
+const STOCK_VERSIONS = ['3.3.x']
 
 // A game year as the history's time axis counts it (utilities/history.js `history.timeAxis`).
 export const YEAR_SECONDS = 31536000

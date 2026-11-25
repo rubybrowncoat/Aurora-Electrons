@@ -60,7 +60,7 @@ const EXPECTED_USES = {
 // Uses whose names touch civilian shipping and are acknowledged as no shipping-line payout: civilian mining and its mineral purchases, and the tariff income use, which is not read as a source of any payout rate.
 const EXCLUDED_USES = [10, 35, 36]
 
-const UNSUPPORTED = [null, undefined, '', ' ', '2.8.0', '3.20.0', '3.0.0', '3.1.0', '4.0.0', '1.9.0', 'x']
+const UNSUPPORTED = [null, undefined, '', ' ', '2.8.0', '3.30.0', '3.0.0', '3.1.0', '3.2.0', '4.0.0', '1.9.0', 'x']
 
 const missingText = (result) => result.inputs.missing.join(' | ')
 
@@ -71,16 +71,16 @@ const synthetic = ({ tariff, provenance, finances }) => {
   const { CATEGORIES, CIVILIAN_USES, billionKm, rateOf, payoutEstimate, receiptEstimate, receiptOf, payoutRows, describeTariffVersion, treasuryMapping, civilianCategories, netCostResult, amountText } = tariff
   const { valueOrNull, isAvailable, getRule, ruleSupports } = provenance
   const noValue = (result) => !isAvailable(result) && result.value === null
-  const estimate = (extra) => payoutEstimate({ version: '3.2.x', category: 'tradeGood', quantity: 10, billionKm: 20, ...extra })
-  const receipt = (extra) => receiptEstimate({ version: '3.2.x', category: 'tradeGood', quantity: 10, billionKm: 20, taxRate: 0, npr: false, ...extra })
+  const estimate = (extra) => payoutEstimate({ version: '3.3.x', category: 'tradeGood', quantity: 10, billionKm: 20, ...extra })
+  const receipt = (extra) => receiptEstimate({ version: '3.3.x', category: 'tradeGood', quantity: 10, billionKm: 20, taxRate: 0, npr: false, ...extra })
 
   add('colonist: 2000 colonists over 12 billion km at 0.00015 pay 3.6', () => close(valueOrNull(estimate({ category: 'colonist', quantity: 2000, billionKm: 12 })), 3.6) || `${valueOrNull(estimate({ category: 'colonist', quantity: 2000, billionKm: 12 }))}`)
   add('passenger: 500 passengers over 5 billion km at 0.006 pay 15', () => close(valueOrNull(estimate({ category: 'passenger', quantity: 500, billionKm: 5 })), 15))
   add('trade good: 10 trade goods over 20 billion km at 0.375 pay 75', () => close(valueOrNull(estimate()), 75))
   add('cargo point: 25000 cargo points over 4 billion km at 0.00015 pay 15', () => close(valueOrNull(estimate({ category: 'cargoPoint', quantity: 25000, billionKm: 4 })), 15))
   add('one trade good over half a billion km pays 0.1875', () => close(valueOrNull(estimate({ quantity: 1, billionKm: 0.5 })), 0.1875))
-  add('the rates are the published ones for every category', () => Object.entries(PUBLISHED).every(([id, rate]) => valueOrNull(rateOf('3.2.x', id)) === rate) || JSON.stringify(Object.keys(PUBLISHED).map((id) => valueOrNull(rateOf('3.2.x', id)))))
-  add('the rates are not the 2.6 ones: each is 50% above', () => Object.entries(SIX).every(([id, rate]) => close(valueOrNull(rateOf('3.2.x', id)) / rate, 1.5)))
+  add('the rates are the published ones for every category', () => Object.entries(PUBLISHED).every(([id, rate]) => valueOrNull(rateOf('3.3.x', id)) === rate) || JSON.stringify(Object.keys(PUBLISHED).map((id) => valueOrNull(rateOf('3.3.x', id)))))
+  add('the rates are not the 2.6 ones: each is 50% above', () => Object.entries(SIX).every(([id, rate]) => close(valueOrNull(rateOf('3.3.x', id)) / rate, 1.5)))
   add('a payout is the quantity times the rate times the distance, over 500 pseudo-random cases', () => {
     let seed = 7
 
@@ -102,35 +102,35 @@ const synthetic = ({ tariff, provenance, finances }) => {
 
     return true
   })
-  add('3.2.0, 3.2.1 and 3.2.x all give the rate', () => ['3.2.0', '3.2.1', '3.2.x', '3.2'].every((version) => valueOrNull(rateOf(version, 'tradeGood')) === 0.375 && close(valueOrNull(estimate({ version })), 75)))
+  add('3.3.0, 3.3.1 and 3.3.x all give the rate', () => ['3.3.0', '3.3.1', '3.3.x', '3.3'].every((version) => valueOrNull(rateOf(version, 'tradeGood')) === 0.375 && close(valueOrNull(estimate({ version })), 75)))
   add('a route of 12.5e9 km is 12.5 billion km, 1e9 km is 1, 0 km is 0', () => billionKm(12.5e9) === 12.5 && billionKm(1e9) === 1 && billionKm(0) === 0)
   add('a distance that is not a number has no billion km', () => billionKm(null) === null && billionKm(undefined) === null && billionKm(NaN) === null && billionKm(Infinity) === null)
   add('one unit over a measured route of 12.5e9 km pays the rate times 12.5 in every priced category', () => {
-    const rows = payoutRows({ version: '3.2.x', km: 12.5e9, taxRate: 0, npr: false })
+    const rows = payoutRows({ version: '3.3.x', km: 12.5e9, taxRate: 0, npr: false })
 
     return Object.entries(PUBLISHED).every(([id, rate]) => close(valueOrNull(rows.find((row) => row.category.id === id).fare), rate * 12.5)) || 'a row is wrong'
   })
   add('the rows list every category once, the unpriced ones as unavailable', () => {
-    const rows = payoutRows({ version: '3.2.x', km: 12.5e9, taxRate: 0, npr: false })
+    const rows = payoutRows({ version: '3.3.x', km: 12.5e9, taxRate: 0, npr: false })
 
     return rows.length === CATEGORIES.length && new Set(rows.map((row) => row.category.id)).size === rows.length && noValue(rows.find((row) => row.category.id === 'fuel').receipt) && rows.filter((row) => isAvailable(row.receipt)).length === 4
   })
   add('the rows carry the fare and the receipt apart: a quarter off for the tax, then half for a computer-run empire', () => {
-    const player = payoutRows({ version: '3.2.x', km: 12.5e9, taxRate: 0.25, npr: false })
-    const computer = payoutRows({ version: '3.2.x', km: 12.5e9, taxRate: 0.25, npr: true })
+    const player = payoutRows({ version: '3.3.x', km: 12.5e9, taxRate: 0.25, npr: false })
+    const computer = payoutRows({ version: '3.3.x', km: 12.5e9, taxRate: 0.25, npr: true })
     const row = (rows, id) => rows.find((item) => item.category.id === id)
 
     return Object.keys(PUBLISHED).every((id) => close(valueOrNull(row(player, id).receipt), valueOrNull(row(player, id).fare) * 0.75) && close(valueOrNull(row(computer, id).receipt) * 2, valueOrNull(row(player, id).receipt))) || 'a row is wrong'
   })
   add('the rows without a race kind or a tax rate are unavailable, the fares still there', () => {
-    const rows = payoutRows({ version: '3.2.x', km: 12.5e9 })
+    const rows = payoutRows({ version: '3.3.x', km: 12.5e9 })
 
     return rows.filter((row) => isAvailable(row.fare)).length === 4 && rows.filter((row) => isAvailable(row.receipt)).length === 0
   })
   add('a result is estimated, never confirmed, names its rule, its units and its assumptions', () => {
     const result = estimate()
 
-    return result.status === 'estimated' && result.rule.id === 'civilianTariff.payout' && result.units === 'wealth' && result.assumptions.length > 0 && result.inputs.present.length > 0 && rateOf('3.2.x', 'colonist').status === 'estimated'
+    return result.status === 'estimated' && result.rule.id === 'civilianTariff.payout' && result.units === 'wealth' && result.assumptions.length > 0 && result.inputs.present.length > 0 && rateOf('3.3.x', 'colonist').status === 'estimated'
   })
   add('a zero quantity or distance is a known 0 fare and receipt, not unavailable', () => valueOrNull(estimate({ quantity: 0 })) === 0 && isAvailable(estimate({ quantity: 0 })) && valueOrNull(estimate({ billionKm: 0 })) === 0 && valueOrNull(receipt({ quantity: 0 })) === 0 && valueOrNull(receipt({ billionKm: 0 })) === 0)
 
@@ -149,15 +149,15 @@ const synthetic = ({ tariff, provenance, finances }) => {
 
     return result.status === 'estimated' && result.rule.id === 'civilianTariff.receipt' && result.units === 'wealth' && result.assumptions.length > 0 && result.inputs.present.some((text) => /0\.5/.test(text)) && !receipt({ taxRate: 0.25 }).inputs.present.some((text) => /0\.5/.test(text)) && /0\.5/.test(getRule('civilianTariff.receipt').note)
   })
-  add('the published rates are the same for either kind of race: only the receipt is halved', () => ['colonist', 'passenger', 'tradeGood', 'cargoPoint'].every((id) => valueOrNull(rateOf('3.2.x', id)) === PUBLISHED[id]))
+  add('the published rates are the same for either kind of race: only the receipt is halved', () => ['colonist', 'passenger', 'tradeGood', 'cargoPoint'].every((id) => valueOrNull(rateOf('3.3.x', id)) === PUBLISHED[id]))
 
-  add('the rules are registered with the stated line\'s version', () => ['civilianTariff.rates', 'civilianTariff.payout', 'civilianTariff.receipt', 'civilianTariff.netCost'].every((id) => getRule(id) && getRule(id).versions.length === 1 && getRule(id).versions[0] === '3.2.x'))
+  add('the rules are registered with the stated line\'s version', () => ['civilianTariff.rates', 'civilianTariff.payout', 'civilianTariff.receipt', 'civilianTariff.netCost'].every((id) => getRule(id) && getRule(id).versions.length === 1 && getRule(id).versions[0] === '3.3.x'))
   add('the fifteen shipping rules of the two families list the stated line\'s version and no other', () => {
     const ids = ['civilianTariff.rates', 'civilianTariff.payout', 'civilianTariff.receipt', 'civilianTariff.netCost', 'shippingRunway.taxRate', 'shippingRunway.windowTax', 'shippingRunway.raceKind', 'shippingRunway.assumption', 'shippingRunway.windowFlow', 'shippingRunway.contractFlow', 'shippingRunway.planLine', 'shippingRunway.scenarioNet', 'shippingRunway.exhaustion', 'shippingRunway.breakEven', 'shippingRunway.windowSpread']
 
-    return ids.filter((id) => !getRule(id) || getRule(id).versions.length !== 1 || getRule(id).versions[0] !== '3.2.x').length === 0 ? true : ids.filter((id) => !getRule(id) || getRule(id).versions.length !== 1 || getRule(id).versions[0] !== '3.2.x').join(', ')
+    return ids.filter((id) => !getRule(id) || getRule(id).versions.length !== 1 || getRule(id).versions[0] !== '3.3.x').length === 0 ? true : ids.filter((id) => !getRule(id) || getRule(id).versions.length !== 1 || getRule(id).versions[0] !== '3.3.x').join(', ')
   })
-  add('the rules hold for the stated line\'s releases and for no other version', () => ['3.2.0', '3.2.1', '3.2.x'].every((version) => ruleSupports('civilianTariff.rates', version) === true) && UNSUPPORTED.filter((version) => version !== ' ' && version !== '').every((version) => ruleSupports('civilianTariff.rates', version) !== true))
+  add('the rules hold for the stated line\'s releases and for no other version', () => ['3.3.0', '3.3.1', '3.3.x'].every((version) => ruleSupports('civilianTariff.rates', version) === true) && UNSUPPORTED.filter((version) => version !== ' ' && version !== '').every((version) => ruleSupports('civilianTariff.rates', version) !== true))
 
   UNSUPPORTED.forEach((version) => {
     add(`unsupported game version ${JSON.stringify(version)}: no rate, no estimate, no row figure, each naming the version as missing`, () => {
@@ -167,10 +167,10 @@ const synthetic = ({ tariff, provenance, finances }) => {
     })
   })
   add('an unsupported version has no figure even for a zero quantity', () => noValue(estimate({ version: '2.6.0', quantity: 0 })) && noValue(estimate({ version: null, quantity: 1, billionKm: 0 })) && noValue(receipt({ version: '2.6.0', quantity: 0 })))
-  add('the version text says rates are published for a supported version and none for another', () => !/No payout rates/.test(describeTariffVersion('3.2.x')) && !/No payout rates/.test(describeTariffVersion('3.2.1')) && /No payout rates/.test(describeTariffVersion(null)) && /No payout rates/.test(describeTariffVersion('2.6.0')))
+  add('the version text says rates are published for a supported version and none for another', () => !/No payout rates/.test(describeTariffVersion('3.3.x')) && !/No payout rates/.test(describeTariffVersion('3.3.1')) && /No payout rates/.test(describeTariffVersion(null)) && /No payout rates/.test(describeTariffVersion('2.6.0')))
 
   add('fuel has no published rate: unavailable and naming fuel, never 0', () => {
-    const rate = rateOf('3.2.x', 'fuel')
+    const rate = rateOf('3.3.x', 'fuel')
     const result = estimate({ category: 'fuel', quantity: 1000, billionKm: 5 })
 
     if (process.argv.includes('--detail')) {
@@ -178,7 +178,7 @@ const synthetic = ({ tariff, provenance, finances }) => {
     }
     return (noValue(rate) && noValue(result) && /fuel/.test(missingText(rate)) && /fuel/.test(missingText(result)) && result.value !== 0) || `fuel rate ${rate.value}, payout ${result.value}; expected both unavailable`
   })
-  add('an unknown category has no rate and no estimate', () => [undefined, null, '', 'bogus', 'perSystem'].every((category) => noValue(rateOf('3.2.x', category)) && noValue(estimate({ category }))))
+  add('an unknown category has no rate and no estimate', () => [undefined, null, '', 'bogus', 'perSystem'].every((category) => noValue(rateOf('3.3.x', category)) && noValue(estimate({ category }))))
   add('a quantity that is not a number of 0 or more is unavailable and named', () => [null, undefined, NaN, -1, Infinity, '5'].every((quantity) => noValue(estimate({ quantity })) && /quantity/.test(missingText(estimate({ quantity })))))
   add('a distance that is not a number of 0 or more is unavailable and named', () => [null, undefined, NaN, -0.5, Infinity, '5'].every((distance) => noValue(estimate({ billionKm: distance })) && /distance/.test(missingText(estimate({ billionKm: distance })))))
   add('both missing: both are named', () => /quantity/.test(missingText(estimate({ quantity: null, billionKm: null }))) && /distance/.test(missingText(estimate({ quantity: null, billionKm: null }))))
@@ -186,7 +186,7 @@ const synthetic = ({ tariff, provenance, finances }) => {
     const extras = { systemTariff: 9, tariff: 9, perSystem: 9, system: 3, SystemID: 3, rate: 9, tariffRate: 9 }
     const plain = valueOrNull(estimate())
 
-    return valueOrNull(estimate(extras)) === plain && valueOrNull(rateOf('3.2.x', 'tradeGood', extras)) === 0.375 && valueOrNull(payoutRows({ version: '3.2.x', km: 12.5e9, taxRate: 0, npr: false, ...extras }).find((row) => row.category.id === 'tradeGood').fare) === 0.375 * 12.5
+    return valueOrNull(estimate(extras)) === plain && valueOrNull(rateOf('3.3.x', 'tradeGood', extras)) === 0.375 && valueOrNull(payoutRows({ version: '3.3.x', km: 12.5e9, taxRate: 0, npr: false, ...extras }).find((row) => row.category.id === 'tradeGood').fare) === 0.375 * 12.5
   })
   add('the table lists the four published categories with a rate and fuel without one; ids are unique', () => {
     const priced = CATEGORIES.filter((category) => category.rate !== null)
@@ -211,29 +211,29 @@ const synthetic = ({ tariff, provenance, finances }) => {
     return mapping.complete === false && mapping.unplaced.length === CIVILIAN_USES.length
   })
   add('incomplete mapping: no net cost whatever the logged amounts, naming the missing link', () => {
-    const result = netCostResult({ version: '3.2.x', mapping: treasuryMapping(), totals: TOTALS })
+    const result = netCostResult({ version: '3.3.x', mapping: treasuryMapping(), totals: TOTALS })
 
     return noValue(result) && result.value !== 0 && /link between shipping-line payouts and the logged treasury uses/.test(missingText(result)) && /8 of 8/.test(missingText(result))
   })
   add('a mapping missing one use is incomplete: no net cost', () => {
     const mapping = treasuryMapping(placed({ ...FULL, 46: undefined }))
 
-    return mapping.complete === false && mapping.unplaced.length === 1 && noValue(netCostResult({ version: '3.2.x', mapping, totals: TOTALS }))
+    return mapping.complete === false && mapping.unplaced.length === 1 && noValue(netCostResult({ version: '3.3.x', mapping, totals: TOTALS }))
   })
   add('a mapping with no use that carries the payout is incomplete: no net cost', () => {
     const mapping = treasuryMapping(placed({ ...FULL, 42: 'other', 44: 'other' }))
 
-    return mapping.complete === false && noValue(netCostResult({ version: '3.2.x', mapping, totals: TOTALS }))
+    return mapping.complete === false && noValue(netCostResult({ version: '3.3.x', mapping, totals: TOTALS }))
   })
   add('an empty table and an unknown role are incomplete', () => !treasuryMapping([]).complete && !treasuryMapping(placed({ ...FULL, 44: 'maybe' })).complete)
   add('a fully placed mapping gives the logged payout uses less the taxes: 1250 - 175 = 1075, the fuel sale income left out', () => {
     const mapping = treasuryMapping(placed(FULL))
-    const result = netCostResult({ version: '3.2.x', mapping, totals: TOTALS })
+    const result = netCostResult({ version: '3.3.x', mapping, totals: TOTALS })
 
     return (mapping.complete && close(valueOrNull(result), 1075) && result.status === 'estimated' && result.rule.id === 'civilianTariff.netCost') || `${valueOrNull(result)}`
   })
   add('a fully placed mapping counts a use with nothing logged as 0', () => {
-    const value = valueOrNull(netCostResult({ version: '3.2.x', mapping: treasuryMapping(placed(FULL)), totals: { 44: 1000 } }))
+    const value = valueOrNull(netCostResult({ version: '3.3.x', mapping: treasuryMapping(placed(FULL)), totals: { 44: 1000 } }))
 
     if (process.argv.includes('--detail')) {
       console.log('VALUE net cost for absent totals:', value)
@@ -256,7 +256,7 @@ const synthetic = ({ tariff, provenance, finances }) => {
     const ledger = finances.buildLedger({ treasury: { WealthPoints: 1000, AnnualWealth: 1, GameTime: gameTime, StartYear: 2000 }, wealth, windowDays: 30 })
     const totals = Object.fromEntries(ledger.categories.map((category) => [category.id, category.total]))
 
-    return totals[44] === 500 && totals[32] === 20 && noValue(netCostResult({ version: '3.2.x', mapping: treasuryMapping(), totals }))
+    return totals[44] === 500 && totals[32] === 20 && noValue(netCostResult({ version: '3.3.x', mapping: treasuryMapping(), totals }))
   })
 
   add('figures read as text: 0.00015, 0.375, 3.6, 15 and 0 stay exact, four significant digits below a thousand, a thousand and more take the separator, an unknown one is a dash', () => (amountText(0.00015) === '0.00015' && amountText(0.375) === '0.375' && amountText(3.6) === '3.6' && amountText(15) === '15' && amountText(4.6875) === '4.688' && amountText(0) === '0' && amountText(0.000001875) === '0.000001875' && amountText(12345.6, '\'') === '12\'346' && amountText(1234.5, ',') === '1,235' && amountText(null) === '—' && amountText(NaN) === '—') || [0.00015, 4.6875, 0.000001875, 12345.6].map((value) => amountText(value)).join(' '))
@@ -317,7 +317,7 @@ const wiring = ({ finances, information, utility, tariff, provenance, math }) =>
     const gapSource = between(finances, '    saveRules() {', '    // Each category\'s published rate')
     const methods = compileMethods(gapSource, ['ruleSupports', 'valueOrNull', 'describeTariffVersion'], [provenance.ruleSupports, provenance.valueOrNull, tariff.describeTariffVersion])
     const gapOf = (formulaVersion) => methods.tariffGap.call({ formulaVersion, get saveRules() { return provenance.valueOrNull(this.formulaVersion) } })
-    const stated = { value: '3.2.x', status: 'assumed', inputs: { present: [], missing: [] } }
+    const stated = { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } }
     const lacking = (missing) => ({ value: null, status: 'unavailable', inputs: { present: [], missing } })
     const none = gapOf(stated)
     const two = gapOf(lacking(['the Lost Colonies of FCT Game', 'the Ship Senior CO of FCT Ship']))
@@ -360,7 +360,7 @@ const wiring = ({ finances, information, utility, tariff, provenance, math }) =>
     const methods = compileMethods(estimateSource, ['receiptEstimate', 'payoutEstimate', 'typed'], [tariff.receiptEstimate, tariff.payoutEstimate, typed])
     const limits = compileMethods(limitationSource, [], [])
     const context = {
-      saveRules: '3.2.x',
+      saveRules: '3.3.x',
       tariffCategory: 'tradeGood',
       tariffQuantity: '10',
       tariffDistance: '20',
@@ -377,7 +377,7 @@ const wiring = ({ finances, information, utility, tariff, provenance, math }) =>
 
   const noteOf = (shippingTax, fields) => {
     const methods = compileMethods(noteSource, ['payoutRows', 'isAvailable', 'describeTariffVersion'], [tariff.payoutRows, provenance.isAvailable, tariff.describeTariffVersion])
-    const context = { destination: { key: 'place' }, CivilianShippingLinesActive: true, formulaVersion: '3.2.x', civilianRuns: [{ status: 'ok', km: 1.3e9 }], shippingTaxState: { loading: false, failed: false, error: '', value: shippingTax }, amountText: (value) => tariff.amountText(value), amountRange: (low, high) => math.rangeText(low, high, { format: (value) => math.rangeFigure(tariff.amountText(value), { negative: value < 0 }) }), distance: (km) => `${km / 1e9} bn km`, distanceRange: (low, high) => math.rangeText(low, high, { format: (km) => math.rangeFigure(math.countText(km / 1e9, 2), { magnitude: 'bn', unit: ' km' }) }), ...fields }
+    const context = { destination: { key: 'place' }, CivilianShippingLinesActive: true, formulaVersion: '3.3.x', civilianRuns: [{ status: 'ok', km: 1.3e9 }], shippingTaxState: { loading: false, failed: false, error: '', value: shippingTax }, amountText: (value) => tariff.amountText(value), amountRange: (low, high) => math.rangeText(low, high, { format: (value) => math.rangeFigure(tariff.amountText(value), { negative: value < 0 }) }), distance: (km) => `${km / 1e9} bn km`, distanceRange: (low, high) => math.rangeText(low, high, { format: (km) => math.rangeFigure(math.countText(km / 1e9, 2), { magnitude: 'bn', unit: ' km' }) }), ...fields }
 
     return methods.payoutNote.call(context)
   }
@@ -589,8 +589,8 @@ const MUTATIONS = [
   ['the rates themselves are halved for a computer-run empire', 'value: category.rate, inputs', 'value: category.rate * 0.5, inputs', ['the rates are the published ones']],
   ['the payout rows price two units', 'quantity: 1, billionKm', 'quantity: 2, billionKm', ['one unit over a measured route']],
   ['the rates are given to every game version', 'if (ruleSupports(\'civilianTariff.rates\', version) !== true) {', 'if (false) {', ['unsupported game version null']],
-  ['the rules hold for any 3.x version', 'const TARIFF_VERSIONS = [\'3.2.x\']', 'const TARIFF_VERSIONS = [\'3.x\']', ['the rules are registered with the stated line\'s version']],
-  ['the rules hold for another line as well', 'const TARIFF_VERSIONS = [\'3.2.x\']', 'const TARIFF_VERSIONS = [\'3.2.x\', \'3.0.x\']', ['the rules are registered with the stated line\'s version']],
+  ['the rules hold for any 3.x version', 'const TARIFF_VERSIONS = [\'3.3.x\']', 'const TARIFF_VERSIONS = [\'3.x\']', ['the rules are registered with the stated line\'s version']],
+  ['the rules hold for another line as well', 'const TARIFF_VERSIONS = [\'3.3.x\']', 'const TARIFF_VERSIONS = [\'3.3.x\', \'3.0.x\']', ['the rules are registered with the stated line\'s version']],
   ['an unknown rate is estimated as zero', 'if (!category || category.rate === null) {', "if (category && category.rate === null) {\n    return ofRule({ rule: 'civilianTariff.rates', value: 0, inputs: { present: ['an assumed rate'] } })\n  }\n\n  if (!category || category.rate === null) {", ['fuel has no published rate']],
   ['an unavailable rate no longer stops the estimate', 'if (!isAvailable(rate)) {', 'if (false) {', ['unsupported game version null']],
   ['the quantity is not checked', 'finite(quantity) && quantity >= 0', 'true', ['a quantity that is not a number']],
@@ -631,7 +631,7 @@ const PAGE_MUTATIONS = [
   ['Finances builds its own complete mapping', 'finances', 'const TARIFF_MAPPING = treasuryMapping()', 'const TARIFF_MAPPING = { complete: true, uses: [], unplaced: [] }', ['Finances: the net cost is asked of the mapping']],
   ['Finances loses the summary of the panel', 'finances', 'data-summary="Estimate civilian shipping-line payouts', 'data-x="Estimate civilian shipping-line payouts', ['Finances: the panel has a data-summary']],
   ['Finances shows a net cost figure while it is unavailable', 'finances', 'netCost.value === null ? \'—\' : signed(netCost.value)', 'signed(netCost.value)', ['Finances: the net cost line shows a dash']],
-  ['Finances stops reading the schema version', 'finances', 'return await loadFormulaResult(this.database)', 'return { value: \'3.2.x\', status: \'assumed\', inputs: { present: [], missing: [] } }', ['Finances: the formula version is read']],
+  ['Finances stops reading the schema version', 'finances', 'return await loadFormulaResult(this.database)', 'return { value: \'3.3.x\', status: \'assumed\', inputs: { present: [], missing: [] } }', ['Finances: the formula version is read']],
   ['Finances lists the rate table while the rates are unavailable', 'finances', 'v-if="!tariffGap"', 'v-if="true"', ['Finances: the rate table gives way']],
   // eslint-disable-next-line no-template-curly-in-string
   ['Finances states the gap without naming the read', 'finances', 'and ${missing.join(\', \')} ${missing.length === 1 ? \'is\' : \'are\'} not in it', 'and the schema is incomplete', ['Finances: the statement is null']],
@@ -769,7 +769,7 @@ const compareSave = async (label, [file, GameID, RaceID], { tariff, provenance, 
   check(`${label}: the civilian rows of the ledger equal the amounts summed straight from the log, and no logged civilian use is missing from them`, differing.length === 0 && uncovered.length === 0 ? true : `differ: ${differing.map((row) => row.id).join(', ')}; missing: ${uncovered.map((use) => use.id).join(', ')}`, `${rows.length} civilian uses logged in the last year`)
 
   const totals = Object.fromEntries(ledger.categories.map((category) => [category.id, category.total]))
-  const net = tariff.netCostResult({ version: '3.2.x', mapping: tariff.treasuryMapping(), totals })
+  const net = tariff.netCostResult({ version: '3.3.x', mapping: tariff.treasuryMapping(), totals })
 
   check(`${label}: the net cost is unavailable on the logged amounts`, !provenance.isAvailable(net) && valueOrNull(net) === null)
 
@@ -834,14 +834,14 @@ const plantedRuns = async (label, copy, [, GameID, RaceID], npr, { tariff, prove
     const flows = runway.civilianFlows(ledger)
     const tax = { rate: race.ShippingLineTax, missing: '', npr: race.NPR !== 0 }
     const inputs = { horizon: 25, futureTax: '25', pauseYears: '', governmentCost: '', planStart: '0', lines: [{ category: 'cargoPoint', quantity: String(PLANTED.quantity), distance: String(PLANTED.billionKm), perYear: '1' }] }
-    const built = runway.buildScenarios({ ledger, version: '3.2.x', npr: race.NPR !== 0, tax, inputs })
+    const built = runway.buildScenarios({ ledger, version: '3.3.x', npr: race.NPR !== 0, tax, inputs })
     const before = `${label}${npr ? ' (computer-run)' : ' (player)'}`
 
     check(`${before}: the planted tax rate and race kind are read as stored, 25 % and ${npr ? 'computer-run' : 'a player'}`, race.ShippingLineTax === PLANTED.tax && (race.NPR !== 0) === npr ? true : `${race.ShippingLineTax} ${race.NPR}`)
     check(`${before}: the logged receipt and tax are the two amounts written, ${receipt} and ${PLANTED.taxAmount}, scaled to a year by the window`, scale !== null && close(valueOrNull(flows.contracts), receipt * scale) && close(valueOrNull(flows.contractTax), PLANTED.taxAmount * scale) ? true : `${valueOrNull(flows.contracts)} ${valueOrNull(flows.contractTax)} at ${scale}`)
     check(`${before}: the logged fuel sale of ${PLANTED.fuel} is its own income, no part of the ${PLANTED.taxAmount} of shipping tax`, scale !== null && close(valueOrNull(flows.fuel), PLANTED.fuel * scale) && close(valueOrNull(flows.taxes), PLANTED.taxAmount * scale) ? true : `fuel ${valueOrNull(flows.fuel)}, taxes ${valueOrNull(flows.taxes)} at ${scale}`)
-    check(`${before}: a fare of ${PLANTED.fare} at the published cargo-point rate over 4 billion km is priced ${PLANTED.fare}`, close(valueOrNull(tariff.payoutEstimate({ version: '3.2.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm })), PLANTED.fare) && close(valueOrNull(tariff.rateOf('3.2.x', 'cargoPoint')), PLANTED.rate))
-    check(`${before}: the receipt estimate of that fare at 25 % is ${receipt}`, close(valueOrNull(tariff.receiptEstimate({ version: '3.2.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm, taxRate: PLANTED.tax, npr })), receipt) ? true : `${valueOrNull(tariff.receiptEstimate({ version: '3.2.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm, taxRate: PLANTED.tax, npr }))}`)
+    check(`${before}: a fare of ${PLANTED.fare} at the published cargo-point rate over 4 billion km is priced ${PLANTED.fare}`, close(valueOrNull(tariff.payoutEstimate({ version: '3.3.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm })), PLANTED.fare) && close(valueOrNull(tariff.rateOf('3.3.x', 'cargoPoint')), PLANTED.rate))
+    check(`${before}: the receipt estimate of that fare at 25 % is ${receipt}`, close(valueOrNull(tariff.receiptEstimate({ version: '3.3.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm, taxRate: PLANTED.tax, npr })), receipt) ? true : `${valueOrNull(tariff.receiptEstimate({ version: '3.3.x', category: 'cargoPoint', quantity: PLANTED.quantity, billionKm: PLANTED.billionKm, taxRate: PLANTED.tax, npr }))}`)
     check(`${before}: the window's receipt and tax invert to the fare, ${PLANTED.fare} a year for every year of the window`, close(valueOrNull(built.pieces.gross), PLANTED.fare * scale) ? true : `${valueOrNull(built.pieces.gross)} against ${PLANTED.fare * scale}`)
     check(`${before}: the tax paired with that fare is a quarter of it (3), and the break-even is the receipt less it (${receipt - PLANTED.taxAmount})`, close(valueOrNull(built.pieces.pairedTax), PLANTED.taxAmount * scale) && close(valueOrNull(built.breakEven), (receipt - PLANTED.taxAmount) * scale) ? true : `${valueOrNull(built.pieces.pairedTax)} ${valueOrNull(built.breakEven)}`)
     check(`${before}: one new contract a year is the fare's tax less the receipt: 12 * 0.25 - 12 * ${kind} * 0.75 = ${PLANTED.fare * PLANTED.tax - PLANTED.fare * kind * (1 - PLANTED.tax)}`, close(valueOrNull(built.effect), PLANTED.fare * PLANTED.tax - PLANTED.fare * kind * (1 - PLANTED.tax)) ? true : `${valueOrNull(built.effect)}`)

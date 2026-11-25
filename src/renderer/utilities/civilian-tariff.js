@@ -6,7 +6,7 @@ import { countText } from './math'
 import { isAvailable, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
 export const KM_PER_BILLION = 1e9
-const TARIFF_VERSIONS = ['3.2.x']
+const TARIFF_VERSIONS = ['3.3.x']
 
 // The factor a computer-run empire's shipping line is paid of what is left of the fare after the race takes its shipping-line tax; a player's race's line is paid all of what is left.
 export const NPR_PAYOUT_MODIFIER = 0.5

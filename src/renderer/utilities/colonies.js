@@ -15,11 +15,11 @@ const MINIMUM_CAPACITY = 0.05
 const MONTHS_PER_YEAR = 12
 // Workers in millions: a balance this close to zero is balanced, not short.
 export const WORKER_TOLERANCE = 0.005
-const COLONY_VERSIONS = ['3.2.x']
+const COLONY_VERSIONS = ['3.3.x']
 // The growth rule is checked against source-worked ordering, radiation rounding and shortfall cases.
-const GROWTH_VERSIONS = ['3.2.x']
+const GROWTH_VERSIONS = ['3.3.x']
 // The implied colony cost alone: check-breather-cost runs every colony with people of the fixture and of a played save through it against the planner's cost for the colony's species.
-const COST_VERSIONS = ['3.2.x']
+const COST_VERSIONS = ['3.3.x']
 const TOTALS = 'colonies.totals'
 
 registerRule({

@@ -118,7 +118,7 @@ const CASES = [
     run: (modules) => {
       const rule = modules.provenance.getRule('warnings.damagedShips')
 
-      assert.deepEqual(rule.versions, ['3.2.x'], 'the repaired rule supports the expected formula line')
+      assert.deepEqual(rule.versions, ['3.3.x'], 'the repaired rule supports the expected formula line')
       assert.equal(rule.verification, 'confirmed')
       assert.ok(rule.note.includes('every damaged instance'), 'the note states the count the cost takes')
     },

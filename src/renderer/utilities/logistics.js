@@ -562,14 +562,14 @@ export const compact = (value) => {
 }
 
 // The rule registry for the Logistics page's figures, with the evidence in docs/plans/aurcalcs/build-2.md § Logistics.
-const LOGISTICS_VERSIONS = ['3.2.x']
+const LOGISTICS_VERSIONS = ['3.3.x']
 // The two harvester rules a played save of the line reproduces: its stored tank levels equal the rule's fuel over the gap between two saves (scripts/check-harvesters.js with --since).
-const HARVESTER_VERSIONS = ['3.2.x']
+const HARVESTER_VERSIONS = ['3.3.x']
 const LEDGER = 'matches the game\'s own mineral ledger on the saves it was checked on'
 
 registerRule({
   id: 'logistics.refineryOutput',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'L/yr',
   verification: 'confirmed',
   structure: ['FCT_Population.Refineries, FuelProduction, FuelProdStatus', 'the colony\'s production modifier'],

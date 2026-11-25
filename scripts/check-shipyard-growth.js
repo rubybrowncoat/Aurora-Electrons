@@ -426,9 +426,9 @@ const gameDays = ({ total, completed, ships, buildRate, size, commercial = false
 const ZERO_MINERALS = Object.fromEntries(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'].map((name) => [name, 0]))
 // A class as the eligibility reads it, for the Light yard's cases: 18 hull spaces are 900 t and 22 are 1,100 t.
 const classRecord = (id, sizeHS, extra = {}) => ({ id, name: id, sizeHS, cost: 500, commercial: false, obsolete: false, shippingLine: false, otherRace: false, prototype: false, counts: { 1: 4 }, ...extra })
-const eligibilityContext = (...classes) => ({ classesById: Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass])), components: { 1: { id: 1, name: 'part 1', typeId: 1, cost: 10, minerals: ZERO_MINERALS } }, version: '3.2.0', cache: new Map() })
+const eligibilityContext = (...classes) => ({ classesById: Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass])), components: { 1: { id: 1, name: 'part 1', typeId: 1, cost: 10, minerals: ZERO_MINERALS } }, version: '3.3.0', cache: new Map() })
 const HELD = [{ id: 1, name: 'Level 1', multiplier: 1 }, { id: 2, name: 'Level 2', multiplier: 0.8 }]
-const version = '3.2.x'
+const version = '3.3.x'
 
 // The yards: A, a naval yard of 4 slipways and 5,000 t with a construction task (class of 2,000 size units, 5,250 BP left) and a refit (10,500 BP left); B, a commercial yard of 2 slipways with a construction task (3,000 BP left) adding 1,000 t (800 BP, 200 done); C, a repair yard with nothing; D, a naval yard of 3 slipways, all working, retooling for class 101 (1,000 BP).
 const task = (id, over = {}) => ({ id, taskType: 0, classId: 100, className: 'Alpha class', refitId: null, name: `Unit ${id}`, totalBP: 6000, completedBP: 750, remaining: 5250, hulls: 1, paused: false, size: 2000, commercial: false, targetSize: null, targetCommercial: null, ...over })
@@ -463,9 +463,9 @@ const pure = (ctx) => {
   const missing = (result) => (result && result.inputs ? result.inputs.missing : null)
   const value = p.valueOrNull
 
-  add('rules: the five rules are registered, 3.2.x, with the kind of check each is', () => {
+  add('rules: the five rules are registered, 3.3.x, with the kind of check each is', () => {
     const expected = { 'shipyardGrowth.operations': 'confirmed', 'shipyardGrowth.slipwayPrice': 'confirmed', 'shipyardGrowth.capacityStep': 'confirmed', 'shipyardGrowth.capacityStepPattern': 'estimated', 'shipyardGrowth.continualPrice': 'estimated' }
-    const bad = Object.entries(expected).filter(([id, verification]) => { const rule = p.getRule(id); return !rule || rule.verification !== verification || !rule.versions.includes('3.2.x') || rule.units !== (id === 'shipyardGrowth.operations' ? '' : 'BP') }).map(([id]) => id)
+    const bad = Object.entries(expected).filter(([id, verification]) => { const rule = p.getRule(id); return !rule || rule.verification !== verification || !rule.versions.includes('3.3.x') || rule.units !== (id === 'shipyardGrowth.operations' ? '' : 'BP') }).map(([id]) => id)
 
     return same(bad, [])
   })
@@ -577,14 +577,14 @@ const pure = (ctx) => {
 
     return same([verdicts.map((result) => result.state), verdicts[0].blockers.some((text) => text.includes('another race')), verdicts[1].blockers.some((text) => text.includes('obsolete'))], [['ineligible', 'ineligible', 'ineligible', 'ineligible'], true, true])
   })
-  add('light: a light yard is busy with every slipway working, and its verdict is decided on the 3.2 line and unknown for a line the rule does not cover', () => {
+  add('light: a light yard is busy with every slipway working, and its verdict is decided on the 3.3 line and unknown for a line the rule does not cover', () => {
     const nine = classRecord('Nine', 18)
     const yard = { type: 4, capacity: 1000, slipways: 5, tasks: 0, tooledId: null }
     const at = (over, version) => m.refits.yardEligibility({ ...yard, ...over }, nine, 'build', { ...eligibilityContext(nine), version })
 
-    return same([at({ tasks: 5 }, '3.2.0').state, at({ tasks: 4 }, '3.2.0').state, at({}, '3.2.0').result.assumptions.length, at({}, '3.0.0').state], ['busy', 'capable', 0, 'unknown'])
+    return same([at({ tasks: 5 }, '3.3.0').state, at({ tasks: 4 }, '3.3.0').state, at({}, '3.3.0').result.assumptions.length, at({}, '3.0.0').state], ['busy', 'capable', 0, 'unknown'])
   })
-  add('rules: the finish rule of a shipyard task covers the 3.2 line and names the repeat count it reads, and the yard\'s no-retool and eligibility rules cover the same line', () => same([p.getRule('production.shipFinish').versions, p.getRule('production.shipFinish').structure.some((text) => text.includes('NumShips')), ['refit.noRetool', 'refit.yardEligibility'].map((id) => p.getRule(id).versions)], [['3.2.x'], true, [['3.2.x'], ['3.2.x']]]))
+  add('rules: the finish rule of a shipyard task covers the 3.2 line and names the repeat count it reads, and the yard\'s no-retool and eligibility rules cover the same line', () => same([p.getRule('production.shipFinish').versions, p.getRule('production.shipFinish').structure.some((text) => text.includes('NumShips')), ['refit.noRetool', 'refit.yardEligibility'].map((id) => p.getRule(id).versions)], [['3.3.x'], true, [['3.3.x'], ['3.3.x']]]))
 
   // ----- the continual upgrade -----
   add('continual: the price is the tons added over 500 times the slipways times 120 times the operations: 7,680 BP for 10,000 t at a naval yard of 4 slipways, a tenth at a commercial yard, an estimated result of its rule', () => {
@@ -899,7 +899,7 @@ const page = (ctx) => {
   add('page-rows: a light yard\'s retool cell for a class it lists says no retool is needed, with no cost', () => {
     const nine = classRecord('Nine', 18)
     const result = m.refits.yardEligibility({ ...yardE, tooledId: null }, nine, 'build', eligibilityContext(nine))
-    const cell = make({ yards: [yardE] }).retoolOf(yardE, result, nine, MODIFIERS, '3.2.x')
+    const cell = make({ yards: [yardE] }).retoolOf(yardE, result, nine, MODIFIERS, '3.3.x')
 
     return same([result.tooling.kind, cell.state, cell.label, cell.cost], ['listed', 'listed', 'No retool needed', null])
   })
@@ -1635,7 +1635,7 @@ const MUTATIONS = [
   { name: 'a light yard not told from the others', file: R, find: 'const light = yard.type === SHIPYARD_TYPE.LIGHT', replace: 'const light = false', fails: ['light'] },
   { name: 'another race\'s class listed by a light yard', file: R, find: 'flagged(hard, gaps, target.otherRace,', replace: 'void (hard, gaps, target.otherRace,', fails: ['light'] },
   { name: 'a class over a light yard\'s capacity taken', file: R, find: 'blockers.push(\'A light yard can be neither retooled nor given more capacity\')', replace: 'void 0', fails: ['light'] },
-  { name: 'the yard rules left out of the 3.2 line', file: R, find: 'const REFIT_VERSIONS = [\'3.2.x\']', replace: 'const REFIT_VERSIONS = [\'3.0.x\']', fails: ['light', 'rules'] },
+  { name: 'the yard rules left out of the 3.2 line', file: R, find: 'const REFIT_VERSIONS = [\'3.3.x\']', replace: 'const REFIT_VERSIONS = [\'3.0.x\']', fails: ['light', 'rules'] },
   { name: 'a task\'s count of ships read as 1', file: R, find: 'hulls: numberOf(row.NumShips),', replace: 'hulls: 1,', fails: ['loader', 'save-repeat'] },
   { name: 'a light yard offered the capacity steps', file: G, find: '...(yard.type === SHIPYARD_TYPE.LIGHT ? [] : CAPACITY_STEPS.map(', replace: '...(false ? [] : CAPACITY_STEPS.map(', fails: ['light', 'save-light'] },
   { name: 'a light yard priced for growing its capacity', file: G, find: 'else if (capacityGrowth && !growsInCapacity(yard.type)) {', replace: 'else if (false) {', fails: ['light', 'save-light'] },

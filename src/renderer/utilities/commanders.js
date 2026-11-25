@@ -106,7 +106,7 @@ export const formerKind = ({ RetireStatus, Prisoner }) => (RETIRE_STATUSES[Retir
 
 const EPSILON = 1e-9
 const SECONDS_PER_YEAR = 31536000
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const COUNT = 'commanders.count'
 const UNASSIGNED = 'commanders.unassigned'
 const VACANT = 'commanders.vacantGovernor'
@@ -174,7 +174,7 @@ registerRule({
 // The post rule: the game ranks the captain of a ship by the bonus of its stored main function, Light Naval by Light Tactical, whatever the size; it chooses Light Naval only for a class of at most 20 hull spaces unless the player declared the function (`UserDefinedFunction`), and loads a class with the function only when it was not declared; in combat the ship's tactical multiplier takes the captain's Light Tactical for a ship of at most 20 hull spaces and the captain's Tactical halved for a larger one, and skips Light Tactical above 20 hull spaces. So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game's assignment order and not its effect in combat.
 registerRule({
   id: POST,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'post',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Terraformers, MiningModules, Harvesters, GeoSurvey, GravSurvey, RankRequired, Size', 'FCT_ShipClass.MainFunction, UserDefinedFunction, NoOfficers', 'FCT_Ship.ShipSeniorCO', 'FCT_Ranks.RankType (the count of the naval ranks)', 'FCT_ClassComponent, FCT_ShipDesignComponents.Name (Science Department)', 'FCT_CommanderBonuses.BonusID, BonusValue (Light Tactical, Tactical)'],
@@ -231,7 +231,7 @@ registerRule({
 
 registerRule({
   id: AGE,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Species.GraduationAge', 'FCT_Commander.CareerStart', 'FCT_Game.GameTime', 'FCT_CommanderHistory.GameTime (last record, for the dead)'],

@@ -7,10 +7,10 @@ export const SECONDS_PER_DAY = 86400
 export const HISTORY_DAYS = 365
 // The cycle length taken when the history holds a single cycle end, so no length can be measured.
 export const DEFAULT_STEP_DAYS = 5
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The rules of the wealth ledger that check-treasury-categories exercises on copies of the fixture with logged amounts planted from the game's rules: the stored amounts added up by cycle and by use, the cycle length, the span of a window, the yearly scaling and the shares of a side.
-const LEDGER_VERSIONS = ['3.2.x']
+const LEDGER_VERSIONS = ['3.3.x']
 const WEALTH_STRUCTURE = ['FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Description, Income, DisplayOrder', 'FCT_Game.GameTime']
 
 registerRule({

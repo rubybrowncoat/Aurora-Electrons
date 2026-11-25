@@ -5,7 +5,7 @@ import { buildDistanceMap } from './jump-graph'
 import { scaleValue } from './math'
 import { UNVERIFIED_SAVE, isAvailable, ofRule, registerRule, ruleSupports, unavailable, weakestStatus } from './provenance'
 
-const MAP_VERSIONS = ['3.2.x']
+const MAP_VERSIONS = ['3.3.x']
 
 // The assumptions a rule that depends on the game version makes when the save's version is not known (`loadFormulaVersion`).
 export const versionAssumptions = (rule, version) => (ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE])

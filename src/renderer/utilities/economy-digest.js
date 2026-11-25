@@ -16,7 +16,7 @@ import { isKnownNumber } from './math'
 import { MINERALS } from './minerals'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
-const DIGEST_VERSIONS = ['3.2.x']
+const DIGEST_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'digest.installations',

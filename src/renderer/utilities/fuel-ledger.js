@@ -7,7 +7,7 @@ import { columnsOf } from './mine-bootstrap-data'
 import { capacitySum } from './mining-data'
 import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
-const LEDGER_VERSIONS = ['3.2.x']
+const LEDGER_VERSIONS = ['3.3.x']
 const SECONDS_PER_HOUR = 3600
 
 registerRule({

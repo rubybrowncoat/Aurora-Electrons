@@ -62,7 +62,7 @@ const withWorld = async (rows, run) => {
   try { await run(db) } finally { db.close() }
 }
 const ctxOf = (common, database) => ({ database, GameID: 1, RaceID: 7, RaceNPR: false, options: {}, separator: ',', count: common.counter(',') })
-const options = { RaceID: 7, version: '3.2.0' }
+const options = { RaceID: 7, version: '3.3.0' }
 const tests = []
 const test = (name, run) => tests.push({ name, run })
 const define = (m, pageOf) => {
@@ -450,7 +450,7 @@ const define = (m, pageOf) => {
         assert.equal(report.rows[0].complexes, count, `policy ${amount}`)
         const vm = instantiate(await pageOf('minerals'), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7 })
         const colonies = await vm.runAsync('colonies')
-        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [{ SystemID: 1, depositList: [{ MaterialID: 1, Amount: 50000, Accessibility: 1 }], cmcInReach: true, cmcStarInReach: true }], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.2.x' })
+        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [{ SystemID: 1, depositList: [{ MaterialID: 1, Amount: 50000, Accessibility: 1 }], cmcInReach: true, cmcStarInReach: true }], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.3.x' })
         assert.equal(summary.rows[0].expenditure, count * 250, `summary ${amount}`)
       })
     }
@@ -551,7 +551,7 @@ const define = (m, pageOf) => {
         }
         const vm = instantiate(await pageOf('minerals'), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7 })
         const colonies = await vm.runAsync('colonies')
-        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.2.x' })
+        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.3.x' })
         assert.equal(summary.rows.length, listed ? 1 : 0, `summary membership ${mode}`)
         if (listed) assert.equal(summary.rows[0].expenditure, unknown ? null : 250, `summary wealth ${mode}`)
       })
@@ -592,8 +592,8 @@ const define = (m, pageOf) => {
     }
   })
   test('labels: the eight repaired rules and the summary support the line', () => {
-    for (const id of ['cmcPolicy.throughput', 'logistics.refineryOutput', 'minerals.massDriverRate', 'warnings.massDriverOrphans', 'warnings.miningRedeployment', 'warnings.strandedMiners', 'warnings.undermannedShips', 'warnings.wastedMiningCapacity']) assert.deepEqual(m.provenance.getRule(id).versions, ['3.2.x'], id)
-    assert.deepEqual(m.provenance.getRule('warnings.summary').versions, ['3.2.x'])
+    for (const id of ['cmcPolicy.throughput', 'logistics.refineryOutput', 'minerals.massDriverRate', 'warnings.massDriverOrphans', 'warnings.miningRedeployment', 'warnings.strandedMiners', 'warnings.undermannedShips', 'warnings.wastedMiningCapacity']) assert.deepEqual(m.provenance.getRule(id).versions, ['3.3.x'], id)
+    assert.deepEqual(m.provenance.getRule('warnings.summary').versions, ['3.3.x'])
   })
 }
 

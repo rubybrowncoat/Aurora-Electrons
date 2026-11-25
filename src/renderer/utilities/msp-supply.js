@@ -20,7 +20,7 @@ export const MSP_HORIZONS = [
   { years: 2, label: '2 y' },
 ]
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const EPSILON = 1e-9
 // The game's launcher leaves a surplus below one tonne at the colony.
 const MIN_LAUNCH = 1

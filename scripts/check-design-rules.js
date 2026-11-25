@@ -1357,7 +1357,7 @@ const evaluatorChecks = (library, data) => {
     }],
     [N.efficacy, () => {
       const candidate = { ...arrow(), warheads: 2, options: { ...arrow().options, retarget: 1 } }
-      const scenario = { targetSpeed: 3000, jammer: 2, modifier: 1, version: '3.2.x' }
+      const scenario = { targetSpeed: 3000, jammer: 2, modifier: 1, version: '3.3.x' }
       const evaluation = evaluate(candidate, { budget: { maxMsp: 1000, maxBp: 1000000 }, scenario })
       const plain = evaluate(candidate)
       const speed = valueOrNull(evaluation.figures.speed)

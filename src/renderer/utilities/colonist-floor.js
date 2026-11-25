@@ -7,10 +7,10 @@
 import { WORKER_TOLERANCE, infrastructureCapResult, infrastructureOf, workerSplit } from './colonies'
 import { combine, isAvailable, ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The source and pool rules are also checked against saved colony rows.
-const FIXTURE_VERSIONS = ['3.2.x']
+const FIXTURE_VERSIONS = ['3.3.x']
 
 // Workers in millions: a balance this close to zero counts as staffed when the removable population is searched for.
 const EPSILON = 1e-9

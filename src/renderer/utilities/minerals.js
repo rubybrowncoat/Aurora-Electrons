@@ -7,7 +7,7 @@ import { combine, ofRule, registerRule, unavailable, valueOrNull } from './prove
 import { capacityKind } from './production-types'
 import { ZERO, add, floor, fromDouble, multiply, toNumber } from './decimal'
 
-const MINERALS_VERSIONS = ['3.2.x']
+const MINERALS_VERSIONS = ['3.3.x']
 const DEPOSIT_COLUMNS = ['FCT_MineralDeposit.Amount', 'FCT_MineralDeposit.Accessibility']
 const DEPOSIT_INPUTS = ['the amount of the deposit', 'the accessibility of the deposit']
 
@@ -108,7 +108,7 @@ registerRule({
 
 registerRule({
   id: 'minerals.massDriverRate',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],

@@ -93,14 +93,14 @@ export const ASSUMPTIONS = Object.freeze({
   departure: 'the position the save holds at the game time, where the fleet sets out from; its orbit rebuilds to it, and it is not an arrival worked out',
 })
 
-const POSITION_VERSIONS = ['3.2.x']
+const POSITION_VERSIONS = ['3.3.x']
 
 // The position rule: the game's orbital position update moves the bodies, then the Lagrange points, then what is anchored to them, one call after another; the planet and moon switch (`FCT_Game.OrbitalMotion`) gates it and no asteroid switch does, `FCT_Game.OrbitalMotionAst` being read by nothing; an eccentric body's bearing falls by 360 x deltaSeconds / (Year x 3600) x current / mean; a trojan takes its parent's bearing plus its offset and a Lagrange point its body's bearing plus 60; the game makes a call for each sub-pulse of `FCT_Game.SubPulseLength` when `FCT_Game.OrbitalMovementInSubPulse` is 1 and once after the movement of an increment, with its length, when it is 0, while the app's eccentric estimate uses a fixed 1,800-second step for every save and the saved option selects only the movement-phase step; a fleet at a Lagrange point (`FCT_Fleet.OrbitLagrangeID`) follows it only while its position equals the point's, a waypoint, a wreck, a missile salvo and a life pod anchored to one (`OrbitLagrangeID`) take its position at every call, and the mode of a fleet is `FCT_Fleet.LagrangeStatus` (Manual 0, Plotted 1, Dynamic 2), the legacy `FCT_Fleet.AutoLP` being read by nothing.
 // Movement phase: the game updates sub-pulse orbits before it processes the movement of the sub-pulse, so its move orders resolve the updated body X/Y. In increment mode the orbital update follows all movement. The saved update order therefore places a movement in (t0 + (n-1)S, t0 + nS] at step n or n-1 of the app's fixed 1,800-second estimate. A snapshot instead reaches its requested time with full circular advance or whole eccentric steps then a local partial step; t0 stays saved. Loading a save forces a 60-second orbital update without advancing GameTime; future forced updates are not predicted and no load history is inferred.
 // The eccentric work limit in this rule is orbit-propagation.js MAX_CALLS = 1000000 steps of 1800 seconds, inclusive of a snapshot remainder step over the horizon; no coarsening is permitted.
 registerRule({
   id: 'route.position',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: '',
   verification: 'estimated',
   structure: ['FCT_Game.GameTime, OrbitalMotion, OrbitalMovementInSubPulse', 'FCT_SystemBody.Xcor, Ycor', 'FCT_LagrangePoint.PlanetID, GameID, SystemID, Xcor, Ycor', 'FCT_Fleet.GameID, SystemID, LastMoveTime, OrbitBodyID, OrbitLagrangeID, LagrangeStatus, Xcor, Ycor', 'FCT_MoveOrders.FleetID', 'FCT_Waypoint.GameID, SystemID, OrbitBodyID, OrbitLagrangeID, Xcor, Ycor', 'FCT_Wrecks.GameID, SystemID, OrbitLagrangeID, Xcor, Ycor', 'FCT_Lifepods.GameID, SystemID, OrbitLagrangeID, Xcor, Ycor', 'FCT_MissileSalvo.GameID, RaceID, SystemID, OrbitLagrangeID, Xcor, Ycor', 'FCT_Contacts.LastUpdate'],

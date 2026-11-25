@@ -40,7 +40,7 @@ export const ROLE_TYPES = Object.freeze({
 
 export const VERDICTS = Object.freeze({ HELD: 'held', REVIEW: 'review', GONE: 'gone', UNREAD: 'unread' })
 
-const STATION_VERSIONS = ['3.2.x']
+const STATION_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'fleetStation.onStation',

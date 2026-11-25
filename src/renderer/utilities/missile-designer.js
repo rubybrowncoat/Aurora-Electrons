@@ -28,7 +28,7 @@ export const PLANNER_FIGURE = 'Planner figure'
 export const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
 export const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed), per warhead. PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength and the hit chance are those of one warhead and are not multiplied by the number of warheads.'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 export const DESIGNER_RULES = Object.freeze({ plannerFigure: 'missileDesigner.plannerFigure', manualTech: 'missileDesigner.manualTech', overboost: 'missileDesigner.overboost', size: 'missileDesigner.sizeUnits' })
 

@@ -548,7 +548,7 @@ check('registry', 'the rules the figures name are registered for the 3.2 line wi
     const rule = provenance.getRule(id)
 
     assert.ok(rule, `${id} is registered`)
-    assert.deepEqual(rule.versions, ['3.2.x'], `${id}: the 3.2 line`)
+    assert.deepEqual(rule.versions, ['3.3.x'], `${id}: the 3.2 line`)
     assert.ok(rule.structure.length > 0, `${id}: its structure`)
     assert.ok(!/[`]|\b[A-Z][a-z]+[A-Z]\w*\b/.test(rule.note), `${id}: the note carries no code name: ${rule.note}`)
     assert.ok(!/\b(?:2|3)\.\d+(?:\.\d+)?\b/.test(rule.note), `${id}: the note names no release`)

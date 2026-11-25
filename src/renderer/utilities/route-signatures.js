@@ -11,7 +11,7 @@ import { orderPlaceKey } from './places'
 import { ofRule, registerRule, unavailable } from './provenance'
 import { LOADS, UNLOADS } from './transport'
 
-const GROUP_VERSIONS = ['3.2.x']
+const GROUP_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'hauling.routeGroup',
@@ -25,7 +25,7 @@ registerRule({
 
 registerRule({
   id: 'hauling.groupCapacity',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 't/yr',
   verification: 'estimated',
   structure: ['hauling.freightMoved', 'hauling.colonistsMoved'],

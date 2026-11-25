@@ -5,7 +5,7 @@ import { registerRule } from './provenance'
 
 registerRule({
   id: 'miningRedeployment.queue',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue, Workers, CivilianInstallation', 'FCT_MineralDeposit.Amount', 'FCT_SystemBodySurveys', 'FCT_Fleet.Xcor, Ycor, AssignedPopulationID, Speed', 'FCT_SystemBody.Radius', 'FCT_Race.MaximumOrbitalMiningDiameter, MineProduction', 'FCT_ShipClass.MiningModules', 'FCT_Population.SystemBodyID'],

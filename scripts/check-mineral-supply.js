@@ -204,7 +204,7 @@ const pure = (ctx) => {
   add('versions: the route, the packet output, the stock added and the supply list the 3.2 line only, which the game\'s reserve top-up and the groups reserve and save-reserve back', () => {
     const ids = ['mineralSupply.route', 'mineralSupply.packetOutput', 'mineralSupply.localStock', 'mineralSupply.supply']
 
-    return same(ids.map((id) => [id, provenance.getRule(id).versions]), ids.map((id) => [id, ['3.2.x']]))
+    return same(ids.map((id) => [id, provenance.getRule(id).versions]), ids.map((id) => [id, ['3.3.x']]))
   })
 
   // ----- the reserve top-up -----
@@ -1756,7 +1756,7 @@ const MUTATIONS = [
   { name: 'the stock added note without the civilian output that fills the reserve', file: U, find: "to the site\\'s own stockpile, with the civilian output that fills the stockpile up to its reserve before a packet is made: the extraction", replace: "to the site\\'s own stockpile: the extraction", fails: ['reserve-note'] },
   { name: 'the supply note without what the reserve leaves', file: U, find: "what the colony\\'s reserve leaves of the civilian output where it ships by packet", replace: 'the civilian output where it ships by packet', fails: ['reserve-note'] },
   { name: 'the route state of bought output labelled as a shipment', file: U, find: "packets: 'Civilian output can ship by packet',", replace: "packets: 'Civilian output ships by packet',", fails: ['panel'] },
-  { name: 'the route rule listed on another line as well', file: U, find: "id: 'mineralSupply.route',\n  versions: SUPPLY_VERSIONS,", replace: "id: 'mineralSupply.route',\n  versions: ['3.0.x', '3.2.x'],", fails: ['versions'] },
+  { name: 'the route rule listed on another line as well', file: U, find: "id: 'mineralSupply.route',\n  versions: SUPPLY_VERSIONS,", replace: "id: 'mineralSupply.route',\n  versions: ['3.0.x', '3.3.x'],", fails: ['versions'] },
   { name: 'the foot sending the output the race buys straight into a packet', file: V, find: "first fills the colony's own stock up to its reserve, after what the site's other mines add, and only the rest goes into a packet;", replace: 'goes straight into a packet,', fails: ['panel-template'] },
   { name: 'the packet tile without the reserve that comes first', file: V, find: ", less what fills a colony\\'s stock up to its reserve first'", replace: "'", fails: ['panel'] },
   { name: 'the stock tile without the civilian output that fills the reserve', file: V, find: ", the civilian output that fills its reserve included'", replace: "'", fails: ['panel'] },

@@ -9,9 +9,9 @@ import { freeCapacity } from './production'
 import { combine, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 import { fleetCanTransit, hasGate, transitRule } from './transport'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 // Ground assistance retains its own version constant and verification classification.
-const GROUND_VERSIONS = ['3.2.x']
+const GROUND_VERSIONS = ['3.3.x']
 const DAYS_PER_YEAR = 365
 // The share of a parent headquarters' commander bonus a subordinate formation takes up.
 const PARENT_SHARE = 0.25

@@ -142,7 +142,7 @@ const COLONIES = [
   colony(7, 3, 1, { PurchaseCivilianMinerals: 1 }),
 ]
 
-const summaryOf = (ctx, over = {}) => ctx.m['cmc-summary'].cmcSummary({ bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, version: '3.2.x', ...over })
+const summaryOf = (ctx, over = {}) => ctx.m['cmc-summary'].cmcSummary({ bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, version: '3.3.x', ...over })
 const rowOf = (result, name) => result.rows.find((row) => row.name === name)
 
 // ---------- the checks of the utility and the page ----------
@@ -211,7 +211,7 @@ const pure = (ctx) => {
 const page = (ctx) => {
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const vm = instantiate(ctx.pageOptions, { $store: STORE, data: { bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, formulaVersion: '3.2.x', cmcReach: {} } })
+  const vm = instantiate(ctx.pageOptions, { $store: STORE, data: { bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, formulaVersion: '3.3.x', cmcReach: {} } })
   const direct = summaryOf(ctx)
 
   add('page: the summary the page shows is the utility\'s, for the bodies, colonies and systems the page holds', () => same(vm.summary, direct))

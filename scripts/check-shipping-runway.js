@@ -232,7 +232,7 @@ const world = (m, { perCycle = PLAYER, balance = BALANCE, windowDays = 365, shap
 
 const inputsOf = (over = {}) => ({ horizon: 25, futureTax: null, pauseYears: '2', governmentCost: '', planStart: '0', lines: [], ...over })
 
-const buildOf = (m, w, { version = '3.2.x', npr = false, tax = SAVED_TAX, ...over } = {}) => m.sr.buildScenarios({ ledger: w.ledger, version, npr, tax, inputs: inputsOf(over) })
+const buildOf = (m, w, { version = '3.3.x', npr = false, tax = SAVED_TAX, ...over } = {}) => m.sr.buildScenarios({ ledger: w.ledger, version, npr, tax, inputs: inputsOf(over) })
 
 const scenarioOf = (built, id) => built.scenarios.find((scenario) => scenario.id === id)
 
@@ -268,7 +268,7 @@ const runs = (m) => {
   // ----- the no-change scenario is the Finances runway -----
   add('parity: the no-change scenario is the ledger\'s own net and runway, for every window', () => [30, 90, 180, 365].map((days) => {
     const w = world(m, { windowDays: days })
-    const built = sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: w.treasury, wealth: w.wealth, windowDays: days, ledger: w.ledger, options: [30, 90, 180, 365] }), windowDays: days, version: '3.2.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
+    const built = sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: w.treasury, wealth: w.wealth, windowDays: days, ledger: w.ledger, options: [30, 90, 180, 365] }), windowDays: days, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
     const first = none(built)
 
     return first.exhaustion === w.ledger.runway && first.net === w.ledger.net ? true : `window ${days}: not the ledger's own results`
@@ -615,7 +615,7 @@ const runs = (m) => {
     const wrong = w.wealth.map((row) => (row.UseID === 44 ? { ...row, Income: 1 } : row))
     const ledger = m.finances.buildLedger({ treasury: w.treasury, wealth: wrong, windowDays: 365 })
     const flows = sr.civilianFlows(ledger)
-    const built = sr.buildScenarios({ ledger, version: '3.2.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
+    const built = sr.buildScenarios({ ledger, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
 
     return value(flows.contracts) === null && value(flows.net) === null && flows.net.inputs.missing.join().includes(USES[44][0]) && value(scenarioOf(built, 'delay').exhaustion) === null && scenarioOf(built, 'none').exhaustion === ledger.runway ? true : short(flows.net.inputs)
   })
@@ -727,7 +727,7 @@ const runs = (m) => {
 
     return w
   }
-  const spreadOf = (w, id = 'none', options = [30, 90, 180, 365]) => sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: w.treasury, wealth: w.wealth, windowDays: w.windowDays, ledger: w.ledger, options }), windowDays: w.windowDays, version: '3.2.x', npr: false, tax: SAVED_TAX, inputs: inputsOf({ governmentCost: '0' }) }).spread[id]
+  const spreadOf = (w, id = 'none', options = [30, 90, 180, 365]) => sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: w.treasury, wealth: w.wealth, windowDays: w.windowDays, ledger: w.ledger, options }), windowDays: w.windowDays, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf({ governmentCost: '0' }) }).spread[id]
   add('window: the spread names the earliest and the latest exhaustion across the windows, with the window each comes from', () => {
     const spread = spreadOf(spreadWorld())
 
@@ -736,7 +736,7 @@ const runs = (m) => {
   add('window: a window changes the figures, and the selected window is what the scenarios show', () => {
     const w = spreadWorld()
     const small = world(m, { perCycle: { 11: 40, 5: 20 }, balance: 11680, shape: { 5: [200, 20, 6] }, windowDays: 30 })
-    const built = sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: small.treasury, wealth: small.wealth, windowDays: 30, ledger: small.ledger, options: [30, 90, 180, 365] }), windowDays: 30, version: '3.2.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
+    const built = sr.buildShippingRunway({ windows: sr.windowLedgers({ treasury: small.treasury, wealth: small.wealth, windowDays: 30, ledger: small.ledger, options: [30, 90, 180, 365] }), windowDays: 30, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
 
     return same([built.windowDays, value(scenarioOf(built, 'none').exhaustion), value(w.ledger.runway)], [30, lasts(1), { state: 'covered', years: null }])
   })
@@ -774,7 +774,7 @@ const componentChecks = (ctx) => {
   const w = world(m)
   const fake = fakeDatabase
   const date = (seconds) => String(Math.round(seconds)).replace(/\d/g, (digit) => 'abcdefghij'[digit])
-  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], formulaVersion: '3.2.x', npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
+  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], formulaVersion: '3.3.x', npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
   // Every input of the panel at a value of its own, so that no check rests on the default the panel starts with.
   const INPUT_DATA = { horizon: 25, futureTax: null, pauseYears: '2', governmentCost: '', planStart: '0', view: 'chart' }
   const mount = (over = {}, data = {}) => instantiate(componentOptions, { boundary, $store: STORE, data: { ...props(over), ...INPUT_DATA, ...data } })
@@ -1011,7 +1011,7 @@ const componentChecks = (ctx) => {
   const mountTag = (pageText.match(/<shipping-runway\b[^>]*>/) || [''])[0]
   const READ = 'shippingTax'
   const mountPage = (data = {}) => instantiate(pageOptions, { boundary, $store: STORE, data: { loadErrors: {}, ...data } })
-  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, formulaVersion: { value: '3.2.x', status: 'assumed', inputs: { present: [], missing: [] } }, ...data } })
+  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } }, ...data } })
   const coreSettled = () => Object.assign({}, ...labelKeys.filter((key) => key !== READ).map((key) => ({ [key]: null })))
 
   add('page: the panel is mounted once with the ledger, the treasury row, the wealth rows, the window, the version, the race kind, the tax read and its state, and registered', () => {
@@ -1159,7 +1159,7 @@ const saveStatements = async (ctx, save) => {
   const { m, pageOptions } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {}, formulaVersion: { value: '3.2.x', status: 'assumed', inputs: { present: [], missing: [] } } } })
+  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {}, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } } } })
 
   await Promise.all(['treasury', 'wealth', 'shippingTax'].map((key) => vm.runAsync(key)))
 
@@ -1174,7 +1174,7 @@ const saveStatements = async (ctx, save) => {
   })
   add(`save-parity: ${tag}: the no-change scenario of every window is the page's ledger runway`, () => [30, 90, 180, 365].map((days) => {
     const ledger = m.finances.buildLedger({ treasury: vm.treasury, wealth: vm.wealth, windowDays: days })
-    const built = m.sr.buildScenarios({ ledger, version: '3.2.x', npr: false, tax: vm.shippingTax.value, inputs: inputsOf() })
+    const built = m.sr.buildScenarios({ ledger, version: '3.3.x', npr: false, tax: vm.shippingTax.value, inputs: inputsOf() })
 
     return scenarioOf(built, 'none').exhaustion === ledger.runway && same(value(scenarioOf(built, 'none').exhaustion), value(ledger.runway)) === true ? true : `window ${days}`
   }).find((result) => result !== true) || true)
@@ -1189,7 +1189,7 @@ const saveStatements = async (ctx, save) => {
   })
   add(`save-delay: ${tag}: with the stored tax rate the pause adds the contracts less the paired tax to the net`, () => {
     const ledger = m.finances.buildLedger({ treasury: vm.treasury, wealth: vm.wealth, windowDays: 365 })
-    const built = m.sr.buildScenarios({ ledger, version: '3.2.x', npr: false, tax: vm.shippingTax.value, inputs: inputsOf() })
+    const built = m.sr.buildScenarios({ ledger, version: '3.3.x', npr: false, tax: vm.shippingTax.value, inputs: inputsOf() })
     const flows = m.sr.civilianFlows(ledger)
     const delay = scenarioOf(built, 'delay')
     const paired = value(built.pieces.pairedTax)

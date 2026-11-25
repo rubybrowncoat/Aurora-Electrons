@@ -4,7 +4,7 @@
 
 import { combine, isAvailable, ofRule, registerRule, sumResults, unavailable, valueOrNull } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const COLONIST_CARGO = 1
 const COLONIST_MODULE = 17
 const STANDARD_BERTHS = 7

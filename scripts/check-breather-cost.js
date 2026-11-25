@@ -1034,9 +1034,9 @@ check('capability', 'the tactical colouring options stay declared as unread, the
   GALAXY_COLUMNS.forEach((column) => assert.ok(columns.includes(column), `${column} is in the read of the map's colony-cost layer`))
   TACTICAL_COLUMNS.forEach((column) => assert.ok(!reads.includes(column), `${column} is in no page's read`))
 
-  const holds = (rule) => m.p.ruleSupports(rule, '3.2.0')
+  const holds = (rule) => m.p.ruleSupports(rule, '3.3.0')
 
-  ;['habitability.colonyCost', 'habitability.infraPerMillion', 'habitability.terraformLimits', 'colonies.colonyCost', 'map.bestBand', 'map.bodiesByCost', 'map.legendCounts'].forEach((rule) => assert.equal(holds(rule), true, `${rule} lists 3.2.x`))
+  ;['habitability.colonyCost', 'habitability.infraPerMillion', 'habitability.terraformLimits', 'colonies.colonyCost', 'map.bestBand', 'map.bodiesByCost', 'map.legendCounts'].forEach((rule) => assert.equal(holds(rule), true, `${rule} lists 3.3.x`))
 })
 
 check('gas table', 'the planted DIM_Gases rows are the rows of the played save', (m) => {

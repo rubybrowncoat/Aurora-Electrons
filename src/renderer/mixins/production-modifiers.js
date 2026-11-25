@@ -7,7 +7,7 @@ import capabilityGates from './capability-gates'
 // The engineer share: the game adds the construction production times the ground formations' construction modifier times their construction rating to a colony's construction capacity, and nothing in the game ever changes that modifier from its starting value of 1, so the share is the race's construction rate times the rating and no economic or radiation factor scales it. The rating is the ground formations' own, read as mineBootstrap.groundAssistance reads it.
 registerRule({
   id: 'production.populationCapacity',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Race.ConstructionProduction, OrdnanceProduction, FighterProduction, EconomicProdModifier', 'FCT_Population.Efficiency, UnrestPoints', 'FCT_SystemBody.RadiationLevel', 'DIM_PlanetaryInstallation.ConstructionValue, OrdnanceProductionValue, FighterProductionValue (the Light Naval Factory, installation 35)', 'FCT_PopulationInstallations.Amount', 'FCT_GroundUnitFormation (population, ship and parent)', 'FCT_GroundUnitFormationElement.Units', 'FCT_Commander, FCT_CommanderBonuses', 'FCT_GroundUnitClass.ConstructionRating'],

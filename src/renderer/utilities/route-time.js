@@ -3,7 +3,7 @@
 import { roundHalfEven } from './design-rules'
 import { ofRule, registerRule, unavailable } from './provenance'
 
-const TIME_VERSIONS = ['3.2.x']
+const TIME_VERSIONS = ['3.3.x']
 const SECONDS_PER_DAY = 86400
 
 // The delay each ship draws at a standard transit is (120 + a roll of 1 to 60) seconds times the crew multiplier.

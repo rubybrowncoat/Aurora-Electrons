@@ -54,7 +54,7 @@ const near = (actual, expected, epsilon = 1e-9) => assert.ok(typeof actual === '
 
 // ---------- the fixture ----------
 
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 const TECH = 1.5
 const SPEED = 100
 const SHOCK = { lo: 121, hi: 180 }
@@ -550,7 +550,7 @@ const fixtures = (world) => {
     near(results.freight.value, 6025199.6120245615)
     near(results.colonists.value, 8435279.456834387)
     near(results.fuel.value, 19485600.77595088)
-    ;['routeDistance', 'cycleTime', 'freightMoved', 'colonistsMoved', 'fleetFuelPerYear', 'deliveries'].forEach((name) => assert.deepEqual(m.provenance.getRule(`hauling.${name}`).versions, ['3.2.x']))
+    ;['routeDistance', 'cycleTime', 'freightMoved', 'colonistsMoved', 'fleetFuelPerYear', 'deliveries'].forEach((name) => assert.deepEqual(m.provenance.getRule(`hauling.${name}`).versions, ['3.3.x']))
   })
 
   add('order-offset-edges: coincident destinations, offsets larger than the gap, the closing order and transit exits keep their position semantics', () => {

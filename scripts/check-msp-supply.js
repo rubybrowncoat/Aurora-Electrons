@@ -478,7 +478,7 @@ const pure = (ctx) => {
         const routes = await real.loadMspColonies(database, { GameID: GAME, RaceID: RACE })
         const plan = { hauls: [{ ...haul(routes[0], routes[1], [{ name: 'Duranium', tonnes: 20 }]), from: routes[0], to: routes[1], km: 5000000, jumps: 0 }], unmet: [], left: [] }
         const freighters = [{ ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }]
-        const forecast = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.2.x', RaceID: RACE, years: 1 })
+        const forecast = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.3.x', RaceID: RACE, years: 1 })
         const donor = rowOf(forecast, 1)
         const recipient = rowOf(forecast, 2)
         const feed = ctx.m.feeds.supplyFeeds({ colonies, modifierOf: () => 1 }).find((entry) => entry.key === '1:msp')
@@ -509,8 +509,8 @@ const pure = (ctx) => {
         const routes = await real.loadMspColonies(database, { GameID: GAME, RaceID: RACE })
         const plan = { hauls: [{ ...haul(routes[0], routes[1], [{ name: 'Duranium', tonnes: 10 }]), from: routes[0], to: routes[1], km: 5000000, jumps: 0 }], unmet: [], left: [] }
         const freighters = [{ ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }]
-        const timed = real.timeHauls({ plan, freighters, shuttleTechnology: 1, formulaVersion: '3.2.x' })[0]
-        const rows = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.2.x', RaceID: RACE, years: 1 })
+        const timed = real.timeHauls({ plan, freighters, shuttleTechnology: 1, formulaVersion: '3.3.x' })[0]
+        const rows = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.3.x', RaceID: RACE, years: 1 })
         const recipient = rowOf(rows, 2)
         const delivery = recipient.deliveries.find((entry) => entry.kind === 'haul')
         const results = [recipient.high.result, recipient.low.result, delivery && delivery.tonnes, delivery && delivery.msp, delivery && delivery.mspLow]
@@ -539,7 +539,7 @@ const pure = (ctx) => {
         const routes = await real.loadMspColonies(database, { GameID: GAME, RaceID: RACE })
         const plan = { hauls: [{ ...haul(routes[0], routes[1], [{ name: 'Duranium', tonnes: 10 }]), from: routes[0], to: routes[1], km: 5000000, jumps: 0 }], unmet: [], left: [] }
         const freighters = [{ ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }]
-        const rows = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: (id) => id === 1 && input === 'modifier' ? null : 1, navalAdmins: {}, formulaVersion: '3.2.x', RaceID: RACE, years: 1 })
+        const rows = real.mspSupplyRows({ colonies, sources: w.sources({ colonies: routes, plan, freighters, shuttleTechnology: 1 }), modifierOf: (id) => id === 1 && input === 'modifier' ? null : 1, navalAdmins: {}, formulaVersion: '3.3.x', RaceID: RACE, years: 1 })
         const recipient = rowOf(rows, 2)
         const delivery = recipient.deliveries.find((entry) => entry.kind === 'haul')
         const results = [recipient.high.result, recipient.low.result, delivery && delivery.tonnes, delivery && delivery.msp, delivery && delivery.mspLow]
@@ -559,8 +559,8 @@ const pure = (ctx) => {
     const plan = { hauls: [{ ...haul(a.source, b.source, [{ name: 'Duranium', tonnes: 10 }]), from: a.source, to: b.source, km: 5000000, jumps: 0 }], unmet: [], left: [] }
     const freighters = [{ ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }]
     const shuttleTechnology = 1
-    const timed = real.timeHauls({ plan, freighters, shuttleTechnology, formulaVersion: '3.2.x' })[0]
-    const rows = real.mspSupplyRows({ colonies: [a.colony, b.colony], sources: w.sources({ colonies: [a.source, b.source], plan, freighters, shuttleTechnology }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.2.x', RaceID: RACE, years: 1 })
+    const timed = real.timeHauls({ plan, freighters, shuttleTechnology, formulaVersion: '3.3.x' })[0]
+    const rows = real.mspSupplyRows({ colonies: [a.colony, b.colony], sources: w.sources({ colonies: [a.source, b.source], plan, freighters, shuttleTechnology }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.3.x', RaceID: RACE, years: 1 })
     const donor = rowOf(rows, 1)
     const recipient = rowOf(rows, 2)
     const delivery = recipient.deliveries.find((entry) => entry.kind === 'haul')
@@ -573,15 +573,15 @@ const pure = (ctx) => {
     const b = pair(2, { Duranium: 0 }, {}, {}, { SystemID: 11, Xcor: 0, Ycor: 0, ShuttleCapacity: 1, ServiceNames: 'Spaceport' })
     const plan = { hauls: [{ ...haul(a.source, b.source, [{ name: 'Duranium', tonnes: 10 }]), from: a.source, to: b.source, km: 36785000, jumps: 1 }], unmet: [], left: [] }
     const freighters = [{ ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 1 }]
-    const timed = real.timeHauls({ plan, freighters, shuttleTechnology: 1, formulaVersion: '3.2.x' })[0]
-    const run = (days) => real.mspSupplyRows({ colonies: [a.colony, b.colony], sources: w.sources({ colonies: [a.source, b.source], plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.2.x', RaceID: RACE, years: days / 365 }).find((entry) => entry.populationId === 2)
+    const timed = real.timeHauls({ plan, freighters, shuttleTechnology: 1, formulaVersion: '3.3.x' })[0]
+    const run = (days) => real.mspSupplyRows({ colonies: [a.colony, b.colony], sources: w.sources({ colonies: [a.source, b.source], plan, freighters, shuttleTechnology: 1 }), modifierOf: () => 1, navalAdmins: {}, formulaVersion: '3.3.x', RaceID: RACE, years: days / 365 }).find((entry) => entry.populationId === 2)
     const before = run(23)
     const inside = run(24)
     const delivery = inside.deliveries.find((entry) => entry.kind === 'haul')
     const figures = [inside.high.result, inside.low.result, delivery && delivery.tonnes, delivery && delivery.msp, inside.high.delivery && inside.high.delivery.msp]
 
     // A standard player transit adds at least 121 seconds per jump, each way; the class estimate has only 30 seconds to spare.
-    return near(timed.days, 24 - 30 / 86400) && timed.days + 242 / 86400 > 24 && before.ledger.high.credited.Duranium === 0 && inside.ledger.high.credited.Duranium === 10 && figures.every((figure) => figure && figure.rule.versions.join() === '3.2.x' && figure.assumptions.some((text) => /jump shock waits.*not counted/i.test(text))) && inside.stockOnly.result.rule.versions.join() === '3.2.x' ? true : short([timed.days, before.ledger.high.credited.Duranium, inside.ledger.high.credited.Duranium, figures.map((figure) => figure && [figure.rule.versions, figure.assumptions])])
+    return near(timed.days, 24 - 30 / 86400) && timed.days + 242 / 86400 > 24 && before.ledger.high.credited.Duranium === 0 && inside.ledger.high.credited.Duranium === 10 && figures.every((figure) => figure && figure.rule.versions.join() === '3.3.x' && figure.assumptions.some((text) => /jump shock waits.*not counted/i.test(text))) && inside.stockOnly.result.rule.versions.join() === '3.3.x' ? true : short([timed.days, before.ledger.high.credited.Duranium, inside.ledger.high.credited.Duranium, figures.map((figure) => figure && [figure.rule.versions, figure.assumptions])])
   })
   add('location: whole facility output reaches net and runway without discarding the output assumptions: 100 MSP stock over 300 upkeep less 200 output lasts one year', () => {
     const colony = { ...row(1, { MaintenanceFacilities: 1.5 }), SystemID: 1, Xcor: 0, Ycor: 0, MaintenanceStockpile: 100, Efficiency: 1, CapacityModifier: 1, MaintenanceCapacity: 1000 }
@@ -1025,7 +1025,7 @@ const pure = (ctx) => {
 }
 
 // The rules the ledger gives its figures are registered, each with a verification and the structure it reads.
-const ctxRulesRegistered = (m) => ['mspSupply.stockOnly', 'mspSupply.supplied', 'mspSupply.delivery', 'mspSupply.arrival', 'logistics.mspProduction', 'logistics.maintenanceLocation'].every((id) => { const rule = m.provenance.getRule(id); return rule && rule.verification && rule.structure && rule.structure.length > 0 && rule.versions.join() === '3.2.x' })
+const ctxRulesRegistered = (m) => ['mspSupply.stockOnly', 'mspSupply.supplied', 'mspSupply.delivery', 'mspSupply.arrival', 'logistics.mspProduction', 'logistics.maintenanceLocation'].every((id) => { const rule = m.provenance.getRule(id); return rule && rule.verification && rule.structure && rule.structure.length > 0 && rule.versions.join() === '3.3.x' })
 
 // ---------- the panel ----------
 

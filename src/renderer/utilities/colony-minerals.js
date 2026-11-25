@@ -3,7 +3,7 @@
 import { MINERALS, wholeCapacity } from './minerals'
 import { combine, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
-const COLONY_VERSIONS = ['3.2.x']
+const COLONY_VERSIONS = ['3.3.x']
 
 // The rules of a colony's mineral figures, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 registerRule({
