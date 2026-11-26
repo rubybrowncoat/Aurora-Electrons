@@ -1,6 +1,6 @@
 # Guide coverage — slice E (Design): `/propulsion`, `/missile-designer`, `/sensors`, `/shipyards`
 
-Stage 1 inventory and migration checklist. Read-only: no `src/` file was edited, nothing was run (no lint, build, smoke, `scripts/check-glossary.js` or `scripts/check-help-coverage.js`), and nothing is committed.
+**Status (AE-GUIDE-08):** Migrated to `<section-guide>` + `<PAGE>_TOPICS` / `<PAGE>_ANCHORS` (`utilities/guide/{propulsion,missile-designer,sensors,shipyards}.js`), unified `<help-tooltip>` / `<help-marker>`, retained operational notices where figures depend on them, corrected `DEL` items and utility rule prose, and drained `legacy-debt/E.json` to `[]` (`0` remaining across all slices). The Stage 1 read-only inventory below is kept as the provenance record.
 
 ## 0. Status, scope and method
 

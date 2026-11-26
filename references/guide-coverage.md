@@ -32,6 +32,6 @@ Raw Vue-template occurrences; component heading props are included in the title 
 | B | 0 | 21 | 0 | 0 | 0 | 0 | 0 |
 | C | 0 | 25 | 0 | 0 | 0 | 0 | 0 |
 | D | 0 | 16 | 0 | 0 | 0 | 0 | 0 |
-| E | 12 | 0 | 36 | 0 | 2 | 10 | 12 |
+| E | 0 | 12 | 0 | 0 | 0 | 0 | 0 |
 | I | 0 | 13 | 0 | 0 | 0 | 0 | 0 |
-| Total | 12 | 100 | 36 | 0 | 2 | 10 | 12 |
+| Total | 0 | 112 | 0 | 0 | 0 | 0 | 0 |

@@ -1081,20 +1081,27 @@ const runCoverage = async (report) => {
     for (const [name, file, from, to, expected] of FAULTS) await checkFault(name, replace(sources, file, from, to), expected)
     const badTitle = replace(sources, 'utilities/guide/finances.js', "title: 'Compare scenarios'", "title: 'Your hidden identifier'")
     await checkFault('one bad title produces exactly one prose diagnostic', badTitle, 'guide prose', ['Your hidden identifier'], 1)
-    const missingReason = debt.map((entry, index) => index ? entry : { ...entry, reason: undefined })
-    await checkFault('one missing allowance reason produces exactly one diagnostic', sources, 'legacy help patterns', ['requires a nonempty reason'], 1, missingReason)
-    for (const reason of [undefined, '', '   ']) await checkFault(`every allowance requires a nonempty reason (${JSON.stringify(reason)})`, sources, 'legacy help patterns', ['requires a nonempty reason'], debt.length, debt.map((entry) => ({ ...entry, reason })))
-    const entry = debt.find(({ file }) => file.startsWith('pages/'))
+    const seededDebt = debt.length ? debt : [
+      { file: 'pages/finances.vue', route: '/finances', pattern: 'footer', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+      { file: 'pages/finances.vue', route: '/finances', pattern: 'tooltip', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+      { file: 'pages/finances.vue', route: '/finances', pattern: 'title', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+    ]
+    const seededSources = debt.length ? sources : { ...sources, 'pages/finances.vue': sources['pages/finances.vue'].replace('<template>', '<template><div class="panel-foot">Synthetic</div><v-tooltip>Synthetic</v-tooltip><button title="Synthetic">Synthetic</button>') }
+    const missingReason = seededDebt.map((entry, index) => index ? entry : { ...entry, reason: undefined })
+    await checkFault('one missing allowance reason produces exactly one diagnostic', seededSources, 'legacy help patterns', ['requires a nonempty reason'], 1, missingReason)
+    for (const reason of [undefined, '', '   ']) await checkFault(`every allowance requires a nonempty reason (${JSON.stringify(reason)})`, seededSources, 'legacy help patterns', ['requires a nonempty reason'], seededDebt.length, seededDebt.map((entry) => ({ ...entry, reason })))
+    const entry = seededDebt.find(({ file }) => file.startsWith('pages/'))
     const shard = `${entry.owner === 'integration' ? 'I' : entry.owner}.json`
-    const originalShard = JSON.parse(fs.readFileSync(path.join(debtDirectory, shard), 'utf8'))
+    const originalShard = debt.length ? JSON.parse(fs.readFileSync(path.join(debtDirectory, shard), 'utf8')) : seededDebt
     const changedShard = originalShard.filter((item) => item.file !== entry.file || item.pattern !== entry.pattern)
-    await checkFault('deleting an allowance does not hide a remaining route pattern', sources, 'legacy help patterns', [], null, loadDebt({ [shard]: JSON.stringify(changedShard) }))
+    const withoutAllowance = debt.length ? loadDebt({ [shard]: JSON.stringify(changedShard) }) : changedShard
+    await checkFault('deleting an allowance does not hide a remaining route pattern', seededSources, 'legacy help patterns', [], null, withoutAllowance)
     for (const [pattern, added] of [['footer', '<div class="panel-foot">Regressed help</div>'], ['tooltip', '<v-tooltip>Regressed help</v-tooltip>'], ['title', '<button title="Regressed explanation">Action</button>']]) {
-      const entry = debt.find((item) => item.pattern === pattern)
-      await checkFault(`excess ${pattern} in a shard-loaded file`, replace(sources, entry.file, '<template>', `<template>${added}`), 'legacy help patterns')
+      const target = seededDebt.find((item) => item.pattern === pattern)
+      await checkFault(`excess ${pattern} in a shard-loaded file`, replace(seededSources, target.file, '<template>', `<template>${added}`), 'legacy help patterns', [], null, seededDebt)
     }
-    const drained = debt.find(({ pattern }) => pattern === 'footer')
-    await checkFault('a drained pattern cannot retain its allowance', { ...sources, [drained.file]: sources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns')
+    const drained = seededDebt.find(({ pattern }) => pattern === 'footer')
+    await checkFault('a drained pattern cannot retain its allowance', { ...seededSources, [drained.file]: seededSources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns', [], null, seededDebt)
     await checkFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar.picks\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar.picks', '/finances', 'key minerals', 'duplicate sites'], 1)
     await checkFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles.view\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1)
     await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Cycle view', 'prefix mismatch'])

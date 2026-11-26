@@ -63,7 +63,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID, AdditionalInfo'],
-  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels (tech type 158) it holds, 1 for the normal level and less for a better one. It multiplies the build points of every yard upgrade and retool. It reproduces the stored cost of every yard activity of types 1 to 6 in the two saves checked, 64 of 64 (one yard, of a race that holds a 0.8 level, stores 192 build points against 240 at a factor of 1). A race holding no level has no factor: none is assumed.',
+  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels the race holds, 1 for the base level and lower for further research. It multiplies the build points required for every shipyard upgrade and retool, while a race holding no Shipyard Operations tech assumes no factor.',
 })
 
 registerRule({

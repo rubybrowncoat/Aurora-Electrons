@@ -30,7 +30,7 @@ registerRule({
   units: 'BP',
   verification: 'confirmed',
   structure: ['FCT_ClassComponent.ClassID, ComponentID, NumComponent', 'FCT_ShipDesignComponents.Cost', 'FCT_ShipClass.Size'],
-  note: 'The cost of refitting a ship from class A to class B: for each component of B, the count B has above A\'s (all of it when A lacks the component) times the component\'s cost, then times 1.2 plus the size change, the absolute size difference over A\'s size. Components B has fewer of, or lacks, earn no credit. A to B and B to A are two figures. Reproduced from the total of the stored refit tasks of saves.',
+  note: 'The cost of refitting a ship from class A to class B: for each component of B, the count B has above A\'s (all of it when A lacks the component) times the component\'s cost, then times 1.2 plus a further share of it equal to the absolute size difference over A\'s size. Components B has fewer of, or lacks, earn no credit. A to B and B to A are two figures.',
 })
 
 registerRule({
@@ -57,7 +57,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size, Cost', 'refit.cost'],
-  note: 'A yard tooled for a class builds, and refits to, that class alone without a retool; every other class needs a retool, which the retool rule prices. The game\'s list of the classes a yard offers adds the class it is tooled for, then adds the alternatives its own filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% size window and the fifth-of-the-cost test it would apply decide nothing at a yard with a tooled class. A Light yard has no tooled class and none of this test: it builds, and refits to, every class it lists without retooling, whatever the class\'s size and the refit\'s cost, and a refit to it is still priced with the size-change surcharge. It lists the classes of its race that are not obsolete, not a shipping line\'s or another race\'s and within its capacity, and it can be neither retooled nor given more capacity, so a class beyond its capacity is out of its reach. No stored task decides a retool: the rule is the game\'s code.',
+  note: 'A yard tooled for a class builds and refits to that class alone without a retool; any other class requires a retool. A Light yard has no tooling and builds or refits to any eligible race class fitting its capacity without retooling, though refits still carry any size-change surcharge. Light yards accept race classes that are not obsolete, shipping-line, or captured uncopied designs, and cannot be retooled or expanded.',
 })
 
 registerRule({
@@ -66,7 +66,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: ['FCT_Shipyard.Slipways, BuildClassID', 'FCT_Race.ShipyardOperations', 'refit.cost', 'FCT_ShipClass.Cost'],
-  note: 'The cost of retooling a yard tooled for class A to class B: the lesser of the refit from A to B and B\'s own cost, times 0.5 plus 0.25 per slipway, times the race\'s shipyard operations. A yard with no class takes B at once, and so does a refit that costs nothing. The two stored retool activities found (2 and 3 slipways, operations 1 and 0.7) both sit on the target-cost side of the lesser, and the slipway and operations factor reproduces them exactly; no stored retool is priced by the refit, so that side rests on the documented rule.',
+  note: 'The cost of retooling a yard tooled for class A to class B: the lesser of the refit from A to B and B\'s own cost, times 0.5 plus 0.25 per slipway, times the race\'s shipyard operations. An untooled yard takes B at once and free, and a zero-cost refit also retools immediately.',
 })
 
 registerRule({
@@ -75,7 +75,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_Shipyard.SYType, Slipways, Capacity, BuildClassID, RetoolClassID, TaskType', 'FCT_ShipyardTask.ShipyardID', 'FCT_ShipClass.Size, Cost, Commercial, Obsolete, ClassShippingLineID, OtherRaceClassID', 'refit.noRetool'],
-  note: 'Whether a yard can take work on a class, for one operation. Build and refit at a naval or commercial yard: the class a yard is tooled for is always offered, and another class is never offered without a retool, so it needs one; a class that is obsolete, a shipping line\'s, has prototype components, is larger than the yard\'s capacity (50 tons to the size unit) or, at a commercial yard, is not commercial cannot be taken at all, retool or no retool. A yard with no tooled class takes the class it is tooled for at once and free. A refit also needs its source class within the capacity and, at a commercial yard, commercial, and costs something; at a yard with a tooled class a source class is listed only when the class tooled at the time of the refit has a size between 80% and 120% of the source\'s, the class the yard is tooled for now or, when a retool comes first, the target it is retooled for, so a source the target\'s band leaves out is refused after the retool too. A Light yard asks no band. A Light yard has no tooling: it offers every class of its race that is not obsolete, not a shipping line\'s or another race\'s, without prototype components and within its capacity (1,000 tons as built, never changed), asks nothing of a refit\'s source class but its capacity, and has neither retool nor capacity upgrade, so a class beyond its capacity cannot be taken at all. Repair: a ship of the class within the capacity at a naval, Light or repair yard, or a commercial class at a commercial yard, with no tooling. Every operation needs a free slipway (the yard\'s slipways less its tasks). Only the naval, commercial, repair and Light yard types are covered: another type stays unsupported. No stored task decides a retool: the alternative filters of the game\'s class list compare a candidate with itself, so only the tooled class is offered without one.',
+  note: 'Determines whether a yard can build, refit, or repair a class. On a naval or commercial yard, the currently tooled class needs no retool and still appears with a warning if marked obsolete, shipping-line, over capacity, or non-commercial at a commercial yard, whereas prototype components always block. Other classes require a retool and are blocked if obsolete, shipping-line, over capacity (50 tons per HS), prototype-equipped, or non-commercial at a commercial yard; an untooled naval or commercial yard accepts any eligible class at once and free. A refit also requires a non-zero cost, source capacity fit, commercial source at commercial yards, and source size within 80% to 120% of the yard\'s current (or post-retool target) class. Light yards hold no tooling, skip the 80% to 120% band, accept eligible non-prototype classes within built capacity, and cannot retool or grow. Repair accepts classes within capacity at naval, Light, or repair yards, or commercial classes at commercial yards. Every task needs a free slipway, and only naval, commercial, repair, and Light yards are modelled.',
 })
 
 registerRule({

@@ -960,7 +960,11 @@ const panel = (ctx) => {
   // ----- the template, read as text -----
   const text = componentText
   const startTag = tag(text, 'v-card')
-  const foot = (text.match(/<div class="panel-foot[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ''
+  const guideFile = path.resolve(__dirname, '..', 'src', 'renderer', 'utilities', 'guide', 'shipyards.js')
+  const guideText = fs.readFileSync(guideFile, 'utf8')
+  const platformTopic = (guideText.match(/id:\s*'shipyards\.platform-paths'[\s\S]*?terms:\s*\[[^\]]*\]/) || [''])[0]
+  const notice = (text.match(/<div class="px-4 pb-3 pt-2 caption text--secondary">([\s\S]*?)<\/div>/) || [])[1] || ''
+  const foot = `${notice}\n${platformTopic}`
 
   add('panel-template: the panel is a top-level .panel with a data-summary that has no digit and no first or second person', () => {
     const sentence = summary(text)
@@ -1143,7 +1147,7 @@ const MUTATIONS = [
   { name: 'the panel mounted on the Refits view too', file: P, find: '<platform-paths v-if="view === \'classes\'"', replace: '<platform-paths v-if="true"', fails: ['page'] },
   { name: 'the colonies not passed', file: P, find: ' :colonies="platformColonies"', replace: '', fails: ['page'] },
   { name: 'the eligibility context not passed', file: P, find: ' :context="eligibilityContext"', replace: '', fails: ['page'] },
-  { name: 'the panel not registered', file: P, find: 'components: { LoadState, PageLink, PlatformPaths, ProvenanceMark, StatTiles },', replace: 'components: { LoadState, PageLink, ProvenanceMark, StatTiles },', fails: ['page'] },
+  { name: 'the panel not registered', file: P, find: 'components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles },', replace: 'components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },', fails: ['page'] },
   { name: 'the page\'s container left unclosed', file: P, find: '    </v-container>\n  </div>\n</template>', replace: '    </v-containe>\n  </div>\n</template>', fails: ['page'] },
   { name: 'the read\'s label under another name', file: P, find: 'platformSources: \'the colonies\\\' component stock', replace: 'platformSource: \'the colonies\\\' component stock', fails: ['page'] },
   { name: 'the read tracked under another name', file: P, find: 'tracked(\'platformSources\'', replace: 'tracked(\'platformSource\'', fails: ['page'] },

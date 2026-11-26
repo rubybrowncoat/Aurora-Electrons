@@ -21,6 +21,7 @@
         <v-btn small text :disabled="!selected" data-brief="delete" @click="$emit('remove')"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
       </span>
     </div>
+    <section-guide topic="propulsion.mission-brief" />
 
     <div class="panel-body">
       <v-alert v-if="pending" type="warning" outlined dense class="mb-3" data-brief="discard">
@@ -49,7 +50,7 @@
 
       <div class="overline mt-3">Requirements</div>
       <div class="caption text--secondary mb-2">A requirement left empty is not required. A figure an alternative does not give counts as unknown, never as a pass.</div>
-      <v-row dense>
+      <v-row v-guide-anchor="'propulsion.mission-brief.requirements'" dense>
         <v-col v-for="field in fields" :key="field.key" cols="12" sm="6" md="3">
           <v-text-field :value="typed[field.key]" :label="field.label" :suffix="field.unit" dense outlined hide-details="auto" :hint="field.hint" persistent-hint :error-messages="errors[field.key]" :data-brief-field="field.key" @input="(value) => type(field.key, value)" />
           <v-btn-toggle v-if="field.key === 'maxSizeHS'" :value="sizeUnit" mandatory dense class="mt-1" data-brief="size-unit" @change="(value) => $emit('size-unit', value)">
@@ -67,12 +68,12 @@
 
       <div class="overline mt-4">Preferences</div>
       <div class="caption text--secondary mb-2">A preference only orders the alternatives that reach the same verdict, in the order given. It never lets an alternative past a requirement.</div>
-      <v-row dense>
+      <v-row v-guide-anchor="'propulsion.mission-brief.preferences'" dense>
         <v-col v-for="(axis, index) in axisRows" :key="index" cols="12" md="4" class="d-flex align-start">
           <v-select :value="axis.figure" :items="axisOptions(index)" :label="`Preference ${index + 1}`" dense outlined clearable hide-details="auto" :data-brief-axis="index" @change="(value) => pickAxis(index, value)" />
           <v-btn-toggle :value="axis.direction" mandatory dense class="ml-2" :disabled="!axis.figure" @change="(value) => pickDirection(index, value)">
-            <v-btn value="min" small title="Smaller first">Min</v-btn>
-            <v-btn value="max" small title="Larger first">Max</v-btn>
+            <help-tooltip text="Smaller first"><template #activator="{ on, attrs }"><v-btn value="min" small v-bind="attrs" v-on="on">Min</v-btn></template></help-tooltip>
+            <help-tooltip text="Larger first"><template #activator="{ on, attrs }"><v-btn value="max" small v-bind="attrs" v-on="on">Max</v-btn></template></help-tooltip>
           </v-btn-toggle>
         </v-col>
       </v-row>
@@ -113,67 +114,67 @@
         </div>
       </div>
 
-      <div class="overline mt-4">Alternatives against the brief</div>
-      <div class="caption text--secondary mb-2" data-brief="counts">{{ countsText }}</div>
-      <v-simple-table v-if="evaluation.alternatives.length" dense class="detail-table" data-brief="results">
-        <thead>
-          <tr>
-            <th class="text-right">#</th>
-            <th>Alternative</th>
-            <th>Verdict</th>
-            <th>Violated</th>
-            <th>Unknown</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="item in evaluation.alternatives">
-            <tr :key="item.id" :data-brief-alternative="item.id">
-              <td class="text-right">{{ item.rank }}</td>
-              <td class="text-no-wrap">{{ item.name }}<v-chip v-if="item.pinned" x-small outlined class="ml-2">Saved class</v-chip></td>
-              <td><v-chip x-small label :color="verdictColor(item.verdict)" outlined>{{ verdictText(item.verdict) }}</v-chip></td>
-              <td>{{ names(item.violated) }}</td>
-              <td>{{ names(item.unknown) }}</td>
-              <td class="text-right"><v-btn icon x-small :aria-label="`${isOpen(item.id) ? 'Hide' : 'Show'} the requirements of ${item.name}`" @click="toggleOpen(item.id)"><v-icon small>{{ isOpen(item.id) ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn></td>
+      <div v-guide-anchor="'propulsion.mission-brief.results'">
+        <div class="overline mt-4">Alternatives against the brief</div>
+        <div class="caption text--secondary mb-2" data-brief="counts">{{ countsText }}</div>
+        <v-simple-table v-if="evaluation.alternatives.length" dense class="detail-table" data-brief="results">
+          <thead>
+            <tr>
+              <th class="text-right">#</th>
+              <th>Alternative</th>
+              <th>Verdict</th>
+              <th>Violated</th>
+              <th>Unknown</th>
+              <th />
             </tr>
-            <tr v-if="isOpen(item.id)" :key="`${item.id}-detail`" :data-brief-detail="item.id">
-              <td colspan="6" class="expand-cell">
-                <v-simple-table dense class="detail-table">
-                  <thead>
-                    <tr>
-                      <th>Requirement</th>
-                      <th>Verdict</th>
-                      <th class="text-right">Required</th>
-                      <th class="text-right">Found</th>
-                      <th>Unit</th>
-                      <th>Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="requirement in item.requirements" :key="requirement.key" :data-brief-requirement="requirement.key">
-                      <td data-brief-cell="label">{{ requirement.label }}<v-chip v-if="requirement.kind === 'optional'" x-small outlined class="ml-2">Optional</v-chip></td>
-                      <td data-brief-cell="verdict"><v-chip x-small label :color="requirementColor(requirement.verdict)" outlined>{{ requirement.verdict }}</v-chip></td>
-                      <td class="text-right text-no-wrap" data-brief-cell="required">{{ requirement.required === null ? '—' : amount(requirement.key, requirement.required) }}</td>
-                      <td class="text-right text-no-wrap" data-brief-cell="actual">{{ requirement.actual === null ? 'Unknown' : amount(requirement.key, requirement.actual) }}<provenance-mark v-if="requirement.figure" :result="requirement.figure" /></td>
-                      <td data-brief-cell="unit">{{ unitOf(requirement) }}</td>
-                      <td data-brief-cell="reason">{{ requirement.reason }}</td>
-                    </tr>
-                  </tbody>
-                </v-simple-table>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </v-simple-table>
-    </div>
-
-    <div class="panel-foot caption text--secondary">
-      Use it to read why an alternative meets, stays open or fails the brief. Every alternative is judged against the limits. Each limit shows pass, fail or unknown, with the figure found, the figure required and the reason. Requirements decide the verdict: meets if every one passes, open if none fails and one is unknown, or fails if one fails. Preferences rank the alternatives within a verdict and are never added up. A preset fills the fields with a starting point to edit. A ship size of 50 tons is 1 HS. A cargo hold stores 50 tons for each HS of its size, and a hangar holds ships by their HS. A propulsion set is engines and tanks over a hull, so its cargo, hangar and deployment are unknown. A saved class gives them as the save stores them. The presets are guidance, not game rules. A brief is kept for the race on every branch of the campaign.
+          </thead>
+          <tbody>
+            <template v-for="item in evaluation.alternatives">
+              <tr :key="item.id" :data-brief-alternative="item.id">
+                <td class="text-right">{{ item.rank }}</td>
+                <td class="text-no-wrap">{{ item.name }}<v-chip v-if="item.pinned" x-small outlined class="ml-2">Saved class</v-chip></td>
+                <td><v-chip x-small label :color="verdictColor(item.verdict)" outlined>{{ verdictText(item.verdict) }}</v-chip></td>
+                <td>{{ names(item.violated) }}</td>
+                <td>{{ names(item.unknown) }}</td>
+                <td class="text-right"><v-btn icon x-small :aria-label="`${isOpen(item.id) ? 'Hide' : 'Show'} the requirements of ${item.name}`" @click="toggleOpen(item.id)"><v-icon small>{{ isOpen(item.id) ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn></td>
+              </tr>
+              <tr v-if="isOpen(item.id)" :key="`${item.id}-detail`" :data-brief-detail="item.id">
+                <td colspan="6" class="expand-cell">
+                  <v-simple-table dense class="detail-table">
+                    <thead>
+                      <tr>
+                        <th>Requirement</th>
+                        <th>Verdict</th>
+                        <th class="text-right">Required</th>
+                        <th class="text-right">Found</th>
+                        <th>Unit</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="requirement in item.requirements" :key="requirement.key" :data-brief-requirement="requirement.key">
+                        <td data-brief-cell="label">{{ requirement.label }}<v-chip v-if="requirement.kind === 'optional'" x-small outlined class="ml-2">Optional</v-chip></td>
+                        <td data-brief-cell="verdict"><v-chip x-small label :color="requirementColor(requirement.verdict)" outlined>{{ requirement.verdict }}</v-chip></td>
+                        <td class="text-right text-no-wrap" data-brief-cell="required">{{ requirement.required === null ? '—' : amount(requirement.key, requirement.required) }}</td>
+                        <td class="text-right text-no-wrap" data-brief-cell="actual">{{ requirement.actual === null ? 'Unknown' : amount(requirement.key, requirement.actual) }}<provenance-mark v-if="requirement.figure" :result="requirement.figure" /></td>
+                        <td data-brief-cell="unit">{{ unitOf(requirement) }}</td>
+                        <td data-brief-cell="reason">{{ requirement.reason }}</td>
+                      </tr>
+                    </tbody>
+                  </v-simple-table>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </v-simple-table>
+      </div>
     </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 import { TONS_PER_HS } from '../../utilities/design-rules'
@@ -188,7 +189,7 @@ const CLASSIFICATIONS = [{ text: 'Not required', value: null }, { text: 'Militar
 // The fields of a mission brief, the preview of a preset against them and the verdict of every alternative, as the page hands them over. Typing is parsed here (utilities/mission-briefs.js) and only a value that parses is emitted; the fields whose text does not parse are reported (`invalid`), and the text starts over when `identity` changes, which is when another brief is opened.
 export default {
   name: 'MissionBriefPanel',
-  components: { ProvenanceMark },
+  components: { HelpTooltip, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     draft: { type: Object, required: true },

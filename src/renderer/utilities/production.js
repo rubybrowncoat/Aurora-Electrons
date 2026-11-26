@@ -107,7 +107,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Population (shipbuilding modifiers)', 'FCT_Shipyard.Capacity, SYType'],
-  note: `The colony's shipyard build rate times a factor for the yard's capacity: half of one plus the capacity over 5,000 tons (a tenth of it at a military yard). ${ESTIMATE}`,
+  note: `The colony's shipyard build rate times a factor for the yard's capacity: half of one plus the capacity over 5,000 tons (a tenth of it at a commercial or repair yard). ${ESTIMATE}`,
 })
 
 registerRule({

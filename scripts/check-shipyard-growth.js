@@ -39,8 +39,9 @@ const FILES = {
   PD: path.join(renderer, 'utilities', 'production.js'),
   T: path.join(renderer, 'utilities', 'shipyard-types.js'),
   CM: path.join(renderer, 'utilities', 'colony-minerals.js'),
+  SG: path.join(renderer, 'utilities', 'guide', 'shipyards.js'),
 }
-const { G, R, D, P, PR, W, L, PV, PD, T, CM } = Object.fromEntries(Object.keys(FILES).map((key) => [key, key]))
+const { G, R, D, P, PR, W, L, PV, PD, T, CM, SG } = Object.fromEntries(Object.keys(FILES).map((key) => [key, key]))
 const NAMES = ['shipyard-growth', 'refits', 'production', 'provenance', 'deep-links', 'shipyard-types', 'colony-minerals']
 const SAVES = [FIXTURE.file]
 // The checks of the saves that a save with no case for them leaves out, by the reason (the fixture holds no stored activity of types 1 to 6): needs tier b. The head prints them and a mutation is not required to fail them.
@@ -249,7 +250,7 @@ const readRendered = ({ kind }) => {
 
         return visible(title) ? [...title.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim() : ''
       }),
-      note: panels(root).map((panel) => visibleText(panel.querySelector('.panel-foot'))).join(' '),
+      note: panels(root).map((panel) => { const region = panel.querySelector('[data-guide-topic="shipyards.growth"] .section-guide__region'); return region ? visibleText(region) : '' }).join(' '),
     }
   } else if (kind === 'recap') {
     const root = document.querySelector('.production-page')
@@ -358,6 +359,10 @@ const observeScreen = async (ctx, kind) => {
       for (const [view, label] of [['growth', 'Growth'], ['refits', 'Refits'], ['classes', 'Class to yards']]) {
         await controls.getByRole('button', { name: label, exact: true }).click()
         await settlePage()
+        if (view === 'growth') {
+          await page.locator('[data-guide-topic="shipyards.growth"] .section-guide__activator').click()
+          await settlePage()
+        }
         result[view] = await read('panels')
       }
 
@@ -1083,7 +1088,7 @@ const page = (ctx) => {
   const OTHER = 'campaign.c1.race.2'
   const THREE = [...CLASSES, { id: 102, name: 'Gamma class', obsolete: false }]
   const mountPersisted = ({ config = new MemoryConfig(), prefix = KEY } = {}) => {
-    const store = Vue.observable({ getters: { racePrefix: prefix, config, database: null, GameID: 1, RaceID: 1 }, state: {} })
+    const store = Vue.observable({ getters: { racePrefix: prefix, config, database: null, GameID: 1, RaceID: 1 }, state: {}, commit: () => {} })
     const vm = new Vue({
       mixins: [persistedOptions],
       data: () => ({ ...asyncDefaults(persistedOptions), refitData: { classes: [], components: {} } }),
@@ -1606,10 +1611,10 @@ const MUTATIONS = [
   { name: 'the yard pick accepted as any number', file: P, find: 'yardId: { key: \'shipyardsYard\', default: null, scope: \'race\', valid: (value) => value === null || (Number.isInteger(value) && value > 0) },', replace: 'yardId: { key: \'shipyardsYard\', default: null, scope: \'race\', valid: (value) => true },', fails: ['page-persist'] },
   { name: 'the Yards title with a figure', file: P, find: '<span>Shipyards<provenance-mark', replace: '<span>Shipyards 1<provenance-mark', fails: ['page-template'] },
   { name: 'the Growth panel without its visible title', file: P, find: '<span>Yard growth<provenance-mark', replace: '<span><provenance-mark', fails: ['page-template'] },
-  { name: 'the Growth note in the second person', file: P, find: 'Use it to compare the upgrades and to size a continual target.', replace: 'Use it to compare your upgrades and to size a continual target.', fails: ['page-template'] },
+  { name: 'the Growth note in the second person', file: SG, find: 'Compare BP costs, rates, and durations across adding a slipway, discrete capacity steps, and reaching the continual target.', replace: 'Compare your BP costs, rates, and durations across adding a slipway, discrete capacity steps, and reaching the continual target.', fails: ['page-template'] },
   { name: 'the eligibility panel on every view', file: P, find: '<v-card v-if="view === \'refits\' || view === \'classes\'" class="panel" :data-summary="yardsSummary"', replace: '<v-card class="panel" :data-summary="yardsSummary"', fails: ['page-template'] },
   { name: 'the yard table\'s unknown not sorted last', file: P, find: ':items="inventoryRows" item-key="id" :custom-sort="sortNullLast"', replace: ':items="inventoryRows" item-key="id"', fails: ['page-template'] },
-  { name: 'the Growth note gives the commercial yard a full price', file: P, find: 'A commercial or repair yard pays a tenth.', replace: 'A commercial or repair yard pays the full price.', fails: ['page-template'] },
+  { name: 'the Growth note gives the commercial yard a full price', file: SG, find: 'A commercial or repair yard pays a tenth.', replace: 'A commercial or repair yard pays the full price.', fails: ['page-template'] },
   { name: 'the Recap\'s yard link dropped', file: PR, find: '<page-link v-if="item.ShipyardID" class="ml-1" :to="linkTo.shipyards({ yard: item.ShipyardID })" :name="item.yardName" />', replace: '', fails: ['named-links'] },
   { name: 'the Recap\'s ship jobs read without their yard', file: PR, find: 'FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.UnitName as Name', replace: 'FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.UnitName as Name', fails: ['named-links'] },
   { name: 'the Recap\'s slipway link dropped', file: PR, find: '<page-link v-if="column.key === \'slipways\'" class="ml-1" :to="linkTo.shipyards({ colony: item.PopulationID })" :name="item.colonyName" />', replace: '', fails: ['named-links'] },
@@ -1653,7 +1658,7 @@ const MUTATIONS = [
   { name: 'the continual target left open for a light yard', file: P, find: 'return this.growthYard !== null && !growsInCapacity(this.growthYard.type)', replace: 'return false', fails: ['growth'] },
   { name: 'a repeating task\'s count of ships left off its line', file: P, find: 'hullsText: repeats ? `1 of $' + '{this.count(task.hulls)} left` : \'\'', replace: 'hullsText: \'\'', fails: ['page-rows'] },
   { name: 'the light yards left out of the type tile', file: P, find: '$' + '{this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ', replace: '', fails: ['tiles'] },
-  { name: 'the tooled-for cell of a light yard naming none', file: P, find: '                <span v-if="item.untooled" class="text--secondary" title="A light yard lists the classes that fit it, with no tooling">Not needed</span>', replace: '                <span v-if="item.untooled" class="text--secondary" title="A light yard lists the classes that fit it, with no tooling">None</span>', fails: ['rendered-light'] },
+  { name: 'the tooled-for cell of a light yard naming none', file: P, find: '\n                  <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>', replace: '\n                  <template v-if="item.untooled"><span class="text--secondary">None</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>', fails: ['rendered-light'] },
   { name: 'the retool of a class a light yard lists left unread', file: P, find: '      } else if (tooling.kind === \'listed\') {\n        return none(\'listed\', \'No retool needed\', \'A light yard lists the class, so it needs no tooling\')\n', replace: '', fails: ['page-rows'] },
   { name: 'the count of ships left off a repeating job', file: PR, find: 'ship.Hulls > 1 ? `1 of $' + '{this.count(ship.Hulls)} ships left` : \'\'', replace: '\'\'', fails: ['rendered-repeat'] },
   { name: 'the mineral projection of a task of several ships taken for each ship', file: CM, find: '/ FCT_ShipyardTask.TotalBP end as $' + '{name}', replace: '/ FCT_ShipyardTask.TotalBP * FCT_ShipyardTask.NumShips end as $' + '{name}', fails: ['save-repeat'] },

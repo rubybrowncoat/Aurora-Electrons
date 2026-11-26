@@ -31,7 +31,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_ShipClass.NoArmour, Obsolete', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.Prototype'],
-  note: 'Whether a colony\'s industry can build a class as a Space station project: the class is on the race\'s own list (the class read is scoped to the race, and a class copied or captured from another race is the race\'s own once copied), not obsolete, has no armour (the class\'s No Armour setting) and mounts no prototype component. The game states no size limit, no hull type and no shipyard for it; what the project takes from the colony\'s stock is the industry rule\'s. Read from the game\'s rules and seen in the Space station projects stored in the saves examined, all of armourless classes; a refused class is not tried in a played game.',
+  note: 'Whether a colony\'s industry can build a class as a Space station project: only classes on the race\'s list are included (a copied or captured foreign design becomes the race\'s own once copied), and the class must not be obsolete, must have no armour (its No Armour setting), and must mount no prototype component. No shipyard, hull type, or size limit applies, while component stock rules follow industrial construction.',
   assumptions: ['The component called a structural shell is part of an armourless class and is no armour.', 'A component with no research row of the race is not researched.'],
 })
 

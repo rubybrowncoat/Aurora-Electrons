@@ -2,11 +2,12 @@
   <v-card class="panel platform-paths" data-summary="Compare shipyard construction with industrial station projects for a mining platform class." elevation="1">
     <div class="panel-head">
       <span>Platform production paths<provenance-mark rule="platformPaths.yard" label /></span>
-      <span class="d-flex align-center flex-wrap controls">
+      <span v-guide-anchor="'shipyards.platform-paths.controls'" class="d-flex align-center flex-wrap controls">
         <v-autocomplete :value="chosenId" :items="classItems" item-text="text" item-value="id" label="Class" dense outlined hide-details clearable class="class-picker" @input="classId = $event" />
         <v-text-field v-model="quantity" label="Platforms" type="number" min="1" :max="maxPlatforms" step="1" dense outlined hide-details :error="platforms === null" class="quantity-field" />
       </span>
     </div>
+    <section-guide topic="shipyards.platform-paths" />
     <div v-if="!classItems.length" class="panel-body caption text--secondary">The race has no ship class to produce.</div>
     <div v-else-if="!chosen" class="panel-body caption text--secondary">Pick a class to compare the paths that produce it. A class with mining modules is a mining platform.</div>
     <template v-else>
@@ -18,13 +19,13 @@
           <v-icon small :color="line.tone" class="mr-1">{{ line.icon }}</v-icon>{{ line.text }}
         </div>
       </div>
-      <div v-if="comparison.length" class="px-4 pb-2">
+      <div v-if="comparison.length" v-guide-anchor="'shipyards.platform-paths.comparison'" class="px-4 pb-2">
         <div class="caption font-weight-medium">Per colony, on the colony's rates and stock now<provenance-mark rule="platformPaths.industry" /></div>
         <div v-for="line in comparison" :key="line.populationId" class="caption">
           <span class="font-weight-medium">{{ line.colony || `Colony ${line.populationId}` }}</span>: {{ line.text }}
         </div>
       </div>
-      <v-data-table :headers="headers" :items="rows" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="table.sortBy" :sort-desc.sync="table.sortDesc" dense disable-pagination hide-default-footer no-data-text="No shipyard or colony can be shown for the class.">
+      <v-data-table v-guide-anchor="'shipyards.platform-paths.table'" :headers="headers" :items="rows" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="table.sortBy" :sort-desc.sync="table.sortDesc" dense disable-pagination hide-default-footer no-data-text="No shipyard or colony can be shown for the class.">
         <template #[`item.where`]="{ item }">
           <div class="py-1">
             <div class="font-weight-medium text-no-wrap">{{ item.pathLabel }}</div>
@@ -61,13 +62,12 @@
         </template>
       </v-data-table>
     </template>
-    <div class="panel-foot caption text--secondary">
-      Compare the paths colony by colony. Each path shows its time, build points, minerals, labour, the capacity it occupies, the minerals the colony lacks and the blocker for a class that cannot be built. A shipyard builds one platform for each task, with one task for each free slipway at a time. Each task runs at the yard's full rate and takes the colony's stored components first. A colony's industry builds the class as a station project, which takes a share of the construction capacity and no shipyard slipway. It needs a spaceport and a class that is the race's own, not obsolete, and without armour or a prototype component. Making the project takes the stored components the whole batch needs from the colony's stock, as the game's own project creation does: a component the race has not researched must be in the colony's own stock for every platform of the batch or the project is refused, and one it has researched is taken only where the stock holds the whole batch of it and Use Components is ticked, which the forecast assumes. A component the race has not researched must be in the colony's own stock for every platform asked of a yard too. A yard with no free slipway and a colony whose other projects hold the whole capacity have no time, and neither does a path that makes no progress. A rate, capacity or stock the save does not give leaves the figure not known, never 0. The comparison is for one colony at its rates and stock today. It names no path as cheaper or quicker in general and does not count the retool's own minerals.<provenance-mark rule="platformPaths.recipe" /><provenance-mark rule="platformPaths.stationClass" /><provenance-mark rule="platformPaths.spaceport" />
-    </div>
+    <div class="px-4 pb-3 pt-2 caption text--secondary">The comparison is per colony on current rates and stock, names no path as cheaper or quicker in general, assumes Use Components is ticked for researched parts, and excludes a retool's own minerals. Missing rates, capacities or stocks stay not known, never 0.<provenance-mark rule="platformPaths.recipe" /><provenance-mark rule="platformPaths.stationClass" /><provenance-mark rule="platformPaths.spaceport" /></div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import countFormat from '../../mixins/count-format'
@@ -135,7 +135,7 @@ const wholeNumber = (text) => {
 
 export default {
   name: 'PlatformPaths',
-  components: { ProvenanceMark, StatTiles },
+  components: { ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     persistedView({

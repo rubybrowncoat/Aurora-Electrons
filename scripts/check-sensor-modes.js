@@ -322,13 +322,13 @@ const pageStatements = async (mutates, stock) => {
   const m = await modules()
   const tech = buildTech(m)
   const techWith = (...ids) => buildTech(m, researchedAlso(LEVELS, ...ids))
-  const store = { getters: {}, state: {} }
+  const store = { getters: {}, state: {}, commit: () => {} }
   const page = (data = {}) => instantiate(options, { $store: store, database: {}, GameID: 138, RaceID: RACE, data: { classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data } })
   // The page as Vue renders it: the page's script with its template compiled, over the same data as `page`. Elements the page does not register stay plain nodes, so what is read is their attributes, bound values and text.
   const rendered = (data = {}) => {
     const { render, staticRenderFns } = renderFunctions(template)
     const getters = { database: {}, GameID: 138, RaceID: RACE, config: { get: (_name, fallback) => fallback } }
-    const Page = Vue.extend({ mixins: [options], data: () => ({ classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data }), beforeCreate () { this.$store = { getters, state: {} } }, render, staticRenderFns })
+    const Page = Vue.extend({ mixins: [options], data: () => ({ classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data }), beforeCreate () { this.$store = { getters, state: {}, commit: () => {} } }, render, staticRenderFns })
     const vm = new Page()
     const tree = vm._render()
 
@@ -345,7 +345,7 @@ const pageStatements = async (mutates, stock) => {
     ['view: each page restores every field it declares under the real persisted view, from the keys stored for the race and the app', () => {
       const prefix = 'campaign.c1.race.7'
       const stored = { [`${prefix}.sensorsMode`]: 'beam', [`${prefix}.sensorsTech`]: { [STRENGTH]: 2001 }, sensorsCurveView: 'table' }
-      const real = { getters: { racePrefix: prefix, config: { get: (key) => stored[key], set: () => {} } }, state: {} }
+      const real = { getters: { racePrefix: prefix, config: { get: (key) => stored[key], set: () => {} } }, state: {}, commit: () => {} }
       const open = (options) => instantiate(options, { $store: real, database: {}, GameID: 138, RaceID: RACE })
       const missing = (vm, declared) => Object.keys(declared).filter((name) => vm[name] === undefined)
       const sensorsVm = open(realSensors)

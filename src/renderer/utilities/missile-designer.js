@@ -194,7 +194,7 @@ export const INPUT_ROWS = Object.freeze([
   Object.freeze({ id: 'engines', label: 'Engines', unit: '', digits: 0, hint: 'The number of engines of the missile. A missile with none has no speed.' }),
   Object.freeze({ id: 'engineMsp', label: 'Engine size, each', unit: 'MSP', digits: 4, size: true, hint: 'The size of one engine. The engines together are counted to 4 decimals.' }),
   Object.freeze({ id: 'thrust', label: 'Missile thrust modifier', unit: '×', digits: 4, hint: 'The thrust modifier the missile engine is designed at. A ship engine\'s thrust limits do not apply to it.' }),
-  Object.freeze({ id: 'maxThrust', label: 'Greatest thrust modifier', unit: '×', digits: 4, hint: 'The race\'s greatest thrust modifier (tech type 130): above it the fuel use of a missile engine is boosted. For a saved design it is the level that reproduces its stored fuel use.' }),
+  Object.freeze({ id: 'maxThrust', label: 'Greatest thrust modifier', unit: '×', digits: 4, hint: 'The race\'s greatest thrust modifier tech: above it the fuel use of a missile engine is boosted. For a saved design it is the level that reproduces its stored fuel use.' }),
   Object.freeze({ id: 'overboost', label: 'Overboost fuel multiplier', unit: '×', digits: 4, hint: 'The fuel use at the thrust over the fuel use with no overboost: 1 at or below the greatest thrust modifier.' }),
   Object.freeze({ id: 'fuelMsp', label: 'Fuel', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to fuel: 2,500 litres to the MSP, the litres cut to a whole number.' }),
   Object.freeze({ id: 'warheadMsp', label: 'Warhead', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to the warhead.' }),
@@ -208,8 +208,8 @@ export const INPUT_ROWS = Object.freeze([
   Object.freeze({ id: 'sizeLimit', label: 'Size limit', unit: 'MSP', digits: 4, size: true, hint: 'The designer\'s limit on the missile\'s size, 0 for none. A save does not store it.' }),
   Object.freeze({ id: 'eccm', label: 'ECCM', unit: 'level', digits: 0, hint: 'The ECCM level of the missile, 0.25 MSP.' }),
   Object.freeze({ id: 'terminal', label: 'Terminal guidance', unit: '×', digits: 2, hint: 'The multiplier on the hit chance, 0.25 MSP; 1 for none.' }),
-  Object.freeze({ id: 'retarget', label: 'Retargeting', unit: 'level', digits: 0, hint: 'Retargeting, 0.5 MSP at level 1. A higher level has no saved design to check its size and cost against.' }),
-  Object.freeze({ id: 'lurker', label: 'Lurker', unit: '', digits: 0, hint: 'A lurking missile holds its place until a sensor sees a target. It adds 0.5 MSP, 0.5 BP and 0.5 Boronide.' }),
+  Object.freeze({ id: 'retarget', label: 'Retargeting', unit: 'level', digits: 0, hint: 'Retargeting adds 0.5 MSP at every level above 0 (0.5 BP and 0.5 Uridium verified at level 1). Higher levels lack a saved design to check cost against.' }),
+  Object.freeze({ id: 'lurker', label: 'Lurker', unit: '', digits: 0, hint: 'A lurking missile stays dormant where launched or deployed. It adds 0.5 MSP, 0.5 BP and 0.5 Boronide.' }),
   Object.freeze({ id: 'laser', label: 'Laser warhead', unit: '', digits: 0, hint: 'A laser warhead keeps the share of the strength its efficiency gives, 0.25 MSP.' }),
 ])
 
@@ -219,7 +219,7 @@ export const FIGURE_ROWS = Object.freeze([
   Object.freeze({ id: 'speed', label: 'Speed', unit: 'km/s', digits: 1, saved: 'Speed', precision: 'Engine power over the size in HS, times 1,000, to 0.1 km/s (half to even), never over 270,000.', hint: 'The speed of the missile at full power.' }),
   Object.freeze({ id: 'maxRange', label: 'Range', unit: 'km', digits: 0, saved: 'MaxRange', precision: 'The speed times the endurance, not rounded.', hint: 'The distance the fuel carries the missile.' }),
   Object.freeze({ id: 'endurance', label: 'Endurance', unit: 's', digits: 1, saved: 'Endurance', precision: 'The fuel over the burn per hour, in seconds, to 0.1 s (half to even).', hint: 'The seconds the fuel lasts at full power.' }),
-  Object.freeze({ id: 'fuelRequired', label: 'Fuel', unit: 'L', digits: 0, saved: 'FuelRequired', precision: '2,500 litres to the MSP, cut down to a whole litre.', hint: 'The litres of fuel the missile carries.' }),
+  Object.freeze({ id: 'fuelRequired', label: 'Fuel', unit: 'L', digits: 0, saved: 'FuelRequired', precision: '2,500 litres to the MSP, cut down to a whole litre, including any carried second-stage fuel.', hint: 'The litres of fuel the missile carries.' }),
   Object.freeze({ id: 'damage', label: 'Warhead damage', unit: 'damage', digits: 3, saved: 'WarheadStrength', precision: 'The warhead MSP times the warhead tech, to 3 decimals (a laser warhead keeps its efficiency share).', hint: 'The strength of the warhead.' }),
   Object.freeze({ id: 'sensorRange', label: 'Active sensor range', unit: 'km', digits: 0, saved: 'SensorRange', precision: 'From the sensor strength, the EM sensitivity and the resolution, to a whole km.', hint: 'How far the missile\'s own active sensor sees.' }),
   Object.freeze({ id: 'signature', label: 'Signature', unit: 'HS', digits: 4, saved: null, precision: 'The size over 20 MSP, never below 0.3 HS.', hint: 'The size another active sensor sees the missile by.' }),
