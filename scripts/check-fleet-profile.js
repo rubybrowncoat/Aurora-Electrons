@@ -1302,7 +1302,7 @@ const scenariosOf = (make) => {
 }
 
 // What a compiled element shows for a scope: its children once each v-if is resolved, its own text, and the provenance marks in it.
-const blocksOf = (node, scope) => node.children.filter((child) => child.type === 1).map((child) => (child.ifConditions ? (child.ifConditions.find(({ exp }) => exp === undefined || evaluated(exp, scope)) || {}).block : child)).filter(Boolean)
+const blocksOf = (node, scope) => [...(node.children || []), ...Object.values(node.scopedSlots || {})].filter((child) => child && child.type === 1).map((child) => (child.ifConditions ? (child.ifConditions.find(({ exp }) => exp === undefined || evaluated(exp, scope)) || {}).block : child)).filter(Boolean)
 
 const directText = (node, scope) => node.children.filter((child) => child.type !== 1).map((child) => (child.type === 2 ? String(evaluated(child.expression, scope)) : child.text)).join('')
 
@@ -1504,7 +1504,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
     assert.ok(node, `the ${slot} column of the fleets table`)
     items.forEach((item) => {
-      const scope = { item, count: String, duration: String, distance: String, tripTitle: String, SECONDS_PER_DAY: 86400, _s: String }
+      const scope = { item, count: String, duration: String, distance: String, tripTitle: String, propagationText: () => '', SECONDS_PER_DAY: 86400, _s: String }
       const audited = audit(node, scope)
 
       assert.deepEqual(audited.missing, [], `${slot}: a figure with no mark`)
@@ -1517,7 +1517,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
       let resolved = 0
 
       made.filter((row) => row.status === 'ok').forEach((item) => {
-        const scope = { item, count: String, duration: String, distance: String, tripTitle: String, SECONDS_PER_DAY: 86400, _s: String }
+        const scope = { item, count: String, duration: String, distance: String, tripTitle: String, propagationText: () => '', SECONDS_PER_DAY: 86400, _s: String }
 
         marksIn(node, scope).forEach((mark) => {
           const field = (/^item\.results\.(\w+)$/.exec(attrOf(mark, 'result') || '') || [])[1]
@@ -1880,7 +1880,7 @@ const BENIGN = [
   { label: 'the label of the fleets input reworded', target: 'transportPage', at: /^( {2}fleetShips: )'[^']*'/m, to: (m) => `${m[1]}'the membership of the fleets'` },
   { label: 'the optional inputs listed in the opposite order', target: 'transportPage', at: /(const OPTIONAL_INPUTS = )\[((?:'[^']*'|\.\.\.\w+)(?:, (?:'[^']*'|\.\.\.\w+))*)\]/, to: (m) => `${m[1]}[${m[2].split(', ').reverse().join(', ')}]` },
   { label: 'the fleet distance result is parenthesised', target: 'transportPage', at: DISTANCE_RESULT, to: (m) => `${m[1]}(this.pathOf(reach))` },
-  { label: 'the range test of the round trip rows written the other way round', target: 'transportPage', at: /const range = \(low, high\) => \(low === high \?/, to: () => 'const range = (low, high) => (high === low ?' },
+  { label: 'the range helper of the round trip rows wrapped in parentheses', target: 'transportPage', at: /const range = \(low, high\) => this\.spanRange\(low, high\)/, to: () => 'const range = (low, high) => (this.spanRange(low, high))' },
   { label: 'the label of the round trip row reworded', target: 'transportPage', at: /(key: 'total', label: )'[^'\n]*'/, to: (m) => `${m[1]}'Whole round trip'` },
 ].map((edit, index) => ({ ...edit, id: `benign:${index}` }))
 

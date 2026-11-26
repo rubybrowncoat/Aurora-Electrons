@@ -19,7 +19,7 @@ registerRule({
   units: 'fleets',
   verification: 'estimated',
   structure: ['FCT_MoveOrders', 'DIM_MoveAction.DestinationItemType, SpecifyQuanitity, MinQuantity, TransitOrder', 'FCT_FleetConditionalOrder', 'FCT_OrderTemplate', 'FCT_MoveOrderTemplate'],
-  note: 'Fleets are grouped by the stored orders alone: the least rotation of each order\'s path and service (reduced to its period), with the conditional set. No table links a fleet to a template, so a template name is a match of content and may be a copy of a template since removed; a fleet name is free text. Checked on copies of the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, in which fleets are given the freight queues of others at another rotation, with a delay, repeated, cut short and emptied.',
+  note: 'Groups repeating fleets by saved order path, service, cargo limits, and conditional orders; order templates match by content because saves store no explicit fleet-to-template link.',
   assumptions: ['routes are told apart by the stored orders, not by what the fleets were meant to do'],
 })
 

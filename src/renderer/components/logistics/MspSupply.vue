@@ -2,10 +2,11 @@
   <v-card class="panel msp-supply" data-summary="Compare maintenance supply output by colony with incoming minerals included." elevation="1">
     <div class="panel-head">
       <span class="text-no-wrap">Maintenance supplies with incoming minerals<provenance-mark rule="mspSupply.supplied" label /></span>
-      <v-btn-toggle :value="years" mandatory dense class="msp-horizon" @change="$emit('years', $event)">
+      <v-btn-toggle v-guide-anchor="'logistics.msp-supply.horizon'" :value="years" mandatory dense class="msp-horizon" @change="$emit('years', $event)">
         <v-btn v-for="option in horizons" :key="option.years" :value="option.years" small>{{ option.label }}</v-btn>
       </v-btn-toggle>
     </div>
+    <section-guide topic="logistics.msp-supply" />
     <div v-if="unread" class="px-4 py-2" data-msp-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
@@ -14,7 +15,7 @@
         <div v-for="problem in problems" :key="problem.text" class="caption warning--text" data-msp-problem>Not read: {{ problem.text }}.</div>
         <v-btn v-if="retryable" small text color="primary" class="mt-1" data-msp-retry @click="$emit('retry')">Retry</v-btn>
       </div>
-      <v-data-table :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No colony makes maintenance supplies." class="msp-supply-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+      <v-data-table v-guide-anchor="'logistics.msp-supply.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No colony makes maintenance supplies." class="msp-supply-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
         <template #[`item.name`]="{ item }">
           <div class="py-1">
             <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -41,7 +42,7 @@
           <span v-else class="text--secondary">None counted<provenance-mark :result="item.high.result" /></span>
         </template>
         <template #[`item.notCountedCount`]="{ item }">
-          <span class="text-no-wrap" :class="{ 'warning--text': item.notCountedCount > 0 }" :title="item.notCounted.map((entry) => entry.text).join('; ')">{{ count(item.notCountedCount) }}<provenance-mark rule="mspSupply.supplied" /></span>
+          <span class="text-no-wrap" :class="{ 'warning--text': item.notCountedCount > 0 }">{{ count(item.notCountedCount) }}<provenance-mark rule="mspSupply.supplied" /></span>
         </template>
         <template #expanded-item="{ headers: columns, item }">
           <td :colspan="columns.length" class="pa-3">
@@ -72,14 +73,13 @@
           </td>
         </template>
       </v-data-table>
-      <div class="panel-foot caption text--secondary">
-        Identify the mineral that limits output and the delivery needed to increase it. Stock-only output uses a player colony's current stock. NPR output is unavailable without the shared capital mineral stock and its allocation across producers. Saved installation amounts are converted to decimal before weighting and summation; nominal production uses the whole units of that sum. Actual output also requires surface or orbital population. Supplied output counts mining, packets and hauls on their arrival days. Class-haul timing omits jump shock waits, which can move arrival beyond the selected period. The colony's claims follow the game's order: industrial work, mass-driver exports above the reserve, shipyard work, then maintenance, which no reserve protects. The queue-active scenario draws each phase's remaining needs as soon as stock allows; the queue-idle scenario omits them. Saved remaining needs do not fix project timing, so these scenarios are not guaranteed bounds on every schedule. A colony supplies a haul only from what its own production leaves. Unknown donor production leaves the haul and dependent supplied output unavailable, without changing the recipient's stock-only output. Each freighter serves one planned haul, in planner order. All mining on a body depletes the same deposit, including taxed output, but the colony keeps only its own share. Deliveries with unknown timing or size are listed but excluded, not counted as 0. Packets launched by colonies during the period are excluded.
-      </div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-msp-note>NPR output is unavailable without the shared capital mineral stock and its allocation across producers. Class-haul timing omits jump shock waits, which can move arrival beyond the selected period. Saved remaining needs do not fix project timing, so queue-idle and queue-active scenarios are not guaranteed bounds. Unknown donor output, deliveries with unknown timing or size, and colony-launched packets are excluded rather than counted as zero.</div>
     </template>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
@@ -89,7 +89,7 @@ import { valueOrNull } from '../../utilities/provenance'
 
 export default {
   name: 'MspSupply',
-  components: { LoadState, ProvenanceMark },
+  components: { LoadState, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     // The rows of `mspSupplyRows` (utilities/msp-supply.js), each with the page's `place` and `name`; null while the read is not in.

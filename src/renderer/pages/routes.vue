@@ -7,57 +7,61 @@
         <v-alert v-if="largeProblem" type="warning" dense text class="mb-2">{{ largeProblem }}</v-alert>
         <v-alert v-if="timeNotice" type="info" dense text class="mb-2" data-time-notice>{{ timeNotice }}</v-alert>
 
-        <div class="toolbar">
-          <div class="tool">
-            <div class="tool__label caption text--secondary">Route</div>
-            <v-btn-toggle v-model="order" mandatory dense>
-              <v-tooltip v-for="option in orders" :key="option.value" bottom max-width="320">
-                <template #activator="{ on }">
-                  <v-btn :value="option.value" small :data-order="option.value" v-on="on">{{ option.label }}</v-btn>
-                </template>
-                <span>{{ option.hint }}</span>
-              </v-tooltip>
-            </v-btn-toggle>
-          </div>
-          <div class="tool tool--speed">
-            <div class="tool__label caption text--secondary">Speed</div>
-            <v-text-field v-model.number="speed" type="number" min="1" :placeholder="speedPlaceholder" suffix="km/s" aria-label="Speed in km/s" data-speed dense outlined hide-details />
-          </div>
-          <div class="tool tool--class-speed">
-            <div class="tool__label caption text--secondary">Speed of a class in service</div>
-            <v-autocomplete ref="classPick" :items="classOptions" item-text="ClassName" item-value="ShipClassID" placeholder="Use a ship class's speed" prepend-inner-icon="mdi-rocket-launch-outline" aria-label="Use a ship class's speed" :disabled="!classOptions.length" dense outlined hide-details data-speed-class @change="useClassSpeed">
-              <template #item="{ item }">
-                <v-list-item-content>
-                  <v-list-item-title>{{ item.ClassName }}</v-list-item-title>
-                  <v-list-item-subtitle>{{ count(item.MaxSpeed) }} km/s · {{ item.Ships }} {{ item.Ships === 1 ? 'ship' : 'ships' }}{{ item.JumpRating ? '' : ' · no jump drive' }}</v-list-item-subtitle>
-                </v-list-item-content>
-              </template>
-            </v-autocomplete>
-          </div>
-          <div class="tool tool--actions">
-            <v-menu offset-y left :close-on-content-click="false" max-width="420">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Route options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
-              </template>
-              <v-card class="pa-4">
-                <div class="subtitle-2">Movement settings</div>
-                <v-checkbox v-for="option in optionList" :key="option.key" :input-value="options[option.key]" dense hide-details @change="(value) => setOption(option.key, value)">
-                  <template #label>
-                    <div>
-                      <div class="body-2">{{ option.label }}</div>
-                      <div class="caption text--secondary">{{ option.hint }}</div>
-                    </div>
+        <div data-guide-host>
+          <section-guide topic="routes.toolbar" />
+          <div v-guide-anchor="'routes.toolbar.controls'" class="px-1">
+            <div class="toolbar">
+              <div class="tool">
+                <div class="tool__label caption text--secondary">Route</div>
+                <v-btn-toggle v-model="order" mandatory dense>
+                  <help-tooltip v-for="option in orders" :key="option.value" placement="bottom" :text="option.hint">
+                    <template #activator="{ on, attrs }">
+                      <v-btn :value="option.value" small :data-order="option.value" v-bind="attrs" v-on="on">{{ option.label }}</v-btn>
+                    </template>
+                  </help-tooltip>
+                </v-btn-toggle>
+              </div>
+              <div class="tool tool--speed">
+                <div class="tool__label caption text--secondary">Speed</div>
+                <v-text-field v-model.number="speed" type="number" min="1" :placeholder="speedPlaceholder" suffix="km/s" aria-label="Speed in km/s" data-speed dense outlined hide-details />
+              </div>
+              <div class="tool tool--class-speed">
+                <div class="tool__label caption text--secondary">Speed of a class in service</div>
+                <v-autocomplete ref="classPick" :items="classOptions" item-text="ClassName" item-value="ShipClassID" placeholder="Use a ship class's speed" prepend-inner-icon="mdi-rocket-launch-outline" aria-label="Use a ship class's speed" :disabled="!classOptions.length" dense outlined hide-details data-speed-class @change="useClassSpeed">
+                  <template #item="{ item }">
+                    <v-list-item-content>
+                      <v-list-item-title>{{ item.ClassName }}</v-list-item-title>
+                      <v-list-item-subtitle>{{ count(item.MaxSpeed) }} km/s · {{ item.Ships }} {{ item.Ships === 1 ? 'ship' : 'ships' }}{{ item.JumpRating ? '' : ' · no jump drive' }}</v-list-item-subtitle>
+                    </v-list-item-content>
                   </template>
-                </v-checkbox>
-                <div v-if="routeFleetLagrange" class="mt-3" data-fleet-lagrange>
-                  <div class="body-2">Lagrange mode of {{ routeFleetLagrange.name }}: {{ routeFleetLagrange.mode || 'not recorded' }}</div>
-                  <div class="caption text--secondary" data-fleet-lagrange-text>{{ routeFleetLagrange.text }}</div>
-                </div>
-              </v-card>
-            </v-menu>
-          </div>
-          <div class="tool tool--actions">
-            <v-btn icon :disabled="stopKeys.length < 2" aria-label="Reverse the stops" title="Reverse the stops" @click="reverse"><v-icon>mdi-swap-vertical</v-icon></v-btn>
+                </v-autocomplete>
+              </div>
+              <div class="tool tool--actions">
+                <v-menu offset-y left :close-on-content-click="false" max-width="420">
+                  <template #activator="{ on, attrs }">
+                    <v-btn outlined aria-label="Route options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
+                  </template>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">Movement settings</div>
+                    <v-checkbox v-for="option in optionList" :key="option.key" :input-value="options[option.key]" dense hide-details @change="(value) => setOption(option.key, value)">
+                      <template #label>
+                        <div>
+                          <div class="body-2">{{ option.label }}</div>
+                          <div class="caption text--secondary">{{ option.hint }}</div>
+                        </div>
+                      </template>
+                    </v-checkbox>
+                    <div v-if="routeFleetLagrange" class="mt-3" data-fleet-lagrange>
+                      <div class="body-2">Lagrange mode of {{ routeFleetLagrange.name }}: {{ routeFleetLagrange.mode || 'not recorded' }}</div>
+                      <div class="caption text--secondary" data-fleet-lagrange-text>{{ routeFleetLagrange.text }}</div>
+                    </div>
+                  </v-card>
+                </v-menu>
+              </div>
+              <div class="tool tool--actions">
+                <help-tooltip text="Reverse the stops" :disabled="stopKeys.length < 2"><template #activator="{ on, attrs }"><v-btn icon :disabled="stopKeys.length < 2" aria-label="Reverse the stops" v-bind="attrs" v-on="on" @click="reverse"><v-icon>mdi-swap-vertical</v-icon></v-btn></template></help-tooltip>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -66,15 +70,13 @@
 
         <v-row>
           <v-col cols="12" lg="5" xl="4">
-            <stop-list :rows="stopRows" :cycle="cycle" :groups="pickerGroups" @insert="insertStop" @replace="replaceStop" @remove="removeStop" @move="moveStop" @need="ensureLarge" @update:cycle="(value) => (cycle = value)">
-              <template #foot>Use it to add, replace, remove and reorder the places the route visits. Each leg is routed on its own over the jump points the race has explored, by the order chosen above. A system is reached at the jump point it is entered through and left from there; a first stop that is a system starts at its centre. Return to start adds the leg back to the first stop. Each leg leaves when the one before arrives, and a body it reaches (an independent asteroid, a moon, a trojan, or an eccentric orbit within one orbit of the last body update) is where it will be on arrival, so a later leg leaves from that position; the static figure beside it holds every body where the save has it. Every other place is held at its saved position, and the positions listed above say why. The positions the distances rest on, and how old they are, are listed under the figures above.</template>
-            </stop-list>
+            <stop-list :rows="stopRows" :cycle="cycle" :groups="pickerGroups" @insert="insertStop" @replace="replaceStop" @remove="removeStop" @move="moveStop" @need="ensureLarge" @update:cycle="(value) => (cycle = value)" />
           </v-col>
           <v-col cols="12" lg="7" xl="8">
             <v-card class="panel" data-summary="Explore the planned route across known systems shaded by distance from the first stop." elevation="1">
               <div class="panel-head">
                 <span>Route map<provenance-mark rule="route.reachShade" /></span>
-                <span class="legend">
+                <span v-guide-anchor="'routes.map.legend'" class="legend">
                   <span class="legend-item"><span class="dot dot-ring" :style="{ borderColor: theme.ink }" />Stops</span>
                   <span class="legend-item"><span class="line" :style="{ background: colors.route }" />Route</span>
                   <span class="legend-item"><span class="dot" :style="{ background: colors.near }" /><span class="dot" :style="{ background: withAlpha(colors.near, 0.35) }" />Near to far</span>
@@ -82,10 +84,10 @@
                   <span class="legend-item"><span class="dot" :style="{ background: colors.out }" />Out of reach</span>
                 </span>
               </div>
-              <div class="panel-body">
+              <section-guide topic="routes.map" />
+              <div v-guide-anchor="'routes.map.canvas'" class="panel-body">
                 <system-map :systems="mapNodes" :links="links" :route="plan.systems" :route-color="colors.route" :selected="lastStop ? lastStop.SystemID : null" aria-label="Known systems by distance from the first stop, with the route" @select="(systemId) => insertStop(stopKeys.length, { key: `system:${systemId}`, kind: 'system' })" />
               </div>
-              <div class="panel-foot caption text--secondary">Click a system to add it as the last stop. Numbers mark the stops. Positions are as on the game's galactic map, and systems are shaded by distance from the first stop. Systems the save leaves at the game's centre are drawn beside a linked system. A leg with no explored route is bridged by a straight line.</div>
             </v-card>
           </v-col>
         </v-row>
@@ -94,7 +96,8 @@
           <div class="panel-head">
             <span>Route detail<provenance-mark rule="route.detailTotal" label /></span>
           </div>
-          <v-data-table :headers="legHeaders" :items="detailRows" item-key="id" group-by="leg" disable-pagination disable-sort hide-default-footer dense>
+          <section-guide topic="routes.detail" />
+          <v-data-table v-guide-anchor="'routes.detail.table'" :headers="legHeaders" :items="detailRows" item-key="id" group-by="leg" disable-pagination disable-sort hide-default-footer dense>
             <template #[`group.header`]="{ group, headers, toggle, isOpen }">
               <td :colspan="headers.length" class="leg-group">
                 <v-btn icon x-small :aria-label="isOpen ? 'Collapse this leg' : 'Expand this leg'" class="mr-2" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
@@ -112,7 +115,7 @@
                 <div>{{ item.from }}</div>
                 <div class="leg-next">
                   <v-icon x-small>mdi-arrow-right</v-icon>
-                  <span v-if="item.gate">{{ lastWord(item.to)[0] }}<span class="text-no-wrap">{{ lastWord(item.to)[1] }} <v-icon x-small :color="colors.route" title="A stabilised jump point: ships without a jump drive can transit">mdi-gate</v-icon></span></span>
+                  <span v-if="item.gate">{{ lastWord(item.to)[0] }}<span class="text-no-wrap">{{ lastWord(item.to)[1] }} <help-tooltip text="A stabilised jump point: ships without a jump drive can transit"><template #activator="{ on, attrs }"><v-icon x-small :color="colors.route" v-bind="attrs" v-on="on">mdi-gate</v-icon></template></help-tooltip></span></span>
                   <span v-else>{{ item.to }}</span>
                 </div>
                 <div v-if="item.via" class="caption text--secondary">Lagrange jump from {{ item.via[0] }} to {{ item.via[1] }}</div>
@@ -128,15 +131,16 @@
               <span v-else class="text-no-wrap">{{ timeText(item.total) }}</span><provenance-mark :result="item.timeResult" />
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">Use it to judge how long each leg takes and where the fleet waits. <span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out.</span> Times are flying {{ speedText }}, counted from the first stop. {{ shockFoot }}<provenance-mark :result="speedResult" /></div>
+          <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are flying {{ speedText }}, counted from the first stop. {{ shockFoot }}<provenance-mark :result="speedResult" /></div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare explored-route distances, jumps and travel times from the first stop to every known system." elevation="1" data-distance-panel>
           <div class="panel-head">
             <span>Distances from {{ origin ? origin.name : '—' }}<provenance-mark rule="route.reachableCount" label /></span>
-            <v-text-field v-model="search" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
+            <v-text-field v-model="search" v-guide-anchor="'routes.distances.search'" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
-          <v-data-table :headers="distanceHeaders" :items="distanceRows" item-key="SystemID" :search="search" :custom-filter="filterSystem" :custom-sort="sortNullLast" :sort-by.sync="distanceTable.sortBy" :sort-desc.sync="distanceTable.sortDesc" :items-per-page.sync="distanceTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: distancePageSizes }" class="clickable-rows" @click:row="(row) => insertStop(stopKeys.length, { key: `system:${row.SystemID}`, kind: 'system' })">
+          <section-guide topic="routes.distances" />
+          <v-data-table v-guide-anchor="'routes.distances.table'" :headers="distanceHeaders" :items="distanceRows" item-key="SystemID" :search="search" :custom-filter="filterSystem" :custom-sort="sortNullLast" :sort-by.sync="distanceTable.sortBy" :sort-desc.sync="distanceTable.sortDesc" :items-per-page.sync="distanceTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: distancePageSizes }" class="clickable-rows" @click:row="(row) => insertStop(stopKeys.length, { key: `system:${row.SystemID}`, kind: 'system' })">
             <template #[`item.Name`]="{ item }">
               <span class="font-weight-medium" data-distance="name">{{ item.Name }}</span>
               <page-link class="ml-1" :to="linkTo.map(item.SystemID)" :name="item.Name" />
@@ -151,9 +155,6 @@
               <span :class="{ 'text--secondary': !item.reason }">{{ item.status }}</span><provenance-mark v-if="item.assumedAvoid" rule="route.avoidance" />
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to pick the next stop by its distance and travel time. To a system, routes end at the jump point they arrive through; from a system, they start at its centre, as the galactic map measures. Only jump points the race has explored are used. Click a row to add that system as the last stop.
-          </div>
         </v-card>
       </template>
     </v-container>
@@ -165,7 +166,9 @@ import groupBy from 'lodash/groupBy'
 import { mapGetters } from 'vuex'
 
 import { chartTheme, withAlpha } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -174,12 +177,14 @@ import StatTiles from '../components/page/StatTiles.vue'
 import StopList from '../components/routes/StopList.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
+import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeResults, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeText } from '../utilities/math'
@@ -221,7 +226,7 @@ const OPTIONS = [
 const ORDERS = [
   { value: 'jumps', label: 'Fewest jumps', hint: 'The game\'s auto-route: the fewest transits, then the shorter way.' },
   { value: 'km', label: 'Shortest', hint: 'The fewest kilometres, as the galactic map\'s distances measure.' },
-  { value: 'time', label: 'Fastest time', hint: 'The least elapsed time for the fleet taken as the first stop: each leg flown and the jump shock waited out after each transit, as that fleet\'s crew draws it, on the saved positions. A longer way can win when a short flight would leave the fleet waiting. Without a fleet the crew is not known, so the route follows the shortest distance.' },
+  { value: 'time', label: 'Fastest time', hint: 'Ranks routes by elapsed time for the first-stop fleet, including jump shock draws on saved positions; falls back to shortest distance when no fleet crew is known.' },
 ]
 const SECONDS_PER_DAY = 86400
 const DISTANCE_PAGE_SIZES = [15, 30, -1]
@@ -239,10 +244,11 @@ const firstOf = (value) => (Array.isArray(value) ? value[0] : value)
 // The route as a list of stops, each a place key of utilities/deep-links.js, planned leg by leg (utilities/route-plan.js), with the stops' places drawn on the map and listed with their legs.
 export default {
   name: 'RoutesPage',
-  components: { LoadState, PageLink, ProvenanceMark, RoutePositions, StatTiles, StopList, SystemMap },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     routePosition,
     persistedView({
@@ -259,6 +265,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: ROUTES_TOPICS,
       // The fleet key a link named, whose speed and movement settings apply once the fleets have loaded.
       pendingFleet: null,
       // The fleet key whose speed and movement settings the route took; it goes into the link while the route still has them (`linkedFleetId`).
@@ -440,22 +447,23 @@ export default {
       return { speed, speedIn: speedIn({ speed, dust: this.systemDust, armour: crew ? crew.armour : null }), shock: crew ? crew.shock : null, shockMissing: crew ? crew.shockMissing : ['the crew of a fleet (take a fleet as the first stop)'], startDelay: crew ? crew.startDelay : null, retry: crew ? crew.retry : 0 }
     },
 
-    // What the leg table's foot says about the waits: where they come from and what they rest on, or that they are left out.
+    // What the leg table's note says about missing waits or saved-position evaluation.
     shockFoot() {
       if (!this.plan.time) {
         return 'The jump shock after each jump and nebula speed limits are not counted without a speed.'
       }
 
       const crew = this.crewTiming
-      const basis = this.order === 'time' ? ' Fastest time ranks routes on this upper case and on the saved positions: bodies are not moved on to the arrival.' : ''
 
       if (!crew || !crew.shock) {
-        return `A transit takes no time. The wait for the jump shock needs the crew of a fleet (${this.crewState}), so it is left out here and a route with jumps takes longer than shown. A system with dust caps the speed only with the fleet's armour known.${basis}`
+        return `Jump shock wait requires a fleet crew (${this.crewState}), so jump routes take longer than shown; nebula dust speed limits apply only when fleet armour is known.${this.order === 'time' ? ' Fastest time falls back to saved positions without moving bodies ahead.' : ''}`
       }
 
-      const saved = this.order === 'time' || this.plan.static ? basis : ' The waits and the elapsed time are on the saved positions: bodies are not moved on to the arrival, which a range of times leaves no single instant for.'
+      if (this.order === 'time' || this.plan.static) {
+        return 'Fastest time ranks routes on upper-case jump shock and saved body positions without moving bodies ahead.'
+      }
 
-      return `A transit takes no time. After each jump every ship of the fleet that is not in a hangar draws a delay from its crew, and the fleet waits at the next jump point only for what the flight and stops since the jump have not used: a range from the lowest to the highest draw, the elapsed time being the upper case. The game retries a blocked transit at the start of each subpulse and the length of the subpulses ahead is not known, so the longest wait runs up to two subpulses past the second the delay clears (12 hours at the longest subpulse the game runs, 6 hours) while the shortest ends the second it clears. A system with dust caps the speed at the thinnest armour of the fleet times 2500 over the density; the game takes the maximum speed back at the next pass over the fleet and not at the jump, so the upper case flies at the lowest cap of the systems the fleet was in during the last longest subpulse (6 hours).${saved}`
+      return 'Elapsed times evaluate on saved body positions because jump shock delay ranges leave no single arrival instant.'
     },
 
     // The order the routes are searched by: fastest time needs the shock a crew draws, so without it the route follows the distance and nothing is called fastest.

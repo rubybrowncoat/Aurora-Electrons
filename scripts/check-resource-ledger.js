@@ -152,7 +152,7 @@ const scriptOf = (source) => descriptorOf(source).script.content
 // The string and template literals of a script, which is what the player can read of it.
 const stringsOf = (script) => [...acorn.tokenizer(script, { ecmaVersion: 'latest', sourceType: 'module' })].filter((token) => token.type.label === 'string' || token.type.label === 'template').map((token) => String(token.value))
 
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
+const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // ---------- the fixtures ----------
 
@@ -2605,7 +2605,7 @@ const pascalTags = (text) => {
 }
 
 // The pages with the panel registered under another name (`ReservesPanel`) and written as that tag, which Vue resolves to the same component.
-const aliased = (text) => text.replace('<resource-reserves ', '<reserves-panel ').replace(' ResourceReserves, ', ' ReservesPanel: ResourceReserves, ')
+const aliased = (text) => text.replace('<resource-reserves ', '<reserves-panel ').replace('</resource-reserves>', '</reserves-panel>').replace(' ResourceReserves, ', ' ReservesPanel: ResourceReserves, ')
 
 // The generated prose of the panel with synonyms for its verbs and its leads.
 const SYNONYMS = [[' wanted ', ' asked for '], [' and got ', ' and was given '], ['Not counted, ', 'Left out, '], [' brings ', ' delivers '], [' takes ', ' draws '], ['the stock held only', 'the stock had only'], ['`reserve ${reserves.join', '`reserves ${reserves.join'], ['Delivered less than planned: ', 'Short of the plan: ']]
@@ -2633,10 +2633,10 @@ const EQUIVALENT_PATCHES = {
     ['<span data-reserve-value="produced">', '<span data-reserve-value="produced" style="display: inline">'],
     ['item.active && item.run.untimed.length', 'item.run.untimed.length && item.active'],
     ['<span data-reserve-name="scenario">{{ event.scenario }}</span>', '<span data-reserve-name="scenario">{{ [event.scenario].join(\'\') }}</span>'],
-    ['data-reserve-game="none" :title="item.minimums.game.why">{{ minimumWords.game.none }}</span>', 'data-reserve-game="none" :title="item.minimums.game.why" v-text="minimumWords.game.none"></span>'],
+    ['data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.none }}</span>', 'data-reserve-game="none" v-bind="attrs" v-on="on" v-text="minimumWords.game.none"></span>'],
     ["this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, 'success')", "this.say(SAVE_WORDS[draft.uuid ? 'saved' : 'kept'], 'success')"],
   ],
-  logistics: [['<resource-reserves :key="`${GameID}-${RaceID}`" kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf" />', '<v-sheet><resource-reserves slot="default" :key="`${GameID}-${RaceID}`" :modifierOf="modifierOf" :place="place" :colonies="colonies" kind="supplies" /></v-sheet>']],
+  logistics: [['<resource-reserves :key="`${GameID}-${RaceID}`" data-guide-host kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf"><section-guide topic="logistics.reserves" /></resource-reserves>', '<v-sheet><resource-reserves slot="default" :key="`${GameID}-${RaceID}`" data-guide-host :modifierOf="modifierOf" :place="place" :colonies="colonies" kind="supplies"><section-guide topic="logistics.reserves" /></resource-reserves></v-sheet>']],
   hauling: [['label="Fill reserves"', 'label="Fill saved reserves"'], ['embedded kind="minerals" :colonies="colonies" :plan="plan" :timed="plannedDays" />', ':embedded="true" kind="minerals" :timed="plannedDays" :plan="plan" :colonies="colonies" />']],
   mixin: [],
 }
@@ -2769,7 +2769,7 @@ const MUTATIONS = [
   { name: 'a Hauling page whose Fill reserves switch takes its value from the plan and writes it nowhere', file: 'hauling', find: '<v-switch v-model="planReserves" label="Fill reserves"', replace: '<v-switch :input-value="planReserves" label="Fill reserves"', fails: ['browser-fill-switch'] },
   { name: 'a panel whose root never has the panel class', file: 'component', find: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", replace: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'card']\"", fails: ['browser-panel-root'], parts: ['logistics'] },
   { name: 'a resource name whose casing is wrong on the reserves panel', file: 'component', find: 'data-reserve-name="resource">{{ resourceLabel(item.resource) }}</span>', replace: 'data-reserve-name="resource">{{ resourceLabel(item.resource).toLowerCase() }}</span>', fails: ['browser-identity', 'page-label'], parts: ['cells'], fixtures: ['minerals'] },
-  { name: 'a Logistics page that registers another component under the name of the panel', file: 'logistics', find: 'PageLink, ProvenanceMark, ResourceReserves, SeriesKey', replace: 'PageLink, ProvenanceMark, ResourceReserves: ProvenanceMark, SeriesKey', fails: ['browser-logistics-mount'] },
+  { name: 'a Logistics page that registers another component under the name of the panel', file: 'logistics', find: 'ResourceReserves, SectionGuide', replace: 'ResourceReserves: ProvenanceMark, SectionGuide', fails: ['browser-logistics-mount'] },
   { name: 'a Logistics page whose view of the panel is hidden above it', file: 'logistics', find: "<template v-else-if=\"view === 'reserves'\">", replace: '<template v-else-if="false">', fails: ['browser-logistics-mount'] },
   { name: 'a Hauling page that puts the panel in a named slot the card never renders', file: 'hauling', find: '<resource-reserves :key=', replace: '<resource-reserves slot="not-rendered" :key=', fails: ['browser-hauling-mount'], parts: ['hauling'] },
   { name: 'a panel whose entry actions are hidden by a v-show on their container', file: 'component', find: '<div class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit', replace: '<div v-show="false" class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit', fails: ['browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase'], parts: ['actions'] },
@@ -2783,7 +2783,7 @@ const MUTATIONS = [
   { name: 'a panel whose shortfall exchanges the scenarios Alpha and Beta', file: 'component', find: '<span data-reserve-name="scenario">{{ shortfall.withdrawal.scenario }}</span>', replace: '<span data-reserve-name="scenario">{{ shortfall.withdrawal.scenario === \'Beta\' ? \'Alpha\' : \'Beta\' }}</span>', fails: ['browser-details'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a panel whose save of a record says its success as the default kind of message', file: 'component', find: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, \'success\')', replace: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept)', fails: ['browser-save-kind'], parts: ['actions'] },
   { name: 'a panel that says a new record is saved, its kind of message intact', file: 'component', find: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, \'success\')', replace: 'this.say(SAVE_WORDS.saved, \'success\')', fails: ['browser-save-word'], parts: ['actions'] },
-  { name: 'a panel whose game minimum that does not apply draws the words of one not recorded, its hook intact', file: 'component', find: 'data-reserve-game="none" :title="item.minimums.game.why">{{ minimumWords.game.none }}</span>', replace: 'data-reserve-game="none" :title="item.minimums.game.why">{{ minimumWords.game.unknown }}</span>', fails: ['browser-game'], parts: ['cells'], fixtures: ['supplies'] },
+  { name: 'a panel whose game minimum that does not apply draws the words of one not recorded, its hook intact', file: 'component', find: 'data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.none }}</span>', replace: 'data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.unknown }}</span>', fails: ['browser-game'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a panel whose lowest balance of a day is drawn as the stock now', file: 'component', find: 'v-if="item.run.lowest.step === 0"', replace: 'v-if="item.run.lowest.step >= 0"', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a read of the colonies\' supplies for supplies', file: 'mixin', find: "if (!database || !GameID || !RaceID || this.kind !== 'minerals') {\n          return null\n        }\n\n        return Object.freeze({ colonies:", replace: 'if (!database || !GameID || !RaceID) {\n          return null\n        }\n\n        return Object.freeze({ colonies:', fails: ['component'] },
   { name: 'a panel that does not wait on, or name the failure of, the read of the supplies', file: 'mixin', find: "['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] :", replace: "['reserveObjects', 'reserveClasses', 'reservePackets', 'populationProductionModifiers'] :", fails: ['component'] },

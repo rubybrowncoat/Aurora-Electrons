@@ -1614,7 +1614,7 @@ const readTable = () => {
 
   return {
     heads,
-    foot: hooked(panel, 'data-fuel-foot'),
+    foot: hooked(panel, 'data-fuel-basis'),
     rows: rows.map((row) => ({ id: Number(row.querySelector('[data-fleet-id]').getAttribute('data-fleet-id')), on: visible(row), name: hooked(row, 'data-fleet-name'), status: hooked(row, 'data-fleet-status'), note: hooked(row, 'data-fleet-note-text'), draw: hooked(row, 'data-fleet-draw'), back: hooked(row, 'data-fuel-return'), cells: Object.fromEntries(heads.map((head, index) => [head, row.children[index] ? visibleText(row.children[index]) : ''])) })),
   }
 }

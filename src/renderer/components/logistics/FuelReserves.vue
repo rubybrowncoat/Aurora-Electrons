@@ -54,8 +54,8 @@
           <v-chip x-small outlined class="mr-1" data-fuel-record-type>{{ typeWords[entry.source.type] }}</v-chip>
           <span class="font-weight-medium" data-fuel-record-name>{{ entry.source.name }}</span><span v-if="entry.source.nowNamed" class="text--secondary"> (now {{ entry.source.nowNamed }})</span>
           <span class="text--secondary"> · {{ entry.scenario }} · <span data-fuel-record-amount>{{ amountText(entry) }}</span> · {{ entry.policy === 'branch' ? 'this branch only' : 'every branch' }}<template v-if="entry.otherBranch">, made on another branch</template></span>
-          <v-chip x-small outlined class="ml-1" :title="entry.source.verdict.reason" data-fuel-verdict>{{ verdictText(entry) }}</v-chip>
-          <v-chip v-if="!entry.applied" x-small color="warning" text-color="white" class="ml-1" :title="entry.reason">{{ entry.ahead ? 'Made after this save' : 'Not applied' }}</v-chip>
+          <help-tooltip :text="entry.source.verdict.reason" :disabled="!entry.source.verdict.reason"><template #activator="{ on, attrs }"><v-chip x-small outlined class="ml-1" data-fuel-verdict v-bind="attrs" v-on="on">{{ verdictText(entry) }}</v-chip></template></help-tooltip>
+          <v-chip v-if="!entry.applied" x-small color="warning" text-color="white" class="ml-1">{{ entry.ahead ? 'Made after this save' : 'Not applied' }}</v-chip>
           <div v-if="!entry.applied" class="caption" data-fuel-reason>{{ entry.reason }}</div>
           <div class="fuel-reserves__actions">
             <v-btn x-small text :disabled="busy" data-fuel-edit @click="startEdit(entry)">Edit</v-btn>
@@ -76,6 +76,7 @@
 </template>
 
 <script>
+import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView from '../../mixins/persisted-view'
@@ -99,7 +100,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, type: 'ship
 // The fuel reserves of ships and ship classes, kept as scenario records (utilities/resource-reserves.js) and shown under the tanker table of the Logistics page, which draws each ship's local reserve from what this panel reports: `reserves` is `{ ready, table }` of the records that apply in the scenarios chosen, with `ready` false while the records or the objects they name are not read.
 export default {
   name: 'FuelReserves',
-  components: { LoadState },
+  components: { HelpTooltip, LoadState },
   mixins: [
     countFormat,
     resourceReserves,

@@ -1584,7 +1584,7 @@ const fixtures = (world) => {
   })
 
   add('voice: the text the time order adds states the race and the fleet, never a person', () => {
-    const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
+    const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
     const texts = [pageOver().shockFoot, pageOver({ data: { routeFleet: null, routeFleetShips: [] } }).timeNotice, pageOver({ data: { routeFleet: null, routeFleetShips: [] } }).shockFoot, pageOver({ data: { routeFleetShips: [ship({ SensorDelay: 61000 })] } }).shockFoot, time.RETRY_ASSUMPTION, time.NEBULA_GAP, ...pageOver().orders.map((option) => `${option.label} ${option.hint}`)]
 
     texts.forEach((text) => assert.ok(typeof text === 'string' && text.length > 0 && !PRONOUNS.test(text), text))

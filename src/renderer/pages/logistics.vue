@@ -23,6 +23,7 @@
             <v-col cols="12" lg="5">
               <v-card class="panel" data-summary="Compare yearly fuel production from refineries and harvesters with ship fuel use." elevation="1">
                 <div class="panel-head"><span>Fuel balance per year</span></div>
+                <section-guide topic="logistics.fuel-balance" />
                 <div class="panel-body">
                   <div v-for="group in fuelBalance" :key="group.label" class="balance-group">
                     <div class="balance-head">
@@ -36,7 +37,7 @@
                     </div>
                   </div>
                   <div class="caption text--secondary mt-3">
-                    Burn is estimated two ways: each ship's lifetime average (distance travelled against time at full speed), and every ship that moved in the last increment running at full power all year. The truth is usually between them.
+                    Burn is estimated two ways: each ship's lifetime average (distance travelled against time at full speed), and every ship that moved in the last increment running at full power all year.
                   </div>
                 </div>
               </v-card>
@@ -45,11 +46,12 @@
               <v-card class="panel" data-summary="Compare estimated yearly fuel burn by class using lifetime averages and full-power burn for ships moving now." elevation="1">
                 <div class="panel-head">
                   <span>Burn by class<provenance-mark rule="logistics.fullPowerBurn" label /></span>
-                  <span class="legend">
+                  <span v-guide-anchor="'logistics.burn.legend'" class="legend">
                     <span class="legend-item"><series-key :color="theme.categorical[0]" />Lifetime average</span>
                     <span class="legend-item"><series-key :color="theme.categorical[1]" />Moving now, full power</span>
                   </span>
                 </div>
+                <section-guide topic="logistics.burn" />
                 <div class="panel-body">
                   <chart-canvas v-if="burnRows.length" type="bar" :data="burnChart" :options="burnOptions" :height="Math.max(160, burnChart.labels.length * 26 + 40)" label="Estimated fuel burn per year by ship class" />
                   <div v-else class="caption text--secondary">No ships with engines and fuel tanks.</div>
@@ -63,7 +65,8 @@
               <span>Colony fuel and refineries<provenance-mark rule="logistics.refineryOutput" label /></span>
               <v-chip small>{{ refineryRows.filter((row) => row.output > 0).length }} refining<template v-if="refineryTotals.unknown"> · {{ refineryTotals.unknown }} not known</template></v-chip>
             </div>
-            <v-data-table :headers="refineryHeaders" :items="refineryRows" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="refineriesTable.sortBy" :sort-desc.sync="refineriesTable.sortDesc" :items-per-page.sync="refineriesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
+            <section-guide topic="logistics.refineries" />
+            <v-data-table v-guide-anchor="'logistics.refineries.table'" :headers="refineryHeaders" :items="refineryRows" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="refineriesTable.sortBy" :sort-desc.sync="refineriesTable.sortDesc" :items-per-page.sync="refineriesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
               <template #[`item.name`]="{ item }">
                 <div class="py-2">
                   <div class="font-weight-medium">{{ item.PopName }}<page-link :to="colonyLink(item.PopulationID)" :name="item.PopName" class="ml-1" /></div>
@@ -72,7 +75,7 @@
               </template>
               <template #[`item.FuelStockpile`]="{ item }">
                 <span class="text-no-wrap">
-                  <v-icon v-if="item.belowWarning" small color="warning" :title="`Below the colony's warning level of ${litres(item.WarningFuel)}`">mdi-alert</v-icon>
+                  <help-tooltip v-if="item.belowWarning" :text="`Below the colony's warning level of ${litres(item.WarningFuel)}`"><template #activator="{ on, attrs }"><v-icon small color="warning" v-bind="attrs" v-on="on">mdi-alert</v-icon></template></help-tooltip>
                   {{ litres(item.FuelStockpile) }}
                 </span>
               </template>
@@ -89,13 +92,11 @@
                 <span v-else class="text--secondary">—<provenance-mark v-if="item.output === null" :result="item.soriumResult" /></span>
               </template>
               <template #[`item.services`]="{ item }">
-                <v-chip v-if="item.CanRefuel" x-small class="mr-1" title="Has a spaceport or refuelling station">Refuel</v-chip>
-                <v-chip v-if="item.CanResupply" x-small title="Has a spaceport, cargo shuttle station or maintenance facility">Resupply</v-chip>
+                <help-tooltip v-if="item.CanRefuel" text="Has a spaceport or refuelling station"><template #activator="{ on, attrs }"><v-chip x-small class="mr-1" v-bind="attrs" v-on="on">Refuel</v-chip></template></help-tooltip>
+                <help-tooltip v-if="item.CanResupply" text="Has a spaceport, cargo shuttle station or maintenance facility"><template #activator="{ on, attrs }"><v-chip x-small v-bind="attrs" v-on="on">Resupply</v-chip></template></help-tooltip>
               </template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">
-              Use it to see where fuel is made and where Sorium is about to run out. Whole refinery capacity makes {{ litres(raceFuelProduction) }} a year, times the colony's production modifiers (governor, sector, workers, species), using a tonne of Sorium per 2,000 L. The annualised rate applies while Sorium remains, including stocks below one tonne; an actual increment can be stock-limited.
-            </div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary">The annualised rate applies while Sorium remains, including stocks below one tonne; an actual increment can be stock-limited.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Review each tanker's stored fuel, transferable surplus and any reason it cannot serve." elevation="1" data-donor-panel>
@@ -103,15 +104,16 @@
               <span>Tankers and fuel service<provenance-mark rule="fuelService.eligibleSurplus" label /></span>
               <v-chip v-if="donorReport" small data-donor-chip><span data-donor-value="ships">{{ donorReport.totals.ships }}</span> {{ donorReport.totals.ships === 1 ? 'tanker' : 'tankers' }} · <span data-donor-value="chip">{{ litres(donorReport.totals.stored.value) }}</span> stored</v-chip>
             </div>
+            <section-guide topic="logistics.tankers" />
             <load-state v-if="!donorReport" :failed="donorState.failed" :error="donorState.error" :loading="donorState.loading" class="ma-3" @retry="retryDonors" />
             <template v-else>
-              <div class="panel-body caption" data-donor-totals>
+              <div v-guide-anchor="'logistics.tankers.totals'" class="panel-body caption" data-donor-totals>
                 <span data-donor-total="stored">Stored fuel <span data-donor-value="stored">{{ exactLitres(donorReport.totals.stored.value) }}</span><provenance-mark :result="donorReport.totals.stored.result" /></span>
                 <span data-donor-total="surplus"> · Eligible surplus <span data-donor-value="eligible">{{ exactLitres(donorReport.totals.eligible) }}</span><template v-if="donorReport.totals.eligibleUnknown"> ({{ donorReport.totals.eligibleUnknown }} not known)</template></span>
                 <span data-donor-total="permissions"> · <span data-donor-value="allowed">{{ donorReport.totals.permissions.allowed }}</span> can serve, <span data-donor-value="blocked">{{ donorReport.totals.permissions.blocked }}</span> cannot, <span data-donor-value="unknown">{{ donorReport.totals.permissions.unknown }}</span> not known</span>
                 <span data-donor-total="empty"> · <span data-donor-value="empty">{{ donorReport.totals.empty }}</span> empty</span>
               </div>
-              <v-data-table :headers="tankerHeaders" :items="tankerRows" item-key="ShipID" :custom-sort="sortNullLast" :sort-by.sync="tankersTable.sortBy" :sort-desc.sync="tankersTable.sortDesc" :items-per-page.sync="tankersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No tanker ships.">
+              <v-data-table v-guide-anchor="'logistics.tankers.table'" :headers="tankerHeaders" :items="tankerRows" item-key="ShipID" :custom-sort="sortNullLast" :sort-by.sync="tankersTable.sortBy" :sort-desc.sync="tankersTable.sortDesc" :items-per-page.sync="tankersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No tanker ships.">
                 <template #[`item.ShipName`]="{ item }">
                   <div class="py-2" :data-donor-ship="item.ShipID">
                     <div class="font-weight-medium" data-donor-cell="name">{{ item.ShipName }}</div>
@@ -143,10 +145,8 @@
                   <div v-if="donorText(item).limit" class="caption text--secondary" data-donor-cell="limit">{{ donorText(item).limit }}</div>
                 </template>
               </v-data-table>
-              <fuel-reserves :key="`${GameID}-${RaceID}`" @reserves="fuelReserves = $event" />
-              <div class="panel-foot caption text--secondary">
-                Distinguish stored fuel from fuel free to give, and keep a reserve back on a ship or on a ship class. Stored fuel is the fuel aboard now, and no restriction lowers it. The class minimum is the fuel the game keeps in a donor. The local reserve is a level the player keeps aboard, kept as a record for a ship or for a ship class. A ship's own record holds over its class's, and a ship with none reads as none set. The eligible surplus is the whole litres above the larger of the two. It is given only when the ship has the Tanker designation, an undamaged Transfer - Fuel system, a class rate above 0 and fuel above the class minimum, and a rate under 20,000 LPH serves recipients of 20 HS or less only. A ship that cannot serve is shown with the reason, not as empty. A ship with no engines is a service site with no range of its own. The damaged systems are read from the ship, and the ship's refuel mode is not read. {{ versionNote }}
-              </div>
+              <fuel-reserves :key="`${GameID}-${RaceID}`" v-guide-anchor="'logistics.tankers.reserves'" @reserves="fuelReserves = $event" />
+              <div class="px-4 pb-3 pt-2 caption text--secondary">Damaged systems are read from the ship, and the ship's refuel mode is not read.<template v-if="versionNote"> {{ versionNote }}</template></div>
             </template>
           </v-card>
 
@@ -156,12 +156,13 @@
               <span class="d-flex align-center">
                 <v-chip small class="mr-3">{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
                 <span class="caption text--secondary mr-2">Fits over</span>
-                <v-btn-toggle v-model="harvesterHorizon" mandatory dense>
+                <v-btn-toggle v-model="harvesterHorizon" v-guide-anchor="'logistics.harvesters.horizon'" mandatory dense>
                   <v-btn v-for="option in horizonOptions" :key="option.years" :value="option.years" small>{{ option.label }}</v-btn>
                 </v-btn-toggle>
               </span>
             </div>
-            <v-data-table :headers="harvesterHeaders" :items="harvesterRows" item-key="ShipID" :sort-by.sync="harvestersTable.sortBy" :sort-desc.sync="harvestersTable.sortDesc" :items-per-page.sync="harvestersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
+            <section-guide topic="logistics.harvesters" />
+            <v-data-table v-guide-anchor="'logistics.harvesters.table'" :headers="harvesterHeaders" :items="harvesterRows" item-key="ShipID" :sort-by.sync="harvestersTable.sortBy" :sort-desc.sync="harvestersTable.sortDesc" :items-per-page.sync="harvestersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
               <template #[`item.ShipName`]="{ item }">
                 <div class="py-2" :data-harvester-ship="item.ShipID">
                   <div class="font-weight-medium" data-harvester-name>{{ item.ShipName }}</div>
@@ -204,9 +205,7 @@
                 <span v-else class="text--secondary">—</span>
               </template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">
-              Judge which harvesters are worth keeping where they are. Rate is what a harvester makes while it works, not fuel that fits. It is each undamaged module at the racial Fuel Production rate, times the commander's and naval admin Mining bonuses (a fleet with no command takes the race's root command), the deposit's accessibility and the share of crew aboard when short-crewed. The fuel that fits over the chosen period is held to the Sorium in the deposit and to the room in the undamaged tanks, and a ship with any room left keeps harvesting. The deposit is the gas giant or super-Jovian at the fleet's coordinates. Where the race has not surveyed it, the output is unknown (—), not 0. Ships over one deposit share it, and the fall in accessibility once less than half of it is left is not applied. {{ versionNote }}
-            </div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary">Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.<template v-if="versionNote"> {{ versionNote }}</template></div>
           </v-card>
         </template>
 
@@ -214,9 +213,10 @@
           <v-card class="panel" data-summary="Review colonies and ships that provide maintenance, with their supply stocks, production and upkeep." elevation="1">
             <div class="panel-head">
               <span>Maintenance locations<provenance-mark rule="logistics.maintenanceLocation" label /></span>
-              <v-switch v-model="showIdleLocations" label="Show colonies without ships" dense hide-details class="mt-0" />
+              <v-switch v-model="showIdleLocations" v-guide-anchor="'logistics.maintenance.idle'" label="Show colonies without ships" dense hide-details class="mt-0" />
             </div>
-            <v-data-table :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+            <section-guide topic="logistics.maintenance" />
+            <v-data-table v-guide-anchor="'logistics.maintenance.table'" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
                   <div class="font-weight-medium"><span data-location-name>{{ item.name }}</span><page-link v-if="item.PopulationID" :to="colonyLink(item.PopulationID)" :name="item.name" class="ml-1" /></div>
@@ -225,34 +225,38 @@
               </template>
               <template #[`item.stock`]="{ item }">
                 <span class="text-no-wrap">
-                  <v-icon v-if="item.belowWarning" small color="warning" :title="`Below the warning level of ${count(item.warningLevel)}`">mdi-alert</v-icon>
+                  <help-tooltip v-if="item.belowWarning" :text="`Below the warning level of ${count(item.warningLevel)}`"><template #activator="{ on, attrs }"><v-icon small color="warning" v-bind="attrs" v-on="on">mdi-alert</v-icon></template></help-tooltip>
                   {{ count(item.stock) }}<provenance-mark v-if="item.stockUnknown" :result="item.stockResult" />
                 </span>
-                <div v-if="item.supply || item.supplyUnknown" class="caption text--secondary text-no-wrap" data-location-supply :title="item.supplyAbove === null ? '' : `${count(item.supplyAbove)} above the class minimums`">{{ item.supply === null ? 'Supply ships not known' : `+${count(item.supply)} ${locationWords.supply}` }}<provenance-mark v-if="item.supplyUnknown" :result="item.supplyResult" /></div>
+                <help-tooltip v-if="item.supply || item.supplyUnknown" :text="item.supplyAbove === null ? '' : `${count(item.supplyAbove)} above the class minimums`" :disabled="item.supplyAbove === null"><template #activator="{ on, attrs }"><div class="caption text--secondary text-no-wrap" data-location-supply v-bind="attrs" v-on="on">{{ item.supply === null ? 'Supply ships not known' : `+${count(item.supply)} ${locationWords.supply}` }}<provenance-mark v-if="item.supplyUnknown" :result="item.supplyResult" /></div></template></help-tooltip>
               </template>
               <template #[`item.production`]="{ item }">
                 <span v-if="item.production === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.productionResult" /></span>
                 <template v-else-if="item.production > 0">
                   <span class="text-no-wrap">{{ count(item.production) }}<provenance-mark :result="item.productionResult" /></span>
-                  <div v-if="item.blocked > 0" class="caption error--text text-no-wrap" :title="`The ${item.missing.join(', ')} in stock won't last a year at full production`">Short of {{ item.missing.join(', ') }} (−{{ count(item.blocked) }})</div>
+                  <help-tooltip v-if="item.blocked > 0" :text="`The ${item.missing.join(', ')} in stock won't last a year at full production`"><template #activator="{ on, attrs }"><div class="caption error--text text-no-wrap" v-bind="attrs" v-on="on">Short of {{ item.missing.join(', ') }} (−{{ count(item.blocked) }})</div></template></help-tooltip>
                 </template>
-                <span v-else-if="item.blocked > 0" class="text-no-wrap error--text" :title="`Facilities are on but the colony has none of the ${item.missing.join(', ')} the MSP needs in stock`">No {{ item.missing.join(', ') }} ({{ count(item.blocked) }})</span>
+                <help-tooltip v-else-if="item.blocked > 0" :text="`Facilities are on but the colony has none of the ${item.missing.join(', ')} the MSP needs in stock`"><template #activator="{ on, attrs }"><span class="text-no-wrap error--text" v-bind="attrs" v-on="on">No {{ item.missing.join(', ') }} ({{ count(item.blocked) }})</span></template></help-tooltip>
                 <span v-else-if="item.potential > 0" class="text-no-wrap" :class="item.net < 0 ? 'error--text' : 'text--secondary'">Off ({{ count(item.potential) }})</span>
                 <span v-else class="text--secondary">—</span>
                 <div v-if="item.uncounted && item.production !== null" class="caption text--secondary text-no-wrap">{{ item.uncounted }} {{ item.uncounted === 1 ? 'colony' : 'colonies' }} not counted</div>
               </template>
               <template #[`item.loadSort`]="{ item }">
-                <span v-if="item.tons === null || item.capacity === null" class="caption text-no-wrap" :title="`${tons(item.tons)} maintained, capacity ${tons(item.capacity)}`">{{ tons(item.tons) }} / {{ tons(item.capacity) }}<provenance-mark :result="item.tons === null ? item.tonsResult : item.capacityResult" /></span>
-                <div v-else-if="item.tons > 0 || item.capacity > 0" class="load-cell" :title="`${tons(item.tons)} maintained, capacity ${tons(item.capacity)}`">
-                  <div class="meter">
-                    <div class="meter-fill" :class="{ warning: item.tons > item.capacity }" :style="{ width: `${item.capacity > 0 ? Math.min(100, (item.tons / item.capacity) * 100) : 100}%` }" />
-                  </div>
-                  <span class="caption text-no-wrap" :class="{ 'warning--text': item.tons > item.capacity }">{{ tons(item.tons) }} / {{ tons(item.capacity) }}</span>
-                </div>
+                <help-tooltip v-if="item.tons === null || item.capacity === null" :text="`${tons(item.tons)} maintained, capacity ${tons(item.capacity)}`"><template #activator="{ on, attrs }"><span class="caption text-no-wrap" v-bind="attrs" v-on="on">{{ tons(item.tons) }} / {{ tons(item.capacity) }}<provenance-mark :result="item.tons === null ? item.tonsResult : item.capacityResult" /></span></template></help-tooltip>
+                <help-tooltip v-else-if="item.tons > 0 || item.capacity > 0" :text="`${tons(item.tons)} maintained, capacity ${tons(item.capacity)}`">
+                  <template #activator="{ on, attrs }">
+                    <div class="load-cell" v-bind="attrs" v-on="on">
+                      <div class="meter">
+                        <div class="meter-fill" :class="{ warning: item.tons > item.capacity }" :style="{ width: `${item.capacity > 0 ? Math.min(100, (item.tons / item.capacity) * 100) : 100}%` }" />
+                      </div>
+                      <span class="caption text-no-wrap" :class="{ 'warning--text': item.tons > item.capacity }">{{ tons(item.tons) }} / {{ tons(item.capacity) }}</span>
+                    </div>
+                  </template>
+                </help-tooltip>
                 <span v-else class="text--secondary">—</span>
               </template>
               <template #[`item.upkeep`]="{ item }">
-                <span v-if="item.unmaintained" class="error--text text-no-wrap" data-location-unmaintained title="No maintenance facilities or modules here: the ships' maintenance clocks are running">{{ locationWords.unmaintained }}</span>
+                <help-tooltip v-if="item.unmaintained" text="No maintenance facilities or modules here: the ships' maintenance clocks are running"><template #activator="{ on, attrs }"><span class="error--text text-no-wrap" data-location-unmaintained v-bind="attrs" v-on="on">{{ locationWords.unmaintained }}</span></template></help-tooltip>
                 <span v-else-if="item.upkeep === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.upkeepResult" /></span>
                 <span v-else-if="item.upkeep > 0" class="text-no-wrap">{{ count(item.upkeep) }}<span v-if="item.rate !== null && item.rate < 1" class="caption warning--text"> at {{ percent(item.rate) }}</span></span>
                 <span v-else class="text--secondary">—</span>
@@ -274,9 +278,7 @@
                 </td>
               </template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">
-              Spot locations that will run short of maintenance supplies. Open a row to see its capacity sources, the stock providers in the order they are drawn, and what each ship takes. {{ groupingText }} Ships use supplies where their location is: the stock of its colonies first (the fullest colony first), then the supply ships there (the fullest first), then their own. The supply caption is the whole stock of the supply ships, and their class minimums show in the open row. A maintained ship needs a quarter of its class cost in MSP a year, or its full cost while overhauling. Commercial ships and craft in military hangars need none. Above capacity every ship there is maintained, and uses MSP, at the capacity × the economic modifier / tonnage rate. Production: facilities × {{ count(raceMspProduction * 4) }} MSP × the colony's production modifiers, using {{ mspMineralsText }}. Production here counts the minerals in stock alone, and the panel below adds mining, packets and hauls on the days they arrive.
-            </div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary">The supply caption shows the whole stock of the supply ships, while their class minimums appear in the open row. Production here counts stocked minerals alone; for incoming minerals, see Maintenance supplies with incoming minerals.</div>
           </v-card>
 
           <msp-supply :key="`${GameID}-${RaceID}`" :rows="mspSupplyTable" :state="mspSupplyState" :problems="mspSupply ? mspSupply.problems : []" :years="mspHorizon" :horizons="mspHorizonOptions" @years="mspHorizon = $event" @retry="retryMspSupply" />
@@ -286,7 +288,8 @@
               <span>Supply ships</span>
               <v-chip small>{{ count(supplyTotal.value) }} MSP above their minimums<template v-if="supplyTotal.unknown"> · {{ supplyTotal.unknown }} not known<provenance-mark :result="supplyTotal.result" /></template></v-chip>
             </div>
-            <v-data-table :headers="supplyHeaders" :items="supplyFleets" item-key="FleetID" :custom-sort="sortNullLast" :sort-by.sync="supplyTable.sortBy" :sort-desc.sync="supplyTable.sortDesc" disable-pagination hide-default-footer dense>
+            <section-guide topic="logistics.supply-ships" />
+            <v-data-table v-guide-anchor="'logistics.supply-ships.table'" :headers="supplyHeaders" :items="supplyFleets" item-key="FleetID" :custom-sort="sortNullLast" :sort-by.sync="supplyTable.sortBy" :sort-desc.sync="supplyTable.sortDesc" disable-pagination hide-default-footer dense>
               <template #[`item.FleetName`]="{ item }">
                 <span>{{ item.FleetName }}</span><page-link :to="fleetRoutesLink(item.FleetID)" :name="item.FleetName" class="ml-1" />
               </template>
@@ -296,7 +299,7 @@
         </template>
 
         <template v-else-if="view === 'reserves'">
-          <resource-reserves :key="`${GameID}-${RaceID}`" kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf" />
+          <resource-reserves :key="`${GameID}-${RaceID}`" data-guide-host kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf"><section-guide topic="logistics.reserves" /></resource-reserves>
         </template>
 
         <template v-else-if="view === 'summary'">
@@ -324,12 +327,15 @@ import FleetStations from '../components/fleets/FleetStations.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import FuelFigures from '../components/logistics/FuelFigures.vue'
 import FuelReserves from '../components/logistics/FuelReserves.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import fleetStations, { STATION_INPUTS, STATION_LABELS } from '../mixins/fleet-stations'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
@@ -337,6 +343,7 @@ import productionModifiers from '../mixins/production-modifiers'
 import { activeAppearance } from '../utilities/appearance'
 import { populationName, systemBodyName } from '../utilities/aurora'
 import { linkTo, place as placeKey } from '../utilities/deep-links'
+import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, gateHarvesterRows, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
@@ -390,11 +397,12 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ResourceReserves, SeriesKey, StatTiles },
+  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ResourceReserves, SectionGuide, SeriesKey, StatTiles },
   mixins: [
     countFormat,
     deepLink,
     fleetStations,
+    guideTopics,
     loadState(INPUT_LABELS),
     productionModifiers,
     persistedView({
@@ -412,6 +420,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: LOGISTICS_TOPICS,
       pageSizes: PAGE_SIZES,
       // The maintenance location whose pool is open (one at a time, not kept between visits).
       expandedLocations: [],
@@ -564,7 +573,7 @@ export default {
     },
 
     versionNote() {
-      return this.formulaVersion ? 'The stored inputs agree with the rules on sample saves, but no fuel gain between two saves has been observed.' : 'The save does not state which game rules it was played under, so the rules are not verified against the save and every figure is an estimate.'
+      return this.formulaVersion ? '' : 'The save does not state which game rules it was played under, so the rules are not verified against the save and every figure is an estimate.'
     },
 
     burnRows() {

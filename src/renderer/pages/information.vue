@@ -5,72 +5,77 @@
       <fuel-reserve-reader :key="`${GameID}-${RaceID}`" @reserves="fuelReserveRead = $event" />
 
       <template v-if="ready">
-        <div class="toolbar">
-          <div class="tool tool--place">
-            <div class="tool__label caption text--secondary">From</div>
-            <v-autocomplete :value="origin && origin.key" :items="places" item-text="name" item-value="key" :filter="filterPlace" aria-label="From" dense outlined hide-details auto-select-first @change="setFrom">
-              <template #item="{ item }">
-                <v-icon small class="mr-3">{{ item.icon }}</v-icon>
-                <v-list-item-content>
-                  <v-list-item-title>{{ item.name }}</v-list-item-title>
-                  <v-list-item-subtitle>{{ item.subtitle }}</v-list-item-subtitle>
-                </v-list-item-content>
-              </template>
-            </v-autocomplete>
-          </div>
-          <div class="tool tool--swap">
-            <v-btn icon :disabled="!destination" aria-label="Swap From and To" title="Swap From and To" @click="swap"><v-icon>mdi-swap-horizontal</v-icon></v-btn>
-          </div>
-          <div class="tool tool--place">
-            <div class="tool__label caption text--secondary">To</div>
-            <v-autocomplete :value="destination && destination.key" :items="places" item-text="name" item-value="key" :filter="filterPlace" aria-label="To" placeholder="A colony or a system" dense outlined hide-details clearable auto-select-first @change="setTo">
-              <template #item="{ item }">
-                <v-icon small class="mr-3">{{ item.icon }}</v-icon>
-                <v-list-item-content>
-                  <v-list-item-title>{{ item.name }}</v-list-item-title>
-                  <v-list-item-subtitle>{{ item.subtitle }}</v-list-item-subtitle>
-                </v-list-item-content>
-              </template>
-            </v-autocomplete>
-          </div>
-          <div class="tool tool--fleets">
-            <div class="tool__label caption text--secondary">Fleets</div>
-            <v-autocomplete :value="chosenFleetIds" :items="fleetOptions" item-text="FleetName" item-value="FleetID" aria-label="Fleets" placeholder="All fleets" multiple dense outlined hide-details clearable @change="setFleets">
-              <template #selection="{ item, index }">
-                <span v-if="index === 0" class="text-truncate">{{ item.FleetName }}</span>
-                <span v-if="index === 1" class="caption text--secondary ml-2 text-no-wrap">+{{ chosenFleetIds.length - 1 }}</span>
-              </template>
-              <template #item="{ item, attrs, on }">
-                <v-list-item v-bind="attrs" v-on="on">
-                  <v-icon small class="mr-3">{{ attrs.inputValue ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
-                  <v-list-item-content>
-                    <v-list-item-title>{{ item.FleetName }}</v-list-item-title>
-                    <v-list-item-subtitle>{{ item.summary }}</v-list-item-subtitle>
-                  </v-list-item-content>
-                </v-list-item>
-              </template>
-            </v-autocomplete>
-          </div>
-          <div class="tool tool--actions">
-            <v-menu offset-y left :close-on-content-click="false" max-width="420">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Transport options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
-              </template>
-              <v-card class="pa-4">
-                <div class="subtitle-2">How the run is planned</div>
-                <v-checkbox v-for="option in optionList" :key="option.key" :input-value="options[option.key]" dense hide-details @change="(value) => setOption(option.key, value)">
-                  <template #label>
-                    <div>
-                      <div class="body-2">{{ option.label }}</div>
-                      <div class="caption text--secondary">{{ option.hint }}</div>
-                    </div>
+        <div data-guide-host>
+          <section-guide topic="information.toolbar" />
+          <div v-guide-anchor="'information.toolbar.controls'" class="px-1">
+            <div class="toolbar">
+              <div class="tool tool--place">
+                <div class="tool__label caption text--secondary">From</div>
+                <v-autocomplete :value="origin && origin.key" :items="places" item-text="name" item-value="key" :filter="filterPlace" aria-label="From" dense outlined hide-details auto-select-first @change="setFrom">
+                  <template #item="{ item }">
+                    <v-icon small class="mr-3">{{ item.icon }}</v-icon>
+                    <v-list-item-content>
+                      <v-list-item-title>{{ item.name }}</v-list-item-title>
+                      <v-list-item-subtitle>{{ item.subtitle }}</v-list-item-subtitle>
+                    </v-list-item-content>
                   </template>
-                </v-checkbox>
-              </v-card>
-            </v-menu>
-          </div>
-          <div class="tool tool--actions">
-            <avoid-options :options="avoidOptionList" :settings="avoidSettings" :count="avoidCount" @change="setAvoid" />
+                </v-autocomplete>
+              </div>
+              <div class="tool tool--swap">
+                <help-tooltip text="Swap From and To" :disabled="!destination"><template #activator="{ on, attrs }"><v-btn icon :disabled="!destination" aria-label="Swap From and To" v-bind="attrs" v-on="on" @click="swap"><v-icon>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
+              </div>
+              <div class="tool tool--place">
+                <div class="tool__label caption text--secondary">To</div>
+                <v-autocomplete :value="destination && destination.key" :items="places" item-text="name" item-value="key" :filter="filterPlace" aria-label="To" placeholder="A colony or a system" dense outlined hide-details clearable auto-select-first @change="setTo">
+                  <template #item="{ item }">
+                    <v-icon small class="mr-3">{{ item.icon }}</v-icon>
+                    <v-list-item-content>
+                      <v-list-item-title>{{ item.name }}</v-list-item-title>
+                      <v-list-item-subtitle>{{ item.subtitle }}</v-list-item-subtitle>
+                    </v-list-item-content>
+                  </template>
+                </v-autocomplete>
+              </div>
+              <div class="tool tool--fleets">
+                <div class="tool__label caption text--secondary">Fleets</div>
+                <v-autocomplete :value="chosenFleetIds" :items="fleetOptions" item-text="FleetName" item-value="FleetID" aria-label="Fleets" placeholder="All fleets" multiple dense outlined hide-details clearable @change="setFleets">
+                  <template #selection="{ item, index }">
+                    <span v-if="index === 0" class="text-truncate">{{ item.FleetName }}</span>
+                    <span v-if="index === 1" class="caption text--secondary ml-2 text-no-wrap">+{{ chosenFleetIds.length - 1 }}</span>
+                  </template>
+                  <template #item="{ item, attrs, on }">
+                    <v-list-item v-bind="attrs" v-on="on">
+                      <v-icon small class="mr-3">{{ attrs.inputValue ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
+                      <v-list-item-content>
+                        <v-list-item-title>{{ item.FleetName }}</v-list-item-title>
+                        <v-list-item-subtitle>{{ item.summary }}</v-list-item-subtitle>
+                      </v-list-item-content>
+                    </v-list-item>
+                  </template>
+                </v-autocomplete>
+              </div>
+              <div class="tool tool--actions">
+                <v-menu offset-y left :close-on-content-click="false" max-width="420">
+                  <template #activator="{ on, attrs }">
+                    <v-btn outlined aria-label="Transport options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
+                  </template>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">How the run is planned</div>
+                    <v-checkbox v-for="option in optionList" :key="option.key" :input-value="options[option.key]" dense hide-details @change="(value) => setOption(option.key, value)">
+                      <template #label>
+                        <div>
+                          <div class="body-2">{{ option.label }}</div>
+                          <div class="caption text--secondary">{{ option.hint }}</div>
+                        </div>
+                      </template>
+                    </v-checkbox>
+                  </v-card>
+                </v-menu>
+              </div>
+              <div class="tool tool--actions">
+                <avoid-options :options="avoidOptionList" :settings="avoidSettings" :count="avoidCount" @change="setAvoid" />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -90,8 +95,9 @@
               <page-link v-if="destination" class="ml-1" :to="routesLink" :name="`${origin.name} to ${destination.name}`" />
             </span>
           </div>
+          <section-guide topic="information.classes" />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
-          <v-data-table :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-guide-anchor="'information.classes.table'" :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.FleetName }}</div>
@@ -103,12 +109,16 @@
             <template #[`item.colonists`]="{ item }"><span v-if="item.colonists !== null" class="text-no-wrap">{{ count(item.colonists) }}</span><span v-else class="text--secondary">—</span></template>
             <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ count(item.speed) }} km/s</span></template>
             <template #[`item.tripDays`]="{ item }">
-              <div v-if="item.status === 'ok' || item.status === 'range'" class="py-2 text-no-wrap" :title="tripTitle(item)">
-                <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
-                <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
-                <div v-if="item.detourText" class="caption text--secondary route-detour" data-detour>{{ item.detourText }}</div>
-                <div v-if="item.propagation" class="caption text--secondary" data-propagation :title="propagationText(item)">{{ propagationText(item) }}</div>
-              </div>
+              <help-tooltip v-if="item.status === 'ok' || item.status === 'range'" :text="tripTitle(item)" :disabled="!tripTitle(item)">
+                <template #activator="{ on, attrs }">
+                  <div class="py-2 text-no-wrap" v-bind="attrs" v-on="on">
+                    <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
+                    <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
+                    <div v-if="item.detourText" class="caption text--secondary route-detour" data-detour>{{ item.detourText }}</div>
+                    <help-tooltip v-if="item.propagation" :text="propagationText(item)"><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
+                  </div>
+                </template>
+              </help-tooltip>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
             </template>
             <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap">{{ count(item.trips, 1) }}<provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
@@ -136,8 +146,8 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">Use it to pick the best ships for a haul between two places. Each class in a fleet is timed as if it sailed alone: the round trip is twice the route at top speed, plus loading at the origin and unloading at the destination, each stop taking its slowest ship. Loading speed follows the shuttle bays, the crew and the Logistics bonuses; a bonus the save cannot settle counts as 1, so the time errs long. A ship over 500 t with no undamaged bays counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a class whose ability to load is not known has no time, trips or fuel. {{ versionNote }} Ships without a jump drive that covers their size use only jump points stabilised on both sides. The route is the fewest jumps, with Lagrange jumps unless turned off, and keeps out of the systems the Avoid setting rules out; jump shock, nebula speed limits and the wait after each jump are left out, so a run with jumps takes at least the time shown. The run must fit in one tank, since refuelling needs an order and a station and no time for it is counted, and Civilian tile ships are timed the same way without that limit.</div>
-          <div v-if="payoutNote" class="panel-foot caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary"><template v-if="versionNote">{{ versionNote }} </template>Classes unable to load retain no times, trips, or fuel; jump shock, nebula speed limits, and post-jump waits are omitted from class-alone runs.</div>
+          <div v-if="payoutNote" v-guide-anchor="'information.classes.payout'" class="panel-body caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare fleet travel times on the selected run, with each fleet moving at its slowest ship's speed." data-fleet-panel elevation="1">
@@ -147,10 +157,11 @@
               <v-chip v-if="destination" small class="ml-3">{{ origin.name }} → {{ destination.name }}</v-chip>
             </span>
           </div>
+          <section-guide topic="information.fleets" />
           <div v-for="note in fuelNotes" :key="note.key" class="panel-body py-2 caption" :class="note.tone" data-fuel-note :data-fuel-input="note.key">{{ note.text }}<v-btn v-if="note.retry" x-small text class="ml-2" @click="note.retry()">Retry</v-btn></div>
           <div v-if="fleetShipsState.loading" class="panel-body py-2 caption text--secondary" data-fleet-note>Reading the ships of the fleets.</div>
           <div v-else-if="fleetShipsState.failed" class="panel-body py-2 caption warning--text" data-fleet-note>The ships of the fleets could not be read: {{ fleetShipsState.error }}<v-btn x-small text class="ml-2" @click="retryFleetShips">Retry</v-btn></div>
-          <v-data-table v-else :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-else v-guide-anchor="'information.fleets.table'" :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium" data-fleet-name :data-fleet-id="item.FleetID">{{ item.FleetName }}</div>
@@ -168,11 +179,15 @@
               <span v-else class="text--secondary">—</span>
             </template>
             <template #[`item.tripDays`]="{ item }">
-              <div v-if="(item.status === 'ok' || item.status === 'range') && item.timingKnown" class="py-2 text-no-wrap" :title="tripTitle(item)">
-                <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
-                <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
-                <div v-if="item.propagation" class="caption text--secondary" data-propagation :title="propagationText(item)">{{ propagationText(item) }}</div>
-              </div>
+              <help-tooltip v-if="(item.status === 'ok' || item.status === 'range') && item.timingKnown" :text="tripTitle(item)" :disabled="!tripTitle(item)">
+                <template #activator="{ on, attrs }">
+                  <div class="py-2 text-no-wrap" v-bind="attrs" v-on="on">
+                    <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
+                    <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
+                    <help-tooltip v-if="item.propagation" :text="propagationText(item)"><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
+                  </div>
+                </template>
+              </help-tooltip>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
             </template>
             <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap">{{ count(item.trips, 1) }}<provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
@@ -186,7 +201,7 @@
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
-            <template #[`item.draw`]="{ item }"><span v-if="item.draw !== null" class="text-no-wrap" :title="item.drawTitle" data-fleet-draw>{{ item.draw }} of {{ item.drawOf }}</span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.draw`]="{ item }"><help-tooltip v-if="item.draw !== null" :text="item.drawTitle" :disabled="!item.drawTitle"><template #activator="{ on, attrs }"><span class="text-no-wrap" data-fleet-draw v-bind="attrs" v-on="on">{{ item.draw }} of {{ item.drawOf }}</span></template></help-tooltip><span v-else class="text--secondary">—</span></template>
             <template #[`item.statusSort`]="{ item }">
               <div class="py-2">
                 <div class="text-no-wrap" data-fleet-status>
@@ -250,8 +265,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">Compare a mixed fleet with the classes timed alone, and check whether its fuel lasts with the refuelling at the colonies and tankers on the way. A fleet sails at one speed: that of its slowest ship under its own power, which can be lower than the speed saved for the fleet and the class's rating. Every ship shares that travel time and burns fuel at its own engine power, scaled by the share of its maximum the fleet sails at. A ship in a hangar or under tow burns none and its holds are not counted. A fleet with every hold in tow is not supported. A ship with no working engines that nothing carries or tows keeps the fleet from moving. {{ versionNote }} Every jump is followed by a delay that each ship draws from its own crew, and the longest holds the fleet back. The transit itself takes no time. The wait is counted for every jump there and back as a range, and the round trip is the upper case, which also allows up to 12 hours for a transit retried after a blocked jump. Where a ship's crew is not in the save, the round trip is not given.</div>
-          <div class="panel-foot caption text--secondary" data-fuel-foot>A colony with a spaceport or refuelling station serves each ship at the race's refuelling rate from the stock above the local reserve. Stationary tankers with an undamaged transfer system serve from the fuel above the class minimum and the local reserve, richest first. A tanker rated under 20,000 L/h serves recipients of 20 hull spaces or less only. The fleets shown draw on a shared stock one after another in the draw order, which is the order of the Fleets pick, or by fleet name when every fleet is shown. Each fleet's whole round trip comes before the next, so the draw order is not the order in time. Sorting the table changes neither the draw order nor any figure. {{ fillNote }} The fleet's own tankers are not counted, and a fleet starts with the fuel it has aboard now.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template>Fleets with every hold in tow are unsupported, and fleets lacking crew data omit round-trip times. Draw order follows the Fleets pick (or fleet name) rather than table sort, {{ fillNote }} excluding the fleet's own tankers.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
@@ -264,10 +278,11 @@
                 <v-chip small class="ml-2">En route {{ amount(workTotals.out) }}</v-chip>
               </template>
             </span>
-            <v-text-field v-if="CivilianShippingLinesActive" v-model="ordersSearch" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
+            <v-text-field v-if="CivilianShippingLinesActive" v-model="ordersSearch" v-guide-anchor="'information.orders.search'" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
+          <section-guide topic="information.orders" />
           <div v-if="!CivilianShippingLinesActive" class="panel-body">Civilian shipping lines are off in this game, so no colony requests installations and no shipping line ships carry them.</div>
-          <v-data-table v-else :headers="orderHeaders" :items="workVisible" item-key="key" group-by="InstallationName" :search="ordersSearch" :custom-filter="filterOrder" :sort-by.sync="ordersTable.sortBy" :sort-desc.sync="ordersTable.sortDesc" :mobile-breakpoint="0" disable-pagination hide-default-footer :no-data-text="workRows.length ? 'No work orders match the filters.' : 'No colony has asked for or offered an installation.'">
+          <v-data-table v-else v-guide-anchor="'information.orders.table'" :headers="orderHeaders" :items="workVisible" item-key="key" group-by="InstallationName" :search="ordersSearch" :custom-filter="filterOrder" :sort-by.sync="ordersTable.sortBy" :sort-desc.sync="ordersTable.sortDesc" :mobile-breakpoint="0" disable-pagination hide-default-footer :no-data-text="workRows.length ? 'No work orders match the filters.' : 'No colony has asked for or offered an installation.'">
             <template #group="{ group, items, headers }">
               <tr :key="`${group}:head`" class="v-row-group__header" :data-order-group="group">
                 <td>
@@ -290,7 +305,7 @@
               </template>
             </template>
           </v-data-table>
-          <div v-if="CivilianShippingLinesActive" class="panel-foot caption text--secondary">Use it to see what civilian shipping lines are carrying. A colony offers an installation as Supply and asks for one as Demand. When a shipping line ship sets off with a load, the game takes it from both the supplier's Supply and the buyer's Demand, so what is En route, out of a colony or toward it, is no longer counted in either. Shipping lines skip colonies marked military restricted. {{ idleNote }}</div>
+          <div v-if="CivilianShippingLinesActive && idleNote" class="px-4 pb-3 pt-2 caption text--secondary">{{ idleNote }}</div>
         </v-card>
       </template>
     </v-container>
@@ -303,6 +318,8 @@ import { mapGetters } from 'vuex'
 import FleetProfile from '../components/page/FleetProfile.vue'
 import FuelReserveReader from '../components/page/FuelReserveReader.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -313,12 +330,14 @@ import capabilityGates from '../mixins/capability-gates'
 import avoidRoutes from '../mixins/avoid-routes'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import handlingSupport from '../mixins/handling-support'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { loadHandlingSupport } from '../utilities/handling-support'
 import { linkTo, queryPlaceKeys } from '../utilities/deep-links'
+import { INFORMATION_TOPICS } from '../utilities/guide/information'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText } from '../utilities/math'
@@ -407,12 +426,13 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, LoadState, PageLink, ProvenanceMark, RoutePositions, StatTiles },
+  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles },
   mixins: [
     avoidRoutes,
     capabilityGates,
     countFormat,
     deepLink,
+    guideTopics,
     handlingSupport,
     routePosition,
     loadState(INPUT_LABELS),
@@ -430,6 +450,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: INFORMATION_TOPICS,
       expanded: [],
       fleetsExpanded: [],
       fuelReserveRead: null,

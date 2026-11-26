@@ -194,7 +194,7 @@ const objectKeys = (script, name) => {
 
 const scriptOf = (source) => descriptorOf(source).script.content
 
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
+const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 const GAME = 1
 const RACE = 7
 
@@ -2410,7 +2410,7 @@ const BENIGN = [
   { name: 'the words of the verdicts reworded', family: 'words', file: V, at: /(const VERDICT_WORDS = \{)[^}]*(\})/, to: (found0) => `${found0[1]} evidence: 'Shown by the save', confirmed: 'Confirmed by the player', reused: 'Held by another object', unwitnessed: 'Not shown to be the same'${found0[2]}` },
   { name: 'the words of the places of a fleet that is off station reworded', family: 'words', file: V, at: /(const WHERE_WORDS = \{)[^}]*(\})/, to: (found0) => `${found0[1]} 'other-system': 'elsewhere in the galaxy', 'other-orbit': 'around another body', 'at-point': 'near a Lagrange point', 'open-space': 'in the open'${found0[2]}` },
   { name: 'the table headers listed in the opposite order', family: 'list order', file: V, at: /(headers\(\) \{\s*return \[)([\s\S]*?)(\s*\]\s*\})/, to: (found0) => `${found0[1]}${found0[2].split('\n').reverse().join('\n')}${found0[3]}` },
-  { name: 'the foot of the panel reworded', family: 'words', file: V, at: /(data-station-limits>)[\s\S]*?(\s*<\/div>)/, to: (found0) => `${found0[1]}\n        Notes are local to the campaign; a fleet is matched to its note only where the save shows it or the player confirmed it.${found0[2]}` },
+  { name: 'the foot of the panel reworded', family: 'words', file: V, at: /(data-station-note>)[\s\S]*?(\s*<\/div>)/, to: (found0) => `${found0[1]}\n        Notes are local to the campaign; a fleet is matched to its note only where the save shows it or the player confirmed it.${found0[2]}` },
   { name: 'the label of the view reworded', family: 'words', file: P, at: /(stations\s*:\s*)(?:'[^']*'|"[^"]*")(?=\s*\})/, to: (found0) => `${found0[1]}'Stations of fleets'` },
   { name: 'the words naming the reads of the panel reworded', family: 'words', file: X, at: /(stationObjects\s*:\s*)(?:'[^']*'|"[^"]*")/, to: (found0) => `${found0[1]}'the fleets and the places they can sit at'` },
   { name: 'the assumptions of a note reworded', family: 'words', file: U, at: /(const ASSUMPTIONS = Object\.freeze\(\[)[^\]]*(\]\))/, to: (found0) => `${found0[1]}'The note is the player\\'s own and gives the game no order', 'The fleet a note names is the fleet only where the save shows it or the player confirmed that object'${found0[2]}` },

@@ -450,7 +450,7 @@ export default {
 
 // The control sits in the corner; the head keeps clear of it.
 .panel:has(> .section-guide) > .panel-head { padding-right: 56px; }
-[data-guide-host]:has(> .section-guide) { padding-right: 44px; }
+[data-guide-host]:not(.panel):has(> .section-guide) { padding-right: 44px; }
 
 .section-guide { display: contents; }
 
@@ -472,7 +472,7 @@ export default {
   cursor: pointer;
 }
 
-[data-guide-host] > .section-guide > .section-guide__activator { top: 4px; right: 8px; }
+[data-guide-host]:not(.panel) > .section-guide > .section-guide__activator { top: 4px; right: 8px; }
 
 .section-guide__activator .v-icon { color: inherit; }
 .section-guide__activator--open { color: var(--ae-primary); }
@@ -496,7 +496,7 @@ export default {
   line-height: calc(17px * var(--ae-font-scale));
 }
 
-[data-guide-host] > .section-guide > .section-guide__region { margin-bottom: 8px; }
+[data-guide-host]:not(.panel) > .section-guide > .section-guide__region { margin-bottom: 8px; }
 
 .section-guide__region .section-guide__items {
   display: grid;

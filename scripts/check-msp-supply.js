@@ -147,7 +147,7 @@ const bindingsOf = (element) => {
   return { props, events }
 }
 
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
+const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 const GAME = 1
 const RACE = 5
 const SYSTEM = 1
@@ -1575,7 +1575,7 @@ const BENIGN = [
   { name: 'the summary reworded', file: V, at: attribute('data-summary'), to: () => 'data-summary="Maintenance supplies per colony over a period, with the delivery each output waits for and what the save leaves out."' },
   { name: 'the summary shortened to one sentence', file: V, at: attribute('data-summary'), to: () => 'data-summary="Compare the maintenance supplies of each colony with and without incoming minerals."' },
   { name: 'the header of the panel reworded', file: V, at: /(<div class="panel-head">\s*<span[^>]*>)[^<]*/, to: (m) => `${m[1]}Incoming minerals and maintenance` },
-  { name: 'the foot of the panel reworded', file: V, at: /(<div class="panel-foot[^"]*">)[^<]*/, to: (m) => `${m[1]}\n        The figures are an estimate from the saved game.\n      ` },
+  { name: 'the foot of the panel reworded', file: V, at: /(<div[^>]*data-msp-note[^>]*>)[^<]*/, to: (m) => `${m[1]}\n        The figures are an estimate from the saved game.\n      ` },
   { name: 'whitespace around the equals sign of a bound property on the mount', file: P, at: attributeOf('msp-supply', ':rows'), to: (m) => `:rows  =  ${m[1]}` },
   { name: 'the attributes of the mount reordered', file: P, at: /(<msp-supply)([^>]*?)(\s*\/>)/, to: (m) => `${m[1]} ${reversed(m[2])}${m[3]}` },
   { name: 'the rows given to the panel in parentheses', file: P, at: attributeOf('msp-supply', ':rows'), to: (m) => `:rows=${quote(`(${valueOf(m[1])})`)}` },

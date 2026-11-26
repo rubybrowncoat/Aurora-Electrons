@@ -19,7 +19,7 @@ registerRule({
   units: 'L',
   verification: 'confirmed',
   structure: ['FCT_Ship.Fuel', 'FCT_ShipClass.FuelCapacity'],
-  note: 'The fuel aboard now, as stored. It is inventory: a ship that cannot serve a recipient keeps every litre, and the figure never changes with permission. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The fuel aboard now, as stored. It is inventory: a ship that cannot serve a recipient keeps every litre, and the figure never changes with permission.',
 })
 
 registerRule({
@@ -28,7 +28,7 @@ registerRule({
   units: 'L',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.MinimumFuel'],
-  note: 'The class minimum fuel: the litres a donor keeps and never gives away. A stored class value, kept apart from the player\'s reserve. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The class minimum fuel: the litres a donor keeps and never gives away. A stored class value kept apart from the player reserve.',
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: 'L',
   verification: 'confirmed',
   structure: ['the scenario records of kind resource.reserve'],
-  note: 'A level the player chose to keep aboard a ship or a ship class, read from the player\'s own record: a ship\'s own reserve over that of its class. It is a local note and no game rule: it lowers the surplus offered for service and never changes the stored fuel, the class minimum or the game\'s permission. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'A level recorded locally to keep aboard a ship or ship class, with ship records overriding class records. It lowers transferable surplus without modifying stored fuel, class minimum, or game permission.',
 })
 
 registerRule({
@@ -46,8 +46,8 @@ registerRule({
   units: 'L',
   verification: 'estimated',
   structure: ['FCT_Ship.Fuel', 'FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
-  note: 'The litres a donor can give a recipient: the whole litres aboard above the larger of the class minimum and the player\'s reserve, when every gate of the donor result passes; 0 when a gate fails, and no figure when a gate cannot be decided. The gates (a Tanker designation, an undamaged Transfer - Fuel system, a class rate above 0, litres above the class minimum and, for a rate under 20,000 LPH, a recipient of 20 HS or less) are the stated game rules; no save holds a damaged transfer system, so the damaged case is checked on constructed rows only. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
-  assumptions: ['the throughput is the class\'s nominal rate whatever the number of undamaged systems', 'the per-ship refuel mode (stored as 0, 1 or 3) is not read: its meaning is not in the save'],
+  note: 'Whole litres aboard above the larger of the class minimum and local reserve when all donor checks pass, zero when blocked, or unavailable when a check cannot be decided.',
+  assumptions: ['the throughput is the class nominal rate regardless of undamaged component count', 'the ship refuel setting is not read because its mode values are not mapped in the save'],
 })
 
 registerRule({
@@ -56,8 +56,8 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
-  note: 'Whether the ship may serve fuel to a recipient: allowed, blocked or unknown, with the first gate that decides it. A gate that fails blocks the ship whatever an earlier gate could not decide; with no failing gate, a gate the save cannot decide leaves the permission unknown. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
-  assumptions: ['the class rate is the nominal rate of one undamaged system, not scaled by the systems left'],
+  note: 'Determines whether a ship may serve fuel to a recipient (allowed, blocked, or unknown). A failing check blocks the ship regardless of undecidable later checks.',
+  assumptions: ['the class rate is the nominal rate of one undamaged system, not scaled by remaining undamaged systems'],
 })
 
 export const GATES = Object.freeze(['designation', 'system', 'rate', 'litres', 'recipient'])

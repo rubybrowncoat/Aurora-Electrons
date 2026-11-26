@@ -1,5 +1,7 @@
 # Slice C guide coverage
 
+> **Migrated (AE-GUIDE-06):** All 25 Slice C debt entries drained (`legacy-debt/C.json` = `[]`) across `/logistics`, `/hauling`, `/information`, and `/routes` (14 Vue files, 4 guide modules, and all 16 `W-*` factual findings resolved).
+
 Owns this coverage section and `src/renderer/utilities/guide/legacy-debt/C.json` only. The root index is integration-owned. Stage 1 (inventory and dispositions): no `src/` file was touched, no helper was used (`helper_slot: 0`).
 
 Base: `feature/contextual-guide` at `94e45b0489bbccee70e982995e23a6546d9aeebb`. Routes: `/logistics`, `/hauling`, `/information`, `/routes`. Evidence read-only from `.github/exports/` (DIM tables), `docs/DATABASE.md`, and the source named in each row.

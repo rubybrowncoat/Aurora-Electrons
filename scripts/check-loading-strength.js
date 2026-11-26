@@ -54,6 +54,8 @@ const FILES = {
   cargo: path.join(root, 'src', 'renderer', 'utilities', 'cargo-actions.js'),
   haulingPage: path.join(root, 'src', 'renderer', 'pages', 'hauling.vue'),
   informationPage: path.join(root, 'src', 'renderer', 'pages', 'information.vue'),
+  haulingGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'hauling.js'),
+  informationGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'information.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
@@ -666,17 +668,16 @@ check('versions', 'the loading rules hold for the 3.2 line only (the order of th
   assert.ok(note('transport.cargoEligibility').includes('a bayless ship over 10 hull spaces at a colony with neither service at the technology alone'), 'the note states the condition')
 })
 
-check('footers', 'the footers of Hauling and Information say that a ship over 500 t with no undamaged cargo shuttle bays counts one bay and so loads at a colony with no spaceport or cargo shuttle station at the technology alone, and no longer that loading there is not settled', async (w) => {
-  const planned = w.texts.haulingPage
-  const informed = w.texts.informationPage
+check('footers', 'the guides of Hauling and Information say that a ship over 500 tonnes with no undamaged cargo shuttle bays counts one bay and loads at a colony without a spaceport or cargo shuttle station, and no longer say that loading there is not settled', async (w) => {
+  const planned = w.texts.haulingGuide
+  const informed = w.texts.informationGuide
 
-  assert.ok(planned.includes('counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a stop whose ability to load isn\'t known is named with the reason and has no time'), 'the plan footer of Hauling')
-  assert.ok(planned.includes('counts one bay, so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone; a route where it isn\'t known whether a ship can load or unload is named with the reason and left out of the totals'), 'the routes footer of Hauling')
-  assert.ok(informed.includes('counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a class whose ability to load is not known has no time, trips or fuel'), 'the footer of Information')
-  assert.ok(planned.includes('Ship components a route loads stay in the hold until an order unloads them'), 'the routes footer of Hauling says components stay in the hold')
+  assert.ok(planned.includes('one shuttle bay assumed for ships over 500 tonnes without bays') && planned.includes('ships over 500 tonnes without shuttle bays count one bay'), 'the plan and routes guides of Hauling')
+  assert.ok(informed.includes('Shuttle bays over 500 tonnes default to one bay when bays are missing'), 'the guide of Information')
+  assert.ok(planned.includes('component cargo uses hold space until unloaded'), 'the routes guide of Hauling says components stay in the hold')
 
-  for (const [name, text] of [['Hauling', planned], ['Information', informed]]) {
-    assert.ok(!/with no spaceport or cargo shuttle station is not settled/.test(text), `the footer of ${name} still says loading at a colony with no service is not settled`)
+  for (const [name, text] of [['Hauling guide', planned], ['Information guide', informed], ['Hauling', w.texts.haulingPage], ['Information', w.texts.informationPage]]) {
+    assert.ok(!/with no spaceport or cargo shuttle station is not settled/.test(text), `the text of ${name} still says loading at a colony with no service is not settled`)
   }
 })
 
@@ -914,9 +915,9 @@ const FAULTS = [
   { name: 'the note of the eligibility rule names a numbered enum', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (G${'Enum'}900001) proceeds on that test alone`, fails: ['versions'] },
   { name: 'the note of the eligibility rule names a standalone named member', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (RecalculateWidgetTotals) proceeds on that test alone', fails: ['versions'] },
   { name: 'the note of the eligibility rule names a named call', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (hasWidgetFlag()) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the plan footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the routes footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load or unload at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the footer of Information says loading at a colony with no service is not settled', target: 'informationPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
+  { name: 'the plan guide of Hauling says loading at a colony with no service is not settled', target: 'haulingGuide', from: 'one shuttle bay assumed for ships over 500 tonnes without bays', to: 'loading at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
+  { name: 'the routes guide of Hauling says loading at a colony with no service is not settled', target: 'haulingGuide', from: 'ships over 500 tonnes without shuttle bays count one bay', to: 'whether ships load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
+  { name: 'the classes guide of Information says loading at a colony with no service is not settled', target: 'informationGuide', from: 'Shuttle bays over 500 tonnes default to one bay when bays are missing', to: 'Whether a ship loads at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
   { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.3.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
   { name: 'the landing size is 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['bays', 'fixture'] },
   { name: 'the rows carry the ship term for the base', target: 'transport', from: '    base: breakdown.base,\n', to: '    base: breakdown.ownTerm,\n', fails: ['formula'] },

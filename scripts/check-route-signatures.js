@@ -2261,6 +2261,7 @@ const openDesires = async (browser, url, world, labels, refresh = false) => {
     stages.edited = await stageOf(page, step, 'the changed route', { named: edited })
     await arrive(page, step, url, { reload: true })
     await page.waitForSelector('[data-desire-new]', { state: 'attached', timeout: TIMEOUT })
+    await readsDone(page, step, 'the reloaded panel')
     stages.reloaded = await stageOf(page, step, 'the reloaded panel')
 
     const remover = desireRowOf(page, REMOVED).locator('[data-desire-delete]')
@@ -2280,6 +2281,7 @@ const openDesires = async (browser, url, world, labels, refresh = false) => {
     stages.deleted = await stageOf(page, step, 'the panel without the deleted route', { tombstones: stages.reloaded.stored.tombstones.length + 1 })
     await arrive(page, step, url, { reload: true })
     await page.waitForSelector('[data-desire-new]', { state: 'attached', timeout: TIMEOUT })
+    await readsDone(page, step, 'the reloaded panel without the deleted route')
     stages.reloadedAfterDelete = await stageOf(page, step, 'the reloaded panel without the deleted route')
 
     return ended(null, changed)

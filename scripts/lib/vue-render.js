@@ -54,7 +54,7 @@ const renderTree = (componentText, instance, overrides = {}) => {
   }
   let scope = null
   // `_m` draws a hoisted static tree. Each call makes its own records, so a caller that mutates one never changes what the next render sees.
-  const helpers = { _self: { _c: make }, _l: (list, each) => (list || []).map(each), _v: (text) => text, _s: (value) => { texts.push(String(value)); return String(value) }, _e: () => null, _u: (slots) => Object.fromEntries(slots.map((slot) => [slot.key, slot.fn])), _m: (index) => (staticRenderFns && staticRenderFns[index] ? staticRenderFns[index].call(scope) : null) }
+  const helpers = { _self: { _c: make }, _l: (list, each) => (list || []).map(each), _v: (text) => text, _s: (value) => { texts.push(String(value)); return String(value) }, _e: () => null, _u: (slots) => Object.fromEntries(slots.map((slot) => [slot.key, slot.fn])), _m: (index) => (staticRenderFns && staticRenderFns[index] ? staticRenderFns[index].call(scope) : null), _b: (data, _tag, value) => (value && typeof value === 'object' ? { ...data, attrs: { ...(data.attrs || {}), ...value } } : data), _g: (data, value) => (value && typeof value === 'object' ? { ...data, on: { ...(data.on || {}), ...value } } : data) }
 
   scope = new Proxy(instance, { get: (target, key) => (key in overrides ? overrides[key] : key in helpers ? helpers[key] : target[key]) })
 

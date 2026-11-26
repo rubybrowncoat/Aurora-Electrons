@@ -4,6 +4,7 @@
       <span>Fleet stations and supply bases</span>
       <v-chip v-if="view && !view.error && !repositoryError && scope" small data-station-count>{{ count(notesCount) }} {{ notesCount === 1 ? 'note' : 'notes' }}<provenance-mark rule="fleetStation.notes" /></v-chip>
     </div>
+    <section-guide topic="logistics.fleet-stations" />
     <div v-if="!view" class="px-4 py-2" data-station-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
@@ -17,7 +18,7 @@
     <template v-else>
       <div v-for="problem in view.problems" :key="problem.key" class="px-4 caption warning--text" data-station-problem>Not read: {{ problem.key }} ({{ problem.message }}). Notes naming one are not checked.<v-btn x-small text color="primary" class="ml-2" data-station-problem-retry @click="$emit('retry')">Retry</v-btn></div>
 
-      <div class="px-4 py-2" data-station-form-bar>
+      <div v-guide-anchor="'logistics.fleet-stations.new'" class="px-4 py-2" data-station-form-bar>
         <v-btn v-if="!draft.open" small depressed color="primary" :disabled="busy" data-station-new @click="startNew">New note</v-btn>
       </div>
 
@@ -49,9 +50,9 @@
       <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-station-message>{{ message }}</v-alert>
 
       <div class="px-4 py-1">
-        <v-switch v-model="showAll" label="Show fleets without a note" dense hide-details class="mt-0" data-station-show-all />
+        <v-switch v-model="showAll" v-guide-anchor="'logistics.fleet-stations.show-all'" label="Show fleets without a note" dense hide-details class="mt-0" data-station-show-all />
       </div>
-      <v-data-table :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No fleet has a note." class="fleet-stations__table" data-station-table>
+      <v-data-table v-guide-anchor="'logistics.fleet-stations.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No fleet has a note." class="fleet-stations__table" data-station-table>
         <template #[`item.name`]="{ item }">
           <div class="py-1" :data-station-fleet="item.key">
             <div class="font-weight-medium text-no-wrap">{{ item.fleet.name }}</div>
@@ -90,7 +91,7 @@
                     <span class="text--secondary">{{ roleText(target.role) }}:</span>
                     <span class="font-weight-medium"> {{ target.name }}</span><span v-if="target.nowNamed" class="text--secondary"> (now {{ target.nowNamed }})</span>
                     <span v-if="target.systemName" class="text--secondary"> in {{ target.systemName }}</span>
-                    <v-chip x-small class="ml-1" :color="verdictColor(target)" :text-color="verdictColor(target) ? 'white' : undefined" :title="target.verdict.reason">{{ verdictText(target) }}</v-chip>
+                    <help-tooltip :text="target.verdict.reason" :disabled="!target.verdict.reason"><template #activator="{ on, attrs }"><v-chip x-small class="ml-1" :color="verdictColor(target)" :text-color="verdictColor(target) ? 'white' : undefined" v-bind="attrs" v-on="on">{{ verdictText(target) }}</v-chip></template></help-tooltip>
                     <v-btn v-if="target.verdict.state === 'review' && target.role !== 'fleet'" x-small depressed color="warning" class="ml-1" :disabled="busy" data-station-confirm @click="confirm(item.entry, target.role)">Confirm this {{ target.label.toLowerCase() }}</v-btn>
                     <div v-if="target.verdict.state === 'review' && target.row" class="caption" data-station-holder>The {{ target.label.toLowerCase() }} that holds this ID is now named {{ target.row.name }}{{ resemblanceText(target.verdict.resemblance) }}. Nothing shows it is the one the note named.</div>
                   </div>
@@ -225,14 +226,14 @@
 
       <div v-for="note in view.notes" :key="note.uuid" class="px-4 caption text--secondary mt-1" data-station-unreadable>{{ note.reason }}</div>
 
-      <div class="panel-foot caption text--secondary" data-station-limits>
-        Find fleets that are off station and check what to set in the game. A note is a player record for this campaign, race and branch unless shared. It issues no game order. A note applies to a fleet only when the save or player confirmation establishes its identity. IDs can be reused, so another fleet, waypoint or colony with the same ID is never compared and never inherits the note. A fleet orbiting the station's body is on station regardless of the body's coordinates. A fleet at the same coordinates counts as on station within the game's tolerance for one point, but is not followed when the body moves. A deleted station or base leaves the note stale, with the name it last had.
-      </div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-station-note>Notes are local records that issue no game order and apply only once fleet and target identities are confirmed; reused IDs never inherit notes. Matching coordinates within game tolerance counts as on station without following a moving body, and deleted targets stay marked stale under their last recorded name.</div>
     </template>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { failureWords } from '../../utilities/provenance'
@@ -249,7 +250,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, fleetPick: 
 // The intended station and supply base of each fleet as local notes (utilities/fleet-stations.js), with the fleet's location and its saved orders beside them as three separate regions. `view` is what the host's `stationView` gives; the reads behind it are the host's, each with its own loading, failure and Retry.
 export default {
   name: 'FleetStations',
-  components: { LoadState, ProvenanceMark },
+  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide },
   props: {
     // The reads' state `{ loading, failed, error }`, and what they gave once in (null until then).
     state: {

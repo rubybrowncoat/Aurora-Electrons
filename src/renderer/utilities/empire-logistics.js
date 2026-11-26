@@ -26,9 +26,9 @@ export const SUMMARY_COLUMNS = Object.freeze([
 
 // The three services the tab marks with Yes, in its order, with what each stands for.
 export const SUMMARY_SERVICES = Object.freeze([
-  Object.freeze({ key: 'refuel', abbreviation: 'REF', hint: 'A refuelling point: a spaceport, starport or refuelling station.' }),
-  Object.freeze({ key: 'resupply', abbreviation: 'RES', hint: 'A resupply point: a maintenance facility, a cargo shuttle station, spaceport or starport, or a maintenance module on a ship near the colony.' }),
-  Object.freeze({ key: 'ordnance', abbreviation: 'ORD', hint: 'An ordnance transfer point: a spaceport, starport or ordnance transfer station.' }),
+  Object.freeze({ key: 'refuel', abbreviation: 'REF', hint: 'A refuelling point: a spaceport or refuelling station.' }),
+  Object.freeze({ key: 'resupply', abbreviation: 'RES', hint: 'A resupply point: a maintenance facility, a cargo shuttle station, a spaceport, or a maintenance module on a ship near the colony.' }),
+  Object.freeze({ key: 'ordnance', abbreviation: 'ORD', hint: 'An ordnance transfer point: a spaceport or ordnance transfer station.' }),
 ])
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: 't, MSP, L',
   verification: 'confirmed',
   structure: ['FCT_Population.Efficiency, MaintenanceStockpile, MaintProdStatus, FuelStockpile, FuelProdStatus, SystemBodyID', 'FCT_PopulationInstallations.Amount with DIM_PlanetaryInstallation.MaintenanceValue, RefineryProductionValue, MassRefuelling, MassOrdnanceTransfer, CargoShuttleValue', 'FCT_Race.MaintenanceCapacity, MSPProduction, FuelProduction, EconomicProdModifier', 'FCT_SystemBody.Xcor, Ycor, RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod', 'FCT_Fleet.SystemID, Xcor, Ycor, AssignedPopulationID, CivilianFunction', 'FCT_Ship.MothershipID, FCT_ShipClass.Size, Cost, Commercial, CommercialHangar', 'FCT_ShipyardTask.ShipID with FCT_Shipyard.PopulationID', 'FCT_ClassComponent and FCT_DamagedComponent (the undamaged maintenance modules)'],
-  note: 'The figures of the Empire Logistics tab of the game, worked out as the game works them out and reproduced for every colony of the owner\'s capture of the tab, in value, order, colour and flags. Capacity is the maintenance facilities times the racial capacity, the colony\'s efficiency, radiation, unrest and political modifiers and the economic modifier. The tonnage and the supplies a year are those of the ships that sit exactly at the colony\'s body, that are not commercial, not carried by a military hangar and not in a shipyard task of the colony; the modules add to capacity from every fleet of the race near the colony, whichever system it is in. Production is the racial rate times the colony\'s overall production modifier times the whole facilities, four times over for maintenance supplies.',
+  note: 'Reproduces the Empire Logistics figures for each colony in value, ordering, warning colours, and service flags. Capacity multiplies maintenance facilities by racial capacity, colony efficiency, radiation, unrest, political status, and economic modifier. Maintained tonnage and yearly supply needs count non-commercial ships stationed at the colony body that are neither inside a military hangar nor undergoing a shipyard task there, while orbital maintenance modules add capacity from non-civilian race fleets near the body in any system. Annual production multiplies racial rate by whole facilities and the colony overall production modifier, multiplied by four for maintenance supplies.',
   assumptions: ['A fleet near several colonies with no colony assigned supports the first of them in the list, as the game assigns it when it builds the figures', 'The colonies are listed in the order the save stores them, which is the order the game builds its list in, and equal figures keep that order'],
 })
 

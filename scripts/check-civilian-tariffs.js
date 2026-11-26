@@ -277,7 +277,7 @@ const between = (text, from, to) => {
   return text.slice(start, end)
 }
 
-const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|mine|you|your|yours|we|our|ours)\b/i
+const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|you|your|yours|we|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // A number typed in a field, as the Finances page reads one.
 const typed = (text) => (text === '' || text === null || text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
@@ -338,7 +338,7 @@ const wiring = ({ finances, information, utility, tariff, provenance, math }) =>
   add('Transport: a tax read made for another race, game or copy of the save is never taken for the one shown, and its reread is waited for', /const current = held && held\.GameID === this\.GameID && held\.RaceID === this\.RaceID && held\.generation === generation/.test(taxStateSource) && /read === null && current \?/.test(taxStateSource))
   add('neither page takes the race kind from the selection store: the saved kind is the one used', !/RaceNPR/.test(finances) && !/RaceNPR/.test(information) && /shippingTax\.npr/.test(finances) && /shippingTax\.npr/.test(noteSource))
   add('Transport: the note says no payout is estimated for a version without rates and for no route', /game version has no published payout rates/.test(noteSource) && /no shipping line ship has a route to the destination/.test(noteSource))
-  add('Transport: the note is a panel foot carrying a provenance mark of its result', /<div v-if="payoutNote" class="panel-foot caption text--secondary">[^\n]*<provenance-mark :result="payoutNote\.result" label \/>[^\n]*\{\{ payoutNote\.text \}\}/.test(information))
+  add('Transport: the note is a panel body carrying a provenance mark of its result', /<div v-if="payoutNote"[^>]*class="panel-body caption text--secondary">[^\n]*<provenance-mark :result="payoutNote\.result" label \/>[^\n]*\{\{ payoutNote\.text \}\}/.test(information))
   add('Transport: the note says the payout goes to the shipping line and claims no cost to the race', /goes to the shipping line/.test(noteSource) && /no cost to the race is claimed/.test(noteSource))
   add('Transport: no game version is written into the note\'s tariff calls', !/version: '2\./.test(noteSource))
   add('the new text speaks in no first or second person', !FIRST_OR_SECOND_PERSON.test(utility) && !FIRST_OR_SECOND_PERSON.test(panel) && !FIRST_OR_SECOND_PERSON.test(noteSource) && !FIRST_OR_SECOND_PERSON.test(estimateSource))
@@ -656,7 +656,7 @@ const PAGE_MUTATIONS = [
   ['Transport keeps the previous race\'s tax through the switch', 'information', 'const current = held && held.GameID === this.GameID && held.RaceID === this.RaceID && held.generation === generation', 'const current = !!held', ['Transport: a race switch before the tax reread starts', 'Transport: another copy of the save with the same game and race']],
   ['Transport keeps the previous receipt while the tax reread is in flight', 'information', 'read === null && current ?', 'current ?', ['Transport: a reread in flight for the race now shown']],
   ['Transport leaves out the limitation for a version without rates', 'information', 'game version has no published payout rates', 'game version has rates', ['Transport: the note says no payout is estimated']],
-  ['Transport drops the provenance mark of the note', 'information', '<provenance-mark :result="payoutNote.result" label />', '', ['Transport: the note is a panel foot']],
+  ['Transport drops the provenance mark of the note', 'information', '<provenance-mark :result="payoutNote.result" label />', '', ['Transport: the note is a panel body']],
   ['Transport claims the payout as the race\'s cost', 'information', 'no cost to the race is claimed', 'it is the race\'s cost', ['Transport: the note says the payout goes']],
 ]
 

@@ -325,7 +325,7 @@ const bindingsOf = (element) => {
   return { props, events }
 }
 
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
+const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // ---------- the statements without a save ----------
 
