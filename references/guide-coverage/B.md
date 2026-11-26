@@ -1,5 +1,7 @@
 # Slice B inventory: guide and tooltip coverage
 
+> Status (2026-11-26): Slice B is completely drained (0 of 21 legacy-debt entries remaining). Pilot pages (`/minerals`, `/notebook`, `/habitability`) landed in `AE-GUIDE-03`; `/mineral-outlook` (`MineralSupply`, `DeficitSites`) and `/colony-outlook` (`ColonistFloor`) landed in `AE-GUIDE-04`.
+
 Stage 1 of the contextual-guide and unified-tooltip migration for Mineral Breakdown (`/minerals`), Mineral Outlook (`/mineral-outlook`), Notebook (`/notebook`), Colony Outlook (`/colony-outlook`) and Colonization Planner (`/habitability`). Base: `feature/contextual-guide` at 94e45b0 (foundation F0). No source file was edited. Index of all slices: `references/guide-coverage.md`. Council handoff rev #2046 is the contract; the prototype is an interaction reference only.
 
 This file is a migration and verification checklist. Every row names the file and line it quotes, its content class and the panel it belongs to, and the disposition with the code path or export that proves or disproves it. Line numbers are those of base 94e45b0.

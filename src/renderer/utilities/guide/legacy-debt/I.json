@@ -1,10 +1,1 @@
-[
-  {
-    "file": "components/colonies/ColonistFloor.vue",
-    "route": "shared:colonies",
-    "pattern": "footer",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Deferred to Slice B (/colony-outlook): mounted only on pages/colony-outlook.vue."
-  }
-]
+[]

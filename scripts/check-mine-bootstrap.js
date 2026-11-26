@@ -1734,21 +1734,26 @@ const pageStatements = (ctx) => {
   // ----- the template, read as text -----
   const startTag = (pageText.match(/<v-card class="panel mine-bootstrap"[^>]*>/) || [''])[0]
   const summary = (startTag.match(/data-summary="([^"]*)"/) || [])[1] || ''
-  const foot = ((pageText.match(/<v-card class="panel mine-bootstrap"[\s\S]*?<\/v-card>/) || [''])[0].match(/<div class="panel-foot[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ''
   const panel = (pageText.match(/<v-card class="panel mine-bootstrap"[\s\S]*?<\/v-card>/) || [''])[0]
-  const voice = /\b(I|me|my|mine|you|your|we|our)\b/i
+  const guideSource = fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'guide', 'colony-outlook.js'), 'utf8')
+  const bootstrapTopic = (guideSource.match(/id: 'colony-outlook\.bootstrap'[\s\S]*?terms:/) || [''])[0]
+  const hasPerson = (text) => /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i.test(text) || /\bI(?:['’](?:m|ll|ve|d))?\b/.test(text)
 
   add('template: the panel is a top-level .panel with a data-summary that has no digit and no first or second person', () => {
     assert.ok(startTag.length > 0, 'no panel')
     assert.ok(summary.trim().length > 0, `summary: ${summary}`)
     assert.ok(!/\d/.test(summary), `a figure in ${summary}`)
-    assert.ok(!voice.test(summary), `a person in ${summary}`)
+    assert.ok(!hasPerson(summary), `a person in ${summary}`)
 
     return true
   })
-  add('template: the foot states the three routes, the freight and labour deficits, the unavailable ground route and its upper bound, and the dash, in the UI voice', () => {
-    ;['Import', 'freight deficit', 'labour deficit', 'Local industry', 'Ground-force assistance', 'unavailable where the save lacks the columns', 'upper bound', 'A dash is a figure the save cannot support'].forEach((text) => assert.ok(foot.includes(text), text))
-    assert.ok(!voice.test(foot.replace(/<[^>]*>/g, '')), 'a person in the foot')
+  add('template: the panel removes its legacy footer and hosts colony-outlook.bootstrap covering the three routes, deficits, unavailable/upper-bound ground route, in UI voice', () => {
+    assert.ok(!/<div class="panel-foot/.test(panel), 'legacy panel-foot remains')
+    assert.ok(panel.includes('<section-guide topic="colony-outlook.bootstrap" />'), 'missing section-guide')
+    assert.ok(panel.includes('v-guide-anchor="\'colony-outlook.bootstrap.controls\'"'), 'missing controls anchor')
+    assert.ok(panel.includes('v-guide-anchor="\'colony-outlook.bootstrap.routes\'"'), 'missing routes anchor')
+    ;['Import', 'freight and labour deficits', 'Local industry', 'Ground-force assistance', 'unavailable where the save lacks required columns', 'upper bound'].forEach((text) => assert.ok(bootstrapTopic.includes(text), text))
+    assert.ok(!hasPerson(bootstrapTopic), 'a person in the bootstrap guide')
 
     return true
   })
@@ -1769,7 +1774,7 @@ const pageStatements = (ctx) => {
     return true
   })
   add('template: in place of what it compares the panel shows its own load state while its reads are in flight or failed, with its own Retry, and the line naming the sources not read offers that Retry when one failed to read', () => {
-    const [, tag = '', rest = ''] = panel.match(/<div v-if="bootstrapState\.loading \|\| bootstrapState\.failed"[^>]*>\s*(<load-state [^>]*\/>)\s*<\/div>\s*<template v-else>([\s\S]*?)<\/template>\s*<div class="panel-foot/) || []
+    const [, tag = '', rest = ''] = panel.match(/<div v-if="bootstrapState\.loading \|\| bootstrapState\.failed"[^>]*>\s*(<load-state [^>]*\/>)\s*<\/div>\s*<template v-else>([\s\S]*?)<\/template>\s*<\/v-card>/) || []
     const problemsLine = (rest.match(/<div v-if="bootstrapSources\.problems\.length"[^>]*data-bootstrap-problems>[\s\S]*?<\/div>/) || [''])[0]
 
     ;[':failed="bootstrapState.failed"', ':error="bootstrapState.error"', ':loading="bootstrapState.loading"', '@retry="retryBootstrapSources"'].forEach((text) => assert.ok(tag.includes(text), `${text} in ${tag}`))
@@ -2379,7 +2384,7 @@ const MUTATIONS = [
   { name: 'a source that failed to read not offered for a retry', file: D, find: 'problems.push({ source, retry: true, text:', replace: 'problems.push({ source, text:', fails: ['loaders', 'page'] },
   { name: 'the line of the sources not read without its Retry', file: P, find: '<v-btn v-if="bootstrapRetryable" x-small text color="primary" class="ml-2" data-bootstrap-retry @click="retryBootstrapSources">Retry</v-btn>', replace: '', fails: ['template'] },
   { name: 'the panel\'s progress not shown', file: P, find: ':error="bootstrapState.error" :loading="bootstrapState.loading"', replace: ':error="bootstrapState.error"', fails: ['template'] },
-  { name: 'the routes shown from reads in flight', file: P, find: '          <template v-else>\n            <div v-if="bootstrapSources.problems.length"', replace: '          <template>\n            <div v-if="bootstrapSources.problems.length"', fails: ['template'] },
+  { name: 'the routes shown from reads in flight', file: P, find: '          <template v-else>\n            <div v-guide-anchor="\'colony-outlook.bootstrap.routes\'">', replace: '          <template>\n            <div v-guide-anchor="\'colony-outlook.bootstrap.routes\'">', fails: ['template'] },
   { name: 'the panel without its own Retry', file: P, find: ' @retry="retryBootstrapSources" />', replace: ' />', fails: ['template'] },
   { name: 'the full capacity not given', file: P, find: 'const full = fullStaffModifiers(mapped || modifiers, target.Efficiency)', replace: 'const full = null', fails: ['page'] },
   { name: 'the builders\' own projects ignored', file: P, find: 'rate: idleConstruction(this.mappedConstruction(row), this.bootstrapUsage[`${row.PopulationID}-construction`])', replace: 'rate: this.mappedConstruction(row)', fails: ['page'] },
@@ -2392,8 +2397,8 @@ const MUTATIONS = [
   { name: 'the read tracked under another name', file: P, find: 'tracked(\'bootstrapSources\'', replace: 'tracked(\'bootstrapSource\'', fails: ['page'] },
   { name: 'the data-summary with a figure', file: P, find: 'data-summary="Compare the three ways to add mining capacity', replace: 'data-summary="Compare the 3 ways to add mining capacity', fails: ['template'] },
   { name: 'the panel without a data-summary', file: P, find: 'class="panel mine-bootstrap" data-summary="', replace: 'class="panel mine-bootstrap" data-sum="', fails: ['template'] },
-  { name: 'the foot speaking to a person', file: P, find: 'Each route builds the same number of mines of one type and shows', replace: 'Each route builds your mines of one type and shows', fails: ['template'] },
-  { name: 'the foot without the unavailable ground route', file: P, find: 'It is unavailable where the save lacks the columns, and the figure', replace: 'The figure', fails: ['template'] },
+  { name: 'the bootstrap section guide host dropped', file: P, find: '<section-guide topic="colony-outlook.bootstrap" />', replace: '', fails: ['template'] },
+  { name: 'the bootstrap routes guide anchor dropped', file: P, find: '<div v-guide-anchor="\'colony-outlook.bootstrap.routes\'">', replace: '<div>', fails: ['template'] },
   { name: 'the missing inputs not shown', file: P, find: '<div v-if="route.missing.length" class="chart-title mt-2">Missing inputs</div>', replace: '', fails: ['template'] },
   { name: 'the limits not shown', file: P, find: '<div v-if="route.limits.length" class="chart-title mt-2">Limits</div>', replace: '', fails: ['template'] },
   { name: 'what works now not shown', file: P, find: '<div v-if="route.worksNow.length" class="chart-title mt-2">Works now</div>', replace: '', fails: ['template'] },

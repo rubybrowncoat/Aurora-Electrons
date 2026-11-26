@@ -52,7 +52,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormation (population, ship and parent)', 'FCT_GroundUnitFormationElement.Units', 'FCT_GroundUnitClass.ConstructionRating, Size, HQCapacity', 'FCT_Commander, FCT_CommanderBonuses (bonus 5, Production)', 'FCT_Race.ConstructionProduction'],
-  note: 'Engineers add the race\'s construction rate times the sum over their formations of units times construction rating times the formation\'s commander multiplier. The game never recalculates the engineers\' construction modifier, so it keeps its initial 1 and no economic or radiation factor scales the figure. A commander counts its Production bonus when the formation\'s own headquarters capacity covers the tonnage of the formation and its subordinates (otherwise the formation has no bonus), and each parent at the same colony with a commander adds a quarter of its own bonus excess. A formation is carried whole by one troop ship. The same rule counts the engineers already at the colony in its capacity. The saved assignment of engineers to fortification work is not stored, so the figure is an upper bound.',
+  note: 'Added construction rate from ground engineer formations (units times construction rating times commander Production bonus chain), forming an upper bound because fortification assignments are not saved.',
   assumptions: ['no engineers are assigned to fortification work', 'a moved formation keeps only the parents already at the colony', 'moving the engineers takes no time and the troop ships are free'],
 })
 

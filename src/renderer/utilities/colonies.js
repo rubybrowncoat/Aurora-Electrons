@@ -60,7 +60,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.Population', 'the growth rate and capacity rules', 'FCT_MoveOrders, FCT_ShipCargo (colonists on their way)', 'the infrastructure cap rule'],
-  note: 'Each production increment changes population linearly by the annual growth rate times the elapsed years. This horizon estimate takes monthly increments, recalculating the annual rate, shared surface crowding and truncated current infrastructure requirement at each boundary. An infrastructure shortfall causes shrinkage rather than clamping the population to the supported-population metric.',
+  note: 'Monthly-step population projection recalculating shared crowding, radiation, and infrastructure shortfalls each month with climate and governors held fixed. Infrastructure deficits cause gradual population decline.',
   assumptions: ['each increment is one twelfth of a year, not the actual saved production-increment sequence', 'the selected race\'s surface colonies grow together; other races\' surface residents remain fixed at their snapshot populations and still count toward crowding', 'inbound colonists and infrastructure arrive at the start; no other migration, construction, temperature, radiation, governor or species change occurs', 'current and maximum colony costs stay at the snapshot climate, rather than following seasons or terraforming', 'radiation uses decimal ties-to-even rounding and the total infrastructure requirement is truncated per increment; population, cube roots and crowding use floating-point estimates rather than reproducing every decimal operation of a later save'],
 })
 
@@ -80,7 +80,7 @@ registerRule({
   units: 'M people',
   verification: 'confirmed',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.InfrastructureValue', 'the maximum colony cost, species density and gravity multiplier', 'FCT_MoveOrders, FCT_ShipCargo (infrastructure on its way)'],
-  note: 'Supported population is ordinary infrastructure divided by the separately ceiling-rounded maximum colony cost times one hundred times the gravity multiplier over species density, at least one for a positive cost. Low gravity doubles the requirement, not the infrastructure balance. A zero cost needs no infrastructure. The truncated saved total requirement is not divided back by population to infer this denominator.',
+  note: 'Low gravity doubles the infrastructure needed per million people; ordinary infrastructure supports the colony against its maximum colony cost.',
 })
 
 registerRule({
@@ -98,7 +98,7 @@ registerRule({
   units: 'colony cost',
   verification: 'confirmed',
   structure: ['FCT_Population.ReqInf, Population', 'FCT_Species.PopulationDensityModifier, Gravity, GravDev', 'FCT_SystemBody.Gravity'],
-  note: 'The colony cost the stored infrastructure requirement implies (requirement times density over 100 per million people), halved on a low-gravity body. It sets the share of people in agriculture and environment, and through the worker split it reproduced the stored efficiency of 5 low-gravity colonies of a save it was checked on (largest difference 0.0027), so the halving holds there. Against the planner\'s colony cost of the body, now or worst of the orbit, it agrees on every colony with people of the migrated fixture (22, oxygen breathers) and of a played save (44, oxygen, methane, ammonia and sulphur dioxide breathers), within a hundredth of the cost and five thousandths of a unit: the stored requirement is one step older than the climate and the people it is read against, and a colony of a few hundred people tells its cost only as a range.',
+  note: 'Implied colony cost from stored infrastructure requirements and gravity, setting the workforce share needed for agriculture and environment.',
 })
 
 // The game's total population includes orbital people.

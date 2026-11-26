@@ -854,17 +854,20 @@ const panel = (ctx) => {
   const text = componentText
   const startTag = tag(text, 'v-card')
   const summary = (startTag.match(/data-summary="([^"]*)"/) || [])[1] || ''
-  const foot = (text.match(/<div class="panel-foot[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ''
+  const guideSource = fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'guide', 'mineral-outlook.js'), 'utf8')
+  const supplyTopic = (guideSource.match(/id: 'mineral-outlook\.supply'[\s\S]*?terms:/) || [''])[0]
   const template = (text.match(/<template>([\s\S]*)<\/template>\s*<script>/) || [])[1] || ''
 
   add('panel-template: the panel is a top-level .panel with a data-summary that has no digit and no first or second person', () => (/class="panel mineral-supply"/.test(startTag) && summary.trim().length > 0 && !/\d/.test(summary) && !PRONOUNS.test(summary) ? true : summary))
-  add('panel-template: the foot says what the figures are: stock, packets with no origin, transfers not income, freighters, hypothetical deliveries, unknown not 0', () => ['own stock', 'records no packet origin', 'as income', 'Freighter orders are not read', 'hypothetical delivery', 'not 0'].filter((phrase) => !foot.includes(phrase)).map((phrase) => `the foot lacks "${phrase}"`).join('; ') || true)
-  add('panel-template: the foot says that the output the race buys fills the colony\'s stock up to its reserve first and only the rest goes into a packet', () => {
-    const missing = ['up to its reserve', 'only the rest goes into a packet'].filter((phrase) => !foot.includes(phrase))
+  add('panel-template: the panel drops its legacy footer and hosts the mineral-outlook.supply guide with site and destination anchors in UI voice', () => {
+    const missingTemplate = ['<section-guide topic="mineral-outlook.supply" />', 'v-guide-anchor="\'mineral-outlook.supply.sites\'"', 'v-guide-anchor="\'mineral-outlook.supply.destinations\'"'].filter((token) => !text.includes(token))
+    const missingGuide = ['own stock', 'packet origins', 'Freighter orders', 'Hypothetical deliveries', 'up to its reserve first'].filter((phrase) => !supplyTopic.includes(phrase))
 
-    return missing.length || /straight into a packet/.test(foot) ? short([missing, /straight into a packet/.test(foot)]) : true
+    if (/<div class="panel-foot/.test(text)) return 'legacy panel-foot remains'
+    if (missingTemplate.length) return `template lacks ${missingTemplate.join(', ')}`
+    if (missingGuide.length) return `guide lacks ${missingGuide.join(', ')}`
+    return PRONOUNS.test(supplyTopic) ? 'the supply guide speaks to a person' : true
   })
-  add('panel-template: the foot is in the UI voice: no first or second person', () => (PRONOUNS.test(foot.replace(/<[^>]*>/g, '')) ? 'the foot speaks to a person' : true))
   add('panel-template: the template compiles', () => { const errors = templateErrors(text); return errors.length ? short(errors) : true })
   add('panel-template: every figure carries its mark: the sites\' and destinations\' figures, known and not, the route, the delivery, the lost tonnes and the rules of the heads', () => {
     const figureMarks = (text.match(/<provenance-mark (?:v-if="[^"]*" )?:result="item\[`\$\{column\}Result`\]"/g) || []).length
@@ -972,7 +975,11 @@ const page = (ctx) => {
     return same([held({}), held({ 1: 40 }), held({ 1: null })], [100 + 20 + 12, 100 + 20 + 12 + 40, null])
   })
   add('page: the colonies a delivery can go to are the race\'s, by name', () => same(mount(ready({ siteRoutes: [mine, home] })).supplyColonies, [{ id: 1, name: 'Home' }, { id: 2, name: 'Mine' }]))
-  add('page: the race\'s totals are still built from the holdings and the flows of the ledger, with no transfer added', () => (pageText.includes('const holdings = holdingsResult({ stockpile, cargo, packets, mineral })') && pageText.includes('flowResults({ hasLedger, coverageDays, ledger: this.ledgerFlows[mineral.id]') && pageText.includes('Freighter and mass-driver transfers between colonies aren\'t counted.') ? true : 'the totals changed'))
+  add('page: the race\'s totals are still built from the holdings and the flows of the ledger, with no transfer added', () => {
+    const guide = fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'guide', 'mineral-outlook.js'), 'utf8')
+
+    return pageText.includes('const holdings = holdingsResult({ stockpile, cargo, packets, mineral })') && pageText.includes('flowResults({ hasLedger, coverageDays, ledger: this.ledgerFlows[mineral.id]') && guide.includes('excluding freighter and mass-driver transfers between colonies') ? true : 'the totals changed'
+  })
 
   return statements
 }
@@ -1749,15 +1756,15 @@ const MUTATIONS = [
   { name: 'a reserve that is not stored taken as 0', file: U, find: 'return known(reserve) ? ofRule({ rule: \'minerals.colonyStock\', value: reserve,', replace: 'return true ? ofRule({ rule: \'minerals.colonyStock\', value: reserve || 0,', fails: ['reserve'] },
   { name: 'a stock that is not stored taken as 0 by the top-up', file: U, find: 'stock: results.stock, reserve: reserveResult(colony, mineral) }', replace: 'stock: ofRule({ rule: \'minerals.colonyStock\', value: valueOrNull(results.stock) || 0, inputs: { present: [] } }), reserve: reserveResult(colony, mineral) }', fails: ['reserve'] },
   { name: 'the reserve asked of a site that ships no civilian output by packet', file: U, find: '} else if (routed !== null && routed.state === \'packets\') {', replace: '} else if (routed !== null) {', fails: ['reserve'] },
-  { name: 'the route note sending the output straight into a packet', file: U, find: "makes a packet bound for the colony\\'s mass driver destination the potential route of that output", replace: "sends it straight into a packet bound for the colony\\'s mass driver destination", fails: ['reserve-note'] },
-  { name: 'the route note without its reserve condition', file: U, find: ', and only what is left goes into the packet, so a colony whose stock is below its reserve keeps the output up to the shortfall and sends the remainder, and a colony at or above its reserve sends all of it.', replace: ', and the rest goes into the packet.', fails: ['reserve-note'] },
-  { name: 'the route note with the condition reversed', file: U, find: ', and a colony at or above its reserve sends all of it.', replace: ', and a colony below its reserve sends all of it.', fails: ['reserve-note'] },
+  { name: 'the route note sending the output straight into a packet', file: U, find: 'the potential route for a mining site: bought civilian output bound for a destination', replace: 'bought civilian output sent straight into a packet to its destination:', fails: ['reserve-note'] },
+  { name: 'the route note without its reserve condition', file: U, find: ', and only what is left goes into the packet, so a colony at or above its reserve sends all of it.', replace: ', and the rest goes into the packet.', fails: ['reserve-note'] },
+  { name: 'the route note with the condition reversed', file: U, find: ', so a colony at or above its reserve sends all of it.', replace: ', so a colony below its reserve sends all of it.', fails: ['reserve-note'] },
   { name: 'the packet output note without its reserve top-up', file: U, find: ", less what fills the colony\\'s own stock up to its reserve first.", replace: '.', fails: ['reserve-note'] },
   { name: 'the stock added note without the civilian output that fills the reserve', file: U, find: "to the site\\'s own stockpile, with the civilian output that fills the stockpile up to its reserve before a packet is made: the extraction", replace: "to the site\\'s own stockpile: the extraction", fails: ['reserve-note'] },
-  { name: 'the supply note without what the reserve leaves', file: U, find: "what the colony\\'s reserve leaves of the civilian output where it ships by packet", replace: 'the civilian output where it ships by packet', fails: ['reserve-note'] },
+  { name: 'the supply note without what the reserve leaves', file: U, find: 'what the colony\\\'s reserve leaves of bought civilian output', replace: 'bought civilian output', fails: ['reserve-note'] },
   { name: 'the route state of bought output labelled as a shipment', file: U, find: "packets: 'Civilian output can ship by packet',", replace: "packets: 'Civilian output ships by packet',", fails: ['panel'] },
   { name: 'the route rule listed on another line as well', file: U, find: "id: 'mineralSupply.route',\n  versions: SUPPLY_VERSIONS,", replace: "id: 'mineralSupply.route',\n  versions: ['3.0.x', '3.3.x'],", fails: ['versions'] },
-  { name: 'the foot sending the output the race buys straight into a packet', file: V, find: "first fills the colony's own stock up to its reserve, after what the site's other mines add, and only the rest goes into a packet;", replace: 'goes straight into a packet,', fails: ['panel-template'] },
+  { name: 'the panel drops its sites guide anchor', file: V, find: '<div v-guide-anchor="\'mineral-outlook.supply.sites\'">', replace: '<div>', fails: ['panel-template'] },
   { name: 'the packet tile without the reserve that comes first', file: V, find: ", less what fills a colony\\'s stock up to its reserve first'", replace: "'", fails: ['panel'] },
   { name: 'the stock tile without the civilian output that fills the reserve', file: V, find: ", the civilian output that fills its reserve included'", replace: "'", fails: ['panel'] },
   ...['route', 'packetOutput', 'localStock', 'supply'].map((name) => ({ name: `the ${name} rule listed on another line only`, file: U, find: `id: 'mineralSupply.${name}',\n  versions: SUPPLY_VERSIONS,`, replace: `id: 'mineralSupply.${name}',\n  versions: ['3.0.x'],`, fails: ['versions'] })),
@@ -1791,9 +1798,9 @@ const MUTATIONS = [
   { name: 'the receipts of the ledger counted as the race\'s mining income', file: M, find: 'const group = !TRANSFER_TYPES.has(row.MineralDataType) && flowGroupOf(row.MineralDataType)', replace: 'const group = row.MineralDataType === 13 ? flowGroupOf(1) : !TRANSFER_TYPES.has(row.MineralDataType) && flowGroupOf(row.MineralDataType)', fails: ['neutral'] },
   { name: 'the data-summary with a figure', file: V, find: 'data-summary="Trace the selected mineral', replace: 'data-summary="Trace the 2 selected mineral', fails: ['panel-template'] },
   { name: 'the panel without a data-summary', file: V, find: 'class="panel mineral-supply" data-summary="', replace: 'class="panel mineral-supply" data-sum="', fails: ['panel-template'] },
-  { name: 'the foot without its claim about packets and origins', file: V, find: 'The save records no packet origin', replace: 'A packet is short', fails: ['panel-template'] },
-  { name: 'the foot without its claim about freighters', file: V, find: 'Freighter orders are not read.', replace: 'Nothing else is read.', fails: ['panel-template'] },
-  { name: 'a figure drawn without its mark', file: V, find: '<provenance-mark :result="item[`${column}Result`]" /></span>\n          <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n        </template>\n        <template #[`item.destinationName`]', replace: '</span>\n          <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n        </template>\n        <template #[`item.destinationName`]', fails: ['panel-template'] },
+  { name: 'the panel drops its section guide host', file: V, find: '<section-guide topic="mineral-outlook.supply" />', replace: '', fails: ['panel-template'] },
+  { name: 'the panel drops its destinations guide anchor', file: V, find: '<div v-guide-anchor="\'mineral-outlook.supply.destinations\'">', replace: '<div>', fails: ['panel-template'] },
+  { name: 'a figure drawn without its mark', file: V, find: '<provenance-mark :result="item[`${column}Result`]" /></span>\n            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n          </template>\n          <template #[`item.destinationName`]', replace: '</span>\n            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n          </template>\n          <template #[`item.destinationName`]', fails: ['panel-template'] },
   { name: 'the lost tonnes without their mark', file: V, find: '{{ lostText }}<provenance-mark :result="supply.lost" />', replace: '{{ lostText }}', fails: ['panel-template'] },
   { name: 'the unknown figures not sorted last', file: V, find: ':custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy"', replace: ':sort-by.sync="sitesTable.sortBy"', fails: ['panel-template'] },
   { name: 'the panel\'s card left unclosed', file: V, find: '  </v-card>\n</template>', replace: '  </v-cardx>\n</template>', fails: ['panel-template'] },
@@ -1803,7 +1810,7 @@ const MUTATIONS = [
   { name: 'the lost tonnes not named', file: V, find: 'return lost > 0 ?', replace: 'return lost > 1e12 ?', fails: ['panel'] },
   { name: 'the panel not mounted', file: P, find: '<mineral-supply :mineral="focusMineral"', replace: '<mineral-supplyx :mineral="focusMineral"', fails: ['page'] },
   { name: 'the panel mounted outside the forecast gate', file: P, find: '<mineral-supply :mineral="focusMineral" :supply="supply" :colonies="supplyColonies" :scenario="focusScenario" @update:scenario="enterSupplyScenario" />', replace: '', fails: ['page'] },
-  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, DeficitSites, LoadState, MineralSupply, ProvenanceMark, SeriesKey, StatTiles },', replace: 'components: { ChartCanvas, DeficitSites, LoadState, ProvenanceMark, SeriesKey, StatTiles },', fails: ['page'] },
+  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', replace: 'components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', fails: ['page'] },
   { name: 'the deliveries not passed on', file: P, find: ' :scenario="focusScenario" @update:scenario="enterSupplyScenario"', replace: '', fails: ['page'] },
   { name: 'a read\'s label under another name', file: P, find: 'siteRoutes: \'the colonies\\\' mass drivers and destinations\'', replace: 'siteRoute: \'the colonies\\\' mass drivers and destinations\'', fails: ['page'] },
   { name: 'a read tracked under another name', file: P, find: 'tracked(\'packetsByDestination\'', replace: 'tracked(\'packetsByDestinations\'', fails: ['page'] },

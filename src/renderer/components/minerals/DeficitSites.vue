@@ -7,12 +7,13 @@
         <v-chip small>{{ mineralName }}</v-chip>
       </span>
     </div>
+    <section-guide topic="mineral-outlook.sites" />
     <div v-if="!mineral" class="panel-body caption text--secondary">No mineral is selected.</div>
     <div v-else-if="loading || failed" class="px-4 py-2">
       <load-state :failed="failed" :error="error" :loading="loading" @retry="$emit('retry')" />
     </div>
     <template v-else>
-      <div class="px-4 pt-2">
+      <div v-guide-anchor="'mineral-outlook.sites.setup'" class="px-4 pt-2">
         <v-row dense>
           <v-col cols="12" sm="6" md="3">
             <v-autocomplete :value="destination ? destination.PopulationID : null" :items="colonyItems" item-text="text" item-value="id" label="Deliver to colony" hint="Blank: no route and no arrival time" persistent-hint clearable dense outlined @change="setDestination" />
@@ -40,12 +41,9 @@
           </v-col>
           <v-col cols="12" sm="6" md="3">
             <v-btn-toggle :value="drive" dense @change="setDrive">
-              <v-tooltip v-for="option in drives" :key="option.id" bottom max-width="300">
-                <template #activator="{ on }">
-                  <v-btn :value="option.id" small v-on="on">{{ option.label }}</v-btn>
-                </template>
-                <span>{{ option.hint }}</span>
-              </v-tooltip>
+              <help-tooltip v-for="option in drives" :key="option.id" :text="option.hint">
+                <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
+              </help-tooltip>
             </v-btn-toggle>
             <v-switch v-model="lagrange" label="Lagrange jumps" dense hide-details class="mt-1" />
             <div v-if="drive === null" class="caption warning--text">Jump drive not known: no route is flown.</div>
@@ -54,7 +52,7 @@
       </div>
       <div class="px-4 pb-2 caption text--secondary">{{ summaryText }}</div>
       <div v-for="text in problemTexts" :key="text" class="px-4 pb-2 caption warning--text" data-deficit-problem>Not read: {{ text }}.</div>
-      <v-data-table :headers="headers" :items="items" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" :items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No surveyed deposit of the mineral is left to list.">
+      <v-data-table v-guide-anchor="'mineral-outlook.sites.table'" :headers="headers" :items="items" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" :items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No surveyed deposit of the mineral is left to list.">
         <template #[`item.order`]="{ item }">
           <span class="font-weight-medium text-no-wrap">{{ item.rank === null ? '—' : item.rank }}<provenance-mark :result="item.rankResult" /></span>
         </template>
@@ -78,13 +76,12 @@
         </template>
       </v-data-table>
     </template>
-    <div class="panel-foot caption text--secondary">
-      Use it to pick the deposit to open first for a mineral the colony is short of. Only deposits on surveyed bodies are listed. Empty deposits and deposits under known alien colonies are excluded. A site already worked by mines needs no deployment. A new site waits for mines to be built at the chosen colony using the idle construction capacity shown on the Production page, then transported to the body. The first load uses the extraction the mines give, with accessibility falling once the deposit is mined past half. One representative carrier returns the load through explored jump points, flying out empty and back loaded. Each tonne of mineral uses two tonnes of its hold. A mass-driver route the save names to the chosen colony delivers now only where the save shows it supplying. The carrier is assumed to be free and at the chosen colony. Loading, refuelling and acceleration take no time in this estimate, and a colony on a new body is not founded here. Sites rank by earliest first delivery, then larger yearly delivery. A site is not ranked if its first delivery is unknown or its deposit holds less than one load.
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
@@ -134,7 +131,7 @@ const idOf = (value) => (Number.isInteger(value) ? value : null)
 
 export default {
   name: 'DeficitSites',
-  components: { LoadState, ProvenanceMark },
+  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide },
   mixins: [
     countFormat,
     persistedView({

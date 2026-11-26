@@ -15,7 +15,7 @@ registerRule({
   units: 'route',
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, PurchaseCivilianMinerals', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'Whether anything a site digs up can leave it by packet. A race that buys the output of a colony\'s civilian complexes for a destination makes a packet bound for the colony\'s mass driver destination the potential route of that output: the output first fills the colony\'s own stock up to its reserve, after what the colony\'s other mines add, and only what is left goes into the packet, so a colony whose stock is below its reserve keeps the output up to the shortfall and sends the remainder, and a colony at or above its reserve sends all of it. Stock above the reserve goes by the colony\'s own drivers. A destination that is stored and still exists keeps the route whoever owns it, wherever it is and whether or not it has a driver: the destination picker offers fewer colonies than a stored destination may be, and only the site\'s drivers set what its stock can send. A packet adds its minerals to the destination\'s stock on arrival, driver or none; a packet bound for a destination that no longer exists is lost. A site with no destination sends nothing by packet; a site with a destination but no driver sends only what the reserve leaves of the civilian output the race buys. A freighter\'s hold is not a packet route: what freighters load shows only as ledger shipments. A packet carries no origin in the save, so an arrival is never assigned to a site.',
+  note: 'Describes the potential route for a mining site: bought civilian output bound for a destination fills the colony\'s own stock up to its reserve first (after other mining adds its share), and only what is left goes into the packet, so a colony at or above its reserve sends all of it. Stock above reserve travels only via the colony\'s own mass drivers. Freighters and packet origins are not tracked in the save.',
 })
 
 // The civilian output that goes into the packet, as the game works it for each mineral: what the colony mines in the step less the civilian share of it (the civilian over the total mining production, times what is mined) is added to the colony's stockpile (the mineral columns of FCT_Population) first, when it is above 0; the colony's reserve of the mineral (the Reserve<mineral> columns of FCT_Population) less that stockpile as it then stands is the shortfall; when the shortfall is above 0 the smaller of the civilian share and the shortfall is added to the stockpile as well, and what is left of the civilian share goes into the packet when it is above 0; the packet enters the game only when its total is above 0. The figure is that one step taken for a year of today's output against today's stockpile and reserve: the civilian output less the smaller of it and the reserve's shortfall after the stockpile and what the other mines add, the shortfall never below 0.
@@ -45,7 +45,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['the site\'s route', 'FCT_RaceMineralData.Amount, MineralDataType 12'],
-  note: 'What leaves the site for a destination colony by a route the save names: 0 where there is no packet route, what the colony\'s reserve leaves of the civilian output where it ships by packet, and, where the site\'s drivers ship stock, the tonnes the ledger shows them sending over its window. Drivers ship stock above the reserve up to their capacity, so without the ledger that throughput is not known. Freighter loads are not counted: where they go is not recorded.',
+  note: 'Yearly tonnage sent from a site to a destination via a packet route: 0 with no route, what the colony\'s reserve leaves of bought civilian output, plus observed ledger mass-driver shipments when a ledger is available. Freighter destinations are not recorded.',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['FCT_RaceMineralData.Amount, MineralDataType 8, 12, PopulationID, MineralID'],
-  note: 'The tonnes the game\'s ledger records a colony sending by mass driver or loading into freighters over its window, annualised: stored values, summed. The ledger records a packet when drivers send stock, not when civilian output goes into a packet, and a tonne loaded into a freighter is not a tonne delivered. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, and against a copy of it with mass driver sends planted in the ledger from the game\'s rules.',
+  note: 'Observed yearly tonnage sent via mass driver or loaded onto freighters from the mineral ledger. Mass-driver rows record stock launches rather than bought civilian complex packets.',
 })
 
 registerRule({
@@ -63,7 +63,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['FCT_RaceMineralData.Amount, MineralDataType 7, 13, PopulationID, MineralID'],
-  note: 'The tonnes the game\'s ledger records a colony receiving from mass-driver packets or unloading from freighters over its window, annualised: stored values, summed. A receipt moves minerals between the race\'s own colonies; it is not income to the race. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, and against a copy of it with mass driver receipts planted in the ledger from the game\'s rules.',
+  note: 'Observed yearly tonnage received from mass-driver packets or unloaded from freighters. Inter-colony receipts are internal transfers, not empire income.',
 })
 
 registerRule({
@@ -72,7 +72,7 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_Population.<mineral>', 'FCT_MassDriverPackets.<mineral>, DestID'],
-  note: 'What a colony holds once the packets bound for it have landed: its stock plus what is in flight to it, arithmetic on stored values. A packet in flight is in no colony\'s stock, so it is not available to industry until it arrives; each packet counts for exactly one destination. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, and against a copy of it with packets in flight planted from the game\'s rules.',
+  note: 'Colony stockpile plus inbound mass-driver packets. Packets in flight are unavailable to colony industry until arrival.',
 })
 
 registerRule({
@@ -81,7 +81,7 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_ShipCargo.Amount, CargoTypeID 3, CargoID'],
-  note: 'The tonnes of a mineral in the holds of the race\'s ships: stored values, summed. A freighter\'s destination is not recorded, so the cargo supplies no colony until the ledger shows it unloaded; it is still the race\'s own mineral, counted in what the race holds so a haul between colonies changes no total. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Minerals currently held in freighter cargo bays. Because destinations are not stored in the save, shipboard cargo counts toward total holdings without supplying any destination until unloaded.',
 })
 
 registerRule({
@@ -90,7 +90,7 @@ registerRule({
   units: 't/yr',
   verification: 'assumed',
   structure: ['a delivery entered on the page'],
-  note: 'A hypothetical delivery from a site to a colony, entered on the page. No route, order or packet of the save backs it, and nothing is counted from it until it is entered. Checked against the migrated Galactic Shogunate save, with a delivery entered for each of its sites.',
+  note: 'Temporary hypothetical delivery from a site to a colony entered on this page; never saved or counted in real routes.',
   assumptions: ['the delivery is a hypothetical input, not a route or a packet the save holds'],
 })
 

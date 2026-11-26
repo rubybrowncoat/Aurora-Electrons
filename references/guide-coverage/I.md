@@ -83,8 +83,7 @@ Verification ownership: this S0 repair owns the source inspection above. `script
 
 ## Remaining legacy-pattern debt
 
-12 of the 13 Slice I debt entries were drained in `AE-GUIDE-03`; only `ColonistFloor.vue` remains and is deferred to Slice B (`/colony-outlook`).
+All 13 Slice I debt entries are now drained (`ColonistFloor.vue` was migrated alongside Colony Outlook in `AE-GUIDE-04`).
 
 | File | Route/context | Pattern | Ceiling | Owning routes |
 | --- | --- | --- | --- | --- |
-| components/colonies/ColonistFloor.vue | shared:colonies | footer | 1 | /colony-outlook |

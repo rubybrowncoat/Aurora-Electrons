@@ -47,7 +47,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentValue, ComponentTypeID 17, SpecialFunction 7', 'FCT_DamagedComponent.Number'],
-  note: 'Millions of colonists the ship\'s standard berths hold: the standard-berth modules of its class times their capacity, less the damaged ones. The sum without damage matched the stored class colonist capacity of every Ark class in the saves it was checked on; no save has a damaged Ark module, so the damage rule is read from the game, not observed. Cryogenic berths on the same ship are not counted: people in them are not orbital population.',
+  note: 'Capacity of undamaged standard colonist berths aboard an Ark ship in millions; cryogenic berths are excluded.',
 })
 
 registerRule({
@@ -65,7 +65,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_Fleet.AssignedPopulationID, Xcor, Ycor, CivilianFunction', 'FCT_MoveOrders.FleetID', 'FCT_Population.SystemBodyID', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'Membership is evaluated separately at each colony of the race using the saved fleet position: strictly within 1 unit on each axis, with no move orders and no civilian function. Systems do not restrict the match. Its assigned colony counts the fleet; another colony on the same body holds that assignment. Explicitly unassigned fleets, proven absent assignment targets and assignments on other bodies permit reassignment, retaining alternatives when several colonies on this body can receive the fleet. Unknown inputs make only the memberships they can change unavailable.',
+  note: 'Determines whether a stationary Ark ship (no move orders, non-civilian fleet) sits within 1 coordinate unit of a colony body and assigns it to its colony without double-counting across totals.',
   assumptions: [ATTRIBUTION],
 })
 
@@ -94,7 +94,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['the Ark ships\' own results'],
-  note: 'Colony membership is evaluated separately, so coincident bodies can each count the same ship. Body totals count each applicable ship once per body. Grand totals count each ship once, not the sum of body or colony totals, retaining the same fleet assignment across bodies. A figure stays decided when every supported attribution gives the same contribution, including zero. A ship whose figure is unavailable makes its body or colony sum unavailable. Grand totals leave out unavailable ships and name the omitted count; they are unavailable when no included figure is known.',
+  note: 'Body rows count each applicable Ark ship once per body; headline totals count each ship once overall using a single shared fleet assignment. Missing cargo leaves dependent totals unknown.',
   assumptions: [LIMITATION, ATTRIBUTION],
 })
 

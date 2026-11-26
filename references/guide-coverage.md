@@ -29,9 +29,9 @@ Raw Vue-template occurrences; component heading props are included in the title 
 | Slice | Debt entries | Drained entries | `.panel-foot` | `data-*-foot/limits` | `<v-tooltip>` | `title=` | `:title=` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 25 | 0 | 22 | 0 | 3 | 13 | 26 |
-| B | 8 | 13 | 8 | 0 | 2 | 1 | 4 |
+| B | 0 | 21 | 0 | 0 | 0 | 0 | 0 |
 | C | 25 | 0 | 27 | 3 | 2 | 15 | 29 |
 | D | 16 | 0 | 14 | 5 | 1 | 41 | 21 |
 | E | 12 | 0 | 36 | 0 | 2 | 10 | 12 |
-| I | 1 | 12 | 1 | 0 | 0 | 0 | 0 |
-| Total | 87 | 25 | 108 | 8 | 10 | 80 | 92 |
+| I | 0 | 13 | 0 | 0 | 0 | 0 | 0 |
+| Total | 78 | 34 | 99 | 8 | 8 | 79 | 88 |
