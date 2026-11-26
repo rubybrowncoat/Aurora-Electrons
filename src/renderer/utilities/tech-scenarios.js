@@ -22,7 +22,7 @@ const SCENARIO_VERSIONS = ['3.3.x']
 registerRule({
   id: 'tech.scenarioChoice',
   versions: SCENARIO_VERSIONS,
-  note: 'The figure of a tech level the player picked from the race\'s next research. A planner\'s own what-if, not a game rule: the race has not researched the level. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The figure of a tech level picked from the race\'s future research. A planner what-if assumption rather than a researched technology: the race has not completed this level yet.',
   verification: STATUS.ASSUMED,
   structure: ['FCT_TechSystem', 'FCT_RaceTech.TechID', 'FCT_EligibleProjects.TechSystemID', 'FCT_ResearchProject.TechID', 'FCT_ResearchQueue.TechSystemID', 'FCT_PausedResearch'],
   assumptions: ['The race researches the level before the design is built'],

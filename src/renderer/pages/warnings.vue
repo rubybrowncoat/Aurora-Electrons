@@ -48,15 +48,15 @@
 
             <section v-for="section in panel.sections" :key="section.check.key" class="check" :class="{ 'check--muted': section.checkMuted }" :data-check="section.check.key">
               <div v-guide-anchor="'warnings.group.checks'" class="check-head">
-                <v-icon small :color="section.severity.color" :title="section.severity.label" :aria-label="section.severity.label">{{ section.severity.icon }}</v-icon>
+                <help-tooltip :text="section.severity.label"><template #activator="{ on, attrs }"><v-icon small :color="section.severity.color" :aria-label="section.severity.label" v-bind="attrs" v-on="on">{{ section.severity.icon }}</v-icon></template></help-tooltip>
                 <span class="check-title">{{ sectionTitle(section) }}</span><provenance-mark :rule="section.check.provenance" />
                 <span v-if="section.newCount" class="new-label">{{ count(section.newCount) }} new</span>
                 <v-spacer />
-                <v-btn v-if="checkFilter !== section.check.key" icon x-small :style="{ color: 'inherit' }" :aria-label="`Show only ${checkLabel(section.check)}`" :title="`Show only ${checkLabel(section.check)}`" @click="checkFilter = section.check.key"><v-icon small>mdi-filter-outline</v-icon></v-btn>
-                <v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.checkMuted ? 'Unmute' : 'Mute'} ${checkLabel(section.check)}`" :title="`${section.checkMuted ? 'Unmute' : 'Mute'} ${checkLabel(section.check)}`" @click="toggleCheckMuted(section.check.key)"><v-icon small>{{ section.checkMuted ? 'mdi-bell-outline' : 'mdi-bell-off-outline' }}</v-icon></v-btn>
+                <help-tooltip v-if="checkFilter !== section.check.key" :text="`Show only ${checkLabel(section.check)}`"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Show only ${checkLabel(section.check)}`" v-bind="attrs" v-on="on" @click="checkFilter = section.check.key"><v-icon small>mdi-filter-outline</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip :text="`${section.checkMuted ? 'Unmute' : 'Mute'} ${checkLabel(section.check)}`"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.checkMuted ? 'Unmute' : 'Mute'} ${checkLabel(section.check)}`" v-bind="attrs" v-on="on" @click="toggleCheckMuted(section.check.key)"><v-icon small>{{ section.checkMuted ? 'mdi-bell-outline' : 'mdi-bell-off-outline' }}</v-icon></v-btn></template></help-tooltip>
                 <span v-if="section.checkSnooze" class="caption text--secondary">{{ snoozeText(section.checkSnooze) }}</span>
-                <v-btn v-if="section.checkSnooze" icon x-small :style="{ color: 'inherit' }" :aria-label="`Cancel the snooze of ${checkLabel(section.check)}`" title="Cancel the snooze of the whole check" @click="cancelSnooze(section.checkSnooze)"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn>
-                <v-btn v-else-if="!section.failure && !section.checkMuted && section.rows.length" icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${checkLabel(section.check)}`" :title="`Snooze ${checkLabel(section.check)}`" @click="openSnooze(section.check, null)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn>
+                <help-tooltip v-if="section.checkSnooze" text="Cancel the snooze of the whole check"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Cancel the snooze of ${checkLabel(section.check)}`" v-bind="attrs" v-on="on" @click="cancelSnooze(section.checkSnooze)"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip v-else-if="!section.failure && !section.checkMuted && section.rows.length" :text="`Snooze ${checkLabel(section.check)}`"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${checkLabel(section.check)}`" v-bind="attrs" v-on="on" @click="openSnooze(section.check, null)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn></template></help-tooltip>
               </div>
 
               <div v-if="section.failure" class="check-failure caption error--text">Could not be read: {{ section.failure }}. The check reads the save again when it changes.<span v-if="section.keptSnoozes"> {{ count(section.keptSnoozes) }} {{ section.keptSnoozes === 1 ? 'snooze is' : 'snoozes are' }} kept and not evaluated.</span></div>
@@ -94,9 +94,9 @@
                         </td>
                         <td class="row-actions">
                           <page-link v-if="row.link" :to="row.link" :name="cellText(row, section.check.columns[0])" />
-                          <v-btn v-if="!row.unevaluated" icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.mutedIds.has(row.id) ? 'Unmute' : 'Mute'} ${cellText(row, section.check.columns[0])}`" :title="section.mutedIds.has(row.id) ? 'Unmute this warning' : 'Mute this warning'" @click="toggleRowMuted(section.check.key, row.id)"><v-icon small>{{ section.mutedIds.has(row.id) ? 'mdi-eye-outline' : 'mdi-eye-off-outline' }}</v-icon></v-btn>
-                          <v-btn v-if="section.snoozedIds.has(row.id)" icon x-small :style="{ color: 'inherit' }" :aria-label="`Cancel the snooze of ${cellText(row, section.check.columns[0])}`" :title="snoozeOf(section, row).scope === 'check' ? 'Cancel the snooze of the whole check' : 'Cancel this snooze'" @click="cancelSnooze(snoozeOf(section, row))"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn>
-                          <v-btn v-else-if="!row.unevaluated && !section.mutedIds.has(row.id)" icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${cellText(row, section.check.columns[0])}`" title="Snooze this warning" @click="openSnooze(section.check, row)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn>
+                          <help-tooltip v-if="!row.unevaluated" :text="section.mutedIds.has(row.id) ? 'Unmute this warning' : 'Mute this warning'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.mutedIds.has(row.id) ? 'Unmute' : 'Mute'} ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="toggleRowMuted(section.check.key, row.id)"><v-icon small>{{ section.mutedIds.has(row.id) ? 'mdi-eye-outline' : 'mdi-eye-off-outline' }}</v-icon></v-btn></template></help-tooltip>
+                          <help-tooltip v-if="section.snoozedIds.has(row.id)" :text="snoozeOf(section, row).scope === 'check' ? 'Cancel the snooze of the whole check' : 'Cancel this snooze'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="snoozeOf(section, row).scope === 'check' ? `Cancel the snooze of the whole ${checkLabel(section.check)} check` : `Cancel the snooze of ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="cancelSnooze(snoozeOf(section, row))"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn></template></help-tooltip>
+                          <help-tooltip v-else-if="!row.unevaluated && !section.mutedIds.has(row.id)" text="Snooze this warning"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="openSnooze(section.check, row)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn></template></help-tooltip>
                         </td>
                       </tr>
                     </template>
@@ -174,6 +174,7 @@
 import { mapGetters, mapState } from 'vuex'
 
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -232,7 +233,7 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,

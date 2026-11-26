@@ -26,6 +26,7 @@ const D = 'src/renderer/utilities/procurement-data.js'
 const C = 'src/renderer/components/production/ProcurementManifest.vue'
 const P = 'src/renderer/pages/production.vue'
 const K = 'src/renderer/utilities/capabilities.js'
+const G = 'src/renderer/utilities/guide/production.js'
 const FILES = { [U]: 'procurement-manifest', [D]: 'procurement-data', [K]: 'capabilities' }
 const NAMES = ['csv-cell', 'procurement-manifest', 'procurement-data', 'component-calc', 'design-data', 'provenance', 'production', 'minerals', 'capabilities']
 const NO_SAVES = process.argv.includes('--no-saves')
@@ -1222,10 +1223,10 @@ const templates = (ctx) => {
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const text = ctx.componentText
+  const guide = ctx.guideText
   const page = ctx.pageText
   const summary = (text.match(/class="panel procurement-manifest" data-summary="([^"]*)"/) || [])[1]
-  const foot = (text.match(/<div class="panel-foot caption text--secondary">([\s\S]*?)<\/div>/) || [])[1]
-  const voice = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
+  const voice = /\b(?:I|me|my|you|your|yours|we|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
   add('template: the panel is a top-level panel with a data-summary of a sentence or two and no figure that changes', () => {
     assert.ok(summary, 'no data-summary')
@@ -1235,10 +1236,11 @@ const templates = (ctx) => {
     return true
   })
 
-  add('template: the summary and the foot are impersonal (no I, you or we)', () => {
-    assert.ok(foot && foot.trim().length > 0, 'no foot')
+  add('template: the summary, guide and template are impersonal (no I, you or we)', () => {
+    assert.ok(text.includes('<section-guide topic="production.procurement" />'), 'missing procurement section guide')
+    assert.ok(/classes are allocated in the order listed/i.test(guide), 'guide does not state plan allocation order')
     assert.ok(!voice.test(summary), summary)
-    assert.ok(!voice.test(foot), (foot.match(voice) || [])[0])
+    assert.ok(!voice.test(guide), (guide.match(voice) || [])[0])
     assert.ok(!voice.test((text.match(/<template>[\s\S]*<\/template>/) || [''])[0].replace(/\{\{[^}]*\}\}/g, '').replace(/data-[a-z-]+="[^"]*"/g, '')))
 
     return true
@@ -1737,7 +1739,7 @@ const MUTATIONS = [
   { name: 'the sizes of the tons not passed on', file: C, find: 'components: this.procurement.components,', replace: 'components: {},', fails: ['component'] },
   { name: 'the panel without a data-summary', file: C, find: 'class="panel procurement-manifest" data-summary="', replace: 'class="panel procurement-manifest" data-sum="', fails: ['template'] },
   { name: 'the data-summary with a figure', file: C, find: 'data-summary="Find component shortages for a batch of hulls', replace: 'data-summary="Find component shortages for a batch of 100 hulls', fails: ['template'] },
-  { name: 'the foot speaking to a person', file: C, find: 'The classes are served in the order listed', replace: 'Your classes are served in the order listed', fails: ['template'] },
+  { name: 'the guide speaking to a person', file: G, find: 'classes are allocated in the order listed', replace: 'your classes are allocated in the order listed', fails: ['template'] },
   { name: 'the CSV button gone', file: C, find: ' data-manifest-csv @click="downloadCsv"', replace: '', fails: ['template'] },
   { name: 'the copy button gone', file: C, find: ' data-manifest-copy @click="copyText"', replace: '', fails: ['template'] },
   { name: 'the claims without a mark', file: C, find: '<provenance-mark rule="production.procurementReservations" />', replace: '', fails: ['template'] },
@@ -1806,7 +1808,7 @@ const TEXTS = {}
 const textOf = (file) => (TEXTS[file] = TEXTS[file] || fs.readFileSync(path.join(root, file), 'utf8'))
 
 const sourcesOf = (mutant) => {
-  const sources = Object.fromEntries([U, D, C, P, K].map((file) => [file, textOf(file)]))
+  const sources = Object.fromEntries([U, D, C, P, K, G].map((file) => [file, textOf(file)]))
 
   if (mutant) {
     sources[mutant.file] = patched(mutant.file, sources[mutant.file], mutant.find, mutant.replace)
@@ -1822,7 +1824,7 @@ const contextOf = async (sources) => {
   const componentOptions = await loadPage(COMPONENT_NAME, { stubs: STUBS, sources: { [COMPONENT_NAME]: sources[C], ...moduleSources } })
   const pageOptions = await loadPage('pages/production', { stubs: STUBS, sources: { 'pages/production': sources[P], ...moduleSources } })
 
-  return { m, componentOptions, pageOptions, componentText: sources[C], pageText: sources[P] }
+  return { m, componentOptions, pageOptions, componentText: sources[C], guideText: sources[G], pageText: sources[P] }
 }
 
 const runStatements = async (statements, keys = null) => {

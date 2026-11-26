@@ -42,6 +42,7 @@ const SURVEY_CLASS = 63083
 
 const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
+  commandersGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'commanders.js'),
   navalHierarchy: path.join(root, 'src', 'renderer', 'utilities', 'naval-hierarchy.js'),
   hierarchyExport: path.join(root, 'src', 'renderer', 'utilities', 'hierarchy-export.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
@@ -567,8 +568,9 @@ const slotsOf = (block) => {
   return (name, item) => flat(table.data.scopedSlots[name]({ item }))
 }
 
-check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-rank-above note of the post and the mark of the roster\'s assignment from its own template, and the footer of the ships panel states the rule, including that a save without the setting gives no captain rank', async (w) => {
+check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-rank-above note of the post and the mark of the roster\'s assignment from its own template, and the section guide states the rule, including that a save without the setting gives no captain rank', async (w) => {
   const text = w.texts.commandersPage
+  const guide = w.texts.commandersGuide
   const ships = slotsOf(blockOf(text, '<v-data-table v-if="visibleShipRows.length"', '</v-data-table>'))
   const ship = (flag) => ships('item.ship', { ship: { ShipName: 'Hauler', ClassName: 'H50M', FleetName: 'First', SystemID: 0, SystemName: '', ShipSeniorCO: flag } })
   const post = (seniorCO) => ships('item.post', { post: { post: 'captain', label: 'Mining', level: 4, seniorCO }, postResult: null })
@@ -594,13 +596,7 @@ check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-r
   assert.ok(!/Senior CO/.test(assigned({ CommandType: 3, AssignmentSeniorCO: null })), 'a governor carries no mark')
   assert.equal(assigned({ CommandType: 0, AssignmentSeniorCO: 1 }), 'Unassigned', 'an unassigned officer is only said so')
 
-  const foot = blockOf(text.slice(text.indexOf('suggestionView === \'ships\'')), '<div class="panel-foot caption text--secondary">', '</div>')
-
-  assert.ok(/^<div class="panel-foot caption text--secondary">\s*Use it to /.test(foot), 'the footer opens with what the panel is for')
-  assert.ok(/the rank the class requires, which already includes the class's Senior CO option, and one rank higher for a ship set to Senior CO/.test(foot), 'it states the captain\'s rank rule')
-  assert.ok(/the science officer's rank does not move with it/.test(foot), 'and that the science officer\'s rank stays')
-  assert.ok(/has no rank to ask for, so it is listed as one that cannot be rated/.test(foot), 'and what a flagged ship at the highest rank is')
-  assert.ok(/A save that does not store a ship's Senior CO setting leaves its captain's rank unknown/.test(foot), 'and that a ship whose setting the save does not hold has no captain rank, never the class\'s')
+  assert.ok(/Senior CO ships raise the captain\\'s rank by one unless the class is already at the highest rank or the setting is missing, which puts the ship in Cannot be rated\./.test(guide), 'it states the captain\'s Senior CO rank rule and missing or highest-rank exclusions')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -624,8 +620,8 @@ const FAULTS = [
   { name: 'the ships table draws a mark for any flag but 0', target: 'commandersPage', from: '<span v-if="item.ship.ShipSeniorCO === 1">', to: '<span v-if="item.ship.ShipSeniorCO !== 0">', fails: ['text'] },
   { name: 'the post cell does not say the rank is one above the class', target: 'commandersPage', from: '<span v-if="item.post.seniorCO"> · one above the class</span>', to: '', fails: ['text'] },
   { name: 'the roster draws no mark of the ship\'s flag', target: 'commandersPage', from: '<span v-if="item.AssignmentSeniorCO === 1"> · Senior CO ship</span>', to: '', fails: ['text'] },
-  { name: 'the footer states no rule of the flag', target: 'commandersPage', from: 'and one rank higher for a ship set to Senior CO', to: 'and no rank higher', fails: ['text'] },
-  { name: 'the footer says nothing of a save that does not store the setting', target: 'commandersPage', from: 'A save that does not store a ship\'s Senior CO setting leaves its captain\'s rank unknown, since the setting could have raised it by one, so the ship is listed under those that cannot be rated. ', to: '', fails: ['text'] },
+  { name: 'the guide states no rule of the flag', target: 'commandersGuide', from: 'Senior CO ships raise the captain\\\'s rank by one', to: 'Senior CO ships keep the class rank', fails: ['text'] },
+  { name: 'the guide says nothing of a save that does not store the setting', target: 'commandersGuide', from: 'or the setting is missing, which puts the ship in Cannot be rated.', to: 'which stops progression.', fails: ['text'] },
   { name: 'the ranks of a save lose the flag group\'s column', target: 'capabilities', from: '\'FCT_Ship.ShipSeniorCO\']) }),', to: '\'FCT_Ship.ShipSeniorCO_\']) }),', fails: ['capability'] },
   { name: 'the registry declares the flag as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  { item: \'AE-308-07\', readBy: \'AE-302-11\', table: \'FCT_Ship\', columns: [\'ShipSeniorCO\'] },', fails: ['capability'] },
   { name: 'the hierarchy read requires the flag column again', target: 'navalHierarchy', from: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'GameID\', \'RaceID\'],', to: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'ShipSeniorCO\', \'GameID\', \'RaceID\'],', fails: ['export'] },

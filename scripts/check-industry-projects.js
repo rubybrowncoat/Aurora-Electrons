@@ -60,6 +60,7 @@ const FILES = {
   commandersUtil: renderer('utilities', 'commanders.js'),
   capabilities: renderer('utilities', 'capabilities.js'),
   glossary: renderer('utilities', 'glossary.js'),
+  productionGuide: renderer('utilities', 'guide', 'production.js'),
   productionPage: renderer('pages', 'production.vue'),
   technologiesPage: renderer('pages', 'technologies.vue'),
   commandersPage: renderer('pages', 'commanders.vue'),
@@ -881,28 +882,23 @@ check('registry', 'the capability registry no longer declares the No Research co
   assert.equal(input('/commanders', 'projects').optional, false, 'and the projects of the Commanders page')
 })
 
-check('text', 'the Industry panel foot says what the line under a development job holds and which capacity the projects draw on, the manifest foot says how the projects count, the page help of /production, /technologies and /commanders says the same, and each new sentence is in the impersonal voice with no release number', async (w) => {
-  const production = w.texts.productionPage
-  const foot = production.slice(production.indexOf('<div class="panel-foot caption text--secondary">\n            Use it to spot stalled work and shortages.'))
+check('text', 'the Production section guide says what the line under a development job holds and how the manifest counts projects, the page help of /production, /technologies and /commanders matches, and each sentence is in the impersonal voice with no release number', async (w) => {
+  const guide = w.texts.productionGuide
 
-  assert.ok(foot.startsWith('<div class="panel-foot caption text--secondary">'), 'the Industry panel has a foot that opens "Use it to"')
-  assert.ok(/An Engineering, Ordnance or Ground Unit Project develops a component, missile or ground unit class the race designed, for twice its stored development cost, and draws on construction capacity \(ordnance capacity for an Ordnance Project\); the line under the job gives the item, its cost and its minerals\./.test(foot.slice(0, 2400)), 'the foot says what a development project is and which capacity it draws on')
-
-  const manifest = w.texts.manifestView
-
-  assert.ok(/A queued Engineering Project counts as a component project, because each unit it completes goes into the colony's stock; an Ordnance Project and a Ground Unit Project are counted by kind above the table and are not supply\./.test(manifest), 'the manifest foot says how each project counts')
+  assert.ok(/Engineering, Ordnance, and Ground Unit Projects develop designed items normally at twice the stored development cost \(the line under the job states the exact stored cost\), with Ordnance Projects drawing ordnance capacity\./.test(guide), 'the Work in progress guide says what a development project is and which capacity it draws on')
+  assert.ok(/Queued Engineering Projects count as component supply because completed units enter stock, whereas Ordnance and Ground Unit Projects are summarized separately above the table\./.test(guide), 'the Procurement guide says how each project counts')
 
   const { glossary: g, 'research-data': data, 'procurement-manifest': pm } = await w.modules()
   const help = (route) => g.PAGE_HELP[route].usage.join('\n')
 
-  assert.ok(/Engineering, Ordnance and Ground Unit Projects are listed with the item they develop, their cost \(twice its development cost\) and their minerals; the procurement manifest counts an Engineering Project as component supply and the other two by kind\./.test(help('/production')), 'the page help of Production')
-  assert.ok(/A race that starts no research projects has no Research suggestions, and the table says so\./.test(help('/commanders')), 'the page help of Commanders')
-  assert.ok(/A notice at the top says when the race starts no research projects: idle labs are then not flagged, and the race develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on Production\./.test(help('/technologies')), 'the page help of the Research page')
+  assert.ok(/Work in progress lists each job with its status and finish/.test(help('/production')), 'the page help of Production')
+  assert.ok(/Better assignments switches between Governor improvements, Specialist ships, Light naval ships and Research/.test(help('/commanders')), 'the page help of Commanders')
+  assert.ok(/The view toggle switches between Fields, Lines and Path/.test(help('/technologies')), 'the page help of the Research page')
 
-  const sentences = [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 }), foot.slice(0, 2400), manifest.slice(manifest.indexOf('<div class="panel-foot caption')), help('/production'), help('/technologies'), help('/commanders'), text('technologiesPage', w), text('commandersPage', w)]
+  const sentences = [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 }), guide, help('/production'), help('/technologies'), help('/commanders'), text('technologiesPage', w), text('commandersPage', w)]
 
   for (const sentence of sentences) {
-    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence.replace(/<[^>]*>/g, '').replace(/Use it to/g, '')), `in the impersonal voice: ${sentence.slice(0, 120)}`)
+    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence.replace(/<[^>]*>/g, '')), `in the impersonal voice: ${sentence.slice(0, 120)}`)
   }
 
   for (const sentence of [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 })]) {
@@ -920,9 +916,9 @@ const IDLE_EXEMPT = 'const exempt = await noResearchOf(ctx)\n\n      if (exempt 
 const DEAD_EXEMPT = 'const exempt = await noResearchOf(ctx)\n\n      if (exempt === true) {\n        return []\n      }\n\n      const projects = await researchProjects(ctx, DEAD)'
 const TERMS_LINE = 'terms: isDevelopmentType(project.ProductionType) ? this.developmentLine(project) : \'\','
 const TERMS_ELEMENT = '<div v-if="item.terms" class="caption text--secondary" data-industry-terms>{{ item.terms }}</div>'
-const FOOT_SENTENCE = 'An Engineering, Ordnance or Ground Unit Project develops a component, missile or ground unit class the race designed, for twice its stored development cost, and draws on construction capacity (ordnance capacity for an Ordnance Project); the line under the job gives the item, its cost and its minerals. '
+const FOOT_SENTENCE = 'Engineering, Ordnance, and Ground Unit Projects develop designed items normally at twice the stored development cost (the line under the job states the exact stored cost), with Ordnance Projects drawing ordnance capacity.'
 const MANIFEST_ELEMENT = '<div v-if="developmentText" class="caption text--secondary" data-manifest-projects>'
-const MANIFEST_FOOT = 'A queued Engineering Project counts as a component project, because each unit it completes goes into the colony\'s stock; an Ordnance Project and a Ground Unit Project are counted by kind above the table and are not supply. '
+const MANIFEST_FOOT = 'Queued Engineering Projects count as component supply because completed units enter stock, whereas Ordnance and Ground Unit Projects are summarized separately above the table.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -952,7 +948,7 @@ const FAULTS = [
   { name: 'the page reads the development items of no race', target: 'productionPage', from: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: this.RaceID })', to: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['jobs'] },
   { name: 'the element of the line is not marked', target: 'productionPage', from: TERMS_ELEMENT, to: '<div v-if="item.terms" class="caption text--secondary">{{ item.terms }}</div>', fails: ['render'] },
   { name: 'the element of the line is drawn for every job', target: 'productionPage', from: TERMS_ELEMENT, to: '<div class="caption text--secondary" data-industry-terms>{{ item.terms }}</div>', fails: ['render'] },
-  { name: 'the Industry foot leaves the development projects out', target: 'productionPage', from: FOOT_SENTENCE, to: '', fails: ['text'] },
+  { name: 'the Industry guide leaves the development projects out', target: 'productionGuide', from: FOOT_SENTENCE, to: 'Projects develop designed items.', fails: ['text'] },
   { name: 'the procurement loader leaves the Engineering Projects out', target: 'procData', from: 'const PROJECT_TYPES = [COMPONENT_PROJECT, PRODUCTION_TYPE.ENGINEERING_PROJECTS, ', to: 'const PROJECT_TYPES = [COMPONENT_PROJECT, ', fails: ['manifest-read'] },
   { name: 'the procurement loader leaves the Ground Unit Projects out', target: 'procData', from: ', PRODUCTION_TYPE.GROUND_UNIT_PROJECTS]', to: ']', fails: ['manifest-read'] },
   { name: 'the procurement loader drops the production type of a row', target: 'procData', from: 'productionType: numberOrNull(row.ProductionType), ', to: '', fails: ['manifest-read'] },
@@ -966,7 +962,7 @@ const FAULTS = [
   { name: 'the text leaves the note out', target: 'manifest', from: 'lines.push(development)', to: 'void development', fails: ['manifest'] },
   { name: 'the manifest draws the note in an element not marked', target: 'manifestView', from: MANIFEST_ELEMENT, to: '<div v-if="developmentText" class="caption text--secondary">', fails: ['manifest-view'] },
   { name: 'the manifest draws the note always', target: 'manifestView', from: MANIFEST_ELEMENT, to: '<div class="caption text--secondary" data-manifest-projects>', fails: ['manifest-view'] },
-  { name: 'the manifest foot leaves the projects out', target: 'manifestView', from: MANIFEST_FOOT, to: '', fails: ['text'] },
+  { name: 'the manifest guide leaves the projects out', target: 'productionGuide', from: MANIFEST_FOOT, to: 'Projects are summarized separately.', fails: ['text'] },
   { name: 'the setting is read from the wrong end', target: 'researchData', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 0', fails: ['no-research', 'no-research-pages'] },
   { name: 'a stored NULL is read as the setting off', target: 'researchData', from: 'value: flagOfStored(rows[0].NoResearchProjects)', to: 'value: Boolean(rows[0].NoResearchProjects)', fails: ['no-research', 'no-research-pages'] },
   { name: 'a save without the column is read as the setting off', target: 'researchData', from: 'names.has(name))) {\n    return NO_RESEARCH_UNREAD', to: 'names.has(name))) {\n    return { read: true, value: false }', fails: ['no-research', 'no-research-pages'] },
@@ -987,8 +983,8 @@ const FAULTS = [
   { name: 'the Commanders read is not an optional input', target: 'capabilities', from: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\',', fails: ['registry'] },
   { name: 'the column is declared unread again', target: 'capabilities', from: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', to: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-09\', table: \'FCT_Race\', columns: Object.freeze([\'NoResearchProjects\']) }),\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', fails: ['registry'] },
   { name: 'the development items are a required read of the Production page', target: 'capabilities', from: '\'/production\': (key) => key === \'developments\',', to: '\'/production\': (key) => key === \'none\',', fails: ['registry'] },
-  { name: 'the page help of Production says nothing of the projects', target: 'glossary', from: 'Engineering, Ordnance and Ground Unit Projects are listed with the item they develop, their cost (twice its development cost) and their minerals; the procurement manifest counts an Engineering Project as component supply and the other two by kind.', to: 'Projects are listed.', fails: ['text'] },
-  { name: 'the page help of Commanders says nothing of the race with no research', target: 'glossary', from: ' A race that starts no research projects has no Research suggestions, and the table says so.', to: '', fails: ['text'] },
+  { name: 'the page help of Production says nothing of Work in progress', target: 'glossary', from: 'Work in progress lists each job with its status and finish; Search narrows it, a colony name focuses the page on that colony, and the chip Show every colony clears the focus.', to: 'Projects are listed.', fails: ['text'] },
+  { name: 'the page help of Commanders says nothing of Better assignments', target: 'glossary', from: 'Better assignments switches between Governor improvements, Specialist ships, Light naval ships and Research, listing posts where an unassigned officer scores higher than the current holder; rows are independent alternatives rather than a single allocation plan.', to: 'Assignments are listed.', fails: ['text'] },
   { name: 'the Industry read keeps the rows the game\'s loader skips', target: 'productionPage', from: ' and ${loadedProject()}`)', to: '`)', fails: ['loader'] },
   { name: 'the Engineering items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS}`', fails: ['loader'] },
   { name: 'the Ordnance items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS}`', fails: ['loader'] },

@@ -536,7 +536,7 @@ add('structure', 'the registered rule of the warning names the stored values it 
   ;['FCT_Contacts.ContactType', 'FCT_Contacts.ContactID', 'FCT_Contacts.ContactRaceID', 'FCT_Contacts.SystemID', 'FCT_Contacts.LastUpdate', 'FCT_Game.GameTime', 'FCT_AlienRace.ContactStatus'].forEach((column) => assert.ok(named.has(column), `the rule's structure does not name ${column}`))
 })
 
-const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|mine|you|your|yours|we|us|our|ours)\b/i
+const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|you|your|yours|we|us|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 add('voice', 'the rule, its note and the words of the counts, of the empires and of the flyout line speak in no first or second person', (ctx) => {
   const rule = ctx.provenance.getRule('warnings.intruders')

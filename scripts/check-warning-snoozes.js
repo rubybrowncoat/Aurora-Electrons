@@ -1201,7 +1201,7 @@ check('stamps-read', 'the identity stamp of an object is its class and construct
 })
 
 check('voice', 'what the page says of a snooze is impersonal: no I, me, my, mine, you, your, we or our in a note, an ended reason, the words of the lines over the rows listed apart or the page\'s text', 'unit', ({ m }) => {
-  const pronoun = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
+  const pronoun = /\b(?:I|me|my|you|your|yours|we|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
   const strings = [...Object.values(m.snoozes.NOTES), ...Object.values(m.snoozes.ENDED), ...Object.values(m.common.SEPARATOR_WORDS), m.snoozes.untilText(rec(), String), m.snoozes.untilText(checkRec(), String), m.snoozes.untilText(rec({ until: { kind: 'date', expiresAt: 5 } }), (seconds) => `day ${seconds}`), m.snoozes.untilText(rec({ until: { kind: 'material', signature: 'a' } }), String)]
   const page = fs.readFileSync(path.join(m.pages, 'warnings.vue'), 'utf8')
   const template = page.slice(page.indexOf('<template>'), page.indexOf('</template>\n\n<script>'))

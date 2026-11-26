@@ -102,7 +102,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: [],
-  note: 'The checklist reads no ship, fleet or boarding-party state. The sample save has no table of boarding parties, and the fire-control tables are not read for this checklist.',
+  note: 'The checklist reads only event rows and does not inspect ships, fleets, boarding parties, or fire-control tables.',
 })
 
 // ---- Reading --------------------------------------------------------------------------------------------------------

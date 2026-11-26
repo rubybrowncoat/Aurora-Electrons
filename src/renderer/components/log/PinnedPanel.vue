@@ -3,9 +3,10 @@
     <div class="panel-head">
       <div class="subtitle-2">Pinned <span v-if="!unavailable" class="caption text--secondary">{{ count(entries.length) }} on this branch</span></div>
     </div>
+    <section-guide topic="log.pinned" />
     <div v-if="unavailable" class="pa-4 text--secondary" role="status">Pins are unavailable: {{ unavailable }} Nothing is written to them until they can be read.</div>
     <div v-else-if="!entries.length" class="pa-4 text--secondary">No events are pinned on this branch. Pin an event with the pin button on its row or in its full message.</div>
-    <div v-else class="pin-list">
+    <div v-else v-guide-anchor="'log.pinned.list'" class="pin-list">
       <div v-for="entry in entries" :key="entry.pin.id" class="pin-entry">
         <div class="pin-heading">
           <v-icon small class="mr-1">mdi-pin</v-icon>
@@ -24,17 +25,16 @@
       </div>
     </div>
     <div v-if="message" class="px-4 pb-2 error--text caption" role="alert">{{ message }}</div>
-    <div class="panel-foot caption text--secondary">
-      Use it to return to the events worth watching and to see whether the open save still holds them. A pin holds a copy, so the event stays readable after the save no longer holds it. Each pin shows whether the open save still holds the event, carries a note of its own and can be unpinned. A pin finds its event by its content (the time, type, message and places), never by its place in the save. One pin covers a group of identical events. A pin on this branch is shown only with this campaign and race, and a branch forked later starts with the pins of the events that had happened by the fork.
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import countFormat from '../../mixins/count-format'
 
 // The Pinned panel of the Game Log. `entries` are the branch's pins as the page worked them out ({ pin, state, stateText, row, date, type, message, places }, `row` the event in the open save to read in full, if any); `unavailable` is why the pins cannot be read, or ''; `message` the last refusal.
 export default {
+  components: { SectionGuide },
   mixins: [countFormat],
   props: {
     entries: { type: Array, required: true },
@@ -48,14 +48,9 @@ export default {
 .pinned {
   .panel-head {
     gap: 8px 20px;
-    padding: 10px 16px;
+    padding: 10px 56px 10px 16px;
     font-size: inherit;
     line-height: inherit;
-  }
-
-  .panel-foot {
-    padding: 8px 16px 12px;
-    border-top: 1px solid var(--ae-border);
   }
 
   .pin-list {

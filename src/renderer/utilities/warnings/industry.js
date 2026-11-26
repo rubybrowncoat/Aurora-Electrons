@@ -181,7 +181,7 @@ export const checks = checksOf([
       verification: 'estimated',
       versions: ['3.3.x'],
       structure: ['FCT_PopulationInstallations.Amount', 'FCT_Population.Efficiency, Population', 'FCT_GroundUnitTraining.TaskPercentage'],
-      note: 'Only ground force construction complexes (installation type 17) count. Their installed amount is converted to decimal and floored before multiplying by efficiency and the unallocated share. Raw fractional inventory is shown separately and does not imply productive capacity. Missing count, efficiency, population or task share leaves the condition unevaluated.',
+      note: 'Only ground force construction complexes count. Their installed amount is floored before multiplying by efficiency and the unallocated share. Raw fractional inventory is shown separately and does not add productive capacity. Missing count, efficiency, population or task share leaves the condition unevaluated.',
       assumptions: ['The warning uses efficiency-scaled complex equivalents, not a full build-point rate; a remainder above 0.005 equivalents is idle, and a colony with no people is excluded.'],
     },
     columns: [

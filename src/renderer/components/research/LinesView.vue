@@ -1,32 +1,34 @@
 <template>
   <div class="lines-view">
-    <div class="d-flex align-center flex-wrap mb-2">
+    <div class="d-flex align-center flex-wrap mb-4">
       <v-switch :input-value="hideFinished" label="Hide finished lines" dense hide-details class="mt-0 mr-6" @change="(value) => $emit('set-hide-finished', !!value)" />
       <span class="legend">
         <span v-for="item in legend" :key="item.status" class="legend-item"><span class="pip" :class="item.status" />{{ item.label }}</span>
       </span>
     </div>
-    <div class="caption text--secondary mb-4">A line is one kind of upgrade: each square is a level, cheapest first. A slim square comes free with the level before it.</div>
 
     <v-card v-for="group in groups" :key="group.field.ResearchFieldID" class="panel" data-summary="Review the field's upgrade lines, their levels and the next technology in each line." elevation="1">
       <div class="panel-head">
         <span><span class="abbreviation mr-2">{{ group.field.Abbreviation }}</span>{{ group.field.FieldName }}</span>
         <span class="caption text--secondary">{{ group.lines.length }} {{ group.lines.length === 1 ? 'line' : 'lines' }}</span>
       </div>
-      <div v-for="line in group.lines" :key="line.typeId" class="line">
-        <div class="line-name">
-          <div class="font-weight-medium">{{ line.name }}<page-link v-if="techViews[line.typeId]" class="ml-1" :to="linkTo.shipyards({ view: techViews[line.typeId] })" :name="line.name" /></div>
-          <div class="caption text--secondary">{{ line.done }} of {{ line.total }}<span v-if="line.best"> · now {{ line.best.name }}</span></div>
-        </div>
-        <div class="pips">
-          <button v-for="tech in line.techs" :key="tech.id" type="button" class="pip" :class="[research.info.get(tech.id).status, { auto: tech.automatic }]" :title="pipTitle(tech)" :aria-label="pipTitle(tech)" @click="$emit('select-tech', tech.id)" />
-        </div>
-        <div class="line-next caption">
-          <template v-if="line.next">
-            <a class="tech-link font-weight-medium" @click="$emit('select-tech', line.next.id)">{{ line.next.name }}</a>
-            <div class="text--secondary">{{ nextNote(line.next) }}<provenance-mark v-if="nextResult(line.next)" :result="nextResult(line.next)" /></div>
-          </template>
-          <span v-else class="text--secondary">Every level researched</span>
+      <section-guide topic="technologies.lines" :label="group.field.FieldName" />
+      <div v-guide-anchor="'technologies.lines.rows'">
+        <div v-for="line in group.lines" :key="line.typeId" class="line">
+          <div class="line-name">
+            <div class="font-weight-medium">{{ line.name }}<page-link v-if="techViews[line.typeId]" class="ml-1" :to="linkTo.shipyards({ view: techViews[line.typeId] })" :name="line.name" /></div>
+            <div class="caption text--secondary">{{ line.done }} of {{ line.total }}<span v-if="line.best"> · now {{ line.best.name }}</span></div>
+          </div>
+          <div class="pips">
+            <help-tooltip v-for="tech in line.techs" :key="tech.id" :text="pipTitle(tech)"><template #activator="{ on, attrs }"><button type="button" class="pip" :class="[research.info.get(tech.id).status, { auto: tech.automatic }]" :aria-label="pipTitle(tech)" v-bind="attrs" v-on="on" @click="$emit('select-tech', tech.id)" /></template></help-tooltip>
+          </div>
+          <div class="line-next caption">
+            <template v-if="line.next">
+              <a class="tech-link font-weight-medium" @click="$emit('select-tech', line.next.id)">{{ line.next.name }}</a>
+              <div class="text--secondary">{{ nextNote(line.next) }}<provenance-mark v-if="nextResult(line.next)" :result="nextResult(line.next)" /></div>
+            </template>
+            <span v-else class="text--secondary">Every level researched</span>
+          </div>
         </div>
       </div>
     </v-card>
@@ -40,12 +42,14 @@ import { linkTo } from '../../utilities/deep-links'
 import { isKnownNumber } from '../../utilities/math'
 import { ACTIVE, AVAILABLE, BLOCKED, DONE, LOCKED, pathRpResult, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
 import { SHIPYARD_TECH_VIEWS } from '../../utilities/shipyard-growth'
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
 export default {
   name: 'LinesView',
-  components: { PageLink, ProvenanceMark },
+  components: { HelpTooltip, PageLink, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     research: { type: Object, required: true },

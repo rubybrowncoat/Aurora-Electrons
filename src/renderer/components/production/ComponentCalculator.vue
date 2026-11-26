@@ -7,28 +7,31 @@
         <v-btn small text :disabled="!hasEdits" @click="resetStock">Reset stock</v-btn>
       </span>
     </div>
+    <section-guide topic="production.component-calculator" />
     <wip-notice title="The component calculator" panel />
     <div v-if="!classes.length" class="pa-4 text--secondary">The race has no ship class to take components from.</div>
     <div v-else-if="!colonies.length" class="pa-4 text--secondary">The race has no colony with construction capacity to build components.</div>
     <template v-else>
-      <div class="calculator-form">
+      <div v-guide-anchor="'production.component-calculator.form'" class="calculator-form">
         <v-autocomplete :value="chosenClass" :items="classItems" item-text="text" item-value="id" label="Ship class" dense outlined hide-details style="max-width: 300px" @input="classId = $event" />
         <v-autocomplete :value="chosenColony" :items="colonies" item-text="name" item-value="id" label="Colony" dense outlined hide-details style="max-width: 240px" @input="populationId = $event" />
         <v-text-field v-model="hulls" label="Hulls" type="number" min="1" step="1" dense outlined hide-details :error="hullCount === null" style="max-width: 110px" />
         <v-text-field v-model="deadline" label="Deadline, days from now" type="number" min="1" dense outlined hide-details :error="deadlineDays === null" style="max-width: 200px" />
         <span class="caption text--secondary">{{ deadlineDate }}</span>
       </div>
-      <div class="px-4">
-        <stat-tiles :tiles="tiles" compact />
-      </div>
-      <div class="px-4 pb-2">
-        <v-progress-linear v-if="computing" indeterminate height="2" class="mb-2" />
-        <div v-for="line in verdict" :key="line.text" class="verdict" :class="line.tone ? `${line.tone}--text` : ''">
-          <v-icon small :color="line.tone" class="mr-1">{{ line.icon }}</v-icon>{{ line.text }}<router-link v-if="line.mineral" :to="mineralLink(line.mineral)" class="ml-1">{{ line.mineral.name }} in the Mineral Breakdown</router-link>
+      <div v-guide-anchor="'production.component-calculator.verdict'">
+        <div class="px-4">
+          <stat-tiles :tiles="tiles" compact />
         </div>
-        <div v-for="text in effects" :key="text" class="caption text--secondary">{{ text }}</div>
+        <div class="px-4 pb-2">
+          <v-progress-linear v-if="computing" indeterminate height="2" class="mb-2" />
+          <div v-for="line in verdict" :key="line.text" class="verdict" :class="line.tone ? `${line.tone}--text` : ''">
+            <v-icon small :color="line.tone" class="mr-1">{{ line.icon }}</v-icon>{{ line.text }}<router-link v-if="line.mineral" :to="mineralLink(line.mineral)" class="ml-1">{{ line.mineral.name }} in the Mineral Breakdown</router-link>
+          </div>
+          <div v-for="text in effects" :key="text" class="caption text--secondary">{{ text }}</div>
+        </div>
       </div>
-      <v-data-table :headers="headers" :items="rows" item-key="componentId" dense hide-default-footer :items-per-page="-1" no-data-text="The class mounts no component.">
+      <v-data-table v-guide-anchor="'production.component-calculator.table'" :headers="headers" :items="rows" item-key="componentId" dense hide-default-footer :items-per-page="-1" no-data-text="The class mounts no component.">
         <template #[`item.name`]="{ item }">
           <div class="py-1 text-no-wrap">{{ item.name }}</div>
         </template>
@@ -40,7 +43,7 @@
         </template>
         <template #[`item.units`]="{ item }">
           <span v-if="item.buildable === true">{{ count(item.units) }}</span>
-          <span v-else class="text--secondary" :title="item.buildable === false ? item.why : item.missing.join('; ')">—</span>
+          <help-tooltip v-else :text="item.buildable === false ? item.why : item.missing.join('; ')"><template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">—</span></template></help-tooltip>
         </template>
         <template #[`item.bp`]="{ item }">
           <span v-if="item.buildable === true">{{ count(item.bp) }}</span>
@@ -54,16 +57,18 @@
           <span class="caption text--secondary">{{ item.note }}</span>
         </template>
       </v-data-table>
+      <div class="px-4 pb-3 pt-2 caption text--secondary">
+        Other colonies' stock is not counted. Edited stock figures are temporary assumptions dropped when the save is reloaded.
+      </div>
     </template>
-    <div class="panel-foot caption text--secondary">
-      Use it to test how a different stock or deadline changes the share of construction a colony needs. Stock held is used once across all the hulls together. The rest is built by one project for each component, which draws on the construction capacity and the shared minerals. A row the save leaves without an amount is not known. A figure typed over it is an assumption, dropped when the save is read again. The share needed is the least that finishes every project by the deadline in the production forecast. It is marked "at most" when sampled over a wide range and "at least" when above the whole capacity. Where the search is not settled, the panel says so instead of saying the colony cannot do it. Armour, missile engines, civilian-line components, prototypes and obsolete components are built with the hull, and a component the race has not researched cannot be built by a project. None of them is in the share. Stock at other colonies is not counted.
-    </div>
   </v-card>
 </template>
 
 <script>
 import { mapGetters } from 'vuex'
 
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import WipNotice from '../page/WipNotice.vue'
@@ -106,7 +111,7 @@ const wholeNumber = (text) => {
 
 export default {
   name: 'ComponentCalculator',
-  components: { ProvenanceMark, StatTiles, WipNotice },
+  components: { HelpTooltip, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
   mixins: [countFormat],
   props: {
     // What the page read: { classes, parts, stock, minerals } as `sourcesOf` shapes them.

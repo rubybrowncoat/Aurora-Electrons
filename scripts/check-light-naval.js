@@ -407,7 +407,7 @@ check('names', 'the production type 2 and the idle capacity column read Light Na
 
   assert.ok(/light naval installations/.test(evidence.note) && !/fighter/i.test(evidence.note), 'its evidence names light naval installations')
   assert.ok(rule.structure.some((text) => /FighterProductionValue \(the Light Naval Factory, installation 35\)/.test(text)), `the capacity rule names installation 35: ${rule.structure.join(' | ')}`)
-  assert.ok(/light naval/.test(rule.note) && /installation 35/.test(rule.note) && !/fighter/i.test(rule.note.replace(/FighterProduction(Value)?/g, '')), 'the capacity rule\'s note says light naval and gives the stored column names once')
+  assert.ok(/light naval/.test(rule.note) && /Light Naval Factory/.test(rule.note) && !/fighter/i.test(rule.note), 'the capacity rule\'s note says light naval and names Light Naval Factory without fighter jargon')
   assert.deepEqual(terms.inputs.missing, ['the race\'s light naval production', 'the light naval rating of the installations'], 'a missing capacity names the light naval terms')
   assert.deepEqual(declared(w.texts.productionPage, 'CAPACITY_WORDS', '}'), { construction: 'construction', ordnance: 'ordnance', fighter: 'light naval' }, 'the Production page words the capacity kinds, the light naval one by its name and not by the id of its stored columns')
   assert.ok(!/\$\{category\}/.test(w.texts.productionPage), 'no text of the Production page interpolates the capacity id: the idle-capacity note and the share note go through the words')

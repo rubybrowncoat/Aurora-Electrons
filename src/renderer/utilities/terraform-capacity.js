@@ -28,7 +28,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.TerraformValue', 'FCT_Population.Efficiency, UnrestPoints, PoliticalStatus', 'DIM_PopPoliticalStatus.ProductionMod', 'FCT_SystemBody.RadiationLevel', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_RaceSysSurvey.SectorID'],
-  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number times the colony\'s modifier: the governor\'s Terraforming bonus, a quarter of the sector commander\'s, the colony\'s efficiency, the radiation and stability factors and the political status\'s production modifier (a missing commander counts as 1; the species and economy modifiers do not apply). The pressure changes of the Falryx and Rin campaigns match this term to four places where nothing changed between two saves; the rounding down is read from the game\'s rules and shows in two colonies with a fractional installation sum.',
+  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number, scaled by the governor\'s Terraforming bonus, a quarter of the sector commander\'s, colony efficiency, radiation, stability and political status production modifier (a missing commander counts as 1; species and economy modifiers do not apply).',
   assumptions: ['A colony without a governor or a sector commander has a bonus of 1'],
 })
 
@@ -39,7 +39,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Fleet.RaceID, AssignedPopulationID, OrbitBodyID, Xcor, Ycor, ParentCommandID', 'FCT_Population.RaceID, SystemBodyID', 'FCT_SystemBody.Xcor, Ycor', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent.Number', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_NavalAdminCommand'],
-  note: 'The race\'s terraforming rate times the undamaged terraforming modules of the ships in the fleets the game counts at the colony, each ship at the share of its class crew aboard and at its captain\'s Terraforming bonus, times the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet counts at the colony when it is of the colony\'s race, within one unit of the colony\'s body on both axes, and assigned to the colony or to none; a fleet assigned to another colony, or assigned to this colony but away from it, adds nothing, and a fleet the game may give to more than one colony leaves the term unavailable. The colony\'s own modifiers do not apply to it. A ship\'s output matches the saved pressure changes of the Rin and Falryx campaigns; damaged modules, a short crew, the admin chain and the fleets away from, unassigned to or shared by a colony are read from the game\'s rules and have no saved case.',
+  note: 'The race\'s terraforming rate times the undamaged terraforming modules on qualifying ships at the colony, weighted by each ship\'s crew share, its captain\'s Terraforming bonus, and the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet qualifies when it belongs to the colony\'s race, sits within one coordinate unit of the body, and is assigned to that colony or none; fleets assigned elsewhere add nothing, and an unassigned fleet positioned where multiple colonies qualify leaves orbital output unavailable. Colony modifiers do not apply to orbital modules.',
   assumptions: ['A ship without a captain has a bonus of 1', 'A fleet or a colony body with no saved position is matched by the body the fleet orbits'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent)',
   verification: 'estimated',
   structure: ['terraform.installationOutput', 'terraform.orbitalOutput', 'FCT_Game.TerraformingSpeed'],
-  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed (a percentage). The yearly pressure an Earth-sized body would gain; the rate on a body is this spread over its surface.',
+  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed percentage. Represents the yearly pressure added to an Earth-sized body before scaling to the target body\'s surface area.',
 })
 
 registerRule({
@@ -58,7 +58,7 @@ registerRule({
   units: 'atm/yr',
   verification: 'estimated',
   structure: ['terraform.capacity', 'FCT_SystemBody.Radius', 'crew.terraforming'],
-  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's, 4 × ${PI_APPROX} × radius². The pressure of one gas on a body changes by this rate times the years the game's growth clock advanced between two saves; it matched the saved change of a gas to four places on 13 colonies of the Falryx and Rin campaigns where the order and the capacity held between the saves. The rate is not compared with a saved figure of the job.`,
+  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's surface (4 × ${PI_APPROX} × radius²). Pressure changes on a gas at this rate over the time elapsed while the capacity and assignment hold.`,
   assumptions: ['The capacity holds over the whole job'],
 })
 
@@ -69,7 +69,7 @@ registerRule({
   units: 'K',
   verification: 'estimated',
   structure: ['FCT_SystemBody.BaseTemp, Albedo, AtmosPress, DustLevel, SurfaceTemp, Year, Eccentricity, OrbitalDistance, DistanceToParent', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas.GasAtm, FrozenOut', 'DIM_Gases.GHGas, AntiGHGas', 'production.terraformRate'],
-  note: 'The temperature the Environment tab estimates for the body after one year of the colony\'s terraforming with each of two gases, beside the body\'s temperature now: the base temperature times the greenhouse multiplier, times the albedo, over the anti-greenhouse multiplier, each multiplier at most 3, with the year\'s gas added. Aestusium adds the whole of the colony\'s yearly pressure on the body to the greenhouse gas; Frigusium adds a tenth of it to the greenhouse gas and the whole of it to the anti-greenhouse gas. The estimate counts the pressure of the air as it stands and does not apply the dampening of the seasons, so on an eccentric body it stands against the dampened temperature of the body. The change shown is the estimate less the temperature now, which the game recomputes from the unfrozen gases. Worked from the game\'s rules and matched to an independent working of them on a saved terraforming colony; the game does not save the lines, so no saved figure confirms it.',
+  note: 'The temperature estimated after one year of terraforming with Aestusium or Frigusium compared with the body\'s current recomputed temperature: base temperature times greenhouse multiplier times albedo divided by anti-greenhouse multiplier (each multiplier capped at 3). Aestusium adds the full annual rate to greenhouse gas; Frigusium adds a tenth to greenhouse gas and the full annual rate to anti-greenhouse gas. Because the estimate ignores seasonal eccentricity dampening, on eccentric orbits it compares against the season-dampened current temperature.',
   assumptions: ['The body\'s base temperature is the one the game works with at the present orbital distance', 'A gas frozen out adds nothing to either sum'],
 })
 

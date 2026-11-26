@@ -655,7 +655,7 @@ const END = PT(REAL_TIP + 1)
 const HEAD = REAL_TIP - 3
 const TIMEOUT = 120000
 const BANNED = /\b(safe|safely|no combat|no fighting|nothing happened|nothing has happened|all clear|no boarding|no fire|did not happen|never happened)\b/i
-const VOICE = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
+const VOICE = /\b(?:me|my|we|our|ours|you|your|yours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))|(?<!\()\bI\b(?!\))/i
 const FAILED_FETCH = 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)'
 const WINDOW_SECONDS = [3600, 86400, 432000, 2592000]
 // The window the page opens on, the last day (the suite's own statement of it, never the module's), and the title the section navigation names the checklist by.
@@ -811,7 +811,7 @@ const readFold = () => {
   const title = head ? head.firstElementChild : null
   const id = toggle ? toggle.getAttribute('aria-controls') : null
   const target = id ? document.getElementById(id) : null
-  const parts = [...root.querySelectorAll('[data-diagnostic-pending], [data-diagnostic-none], .diagnostic-body, [data-pointers], .panel-foot')]
+  const parts = [...root.querySelectorAll('[data-diagnostic-pending], [data-diagnostic-none], .diagnostic-body, [data-pointers], [data-diagnostic-caveat]')]
   const words = []
   const field = root.querySelector('[data-diagnostic-window]') ? root.querySelector('[data-diagnostic-window]').closest('.v-input') : null
 
@@ -830,7 +830,7 @@ const readFold = () => {
   return {
     present: true,
     toggle: { found: Boolean(toggle), shown: seen(toggle), expanded: toggle ? toggle.getAttribute('aria-expanded') : null, label: toggle ? toggle.getAttribute('aria-label') : null, controls: id, inTitle: Boolean(toggle && title && title.contains(toggle)), text: toggle ? visibleText(toggle) : null },
-    content: { found: Boolean(target), shown: seen(target), holdsParts: Boolean(target) && parts.length > 0 && parts.every((part) => target.contains(part)), holdsHead: Boolean(target && head && target.contains(head)), parts: parts.map((part) => ({ name: part.getAttribute('data-pointers') !== null ? 'pointers' : part.classList.contains('panel-foot') ? 'foot' : part.classList.contains('diagnostic-body') ? 'body' : 'message', shown: seen(part) })) },
+    content: { found: Boolean(target), shown: seen(target), holdsParts: Boolean(target) && parts.length > 0 && parts.every((part) => target.contains(part)), holdsHead: Boolean(target && head && target.contains(head)), parts: parts.map((part) => ({ name: part.getAttribute('data-pointers') !== null ? 'pointers' : part.hasAttribute('data-diagnostic-caveat') ? 'caveat' : part.classList.contains('diagnostic-body') ? 'body' : 'message', shown: seen(part) })) },
     note: { found: Boolean(note), text: note && drawn(note) ? visibleText(note) : null, inTitle: Boolean(note && title && title.contains(note)) },
     title: words.join(' ').replace(/\s+/g, ' ').trim(),
     control: seen(field),
@@ -2141,8 +2141,8 @@ const PAGE_FAULTS = [
   { name: 'a game-master-only event is listed', file: DIAGNOSTICS, change: swapText(' && !group[GAME_MASTER]', ''), fails: ['game-master', 'events'], needs: ['saved'], screens: ['window:0'] },
   { name: 'a gap between the archive and the save is not told', file: DIAGNOSTICS, change: swapText('if (gaps.slice(1).some(meets)) {', 'if (false) {'), fails: ['gap'], needs: ['older'] },
   { name: 'a window an archive covers is partial all the same', file: ARCHIVE, change: swapText("? 'partial' : 'observed'\n\n  return {\n    state,", "? 'partial' : 'partial'\n\n  return {\n    state,"), fails: ['observed-window'], needs: ['ahead'] },
-  { name: 'the verdict sits in a hidden ancestor', file: PANEL, change: swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" v-show="false">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { name: 'the verdict sits in an ancestor at opacity 0', file: PANEL, change: swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" style="opacity: 0">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { name: 'the verdict sits in a hidden ancestor', file: PANEL, change: swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" v-show="false">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { name: 'the verdict sits in an ancestor at opacity 0', file: PANEL, change: swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" style="opacity: 0">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
   { name: 'an unavailable window draws the words of none observed under its unknown hook', file: PANEL, change: swapText('data-count-unknown>{{ countText.unknown }}</span>', 'data-count-unknown>{{ countText.none }}</span>'), fails: ['unavailable-read', 'hooks-type-count'], needs: ['saved'], screens: ['broken'] },
   { group: 'windows-a', name: 'a hidden type draws the words of the unlisted mark under its hidden hook', file: PANEL, change: swapText('data-hidden>{{ markText.hidden }}</span>', 'data-hidden>{{ markText.unlisted }}</span>'), fails: ['hidden-flag'], needs: ['saved'], screens: ['window:1'] },
   { name: 'every window of the menu and the window chosen draw the label of the first window, the values intact', file: PANEL, change: swapText('item-text="text"', ':item-text="() => windows[0].text"'), fails: ['panel', 'window-chosen'], needs: ['saved'], screens: WINDOW_SCREENS },
@@ -2171,9 +2171,9 @@ const EQUIVALENT_PANEL = chain(
   swapText('v-if="diagnosis.verdict === \'found\'"', 'v-if="(diagnosis.verdict === \'found\')"'),
   swapText('Event types watched', 'Watched event types'),
   swapText('<div class="diagnostic-verdict" data-verdict-text>', '<div class="diagnostic-verdict" data-verdict-text style="opacity: 1">'),
-  swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" style="opacity: 1">'),
+  swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" style="opacity: 1">'),
   swapText('<li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id">', '<li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id" style="opacity: 1">'),
-  swapText('<div class="diagnostic-section diagnostic-pointers" data-pointers>', '<div class="diagnostic-section diagnostic-pointers" data-pointers style="opacity: 1">'),
+  swapText('<div v-guide-anchor="\'log.diagnostic.pointers\'" class="diagnostic-section diagnostic-pointers" data-pointers>', '<div v-guide-anchor="\'log.diagnostic.pointers\'" class="diagnostic-section diagnostic-pointers" data-pointers style="opacity: 1">'),
   swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value style="opacity: 1">{{ count(Number(entry.count)) }}</span>'),
   swapText('<span v-if="diagnosis.verdict === \'unavailable\'" data-count-unknown>', '<span v-if="(diagnosis.verdict === \'unavailable\')" data-count-unknown>'),
   swapText('data-event-state>{{ stateText[observation.state] }}</span>', 'data-event-state v-text="stateText[observation.state]"></span>'),

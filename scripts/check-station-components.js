@@ -54,6 +54,7 @@ const FILES = {
   cycle: renderer('utilities', 'industry-cycle.js'),
   minerals: renderer('utilities', 'minerals.js'),
   glossary: renderer('utilities', 'glossary.js'),
+  productionGuide: renderer('utilities', 'guide', 'production.js'),
   productionPage: renderer('pages', 'production.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -856,15 +857,13 @@ check('registry', 'the rules of the credit and of the stored box are of the line
   assert.ok(provenance.getRule('production.componentCredit').assumptions.includes('The research is the race\'s current research, not the one it held when the project was made'), 'the credit rule names the research it cannot date')
 })
 
-check('text', 'the Industry panel foot says what the lines of a Light Naval or Space Station job and of a task\'s box hold, and the foot, the lines and the rule notes are in the impersonal voice with no release number', async (w) => {
+check('text', 'the Production section guide says what the lines of a Light Naval or Space Station job and of a task\'s box hold, and the guide, page help, lines and rule notes are in the impersonal voice with no release number', async (w) => {
   const { provenance, glossary } = await w.modules()
   const help = glossary.PAGE_HELP['/production'].usage.join('\n')
-  const production = w.texts.productionPage
-  const foot = production.slice(production.indexOf('<div class="panel-foot caption text--secondary">\n            Use it to spot stalled work and shortages.'))
+  const guide = w.texts.productionGuide
 
-  assert.ok(foot.startsWith('<div class="panel-foot caption text--secondary">'), 'the Industry panel has a foot that opens "Use it to"')
-  assert.ok(/A Light Naval or Space Station project takes the components in the colony's stock when it is made, a whole batch of each; the lines under it give what they credited a unit against the class's cost, the minerals they took off, what that saves at the project's rate and what the credit says of the Use Components box, which an industrial project does not store, while a construction, refit or automatic refit task shows its box as stored\./.test(foot.slice(0, 3600)), 'the foot says what the lines hold and that a task shows its box as stored')
-  assert.ok(/A Light Naval or Space Station project lists what the components in stock credited it when it was made \(the cost and minerals a unit, held at the 1 BP floor, and the time saved\) and what the credit says of the Use Components box, which an industrial project does not store; a construction, refit or automatic refit task shows its box as stored\./.test(help), 'the page help of Production says the same')
+  assert.ok(/Light Naval and Space Station projects deduct stocked components when created and list per-unit credits and the inferred Use Components setting, which construction, refit, and automatic refit shipyard tasks store directly\./.test(guide), 'the section guide says what the lines hold and that a task shows its box as stored')
+  assert.ok(/Production Recap lists every job the colonies are building/.test(glossary.PAGE_HELP['/production'].overview) && /Work in progress lists each job with its status and finish/.test(help), 'the page help of Production describes Production Recap and Work in progress')
 
   const lines = []
 
@@ -877,10 +876,10 @@ check('text', 'the Industry panel foot says what the lines of a Light Naval or S
   assert.ok(lines.length > 30, `the cases show ${lines.length} lines`)
 
   const notes = ['production.componentCredit', 'production.useComponents', 'production.industryFinish'].map((id) => provenance.getRule(id).note)
-  const sentences = [foot.slice(0, 3600).replace(/<[^>]*>/g, ''), help, ...new Set(lines), ...notes]
+  const sentences = [guide, help, ...new Set(lines), ...notes]
 
   for (const sentence of sentences) {
-    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence.replace(/Use it to/g, '')), `in the impersonal voice: ${sentence.slice(0, 120)}`)
+    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence), `in the impersonal voice: ${sentence.slice(0, 120)}`)
     assert.ok(!/\b[23]\.[0123](\.\d+|\.x)?\b/.test(sentence.replace(/\d[\d'.,]*/g, '#')), `with no release number: ${sentence.slice(0, 120)}`)
   }
 })
@@ -892,7 +891,7 @@ const FLAG_LINE = 'const flag = flagOf(task.UseComponents)'
 const COMPONENTS_LINE = 'components: credit.lines,'
 const BOX_LINE = 'components: box,'
 const ELEMENT = 'class="caption text--secondary" data-use-components>'
-const FOOT_SENTENCE = 'A Light Naval or Space Station project takes the components in the colony\'s stock when it is made, a whole batch of each; the lines under it give what they credited a unit against the class\'s cost, the minerals they took off, what that saves at the project\'s rate and what the credit says of the Use Components box, which an industrial project does not store, while a construction, refit or automatic refit task shows its box as stored. '
+const GUIDE_SENTENCE = 'Light Naval and Space Station projects deduct stocked components when created and list per-unit credits and the inferred Use Components setting, which construction, refit, and automatic refit shipyard tasks store directly.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -939,8 +938,8 @@ const FAULTS = [
   { name: 'the mark of a task is left off', target: 'productionPage', from: 'componentResult: box.length ? taskUseComponents(ship).result : null,', to: 'componentResult: null,', fails: ['box'] },
   { name: 'the box line of a project carries no mark', target: 'productionPage', from: '<provenance-mark v-else-if="index === item.components.length - 1 && item.useResult" :result="item.useResult" />', to: '', fails: ['render'] },
   { name: 'the lines are not marked', target: 'productionPage', from: ELEMENT, to: 'class="caption text--secondary">', fails: ['render'] },
-  { name: 'the foot says nothing of the lines', target: 'productionPage', from: FOOT_SENTENCE, to: '', fails: ['text'] },
-  { name: 'the page help of Production says nothing of the stored components', target: 'glossary', from: 'A Light Naval or Space Station project lists what the components in stock credited it when it was made (the cost and minerals a unit, held at the 1 BP floor, and the time saved) and what the credit says of the Use Components box, which an industrial project does not store; a construction, refit or automatic refit task shows its box as stored.', to: 'Projects are listed.', fails: ['text'] },
+  { name: 'the guide says nothing of the lines', target: 'productionGuide', from: GUIDE_SENTENCE, to: 'Projects are listed.', fails: ['text'] },
+  { name: 'the page help of Production leaves out Work in progress', target: 'glossary', from: 'Work in progress lists each job with its status and finish; Search narrows it, a colony name focuses the page on that colony, and the chip Show every colony clears the focus.', to: 'Projects are listed.', fails: ['text'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

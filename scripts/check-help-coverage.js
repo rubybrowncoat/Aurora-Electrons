@@ -36,9 +36,11 @@ const TITLE_PROPS = [
   { file: 'components/guide/SectionGuide.vue', tags: ['help-popover'], reason: 'Heading inside the definition popover of a section guide.' },
   { file: 'components/page/SectionNav.vue', tags: ['help-popover'], reason: 'Heading inside the page index popover.' },
   { file: 'components/navigation/SectionFlyout.vue', tags: ['flyout-panel'], reason: 'Heading of the section flyout.' },
+  { file: 'components/production/ComponentCalculator.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
+  { file: 'pages/commanders.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
 ]
 const FIRST_OR_SECOND_PERSON = /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
-const FIRST_PERSON_I = /\bI(?:['’](?:m|ll|ve|d))?\b/
+const FIRST_PERSON_I = /(?<!\()\bI(?:['’](?:m|ll|ve|d))?\b(?!\))/
 const CODE = /\b(?:FCT|DIM|VIR)_\w+|`[^`]*`|\b(?:2\.[67]|3\.[0-3])(?:\.\d+|\.x)?\b|\b[a-z]+[A-Za-z]*\.[a-z][A-Za-z]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b|\b[A-Z]{2,}_[A-Z_]+\b|[A-Za-z-]+\.js\b/
 const proseProblem = (text) => (FIRST_OR_SECOND_PERSON.exec(text) || FIRST_PERSON_I.exec(text) || CODE.exec(text) || [])[0]
 const visit = (node, each, parent = null) => {

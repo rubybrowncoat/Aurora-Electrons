@@ -1,18 +1,23 @@
 <template>
   <div>
     <v-container fluid class="tech-page" :style="rootStyle">
-      <v-row dense align="center" class="mb-1">
-        <v-col cols="auto" class="mr-4">
-          <v-btn-toggle :value="shownView" mandatory dense @change="setView">
-            <v-btn v-for="option in viewOptions" :key="option.value" :value="option.value" small>
-              <v-icon left small>{{ option.icon }}</v-icon>{{ option.label }}
-            </v-btn>
-          </v-btn-toggle>
-        </v-col>
-        <v-col v-if="shownView !== 'path'" cols="12" sm="auto" class="search-field">
-          <v-text-field v-model="search" label="Search technologies" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
-        </v-col>
-      </v-row>
+      <div data-guide-host>
+        <section-guide topic="technologies.toolbar" />
+        <div v-guide-anchor="'technologies.toolbar.controls'" class="px-1">
+          <v-row dense align="center" class="mb-1">
+            <v-col cols="auto" class="mr-4">
+              <v-btn-toggle :value="shownView" mandatory dense @change="setView">
+                <v-btn v-for="option in viewOptions" :key="option.value" :value="option.value" small>
+                  <v-icon left small>{{ option.icon }}</v-icon>{{ option.label }}
+                </v-btn>
+              </v-btn-toggle>
+            </v-col>
+            <v-col v-if="shownView !== 'path'" cols="12" sm="auto" class="search-field">
+              <v-text-field v-model="search" label="Search technologies" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
+            </v-col>
+          </v-row>
+        </div>
+      </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
 
@@ -46,6 +51,7 @@
 import { mapGetters } from 'vuex'
 
 import { sectionStyle } from '../components/navigation/section-style'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -55,12 +61,14 @@ import PathView from '../components/research/PathView.vue'
 import { statusStyle } from '../components/research/status-style'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { gameTime, toBoolean } from '../utilities/aurora'
 import { SERVING_COMMANDER } from '../utilities/commanders'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { TECHNOLOGY_TOPICS } from '../utilities/guide/technologies'
 import { tracked } from '../utilities/load-tracking'
 import { isKnownNumber, UNKNOWN_TEXT } from '../utilities/math'
 import { sectionById } from '../utilities/navigation'
@@ -93,10 +101,11 @@ const STORED_VIEWS = ['fields', 'lines']
 
 export default {
   name: 'TechnologiesPage',
-  components: { FieldsView, LinesView, LoadState, PathView, ProvenanceMark, StatTiles },
+  components: { FieldsView, LinesView, LoadState, PathView, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       view: { key: 'techTreeView', default: 'fields', scope: 'race', valid: oneOf(STORED_VIEWS) },
@@ -108,6 +117,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: TECHNOLOGY_TOPICS,
       viewOptions: [
         { value: 'fields', label: 'Fields', icon: 'mdi-view-list' },
         { value: 'lines', label: 'Lines', icon: 'mdi-stairs' },

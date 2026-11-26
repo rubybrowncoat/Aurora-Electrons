@@ -78,7 +78,7 @@ const titleRead = (text, grouping) => {
   return space < 0 ? { count: null, rest: '' } : { count: readFigure(text.slice(0, space), grouping), rest: text.slice(space + 1) }
 }
 
-const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|mine|you|your|yours|we|us|our|ours)\b/i
+const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|you|your|yours|we|us|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // ---------- the fixtures ----------
 

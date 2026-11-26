@@ -13,179 +13,169 @@
         <v-card class="panel" data-summary="Find unassigned officers whose relevant bonuses improve on the current post holders." elevation="1">
           <div class="panel-head">
             <span>Better assignments<provenance-mark rule="commanders.bonusSuggestion" /></span>
-            <v-btn-toggle v-model="suggestionView" mandatory dense>
+            <v-btn-toggle v-model="suggestionView" v-guide-anchor="'commanders.suggestions.views'" mandatory dense>
               <v-btn value="governors" small>Governor improvements ({{ governorRows.length }})</v-btn>
               <v-btn value="ships" small>Specialist ships ({{ shipRows.length }})</v-btn>
               <v-btn value="lightNaval" small>Light naval ships ({{ lightRows.length }})</v-btn>
               <v-btn value="research" small>Research ({{ researchRows.length }})</v-btn>
             </v-btn-toggle>
           </div>
+          <section-guide topic="commanders.suggestions" />
 
-          <template v-if="suggestionView === 'governors'">
-            <div class="panel-body caption text--secondary">{{ governorSummary }}<provenance-mark :result="governorStats.results.improvements" /></div>
-            <v-data-table v-if="visibleGovernorRows.length" :headers="governorHeaders" :items="visibleGovernorRows" item-key="key" disable-pagination hide-default-footer>
-              <template #[`item.colony`]="{ item }">
-                <div class="py-2">
-                  <div class="font-weight-medium">{{ item.colony.PopName }}<page-link :to="colonyLink(item.colony.PopulationID)" :name="item.colony.PopName" class="ml-1" /></div>
-                  <div class="caption text--secondary">Importance {{ plain(item.colony.Importance) }} · wants {{ colonyBonuses(item.colony) }}</div>
-                </div>
-              </template>
-              <template #[`item.governor`]="{ item }">
-                <div v-if="item.governor">
-                  <div>{{ item.governor.Name }}</div>
-                  <div class="caption text--secondary">{{ keyLabel(item.colony, item.current) }}</div>
-                </div>
-                <span v-else class="warning--text">Vacant</span>
-              </template>
-              <template #[`item.candidate`]="{ item }">
-                <div>
-                  <div class="font-weight-medium">{{ item.candidate.Name }}</div>
-                  <div class="caption text--secondary">{{ keyLabel(item.colony, item.candidateKey) }} · admin rating {{ rating(item.candidate) }}<span v-if="item.alsoBestFor"> · also best for {{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? 'colony' : 'colonies' }}</span><provenance-mark :result="item.result" /></div>
-                </div>
-              </template>
-            </v-data-table>
-            <div v-else class="panel-body caption text--secondary">
-              <div>{{ governorEmptyText }}</div>
-              <div v-for="reason in governorEmptyReasons" :key="reason">{{ reason }}</div>
-            </div>
-            <div v-if="visibleUnratedGovernors.length" class="panel-body caption text--secondary">
-              <div>Cannot be rated, so left out of the table ({{ count(visibleUnratedGovernors.length) }}):</div>
-              <div v-for="item in unratedShown(visibleUnratedGovernors)" :key="item.colony.PopulationID">{{ item.colony.PopName }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
-              <div v-if="unratedMore(visibleUnratedGovernors)">and {{ count(unratedMore(visibleUnratedGovernors)) }} more</div>
-            </div>
-            <div class="panel-foot caption text--secondary">
-              Use it to check why a candidate is suggested for a colony. Only unassigned administrators are considered. A candidate must have the colony's required bonus, as the game ranks governors. Candidates rank by that bonus, then the secondary bonus, then the tertiary bonus, as set on the Governor tab of the Economics window.
-            </div>
-          </template>
-
-          <template v-else-if="suggestionView === 'ships' || suggestionView === 'lightNaval'">
-            <v-data-table v-if="visibleShipRows.length" :headers="shipHeaders" :items="visibleShipRows" item-key="key" :items-per-page.sync="shipTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: shipPageSizes }">
-              <template #[`item.ship`]="{ item }">
-                <div class="py-2">
-                  <div class="font-weight-medium">{{ item.ship.ShipName }}<page-link v-if="item.ship.SystemID" :to="systemLink(item.ship.SystemID)" :name="item.ship.SystemName" class="ml-1" /></div>
-                  <div class="caption text--secondary">{{ item.ship.ClassName }} · {{ item.ship.FleetName }}<span v-if="item.ship.ShipSeniorCO === 1"> · Senior CO</span></div>
-                </div>
-              </template>
-              <template #[`item.post`]="{ item }">
-                <div>{{ item.post.post === 'science' ? 'Science officer' : 'Captain' }}</div>
-                <div class="caption text--secondary">{{ item.post.label }}<span v-if="declaredText(item.ship)"> (declared as {{ declaredText(item.ship) }})</span> · {{ rankName(item.post.level) }}<span v-if="item.post.seniorCO"> · one above the class</span><provenance-mark :result="item.postResult" /></div>
-                <div v-if="item.post.combat" class="caption warning--text">Ranked by Light Tactical, as the game orders its assignments. Over 20 hull spaces Light Tactical does not count in combat, which takes half of the captain's {{ item.post.combat.label }} instead.</div>
-                <div v-else-if="item.post.share === null" class="caption warning--text">The size of the class is not stored, so whether Light Tactical counts in combat is not known.</div>
-              </template>
-              <template #[`item.holder`]="{ item }">
-                <div v-if="item.holder">
-                  <div>{{ item.holder.Name }}</div>
-                  <div class="caption text--secondary">{{ bonusText(item.post.bonusId, item.current) }}</div>
-                  <div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.current) }}, half of it counts</div>
-                </div>
-                <span v-else class="warning--text">Vacant</span>
-              </template>
-              <template #[`item.candidate`]="{ item }">
-                <div v-if="item.candidate">
-                  <div class="font-weight-medium">{{ item.candidate.Name }}</div>
-                  <div class="caption text--secondary">{{ bonusText(item.post.bonusId, item.candidate.bonuses[item.post.bonusId]) }}<provenance-mark :result="item.result" /></div>
-                  <div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.candidate) }}, half of it counts</div>
-                  <div v-if="item.alsoBestFor" class="caption text--secondary">Also the best candidate for {{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? 'post' : 'posts' }}: alternatives for one officer, not an allocation</div>
-                </div>
-                <span v-else class="text--secondary">None at this rank<provenance-mark :result="item.result" /></span>
-                <div v-if="item.otherRanks" class="caption text--secondary">{{ item.otherRanks }} better at other ranks</div>
-                <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned officers cannot be compared: a bonus or rank is not stored</div>
-              </template>
-            </v-data-table>
-            <div v-else class="panel-body caption text--secondary">{{ shipEmptyText }}</div>
-            <div v-if="visibleShipAssessment.unrated.length" class="panel-body caption text--secondary">
-              <div>Cannot be rated, so left out of the table ({{ count(visibleShipAssessment.unrated.length) }}):</div>
-              <div v-for="item in unratedShown(visibleShipAssessment.unrated)" :key="item.ship.ShipID">{{ item.ship.ShipName }}{{ item.ship.ClassName ? ` (${item.ship.ClassName})` : '' }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
-              <div v-if="unratedMore(visibleShipAssessment.unrated)">and {{ count(unratedMore(visibleShipAssessment.unrated)) }} more</div>
-            </div>
-            <template v-if="suggestionView === 'ships'">
-              <div class="panel-foot caption text--secondary">
-                Use it to check why an officer is suggested for a ship. Terraformers and miners use the captain's full bonus. Survey ships with a Science Department use the science officer's bonus, and that post is one rank below the rank the class requires. Other survey ships use the captain's bonus, halved for a ship over 20 hull spaces. The captain's rank is the rank the class requires, which already includes the class's Senior CO option, and one rank higher for a ship set to Senior CO; the science officer's rank does not move with it. A ship set to Senior CO whose class already requires the highest rank has no rank to ask for, so it is listed as one that cannot be rated. A save that does not store a ship's Senior CO setting leaves its captain's rank unknown, since the setting could have raised it by one, so the ship is listed under those that cannot be rated. Candidates are unassigned naval officers of exactly the post's rank, as automatic assignment requires. Officers under "other ranks" would need a promotion or a manual assignment. Each row names the best unassigned officer for that post taken alone; one officer can be the best for several posts, and those rows are alternatives for that officer, not an allocation. A function the player declared for the class shows beside the post label as declared; the post follows the class's modules whatever it is declared as, except that a class declared Light Naval is a light naval ship and is listed under Light naval ships. A ship whose class has no stored main function may be light naval, so it is listed there as one that cannot be rated and not here.
+          <div v-guide-anchor="'commanders.suggestions.content'">
+            <template v-if="suggestionView === 'governors'">
+              <div class="panel-body caption text--secondary">{{ governorSummary }}<provenance-mark :result="governorStats.results.improvements" /></div>
+              <v-data-table v-if="visibleGovernorRows.length" :headers="governorHeaders" :items="visibleGovernorRows" item-key="key" disable-pagination hide-default-footer>
+                <template #[`item.colony`]="{ item }">
+                  <div class="py-2">
+                    <div class="font-weight-medium">{{ item.colony.PopName }}<page-link :to="colonyLink(item.colony.PopulationID)" :name="item.colony.PopName" class="ml-1" /></div>
+                    <div class="caption text--secondary">Importance {{ plain(item.colony.Importance) }} · wants {{ colonyBonuses(item.colony) }}</div>
+                  </div>
+                </template>
+                <template #[`item.governor`]="{ item }">
+                  <div v-if="item.governor">
+                    <div>{{ item.governor.Name }}</div>
+                    <div class="caption text--secondary">{{ keyLabel(item.colony, item.current) }}</div>
+                  </div>
+                  <span v-else class="warning--text">Vacant</span>
+                </template>
+                <template #[`item.candidate`]="{ item }">
+                  <div>
+                    <div class="font-weight-medium">{{ item.candidate.Name }}</div>
+                    <div class="caption text--secondary">{{ keyLabel(item.colony, item.candidateKey) }} · admin rating {{ rating(item.candidate) }}<span v-if="item.alsoBestFor"> · also best for {{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? 'colony' : 'colonies' }}</span><provenance-mark :result="item.result" /></div>
+                  </div>
+                </template>
+              </v-data-table>
+              <div v-else class="panel-body caption text--secondary">
+                <div>{{ governorEmptyText }}</div>
+                <div v-for="reason in governorEmptyReasons" :key="reason">{{ reason }}</div>
+              </div>
+              <div v-if="visibleUnratedGovernors.length" class="panel-body caption text--secondary">
+                <div>Cannot be rated, so left out of the table ({{ count(visibleUnratedGovernors.length) }}):</div>
+                <div v-for="item in unratedShown(visibleUnratedGovernors)" :key="item.colony.PopulationID">{{ item.colony.PopName }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
+                <div v-if="unratedMore(visibleUnratedGovernors)">and {{ count(unratedMore(visibleUnratedGovernors)) }} more</div>
               </div>
             </template>
+
+            <template v-else-if="suggestionView === 'ships' || suggestionView === 'lightNaval'">
+              <v-data-table v-if="visibleShipRows.length" :headers="shipHeaders" :items="visibleShipRows" item-key="key" :items-per-page.sync="shipTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: shipPageSizes }">
+                <template #[`item.ship`]="{ item }">
+                  <div class="py-2">
+                    <div class="font-weight-medium">{{ item.ship.ShipName }}<page-link v-if="item.ship.SystemID" :to="systemLink(item.ship.SystemID)" :name="item.ship.SystemName" class="ml-1" /></div>
+                    <div class="caption text--secondary">{{ item.ship.ClassName }} · {{ item.ship.FleetName }}<span v-if="item.ship.ShipSeniorCO === 1"> · Senior CO</span></div>
+                  </div>
+                </template>
+                <template #[`item.post`]="{ item }">
+                  <div>{{ item.post.post === 'science' ? 'Science officer' : 'Captain' }}</div>
+                  <div class="caption text--secondary">{{ item.post.label }}<span v-if="declaredText(item.ship)"> (declared as {{ declaredText(item.ship) }})</span> · {{ rankName(item.post.level) }}<span v-if="item.post.seniorCO"> · one above the class</span><provenance-mark :result="item.postResult" /></div>
+                  <div v-if="item.post.combat" class="caption warning--text">Ranked by Light Tactical, as the game orders its assignments. Over 20 hull spaces Light Tactical does not count in combat, which takes half of the captain's {{ item.post.combat.label }} instead.</div>
+                  <div v-else-if="item.post.share === null" class="caption warning--text">The size of the class is not stored, so whether Light Tactical counts in combat is not known.</div>
+                </template>
+                <template #[`item.holder`]="{ item }">
+                  <div v-if="item.holder">
+                    <div>{{ item.holder.Name }}</div>
+                    <div class="caption text--secondary">{{ bonusText(item.post.bonusId, item.current) }}</div>
+                    <div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.current) }}, half of it counts</div>
+                  </div>
+                  <span v-else class="warning--text">Vacant</span>
+                </template>
+                <template #[`item.candidate`]="{ item }">
+                  <div v-if="item.candidate">
+                    <div class="font-weight-medium">{{ item.candidate.Name }}</div>
+                    <div class="caption text--secondary">{{ bonusText(item.post.bonusId, item.candidate.bonuses[item.post.bonusId]) }}<provenance-mark :result="item.result" /></div>
+                    <div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.candidate) }}, half of it counts</div>
+                    <div v-if="item.alsoBestFor" class="caption text--secondary">Also the best candidate for {{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? 'post' : 'posts' }}: alternatives for one officer, not an allocation</div>
+                  </div>
+                  <span v-else class="text--secondary">None at this rank<provenance-mark :result="item.result" /></span>
+                  <div v-if="item.otherRanks" class="caption text--secondary">{{ item.otherRanks }} better at other ranks</div>
+                  <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned officers cannot be compared: a bonus or rank is not stored</div>
+                </template>
+              </v-data-table>
+              <div v-else class="panel-body caption text--secondary">{{ shipEmptyText }}</div>
+              <div v-if="visibleShipAssessment.unrated.length" class="panel-body caption text--secondary">
+                <div>Cannot be rated, so left out of the table ({{ count(visibleShipAssessment.unrated.length) }}):</div>
+                <div v-for="item in unratedShown(visibleShipAssessment.unrated)" :key="item.ship.ShipID">{{ item.ship.ShipName }}{{ item.ship.ClassName ? ` (${item.ship.ClassName})` : '' }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
+                <div v-if="unratedMore(visibleShipAssessment.unrated)">and {{ count(unratedMore(visibleShipAssessment.unrated)) }} more</div>
+              </div>
+            </template>
+
             <template v-else>
-              <div class="panel-foot caption text--secondary">
-                Use it to check why an officer is suggested for a light naval ship. A ship is light naval when its class's main function is Light Naval and the class has officers. The game works that function out from the class's size, armament and sensors, as Light Naval for an armed class of 20 hull spaces or fewer, unless the player declared it, so a stored Light Naval function on a larger class counts only when it was declared. The captain is ranked by the Light Tactical bonus, as the game orders its assignments for that function, and the captain's rank follows the rank the class requires and the ship's Senior CO setting as for the specialist ships. For a class of 20 hull spaces or fewer that bonus is also what the captain adds to the ship in combat, in full. For a declared class over 20 hull spaces it is not: the ship's tactical multiplier takes half of the captain's Tactical there and nothing of Light Tactical, so those rows show the Tactical bonus of the holder and the candidate beside the ranking, and a candidate with a better Light Tactical is not thereby better in combat. Candidates are unassigned naval officers of exactly the post's rank. Each row names the best unassigned officer for that post taken alone; one officer can be the best for many posts, and those rows are alternatives for that officer, not an allocation. A ship whose class has no stored main function, or one the game does not name, may be light naval and is listed as one that cannot be rated, naming the function. A function the player declared shows beside the post label as declared; only Light Naval is ranked by a bonus of its own here, so a class declared as anything else keeps the post its modules give.
+              <v-data-table v-if="researchRows.length" :headers="researchHeaders" :items="researchRows" item-key="key" disable-pagination hide-default-footer>
+                <template #[`item.project`]="{ item }">
+                  <div class="py-2">
+                    <div class="font-weight-medium">{{ item.project.ProjectName }}<page-link v-if="item.project.TechID" :to="techLink(item.project.TechID)" :name="item.project.ProjectName" class="ml-1" /></div>
+                    <div class="caption text--secondary">{{ item.project.PopName }} · {{ item.project.FieldName }} · {{ plain(item.project.Facilities) }} labs</div>
+                  </div>
+                </template>
+                <template #[`item.holder`]="{ item }">
+                  <div v-if="item.holder">
+                    <div>{{ item.holder.Name }}</div>
+                    <div class="caption text--secondary">× {{ fixed(item.current, 2) }}{{ item.holder.ResSpecID === item.project.ResSpecID ? '' : ', out of field' }}<provenance-mark :result="item.currentResult" /></div>
+                  </div>
+                  <span v-else class="warning--text">No scientist</span>
+                </template>
+                <template #[`item.candidate`]="{ item }">
+                  <div class="font-weight-medium">{{ item.candidate.Name }}</div>
+                  <div class="caption text--secondary">× {{ fixed(item.candidateMultiplier, 2) }}, runs up to {{ item.candidateLabs }} labs<provenance-mark :result="item.result" /></div>
+                </template>
+              </v-data-table>
+              <div v-else class="panel-body caption text--secondary" :data-research-skipped="researchAssessment.skipped ? 'true' : null">{{ researchAssessment.skipped ? researchAssessment.skipped : projects.length ? (researchAssessment.unrated.length ? 'No unassigned scientist of the right field, able to run the labs, would research faster on a project that can be rated.' : 'No unassigned scientist of the right field, able to run the labs, would research faster.') : 'No research projects are running.' }}</div>
+              <div v-if="researchAssessment.unrated.length" class="panel-body caption text--secondary">
+                <div>Cannot be rated, so left out of the table ({{ count(researchAssessment.unrated.length) }}):</div>
+                <div v-for="item in unratedShown(researchAssessment.unrated)" :key="item.project.ProjectID">{{ item.project.ProjectName || `Project ${item.project.ProjectID}` }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
+                <div v-if="unratedMore(researchAssessment.unrated)">and {{ count(unratedMore(researchAssessment.unrated)) }} more</div>
               </div>
             </template>
-          </template>
-
-          <template v-else>
-            <v-data-table v-if="researchRows.length" :headers="researchHeaders" :items="researchRows" item-key="key" disable-pagination hide-default-footer>
-              <template #[`item.project`]="{ item }">
-                <div class="py-2">
-                  <div class="font-weight-medium">{{ item.project.ProjectName }}<page-link v-if="item.project.TechID" :to="techLink(item.project.TechID)" :name="item.project.ProjectName" class="ml-1" /></div>
-                  <div class="caption text--secondary">{{ item.project.PopName }} · {{ item.project.FieldName }} · {{ plain(item.project.Facilities) }} labs</div>
-                </div>
-              </template>
-              <template #[`item.holder`]="{ item }">
-                <div v-if="item.holder">
-                  <div>{{ item.holder.Name }}</div>
-                  <div class="caption text--secondary">× {{ fixed(item.current, 2) }}{{ item.holder.ResSpecID === item.project.ResSpecID ? '' : ', out of field' }}<provenance-mark :result="item.currentResult" /></div>
-                </div>
-                <span v-else class="warning--text">No scientist</span>
-              </template>
-              <template #[`item.candidate`]="{ item }">
-                <div class="font-weight-medium">{{ item.candidate.Name }}</div>
-                <div class="caption text--secondary">× {{ fixed(item.candidateMultiplier, 2) }}, runs up to {{ item.candidateLabs }} labs<provenance-mark :result="item.result" /></div>
-              </template>
-            </v-data-table>
-            <div v-else class="panel-body caption text--secondary" :data-research-skipped="researchAssessment.skipped ? 'true' : null">{{ researchAssessment.skipped ? researchAssessment.skipped : projects.length ? (researchAssessment.unrated.length ? 'No unassigned scientist of the right field, able to run the labs, would research faster on a project that can be rated.' : 'No unassigned scientist of the right field, able to run the labs, would research faster.') : 'No research projects are running.' }}</div>
-            <div v-if="researchAssessment.unrated.length" class="panel-body caption text--secondary">
-              <div>Cannot be rated, so left out of the table ({{ count(researchAssessment.unrated.length) }}):</div>
-              <div v-for="item in unratedShown(researchAssessment.unrated)" :key="item.project.ProjectID">{{ item.project.ProjectName || `Project ${item.project.ProjectID}` }}: {{ missingText(item.result) }}<provenance-mark :result="item.result" /></div>
-              <div v-if="unratedMore(researchAssessment.unrated)">and {{ count(unratedMore(researchAssessment.unrated)) }} more</div>
-            </div>
-            <div class="panel-foot caption text--secondary">
-              Use it to check how a scientist is weighed for a project. A scientist's Research bonus counts four times in their own field (+15% becomes +60%) and once outside it. A candidate must be of the project's field and run at least its labs (Research Administration).
-            </div>
-          </template>
+          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Review commander ranks, posts, bonuses and health." elevation="1">
           <div class="panel-head">
             <span>Roster<provenance-mark rule="commanders.count" /></span>
-            <v-btn-toggle v-model="typeId" mandatory dense>
+            <v-btn-toggle v-model="typeId" v-guide-anchor="'commanders.roster.type'" mandatory dense>
               <v-btn v-for="type in commanderTypes" :key="type.id" :value="type.id" :disabled="!!focusCommanderId" small>{{ type.plural }} ({{ count(type.total) }})</v-btn>
             </v-btn-toggle>
           </div>
-          <v-row dense align="center" class="px-6 pb-2">
-            <v-col cols="12" sm="auto">
-              <v-switch v-model="unassignedOnly" label="Unassigned only" dense hide-details class="mt-0" :disabled="!!focusCommanderId" />
-            </v-col>
-            <v-col cols="12" sm="3">
-              <v-text-field v-model="search" label="Search names and assignments" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
-            </v-col>
-            <v-col cols="12" sm="3">
-              <v-select v-model="bonusId" :items="bonusItems" item-text="text" item-value="value" label="Sort by bonus" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
-            </v-col>
-            <v-col v-if="typeId === 3" cols="12" sm="3">
-              <v-select v-model="fieldId" :items="fieldItems" item-text="text" item-value="value" label="Research field" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
-            </v-col>
-            <v-col cols="12" sm="3">
-              <v-select v-model="postFilter" :items="postItems" item-text="text" item-value="value" label="Post" dense outlined hide-details clearable :disabled="!!focusCommanderId" data-roster-post />
-            </v-col>
-            <v-col v-if="rankItems.length" cols="12" sm="3">
-              <v-select v-model="rankFilter" :items="rankItems" item-text="text" item-value="value" label="Rank" dense outlined hide-details clearable :disabled="!!focusCommanderId" data-roster-rank />
-            </v-col>
-            <v-col cols="6" sm="2">
-              <v-text-field :value="ageMin" label="Age from" type="number" min="0" step="0.1" dense outlined hide-details clearable :disabled="!!focusCommanderId || !ageAvailable" data-roster-age-min @input="setAge('ageMin', $event)" />
-            </v-col>
-            <v-col cols="6" sm="2">
-              <v-text-field :value="ageMax" label="Age to" type="number" min="0" step="0.1" dense outlined hide-details clearable :disabled="!!focusCommanderId || !ageAvailable" data-roster-age-max @input="setAge('ageMax', $event)" />
-            </v-col>
-          </v-row>
+          <section-guide topic="commanders.roster" />
+          <div v-guide-anchor="'commanders.roster.filters'" class="px-6 pb-2">
+            <v-row dense align="center">
+              <v-col cols="12" sm="auto">
+                <v-switch v-model="unassignedOnly" label="Unassigned only" dense hide-details class="mt-0" :disabled="!!focusCommanderId" />
+              </v-col>
+              <v-col cols="12" sm="3">
+                <v-text-field v-model="search" label="Search names and assignments" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
+              </v-col>
+              <v-col cols="12" sm="3">
+                <v-select v-model="bonusId" :items="bonusItems" item-text="text" item-value="value" label="Sort by bonus" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
+              </v-col>
+              <v-col v-if="typeId === 3" cols="12" sm="3">
+                <v-select v-model="fieldId" :items="fieldItems" item-text="text" item-value="value" label="Research field" dense outlined hide-details clearable :disabled="!!focusCommanderId" />
+              </v-col>
+              <v-col cols="12" sm="3">
+                <v-select v-model="postFilter" :items="postItems" item-text="text" item-value="value" label="Post" dense outlined hide-details clearable :disabled="!!focusCommanderId" data-roster-post />
+              </v-col>
+              <v-col v-if="rankItems.length" cols="12" sm="3">
+                <v-select v-model="rankFilter" :items="rankItems" item-text="text" item-value="value" label="Rank" dense outlined hide-details clearable :disabled="!!focusCommanderId" data-roster-rank />
+              </v-col>
+              <v-col cols="6" sm="2">
+                <v-text-field :value="ageMin" label="Age from" type="number" min="0" step="0.1" dense outlined hide-details clearable :disabled="!!focusCommanderId || !ageAvailable" data-roster-age-min @input="setAge('ageMin', $event)" />
+              </v-col>
+              <v-col cols="6" sm="2">
+                <v-text-field :value="ageMax" label="Age to" type="number" min="0" step="0.1" dense outlined hide-details clearable :disabled="!!focusCommanderId || !ageAvailable" data-roster-age-max @input="setAge('ageMax', $event)" />
+              </v-col>
+            </v-row>
+          </div>
           <div v-if="!ageAvailable" class="px-6 pb-2 caption text--secondary" data-age-unavailable>{{ ageNotes.unavailable }}</div>
-          <v-data-table :headers="rosterHeaders" :items="rosterRows" item-key="CommanderID" :custom-sort="sortRows" :sort-by.sync="rosterTable.sortBy" :sort-desc.sync="rosterTable.sortDesc" :items-per-page.sync="rosterTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: rosterPageSizes }" class="roster-table" data-roster-table>
+          <v-data-table v-guide-anchor="'commanders.roster.table'" :headers="rosterHeaders" :items="rosterRows" item-key="CommanderID" :custom-sort="sortRows" :sort-by.sync="rosterTable.sortBy" :sort-desc.sync="rosterTable.sortDesc" :items-per-page.sync="rosterTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: rosterPageSizes }" class="roster-table" data-roster-table>
             <template #[`header.Age`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.age" /></span></template>
             <template #[`header.selectedBonus`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.bonusValue" /></span></template>
             <template #[`header.bonusList`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.bonusValue" /></span></template>
             <template #[`item.Name`]="{ item }">
               <span class="font-weight-medium" :data-roster-name="item.CommanderID">{{ item.Name }}</span>
-              <v-icon v-if="item.StoryCharacter" small class="ml-1" title="Story character: never retires">mdi-book-open-variant</v-icon>
+              <help-tooltip v-if="item.StoryCharacter" text="Story character: never retires"><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
             </template>
             <template #[`item.rankSort`]="{ item }">
-              <span :title="item.RankName">{{ item.rankLabel }}</span>
+              <help-tooltip :text="item.RankName" :disabled="!item.RankName"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
             </template>
             <template #[`item.assignment`]="{ item }">
               <span v-if="item.CommandType === 0" class="text--secondary">Unassigned</span>
@@ -208,28 +198,27 @@
               <span v-else class="text--secondary">—<provenance-mark v-if="item.selectedBonusResult" :result="item.selectedBonusResult" /></span>
             </template>
             <template #[`item.bonusList`]="{ item }">
-              <span v-for="bonus in item.bonusList" :key="bonus.id" class="bonus-chip" :title="bonus.description">{{ bonus.abbrev }} {{ bonus.text }}</span>
+              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description"><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
             </template>
             <template #[`item.traitCount`]="{ item }">
-              <span v-if="item.traitNames.length" :title="item.traitNames.join(', ')">{{ item.traitNames.length }}</span>
+              <help-tooltip v-if="item.traitNames.length" :text="item.traitNames.join(', ')"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.traitNames.length }}</span></template></help-tooltip>
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
           <div v-if="unassignedOnly && counts.noPost" class="panel-body caption text--secondary">{{ count(counts.noPost) }} commanders with no stored post are not shown: whether they are unassigned is not known.<provenance-mark :result="counts.idleResult" /></div>
           <div v-if="rosterNotRated" class="panel-body caption text--secondary" data-roster-not-rated>{{ rosterNotRated }}</div>
-          <div class="panel-foot caption text--secondary">
-            Use it to read the Age and Health risk columns and to set the Age from and Age to range. Age is the species' graduation age plus elapsed career years rounded down to a whole year; the age range is inclusive. Health risk is the game's own figure (1 is the healthiest); its scale isn't documented.
-          </div>
+          <div class="panel-body caption text--secondary">Health risk is the game's own figure (1 is the healthiest); its scale is not documented.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Review the careers of commanders who are prisoners, retired or dead." elevation="1">
           <div class="panel-head">
             <span>Former commanders<provenance-mark rule="commanders.groupCount" /></span>
-            <v-btn-toggle :value="formerGroup" mandatory dense @change="(value) => (formerView = value)">
+            <v-btn-toggle v-guide-anchor="'commanders.former.group'" :value="formerGroup" mandatory dense @change="(value) => (formerView = value)">
               <v-btn v-for="group in formerGroups" :key="group.value" :value="group.value" :disabled="!group.count" small>{{ group.text }} ({{ count(group.count) }})</v-btn>
             </v-btn-toggle>
           </div>
-          <v-data-table v-if="formerShown.length" :key="formerGroup === 'held' ? 'held' : 'own'" :headers="formerHeaders" :items="formerShown" item-key="CommanderID" :show-expand="formerGroup !== 'held'" :custom-sort="sortRows" :sort-by.sync="formerTable.sortBy" :sort-desc.sync="formerTable.sortDesc" :items-per-page.sync="formerTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: formerPageSizes }" class="roster-table">
+          <section-guide topic="commanders.former" />
+          <v-data-table v-if="formerShown.length" :key="formerGroup === 'held' ? 'held' : 'own'" v-guide-anchor="'commanders.former.table'" :headers="formerHeaders" :items="formerShown" item-key="CommanderID" :show-expand="formerGroup !== 'held'" :custom-sort="sortRows" :sort-by.sync="formerTable.sortBy" :sort-desc.sync="formerTable.sortDesc" :items-per-page.sync="formerTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: formerPageSizes }" class="roster-table">
             <template #[`header.lastTime`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.recordDate" /></span></template>
             <template #[`header.age`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.age" /></span></template>
             <template #[`header.kills`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.kills" /></span></template>
@@ -238,12 +227,12 @@
             <template #[`item.Name`]="{ item }">
               <div class="py-2">
                 <span class="font-weight-medium">{{ item.Name }}</span>
-                <v-icon v-if="item.StoryCharacter" small class="ml-1" title="Story character">mdi-book-open-variant</v-icon>
+                <help-tooltip v-if="item.StoryCharacter" text="Story character: never retires"><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
                 <div class="caption text--secondary">{{ item.typeLabel }}</div>
               </div>
             </template>
             <template #[`item.rankLabel`]="{ item }">
-              <span :title="item.RankName">{{ item.rankLabel }}</span>
+              <help-tooltip :text="item.RankName" :disabled="!item.RankName"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
             </template>
             <template #[`item.statusLabel`]="{ item }">
               <div>{{ item.statusLabel }}</div>
@@ -261,13 +250,13 @@
               <span v-else>{{ item.age }}</span><provenance-mark :result="item.ageResult" />
             </template>
             <template #[`item.kills`]="{ item }">
-              <span :class="{ 'text--secondary': !item.kills }" :title="`${count(item.KillTonnageMilitary)} t military, ${count(item.KillTonnageCommercial)} t commercial`">{{ count(item.kills) }}</span><provenance-mark :result="item.killsResult" />
+              <help-tooltip :text="`${count(item.KillTonnageMilitary)} t military, ${count(item.KillTonnageCommercial)} t commercial`"><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.kills }" v-bind="attrs" v-on="on">{{ count(item.kills) }}</span></template></help-tooltip><provenance-mark :result="item.killsResult" />
             </template>
             <template #[`item.medalTotal`]="{ item }">
-              <span :class="{ 'text--secondary': !item.medalTotal }" :title="item.Medals || undefined">{{ count(item.medalTotal) }}</span><provenance-mark :result="item.medalsResult" />
+              <help-tooltip :text="item.Medals || ''" :disabled="!item.Medals"><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.medalTotal }" v-bind="attrs" v-on="on">{{ count(item.medalTotal) }}</span></template></help-tooltip><provenance-mark :result="item.medalsResult" />
             </template>
             <template #[`item.bonusList`]="{ item }">
-              <span v-for="bonus in item.bonusList" :key="bonus.id" class="bonus-chip" :title="bonus.description">{{ bonus.abbrev }} {{ bonus.text }}</span>
+              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description"><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
             </template>
             <template #[`item.Processed`]="{ item }">
               {{ item.Processed === null || item.Processed === undefined ? '—' : item.Processed ? 'Yes' : 'Not yet' }}
@@ -285,15 +274,12 @@
           </v-data-table>
           <div v-else class="panel-body caption text--secondary">No commander of the race is a prisoner, retired or dead in the save, and the race holds no prisoners.</div>
           <div v-if="unsettled" class="panel-body caption text--secondary">{{ count(unsettled) }} commanders have no stored retirement or prisoner flag, so they are in neither the roster nor these groups and the counts are lower bounds.<provenance-mark :result="formerGroups[0].result" /></div>
-          <div class="panel-foot caption text--secondary">
-            Use it to see which former commanders the game keeps and which it deletes. The game deletes a commander who retires or dies when the game is saved, unless Retain is pressed for them in the Commanders window; prisoners are always kept. A prisoner's captor is the race owning the ship or colony that holds them, as the race knows it. Age at death counts to the commander's last career record. Expand a row for the full career.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Review naval admin commands, fleets and ships or ground formations, with the commander in each post." elevation="1" data-structure>
           <div class="panel-head">
             <span>Command structure</span>
-            <span class="d-flex align-center flex-wrap controls">
+            <span v-guide-anchor="'commanders.structure.controls'" class="d-flex align-center flex-wrap controls">
               <v-chip x-small label color="warning" class="mr-2" data-wip-chip>WIP</v-chip>
               <v-switch v-if="structureView === 'naval'" v-model="shippingLines" label="Shipping lines" dense hide-details class="mt-0 mr-4" data-structure-shipping-lines />
               <v-btn-toggle v-model="structureView" mandatory dense>
@@ -303,16 +289,17 @@
               <v-btn small text :disabled="!structureExportable" aria-label="Download the command structure as Markdown" data-structure-markdown @click="downloadStructure('markdown')"><v-icon small left>mdi-download</v-icon>Markdown</v-btn>
             </span>
           </div>
+          <section-guide topic="commanders.structure" />
           <wip-notice title="The command structure" panel />
           <load-state :failed="structureState.failed" :error="structureState.error" :loading="structureState.loading" class="px-6" @retry="retryStructure" />
           <div v-if="structureNotice" class="panel-body caption text--secondary" data-structure-notice>{{ structureNotice }}</div>
           <template v-if="structureExportable">
-            <div class="panel-body d-flex align-center pt-0 branch-export">
+            <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex align-center pt-0 branch-export">
               <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to export on its own" data-structure-branch />
               <v-btn small text :disabled="!chosenBranch" class="ml-2" aria-label="Download the chosen branch as Markdown" data-structure-branch-markdown @click="downloadBranch"><v-icon small left>mdi-download</v-icon>Branch</v-btn>
             </div>
             <div class="panel-body caption text--secondary" data-structure-summary>{{ structureSummary }}</div>
-            <v-data-table :headers="structureHeaders" :items="structureRows" item-key="key" :items-per-page.sync="structureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: structurePageSizes }" class="roster-table" data-structure-table>
+            <v-data-table v-guide-anchor="'commanders.structure.table'" :headers="structureHeaders" :items="structureRows" item-key="key" :items-per-page.sync="structureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: structurePageSizes }" class="roster-table" data-structure-table>
               <template #[`item.Name`]="{ item }">
                 <span :style="{ paddingLeft: `${Math.min(item.Depth, 12) * 16}px` }" :data-structure-name="item.key">{{ item.Name === null || item.Name === '' ? '—' : item.Name }}</span>
               </template>
@@ -322,9 +309,7 @@
               </template>
             </v-data-table>
           </template>
-          <div class="panel-foot caption text--secondary">
-            Export the structure as CSV or Markdown. The naval structure leaves out the fleets and ships of shipping lines unless Shipping lines is on, which lists them, marks them in their own column and includes them in both exports. A fleet is not a post. An entry whose parent is missing, belongs to another race or loops appears at the top level with a note. A post whose holders cannot be told is not marked vacant. The CSV has one row per entry, with its path from the top. Both filenames use the empire's name, or the game and race IDs when the name has no usable form. The Markdown file lists every entry nested under its parent. It begins with a Mermaid diagram of the admin commands or of the formations that head others, which GitHub and Obsidian can render. The diagram is omitted above {{ diagramLimit }} such units. Branch exports one admin command or formation and everything under it as a Markdown file of its own. Its diagram is also omitted above {{ diagramLimit }} units, so a large organisation is drawn a branch at a time.
-          </div>
+          <div class="panel-body caption text--secondary">A post whose holders cannot be told is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
       </template>
     </v-container>
@@ -334,17 +319,21 @@
 <script>
 import { mapGetters, mapState } from 'vuex'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import WipNotice from '../components/page/WipNotice.vue'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { AGE_NOTES, COLONY_ADMINISTRATION, COMMANDER_TYPES, POSTS, RESEARCH_ADMINISTRATION, RETIRE_STATUSES, SERVING_COMMANDER, ageBound, ageResult, assignmentResult, bonusSuggestionCount, bonusValueResult, captainlessShips, commanderCounts, declaredFunction, formatBonus, formerGroupCounts, formerKind, governorReview, isLightNavalPost, killsResult, medalsResult, neutralBonus, parseBonuses, rankLabel, recordDate, researchSuggestions, rosterChoices, rosterFilter, rosterParts, shipSuggestions } from '../utilities/commanders'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { loadGroundFormationPosts } from '../utilities/ground-formations'
+import { COMMANDER_TOPICS } from '../utilities/guide/commanders'
 import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyNotice, hierarchyRows, hierarchySummary } from '../utilities/hierarchy-export'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
@@ -404,9 +393,10 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { LoadState, PageLink, ProvenanceMark, StatTiles, WipNotice },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
   mixins: [
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       suggestionView: { key: 'commandersSuggestionView', default: 'governors', valid: oneOf(['governors', 'ships', 'lightNaval', 'research']) },
@@ -431,6 +421,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: COMMANDER_TOPICS,
       rosterPageSizes: ROSTER_PAGE_SIZES,
       shipPageSizes: SHIP_PAGE_SIZES,
       formerPageSizes: FORMER_PAGE_SIZES,

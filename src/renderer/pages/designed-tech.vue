@@ -4,40 +4,45 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div class="toolbar">
-          <div class="tool tool--category">
-            <div class="tool__label caption text--secondary">Category</div>
-            <v-autocomplete v-model="categoryModel" :items="categoryOptions" item-text="Name" item-value="CategoryID" aria-label="Category" prepend-inner-icon="mdi-shape-outline" auto-select-first dense outlined hide-details>
-              <template #item="{ item }">
-                <v-list-item-content>
-                  <v-list-item-title>{{ item.Name }}</v-list-item-title>
-                </v-list-item-content>
-                <v-list-item-action class="category-count caption text--secondary">{{ count(item.count) }}</v-list-item-action>
-              </template>
-            </v-autocomplete>
-          </div>
-          <div class="tool tool--search">
-            <div class="tool__label caption text--secondary">Search</div>
-            <v-text-field v-model="search" aria-label="Search components" placeholder="Name or type" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
-          </div>
-          <div class="tool tool--actions">
-            <v-menu offset-y left :close-on-content-click="false" max-width="360">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Filters" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Filters<span v-if="activeFilterCount">&nbsp;({{ activeFilterCount }})</span></v-btn>
-              </template>
-              <v-card class="pa-4">
-                <div class="subtitle-2">Show</div>
-                <v-checkbox v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-1" />
-                <v-checkbox v-model="hideCommercial" label="Hide commercial" dense hide-details class="mt-1" />
-                <v-checkbox v-model="hideCivilian" label="Hide civilian" dense hide-details class="mt-1" />
-                <v-checkbox v-model="unusedOnly" label="Unused only" dense hide-details class="mt-1" />
-                <div class="caption text--secondary mt-1">Unused means on no class of the race. Missiles and species are never mounted, so this leaves them all.</div>
-                <div class="subtitle-2 mt-4">Columns</div>
-                <v-checkbox v-model="perHullSpace" label="Per hull space figures" dense hide-details class="mt-1" />
-                <div class="caption text--secondary mt-1">Adds figures per hull space to the table: damage, strength, sensitivity, capacity and power. For missiles and missile engines it is per MSP. Compare always shows them, and the per build point ones too.</div>
-                <v-btn v-if="activeFilterCount" text small class="mt-3" @click="resetFilters">Reset filters</v-btn>
-              </v-card>
-            </v-menu>
+        <div data-guide-host>
+          <section-guide topic="designed-tech.toolbar" />
+          <div v-guide-anchor="'designed-tech.toolbar.controls'" class="px-1">
+            <div class="toolbar">
+              <div class="tool tool--category">
+                <div class="tool__label caption text--secondary">Category</div>
+                <v-autocomplete v-model="categoryModel" :items="categoryOptions" item-text="Name" item-value="CategoryID" aria-label="Category" prepend-inner-icon="mdi-shape-outline" auto-select-first dense outlined hide-details>
+                  <template #item="{ item }">
+                    <v-list-item-content>
+                      <v-list-item-title>{{ item.Name }}</v-list-item-title>
+                    </v-list-item-content>
+                    <v-list-item-action class="category-count caption text--secondary">{{ count(item.count) }}</v-list-item-action>
+                  </template>
+                </v-autocomplete>
+              </div>
+              <div class="tool tool--search">
+                <div class="tool__label caption text--secondary">Search</div>
+                <v-text-field v-model="search" aria-label="Search components" placeholder="Name or type" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
+              </div>
+              <div class="tool tool--actions">
+                <v-menu offset-y left :close-on-content-click="false" max-width="360">
+                  <template #activator="{ on, attrs }">
+                    <v-btn outlined aria-label="Filters" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Filters<span v-if="activeFilterCount">&nbsp;({{ activeFilterCount }})</span></v-btn>
+                  </template>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">Show</div>
+                    <v-checkbox v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-1" />
+                    <v-checkbox v-model="hideCommercial" label="Hide commercial" dense hide-details class="mt-1" />
+                    <v-checkbox v-model="hideCivilian" label="Hide civilian" dense hide-details class="mt-1" />
+                    <v-checkbox v-model="unusedOnly" label="Unused only" dense hide-details class="mt-1" />
+                    <div class="caption text--secondary mt-1">Unused means on no class of the race. Missiles and species are never mounted, so this leaves them all.</div>
+                    <div class="subtitle-2 mt-4">Columns</div>
+                    <v-checkbox v-model="perHullSpace" label="Per hull space figures" dense hide-details class="mt-1" />
+                    <div class="caption text--secondary mt-1">Adds figures per hull space to the table: damage, strength, sensitivity, capacity and power. For missiles and missile engines it is per MSP. Compare always shows them, and the per build point ones too.</div>
+                    <v-btn v-if="activeFilterCount" text small class="mt-3" @click="resetFilters">Reset filters</v-btn>
+                  </v-card>
+                </v-menu>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -47,27 +52,22 @@
 
         <v-card class="panel" data-summary="Review known component designs in the selected category and their figures." elevation="1">
           <div class="panel-head">
-            <span>{{ categoryName }}</span>
+            <span>{{ categoryName }}<provenance-mark rule="designedTech.stored" /></span>
             <span class="text--secondary body-2">{{ count(rows.length) }} of {{ count(categoryRows.length) }} shown<provenance-mark rule="designedTech.count" /></span>
           </div>
-          <div v-if="selected.length" class="selection-bar">
+          <section-guide topic="designed-tech.table" />
+          <div v-if="selected.length" v-guide-anchor="'designed-tech.table.selection'" class="selection-bar">
             <span class="body-2">{{ selected.length }} picked<span v-if="selected.length < 2" class="text--secondary"> · pick one or two more to compare them</span></span>
             <v-btn small text @click="clearSelection">Clear</v-btn>
           </div>
-          <v-data-table v-model="selected" class="components-table" :class="{ 'is-expandable': mountable }" :headers="headers" :items="rows" item-key="SDComponentID" show-select :show-expand="mountable" single-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="componentsTable.sortBy" :sort-desc.sync="componentsTable.sortDesc" :items-per-page.sync="componentsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No design matches the category, filters and search." @click:row="onRowClick">
+          <v-data-table v-model="selected" v-guide-anchor="'designed-tech.table.rows'" class="components-table" :class="{ 'is-expandable': mountable }" :headers="headers" :items="rows" item-key="SDComponentID" show-select :show-expand="mountable" single-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="componentsTable.sortBy" :sort-desc.sync="componentsTable.sortDesc" :items-per-page.sync="componentsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No design matches the category, filters and search." @click:row="onRowClick">
             <template #[`header.data-table-select`]><span /></template>
             <template #[`item.data-table-select`]="{ item, isSelected, select }">
               <v-simple-checkbox :value="isSelected" :disabled="!isSelected && selected.length >= maxCompare" :ripple="false" :aria-label="`Compare ${item.Name}`" @input="select" />
             </template>
             <template v-for="column in markedColumns" #[`header.${column.value}`]="{ header }">
               <span :key="column.value">
-                <v-tooltip v-if="column.hint" top max-width="320">
-                  <template #activator="{ on }">
-                    <span v-on="on">{{ header.text }}<v-icon x-small class="ml-1">mdi-information-outline</v-icon></span>
-                  </template>
-                  <span>{{ column.hint }}</span>
-                </v-tooltip>
-                <template v-else>{{ header.text }}</template><provenance-mark v-if="ruleOf(column)" :rule="ruleOf(column)" />
+                {{ header.text }}<help-marker v-if="column.hint" :subject="header.text" :text="column.hint" /><provenance-mark v-if="ruleOf(column)" :rule="ruleOf(column)" />
               </span>
             </template>
             <template #[`item.Name`]="{ item }">
@@ -80,13 +80,17 @@
               </div>
             </template>
             <template v-for="column in cellColumns" #[`item.${column.value}`]="{ item }">
-              <div v-for="(cell, at) in [cellOf(column, item)]" :key="at" class="py-2" :class="{ 'text-right': column.numeric }" :title="cell.title">
-                <div v-if="cell.none" class="text--disabled">—<provenance-mark v-if="cell.unknown" :result="cell.result" /></div>
-                <template v-else>
-                  <div class="text-no-wrap">{{ cell.text }}</div>
-                  <div v-if="cell.note" class="caption text--secondary text-no-wrap">{{ cell.note }}</div>
+              <help-tooltip v-for="(cell, at) in [cellOf(column, item)]" :key="at" :text="cell.title" :disabled="!cell.title">
+                <template #activator="{ on, attrs }">
+                  <div class="py-2" :class="{ 'text-right': column.numeric }" v-bind="attrs" v-on="on">
+                    <div v-if="cell.none" class="text--disabled">—<provenance-mark v-if="cell.unknown" :result="cell.result" /></div>
+                    <template v-else>
+                      <div class="text-no-wrap">{{ cell.text }}</div>
+                      <div v-if="cell.note" class="caption text--secondary text-no-wrap">{{ cell.note }}</div>
+                    </template>
+                  </div>
                 </template>
-              </div>
+              </help-tooltip>
             </template>
             <template #expanded-item="{ headers: columns, item }">
               <td :colspan="columns.length" class="expand-cell">
@@ -123,16 +127,13 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            <div>{{ ruleNote }}<provenance-mark rule="designedTech.stored" /></div>
-            <div v-if="categoryNoteText" class="mt-1">{{ categoryNoteText }}</div>
-          </div>
+          <div v-if="categoryNoteText" class="px-4 py-2 caption text--secondary">{{ categoryNoteText }}</div>
         </v-card>
 
         <v-card v-if="selected.length > 1" class="panel" data-summary="Compare selected designs side by side, with differences tinted and the best and worst values marked." elevation="1">
           <div class="panel-head">
             <span>Compare {{ selected.length }} designs</span>
-            <span class="head-tools">
+            <span v-guide-anchor="'designed-tech.compare.legend'" class="head-tools">
               <span class="legend">
                 <span class="legend-item"><span class="dot differs-dot" />Differs</span>
                 <span class="legend-item"><v-icon x-small :class="verdictClass('best')">mdi-swap-vertical</v-icon>Best</span>
@@ -143,7 +144,8 @@
               <v-btn small text @click="clearSelection">Clear</v-btn>
             </span>
           </div>
-          <v-simple-table class="compare-table">
+          <section-guide topic="designed-tech.compare" />
+          <v-simple-table v-guide-anchor="'designed-tech.compare.table'" class="compare-table">
             <thead>
               <tr>
                 <th>Attribute</th>
@@ -157,24 +159,25 @@
             </thead>
             <tbody>
               <tr v-for="attribute in compareAttributes" :key="attribute.key" :class="attribute.differs ? 'compare-differs' : 'compare-same'">
-                <td :title="attribute.title">
-                  <span class="text-no-wrap">{{ attribute.label }}</span><provenance-mark v-if="attribute.rule" :rule="attribute.rule" /><provenance-mark v-if="attribute.ranking" :result="attribute.ranking" />
+                <td>
+                  <span class="text-no-wrap">{{ attribute.label }}</span><help-marker v-if="attribute.title" :subject="attribute.label" :text="attribute.title" /><provenance-mark v-if="attribute.rule" :rule="attribute.rule" /><provenance-mark v-if="attribute.ranking" :result="attribute.ranking" />
                   <div v-if="attribute.rankingNote" class="caption text--secondary">{{ attribute.rankingNote }}</div>
                 </td>
                 <td v-for="(cell, index) in attribute.cells" :key="index" class="text-right">
-                  <div class="text-no-wrap" :title="cell.markTitle">
-                    <v-icon v-if="cell.mark" x-small class="mr-1" :class="verdictClass(cell.verdict)">{{ cell.mark === 'high' ? 'mdi-arrow-up' : 'mdi-arrow-down' }}</v-icon>
-                    <span :class="{ 'text--disabled': cell.none }">{{ cell.text }}</span><provenance-mark v-if="cell.unknown" :result="cell.result" />
-                    <span v-if="cell.verdict" class="caption ml-1" :class="verdictClass(cell.verdict)">{{ cell.verdict }}</span>
-                  </div>
+                  <help-tooltip :text="cell.markTitle" :disabled="!cell.markTitle">
+                    <template #activator="{ on, attrs }">
+                      <div class="text-no-wrap" v-bind="attrs" v-on="on">
+                        <v-icon v-if="cell.mark" x-small class="mr-1" :class="verdictClass(cell.verdict)">{{ cell.mark === 'high' ? 'mdi-arrow-up' : 'mdi-arrow-down' }}</v-icon>
+                        <span :class="{ 'text--disabled': cell.none }">{{ cell.text }}</span><provenance-mark v-if="cell.unknown" :result="cell.result" />
+                        <span v-if="cell.verdict" class="caption ml-1" :class="verdictClass(cell.verdict)">{{ cell.verdict }}</span>
+                      </div>
+                    </template>
+                  </help-tooltip>
                   <div v-if="cell.note && !cell.none" class="caption text--secondary text-no-wrap">{{ cell.note }}</div>
                 </td>
               </tr>
             </tbody>
           </v-simple-table>
-          <div class="panel-foot caption text--secondary">
-            <div>Use it to weigh what a design gains in one row against what it costs in another, and to pick the design that suits a ship. A row is tinted when the designs differ in it. Where a figure has a better side, the best value is marked green and the worst red, each with an arrow and a label. Higher is better for damage, range, strength, sensitivity, capacity, power, output and hit points. Lower is better for size, cost, crew, reload time, fuel use, explosion risk and cloak rating. Best and worst are marked only among designs of one component type.</div> <div class="mt-1">Arrows without a colour mark the highest and lowest value of a figure with no better side, such as a sensor's resolution. A raw total trades against size and cost, so the per hull space and per build point rows rank designs of different sizes. The picks are kept for each category and race, and a design that is no longer known drops out of them.</div>
-          </div>
         </v-card>
 
         <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" :version="formulaVersion" />
@@ -186,6 +189,9 @@
 <script>
 import { mapGetters } from 'vuex'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import MissileHitScenarios from '../components/missiles/MissileHitScenarios.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -193,11 +199,13 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
+import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
 import { HIGH, LOW, MISSILE_CATEGORY_ID, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, obsoleteResult, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
 import { tracked } from '../utilities/load-tracking'
@@ -239,14 +247,13 @@ const normaliseCompare = (stored) => {
 
 const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mineral.name}`).join(', ')
 
-const RULE_NOTE = 'Use it to find which known designs are in use and which are not, and to pick designs to compare. The table lists the designs the race knows, which are the researched ones and the base components it starts with. Used on counts the classes of the race that mount a component, obsolete classes included, and the ships of those classes still in service. A component marked obsolete is only kept out of the design pickers. Classes that mount it keep it. Commercial means a component that is not a military system, and a jump drive counts only if it was built as a commercial drive. Civilian means a component made for a shipping line. Baseline means a component from the base data every game starts with. One hull space is 50 tons.'
-
 export default {
   name: 'DesignedTechPage',
-  components: { LoadState, MissileHitScenarios, PageLink, ProvenanceMark, StatTiles },
+  components: { HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       selectedCategoryId: { key: 'designedTechCategoryId', default: null },
@@ -262,6 +269,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: DESIGNED_TECH_TOPICS,
       expanded: [],
       focusDesignId: null,
       // The missile a link names (Designed Tech's own key: its rows have no component ID), what the save says of the design or missile a link names that no row holds, and the words for a link's ID that is not one.
@@ -327,10 +335,6 @@ export default {
 
     categoryNoteText() {
       return categoryNote(this.activeCategoryId)
-    },
-
-    ruleNote() {
-      return RULE_NOTE
     },
 
     // Per component: the classes of this race that mount it, each with how many it mounts per ship and the ships in service.

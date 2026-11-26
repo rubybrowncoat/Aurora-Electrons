@@ -1,5 +1,7 @@
 # Slice A, stage 1: guide coverage checklist
 
+> **Status**: Drained in `AE-GUIDE-05` (`src/renderer/utilities/guide/legacy-debt/A.json` = `[]`). Every Slice A route and shared component now uses `<section-guide>` modules, `<help-tooltip>`/`<help-marker>`, and short in-panel notices.
+
 Routes: `/production`, `/warnings`, `/log`, `/technologies`, `/designed-tech`, `/commanders`. Base `94e45b0` of `feature/contextual-guide`. Stage 1 is inventory only: no `src/` edit, no commit.
 
 This file is the section `references/guide-coverage/A.md` of the coverage index. It is panel-scoped: every explanation is assigned to the panel that renders it, no page overview topic or page-wide tour step is proposed, and wherever a home depends on the final design the destination is written `pending design`. Panel-scoped ids still follow the frozen page-key rule (`<pageKey>.<area>`); whether that survives the section model is question PC-0.

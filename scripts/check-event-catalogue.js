@@ -332,15 +332,16 @@ const CHECKS = [
     },
   },
   {
-    name: 'the list and the event dialog draw the mark under the gate, and the footer says what it is',
+    name: 'the list and the event dialog draw the mark under the gate, and the guide says what it is',
     run: () => {
       const source = fs.readFileSync(path.join(rendererDirectory, 'pages', 'log.vue'), 'utf8')
       const template = source.slice(0, source.indexOf('<script>'))
+      const guide = fs.readFileSync(path.join(rendererDirectory, 'utilities', 'guide', 'log.js'), 'utf8')
 
       assert.equal((template.match(/v-if="isInterrupting\([^)]*\)"/g) || []).length, 2, 'the mark is not drawn under the gate in the list and in the event dialog')
       assert.equal((template.match(/class="interrupt-mark"/g) || []).length, 2, 'the mark is drawn without its own element in the list and the event dialog')
       assert.equal((template.match(/>\(I\)<\/span>/g) || []).length, 2, 'the mark is not the game\'s own (I)')
-      assert.ok(/A type the game flags as interrupting carries \(I\), read from the open save\./.test(template), 'the footer does not say what the mark means')
+      assert.ok(/\(I\) marks types flagged in the open save to interrupt\./.test(guide), 'the section guide does not say what the mark means')
     },
   },
 ]
