@@ -45,6 +45,7 @@ const FILES = {
   remoteFormations: path.join(root, 'src', 'renderer', 'utilities', 'remote-formations.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   surveyPage: path.join(root, 'src', 'renderer', 'pages', 'survey-progress.vue'),
+  surveyGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'survey-progress.js'),
 }
 const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations', capabilities: 'capabilities' }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -1010,11 +1011,10 @@ check('text', 'the expanded row of the formations table draws the organisation l
   assert.ok(/import \{ organisationLines \} from '\.\.\/utilities\/ground-organisation'/.test(text), 'the page imports the lines of the module')
   assert.ok(/organisationOf\(organisation\) \{\s*return organisationLines\(organisation\)\s*\}/.test(text), 'and its method gives them')
 
-  const foot = text.slice(text.indexOf('Use it to find the forces stationed at no colony and where they are.'))
-  const sentence = foot.slice(0, foot.indexOf('</div>'))
+  const guideText = (w.texts.surveyGuide || '').replace(/\\'/g, '\'')
 
-  assert.ok(/The expanded row also gives the role, symbol and echelon the game works out for the formation and how its original template names new formations\./.test(sentence), 'the footer says what the expanded row adds')
-  assert.ok(/The game saves none of the three, so each is worked out from the game's rule, and shows as unknown where the save lacks what the rule starts from or where the game would work the required rank out for itself\./.test(sentence), 'and that none is saved, so each is a reading of a rule and may be unknown')
+  assert.ok(/Expand any formation row to compare elements and tonnage against its chosen template, check single troop bay fit, inspect game-derived role, symbol, and echelon, or read branch observation history\./.test(guideText), 'the formations guide says what the expanded row adds')
+  assert.ok(/Aurora saves none of role, symbol, and echelon, so each derives from game rules and reads unknown where required fields are missing\./.test(guideText), 'and that none is saved, so each is a reading of a rule and may be unknown')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -1068,8 +1068,8 @@ const FAULTS = [
   { name: 'the expanded row loops over no lines', target: 'surveyPage', from: 'v-for="line in organisationOf(item.organisation)"', to: 'v-for="line in []"', fails: ['text'] },
   { name: 'the page\'s method gives no lines', target: 'surveyPage', from: 'return organisationLines(organisation)', to: 'return []', fails: ['text'] },
   { name: 'the page does not import the lines of the module', target: 'surveyPage', from: 'import { organisationLines } from \'../utilities/ground-organisation\'\n', to: '', fails: ['text'] },
-  { name: 'the footer does not say what the expanded row adds', target: 'surveyPage', from: 'The expanded row also gives the role, symbol and echelon the game works out for the formation and how its original template names new formations. ', to: '', fails: ['text'] },
-  { name: 'the footer says the game saves the three', target: 'surveyPage', from: 'The game saves none of the three, so each is worked out from the game\'s rule, and shows as unknown where the save lacks what the rule starts from or where the game would work the required rank out for itself. ', to: 'The game saves all three. ', fails: ['text'] },
+  { name: 'the formations guide does not say what the expanded row adds', target: 'surveyGuide', from: 'Expand any formation row to compare elements and tonnage against its chosen template, check single troop bay fit, inspect game-derived role, symbol, and echelon, or read branch observation history.', to: '', fails: ['text'] },
+  { name: 'the formations guide says the game saves the three', target: 'surveyGuide', from: 'Aurora saves none of role, symbol, and echelon, so each derives from game rules and reads unknown where required fields are missing.', to: 'The game saves all three.', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: a product with its factors the other way round, a guard written from the other side, a minimum with its operands swapped, a comparison with its operands swapped, a conditional turned round, a copy of an array taken another way, and a class and the order of the columns of a select.

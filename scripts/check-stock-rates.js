@@ -859,7 +859,7 @@ const panel = (ctx) => {
         problems.push(`summary ${short(summary && summary[1])}`)
       }
 
-      for (const needle of ['v-for="note in analysis.notes"', 'data-rates-note', '<table data-rates-table>', 'data-rates-csv @click="downloadCsv"', 'data-rates-copy @click="copyText"', 'data-rates-limits>', 'data-chart="stock-rates"', 'data-rates-window', 'data-rates-scope']) {
+      for (const needle of ['v-for="note in analysis.notes"', 'data-rates-note', '<table data-rates-table>', 'data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"', 'data-rates-copy v-bind="attrs" v-on="on" @click="copyText"', 'data-rates-notice>', 'data-chart="stock-rates"', 'data-rates-window', 'data-rates-scope']) {
         if (!text.includes(needle)) {
           problems.push(`missing ${needle}`)
         }
@@ -995,13 +995,13 @@ const MUTATIONS = [
   { name: 'a figure in the summary', file: V, find: 'data-summary="Compare how fast a stock of the race or of a followed colony changed between recorded snapshots.', replace: 'data-summary="Compare how fast a stock of the race or of a followed colony changed between 3 recorded snapshots.', fails: ['panel-template'] },
   { name: 'the notes not listed', file: V, find: 'v-for="note in analysis.notes"', replace: 'v-for="note in []"', fails: ['panel-template'] },
   { name: 'the table without its mark', file: V, find: '<table data-rates-table>', replace: '<table>', fails: ['panel-template'] },
-  { name: 'the CSV button without its mark', file: V, find: 'data-rates-csv @click="downloadCsv"', replace: '@click="downloadCsv"', fails: ['panel-template'] },
-  { name: 'the copy button without its mark', file: V, find: 'data-rates-copy @click="copyText"', replace: '@click="copyText"', fails: ['panel-template'] },
-  { name: 'the limits left off the panel', file: V, find: 'data-rates-limits>', replace: '>', fails: ['panel-template'] },
+  { name: 'the CSV button without its mark', file: V, find: 'data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"', replace: 'v-bind="attrs" v-on="on" @click="downloadCsv"', fails: ['panel-template'] },
+  { name: 'the copy button without its mark', file: V, find: 'data-rates-copy v-bind="attrs" v-on="on" @click="copyText"', replace: 'v-bind="attrs" v-on="on" @click="copyText"', fails: ['panel-template'] },
+  { name: 'the limits left off the panel', file: V, find: 'data-rates-notice>', replace: '>', fails: ['panel-template'] },
   { name: 'the copied text without the dates', file: V, find: 'ratesText(this.analysis, { date: this.date, format: this.format })', replace: 'ratesText(this.analysis, { format: this.format })', fails: ['panel-template'] },
   { name: 'the panel not mounted', file: P, find: '<stock-rates :empire-record="record"', replace: '<stock-ratez :empire-record="record"', fails: ['panel-template'] },
   { name: 'the panel mounted without the colony file', file: P, find: '<stock-rates :empire-record="record" :colony-record="colonyRecord"', replace: '<stock-rates :empire-record="record"', fails: ['panel-template'] },
-  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, ColonySeries, ProvenanceMark, SeriesKey, StatTiles, StockRates },', replace: 'components: { ChartCanvas, ColonySeries, ProvenanceMark, SeriesKey, StatTiles },', fails: ['panel-template'] },
+  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates },', replace: 'components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', fails: ['panel-template'] },
 ]
 
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))

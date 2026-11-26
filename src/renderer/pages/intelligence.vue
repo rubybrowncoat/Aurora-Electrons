@@ -25,10 +25,11 @@
             <div class="panel-head">
               <span>Known races<provenance-mark v-for="rule in RACE_RULES" :key="rule" :rule="rule" /></span>
             </div>
-            <v-data-table :headers="raceHeaders" :items="rows" item-key="AlienRaceID" :custom-sort="sortNullLast" :sort-by.sync="racesTable.sortBy" :sort-desc.sync="racesTable.sortDesc" :items-per-page.sync="racesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: racePageSizes }" :item-class="(item) => (item.AlienRaceID === selectedId ? 'selected-row' : '')" @click:row="(item) => select(item.AlienRaceID)">
+            <section-guide topic="intelligence.races" />
+            <v-data-table v-guide-anchor="'intelligence.races.table'" :headers="raceHeaders" :items="rows" item-key="AlienRaceID" :custom-sort="sortNullLast" :sort-by.sync="racesTable.sortBy" :sort-desc.sync="racesTable.sortDesc" :items-per-page.sync="racesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: racePageSizes }" :item-class="(item) => (item.AlienRaceID === selectedId ? 'selected-row' : '')" @click:row="(item) => select(item.AlienRaceID)">
               <template #[`item.AlienRaceName`]="{ item }">
                 <div class="py-2">
-                  <div class="font-weight-medium"><span v-if="item.colourSwatch" class="race-colour" :style="{ background: item.colourSwatch }" :title="`Race colour ${item.colourSwatch}`" />{{ item.AlienRaceName }}</div>
+                  <div class="font-weight-medium"><help-tooltip v-if="item.colourSwatch" :text="`Race colour ${item.colourSwatch}`"><template #activator="{ on, attrs }"><span class="race-colour" :style="{ background: item.colourSwatch }" v-bind="attrs" v-on="on" /></template></help-tooltip>{{ item.AlienRaceName }}</div>
                   <div class="caption text--secondary">{{ item.Abbrev }}</div>
                 </div>
               </template>
@@ -64,7 +65,8 @@
                   <provenance-mark v-for="rule in FACT_RULES" :key="rule" :rule="rule" />
                 </span>
               </div>
-              <div class="panel-body">
+              <section-guide topic="intelligence.selected" />
+              <div v-guide-anchor="'intelligence.selected.facts'" class="panel-body">
                 <v-row dense>
                   <v-col v-for="fact in facts" :key="fact.label" cols="12" sm="6" md="4" lg="3">
                     <div class="caption text--secondary">{{ fact.label }}</div>
@@ -72,17 +74,15 @@
                   </v-col>
                 </v-row>
               </div>
-              <div class="panel-foot caption text--secondary">
-                Use it to read where the race stands with the player and what has been gathered about it. Race colour is the colour picked for the race in the Diplomacy window: a race with none set shows as not set, and the game draws such a race in white. Hostile contact interrupts counts the systems where the setting is on, listed under Systems and species. It only silences the player's event interrupt for a new hostile contact or a hostile contact update: the event is still logged and shown in the event log, and nothing else about the contact changes. A system with no stored setting is not silenced.
-              </div>
             </v-card>
 
             <v-card v-if="attempt" class="panel" data-summary="Review how communication with the selected alien race stands: the prisoners processed, the contact rating and what an attempt does at each roll." elevation="1">
               <div class="panel-head">
                 <span>Communication attempt<provenance-mark v-for="rule in COMMUNICATION_RULES" :key="rule" :rule="rule" /><v-chip small outlined class="ml-1">{{ attempt.active ? 'Attempts running' : 'No attempt running' }}</v-chip></span>
               </div>
+              <section-guide topic="intelligence.communication" />
               <div v-if="attempt.notice" class="panel-body caption warning--text">{{ attempt.notice }}</div>
-              <div class="panel-body">
+              <div v-guide-anchor="'intelligence.communication.summary'" class="panel-body">
                 <v-row dense>
                   <v-col v-for="fact in attempt.facts" :key="fact.label" cols="12" sm="6" md="4" lg="3">
                     <div class="caption text--secondary">{{ fact.label }}</div>
@@ -90,7 +90,7 @@
                   </v-col>
                 </v-row>
               </div>
-              <v-simple-table v-if="attempt.active" dense class="communication-table">
+              <v-simple-table v-if="attempt.active" v-guide-anchor="'intelligence.communication.ratings'" dense class="communication-table">
                 <thead>
                   <tr>
                     <th>Contact rating when</th>
@@ -107,7 +107,7 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <v-simple-table v-if="attempt.active && attempt.columns.length" dense class="communication-table">
+              <v-simple-table v-if="attempt.active && attempt.columns.length" v-guide-anchor="'intelligence.communication.rolls'" dense class="communication-table">
                 <thead>
                   <tr>
                     <th>Roll</th>
@@ -121,9 +121,7 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="panel-foot caption text--secondary">
-                Use it to see how an attempt at communication with the selected race stands and what the prisoners add to it. The game runs attempts only while the status is Attempting communication; with another status the panel keeps the prisoners and says that no attempt is running, and shows no rating or roll. An attempt runs at the contact rating of its situation: 0 while the two races detect nothing of each other in a system in common, 0.5 when they do, or the Communications bonus of the best captain of a ship with a working Diplomacy Module there. Where the two races detect each other is worked out at each increment and is not saved, so the rating is listed by its sources and not as one figure. While the rating is below 1, the prisoners of the race held on the player's colonies add 1 for each full 200 processed, up to 1 in all; with a rating of 0 and fewer than 200 processed the attempt does not run. Where the processed count of a prisoner group is not saved, a rating below 1 has no figure, since the prisoners could add nothing or 1 to it, and the roll column that rests on it has none either; a rating of 1 or more does not rest on the prisoners and stays. Where a captain's Communications row is stored without a value, the rating that rests on it has no figure, since that bonus could be any value, and neither has the roll column that rests on that rating; a captain with no such row at all counts 1. An attempt stalls while the other race's own record of the player's race holds no communication, unless prisoners have been processed, and always once that record holds communication as impossible. A roll of 100 or more establishes communication. Below that the roll sets the change to the progress as a multiple of the rating, worded as the game words it, and a change below -3 ends the attempts. The roll is a d100 plus the progress and the translation traits of both races, which the save does not hold, so the bands are those of the total.
-              </div>
+              <div class="px-4 pb-3 pt-2 caption text--secondary">Contact detection is not saved, so ratings list by source. Unread prisoner counts or blank captain Communications rows withhold affected ratings below 1 and their roll columns.</div>
             </v-card>
 
             <v-row>
@@ -135,6 +133,7 @@
                       <span v-for="series in chart.data.datasets" :key="series.label" class="legend-item"><series-key :color="series.borderColor" :dash="series.borderDash" kind="line" />{{ series.label }}</span>
                     </span>
                   </div>
+                  <section-guide topic="intelligence.charts" :label="chart.title" />
                   <div class="panel-body">
                     <div class="caption text--secondary mb-2">{{ chart.note }}</div>
                     <chart-canvas type="line" :data="chart.data" :options="chart.options" :height="240" :label="chart.title" />
@@ -146,7 +145,7 @@
             <v-card class="panel" data-summary="Review observed ship classes, colonies, sensors, ground units, systems and species of the selected alien race." elevation="1">
               <div class="panel-head">
                 <span>Observed<provenance-mark v-for="rule in DETAIL_RULES[detailView]" :key="rule" :rule="rule" /></span>
-                <v-btn-toggle v-model="detailView" mandatory dense class="flex-wrap">
+                <v-btn-toggle v-model="detailView" v-guide-anchor="'intelligence.observed.views'" mandatory dense class="flex-wrap">
                   <v-btn value="classes" small>Classes ({{ selectedClasses.length }})</v-btn>
                   <v-btn value="colonies" small>Colonies ({{ selectedPopulations.length }})</v-btn>
                   <v-btn value="sensors" small>Sensors ({{ selectedSensors.length }})</v-btn>
@@ -154,110 +153,106 @@
                   <v-btn value="places" small>Systems and species ({{ selectedSystems.length + selectedSpecies.length }})</v-btn>
                 </v-btn-toggle>
               </div>
+              <section-guide topic="intelligence.observed" />
 
-              <template v-if="detailView === 'classes'">
-                <v-data-table v-if="selectedClasses.length" :headers="classHeaders" :items="selectedClasses" item-key="AlienClassID" group-by="branch" :custom-sort="sortClasses" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                  <template #[`group.header`]="{ group, items, headers, isOpen, toggle }">
-                    <td :colspan="headers.length">
-                      <v-btn icon small :aria-label="isOpen ? `Collapse ${group}` : `Expand ${group}`" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
-                      <span class="font-weight-medium">Ship Classes - {{ group }}</span>
-                      <span class="caption text--secondary ml-2">{{ items.length }} {{ items.length === 1 ? 'class' : 'classes' }}</span>
-                    </td>
-                  </template>
-                  <template #[`item.ClassName`]="{ item }">
-                    <div class="py-1">
-                      <div class="font-weight-medium">{{ item.ClassName }}</div>
-                      <div class="caption text--secondary">
-                        {{ engineType(item.EngineType) }} · {{ classRole(item.AlienClassRole) }}<span v-if="item.DiplomaticShip"> · diplomatic</span><span v-if="item.ObservedMissileDefence"> · point defence</span>
+              <div v-guide-anchor="'intelligence.observed.content'">
+                <template v-if="detailView === 'classes'">
+                  <v-data-table v-if="selectedClasses.length" :headers="classHeaders" :items="selectedClasses" item-key="AlienClassID" group-by="branch" :custom-sort="sortClasses" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
+                    <template #[`group.header`]="{ group, items, headers, isOpen, toggle }">
+                      <td :colspan="headers.length">
+                        <v-btn icon small :aria-label="isOpen ? `Collapse ${group}` : `Expand ${group}`" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+                        <span class="font-weight-medium">Ship Classes - {{ group }}</span>
+                        <span class="caption text--secondary ml-2">{{ items.length }} {{ items.length === 1 ? 'class' : 'classes' }}</span>
+                      </td>
+                    </template>
+                    <template #[`item.ClassName`]="{ item }">
+                      <div class="py-1">
+                        <div class="font-weight-medium">{{ item.ClassName }}</div>
+                        <div class="caption text--secondary">
+                          {{ engineType(item.EngineType) }} · {{ classRole(item.AlienClassRole) }}<span v-if="item.DiplomaticShip"> · diplomatic</span><span v-if="item.ObservedMissileDefence"> · point defence</span>
+                        </div>
+                        <div v-if="item.typeNote" class="caption warning--text">{{ item.typeNote }}<provenance-mark :result="flagged(item.typeResult)" /></div>
                       </div>
-                      <div v-if="item.typeNote" class="caption warning--text">{{ item.typeNote }}<provenance-mark :result="flagged(item.typeResult)" /></div>
-                    </div>
-                  </template>
-                  <template #[`item.TCS`]="{ item }">{{ tons(item.tons) }}<provenance-mark :result="unknown(item.sizeResult)" /></template>
-                  <template #[`item.MaxSpeed`]="{ item }">{{ count(item.MaxSpeed) }}<provenance-mark :result="gap(item.MaxSpeed, 'the top speed')" /></template>
-                  <template #[`item.ArmourStrength`]="{ item }">{{ count(item.ArmourStrength) }}<provenance-mark :result="gap(item.ArmourStrength, 'the armour strength')" /></template>
-                  <template #[`item.ShieldStrength`]="{ item }">{{ count(item.ShieldStrength) }}<provenance-mark :result="gap(item.ShieldStrength, 'the shield strength')" /></template>
-                  <template #[`item.alive`]="{ item }">{{ count(item.alive) }} / {{ count(item.ShipCount) }}<provenance-mark :result="unknown(item.aliveResult)" /><provenance-mark :result="gap(item.ShipCount, 'the ships seen')" /></template>
-                  <template #[`item.FirstDetected`]="{ item }">{{ date(item.FirstDetected) }}<provenance-mark :result="dateGap(item.FirstDetected)" /></template>
-                  <template #[`item.Weapons`]="{ item }"><span class="caption">{{ item.Weapons || '—' }}</span></template>
-                </v-data-table>
-                <div v-else class="panel-body caption text--secondary">No classes observed.</div>
-              </template>
+                    </template>
+                    <template #[`item.TCS`]="{ item }">{{ tons(item.tons) }}<provenance-mark :result="unknown(item.sizeResult)" /></template>
+                    <template #[`item.MaxSpeed`]="{ item }">{{ count(item.MaxSpeed) }}<provenance-mark :result="gap(item.MaxSpeed, 'the top speed')" /></template>
+                    <template #[`item.ArmourStrength`]="{ item }">{{ count(item.ArmourStrength) }}<provenance-mark :result="gap(item.ArmourStrength, 'the armour strength')" /></template>
+                    <template #[`item.ShieldStrength`]="{ item }">{{ count(item.ShieldStrength) }}<provenance-mark :result="gap(item.ShieldStrength, 'the shield strength')" /></template>
+                    <template #[`item.alive`]="{ item }">{{ count(item.alive) }} / {{ count(item.ShipCount) }}<provenance-mark :result="unknown(item.aliveResult)" /><provenance-mark :result="gap(item.ShipCount, 'the ships seen')" /></template>
+                    <template #[`item.FirstDetected`]="{ item }">{{ date(item.FirstDetected) }}<provenance-mark :result="dateGap(item.FirstDetected)" /></template>
+                    <template #[`item.Weapons`]="{ item }"><span class="caption">{{ item.Weapons || '—' }}</span></template>
+                  </v-data-table>
+                  <div v-else class="panel-body caption text--secondary">No classes observed.</div>
+                </template>
 
-              <template v-else-if="detailView === 'colonies'">
-                <v-data-table v-if="selectedPopulations.length" :headers="populationHeaders" :items="selectedPopulations" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="populationsTable.sortBy" :sort-desc.sync="populationsTable.sortDesc" :items-per-page.sync="populationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                  <template #[`item.PopulationName`]="{ item }">
-                    <div class="py-1">
-                      <div class="font-weight-medium">{{ item.PopulationName }}</div>
-                      <div class="caption text--secondary">Thermal {{ count(item.ThermalSignature) }}<provenance-mark :result="gap(item.ThermalSignature, 'the thermal signature')" /> · EM {{ count(item.EMSignature) }}<provenance-mark :result="gap(item.EMSignature, 'the EM signature')" /></div>
-                    </div>
-                  </template>
-                  <template #[`item.intelligence`]="{ item }">
-                    <div>{{ count(item.AlienPopulationIntelligencePoints) }}<provenance-mark :result="gap(item.AlienPopulationIntelligencePoints, 'the intelligence points')" /> <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span><provenance-mark :result="gap(item.MaxIntelligence, 'the peak intelligence')" /></div>
-                    <div class="caption text--secondary">{{ item.levelText }}<provenance-mark :result="flagged(item.levelResult)" /></div>
-                  </template>
-                  <template v-for="field in POPULATION_FIELDS" #[`item.${field.value}`]="{ item }">
-                    <span v-if="!available(item.fields[field.value].result)" :key="field.value">—<provenance-mark :result="item.fields[field.value].result" /></span>
-                    <span v-else-if="item.fields[field.value].known" :key="field.value">
-                      <v-tooltip bottom :disabled="item.fields[field.value].current === true">
-                        <template #activator="{ on }">
-                          <span :class="{ 'stale-value': item.fields[field.value].current !== true }" v-on="on">{{ fieldText(field, item.fields[field.value].value) }}</span>
-                        </template>
-                        <span>{{ item.fields[field.value].current === null ? 'Current intelligence is not saved; this is the last value seen.' : 'Last seen at peak intelligence; current intelligence no longer covers it.' }}</span>
-                      </v-tooltip><provenance-mark :result="flagged(item.fields[field.value].result)" />
-                    </span>
-                    <span v-else :key="field.value"><span class="text--disabled">unknown</span><provenance-mark :result="flagged(item.fields[field.value].result)" /></span>
-                  </template>
-                </v-data-table>
-                <div v-else class="panel-body caption text--secondary">No colonies observed.</div>
-              </template>
+                <template v-else-if="detailView === 'colonies'">
+                  <v-data-table v-if="selectedPopulations.length" :headers="populationHeaders" :items="selectedPopulations" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="populationsTable.sortBy" :sort-desc.sync="populationsTable.sortDesc" :items-per-page.sync="populationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
+                    <template #[`item.PopulationName`]="{ item }">
+                      <div class="py-1">
+                        <div class="font-weight-medium">{{ item.PopulationName }}</div>
+                        <div class="caption text--secondary">Thermal {{ count(item.ThermalSignature) }}<provenance-mark :result="gap(item.ThermalSignature, 'the thermal signature')" /> · EM {{ count(item.EMSignature) }}<provenance-mark :result="gap(item.EMSignature, 'the EM signature')" /></div>
+                      </div>
+                    </template>
+                    <template #[`item.intelligence`]="{ item }">
+                      <div>{{ count(item.AlienPopulationIntelligencePoints) }}<provenance-mark :result="gap(item.AlienPopulationIntelligencePoints, 'the intelligence points')" /> <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span><provenance-mark :result="gap(item.MaxIntelligence, 'the peak intelligence')" /></div>
+                      <div class="caption text--secondary">{{ item.levelText }}<provenance-mark :result="flagged(item.levelResult)" /></div>
+                    </template>
+                    <template v-for="field in POPULATION_FIELDS" #[`item.${field.value}`]="{ item }">
+                      <span v-if="!available(item.fields[field.value].result)" :key="field.value">—<provenance-mark :result="item.fields[field.value].result" /></span>
+                      <span v-else-if="item.fields[field.value].known" :key="field.value">
+                        <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" :text="item.fields[field.value].current === null ? 'Current intelligence is not saved; this is the last value seen.' : 'Last seen at peak intelligence; current intelligence no longer covers it.'">
+                          <template #activator="{ on, attrs }">
+                            <span :class="{ 'stale-value': item.fields[field.value].current !== true }" :tabindex="item.fields[field.value].current !== true ? 0 : undefined" v-bind="attrs" v-on="on">{{ fieldText(field, item.fields[field.value].value) }}</span>
+                          </template>
+                        </help-tooltip><provenance-mark :result="flagged(item.fields[field.value].result)" />
+                      </span>
+                      <span v-else :key="field.value"><span class="text--disabled">unknown</span><provenance-mark :result="flagged(item.fields[field.value].result)" /></span>
+                    </template>
+                  </v-data-table>
+                  <div v-else class="panel-body caption text--secondary">No colonies observed.</div>
+                </template>
 
-              <template v-else-if="detailView === 'sensors'">
-                <v-data-table v-if="selectedSensors.length" :headers="sensorHeaders" :items="selectedSensors" item-key="AlienSensorID" :custom-sort="sortNullLast" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                  <template #[`item.Strength`]="{ item }">{{ count(item.Strength) }}<provenance-mark :result="gap(item.Strength, 'the strength')" /></template>
-                  <template #[`item.Range`]="{ item }">
-                    <span v-if="!available(item.reveal)">—<provenance-mark :result="item.reveal" /></span>
-                    <span v-else-if="item.reveal.value">{{ rangeText(item) }}<provenance-mark :result="flagged(item.reveal)" /><provenance-mark :result="gap(item.Range, 'the range')" /><provenance-mark :result="gap(item.Resolution, 'the resolution')" /></span>
-                    <span v-else><span class="text--disabled">unknown until {{ SENSOR_THRESHOLD }} points</span><provenance-mark :result="flagged(item.reveal)" /></span>
-                  </template>
-                  <template #[`item.IntelligencePoints`]="{ item }">{{ count(item.IntelligencePoints) }}<provenance-mark :result="gap(item.IntelligencePoints, 'the intelligence points')" /></template>
-                </v-data-table>
-                <div v-else class="panel-body caption text--secondary">No sensors observed.</div>
-              </template>
+                <template v-else-if="detailView === 'sensors'">
+                  <v-data-table v-if="selectedSensors.length" :headers="sensorHeaders" :items="selectedSensors" item-key="AlienSensorID" :custom-sort="sortNullLast" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
+                    <template #[`item.Strength`]="{ item }">{{ count(item.Strength) }}<provenance-mark :result="gap(item.Strength, 'the strength')" /></template>
+                    <template #[`item.Range`]="{ item }">
+                      <span v-if="!available(item.reveal)">—<provenance-mark :result="item.reveal" /></span>
+                      <span v-else-if="item.reveal.value">{{ rangeText(item) }}<provenance-mark :result="flagged(item.reveal)" /><provenance-mark :result="gap(item.Range, 'the range')" /><provenance-mark :result="gap(item.Resolution, 'the resolution')" /></span>
+                      <span v-else><span class="text--disabled">unknown until {{ SENSOR_THRESHOLD }} points</span><provenance-mark :result="flagged(item.reveal)" /></span>
+                    </template>
+                    <template #[`item.IntelligencePoints`]="{ item }">{{ count(item.IntelligencePoints) }}<provenance-mark :result="gap(item.IntelligencePoints, 'the intelligence points')" /></template>
+                  </v-data-table>
+                  <div v-else class="panel-body caption text--secondary">No sensors observed.</div>
+                </template>
 
-              <template v-else-if="detailView === 'ground'">
-                <v-data-table v-if="selectedGroundUnits.length" :headers="groundHeaders" :items="selectedGroundUnits" item-key="AlienGroundUnitClassID" :custom-sort="sortNullLast" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" :items-per-page.sync="groundTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                  <template v-for="counter in GROUND_COUNTERS" #[`item.${counter.value}`]="{ item }">
-                    <span v-if="!available(item.reveals[counter.value])" :key="counter.value">—<provenance-mark :result="item.reveals[counter.value]" /></span>
-                    <span v-else :key="counter.value"><span :class="{ 'text--disabled': !item.reveals[counter.value].value }">{{ count(item[counter.value]) }}<span v-if="!item.reveals[counter.value].value"> / {{ GROUND_THRESHOLD }}</span></span><provenance-mark :result="flagged(item.reveals[counter.value])" /></span>
-                  </template>
-                  <template #[`item.WeaponsKnown`]="{ item }">{{ item.WeaponsKnown ? 'Known' : 'Unknown' }}</template>
-                </v-data-table>
-                <div v-else class="panel-body caption text--secondary">No ground units observed.</div>
-              </template>
+                <template v-else-if="detailView === 'ground'">
+                  <v-data-table v-if="selectedGroundUnits.length" :headers="groundHeaders" :items="selectedGroundUnits" item-key="AlienGroundUnitClassID" :custom-sort="sortNullLast" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" :items-per-page.sync="groundTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
+                    <template v-for="counter in GROUND_COUNTERS" #[`item.${counter.value}`]="{ item }">
+                      <span v-if="!available(item.reveals[counter.value])" :key="counter.value">—<provenance-mark :result="item.reveals[counter.value]" /></span>
+                      <span v-else :key="counter.value"><span :class="{ 'text--disabled': !item.reveals[counter.value].value }">{{ count(item[counter.value]) }}<span v-if="!item.reveals[counter.value].value"> / {{ GROUND_THRESHOLD }}</span></span><provenance-mark :result="flagged(item.reveals[counter.value])" /></span>
+                    </template>
+                    <template #[`item.WeaponsKnown`]="{ item }">{{ item.WeaponsKnown ? 'Known' : 'Unknown' }}</template>
+                  </v-data-table>
+                  <div v-else class="panel-body caption text--secondary">No ground units observed.</div>
+                </template>
 
-              <div v-else class="panel-body">
-                <div class="caption text--secondary mb-1">Systems where they've been seen</div>
-                <div class="mb-3">
-                  <v-chip v-for="system in selectedSystems" :key="system.SystemID" small outlined class="mr-1 mb-1" :to="linkTo.map(system.SystemID)">{{ system.Name || `System ${system.SystemID}` }}</v-chip>
-                  <span v-if="!selectedSystems.length" class="caption text--secondary">None.</span>
+                <div v-else class="panel-body">
+                  <div class="caption text--secondary mb-1">Systems where they've been seen</div>
+                  <div class="mb-3">
+                    <v-chip v-for="system in selectedSystems" :key="system.SystemID" small outlined class="mr-1 mb-1" :to="linkTo.map(system.SystemID)">{{ system.Name || `System ${system.SystemID}` }}</v-chip>
+                    <span v-if="!selectedSystems.length" class="caption text--secondary">None.</span>
+                  </div>
+                  <div class="caption text--secondary mb-1">Species</div>
+                  <div>
+                    <v-chip v-for="species in selectedSpecies" :key="species.SpeciesID" small outlined class="mr-1 mb-1">{{ species.SpeciesName }} · {{ speciesStatus(species.Status) }}</v-chip>
+                    <span v-if="!selectedSpecies.length" class="caption text--secondary">None identified.</span>
+                  </div>
+                  <div class="caption text--secondary mb-1 mt-3">Hostile contact interrupts</div>
+                  <div>
+                    <v-chip v-for="setting in selectedSettings" :key="setting.SystemID" small outlined class="mr-1 mb-1" :color="setting.silenced ? 'warning' : undefined">{{ setting.name }} · {{ setting.silenced === null ? 'unknown' : setting.silenced ? 'silenced' : 'not silenced' }}<provenance-mark v-if="setting.stored || setting.silenced === null" :result="setting.result" /></v-chip>
+                    <span v-if="!selectedSettings.length" class="caption text--secondary">No system seen.</span>
+                  </div>
                 </div>
-                <div class="caption text--secondary mb-1">Species</div>
-                <div>
-                  <v-chip v-for="species in selectedSpecies" :key="species.SpeciesID" small outlined class="mr-1 mb-1">{{ species.SpeciesName }} · {{ speciesStatus(species.Status) }}</v-chip>
-                  <span v-if="!selectedSpecies.length" class="caption text--secondary">None identified.</span>
-                </div>
-                <div class="caption text--secondary mb-1 mt-3">Hostile contact interrupts</div>
-                <div>
-                  <v-chip v-for="setting in selectedSettings" :key="setting.SystemID" small outlined class="mr-1 mb-1" :color="setting.silenced ? 'warning' : undefined">{{ setting.name }} · {{ setting.silenced === null ? 'unknown' : setting.silenced ? 'silenced' : 'not silenced' }}<provenance-mark v-if="setting.stored || setting.silenced === null" :result="setting.result" /></v-chip>
-                  <span v-if="!selectedSettings.length" class="caption text--secondary">No system seen.</span>
-                </div>
-              </div>
-              <div v-if="detailView === 'places'" class="panel-foot caption text--secondary">
-                Use it to see where the player's event interrupt for a hostile contact is silenced for the selected race. A setting belongs to one system and one alien race and only silences that interrupt: the event is still logged. A system with no stored setting is not silenced.
-              </div>
-              <div v-if="detailView === 'classes'" class="panel-foot caption text--secondary">
-                Use it to see which branch of the game's class tree an observed class sits under and what moves a class between branches. The branch is worked out as the game's own intelligence window works it out each time it is drawn: Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen. The game saves that type with the class and works it out again only when it draws the window, so a saved type can lag behind what has been observed since: the classes are grouped by the type the size and engine give, and a class saved under another type is marked with the type it was saved as, beside its name, never left out. Observation moves a class as it goes, and none of it is recomputed here: an active sensor contact raises the observed size to the largest seen, which makes a class of 20 hull spaces or fewer Light Naval whatever its designation; a thermal contact of a moving ship whose class has no engine seen gives the class a commercial or a military engine; a shield contact makes an Unknown class Military; a weapon recovered from a wreck makes an Unknown or Commercial class Military; revealing the whole class fills in its size and engine; and a kill raises the observed size to the hull's, which moves a Light Naval class above 20 hull spaces to Military.
               </div>
             </v-card>
           </template>
@@ -273,15 +268,19 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance, toneColor } from '../utilities/appearance'
 import { gameTime } from '../utilities/aurora'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { INTELLIGENCE_TOPICS } from '../utilities/guide/intelligence'
 import { branchStore } from '../utilities/history'
 import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, GROUND_THRESHOLD, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SENSOR_THRESHOLD, SPECIES_STATUS, TONS_PER_SIZE, aliveByClass, aliveShips, alienRacesSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
 import { tracked } from '../utilities/load-tracking'
@@ -357,9 +356,10 @@ const compact = (value) => {
 
 export default {
   name: 'IntelligencePage',
-  components: { ChartCanvas, LoadState, ProvenanceMark, SeriesKey, StatTiles },
+  components: { ChartCanvas, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },
   mixins: [
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       detailView: { key: 'intelligenceDetailView', default: 'classes', valid: oneOf(DETAIL_VIEWS) },
@@ -373,6 +373,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: INTELLIGENCE_TOPICS,
       selectedId: null,
       racePageSizes: RACE_PAGE_SIZES,
       detailPageSizes: DETAIL_PAGE_SIZES,

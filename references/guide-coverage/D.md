@@ -59,7 +59,7 @@ Questions: 22 (11 type C, which the code could not settle, and 11 type D, which 
 
 ## Remaining legacy-pattern debt
 
-The allowlist packet (`dispatch/D.md`) names these files, patterns and counts for the slice. The shard `src/renderer/utilities/guide/legacy-debt/D.json` does not exist at this base (Q-07), so the table is carried from the packet. 16 entries (the non-zero cells), 82 occurrences: 19 footers, 1 tooltip, 62 titles.
+Drained to `0` entries in `AE-GUIDE-07` (`src/renderer/utilities/guide/legacy-debt/D.json` = `[]`). Every `.panel-foot`, `data-*-foot`/`data-*-limits` block, `<v-tooltip>`, and explanatory `title=`/`:title=` across the 9 Slice D files was replaced by `<section-guide>`, `<help-tooltip>`, or removed; retained safety/unknown notices use `data-rates-notice`, `data-retention-notice`, communication attempt notice, `RecoveryLedger` Unknown notice, and `lagrange` Unknown notice. Check scripts `check-alien-race-options.js`, `check-intelligence-classes.js`, `check-stock-rates.js`, `check-history-clear.js`, and `check-history-retention.js` were retargeted accordingly.
 
 | File | Footer | Tooltip | Title |
 | --- | --- | --- | --- |

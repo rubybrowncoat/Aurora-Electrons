@@ -4,7 +4,7 @@ import { roundToDecimal } from './math'
 import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
 const CREW_VERSIONS = ['3.3.x']
-// The stabilisation time holds on 3.3, which skips a ship with no crew aboard instead of failing its division by zero (the game's gate build time and Lagrange point stabilisation time; docs `MOVEMENT_AND_LOGISTICS_REFERENCE.md` § Changes since the earlier line, line 918).
+// Stabilisation rules apply to current saves, which skip an uncrewed ship instead of dividing by zero.
 const STABILISATION_VERSIONS = ['3.3.x']
 // The share of its class crew a ship has aboard, as the game scales a ship's modules and its cargo handling: Current Crew / Class Crew, 1 once the class crew is aboard (an over-crewed ship is no faster) and 1 for a class without crew (the game never scales it, so there is no division by zero). A ship with no crew aboard has 0, and a missing crew or class crew gives null, never 1. `ship`: { CurrentCrew, ClassCrew }.
 export const crewFraction = (ship) => {
@@ -24,7 +24,7 @@ export const crewFractionSql = (ship = 'FCT_Ship', shipClass = 'FCT_ShipClass') 
 
 const BASE_STRUCTURE = ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew']
 const MODULE_STRUCTURE = [...BASE_STRUCTURE, 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent']
-const STANDING = 'Estimated: read from the game\'s rules; no saved game shows a short-crewed ship doing this, so it is checked against nothing stored.'
+const STANDING = 'Estimated from Aurora 4X rules rather than verified from stored short-crew logs.'
 
 // The activities a crew deficit slows. `types`: the module types (DIM_ComponentType) whose undamaged modules the share scales, `time` that the game lengthens the time instead of cutting a rate (the speed is the same share), `twice` that the share counts twice, `zero` that a ship with no crew aboard does none of it at all, `aboard` that the game skips a ship with no crew aboard before it reads the class's crew, whatever the class needs, `versions` the game versions the rule holds for when they are not the module's.
 const ACTIVITIES = [

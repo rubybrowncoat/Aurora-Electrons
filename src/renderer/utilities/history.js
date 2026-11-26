@@ -14,7 +14,7 @@ import { combine, failureWords, ofRule, registerRule, sumResults, unavailable } 
 import { ReadOnly, recordingOwner, requireRecording, withRegistry } from './recording-owner'
 
 const HISTORY_VERSIONS = ['3.3.x']
-// The tonnage rule holds for the line: it is exercised on the interim fixture and on a save the game wrote under the present line by scripts/check-fleet-profile.js.
+// Active tonnage rule versions.
 const TONNAGE_VERSIONS = ['3.3.x']
 // Tons of ship in one hull space.
 const TONS_PER_HULL_SPACE = 50
@@ -73,14 +73,14 @@ registerRule({
   note: 'The race\'s ships of non-shipping-line fleets, military or commercial by their class, when the snapshot was taken. No ship of a kind is a known 0.',
 })
 
-// The game's own fleet and sub-fleet military tonnage is the hull spaces of the ships of a kind, summed as stored (they are fractional), converted once at 50 t each (a sub-fleet's the same over its own ships). The earlier line cut the summed hull spaces to a whole number before converting.
+// Fleet and sub-fleet military tonnage is the hull spaces of the ships of a kind summed as fractional values and converted once at 50 t per hull space.
 registerRule({
   id: 'history.fleetTonnage',
   versions: TONNAGE_VERSIONS,
   units: 't',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size', 'FCT_Ship'],
-  note: 'The hull spaces of the race\'s ships of one kind, added up as the class sizes are stored and converted once at 50 t per hull space: the sizes are fractional and the race-level sum keeps them until that one conversion, as the game\'s fleet tonnage does on the present line. The earlier line cut the summed hull spaces to a whole number before converting, so the app\'s sum keeps a fraction the earlier game\'s fleet figure drops. The 50 t per hull space is the app\'s own constant and is not checked against a stored tonnage. A class with no stored size leaves the sum unknown.',
+  note: 'The hull spaces of the race\'s ships of one kind, added up as stored fractional class sizes and converted once at 50 t per hull space (an estimated conversion constant). A class with no stored size leaves the sum unknown.',
 })
 
 registerRule({

@@ -4,6 +4,7 @@
       <span>Recovery ledger</span>
       <v-chip v-if="view && scope && !view.error && !repositoryError" small data-recovery-count>{{ count(presentRows.length) }} in the save, {{ count(keptCount) }} with a status</v-chip>
     </div>
+    <section-guide topic="map.recovery" />
     <div v-if="!view" class="px-4 py-2" data-recovery-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
@@ -27,7 +28,7 @@
         <div v-if="observationNote" class="caption text--secondary" data-observe="record">{{ observationNote }}</div>
       </div>
 
-      <div class="px-4 py-2 d-flex flex-wrap align-center recovery-ledger__filters" data-recovery-filters>
+      <div v-guide-anchor="'map.recovery.controls'" class="px-4 py-2 d-flex flex-wrap align-center recovery-ledger__filters" data-recovery-filters>
         <v-btn-toggle :value="place" mandatory dense class="mr-3" data-recovery-place @change="$emit('update:place', $event)">
           <v-btn v-for="option in placeOptions" :key="option.value" :value="option.value" small :data-place-option="option.value">{{ option.text }}</v-btn>
         </v-btn-toggle>
@@ -40,7 +41,7 @@
       </div>
       <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-recovery-message>{{ message }}</v-alert>
 
-      <v-data-table :headers="headers" :items="items" item-key="key" dense disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" no-data-text="No life pod or wreck matches the choices above in the systems the race knows." class="recovery-ledger__table" data-recovery-table>
+      <v-data-table v-guide-anchor="'map.recovery.table'" :headers="headers" :items="items" item-key="key" dense disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" :no-data-text="presentRows.length ? 'No life pod or wreck matches the choices above in the systems the race knows.' : 'No life pod or wreck is known in the save.'" class="recovery-ledger__table" data-recovery-table>
         <template #[`item.label`]="{ item }">
           <div class="py-1" :data-recovery-row="item.key" :data-recovery-place="item.place" :data-recovery-own="String(item.own)">
             <div class="font-weight-medium text-no-wrap" data-recovery-label>{{ item.label }}</div>
@@ -55,7 +56,7 @@
         </template>
         <template #[`item.status`]="{ item }">
           <v-btn-toggle :value="item.status" mandatory dense :data-recovery-status="item.key" :data-recovery-status-value="item.status" @change="(value) => choose(item, value)">
-            <v-btn v-for="option in kept" :key="option.value" :value="option.value" x-small :disabled="busy" :title="option.hint" :data-status-option="option.value">{{ option.text }}</v-btn>
+            <help-tooltip v-for="option in kept" :key="option.value" :text="option.hint"><template #activator="{ on, attrs }"><v-btn :value="option.value" x-small :disabled="busy" :data-status-option="option.value" v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
           </v-btn-toggle>
         </template>
         <template #[`item.observed`]="{ item }">
@@ -80,15 +81,15 @@
       </div>
       <div v-if="view.notes.length" class="px-4 caption text--secondary" data-recovery-notes>{{ view.notes.length }} {{ view.notes.length === 1 ? 'status' : 'statuses' }} written by another version of the app or not valid {{ view.notes.length === 1 ? 'is' : 'are' }} not listed.</div>
 
-      <div class="px-4 py-3 caption text--secondary" data-recovery-foot>
-        Use it to keep track of what is worth a recovery. A status is the player's own note for the race on this branch: it gives the game no order and changes nothing in the save. The statuses are pending (none kept), acknowledged and a personal recovery. An object that is no longer in the save is listed as no longer observed, with its status as it was kept. The save does not say why it is gone, so no outcome is assumed, and the same ID and details seen again are the same object again. What a wreck holds and how long a pod's life support lasts are not shown: a wreck that a salvage left with part of its contents stays listed, and a pod an evacuation left to its officers alone is listed as having no crew and its officers. A pod or a wreck tied to a body or a Lagrange point is told apart by that point and not by where it is now. A field the race cannot see is shown as Unknown. {{ observationRule }}
-      </div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary">A field the race cannot see is shown as Unknown.</div>
     </template>
   </v-card>
 </template>
 
 <script>
 import countFormat from '../../mixins/count-format'
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import { linkTo } from '../../utilities/deep-links'
@@ -108,7 +109,7 @@ const messageOf = (error) => (error && error.message ? error.message : String(er
 // The life pods and the wrecks of the systems the race knows with the status the player keeps for each (utilities/recovery-ledger.js). `view` is what the host's `recoveryView` gives; the read behind it is the host's, with its own loading, failure and Retry. The statuses are written here, to the host's repository, and the host is told by `changed`.
 export default {
   name: 'RecoveryLedger',
-  components: { LoadState, PageLink },
+  components: { HelpTooltip, LoadState, PageLink, SectionGuide },
   mixins: [countFormat],
   props: {
     // The read's state `{ loading, failed, error }`, and what it gave once in (null until then).

@@ -19,7 +19,7 @@ const LIGHT_NAVAL_SIZE = 20
 const SURVEY_BONUS = 2
 // FCT_Commander.CommandType of a commander who serves in a ground formation.
 const GROUND_POST = 5
-// The game versions the rules hold for: the sensor and ground rates were checked on saves of the earlier line, the officer factor follows the light naval limit of the stated formula version.
+// Active game rule versions.
 const SURVEY_VERSIONS = ['3.3.x']
 const OFFICER_VERSIONS = ['3.3.x']
 
@@ -30,7 +30,7 @@ registerRule({
   units: '×',
   verification: 'confirmed',
   structure: ['FCT_Commander.CommandType, CommandID', 'FCT_CommanderBonuses.BonusValue', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_ShipClass.Size'],
-  note: 'A ship with a captain has the science officer\'s Survey bonus (only while its Science Department is undamaged) times the captain\'s bonus (only while it has an undamaged control component, a class of 20 hull spaces or less counting as having one): the full bonus for a ship of 20 hull spaces or less, the limit included, and half of it, 1 + (bonus - 1) / 2, for a larger ship. A ship without a captain has a factor of 1, whatever other officers it has. The product with the halved bonus matched the saved progress of 15 fleets with both officers (median error 0.01%) in saves of the earlier line, whose game halved every captain\'s bonus; the maximum of the two bonuses did not (median error 10%). The full bonus of a ship of 20 hull spaces or less is the game\'s rule alone: no save holds a survey craft that small played under it. A science officer alone, a damaged Science Department and a damaged control component are by the game\'s rule only: no save has a saved case.',
+  note: 'A ship with a captain uses the science officer\'s Survey bonus (when its Science Department is undamaged) times the captain\'s bonus (when it has an undamaged control component; a class of 20 hull spaces or less counts as having one): the full bonus for 20 hull spaces or less, the limit included, and half of it, 1 + (bonus - 1) / 2, for a larger ship. A ship without a captain has a factor of 1, whatever other officers it has.',
 })
 
 registerRule({
@@ -39,7 +39,7 @@ registerRule({
   units: 'points/day',
   verification: 'confirmed',
   structure: ['FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.CurrentCrew, CrewMorale', 'FCT_ShipClass.Crew', 'FCT_Commander', 'FCT_CommanderBonuses', 'FCT_Game.SurveySpeed', 'FCT_NavalAdminCommand'],
-  note: 'Points a day of the fleet\'s geological sensors: the undamaged sensors\' rating of each ship times the officer factor, the crew morale and the share of crew aboard, summed over the fleet\'s ships (embarked ones too), times the naval admin Survey share and the game\'s survey speed. Within 2% of the saved progress of 9 fleets in saves. A result that takes an embarked ship, a ship without a captain, damage, a short crew or a crew morale under 1 into account rests on the game\'s rule alone and is an estimate.',
+  note: 'Points a day of the fleet\'s geological sensors: the undamaged sensors\' rating of each ship times the officer factor, crew morale and share of crew aboard, summed over the fleet\'s ships (including embarked ships), times the naval admin Survey share and the game\'s survey speed. Results involving embarked ships, ships without a captain, damage, short crew or morale under 1 are estimated from game rules.',
   assumptions: ['the naval admin command is effective when its commander\'s rank is high enough'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 'points/day',
   verification: 'estimated',
   structure: ['FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.CurrentCrew, CrewMorale', 'FCT_ShipClass.Crew', 'FCT_Commander', 'FCT_CommanderBonuses', 'FCT_Game.SurveySpeed', 'FCT_NavalAdminCommand'],
-  note: 'Points a day of the fleet\'s gravitational sensors, by the same rule as the geological rate. The game keeps a fleet\'s gravitational rate until the save is reloaded and the save does not hold it, so a change of crew, officers or ships since is not seen. Within 5% of the saved progress of 33 of 35 fleets in saves; the largest error was 11.5%.',
+  note: 'Points a day of the fleet\'s gravitational sensors, following the same rule as the geological rate. Aurora caches a fleet\'s gravitational rate in memory until the save reloads rather than storing it, so changes to crew, officers or ships since the last tick may not appear in-game yet.',
   assumptions: ['the naval admin command is effective when its commander\'s rank is high enough'],
 })
 
@@ -59,7 +59,7 @@ registerRule({
   units: 'points',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius, BodyTypeID'],
-  note: 'A body takes its radius in km over 10 points of geological survey, over 100 for a gas giant or superjovian, and at least 1; the floor applies to each body, so a system\'s points are the sum of the floored bodies. The rule is the game\'s; no save has a body that the floor or the giant divisor changes for the race that was checked.',
+  note: 'A body takes its radius in km divided by 10 points of geological survey, or divided by 100 for a gas giant or superjovian, and at least 1 point per body; a system\'s points are the sum of its floored bodies.',
 })
 
 registerRule({
@@ -68,7 +68,7 @@ registerRule({
   units: 'points/day',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormationElement.Units', 'DIM_GroundComponentType.Geosurvey', 'FCT_CommanderBonuses.BonusValue', 'FCT_GroundUnitFormation.ParentFormationID, PopulationID', 'FCT_GroundUnitClass.Size, HQCapacity', 'FCT_Game.SurveySpeed'],
-  note: 'Points a day of a colony\'s geosurvey units: the rating of each formation (its units\' equipment rating) times the square of its commander\'s effective Survey multiplier, added over the formations at the colony, times the game\'s survey speed. The game scales the rating by the multiplier when it reads it and again when it adds the day\'s points, so the multiplier counts twice. The multiplier is the commander\'s Survey bonus, cut to 1 + (bonus - 1) × share when the formation and the formations beneath it outgrow its largest headquarters (the share is 1 up to the capacity and 0 beyond it, a whole-number division), times, for each superior formation at the same colony that has a commander, 1 + (the superior\'s bonus - 1) × 0.25 × its share. The capacity cut matches the saved progress of 3 colonies to the second (a formation over its headquarters capacity works at its rating alone, whatever its commander\'s bonus; one colony in a save). The save has no colony that separates the second application of the multiplier from the first (the one colony within capacity fits both), so the rule rests on the game\'s own and is an estimate.',
+  note: 'Points a day of a colony\'s geosurvey units: the rating of each formation (its units\' equipment rating) times the square of its commander\'s effective Survey multiplier, added over the formations at the colony, times the game\'s survey speed. Aurora scales the rating by the multiplier when reading it and again when adding the day\'s points. The multiplier is the commander\'s Survey bonus, scaled to 1 + (bonus - 1) × share when the formation and its subordinates exceed its largest headquarters capacity (whole-number share 1 up to capacity and 0 beyond it), times 1 + (superior\'s bonus - 1) × 0.25 × its share for each commanding superior formation at the same colony. Estimated pending direct separation of the second multiplier application.',
 })
 
 // The points one body takes for a geological or ground survey, as an SQL expression over `alias`, a table with Radius and BodyTypeID. The floor is per body.

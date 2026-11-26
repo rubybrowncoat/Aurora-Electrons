@@ -42,6 +42,7 @@ const NOTED = new Set()
 
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
+  intelligenceGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'intelligence.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
@@ -74,7 +75,7 @@ const worldOf = (texts = { ...ORIGINALS }) => ({
 
     return loaded
   }),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -415,11 +416,14 @@ check('text', 'the page draws the swatch beside the race\'s name, the colour amo
   const named = slot({ AlienRaceName: 'Starfarers', Abbrev: 'SF', colourSwatch: '#1e90ff' })
   const unnamed = slot({ AlienRaceName: 'Precursors', Abbrev: 'PR', colourSwatch: null })
 
-  assert.equal(swatches(named).length, 1, 'a race with a colour has one swatch beside its name')
-  assert.equal(swatches(named)[0].data.style.background, '#1e90ff', 'in its colour')
-  assert.equal(attrsOf(swatches(named)[0]).title, 'Race colour #1e90ff', 'with its colour as the title')
+  const tip = treeOf(named).find((node) => node.tag === 'help-tooltip')
+  const tipSwatches = tip && tip.data.scopedSlots && tip.data.scopedSlots.activator ? swatches(tip.data.scopedSlots.activator({ on: {}, attrs: {} })) : []
+
+  assert.equal(tipSwatches.length, 1, 'a race with a colour has one swatch beside its name')
+  assert.equal(tipSwatches[0].data.style.background, '#1e90ff', 'in its colour')
+  assert.equal(attrsOf(tip).text, 'Race colour #1e90ff', 'with its colour as the tooltip text')
   assert.ok(/^Starfarers/.test(flat(named).replace(/^\s+/, '')) && /SF$/.test(flat(named)), 'and the name and abbreviation still shown')
-  assert.equal(swatches(unnamed).length, 0, 'a race with none set has no swatch')
+  assert.equal(treeOf(unnamed).filter((node) => node.tag === 'help-tooltip').length, 0, 'a race with none set has no swatch')
 
   const factsBlock = text.slice(text.indexOf('<v-row dense>\n                  <v-col v-for="fact in facts"'), text.indexOf('</v-row>', text.indexOf('<v-col v-for="fact in facts"')) + '</v-row>'.length)
   const facts = rendered(factsBlock, { facts: [{ label: 'Race colour', value: '#1e90ff', swatch: '#1e90ff', results: [] }, { label: 'Hostile contact interrupts', value: 'Not silenced in any system', swatch: undefined, results: [] }] })
@@ -440,25 +444,12 @@ check('text', 'the page draws the swatch beside the race\'s name, the colour amo
 
   assert.ok(/No system seen\./.test(flat(empty)), 'a race with no system seen says so')
 
-  const foot = (opener) => {
-    const start = text.indexOf(opener)
+  const guideText = (w.texts.intelligenceGuide || '').replace(/\\'/g, '\'')
 
-    return text.slice(start, text.indexOf('</div>', start)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-  }
-  const facing = foot('<div class="panel-foot caption text--secondary">\n                Use it to read where the race stands')
-  const placing = foot('<div v-if="detailView === \'places\'" class="panel-foot caption text--secondary">')
-
-  assert.ok(/^Use it to read where the race stands with the player/.test(facing), 'the facts footer opens with what the panel is for')
-  assert.ok(/Race colour is the colour picked for the race in the Diplomacy window: a race with none set shows as not set/.test(facing), `it says what the colour is: ${facing}`)
-  assert.ok(/It only silences the player's event interrupt for a new hostile contact or a hostile contact update: the event is still logged and shown in the event log, and nothing else about the contact changes\./.test(facing), 'it states that the setting only silences the player\'s event interrupt')
-  assert.ok(/A system with no stored setting is not silenced\./.test(facing), 'and that a system with no stored setting is not silenced')
-  assert.ok(/^Use it to see where the player's event interrupt for a hostile contact is silenced/.test(placing), 'the footer of Systems and species opens with what it is for')
-  assert.ok(/only silences that interrupt: the event is still logged/.test(placing) && /A system with no stored setting is not silenced\./.test(placing), 'and states the same')
-
-  for (const [label, words] of [['the facts footer', facing], ['the Systems and species footer', placing]]) {
-    assert.ok(!/\b(I|we|you|your|our)\b/i.test(words), `${label} is in the impersonal voice`)
-    assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(words), `${label} names no release`)
-  }
+  assert.ok(/A race with no stored colour reads as not set and is drawn in white by the game\./.test(guideText), 'the selected race guide says what missing colour means')
+  assert.ok(/Silencing hostile contact interrupts suppresses only event interrupt popups in that system for new or updated hostile contacts; events are still logged and systems without a stored setting stay active\./.test(guideText), 'the selected race guide states that silencing only suppresses popup interrupts')
+  assert.ok(/Hostile contact interrupts lists each seen system and whether its popup interrupt is silenced; unset systems remain active and events remain logged\./.test(guideText), 'the observed guide states the same for unset systems')
+  assert.ok(!/\b(I|we|you|your|our)\b/i.test(guideText) && !/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(guideText), 'the guide prose uses the impersonal voice and names no release')
 
   const help = g.PAGE_HELP['/intelligence'].usage.find((line) => /^Race colour is the colour picked/.test(line))
 
@@ -477,7 +468,8 @@ check('text', 'the page draws the swatch beside the race\'s name, the colour amo
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
-const FOOT_ONLY = 'It only silences the player\'s event interrupt for a new hostile contact or a hostile contact update: the event is still logged and shown in the event log, and nothing else about the contact changes.'
+const SELECTED_INTERRUPT = 'Silencing hostile contact interrupts suppresses only event interrupt popups in that system for new or updated hostile contacts; events are still logged and systems without a stored setting stay active.'
+const OBSERVED_INTERRUPT = 'Hostile contact interrupts lists each seen system and whether its popup interrupt is silenced; unset systems remain active and events remain logged.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -500,12 +492,12 @@ const FAULTS = [
   { name: 'the page leaves the hostile contact fact out', target: 'intelligencePage', from: '        { label: \'Hostile contact interrupts\', value: hostile.text, results: [hostile.result] },\n', to: '', fails: ['page'] },
   { name: 'the page leaves the colour fact out', target: 'intelligencePage', from: '        { label: \'Race colour\', value: colourText(race.colourResult), swatch: race.colourSwatch, results: [race.colourResult] },\n', to: '', fails: ['page'] },
   { name: 'the page does not label the input', target: 'intelligencePage', from: '  raceOptions: \'the race colours and the hostile contact settings\',\n', to: '', fails: ['text'] },
-  { name: 'the races table draws no swatch', target: 'intelligencePage', from: '<span v-if="item.colourSwatch" class="race-colour" :style="{ background: item.colourSwatch }" :title="`Race colour ${item.colourSwatch}`" />', to: '', fails: ['text'] },
+  { name: 'the races table draws no swatch', target: 'intelligencePage', from: '<help-tooltip v-if="item.colourSwatch" :text="`Race colour ${item.colourSwatch}`"><template #activator="{ on, attrs }"><span class="race-colour" :style="{ background: item.colourSwatch }" v-bind="attrs" v-on="on" /></template></help-tooltip>', to: '', fails: ['text'] },
   { name: 'the facts draw no swatch', target: 'intelligencePage', from: '<span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />', to: '', fails: ['text'] },
   { name: 'every system chip says not silenced', target: 'intelligencePage', from: 'setting.silenced ? \'silenced\' : \'not silenced\'', to: '\'not silenced\'', fails: ['text'] },
   { name: 'a silenced system does not stand out', target: 'intelligencePage', from: ':color="setting.silenced ? \'warning\' : undefined"', to: '', fails: ['text'] },
-  { name: 'the facts footer does not state what the setting silences', target: 'intelligencePage', from: FOOT_ONLY, to: '', fails: ['text'] },
-  { name: 'the Systems and species view has no footer', target: 'intelligencePage', from: '<div v-if="detailView === \'places\'" class="panel-foot caption text--secondary">', to: '<div v-if="detailView === \'places\'" class="caption text--secondary">', fails: ['text'] },
+  { name: 'the selected guide does not state what the setting silences', target: 'intelligenceGuide', from: SELECTED_INTERRUPT, to: '', fails: ['text'] },
+  { name: 'the observed guide leaves out the host interrupt rule', target: 'intelligenceGuide', from: OBSERVED_INTERRUPT, to: '', fails: ['text'] },
   { name: 'the page help leaves the statement out', target: 'glossary', from: ' The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced.', to: '', fails: ['text'] },
   { name: 'the registry declares the colour as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRace\', columns: Object.freeze([\'AlienRaceColour\']) }),', fails: ['capability'] },
   { name: 'the registry declares the setting as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRaceSystemStatus\', columns: Object.freeze([\'NoHostileInterrupt\']) }),', fails: ['capability'] },

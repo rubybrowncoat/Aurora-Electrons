@@ -4,18 +4,21 @@
       <span>Colony series</span>
       <span class="caption text--secondary" data-colony-caption>{{ caption }}</span>
     </div>
+    <section-guide topic="history.colony-series" />
     <div class="panel-body">
       <div v-if="!view" class="caption text--secondary" data-colony-unavailable>Colony series are unavailable: the campaign of the open save is not settled yet, so there is no history to add them to.</div>
       <template v-else>
         <v-alert v-if="view.error" type="warning" outlined dense data-colony-error>The colonies followed could not be read from the settings: {{ view.error }}.</v-alert>
 
-        <div class="history-colonies__row"><span class="history-colonies__label">Followed</span><span class="history-colonies__value" data-colony-followed>{{ count(view.followed) }} of at most {{ count(limit) }} for the race<template v-if="view.dropped"> ({{ count(view.dropped) }} dropped, their record is kept)</template></span></div>
-        <div class="history-colonies__row"><span class="history-colonies__label">Size, estimated</span><span class="history-colonies__value" data-colony-estimate>{{ estimateText() }}</span></div>
-        <div class="history-colonies__row"><span class="history-colonies__label">Size, measured</span><span class="history-colonies__value" data-colony-measured>{{ measuredText() }}</span></div>
+        <div v-guide-anchor="'history.colony-series.budget'">
+          <div class="history-colonies__row"><span class="history-colonies__label">Followed</span><span class="history-colonies__value" data-colony-followed>{{ count(view.followed) }} of at most {{ count(limit) }} for the race<template v-if="view.dropped"> ({{ count(view.dropped) }} dropped, their record is kept)</template></span></div>
+          <div class="history-colonies__row"><span class="history-colonies__label">Size, estimated</span><span class="history-colonies__value" data-colony-estimate>{{ estimateText() }}</span></div>
+          <div class="history-colonies__row"><span class="history-colonies__label">Size, measured</span><span class="history-colonies__value" data-colony-measured>{{ measuredText() }}</span></div>
+        </div>
 
         <div v-if="readError" class="caption mt-3" data-colony-read-error>The colonies of the open save are unavailable: {{ readError }}.</div>
         <div v-else-if="rows === null" class="caption text--secondary mt-3">Reading the colonies of the open save.</div>
-        <div v-else class="history-colonies__list mt-3">
+        <div v-else v-guide-anchor="'history.colony-series.list'" class="history-colonies__list mt-3">
           <table>
             <thead>
               <tr><th>Colony</th><th class="text-right">Population (M)</th><th>Followed</th><th /></tr>
@@ -32,13 +35,13 @@
         </div>
 
         <div v-if="message" class="caption mt-2" data-colony-message>{{ message }}</div>
-        <div class="caption text--secondary mt-2" data-colony-limits>Use it to choose which colonies to follow and to see what recording them costs. Following starts with the open save and records one reading for each save read after it while the app is open, including the colony's population, installations and stockpiles. Nothing is kept for a colony until it is chosen, and the size of the record is estimated before choosing. A save that was not read leaves its interval unobserved, and nothing is filled in for it. A colony that left the save or changed hands is shown as gone, one held by another race or on another body as not the colony that was chosen, and one that could not be read as not read. None of them is a zero. Stopping keeps what was recorded and adds nothing after it. Each branch keeps its own record, seeded from the branch it forked from up to the fork and never merged. Saves are only read, never changed.</div>
       </template>
     </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import { COLONY_BYTES, ColonyLimit, MAX_COLONIES, colonyEstimate, saveEntries, withColony, withoutColony } from '../../utilities/colony-series'
 import { campaignStorage } from '../../utilities/history'
 import { UNKNOWN_TEXT, countText } from '../../utilities/math'
@@ -47,6 +50,7 @@ import { failureWords } from '../../utilities/provenance'
 // The panel of the History page that lets the player choose the colonies of the shown race to follow. `view` is { entries, followed, dropped, measured, snapshots, predicted, error } as the page reads it from the settings and the branch's colony file, or null while the campaign is not settled. A choice is written to the settings under the campaign and race, stamped with the game time of the open save, and the store is asked to read that save once more so the first reading is the save the colony was chosen in. `date` writes a game time as a date.
 export default {
   name: 'ColonySeries',
+  components: { SectionGuide },
   props: {
     database: {
       type: Object,

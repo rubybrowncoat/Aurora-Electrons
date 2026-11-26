@@ -798,7 +798,7 @@ const PAGE_FAULTS = [
 const PAGE_BENIGN = [
   { name: 'the table\'s page size bound by an explicit value and event', file: PAGE, change: swap(':items-per-page.sync="infrastructureTable.itemsPerPage"', ':items-per-page="infrastructureTable.itemsPerPage" @update:items-per-page="infrastructureTable.itemsPerPage = $event"') },
   { name: 'the chip listening by the longhand of the event', file: PAGE, change: swap('@click:close="selectedSystemId = null"', 'v-on:click:close="selectedSystemId = null"', 2) },
-  { name: 'the far side with its qualifier after the name', file: PAGE, words: true, change: swap('Beyond: <span data-jump-name>{{ item.beyondName }}</span>', '<span data-jump-name>{{ item.beyondName }}</span> beyond') },
+  { name: 'the far side with its qualifier after the name', file: PAGE, words: true, change: swap('Beyond: <span class="text-no-wrap" data-jump-name>{{ item.beyondName }}</span>', '<span class="text-no-wrap" data-jump-name>{{ item.beyondName }}</span> beyond') },
   { name: 'the zero of the detected objects in other words', file: MODULE, words: true, change: swap("export const DETECTED_ZERO_TEXT = 'None detected'", "export const DETECTED_ZERO_TEXT = 'Nothing detected'") },
   { name: 'the zero of the detected objects with its qualifier first', file: MODULE, words: true, change: swap("export const DETECTED_ZERO_TEXT = 'None detected'", "export const DETECTED_ZERO_TEXT = 'Detected: none'") },
   { name: 'the jump point label of the places in other words', file: PLACES, words: true, map: true, change: swap('export const jumpPointLabel = (number) => `JP${number}`', 'export const jumpPointLabel = (number) => `Point ${number}`') },

@@ -3,124 +3,134 @@
     <load-state class="mb-0" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!loaded" @retry="retryFailedInputs" />
 
     <template v-if="loaded">
-      <div class="toolbar">
-        <div class="tool tool--find">
-          <div class="tool__label caption text--secondary">Find</div>
-          <v-autocomplete v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
-        </div>
-        <div class="tool tool--layer">
-          <div class="tool__label caption text--secondary">Colour by</div>
-          <v-select v-model="layer" :items="layers" aria-label="Colour systems by" dense outlined hide-details />
-        </div>
-        <div class="tool tool--borders">
-          <div class="tool__label caption text--secondary">Borders</div>
-          <v-select v-model="borders" :items="borderOptions" aria-label="Draw borders round" dense outlined hide-details />
-        </div>
-        <div class="tool tool--tags">
-          <div class="tool__label caption text--secondary">Tag</div>
-          <v-autocomplete :value="tagFilterValue" :items="tagItems" aria-label="Show the systems that hold a body with a tag" dense outlined hide-details @change="chooseTag" />
-        </div>
-        <div class="tool tool--actions">
-          <v-menu v-model="arrangeMenu" offset-y left :close-on-content-click="false" max-width="400">
-            <template #activator="{ on, attrs }">
-              <v-btn color="primary" depressed :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-grid</v-icon>Arrange</v-btn>
-            </template>
-            <v-card class="pa-4">
-              <div class="subtitle-2">Arrange on a grid</div>
-              <div class="caption text--secondary mb-3">As players lay out the galactic map: one system to a cell, links straight or at 45°, dead ends beside their system, and no link crossing another or running over a system wherever the jump network allows.</div>
-              <v-btn-toggle v-model="arrange.mode" mandatory dense>
-                <v-btn v-for="option in arrangeModes" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
-              </v-btn-toggle>
-              <div class="caption text--secondary mt-1 mb-4">{{ arrangeModeHint }}</div>
-              <div class="arrange-fields">
-                <v-select v-model="arrange.spacing" :items="spacings" label="Spacing" dense outlined hide-details />
-                <v-select v-model="arrange.keepTogether" :items="keepTogetherOptions" label="Keep together" placeholder="Nothing" persistent-placeholder multiple dense outlined hide-details>
-                  <!-- One line for what's chosen, where the select would wrap each choice onto its own. -->
-                  <template #selection="{ index }">
-                    <span v-if="index === 0" class="v-select__selection v-select__selection--comma" :title="keepTogetherLabel">{{ keepTogetherLabel }}</span>
-                  </template>
-                </v-select>
-              </div>
-              <v-checkbox v-model="arrange.diagonals" label="Allow links at 45°" dense hide-details />
-              <v-checkbox v-model="arrange.nexuses" label="Centre nexuses" dense hide-details />
-              <div v-if="arrange.nexuses" class="caption text--secondary mt-2">{{ nexusHint }}</div>
-              <div v-if="arrange.keepTogether.includes('stabilised')" class="caption text--secondary mt-2">Only jumps stabilised at both ends join a network.</div>
-              <div v-if="arrange.keepTogether.length > 1" class="caption text--secondary mt-2">With several choices, systems stay with those that share all of them.</div>
-              <div v-if="groupList.length" class="mt-4">
-                <div class="caption text--secondary">Clusters, which stay together ahead of the choices above</div>
-                <div v-for="group in groupList" :key="group.index" class="group-row">
-                  <span class="body-2 text-truncate" :title="group.title"><v-icon x-small :color="group.color" class="mr-1">mdi-circle</v-icon>{{ group.name }} ({{ group.systems }})</span>
-                  <v-btn icon x-small :aria-label="`Delete the ${group.name}`" :title="`Delete the ${group.name}`" @click="dropGroup(group.index)"><v-icon x-small>mdi-close</v-icon></v-btn>
+      <div data-guide-host>
+        <section-guide topic="map.toolbar" />
+        <div class="toolbar">
+          <div v-guide-anchor="'map.toolbar.layers'" class="toolbar__layers">
+            <div class="tool tool--find">
+              <div class="tool__label caption text--secondary">Find</div>
+              <v-autocomplete v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
+            </div>
+            <div class="tool tool--layer">
+              <div class="tool__label caption text--secondary">Colour by</div>
+              <v-select v-model="layer" :items="layers" aria-label="Colour systems by" dense outlined hide-details />
+            </div>
+            <div class="tool tool--borders">
+              <div class="tool__label caption text--secondary">Borders</div>
+              <v-select v-model="borders" :items="borderOptions" aria-label="Draw borders round" dense outlined hide-details />
+            </div>
+            <div class="tool tool--tags">
+              <div class="tool__label caption text--secondary">Tag</div>
+              <v-autocomplete :value="tagFilterValue" :items="tagItems" aria-label="Show the systems that hold a body with a tag" dense outlined hide-details @change="chooseTag" />
+            </div>
+          </div>
+          <div v-guide-anchor="'map.toolbar.actions'" class="tool tool--actions">
+            <v-menu v-model="arrangeMenu" offset-y left :close-on-content-click="false" max-width="400">
+              <template #activator="{ on, attrs }">
+                <v-btn color="primary" depressed :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-grid</v-icon>Arrange</v-btn>
+              </template>
+              <v-card class="pa-4">
+                <div class="subtitle-2">Arrange on a grid</div>
+                <div class="caption text--secondary mb-3">As players lay out the galactic map: one system to a cell, links straight or at 45°, dead ends beside their system, and no link crossing another or running over a system wherever the jump network allows.</div>
+                <v-btn-toggle v-model="arrange.mode" mandatory dense>
+                  <v-btn v-for="option in arrangeModes" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
+                </v-btn-toggle>
+                <div class="caption text--secondary mt-1 mb-4">{{ arrangeModeHint }}</div>
+                <div class="arrange-fields">
+                  <v-select v-model="arrange.spacing" :items="spacings" label="Spacing" dense outlined hide-details />
+                  <v-select v-model="arrange.keepTogether" :items="keepTogetherOptions" label="Keep together" placeholder="Nothing" persistent-placeholder multiple dense outlined hide-details>
+                    <!-- One line for what's chosen, where the select would wrap each choice onto its own. -->
+                    <template #selection="{ index }">
+                      <span v-if="index === 0" class="v-select__selection v-select__selection--comma">{{ keepTogetherLabel }}</span>
+                    </template>
+                  </v-select>
                 </div>
-              </div>
-              <div class="caption text--secondary mt-4">
-                <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a @click="unpinAll">unpin all</a>).</template>
-                <template v-else>Pin a system from its panel to keep it where it is.</template>
-                Select several systems to make a cluster.
-              </div>
-              <v-btn color="primary" depressed block class="mt-4" @click="arrangeMap">Arrange</v-btn>
-            </v-card>
-          </v-menu>
-          <v-menu offset-y left :close-on-content-click="false" max-width="340">
-            <template #activator="{ on, attrs }">
-              <v-btn outlined :disabled="!!busy || !links.list.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-vector-polyline</v-icon>Free layout</v-btn>
-            </template>
-            <v-card class="pa-4">
-              <div class="subtitle-2">Link length</div>
-              <v-radio-group v-model="linkLength" dense hide-details class="mt-2">
-                <v-radio v-for="option in linkLengths" :key="option.value" :value="option.value" :label="option.text" />
-              </v-radio-group>
-              <div class="caption text--secondary mt-2">{{ linkLengthHint }}<provenance-mark v-if="linkLengthRule" :rule="linkLengthRule" /></div>
-              <div v-if="linkLengthGaps" class="caption text--secondary mt-2">{{ linkLengthGaps }}</div>
-              <div class="free-actions">
-                <v-btn outlined small :disabled="linkLength === 'galactic'" title="A force-directed layout that keeps linked systems close" @click="applyForces">Forces</v-btn>
-                <v-btn outlined small title="Shakes the map loose and separates the systems" @click="scramble">Scramble</v-btn>
-              </div>
-              <div class="caption text--secondary mt-2">Forces don't take galactic distances.</div>
-            </v-card>
-          </v-menu>
-          <v-btn outlined :disabled="!!busy || !movedIds.length" title="Put every system back where the save has it" @click="revertPositions"><v-icon small left>mdi-undo</v-icon>Revert</v-btn>
-          <v-btn outlined :disabled="!!busy || !systemRows.length" title="The life pods and wrecks in the known systems, with a status for each" data-recovery-open @click="openRecovery"><v-icon small left>mdi-lifebuoy</v-icon>Recovery</v-btn>
-          <v-btn outlined color="primary" :disabled="!!busy || !movedIds.length" @click="saveDialog = true"><v-icon small left>mdi-content-save-outline</v-icon>Save positions<span v-if="movedIds.length">&nbsp;({{ movedIds.length }})</span></v-btn>
+                <v-checkbox v-model="arrange.diagonals" label="Allow links at 45°" dense hide-details />
+                <v-checkbox v-model="arrange.nexuses" label="Centre nexuses" dense hide-details />
+                <div v-if="arrange.nexuses" class="caption text--secondary mt-2">{{ nexusHint }}</div>
+                <div v-if="arrange.keepTogether.includes('stabilised')" class="caption text--secondary mt-2">Only jumps stabilised at both ends join a network.</div>
+                <div v-if="arrange.keepTogether.length > 1" class="caption text--secondary mt-2">With several choices, systems stay with those that share all of them.</div>
+                <div v-if="groupList.length" class="mt-4">
+                  <div class="caption text--secondary">Clusters, which stay together ahead of the choices above</div>
+                  <div v-for="group in groupList" :key="group.index" class="group-row">
+                    <help-tooltip :text="group.title" :disabled="!group.title"><template #activator="{ on, attrs }"><span class="body-2 text-truncate" v-bind="attrs" v-on="on"><v-icon x-small :color="group.color" class="mr-1">mdi-circle</v-icon>{{ group.name }} ({{ group.systems }})</span></template></help-tooltip>
+                    <help-tooltip :text="`Delete the ${group.name}`"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Delete the ${group.name}`" v-bind="attrs" v-on="on" @click="dropGroup(group.index)"><v-icon x-small>mdi-close</v-icon></v-btn></template></help-tooltip>
+                  </div>
+                </div>
+                <div class="caption text--secondary mt-4">
+                  <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a @click="unpinAll">unpin all</a>).</template>
+                  <template v-else>Pin a system from its panel to keep it where it is.</template>
+                  Select several systems to make a cluster.
+                </div>
+                <v-btn color="primary" depressed block class="mt-4" @click="arrangeMap">Arrange</v-btn>
+              </v-card>
+            </v-menu>
+            <v-menu offset-y left :close-on-content-click="false" max-width="340">
+              <template #activator="{ on, attrs }">
+                <v-btn outlined :disabled="!!busy || !links.list.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-vector-polyline</v-icon>Free layout</v-btn>
+              </template>
+              <v-card class="pa-4">
+                <div class="subtitle-2">Link length</div>
+                <v-radio-group v-model="linkLength" dense hide-details class="mt-2">
+                  <v-radio v-for="option in linkLengths" :key="option.value" :value="option.value" :label="option.text" />
+                </v-radio-group>
+                <div class="caption text--secondary mt-2">{{ linkLengthHint }}<provenance-mark v-if="linkLengthRule" :rule="linkLengthRule" /></div>
+                <div v-if="linkLengthGaps" class="caption text--secondary mt-2">{{ linkLengthGaps }}</div>
+                <div class="free-actions">
+                  <help-tooltip text="A force-directed layout that keeps linked systems close"><template #activator="{ on, attrs }"><v-btn outlined small :disabled="linkLength === 'galactic'" v-bind="attrs" v-on="on" @click="applyForces">Forces</v-btn></template></help-tooltip>
+                  <help-tooltip text="Shakes the map loose and separates the systems"><template #activator="{ on, attrs }"><v-btn outlined small v-bind="attrs" v-on="on" @click="scramble">Scramble</v-btn></template></help-tooltip>
+                </div>
+                <div class="caption text--secondary mt-2">Forces don't take galactic distances.</div>
+              </v-card>
+            </v-menu>
+            <help-tooltip text="Put every system back where the save has it"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !movedIds.length" v-bind="attrs" v-on="on" @click="revertPositions"><v-icon small left>mdi-undo</v-icon>Revert</v-btn></template></help-tooltip>
+            <help-tooltip text="The life pods and wrecks in the known systems, with a status for each"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !systemRows.length" data-recovery-open v-bind="attrs" v-on="on" @click="openRecovery"><v-icon small left>mdi-lifebuoy</v-icon>Recovery</v-btn></template></help-tooltip>
+            <v-btn outlined color="primary" :disabled="!!busy || !movedIds.length" @click="saveDialog = true"><v-icon small left>mdi-content-save-outline</v-icon>Save positions<span v-if="movedIds.length">&nbsp;({{ movedIds.length }})</span></v-btn>
+          </div>
         </div>
       </div>
 
       <v-card class="panel map-card" data-summary="Explore known systems and jump links, coloured by the selected measure with markers chosen in Show." elevation="1">
         <div class="panel-head">
-          <span class="legend">
+          <span v-guide-anchor="'map.galaxy.legend'" class="legend">
             <span v-for="(row, index) in legendRows" :key="index" class="legend-row">
-              <span v-for="(item, position) in row" :key="`${position}-${item.kind}-${item.label}`" class="legend-item" :class="{ 'legend-item--heading': item.kind === 'heading', 'text--secondary': item.kind === 'note' }" :title="item.title">
-                <span v-if="item.kind === 'ring'" class="dot dot-ring" :style="{ borderColor: item.color, borderStyle: item.style || 'solid', borderWidth: item.width && `${item.width}px` }" />
-                <span v-else-if="item.kind === 'spot'" class="spot" :style="{ background: item.color }" />
-                <span v-else-if="item.kind === 'line'" class="line" :class="{ 'line--dashed': item.dashed }" :style="item.dashed ? { borderColor: item.color } : { background: item.color, height: item.thickness && `${item.thickness}px` }" />
-                <v-icon v-else-if="item.kind === 'icon'" x-small class="mr-1">{{ item.icon }}</v-icon>
-                <map-glyph v-else-if="item.kind === 'glyph'" :path="item.path" :text="item.text" :color="item.color" :hollow="item.hollow" :offset="item.offset" :surface="colors.surface" />
-                <span v-else-if="item.kind === 'sample'" class="sample">{{ item.sample }}</span>
-                <template v-else-if="item.kind === 'slider'">
-                  <v-slider class="discovery-slider" :value="discoveryAsOf.year" :min="discoveryAsOf.min" :max="discoveryAsOf.max" step="1" dense hide-details thumb-label aria-label="The map as the race knew it at the end of a year" @input="setDiscoveryYear" />
-                  <span class="discovery-text">
-                    <span>{{ discoveryAsOf.text }}</span>
-                    <span class="discovery-text__widest" aria-hidden="true">{{ discoveryAsOf.widest }}</span>
+              <help-tooltip v-for="(item, position) in row" :key="`${position}-${item.kind}-${item.label}`" :text="item.title" :disabled="!item.title">
+                <template #activator="{ on, attrs }">
+                  <span class="legend-item" :class="{ 'legend-item--heading': item.kind === 'heading', 'text--secondary': item.kind === 'note' }" v-bind="attrs" v-on="on">
+                    <span v-if="item.kind === 'ring'" class="dot dot-ring" :style="{ borderColor: item.color, borderStyle: item.style || 'solid', borderWidth: item.width && `${item.width}px` }" />
+                    <span v-else-if="item.kind === 'spot'" class="spot" :style="{ background: item.color }" />
+                    <span v-else-if="item.kind === 'line'" class="line" :class="{ 'line--dashed': item.dashed }" :style="item.dashed ? { borderColor: item.color } : { background: item.color, height: item.thickness && `${item.thickness}px` }" />
+                    <v-icon v-else-if="item.kind === 'icon'" x-small class="mr-1">{{ item.icon }}</v-icon>
+                    <map-glyph v-else-if="item.kind === 'glyph'" :path="item.path" :text="item.text" :color="item.color" :hollow="item.hollow" :offset="item.offset" :surface="colors.surface" />
+                    <span v-else-if="item.kind === 'sample'" class="sample">{{ item.sample }}</span>
+                    <template v-else-if="item.kind === 'slider'">
+                      <v-slider class="discovery-slider" :value="discoveryAsOf.year" :min="discoveryAsOf.min" :max="discoveryAsOf.max" step="1" dense hide-details thumb-label aria-label="The map as the race knew it at the end of a year" @input="setDiscoveryYear" />
+                      <span class="discovery-text">
+                        <span>{{ discoveryAsOf.text }}</span>
+                        <span class="discovery-text__widest" aria-hidden="true">{{ discoveryAsOf.widest }}</span>
+                      </span>
+                      <provenance-mark :result="discoveryEra" />
+                    </template>
+                    <span v-else-if="item.kind === 'area'" class="area" :style="{ borderColor: item.color, background: item.tint }"><span v-if="item.dot" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" /></span>
+                    <span v-else-if="item.kind !== 'heading' && item.kind !== 'note'" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" />
+                    {{ item.label }}<provenance-mark v-if="item.rule || item.result" :rule="item.rule || ''" :result="item.result || null" />
                   </span>
-                  <provenance-mark :result="discoveryEra" />
                 </template>
-                <span v-else-if="item.kind === 'area'" class="area" :style="{ borderColor: item.color, background: item.tint }"><span v-if="item.dot" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" /></span>
-                <span v-else-if="item.kind !== 'heading' && item.kind !== 'note'" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" />
-                {{ item.label }}<provenance-mark v-if="item.rule || item.result" :rule="item.rule || ''" :result="item.result || null" />
-              </span>
+              </help-tooltip>
             </span>
           </span>
         </div>
+        <section-guide topic="map.galaxy" />
         <div class="map-body">
-          <div ref="stage" class="map-stage" :style="stageStyle" @wheel.capture="shiftWheel">
+          <div ref="stage" class="map-stage" :style="stageStyle" v-guide-anchor="'map.galaxy.canvas'" @wheel.capture="shiftWheel">
             <canvas ref="borders" class="map-borders" />
             <div ref="canvas" class="map-canvas" aria-label="Galactic map of the known systems and their jump links" />
             <div ref="minimap" class="map-minimap" @pointerdown="fitted = false" />
             <div class="map-controls">
-              <v-btn icon small :aria-label="centreLabel" :title="centreLabel" :disabled="!systemRows.length" @click="focusOrigin"><v-icon small>{{ panelSystem ? 'mdi-crosshairs' : 'mdi-crosshairs-gps' }}</v-icon></v-btn>
-              <v-btn icon small aria-label="Fit the map" title="Fit the map" :disabled="!systemRows.length" @click="fitView"><v-icon small>mdi-fit-to-screen</v-icon></v-btn>
-              <v-btn icon small :color="locked ? 'primary' : undefined" :aria-pressed="String(locked)" :aria-label="lockLabel" :title="lockLabel" @click="toggleLock"><v-icon small>{{ locked ? 'mdi-lock' : 'mdi-lock-open-variant-outline' }}</v-icon></v-btn>
-              <v-btn icon small aria-label="Export as PNG" title="Export as PNG" :disabled="!!busy || !systemRows.length" @click="exportPng"><v-icon small>mdi-camera</v-icon></v-btn>
+              <help-tooltip :text="centreLabel"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="centreLabel" :disabled="!systemRows.length" v-bind="attrs" v-on="on" @click="focusOrigin"><v-icon small>{{ panelSystem ? 'mdi-crosshairs' : 'mdi-crosshairs-gps' }}</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip text="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" :disabled="!systemRows.length" v-bind="attrs" v-on="on" @click="fitView"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip :text="lockLabel"><template #activator="{ on, attrs }"><v-btn icon small :color="locked ? 'primary' : undefined" :aria-pressed="String(locked)" :aria-label="lockLabel" v-bind="attrs" v-on="on" @click="toggleLock"><v-icon small>{{ locked ? 'mdi-lock' : 'mdi-lock-open-variant-outline' }}</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip text="Export as PNG"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Export as PNG" :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on" @click="exportPng"><v-icon small>mdi-camera</v-icon></v-btn></template></help-tooltip>
             </div>
             <div v-if="busy || quality" class="map-status caption">
               <template v-if="busy">
@@ -132,116 +142,123 @@
             </div>
             <div v-if="!systemRows.length" class="map-empty text--secondary">The race knows no systems yet.</div>
           </div>
-          <aside v-if="panelSystem" class="map-side">
-            <div class="side-head">
-              <div class="min-width-0">
-                <div class="subtitle-1 font-weight-medium text-truncate" data-map-system-name>{{ panelSystem.Name }}</div>
-                <div class="caption text--secondary">{{ panelSubtitle }}</div>
+          <aside v-if="panelSystem || selectedRows.length > 1" v-guide-anchor="'map.galaxy.side'" class="map-side">
+            <template v-if="panelSystem">
+              <div class="side-head">
+                <div class="min-width-0">
+                  <div class="subtitle-1 font-weight-medium text-truncate" data-map-system-name>{{ panelSystem.Name }}</div>
+                  <div class="caption text--secondary">{{ panelSubtitle }}</div>
+                </div>
+                <v-btn icon small aria-label="Close" @click="clearSelection"><v-icon small>mdi-close</v-icon></v-btn>
               </div>
-              <v-btn icon small aria-label="Close" title="Close" @click="clearSelection"><v-icon small>mdi-close</v-icon></v-btn>
-            </div>
-            <dl class="facts">
-              <template v-for="fact in panelFacts">
-                <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
-                <dd :key="`${fact.label}-value`">
-                  <a v-if="fact.action" :title="fact.title" @click="fact.action">{{ fact.value }}</a>
-                  <template v-else>{{ fact.value }}</template>
-                  <provenance-mark v-if="fact.result" :result="fact.result" />
-                </dd>
+              <dl class="facts">
+                <template v-for="fact in panelFacts">
+                  <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
+                  <dd :key="`${fact.label}-value`">
+                    <help-tooltip v-if="fact.action" :text="fact.title" :disabled="!fact.title"><template #activator="{ on, attrs }"><a v-bind="attrs" v-on="on" @click="fact.action">{{ fact.value }}</a></template></help-tooltip>
+                    <template v-else>{{ fact.value }}</template>
+                    <provenance-mark v-if="fact.result" :result="fact.result" />
+                  </dd>
+                </template>
+              </dl>
+              <div v-if="selectedPoint" class="selected-point" data-map-point>
+                <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
+                <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
+                <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
+                <div class="side-actions">
+                  <v-btn small outlined @click="openSystemView(panelSystem.id)">Show in System view</v-btn>
+                  <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Jump point infrastructure</v-btn>
+                  <v-btn small text data-map-point-clear @click="pointId = null">Clear</v-btn>
+                </div>
+              </div>
+              <template v-if="panelNeighbours.length">
+                <div class="caption text--secondary mt-3 mb-1">Linked systems</div>
+                <div class="chips">
+                  <v-chip v-for="neighbour in panelNeighbours" :key="neighbour.id" small outlined @click="focusSystem(neighbour.id)">{{ neighbour.Name }}</v-chip>
+                </div>
               </template>
-            </dl>
-            <div v-if="selectedPoint" class="selected-point" data-map-point>
-              <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
-              <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
-              <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
+              <div class="caption text--secondary mt-3 mb-1">Body tags</div>
+              <world-tags compact :entries="panelTags" :choices="tagChoices" :suggestions="tagSuggestions" :hint="tagHint" :problem="tagProblem" :message="tagMessage" :message-type="tagMessageType" :busy="tagBusy" :scope-key="tagScopeKey" :start-year="StartYear" empty="No body of this system is tagged." :expect="tagExpect" :save="tagSave" :retag="tagRetag" :clear="tagClear" />
               <div class="side-actions">
-                <v-btn small outlined @click="openSystemView(panelSystem.id)">Show in System view</v-btn>
-                <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Jump point infrastructure</v-btn>
-                <v-btn small text data-map-point-clear @click="pointId = null">Clear</v-btn>
-              </div>
-            </div>
-            <template v-if="panelNeighbours.length">
-              <div class="caption text--secondary mt-3 mb-1">Linked systems</div>
-              <div class="chips">
-                <v-chip v-for="neighbour in panelNeighbours" :key="neighbour.id" small outlined @click="focusSystem(neighbour.id)">{{ neighbour.Name }}</v-chip>
+                <v-btn small outlined :to="mineralsLink([panelSystem.id])">Minerals</v-btn>
+                <v-btn small outlined :to="plannerLink([panelSystem.id])">Colonization Planner</v-btn>
+                <v-btn small outlined :to="linkTo.survey(panelSystem.SystemID)">Survey progress</v-btn>
+                <v-btn v-if="remoteBySystem[panelSystem.id]" small outlined :to="linkTo.formations(panelSystem.SystemID)">Ground formations</v-btn>
+                <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Lagrange points</v-btn>
+                <v-btn small outlined :to="linkTo.routes({ to: place.system(panelSystem.SystemID) })">Route here</v-btn>
+                <v-btn small outlined :to="linkTo.log({ system: panelSystem.SystemID })">Game log</v-btn>
+                <v-btn small outlined @click="openSystemView(panelSystem.id)">System view</v-btn>
+                <v-btn small outlined @click="togglePins([panelSystem.id])"><v-icon x-small left>{{ pinnedSet.has(panelSystem.id) ? 'mdi-lock-open-variant-outline' : 'mdi-lock-outline' }}</v-icon>{{ pinnedSet.has(panelSystem.id) ? 'Unpin' : 'Pin in place' }}</v-btn>
+                <v-btn v-if="groupOf[panelSystem.id] !== undefined" small text @click="leaveGroups([panelSystem.id])">Remove from cluster</v-btn>
               </div>
             </template>
-            <div class="caption text--secondary mt-3 mb-1">Body tags</div>
-            <world-tags compact :entries="panelTags" :choices="tagChoices" :suggestions="tagSuggestions" :hint="tagHint" :problem="tagProblem" :message="tagMessage" :message-type="tagMessageType" :busy="tagBusy" :scope-key="tagScopeKey" :start-year="StartYear" empty="No body of this system is tagged." :expect="tagExpect" :save="tagSave" :retag="tagRetag" :clear="tagClear" />
-            <div class="side-actions">
-              <v-btn small outlined :to="mineralsLink([panelSystem.id])">Minerals</v-btn>
-              <v-btn small outlined :to="plannerLink([panelSystem.id])">Colonization Planner</v-btn>
-              <v-btn small outlined :to="linkTo.survey(panelSystem.SystemID)">Survey progress</v-btn>
-              <v-btn v-if="remoteBySystem[panelSystem.id]" small outlined :to="linkTo.formations(panelSystem.SystemID)">Ground formations</v-btn>
-              <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Lagrange points</v-btn>
-              <v-btn small outlined :to="linkTo.routes({ to: place.system(panelSystem.SystemID) })">Route here</v-btn>
-              <v-btn small outlined :to="linkTo.log({ system: panelSystem.SystemID })">Game log</v-btn>
-              <v-btn small outlined @click="openSystemView(panelSystem.id)">System view</v-btn>
-              <v-btn small outlined @click="togglePins([panelSystem.id])"><v-icon x-small left>{{ pinnedSet.has(panelSystem.id) ? 'mdi-lock-open-variant-outline' : 'mdi-lock-outline' }}</v-icon>{{ pinnedSet.has(panelSystem.id) ? 'Unpin' : 'Pin in place' }}</v-btn>
-              <v-btn v-if="groupOf[panelSystem.id] !== undefined" small text @click="leaveGroups([panelSystem.id])">Remove from cluster</v-btn>
-            </div>
-          </aside>
-          <aside v-else-if="selectedRows.length > 1" class="map-side">
-            <div class="side-head">
-              <div class="subtitle-1 font-weight-medium">{{ selectedRows.length }} systems selected</div>
-              <v-btn icon small aria-label="Close" title="Close" @click="clearSelection"><v-icon small>mdi-close</v-icon></v-btn>
-            </div>
-            <div class="body-2" :title="selectedNames.title">{{ selectedNames.text }}</div>
-            <div v-if="selectedClusters" class="caption text--secondary mt-1">{{ selectedClusters }}</div>
-            <div class="side-actions">
-              <v-btn small outlined :to="mineralsLink(selectedIds)">Minerals</v-btn>
-              <v-btn small outlined :to="plannerLink(selectedIds)">Colonization Planner</v-btn>
-              <v-btn small outlined @click="togglePins(selectedIds)"><v-icon x-small left>{{ allSelectedPinned ? 'mdi-lock-open-variant-outline' : 'mdi-lock-outline' }}</v-icon>{{ allSelectedPinned ? 'Unpin' : 'Pin in place' }}</v-btn>
-              <v-btn small outlined @click="keepTogether(selectedIds)"><v-icon x-small left>mdi-group</v-icon>Make a cluster</v-btn>
-              <v-btn v-if="selectedInGroups" small text @click="leaveGroups(selectedIds)">{{ selectedInGroups === selectedIds.length ? 'Remove from clusters' : `Remove ${selectedInGroups} from clusters` }}</v-btn>
-            </div>
-            <div class="caption text--secondary mt-2">Arrange keeps a cluster's systems side by side, and other systems from between them as far as their links allow. Colour by and Borders can show clusters. A system joins one cluster at a time, and a cluster left with one system ends.</div>
+            <template v-else>
+              <div class="side-head">
+                <div class="subtitle-1 font-weight-medium">{{ selectedRows.length }} systems selected</div>
+                <v-btn icon small aria-label="Close" @click="clearSelection"><v-icon small>mdi-close</v-icon></v-btn>
+              </div>
+              <help-tooltip :text="selectedNames.title" :disabled="!selectedNames.title || selectedNames.title === selectedNames.text"><template #activator="{ on, attrs }"><div class="body-2" v-bind="attrs" v-on="on">{{ selectedNames.text }}</div></template></help-tooltip>
+              <div v-if="selectedClusters" class="caption text--secondary mt-1">{{ selectedClusters }}</div>
+              <div class="side-actions">
+                <v-btn small outlined :to="mineralsLink(selectedIds)">Minerals</v-btn>
+                <v-btn small outlined :to="plannerLink(selectedIds)">Colonization Planner</v-btn>
+                <v-btn small outlined @click="togglePins(selectedIds)"><v-icon x-small left>{{ allSelectedPinned ? 'mdi-lock-open-variant-outline' : 'mdi-lock-outline' }}</v-icon>{{ allSelectedPinned ? 'Unpin' : 'Pin in place' }}</v-btn>
+                <v-btn small outlined @click="keepTogether(selectedIds)"><v-icon x-small left>mdi-group</v-icon>Make a cluster</v-btn>
+                <v-btn v-if="selectedInGroups" small text @click="leaveGroups(selectedIds)">{{ selectedInGroups === selectedIds.length ? 'Remove from clusters' : `Remove ${selectedInGroups} from clusters` }}</v-btn>
+              </div>
+              <div class="caption text--secondary mt-2">Arrange keeps a cluster's systems side by side, and other systems from between them as far as their links allow. Colour by and Borders can show clusters. A system joins one cluster at a time, and a cluster left with one system ends.</div>
+            </template>
           </aside>
         </div>
-        <div class="panel-foot caption text--secondary">
-          <span class="panel-foot__text">
-            Use it to see the race's reach, plan where to go next and lay the map out. Positions are the game's galactic map, in its units; markers grow with the people living there<provenance-mark rule="map.markerSize" />. Counts in brackets are systems on the map<provenance-mark rule="map.legendCount" />. Shift-click or shift-drag to select several systems; right-click one for a quick menu. A tag can be put on any body of a known system, surveyed or not (the ruins and constructs marked here also need the body surveyed). It stays on that body, never moves to another by its name, and never changes a cluster or a border.
-            <template v-if="unplacedIds.length">{{ unplacedIds.length }} {{ unplacedIds.length === 1 ? 'system has' : 'systems have' }} no place on the save's map (the game left {{ unplacedIds.length === 1 ? 'it' : 'them' }} at its centre), so {{ unplacedIds.length === 1 ? 'it sits' : 'they sit' }} beside a linked system until the map is saved.</template>
+        <div class="map-foot caption text--secondary">
+          <span class="map-foot__text">
+            <provenance-mark rule="map.markerSize" /> Marker size <provenance-mark rule="map.legendCount" /> Legend counts<template v-if="unplacedIds.length"> · {{ unplacedIds.length }} {{ unplacedIds.length === 1 ? 'system has' : 'systems have' }} no place on the save's map (the game left {{ unplacedIds.length === 1 ? 'it' : 'them' }} at its centre), so {{ unplacedIds.length === 1 ? 'it sits' : 'they sit' }} beside a linked system until the map is saved.</template>
           </span>
           <!-- What the map marks, as a game's minimap tracking button: a disc for each mark that is on, and a list to turn them on and off. -->
-          <v-menu top left offset-y nudge-top="6" :close-on-content-click="false" content-class="tracker-menu">
-            <template #activator="{ on, attrs }">
-              <v-btn small outlined class="map-tracker" :aria-label="trackerLabel" :title="trackerLabel" v-bind="attrs" v-on="on">
-                <v-icon small>mdi-binoculars</v-icon>
-                <map-glyph v-for="mark in trackedMarks" :key="mark.value" v-bind="mark.disc" :surface="colors.surface" />
-              </v-btn>
-            </template>
-            <v-card>
-              <v-list dense>
-                <template v-for="group in markGroups">
-                  <v-subheader :key="group.place">{{ group.header }}</v-subheader>
-                  <v-list-item v-for="mark in group.marks" :key="mark.value" role="menuitemcheckbox" :aria-checked="String(marksSet.has(mark.value))" @click="toggleMark(mark.value)">
-                    <v-icon class="mr-3" :color="marksSet.has(mark.value) ? 'primary' : undefined">{{ marksSet.has(mark.value) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
-                    <v-list-item-title>{{ mark.text }}</v-list-item-title>
-                    <map-glyph class="ml-3" v-bind="markDiscs[mark.value]" :surface="colors.surface" />
+          <span v-guide-anchor="'map.galaxy.tracker'" class="d-inline-flex">
+            <v-menu top left offset-y nudge-top="6" :close-on-content-click="false" content-class="tracker-menu">
+              <template #activator="{ on: menuOn, attrs: menuAttrs }">
+                <help-tooltip :text="trackerLabel">
+                  <template #activator="{ on: tipOn, attrs: tipAttrs }">
+                    <v-btn small outlined class="map-tracker" :aria-label="trackerLabel" v-bind="{ ...menuAttrs, ...tipAttrs }" v-on="mergeListeners(menuOn, tipOn)">
+                      <v-icon small>mdi-binoculars</v-icon>
+                      <map-glyph v-for="mark in trackedMarks" :key="mark.value" v-bind="mark.disc" :surface="colors.surface" />
+                    </v-btn>
+                  </template>
+                </help-tooltip>
+              </template>
+              <v-card>
+                <v-list dense>
+                  <template v-for="group in markGroups">
+                    <v-subheader :key="group.place">{{ group.header }}</v-subheader>
+                    <v-list-item v-for="mark in group.marks" :key="mark.value" role="menuitemcheckbox" :aria-checked="String(marksSet.has(mark.value))" @click="toggleMark(mark.value)">
+                      <v-icon class="mr-3" :color="marksSet.has(mark.value) ? 'primary' : undefined">{{ marksSet.has(mark.value) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
+                      <v-list-item-title>{{ mark.text }}</v-list-item-title>
+                      <map-glyph class="ml-3" v-bind="markDiscs[mark.value]" :surface="colors.surface" />
+                    </v-list-item>
+                  </template>
+                  <template v-if="remoteModel">
+                    <v-subheader>Remote ground formations by role</v-subheader>
+                    <v-list-item v-for="option in remoteRoleOptions" :key="option.value" role="menuitemcheckbox" :aria-checked="String(remoteRoles.includes(option.value))" @click="toggleRole(option.value)">
+                      <v-icon class="mr-3" :color="remoteRoles.includes(option.value) ? 'primary' : undefined">{{ remoteRoles.includes(option.value) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
+                      <v-list-item-title>{{ option.text }} ({{ count(remoteTotals[option.value]) }})</v-list-item-title>
+                    </v-list-item>
+                  </template>
+                  <v-divider />
+                  <v-list-item role="menuitemcheckbox" :aria-checked="String(dimUnmarked)" :disabled="!marks.length" @click="toggleDim">
+                    <v-icon class="mr-3" :color="dimUnmarked ? 'primary' : undefined">{{ dimUnmarked ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
+                    <v-list-item-title>Dim systems with none of these</v-list-item-title>
                   </v-list-item>
-                </template>
-                <template v-if="remoteModel">
-                  <v-subheader>Remote ground formations by role</v-subheader>
-                  <v-list-item v-for="option in remoteRoleOptions" :key="option.value" role="menuitemcheckbox" :aria-checked="String(remoteRoles.includes(option.value))" @click="toggleRole(option.value)">
-                    <v-icon class="mr-3" :color="remoteRoles.includes(option.value) ? 'primary' : undefined">{{ remoteRoles.includes(option.value) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
-                    <v-list-item-title>{{ option.text }} ({{ count(remoteTotals[option.value]) }})</v-list-item-title>
+                  <v-divider />
+                  <v-subheader>Hierarchy</v-subheader>
+                  <v-list-item v-for="level in hierarchyLevels" :key="level.value" role="menuitemradio" :aria-checked="String(hierarchy === level.value)" @click="hierarchy = level.value">
+                    <v-icon class="mr-3" :color="hierarchy === level.value ? 'primary' : undefined">{{ hierarchy === level.value ? 'mdi-radiobox-marked' : 'mdi-radiobox-blank' }}</v-icon>
+                    <help-tooltip :text="level.hint" placement="left"><template #activator="{ on, attrs }"><v-list-item-title v-bind="attrs" v-on="on">{{ level.text }}</v-list-item-title></template></help-tooltip>
                   </v-list-item>
-                </template>
-                <v-divider />
-                <v-list-item role="menuitemcheckbox" :aria-checked="String(dimUnmarked)" :disabled="!marks.length" @click="toggleDim">
-                  <v-icon class="mr-3" :color="dimUnmarked ? 'primary' : undefined">{{ dimUnmarked ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
-                  <v-list-item-title>Dim systems with none of these</v-list-item-title>
-                </v-list-item>
-                <v-divider />
-                <v-subheader>Hierarchy</v-subheader>
-                <v-list-item v-for="level in hierarchyLevels" :key="level.value" role="menuitemradio" :aria-checked="String(hierarchy === level.value)" :title="level.hint" @click="hierarchy = level.value">
-                  <v-icon class="mr-3" :color="hierarchy === level.value ? 'primary' : undefined">{{ hierarchy === level.value ? 'mdi-radiobox-marked' : 'mdi-radiobox-blank' }}</v-icon>
-                  <v-list-item-title>{{ level.text }}</v-list-item-title>
-                </v-list-item>
-              </v-list>
-            </v-card>
-          </v-menu>
+                </v-list>
+              </v-card>
+            </v-menu>
+          </span>
         </div>
       </v-card>
     </template>
@@ -262,15 +279,18 @@
     </v-dialog>
 
     <v-dialog v-model="systemDialog" fullscreen hide-overlay transition="dialog-bottom-transition">
-      <v-card>
+      <v-card data-guide-host>
         <v-toolbar dark color="primary">
           <v-btn icon dark aria-label="Close" @click="systemDialog = false">
             <v-icon>mdi-close</v-icon>
           </v-btn>
           <v-toolbar-title data-system-title><span data-system-name>{{ systemDialogName }}</span><template v-if="viewedPoint"> · <span data-system-point-label>{{ viewedPoint.label }}</span>: <span data-system-point-far>{{ viewedPoint.far }}</span><span data-system-point-mark>{{ viewedPoint.mark }}</span></template></v-toolbar-title>
         </v-toolbar>
+        <section-guide topic="map.system-view" />
         <v-card-text v-if="systemDialog">
-          <system-view v-if="systemViewId" :system-id="systemViewId" :hierarchy="hierarchy" :jump-point-id="viewedPoint ? viewedPoint.jumpPoint.WarpPointID : null" @jump="(id) => (systemViewId = String(id))" />
+          <div v-guide-anchor="'map.system-view.canvas'">
+            <system-view v-if="systemViewId" :system-id="systemViewId" :hierarchy="hierarchy" :jump-point-id="viewedPoint ? viewedPoint.jumpPoint.WarpPointID : null" @jump="(id) => (systemViewId = String(id))" />
+          </div>
         </v-card-text>
       </v-card>
     </v-dialog>
@@ -300,6 +320,8 @@ import fcose from 'cytoscape-fcose'
 import cola from 'cytoscape-cola'
 
 import { chartTheme, mapFont, markerPoints, seriesIdentity } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import MapGlyph from '../components/MapGlyph.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -308,10 +330,12 @@ import RecoveryLedger from '../components/map/RecoveryLedger.vue'
 import WorldTags from '../components/notebook/WorldTags.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf } from '../mixins/persisted-view'
 import recoveryLedger, { RECOVERY_INPUTS, RECOVERY_LABELS } from '../mixins/recovery-ledger'
 import worldTags, { tagFilterView } from '../mixins/world-tags'
+import { MAP_TOPICS } from '../utilities/guide/map'
 import { activeAppearance, MAP_MENU } from '../utilities/appearance'
 import { fontRoles, whenFontsReady } from '../utilities/appearance-font'
 import { glyphFace } from '../utilities/glyph-faces'
@@ -651,10 +675,11 @@ const ARRANGE_DEFAULTS = { mode: GRID_LAYOUT_DEFAULTS.mode, spacing: GRID_LAYOUT
 
 export default {
   name: 'MapPage',
-  components: { LoadState, MapGlyph, ProvenanceMark, RecoveryLedger, SystemView, WorldTags },
+  components: { HelpTooltip, LoadState, MapGlyph, ProvenanceMark, RecoveryLedger, SectionGuide, SystemView, WorldTags },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       layer: { key: 'mapLayer', default: 'geological', scope: 'race' },
@@ -692,6 +717,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: MAP_TOPICS,
       // Set once the first reads are in, so the map stays up while the page reads a changed save.
       loaded: false,
 
@@ -2058,6 +2084,23 @@ export default {
   },
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),
+
+    mergeListeners(a, b) {
+      const merged = { ...a }
+
+      Object.entries(b || {}).forEach(([event, handler]) => {
+        if (!merged[event]) {
+          merged[event] = handler
+        } else {
+          const prev = merged[event]
+          const list = Array.isArray(prev) ? prev : [prev]
+
+          merged[event] = [...list, ...(Array.isArray(handler) ? handler : [handler])]
+        }
+      })
+
+      return merged
+    },
 
     // The recovery ledger opens over the map; the reads behind it start when it does.
     openRecovery() {
@@ -3504,8 +3547,7 @@ export default {
   flex-direction: column;
   gap: 12px;
   // The window less the app bar with its tabs (108), the footer (36) and the layout's padding (24).
-  height: calc(100vh - 168px);
-  min-height: 520px;
+  min-height: calc(100vh - 168px);
 
   .toolbar {
     display: flex;
@@ -3545,6 +3587,15 @@ export default {
     min-width: 190px;
   }
 
+  .toolbar__layers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 16px;
+    flex: 1 1 520px;
+    min-width: 0;
+  }
+
   .tool--actions {
     display: flex;
     flex-wrap: wrap;
@@ -3575,7 +3626,7 @@ export default {
     line-height: inherit;
   }
 
-  .panel-foot {
+  .map-foot {
     display: flex;
     align-items: center;
     gap: 16px;
@@ -3583,7 +3634,7 @@ export default {
     border-top: 1px solid var(--ae-border);
   }
 
-  .panel-foot__text {
+  .map-foot__text {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -3730,7 +3781,7 @@ export default {
 
   .map-body {
     flex: 1 1 auto;
-    min-height: 0;
+    min-height: 360px;
     display: flex;
     border-top: 1px solid var(--ae-border);
   }

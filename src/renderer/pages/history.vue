@@ -7,25 +7,30 @@
     </v-container>
 
     <v-container v-else fluid class="history-page">
-      <v-row dense align="center" class="mb-1">
-        <v-col class="caption text--secondary">
-          <template v-if="recording">{{ recording.headline }}<provenance-mark rule="history.recordedSpan" /></template>
-          The app records one each time Aurora saves while it's open, for every player race and NPR empire in the save.<provenance-mark :result="timeAxis" />
-          <div v-if="recording" class="history-recording-note" data-recording-sampling>{{ recording.sampling }}</div>
-          <div v-if="recording && recording.note" class="history-recording-note">{{ recording.note }}</div>
-        </v-col>
-        <v-col cols="auto">
-          <v-btn-toggle v-model="span" mandatory dense class="mr-2">
-            <v-btn v-for="option in spanOptions" :key="option.value" :value="option.value" small :title="option.title">{{ option.text }}</v-btn>
-          </v-btn-toggle>
-          <v-btn-toggle v-model="view" mandatory dense>
-            <v-btn value="charts" small><v-icon small>mdi-chart-line</v-icon></v-btn>
-            <v-btn value="table" small><v-icon small>mdi-table</v-icon></v-btn>
-          </v-btn-toggle>
-          <v-btn small text :disabled="!allSnapshots.length" class="ml-2" title="Every retained snapshot and every series, whatever the span and the view, with the figures not recorded and the sampling notes. The CSV under each chart holds only what that chart shows." @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
-          <v-btn small text color="error" :disabled="!allSnapshots.length" data-clear-open @click="openClear">Clear</v-btn>
-        </v-col>
-      </v-row>
+      <div data-guide-host>
+        <section-guide topic="history.toolbar" />
+        <div v-guide-anchor="'history.toolbar.controls'">
+          <v-row dense align="center" class="mb-1">
+            <v-col class="caption text--secondary">
+              <template v-if="recording">{{ recording.headline }}<provenance-mark rule="history.recordedSpan" /></template>
+              The app records a snapshot each time Aurora saves while the app is open, for every player race and NPR empire in the save.<provenance-mark :result="timeAxis" />
+              <div v-if="recording" class="history-recording-note" data-recording-sampling>{{ recording.sampling }}</div>
+              <div v-if="recording && recording.note" class="history-recording-note">{{ recording.note }}</div>
+            </v-col>
+            <v-col cols="auto">
+              <v-btn-toggle v-model="span" mandatory dense class="mr-2">
+                <help-tooltip v-for="option in spanOptions" :key="option.value" placement="bottom" :text="option.title"><template #activator="{ on, attrs }"><v-btn :value="option.value" small v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
+              </v-btn-toggle>
+              <v-btn-toggle v-model="view" mandatory dense>
+                <help-tooltip placement="bottom" text="Charts view"><template #activator="{ on, attrs }"><v-btn value="charts" small aria-label="Charts view" v-bind="attrs" v-on="on"><v-icon small>mdi-chart-line</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip placement="bottom" text="Table view"><template #activator="{ on, attrs }"><v-btn value="table" small aria-label="Table view" v-bind="attrs" v-on="on"><v-icon small>mdi-table</v-icon></v-btn></template></help-tooltip>
+              </v-btn-toggle>
+              <help-tooltip placement="bottom" text="Every retained snapshot and every series, whatever the span and the view, with the figures not recorded and the sampling notes. The CSV under each chart holds only what that chart shows."><template #activator="{ on, attrs }"><v-btn small text :disabled="!allSnapshots.length" class="ml-2" v-bind="attrs" v-on="on" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn></template></help-tooltip>
+              <v-btn small text color="error" :disabled="!allSnapshots.length" data-clear-open @click="openClear">Clear</v-btn>
+            </v-col>
+          </v-row>
+        </div>
+      </div>
 
       <v-alert v-if="failure && failure.stage === 'readonly'" type="info" outlined dense class="mt-3">
         Another window or tab of this app records this database's history and campaigns, so this one shows what is stored and writes nothing: no save is matched to a campaign here, and race settings are not remembered. Recording starts here when the other one is closed.
@@ -42,17 +47,18 @@
 
       <v-card v-if="campaignView" class="panel history-campaign" data-summary="Review this save's campaign, its branches and attached saves." elevation="1">
         <div class="panel-head">
-          <span>Campaign<v-chip v-if="campaignView.carriedOver" x-small outlined class="ml-2" title="History recorded before campaigns were tracked is assumed to belong to this campaign">carried over</v-chip></span>
+          <span>Campaign<help-tooltip v-if="campaignView.carriedOver" text="History recorded before campaigns were tracked is assumed to belong to this campaign"><template #activator="{ on, attrs }"><v-chip x-small outlined class="ml-2" v-bind="attrs" v-on="on">carried over</v-chip></template></help-tooltip></span>
           <span class="caption text--secondary">{{ campaignView.title }}</span>
         </div>
-        <div class="panel-body">
+        <section-guide topic="history.campaign" />
+        <div v-guide-anchor="'history.campaign.branches'" class="panel-body">
           <div v-if="campaignView.names.length > 1" class="caption text--secondary">Named {{ campaignView.names.join(', then ') }} over time.</div>
           <div v-if="campaignView.carriedOver" class="caption text--secondary mt-1">The history from before campaigns were recorded was assumed to be this campaign's: {{ campaignView.carriedOver }}.<template v-if="campaignView.conflict"> A campaign recognised from a save of the same game id exists as well, so this assumption may be wrong; nothing was merged.</template></div>
 
           <div v-if="campaignView.branches.length > 1" class="mt-2">
             <div class="caption text--secondary">Branches: a save that left an earlier timeline at some point is a branch of its own, and its history is kept apart.</div>
             <v-btn-toggle :value="shownBranchId" mandatory dense class="mt-1 flex-wrap" @change="branchChoice = $event">
-              <v-btn v-for="branch in campaignView.branches" :key="branch.id" :value="branch.id" small :title="branch.title">{{ branch.id }}<span class="caption ml-1">{{ branch.text }}</span></v-btn>
+              <help-tooltip v-for="branch in campaignView.branches" :key="branch.id" :text="branch.title"><template #activator="{ on, attrs }"><v-btn :value="branch.id" small v-bind="attrs" v-on="on">{{ branch.id }}<span class="caption ml-1">{{ branch.text }}</span></v-btn></template></help-tooltip>
             </v-btn-toggle>
           </div>
 
@@ -108,14 +114,15 @@
               <span v-for="series in rivals.data.datasets" :key="series.label" class="legend-item" :class="{ 'font-weight-bold': series.borderWidth === 3 }"><series-key :color="series.borderColor" :dash="series.borderDash" kind="line" />{{ series.label }}</span>
             </span>
           </div>
-          <div class="panel-body">
+          <section-guide topic="history.rivals" />
+          <div v-guide-anchor="'history.rivals.controls'" class="panel-body">
             <v-btn-toggle v-model="rivalMetric" mandatory dense class="mb-2 flex-wrap">
               <v-btn v-for="metric in rivalMetrics" :key="metric.value" :value="metric.value" small>{{ metric.text }}</v-btn>
             </v-btn-toggle>
             <chart-canvas type="line" :data="rivals.data" :options="rivals.options" :height="280" label="Rivals" data-chart="rivals" />
             <div class="history-export mt-1">
-              <v-btn x-small text :disabled="exportEmpty(rivals)" title="Download the races, window and annotations this chart shows now as a CSV, in spy mode: exact game times, units, rules and what was not recorded" @click="downloadChartCsv(rivals.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn>
-              <v-btn x-small text :disabled="exportEmpty(rivals)" title="Save this chart as a PNG with a caption of the races shown, the window, the rules and the limits of the sampling" @click="exportChartPng(rivals.key)"><v-icon x-small left>mdi-image-outline</v-icon>PNG</v-btn>
+              <help-tooltip text="Download the races, window and annotations this chart shows now as a CSV, in spy mode: exact game times, units, rules and what was not recorded"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="exportEmpty(rivals)" v-bind="attrs" v-on="on" @click="downloadChartCsv(rivals.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
+              <help-tooltip text="Save this chart as a PNG with a caption of the races shown, the window, the rules and the limits of the sampling"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="exportEmpty(rivals)" v-bind="attrs" v-on="on" @click="exportChartPng(rivals.key)"><v-icon x-small left>mdi-image-outline</v-icon>PNG</v-btn></template></help-tooltip>
             </div>
           </div>
         </v-card>
@@ -129,38 +136,45 @@
                   <span v-for="series in chart.data.datasets" :key="series.label" class="legend-item"><series-key :color="series.borderColor" :dash="series.borderDash" kind="line" />{{ series.label }}</span>
                 </span>
               </div>
+              <section-guide topic="history.charts" :label="chart.title" />
               <div class="panel-body">
-                <div v-if="chart.compare" class="mb-2 history-compare">
+                <div v-if="chart.compare" v-guide-anchor="'history.charts.compare'" class="mb-2 history-compare">
                   <v-btn-toggle v-model="mineralScale" mandatory dense class="mr-2">
-                    <v-btn v-for="option in chart.compare.scales" :key="option.value" :value="option.value" small :title="option.title">{{ option.text }}</v-btn>
+                    <help-tooltip v-for="option in chart.compare.scales" :key="option.value" :text="option.title"><template #activator="{ on, attrs }"><v-btn :value="option.value" small v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
                   </v-btn-toggle>
-                  <v-btn small text :disabled="chart.compare.resetDisabled" title="Show every retained snapshot: the span above goes back to All, for the whole page. The minerals picked and the scale stay." @click="resetMineralRange"><v-icon small left>mdi-backup-restore</v-icon>Reset range</v-btn>
-                  <v-btn small text :disabled="chart.compare.csvDisabled" title="Download the minerals picked, on the scale shown, as a CSV with units and baselines" @click="downloadMineralCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
+                  <help-tooltip text="Show every retained snapshot: the page span returns to All. The minerals picked and the scale stay."><template #activator="{ on, attrs }"><v-btn small text :disabled="chart.compare.resetDisabled" v-bind="attrs" v-on="on" @click="resetMineralRange"><v-icon small left>mdi-backup-restore</v-icon>Reset range</v-btn></template></help-tooltip>
+                  <help-tooltip text="Download the minerals picked, on the scale shown, as a CSV with units and baselines"><template #activator="{ on, attrs }"><v-btn small text :disabled="chart.compare.csvDisabled" v-bind="attrs" v-on="on" @click="downloadMineralCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn></template></help-tooltip>
                 </div>
-                <div v-if="chart.picker" class="mb-2">
+                <div v-if="chart.picker" v-guide-anchor="'history.charts.picker'" class="mb-2">
                   <v-chip-group :value="chart.picker.model" multiple column @change="chart.picker.change">
-                    <v-chip v-for="option in chart.picker.options" :key="option.value" :value="option.value" :title="option.title" small filter outlined><series-key v-if="option.color" :color="option.color" :dash="option.dash" kind="line" />{{ option.text }}<span v-if="option.flag" class="caption text--secondary ml-1">{{ option.flag }}</span></v-chip>
+                    <help-tooltip v-for="option in chart.picker.options" :key="option.value" :text="option.title" :disabled="!option.title"><template #activator="{ on, attrs }"><v-chip :value="option.value" small filter outlined v-bind="attrs" v-on="on"><series-key v-if="option.color" :color="option.color" :dash="option.dash" kind="line" />{{ option.text }}<span v-if="option.flag" class="caption text--secondary ml-1">{{ option.flag }}</span></v-chip></template></help-tooltip>
                   </v-chip-group>
                 </div>
                 <chart-canvas type="line" :data="chart.data" :options="chart.options" :height="240" :label="chart.title" :data-chart="chart.key" />
                 <div v-for="note in chart.notes" :key="note" class="caption text--secondary mt-1">{{ note }}</div>
-                <div class="history-export mt-1">
-                  <v-btn x-small text :disabled="exportEmpty(chart)" title="Download the series, window and annotations this chart shows now as a CSV: exact game times, units, rules and what was not recorded" @click="downloadChartCsv(chart.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn>
-                  <v-btn x-small text :disabled="exportEmpty(chart)" title="Save this chart as a PNG with a caption of the series shown, the window, the rules and the limits of the sampling" @click="exportChartPng(chart.key)"><v-icon x-small left>mdi-image-outline</v-icon>PNG</v-btn>
+                <div v-guide-anchor="'history.charts.export'" class="history-export mt-1">
+                  <help-tooltip text="Download the series, window and annotations this chart shows now as a CSV: exact game times, units, rules and what was not recorded"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="exportEmpty(chart)" v-bind="attrs" v-on="on" @click="downloadChartCsv(chart.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
+                  <help-tooltip text="Save this chart as a PNG with a caption of the series shown, the window, the rules and the limits of the sampling"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="exportEmpty(chart)" v-bind="attrs" v-on="on" @click="exportChartPng(chart.key)"><v-icon x-small left>mdi-image-outline</v-icon>PNG</v-btn></template></help-tooltip>
                 </div>
               </div>
             </v-card>
           </v-col>
         </v-row>
 
-        <v-card v-else class="panel" elevation="1">
-          <div class="history-export px-4 pt-2">
-            <v-btn x-small text :disabled="exportEmpty(tableChart)" title="Download every snapshot of the window, oldest first, as a CSV: exact game times, units, rules and what was not recorded. The page and sort of the table do not apply." @click="downloadChartCsv(tableChart.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn>
+        <v-card v-else class="panel" data-summary="Inspect recorded empire snapshots row by row and export the window to CSV." elevation="1">
+          <div class="panel-head">
+            <span>Snapshot table</span>
           </div>
-          <v-data-table :headers="tableHeaders" :items="tableRows" item-key="t" :custom-sort="sortRows" :sort-by.sync="historyTable.sortBy" :sort-desc.sync="historyTable.sortDesc" :items-per-page.sync="historyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: historyPageSizes }" dense>
-            <template v-for="column in tableHeaders" #[`header.${column.value}`]="{ header }">{{ header.text }}<provenance-mark v-if="column.rule" :key="column.value" :rule="column.rule" /></template>
-            <template v-for="column in measureColumns" #[`item.${column.value}`]="{ item }">{{ count(item[column.value], column.decimals) }}<provenance-mark v-if="item.results[column.value].status === 'unavailable'" :key="column.value" :result="item.results[column.value]" /></template>
-          </v-data-table>
+          <section-guide topic="history.table" />
+          <div v-guide-anchor="'history.table.grid'">
+            <div class="history-export px-4 pt-2">
+              <help-tooltip text="Download every snapshot of the window, oldest first, as a CSV: exact game times, units, rules and what was not recorded. The page and sort of the table do not apply."><template #activator="{ on, attrs }"><v-btn x-small text :disabled="exportEmpty(tableChart)" v-bind="attrs" v-on="on" @click="downloadChartCsv(tableChart.key)"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
+            </div>
+            <v-data-table :headers="tableHeaders" :items="tableRows" item-key="t" :custom-sort="sortRows" :sort-by.sync="historyTable.sortBy" :sort-desc.sync="historyTable.sortDesc" :items-per-page.sync="historyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: historyPageSizes }" dense>
+              <template v-for="column in tableHeaders" #[`header.${column.value}`]="{ header }">{{ header.text }}<provenance-mark v-if="column.rule" :key="column.value" :rule="column.rule" /></template>
+              <template v-for="column in measureColumns" #[`item.${column.value}`]="{ item }">{{ count(item[column.value], column.decimals) }}<provenance-mark v-if="item.results[column.value].status === 'unavailable'" :key="column.value" :result="item.results[column.value]" /></template>
+            </v-data-table>
+          </div>
         </v-card>
       </template>
 
@@ -169,13 +183,14 @@
           <span>Milestones</span>
           <span class="caption text--secondary" data-milestone-count>{{ milestoneCaption }}</span>
         </div>
+        <section-guide topic="history.milestones" />
         <div class="panel-body">
           <v-alert v-if="milestoneRead.error" type="warning" outlined dense data-milestone-error>The milestones cannot be read here: {{ milestoneRead.error.message }}</v-alert>
           <v-alert v-else-if="records && records.error" type="info" outlined dense data-milestone-error>The scenario records are not available in this window, so milestones are not kept: {{ records.error }}</v-alert>
           <div v-else-if="!milestoneScope" class="caption text--secondary" data-milestone-waiting>The campaign of this save is not settled yet, so milestones wait for it.</div>
           <div v-else-if="!yearKnown" class="caption text--secondary" data-milestone-waiting>The start year of this game is not known, so a date cannot be turned into a game time.</div>
           <template v-else>
-            <div class="history-milestones__form" data-milestone-form>
+            <div v-guide-anchor="'history.milestones.form'" class="history-milestones__form" data-milestone-form>
               <v-text-field v-model="milestoneDraft.date" label="Game date and time" :placeholder="gameDateOfOpen" :error-messages="milestoneTime.ok ? [] : [milestoneTime.error]" :hint="milestoneTimeHint" persistent-hint dense outlined class="history-milestones__date" data-milestone-date />
               <v-select v-model="milestoneDraft.type" :items="milestoneTypes" label="Type" dense outlined hide-details class="history-milestones__type" data-milestone-type />
               <v-text-field v-model="milestoneDraft.text" label="Note" :counter="textLength" dense outlined class="history-milestones__note" data-milestone-text />
@@ -197,53 +212,53 @@
             <v-alert v-if="milestoneMessage" :type="milestoneMessageType" outlined dense class="mt-2" data-milestone-message>{{ milestoneMessage }}</v-alert>
           </template>
 
-          <div v-if="milestoneEntries.length" class="mt-3" data-milestone-list>
-            <div v-for="entry in milestoneEntries" :key="entry.uuid" class="history-milestones__row" :data-milestone="entry.uuid" :data-milestone-t="entry.t" :data-milestone-drawn="entry.drawn">
-              <div class="history-milestones__head">
-                <v-chip x-small outlined>{{ entry.typeText }}</v-chip>
-                <span class="history-milestones__text">{{ entry.text }}</span>
-                <v-chip v-if="entry.link" x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :title="entry.link.reason" :data-link-status="entry.link.status">{{ entry.link.label }}: {{ entry.link.name || entry.link.id }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip>
-              </div>
-              <div class="caption text--secondary">
-                <span data-milestone-exact>{{ entry.dateText }}, game time {{ count(entry.t, entry.t % 1 === 0 ? 0 : 3) }} s</span>
-                <span data-milestone-sample> · <template v-if="entry.sample">nearest sample {{ entry.sample.dateText }}, {{ entry.sample.offsetText }}</template><template v-else>no sample recorded yet</template></span>
-              </div>
-              <div class="caption text--secondary">{{ entry.policy === 'branch' ? 'Kept for this branch only' : 'Kept for every branch of the campaign' }}<template v-if="entry.otherBranch">, made on another branch</template> · {{ entry.drawnText }}</div>
-              <div v-if="entry.link && entry.link.status !== 'linked'" class="caption" data-milestone-link-note>{{ entry.link.reason }}<template v-if="entry.link.status === 'changed' || entry.link.status === 'missing'">. Edit the milestone to link it to another object, or leave it as it is.</template></div>
-              <div class="history-milestones__actions">
-                <v-btn x-small text :disabled="milestoneBusy || !yearKnown" data-milestone-edit @click="editMilestone(entry)">Edit</v-btn>
-                <v-btn v-if="entry.ahead" x-small text :disabled="milestoneBusy" title="Keeps its time and moves its place to this save, so it is drawn here" data-milestone-move @click="moveMilestoneHere(entry)">Move to this save</v-btn>
-                <v-btn v-if="milestoneConfirm !== entry.uuid" x-small text color="error" :disabled="milestoneBusy" data-milestone-delete @click="milestoneConfirm = entry.uuid">Delete</v-btn>
-                <template v-else>
-                  <v-btn x-small depressed color="error" :disabled="milestoneBusy" data-milestone-delete-confirm @click="deleteMilestoneEntry(entry)">Delete it</v-btn>
-                  <v-btn x-small text data-milestone-delete-cancel @click="milestoneConfirm = null">Keep</v-btn>
-                </template>
-              </div>
-            </div>
-          </div>
-          <div v-else-if="milestoneScope && yearKnown && !milestoneRead.error" class="caption text--secondary mt-3" data-milestone-empty>No milestones yet for the race{{ milestoneRead.notes.length ? ', apart from ' + milestoneRead.notes.length + ' that this version cannot read' : '' }}.</div>
-          <div v-for="note in milestoneRead.notes" :key="note.uuid" class="caption text--secondary mt-1" data-milestone-note>{{ note.reason }}</div>
-          <div v-if="milestoneAttached.error" class="caption text--secondary mt-3" data-milestone-attached-error>The milestones of attached campaigns cannot be listed here: {{ milestoneAttached.error.message }}</div>
-          <div v-else-if="milestoneAttached.entries.length || milestoneAttached.refused.length" class="mt-4" data-milestone-attached>
-            <div class="subtitle-2">From an attached campaign</div>
-            <div class="caption text--secondary">These were made in a campaign that is attached to this one. They are listed here and are not drawn on the charts, and the attached campaign keeps its own. Adopting one copies it into this campaign, on this branch.</div>
-            <div v-for="entry in milestoneAttached.entries" :key="entry.attachedFrom + entry.uuid" class="history-milestones__row" :data-milestone-attached-uuid="entry.uuid" :data-milestone-t="entry.t">
-              <div class="history-milestones__head">
-                <v-chip x-small outlined>{{ entry.typeText }}</v-chip>
-                <span class="history-milestones__text">{{ entry.text }}</span>
-                <v-chip v-if="entry.link" x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :title="entry.link.reason" :data-link-status="entry.link.status">{{ entry.link.label }}: {{ entry.link.name || entry.link.id }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip>
-              </div>
-              <div class="caption text--secondary">{{ entry.dateText }}, game time {{ count(entry.t, entry.t % 1 === 0 ? 0 : 3) }} s · {{ entry.policy === 'branch' ? 'kept for one branch of its campaign' : 'kept for every branch of its campaign' }}</div>
-              <div v-if="entry.link && entry.link.status !== 'linked'" class="caption" data-milestone-link-note>{{ entry.link.reason }}</div>
-              <div class="history-milestones__actions">
-                <span v-if="entry.adopted" class="caption text--secondary" :data-milestone-adopted-on="entry.adoptedOn.branchId" data-milestone-adopted>Adopted: {{ adoptedText(entry.adoptedOn) }}</span>
-                <v-btn v-else x-small text :disabled="milestoneBusy" data-milestone-adopt @click="adoptMilestoneEntry(entry)">Adopt into this campaign</v-btn>
+          <div v-guide-anchor="'history.milestones.list'">
+            <div v-if="milestoneEntries.length" class="mt-3" data-milestone-list>
+              <div v-for="entry in milestoneEntries" :key="entry.uuid" class="history-milestones__row" :data-milestone="entry.uuid" :data-milestone-t="entry.t" :data-milestone-drawn="entry.drawn">
+                <div class="history-milestones__head">
+                  <v-chip x-small outlined>{{ entry.typeText }}</v-chip>
+                  <span class="history-milestones__text">{{ entry.text }}</span>
+                  <help-tooltip v-if="entry.link" :text="entry.link.reason" :disabled="!entry.link.reason"><template #activator="{ on, attrs }"><v-chip x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :data-link-status="entry.link.status" v-bind="attrs" v-on="on">{{ entry.link.label }}: {{ entry.link.name || entry.link.id }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip></template></help-tooltip>
+                </div>
+                <div class="caption text--secondary">
+                  <span data-milestone-exact>{{ entry.dateText }}, game time {{ count(entry.t, entry.t % 1 === 0 ? 0 : 3) }} s</span>
+                  <span data-milestone-sample> · <template v-if="entry.sample">nearest sample {{ entry.sample.dateText }}, {{ entry.sample.offsetText }}</template><template v-else>no sample recorded yet</template></span>
+                </div>
+                <div class="caption text--secondary">{{ entry.policy === 'branch' ? 'Kept for this branch only' : 'Kept for every branch of the campaign' }}<template v-if="entry.otherBranch">, made on another branch</template> · {{ entry.drawnText }}</div>
+                <div v-if="entry.link && entry.link.status !== 'linked'" class="caption" data-milestone-link-note>{{ entry.link.reason }}<template v-if="entry.link.status === 'changed' || entry.link.status === 'missing'">. Edit the milestone to link it to another object, or leave it as it is.</template></div>
+                <div class="history-milestones__actions">
+                  <v-btn x-small text :disabled="milestoneBusy || !yearKnown" data-milestone-edit @click="editMilestone(entry)">Edit</v-btn>
+                  <help-tooltip v-if="entry.ahead" text="Keeps its time and moves its place to this save, so it is drawn here"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="milestoneBusy" data-milestone-move v-bind="attrs" v-on="on" @click="moveMilestoneHere(entry)">Move to this save</v-btn></template></help-tooltip>
+                  <v-btn v-if="milestoneConfirm !== entry.uuid" x-small text color="error" :disabled="milestoneBusy" data-milestone-delete @click="milestoneConfirm = entry.uuid">Delete</v-btn>
+                  <template v-else>
+                    <v-btn x-small depressed color="error" :disabled="milestoneBusy" data-milestone-delete-confirm @click="deleteMilestoneEntry(entry)">Delete it</v-btn>
+                    <v-btn x-small text data-milestone-delete-cancel @click="milestoneConfirm = null">Keep</v-btn>
+                  </template>
+                </div>
               </div>
             </div>
-            <div v-for="source in milestoneAttached.refused" :key="source.campaignId" class="caption text--secondary mt-1" data-milestone-attached-refused>The scenario file of an attached campaign cannot be read ({{ source.message }}), so its milestones are not listed.</div>
+            <div v-else-if="milestoneScope && yearKnown && !milestoneRead.error" class="caption text--secondary mt-3" data-milestone-empty>No milestones yet for the race{{ milestoneRead.notes.length ? ', apart from ' + milestoneRead.notes.length + ' that this version cannot read' : '' }}.</div>
+            <div v-for="note in milestoneRead.notes" :key="note.uuid" class="caption text--secondary mt-1" data-milestone-note>{{ note.reason }}</div>
+            <div v-if="milestoneAttached.error" class="caption text--secondary mt-3" data-milestone-attached-error>The milestones of attached campaigns cannot be listed here: {{ milestoneAttached.error.message }}</div>
+            <div v-else-if="milestoneAttached.entries.length || milestoneAttached.refused.length" class="mt-4" data-milestone-attached>
+              <div class="subtitle-2">From an attached campaign</div>
+              <div class="caption text--secondary">These were made in a campaign that is attached to this one. They are listed here and are not drawn on the charts, and the attached campaign keeps its own. Adopting one copies it into this campaign, on this branch.</div>
+              <div v-for="entry in milestoneAttached.entries" :key="entry.attachedFrom + entry.uuid" class="history-milestones__row" :data-milestone-attached-uuid="entry.uuid" :data-milestone-t="entry.t">
+                <div class="history-milestones__head">
+                  <v-chip x-small outlined>{{ entry.typeText }}</v-chip>
+                  <span class="history-milestones__text">{{ entry.text }}</span>
+                  <help-tooltip v-if="entry.link" :text="entry.link.reason" :disabled="!entry.link.reason"><template #activator="{ on, attrs }"><v-chip x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :data-link-status="entry.link.status" v-bind="attrs" v-on="on">{{ entry.link.label }}: {{ entry.link.name || entry.link.id }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip></template></help-tooltip>
+                </div>
+                <div class="caption text--secondary">{{ entry.dateText }}, game time {{ count(entry.t, entry.t % 1 === 0 ? 0 : 3) }} s · {{ entry.policy === 'branch' ? 'kept for one branch of its campaign' : 'kept for every branch of its campaign' }}</div>
+                <div v-if="entry.link && entry.link.status !== 'linked'" class="caption" data-milestone-link-note>{{ entry.link.reason }}</div>
+                <div class="history-milestones__actions">
+                  <span v-if="entry.adopted" class="caption text--secondary" :data-milestone-adopted-on="entry.adoptedOn.branchId" data-milestone-adopted>Adopted: {{ adoptedText(entry.adoptedOn) }}</span>
+                  <v-btn v-else x-small text :disabled="milestoneBusy" data-milestone-adopt @click="adoptMilestoneEntry(entry)">Adopt into this campaign</v-btn>
+                </div>
+              </div>
+              <div v-for="source in milestoneAttached.refused" :key="source.campaignId" class="caption text--secondary mt-1" data-milestone-attached-refused>The scenario file of an attached campaign cannot be read ({{ source.message }}), so its milestones are not listed.</div>
+            </div>
           </div>
-
-          <div class="caption text--secondary mt-2" data-milestone-limits>Use it to check where a milestone marker lands and whether its link still points at the same object. A marker is drawn at the exact game time, not at a sample, and only within the span the charts have samples for; a milestone made at a later game time than this save is listed and not drawn until the save reaches it or it is moved here. A rewound save is a branch: a milestone kept for the campaign shows on every branch, one kept for a branch only on that branch. A link on the branch of the open save is checked against that save each time and is never moved to another object by its name, so renaming an object leaves it linked and an object that is gone stays unresolved. An ID can come back for another object after a rewind, so a link reads linked only for a ship, a fleet or a system whose creation or discovery time is the one captured when the link was made, which on another branch must also be before the two branches parted. A colony has no date in the save and one body can hold several, so a link to a colony reads not checked, and changed only where its system, body or species differ. A log event is named by its increment, what it says and the place it names, and one the log holds several times over is ambiguous.</div>
         </div>
       </v-card>
 
@@ -256,6 +271,7 @@
           <span>Retention</span>
           <span class="caption text--secondary">{{ retentionView.sampling }}</span>
         </div>
+        <section-guide topic="history.retention" />
         <div class="panel-body">
           <div class="history-retention__row"><span class="history-retention__label">Samples</span><span class="history-retention__value" data-retention-samples><span data-retention-count>{{ count(retentionView.stats.count, 0) }}</span> kept for the race; the {{ retentionView.profile.label }} profile keeps at most {{ count(retentionView.profile.cap, 0) }} per series<template v-if="retentionView.over">. This series is above that, and is thinned when the recorder next saves it</template></span></div>
           <div class="history-retention__row"><span class="history-retention__label">Time covered</span><span class="history-retention__value">{{ duration(retentionView.stats.seconds) }}<template v-if="retentionView.stats.first !== null"> ({{ date(retentionView.stats.first) }} to {{ date(retentionView.stats.last) }})</template></span></div>
@@ -267,7 +283,7 @@
           <div class="history-retention__row"><span class="history-retention__label">Event archive</span><span class="history-retention__value" data-retention-events>{{ eventBudgetText }} Turning it on or off is on the <router-link to="/log">Game Log</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Observation record</span><span class="history-retention__value" data-retention-observations>{{ observationBudgetText }} Turning it on or off is on the <router-link to="/survey-progress">Survey Progress</router-link> page.</span></div>
 
-          <div class="history-retention__profiles mt-3">
+          <div v-guide-anchor="'history.retention.profile'" class="history-retention__profiles mt-3">
             <table>
               <thead>
                 <tr><th>Profile</th><th>Cap per series</th><th>Kept if the stored samples were thinned now</th><th>Largest gap then</th><th>Size if thinned now (predicted)</th><th>Size at the cap (predicted)</th><th /></tr>
@@ -286,7 +302,7 @@
             </table>
           </div>
 
-          <div class="caption text--secondary mt-2" data-retention-limits>Use it to judge what a retention profile keeps and what a change of profile or a clear removes. A retention profile caps the samples one series keeps, and applies only to samples that are observed or still kept. The record covers the colony series, the game log's event archive and the observation record kept beside it. A cap on the events the archive keeps cuts the oldest ones when the race is next captured. It cannot restore samples that were thinned, and a larger cap brings none back. A smaller cap thins each series when the recorder next saves it, and a series that is not saved again keeps the samples it has. Saves are only read, never changed. A backup taken before a clear still holds what the clear removed. A Merge restore brings back the removed snapshots and any event archive or observation record the clear removed whole; a record of either that the clear only cut is kept as it is under Merge and comes back with a Replace restore.</div>
+          <div class="caption text--secondary mt-2" data-retention-notice>A retention profile applies only to samples that are observed or still kept. It cannot restore samples that were thinned, and a larger cap brings none back; a smaller cap thins each series when the recorder next saves it, and saves are only read, never changed. A backup taken before Clear still holds what it removed: Merge brings back removed snapshots and any whole removed event archive or observation record, while a record only cut comes back with Replace.</div>
 
           <v-alert v-if="retentionChange" type="warning" outlined dense class="mt-3" data-retention-confirm>
             <div>Change the retention profile from {{ retentionChange.current.label }} ({{ count(retentionChange.current.cap, 0) }}) to {{ retentionChange.picked.label }} ({{ count(retentionChange.picked.cap, 0) }})?</div>
@@ -297,7 +313,7 @@
             </div>
           </v-alert>
 
-          <div class="mt-3" data-event-cap-choice>
+          <div v-guide-anchor="'history.retention.archive'" class="mt-3" data-event-cap-choice>
             <span class="caption text--secondary mr-2">Cap on the event archive, per race and branch, in every campaign</span>
             <v-btn v-for="cap in eventCaps" :key="cap" x-small outlined class="mr-1" :disabled="cap === eventCap" :data-event-cap="cap" @click="pickEventCap(cap)">{{ count(cap, 0) }}</v-btn>
           </div>
@@ -318,13 +334,14 @@
           <span>Backup</span>
           <span class="caption text--secondary">Export the history, or restore it from a file</span>
         </div>
+        <section-guide topic="history.backup" />
         <div class="panel-body">
-          <div class="history-backup__actions">
-            <v-btn small outlined :disabled="backupBusy" title="Every campaign recorded on this computer, with its branches, race and intelligence history and annotations" @click="exportBackup(true)"><v-icon small left>mdi-download</v-icon>Export all campaigns</v-btn>
-            <v-btn small outlined :disabled="backupBusy || !resolved" title="Only the campaign this save belongs to" @click="exportBackup(false)"><v-icon small left>mdi-download</v-icon>Export this campaign</v-btn>
+          <div v-guide-anchor="'history.backup.actions'" class="history-backup__actions">
+            <help-tooltip text="Every campaign recorded on this computer, with its branches, race and intelligence history, colony series, event archives, observation records and annotations"><template #activator="{ on, attrs }"><v-btn small outlined :disabled="backupBusy" v-bind="attrs" v-on="on" @click="exportBackup(true)"><v-icon small left>mdi-download</v-icon>Export all campaigns</v-btn></template></help-tooltip>
+            <help-tooltip text="Only the campaign this save belongs to"><template #activator="{ on, attrs }"><v-btn small outlined :disabled="backupBusy || !resolved" v-bind="attrs" v-on="on" @click="exportBackup(false)"><v-icon small left>mdi-download</v-icon>Export this campaign</v-btn></template></help-tooltip>
             <v-file-input :key="backupInput" accept="application/json,.json" label="Restore from a backup file" prepend-icon="" prepend-inner-icon="mdi-upload" dense outlined hide-details class="history-backup__file" :disabled="backupBusy" @change="readBackup" />
           </div>
-          <div class="caption text--secondary mt-2">A backup holds the campaign records, the history of every race, what each race knows of the others, the observed-event archive and the observation record of each branch that keeps one, and the annotations. The unattached history from before campaigns were recorded, the migration record and the settings of each race are not in it. A restore only adds to a campaign record; it never changes an answer already given and never merges two campaigns.</div>
+          <div class="caption text--secondary mt-2">A backup holds the campaign records, the history of every race, what each race knows of the others, colony series, the observed-event archive and observation record of each branch that keeps one, and the annotations. The unattached history from before campaigns were recorded, the migration record and the settings of each race are not in it. A restore only adds to a campaign record; it never changes an answer already given and never merges two campaigns.</div>
 
           <v-alert v-if="backupErrors.length" type="error" outlined dense class="mt-3">
             <div>{{ backupFile }} was not read, and nothing was changed:</div>
@@ -336,19 +353,19 @@
             <div v-if="unfinishedBackup.problem">The restore started {{ stamp(unfinishedBackup.at) }} ({{ unfinishedBackup.label }}) did not finish, and the history kept for it cannot be read back ({{ unfinishedBackup.problem }}). It is kept as it is, and no restore is applied until it is abandoned. Download it to save what it holds, or abandon it to put it among the other copies.</div>
             <div v-else>The restore started {{ stamp(unfinishedBackup.at) }} ({{ unfinishedBackup.label }}) did not finish. The history it began with is kept. Apply the same backup again with the same choices to finish it, or abandon it to keep the files as they are now. No other restore is applied until then.</div>
             <div class="mt-1">
-              <v-btn x-small text :disabled="backupBusy" title="The history as it was before the restore began, as a backup file" @click="downloadUnfinished"><v-icon x-small left>mdi-download</v-icon>Download the kept history</v-btn>
-              <v-btn x-small text :disabled="backupBusy || (failure && failure.stage === 'readonly')" class="ml-2" title="Stop treating the restore as unfinished: the kept history joins the other copies and no file changes" @click="abandonBackup"><v-icon x-small left>mdi-close</v-icon>Abandon</v-btn>
+              <help-tooltip text="The history as it was before the restore began, as a backup file"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="backupBusy" v-bind="attrs" v-on="on" @click="downloadUnfinished"><v-icon x-small left>mdi-download</v-icon>Download the kept history</v-btn></template></help-tooltip>
+              <help-tooltip text="Stop treating the restore as unfinished: the kept history joins the other copies and no file changes"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="backupBusy || (failure && failure.stage === 'readonly')" class="ml-2" v-bind="attrs" v-on="on" @click="abandonBackup"><v-icon x-small left>mdi-close</v-icon>Abandon</v-btn></template></help-tooltip>
             </div>
           </v-alert>
 
-          <div v-if="backupPlan" class="history-backup__preview mt-3">
+          <div v-if="backupPlan" v-guide-anchor="'history.backup.preview'" class="history-backup__preview mt-3">
             <div class="font-weight-medium">{{ backupFile }}<span class="caption text--secondary ml-2">made {{ stamp(backupPlan.preview.exportedAt) }}</span></div>
             <div class="caption text--secondary">Nothing is written until the restore is applied. Merge keeps what is stored where both have a snapshot at the same game time; Replace takes the backup's and drops stored snapshots it lacks; Keep leaves the target as it is. A branch's colony series are restored under the same policy and races, branch by branch and never merged with another branch's; Replace drops the colony series the backup lacks, except for a backup made before colony series were recorded in it, which says nothing about them. Which colonies are followed is a setting of the race and is not in the backup. A branch's event archive follows the same policy and races: Merge adds the races whose archive is not stored and keeps the stored archive of any other; Replace gives the branch exactly the backup's archive, so the archive of a race the backup lacks is removed, except for a backup made before event archives were recorded in it, which says nothing about them. Which races keep an archive is a setting of the race and is not in the backup.</div>
             <div class="caption text--secondary">A branch's observation record follows the same policy and races: Merge adds the races whose record is not stored and keeps the stored record of any other; Replace gives the branch exactly the backup's record, so the record of a race the backup lacks is removed, except for a backup made before observation records were kept in it, which says nothing about them. Which kinds are observed is a setting of the race and is not in the backup.</div>
 
             <div v-for="item in backupPlan.preview.campaigns" :key="item.id" class="history-backup__campaign mt-3">
               <div class="history-backup__title">
-                <span class="font-weight-medium">{{ item.name }}</span><span class="caption text--secondary ml-2" title="The app's own id of this campaign">{{ item.id }}</span>
+                <span class="font-weight-medium">{{ item.name }}</span><help-tooltip text="The app's own id of this campaign"><template #activator="{ on, attrs }"><span class="caption text--secondary ml-2" v-bind="attrs" v-on="on">{{ item.id }}</span></template></help-tooltip>
                 <v-chip x-small outlined :color="statusColor(item.status)" class="ml-2">{{ statusText(item.status) }}</v-chip>
                 <v-chip v-if="item.skipped" x-small outlined class="ml-1">not restored</v-chip>
               </div>
@@ -357,8 +374,8 @@
               <div v-if="!item.skipped" class="history-backup__row mt-1">
                 <span class="history-backup__label">Campaign record</span>
                 <v-btn-toggle :value="item.requested" mandatory dense @change="chooseAssociation(item.id, $event)">
-                  <v-btn value="merge" small title="Add the names, game ids, saves, branches and later tips the backup has">Add</v-btn>
-                  <v-btn value="keep" small title="Leave the campaign record as it is">Keep</v-btn>
+                  <help-tooltip text="Add the names, game ids, saves, branches and later tips the backup has"><template #activator="{ on, attrs }"><v-btn value="merge" small v-bind="attrs" v-on="on">Add</v-btn></template></help-tooltip>
+                  <help-tooltip text="Leave the campaign record as it is"><template #activator="{ on, attrs }"><v-btn value="keep" small v-bind="attrs" v-on="on">Keep</v-btn></template></help-tooltip>
                 </v-btn-toggle>
                 <span class="caption text--secondary ml-2">{{ changesText(item) }}</span>
               </div>
@@ -370,14 +387,14 @@
                     <th>Branch</th>
                     <th>Policy</th>
                     <th>Races</th>
-                    <th class="text-right" title="Snapshots stored now">Stored</th>
-                    <th class="text-right" title="Snapshots in the backup">Backup</th>
-                    <th class="text-right" title="Backup snapshots at a game time with none stored">Added</th>
-                    <th class="text-right" title="Snapshots at the same game time with the same figures">Same</th>
-                    <th class="text-right" title="Snapshots at the same game time with different figures">Conflicts</th>
-                    <th class="text-right" title="Stored snapshots a replace drops">Removed</th>
-                    <th class="text-right" title="Snapshots thinned to keep the retention cap">Thinned</th>
-                    <th class="text-right" title="Snapshots in the result">After</th>
+                    <th class="text-right">Stored</th>
+                    <th class="text-right">Backup</th>
+                    <th class="text-right">Added</th>
+                    <th class="text-right">Same</th>
+                    <th class="text-right">Conflicts</th>
+                    <th class="text-right">Removed</th>
+                    <th class="text-right">Thinned</th>
+                    <th class="text-right">After</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -434,8 +451,8 @@
               <div v-if="item.annotations.total" class="history-backup__row mt-2">
                 <span class="history-backup__label">Annotations</span>
                 <v-btn-toggle :value="item.annotations.requested" mandatory dense :class="{ 'history-backup__locked': item.skipped }" @change="chooseAnnotations(item.id, $event)">
-                  <v-btn value="merge" small :disabled="item.skipped || !item.annotations.available" title="Add the annotations stored here lacks, never over one stored and never one deleted here">Add</v-btn>
-                  <v-btn value="keep" small :disabled="item.skipped" title="Leave the annotations as they are">Keep</v-btn>
+                  <help-tooltip text="Add the annotations stored here lacks, never over one stored and never one deleted here"><template #activator="{ on, attrs }"><v-btn value="merge" small :disabled="item.skipped || !item.annotations.available" v-bind="attrs" v-on="on">Add</v-btn></template></help-tooltip>
+                  <help-tooltip text="Leave the annotations as they are"><template #activator="{ on, attrs }"><v-btn value="keep" small :disabled="item.skipped" v-bind="attrs" v-on="on">Keep</v-btn></template></help-tooltip>
                 </v-btn-toggle>
                 <span class="caption text--secondary ml-2">{{ item.annotations.total }} in the backup<template v-if="!item.annotations.available">; the planners' records are not available here</template></span>
               </div>
@@ -504,9 +521,13 @@ import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartFont, chartTheme, seriesIdentity, withAlpha } from '../components/charts/theme'
 import ColonySeries from '../components/history/ColonySeries.vue'
 import StockRates from '../components/history/StockRates.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
+import { HISTORY_TOPICS } from '../utilities/guide/history'
 import { activeAppearance } from '../utilities/appearance'
 import { whenFontsReady } from '../utilities/appearance-font'
 import { gameTime } from '../utilities/aurora'
@@ -602,8 +623,9 @@ const linkText = (link) => (link ? `${link.label}: ${link.name || link.id}${link
 
 export default {
   name: 'HistoryPage',
-  components: { ChartCanvas, ColonySeries, ProvenanceMark, SeriesKey, StatTiles, StockRates },
+  components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates },
   mixins: [
+    guideTopics,
     persistedView({
       view: { key: 'historyView', default: 'charts', valid: oneOf(['charts', 'table']) },
       historyTable: tableView('historyTable', { itemsPerPage: 25, itemsPerPageOptions: HISTORY_PAGE_SIZES }),
@@ -618,6 +640,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: HISTORY_TOPICS,
       confirmClear: false,
       // The choice in the Clear dialog, in years; 0 is everything. Not remembered: each opening starts at everything.
       clearYears: 0,

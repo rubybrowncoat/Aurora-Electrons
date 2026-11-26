@@ -9,26 +9,27 @@
         <v-card class="panel" data-summary="Explore known systems shaded by their remaining survey work." elevation="1">
           <div class="panel-head">
             <span>Survey map</span>
-            <span class="legend">
+            <span v-guide-anchor="'survey-progress.map.legend'" class="legend">
               <span v-for="item in mapLegend" :key="item.key" class="legend-item"><span class="dot" :style="{ background: item.color }" />{{ item.label }}</span>
               <span class="legend-item"><span class="dot dot-ring" :style="{ borderColor: theme.ink }" />Survey ships</span>
             </span>
           </div>
-          <div class="panel-body">
+          <section-guide topic="survey-progress.map" />
+          <div v-guide-anchor="'survey-progress.map.canvas'" class="panel-body">
             <system-map :systems="mapNodes" :links="links" :selected="selectedSystemId" aria-label="Known systems coloured by the survey work left" @select="selectSystem" />
-            <div class="caption text--secondary">Positions as on the game's galactic map. Size shows the survey points left; click a system for its details below.</div>
           </div>
         </v-card>
 
         <v-card ref="systemsPanel" class="panel" data-summary="Compare gravitational and geological survey progress by system, with points left and time needed by the ships there." elevation="1">
           <div class="panel-head">
             <span>Systems<provenance-mark rule="survey.bodyPoints" /></span>
-            <span class="d-flex align-center">
+            <span v-guide-anchor="'survey-progress.systems.controls'" class="d-flex align-center">
               <v-switch v-model="showSurveyed" label="Show fully surveyed" dense hide-details class="mt-0 mr-4" />
               <v-text-field v-model="search" label="Search systems" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
             </span>
           </div>
-          <v-data-table :headers="systemHeaders" :items="visibleSystems" item-key="SystemID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="systemsTable.sortBy" :sort-desc.sync="systemsTable.sortDesc" :item-class="(item) => (item.SystemID === selectedSystemId ? 'is-selected-row' : '')" :page.sync="page" :items-per-page.sync="systemsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="onSystemClick">
+          <section-guide topic="survey-progress.systems" />
+          <v-data-table v-guide-anchor="'survey-progress.systems.table'" :headers="systemHeaders" :items="visibleSystems" item-key="SystemID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="systemsTable.sortBy" :sort-desc.sync="systemsTable.sortDesc" :item-class="(item) => (item.SystemID === selectedSystemId ? 'is-selected-row' : '')" :page.sync="page" :items-per-page.sync="systemsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="onSystemClick">
             <template #[`item.Name`]="{ item }">
               <span class="font-weight-medium">{{ item.Name }}</span>
               <page-link class="ml-1" :to="linkTo.map(item.SystemID)" :name="item.Name" />
@@ -71,22 +72,23 @@
                 </div>
                 <div v-else class="caption text--secondary">Every body here has been surveyed geologically.</div>
                 <div v-if="item.Locations - item.LocationsSurveyed > 0" class="caption text--secondary mt-2">
-                  {{ item.Locations - item.LocationsSurveyed }} survey locations left at {{ count(item.PointsPerLocation) }} points each (the primary's mass sets the points).
+                  {{ item.Locations - item.LocationsSurveyed }} survey locations left at {{ count(item.PointsPerLocation) }} points each.
                 </div>
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to see which systems still need surveying. Survey points left: each gravitational location takes the system's points per location (more around a heavier primary), and a body takes its radius / 10 for a geological survey (radius / 100 for a gas giant or superjovian), at least 1. Time is survey time for the ships already in the system; travel between targets isn't counted. Fleets with one sensor type work their own survey in parallel; a fleet with both sensors does one target at a time, so its time is shared between the two surveys, in whichever split finishes the system soonest.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare survey fleets by location, current activity and survey rate." elevation="1">
           <div class="panel-head">
             <span>Survey fleets</span>
-            <v-chip small>{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
+            <span class="d-flex align-center">
+              <v-chip small class="mr-2">Survey speed {{ surveySpeed }}%</v-chip>
+              <v-chip small>{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
+            </span>
           </div>
-          <v-data-table :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" disable-pagination hide-default-footer>
+          <section-guide topic="survey-progress.fleets" />
+          <v-data-table v-guide-anchor="'survey-progress.fleets.table'" :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" disable-pagination hide-default-footer>
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.FleetName }}<page-link class="ml-1" :to="linkTo.routes({ from: place.fleet(item.FleetID) })" :name="item.FleetName" /></div>
@@ -111,9 +113,6 @@
               <div v-if="item.activity.note" class="caption text--secondary">{{ item.activity.note }}</div>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Check whether the survey ships are used well. Points a day are the undamaged sensors' rating × 24 h × the officer factor × the crew morale × the share of crew aboard, added over the fleet's ships (embarked ones too), then × the naval admin Survey share in range × the game's survey speed ({{ surveySpeed }}%). The officer factor is the science officer's Survey bonus while the ship's Science Department is undamaged, times the captain's bonus (half of it for a ship over 20 hull spaces), and 1 for a ship without a captain. The mark beside a rate shows how far it can be trusted. Hover it for what it rests on. The game keeps a fleet's gravitational rate until the save reloads, so that rate is always an estimate.
-          </div>
         </v-card>
 
         <v-card v-if="groundRows.length" class="panel" data-summary="Compare bodies with ground-survey mineral potential, their survey progress and time left." elevation="1">
@@ -121,7 +120,8 @@
             <span>Ground surveys</span>
             <v-chip small>{{ groundRows.length }} {{ groundRows.length === 1 ? 'body' : 'bodies' }} with potential</v-chip>
           </div>
-          <v-data-table :headers="groundHeaders" :items="groundRows" item-key="SystemBodyID" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" disable-pagination hide-default-footer>
+          <section-guide topic="survey-progress.ground" />
+          <v-data-table v-guide-anchor="'survey-progress.ground.table'" :headers="groundHeaders" :items="groundRows" item-key="SystemBodyID" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" disable-pagination hide-default-footer>
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.name }}</div>
@@ -142,9 +142,6 @@
               <span v-else class="text--secondary">{{ item.PopulationID ? 'No survey teams' : 'No colony' }}</span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to see where ground survey teams would pay off. A ground survey needs a colony on the body and geosurvey formations there: each unit adds its equipment's points a day, times the square of its commander's Survey multiplier (the game applies the multiplier twice) and the game's survey speed. The multiplier is the commander's bonus, which counts for nothing when the formation with its subordinates is larger than its headquarters can command, and each commander above at the same colony raises it by a quarter of the bonus beyond 1. It can raise the body's mineral deposits; the potential is what the geological survey found.
-          </div>
         </v-card>
 
         <v-card v-if="deployment" class="panel" data-deploy="panel" data-summary="Review geological survey and xenoarchaeology formations, their activity and known deployment targets." elevation="1">
@@ -152,6 +149,7 @@
             <span>Specialist deployments</span>
             <v-chip small>{{ count(deployTotals.formations) }} {{ deployTotals.formations === 1 ? 'formation' : 'formations' }}</v-chip>
           </div>
+          <section-guide topic="survey-progress.deployments" />
           <div class="panel-body pb-0">
             <v-chip-group v-model="deployRoles" multiple column aria-label="Roles shown" data-deploy="roles">
               <v-chip v-for="choice in roleChoices" :key="choice.value" :value="choice.value" :data-deploy-chip="choice.value" :data-count="deployTotals[choice.value]" filter outlined small>{{ choice.text }} ({{ count(deployTotals[choice.value]) }})</v-chip>
@@ -160,7 +158,7 @@
               <v-chip v-for="choice in stateChoices" :key="choice.value" :value="choice.value" :data-deploy-chip="choice.value" :data-count="deployTotals.states[choice.value]" filter outlined small>{{ choice.text }} ({{ count(deployTotals.states[choice.value]) }})</v-chip>
             </v-chip-group>
           </div>
-          <v-data-table :headers="deployHeaders" :items="deployList" item-key="id" show-expand single-expand :expanded.sync="deployExpanded" :sort-by.sync="deployTable.sortBy" :sort-desc.sync="deployTable.sortDesc" :items-per-page.sync="deployTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and states chosen" @click:row="toggleRow">
+          <v-data-table v-guide-anchor="'survey-progress.deployments.table'" :headers="deployHeaders" :items="deployList" item-key="id" show-expand single-expand :expanded.sync="deployExpanded" :sort-by.sync="deployTable.sortBy" :sort-desc.sync="deployTable.sortDesc" :items-per-page.sync="deployTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and states chosen" @click:row="toggleRow">
             <template #[`item.name`]="{ item }">
               <div class="py-2" :data-deploy-formation="item.id">
                 <div class="font-weight-medium" data-deploy-name>{{ item.name }}</div>
@@ -208,9 +206,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Find which specialists are free to redeploy and where known work waits. Each geological survey or xenoarchaeology formation is listed once. The save stores no task for it, so the state is read from the location. A formation is busy when stationed at a colony on a body with work for its role. The commander's multiplier is not applied, so a formation the game would give no rating may show busy without making progress. A geological formation at a colony on a body the race has not surveyed shows idle. A xenoarchaeology formation on a ruin outside the known targets, one with a rating the save leaves unknown where a target is, and a formation that may do xenoarchaeology and has no known work, when the ruins or constructs could not be read, show an activity that is not known. These are counted as neither idle nor free to redeploy. An embarked formation does no survey work, and one whose place is not stored has no state. Idle formations are packed into the troop ships' bays, the largest first. A formation no bay holds is shown as that, and where the troop ships stand is not read. {{ count(deployTotals.others) }} {{ deployTotals.others === 1 ? 'formation of the race is' : 'formations of the race are' }} no geological or xenoarchaeology specialist, or {{ deployTotals.others === 1 ? 'has' : 'have' }} a rating the save leaves unknown. No assignment is issued.
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary">{{ count(deployTotals.others) }} {{ deployTotals.others === 1 ? 'formation of the race is' : 'formations of the race are' }} no geological or xenoarchaeology specialist, or {{ deployTotals.others === 1 ? 'has' : 'have' }} a rating the save leaves unknown.</div>
         </v-card>
 
         <v-card v-if="deployment" class="panel" data-targets="panel" data-summary="Find known bodies with work for geological survey or xenoarchaeology formations." elevation="1">
@@ -221,7 +217,8 @@
               <v-chip small>{{ count(targetList.length) }} {{ targetList.length === 1 ? 'target' : 'targets' }}</v-chip>
             </span>
           </div>
-          <v-data-table :headers="targetHeaders" :items="targetList" item-key="key" :sort-by.sync="targetsTable.sortBy" :sort-desc.sync="targetsTable.sortDesc" :items-per-page.sync="targetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known target matches the roles and the scope chosen">
+          <section-guide topic="survey-progress.targets" />
+          <v-data-table v-guide-anchor="'survey-progress.targets.table'" :headers="targetHeaders" :items="targetList" item-key="key" :sort-by.sync="targetsTable.sortBy" :sort-desc.sync="targetsTable.sortDesc" :items-per-page.sync="targetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known target matches the roles and the scope chosen">
             <template #[`item.name`]="{ item }">
               <span class="font-weight-medium" :data-target-key="item.key">{{ item.name }}</span>
               <page-link v-if="item.systemId" class="ml-1" :to="linkTo.map(item.systemId)" :name="item.systemName || item.name" />
@@ -230,9 +227,7 @@
             <template #[`item.left`]="{ item }">{{ leftText(item) }}</template>
             <template #[`item.status`]="{ item }"><span :class="{ 'text--secondary': item.status !== 'unstaffed' }">{{ targetStatus(item.status) }}</span></template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to see where idle specialists would pay off. Targets are the bodies the race has surveyed in systems it knows: bodies with ground survey potential left, the same as the Ground surveys table, for geological formations, and ruins whose builders the race has not identified, for xenoarchaeology ones. A body or ruin the race has not surveyed is not known and is never listed. A formation can only work at a colony of the race, so a body with no colony needs one first; a colony counts as a candidate whatever its population, an outpost with no residents included. {{ ruinSummary }}
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary">{{ ruinSummary }}</div>
         </v-card>
 
         <v-card v-if="formations" ref="formationsPanel" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
@@ -244,9 +239,10 @@
               <v-chip small>{{ count(formationList.length) }} of {{ count(formationTotals.formations) }} {{ formationTotals.formations === 1 ? 'formation' : 'formations' }}</v-chip>
             </span>
           </div>
+          <section-guide topic="survey-progress.formations" />
           <div v-if="!formationModel" class="panel-body text--secondary">The save lacks {{ formationGaps }}, so the race's ground formations cannot be listed.</div>
           <template v-else>
-            <div class="panel-body pb-0">
+            <div v-guide-anchor="'survey-progress.formations.filters'" class="panel-body pb-0">
               <v-chip-group v-model="remoteRoles" multiple column aria-label="Roles shown">
                 <v-chip v-for="option in roleOptions" :key="option.value" :value="option.value" filter outlined small>{{ option.text }} ({{ count(formationTotals[option.value]) }})</v-chip>
               </v-chip-group>
@@ -260,7 +256,7 @@
               </div>
               <div v-else-if="observable" class="caption text--secondary mb-2" data-observe="unavailable">Observing the formations is unavailable: the save lacks {{ observationGaps.join(', ') }}.</div>
             </div>
-            <v-data-table :headers="formationHeaders" :items="formationList" item-key="id" show-expand single-expand :expanded.sync="formationExpanded" :sort-by.sync="formationsTable.sortBy" :sort-desc.sync="formationsTable.sortDesc" :items-per-page.sync="formationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow">
+            <v-data-table v-guide-anchor="'survey-progress.formations.table'" :headers="formationHeaders" :items="formationList" item-key="id" show-expand single-expand :expanded.sync="formationExpanded" :sort-by.sync="formationsTable.sortBy" :sort-desc.sync="formationsTable.sortDesc" :items-per-page.sync="formationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow">
               <template #[`item.name`]="{ item }">
                 <div class="py-2">
                   <div class="font-weight-medium">{{ item.name }}</div>
@@ -340,8 +336,8 @@
                 </td>
               </template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">
-              Use it to find the forces stationed at no colony and where they are. {{ remoteDefinition }} Of {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none (the row says why; no place is guessed). {{ count(formationTotals.geo) }} geological and {{ count(formationTotals.xeno) }} xenoarchaeology, {{ count(formationTotals.both) }} of them both and listed once, {{ count(formationTotals.other) }} other{{ formationTotals.unknown ? `, ${count(formationTotals.unknown)} with a role not known` : '' }}. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}. Each row expands to the formation's elements against the template chosen above, class by class, with the units short and over and whether the formation fits one troop bay. An obsolete template with an STO class is a replacement review, never a direct upgrade. A formation with no usable template, or with no element rows, is not compared and no deficit is worked out for it. The expanded row also gives the role, symbol and echelon the game works out for the formation and how its original template names new formations. The game saves none of the three, so each is worked out from the game's rule, and shows as unknown where the save lacks what the rule starts from or where the game would work the required rank out for itself. <div v-if="observationKey" class="mt-2" data-observe="note"> {{ observationRule }} <span data-observe="record">{{ observationNote }}</span> </div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary">
+              {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}. <div v-if="observationKey" class="mt-2" data-observe="note">{{ observationRule }} <span data-observe="record">{{ observationNote }}</span></div>
             </div>
           </template>
         </v-card>
@@ -355,6 +351,7 @@ import { mapGetters } from 'vuex'
 
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import { activeAppearance } from '../utilities/appearance'
+import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -363,10 +360,12 @@ import StatTiles from '../components/page/StatTiles.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import { systemBodyName } from '../utilities/aurora'
 import { cleanQuery, linkTo, place, queryId } from '../utilities/deep-links'
+import { SURVEY_PROGRESS_TOPICS } from '../utilities/guide/survey-progress'
 import { loadJumpLinks } from '../utilities/jump-graph'
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
@@ -416,11 +415,12 @@ const TARGET_STATUS = { worked: 'A formation is working here', unstaffed: 'No fo
 
 export default {
   name: 'SurveyProgressPage',
-  components: { LoadState, PageLink, ProvenanceMark, StatTiles, SystemMap },
+  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     capabilityGates,
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       showSurveyed: { key: 'surveyShowSurveyed', default: false },
@@ -441,6 +441,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: SURVEY_PROGRESS_TOPICS,
       observeChoice: false,
       observeMessage: '',
       observationRule: OBSERVATION_RULE,
@@ -865,7 +866,7 @@ export default {
         {
           label: 'Gravitational survey left',
           value: locations ? `${this.count(locations)} locations` : 'None',
-          note: locations ? `${this.count(grav.reduce((sum, system) => sum + system.gravPoints, 0))} points in ${grav.length} ${grav.length === 1 ? 'system' : 'systems'}` : 'Every jump point can be found',
+          note: locations ? `${this.count(grav.reduce((sum, system) => sum + system.gravPoints, 0))} points in ${grav.length} ${grav.length === 1 ? 'system' : 'systems'}` : 'Every jump point in known systems found',
         },
         {
           label: 'Geological survey left',

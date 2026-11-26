@@ -4,12 +4,12 @@ import { crewFraction } from './crew'
 import { UNVERIFIED_SAVE, combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
 const LAGRANGE_VERSIONS = ['3.3.x']
-// The two timing rules hold on 3.3, which skips a ship with no crew aboard and caps the duration at 2,147,483,647 seconds, the largest 32-bit integer, before converting it to an integer (the game's gate build time and Lagrange point stabilisation time; docs `MOVEMENT_AND_LOGISTICS_REFERENCE.md` § Changes since the earlier line, line 918).
+// Timing rules skip uncrewed ships and cap durations at 2,147,483,647 seconds (signed 32-bit integer maximum) before rounding.
 const TIMING_VERSIONS = ['3.3.x']
 // Stabilising a Lagrange point takes 60 / sqrt(mass) months of 30 days.
 export const BASE_DAYS = 60 * 30
 const SECONDS_PER_DAY = 86400
-// The game returns the duration as a 32-bit integer number of seconds, so a longer one is capped at 2,147,483,647 seconds, the largest 32-bit integer, before the conversion (3.1); the cap is carried here in days, the unit the page shows.
+// The game returns the duration as a signed 32-bit integer number of seconds, capping longer times at 2,147,483,647 seconds (24,855.13 days).
 const MAX_SECONDS = 2147483647
 const MAX_DAYS = MAX_SECONDS / SECONDS_PER_DAY
 
@@ -19,7 +19,7 @@ registerRule({
   units: '×',
   verification: 'estimated',
   structure: ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_DamagedComponent', 'FCT_CommanderBonuses.BonusValue'],
-  note: 'A ship with an undamaged jump point stabilisation module takes 2 minus its captain\'s Production bonus times as long, and Class Crew / Current Crew times as long again while it is short of crew. The sources do not say whether the bonus divides the time or is taken off the 2, so the bonus term is not checked against a stabilisation the save records. A ship with no crew aboard is skipped and contributes nothing to the time, whatever its class needs: the game leaves it out rather than dividing by its crew.',
+  note: 'A ship with an undamaged jump point stabilisation module takes 2 minus its captain\'s Production bonus times as long, and Class Crew / Current Crew times as long again while short of crew. Uncrewed ships are skipped and contribute nothing to the time; the captain bonus scaling is estimated.',
 })
 
 registerRule({

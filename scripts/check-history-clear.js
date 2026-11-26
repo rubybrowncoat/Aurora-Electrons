@@ -427,7 +427,7 @@ const readRetention = () => {
   const samples = document.querySelector('[data-retention-samples]')
   const counted = document.querySelector('[data-retention-samples] [data-retention-count]')
   const thinning = document.querySelector('[data-retention-thinning]')
-  const limits = document.querySelector('[data-retention-limits]')
+  const limits = document.querySelector('[data-retention-notice]')
 
   return { limits: limits ? { on: visible(limits), text: visibleText(limits).trim() } : null, samples: samples ? { on: visible(samples), text: visibleText(samples).trim(), count: counted ? { on: visible(counted), text: visibleText(counted).trim() } : null } : null, thinning: thinning ? { on: visible(thinning), text: visibleText(thinning).trim(), status: thinning.getAttribute('data-status') } : null }
 }
@@ -798,7 +798,7 @@ const BROWSER_MUTATIONS = [
   { name: 'the option that removes everything worded as keeping it, its hook left as it is', edits: [[HISTORY_FILE, '[{ value: 0, text: CLEAR_WORDS.all }]', "[{ value: 0, text: 'Keep everything' }]"]], fails: ['browser: the dialog opens at Everything'], until: 'dialog' },
   { name: 'the captions of the two figures swapped, their hooks left as they are', edits: [[HISTORY_FILE, "'snapshots' }} {{ clearWords.removed }}<template", "'snapshots' }} {{ clearWords.kept }}<template"], [HISTORY_FILE, "'snapshots' }} {{ clearWords.kept }}</div>", "'snapshots' }} {{ clearWords.removed }}</div>"]], fails: ['browser: the dialog opens at Everything', 'browser: each older-than option'], until: 'dialog' },
   { name: 'the dialog promising that a Merge restore brings back what the clear removed, with no word of a record only cut', edits: [[HISTORY_FILE, 'still holds what it removes. A Merge restore brings back the removed snapshots and any event archive or observation record the clear removed whole; a record of either that the clear only cut is kept as it is under Merge and comes back with a Replace restore.', 'still holds what it removes. A Merge restore brings back what the clear removed.']], fails: ['browser: the dialog and the Retention foot say'], until: 'dialog' },
-  { name: 'the Retention foot promising that a Merge restore brings back what the clear removed, with no word of a record only cut', edits: [[HISTORY_FILE, 'still holds what the clear removed. A Merge restore brings back the removed snapshots and any event archive or observation record the clear removed whole; a record of either that the clear only cut is kept as it is under Merge and comes back with a Replace restore.', 'still holds what the clear removed. A Merge restore brings back what the clear removed.']], fails: ['browser: the dialog and the Retention foot say'], until: 'dialog' },
+  { name: 'the Retention foot promising that a Merge restore brings back what the clear removed, with no word of a record only cut', edits: [[HISTORY_FILE, 'still holds what it removed: Merge brings back removed snapshots and any whole removed event archive or observation record, while a record only cut comes back with Replace.', 'still holds what it removed: Merge brings back removed snapshots and any removed archive or observation record.']], fails: ['browser: the dialog and the Retention foot say'], until: 'dialog' },
   { name: 'the figures of the dialog hidden by an ancestor, their hooks left as they are', edits: [[HISTORY_FILE, '<div class="mt-3" data-clear-counts>', '<div class="mt-3" style="display: none" data-clear-counts>']], fails: ['browser: each older-than option'], until: 'dialog' },
 ]
 

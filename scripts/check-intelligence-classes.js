@@ -53,6 +53,7 @@ const NOTED = new Set()
 
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
+  intelligenceGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'intelligence.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
@@ -80,7 +81,7 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(() => loadUtilities(['intelligence', 'capabilities', 'glossary'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities, glossary: texts.glossary } })),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -362,15 +363,6 @@ const rendered = (source, vm) => {
   assert.deepEqual(errors, [], 'the extracted template compiles')
 
   return tree
-}
-
-// The text of a foot opening at `opener`, without its markup.
-const footOf = (text, opener) => {
-  const start = text.indexOf(opener)
-
-  assert.ok(start >= 0, `the page has the foot ${opener}`)
-
-  return text.slice(start, text.indexOf('</div>', start)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
 const factOf = (facts, label) => {
@@ -794,7 +786,6 @@ check('communication', 'the page\'s own script shows beside the communication of
   assert.ok(/At rating 0\.5.*Above 90, below 100\s*\+5: moderate progress/.test(card) && /100 or more\s*Communication established/.test(card) && /-50 or less\s*Communication impossible/.test(card), `and the bands of the roll: ${card.slice(300, 900)}`)
   assert.ok(!/and the prisoners'/.test(card), 'with 199 processed no rating row says the prisoners add anything')
   assert.ok(/The two races detect nothing of each other in a system in common\s*1 \(0 and the prisoners' 1, held at 1\)/.test(preCard), `with 399 processed the first row says what the prisoners add: ${preCard.slice(0, 700)}`)
-  assert.ok(/Use it to see how an attempt at communication with the selected race stands and what the prisoners add to it\./.test(card), 'and the foot')
 
   const unavailableHeld = await pageOf(w, copyOf('edges'), KARACHI)
 
@@ -937,25 +928,17 @@ check('text', 'the class table is grouped by the branch under the game\'s own he
   assert.equal(shown('Military', [1, 2]), 'Ship Classes - Military 2 classes', 'the group header carries the game\'s heading and the count')
   assert.equal(shown('Light Naval', [1]), 'Ship Classes - Light Naval 1 class', 'a branch of one class says class')
 
-  const classes = footOf(text, '<div v-if="detailView === \'classes\'" class="panel-foot caption text--secondary">')
-  const attempt = footOf(text, '<div class="panel-foot caption text--secondary">\n                Use it to see how an attempt at communication')
+  const guideText = (w.texts.intelligenceGuide || '').replace(/\\'/g, '\'')
 
-  assert.ok(/^Use it to see which branch of the game's class tree an observed class sits under/.test(classes), 'the classes foot opens with what the panel is for')
-  assert.ok(/Light Naval when the observed size is above 0 and at most 20 hull spaces \(1,000 tons, the limit included\)/.test(classes), `it states the limit of the rule: ${classes}`)
-  assert.ok(/otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen/.test(classes), 'and the engines')
-  assert.ok(/an active sensor contact raises the observed size to the largest seen, which makes a class of 20 hull spaces or fewer Light Naval whatever its designation/.test(classes) && /a kill raises the observed size to the hull's, which moves a Light Naval class above 20 hull spaces to Military/.test(classes), 'and the rules of observation')
-  assert.ok(!/1000 tons|less than 1000/.test(classes), 'the forum\'s figure of 1000 tons is not used: the game says 20 hull spaces')
-  assert.ok(/^Use it to see how an attempt at communication with the selected race stands/.test(attempt), 'the communication foot opens with what the panel is for')
-  assert.ok(/add 1 for each full 200 processed, up to 1 in all/.test(attempt) && /A roll of 100 or more establishes communication/.test(attempt) && /a change below -3 ends the attempts/.test(attempt), `it states the rules: ${attempt}`)
-  assert.ok(/is not saved, so the rating is listed by its sources/.test(attempt), 'and that the rating is shown by its sources, since where the races detect each other is not saved')
-  assert.ok(/The game runs attempts only while the status is Attempting communication; with another status the panel keeps the prisoners and says that no attempt is running, and shows no rating or roll/.test(attempt), 'the communication foot says that only the status Attempting communication runs attempts and what the panel then shows')
-  assert.ok(/Where the processed count of a prisoner group is not saved, a rating below 1 has no figure, since the prisoners could add nothing or 1 to it, and the roll column that rests on it has none either; a rating of 1 or more does not rest on the prisoners and stays/.test(attempt), 'and that a rating below 1 has no figure where the prisoners\' count is not saved')
-  assert.ok(/The game saves that type with the class and works it out again only when it draws the window, so a saved type can lag behind what has been observed since: the classes are grouped by the type the size and engine give, and a class saved under another type is marked with the type it was saved as, beside its name, never left out/.test(classes), 'the classes foot says that the grouping is by the recomputed type and the saved type is shown beside it')
-
-  for (const [name, words] of [['classes foot', classes], ['communication foot', attempt]]) {
-    assert.ok(!/\b(I|we|you|your|our)\b/i.test(words), `the ${name} is in the impersonal voice`)
-    assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[01]\b/.test(words), `the ${name} names no release`)
-  }
+  assert.ok(/Light Naval above 0 up to 20 hull spaces \(1,000 tons\)/.test(guideText), 'the observed guide states the class-size limit')
+  assert.ok(/otherwise Military or Commercial by seen engine, or Unknown/.test(guideText), 'the observed guide states the engines and fallback')
+  assert.ok(/saved class types that lag behind observations carry a tag/.test(guideText), 'the observed guide explains lagged saved types')
+  assert.ok(!/1000 tons|less than 1000/.test(guideText), 'the 20 hull spaces limit does not use the raw 1000-ton misconception')
+  assert.ok(/The game runs communication attempts only while status is Attempting communication; other non-established statuses hold processed prisoner counts without running ratings or rolls\./.test(guideText), 'the communication guide states the Attempting communication gate')
+  assert.ok(/Each full 200 processed prisoners held at colonies adds 1 to any contact rating below 1, capped at 1 in total\./.test(guideText) && /100 or higher/.test(guideText) && /below minus 3 ends attempts/.test(guideText), 'the communication guide states the prisoner and roll bounds')
+  assert.ok(/contact rating is broken down by source/.test(guideText), 'the communication guide says rating is listed by source')
+  assert.ok(/Missing prisoner counts leave ratings below 1 and dependent roll columns withheld\./.test(guideText), 'the communication guide states that missing prisoner counts withhold ratings below 1')
+  assert.ok(!/\b(I|we|you|your|our)\b/i.test(guideText) && !/\d+\.\d+\.\d+|\b[23]\.[01]\b/.test(guideText), 'the guide prose uses the impersonal voice and names no release')
 
   const labels = text.slice(text.indexOf('const INPUT_LABELS = {'), text.indexOf('\n}', text.indexOf('const INPUT_LABELS = {')))
 
@@ -963,9 +946,9 @@ check('text', 'the class table is grouped by the branch under the game\'s own he
 
   const usage = g.PAGE_HELP['/intelligence'].usage.join(' ')
 
-  assert.ok(/Classes are grouped into Military, Commercial, Light Naval and Unknown branches/.test(usage) && /a class saved under another type is marked/.test(usage), 'the page help names the branches')
-  assert.ok(/Communication attempt appears for a race the player has not established communication with/.test(usage) && /the prisoners processed and the rating they add/.test(usage), 'and the communication panel')
-  assert.ok(/while the status is Attempting communication, the only status the game runs attempts for/.test(usage) && /with another status it says that no attempt is running/.test(usage) && /A rating that rests on prisoners whose processed count is not saved has no figure/.test(usage), 'and that only the status Attempting communication runs attempts and that a rating resting on unknown prisoners has no figure')
+  assert.ok(/grouped into Military, Commercial, Light Naval and Unknown branches with saved-type mismatch notes/.test(usage), 'the page help names the branches and saved-type mismatch notes')
+  assert.ok(/Communication attempt appears until communication is established, showing prisoners processed, contact rating sources during Attempting communication, and roll outcome bands; with any other status no attempt runs\./.test(usage), 'and the communication panel gate')
+  assert.ok(/An unstored prisoner count or incomplete Communications bonus omits any dependent rating and roll column\./.test(usage), 'and that unstored prisoner counts omit dependent rating and roll columns')
 
   const rule = (id, note) => assert.ok(note.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), id)
 
@@ -984,7 +967,7 @@ check('text', 'the class table is grouped by the branch under the game\'s own he
   }
 
   assert.ok(/A rating below 1 rests on what the prisoners add, so where a group's processed count is not saved such a rating is unavailable and names it/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note) && /a rating of 1 or more does not rest on the prisoners and stays as it is/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note), 'the contact rule\'s note says that a rating below 1 has no figure where the prisoners\' count is not saved')
-  assert.ok(/so the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden/.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), 'the class rule\'s note says that the grouping is by the recomputed type and the saved type is read beside it')
+  assert.ok(/the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden/.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), 'the class rule\'s note says that the grouping is by the recomputed type and the saved type is read beside it')
   assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.3.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.3.x', 'each rule is registered for the line it was read from')
 })
 
@@ -1076,19 +1059,19 @@ const FAULTS = [
   { name: 'a change of -3 ends the attempts', target: 'intelligence', from: '[-3, \'no progress; the contact team is advising that communication may prove impossible\']', to: '[-2.5, \'no progress; the contact team is advising that communication may prove impossible\']', fails: ['outcome'] },
   { name: 'the change is not scaled by the rating', target: 'intelligence', from: 'const change = band ? roundRating(band.factor * rating) : FAILING_CHANGE', to: 'const change = band ? roundRating(band.factor) : FAILING_CHANGE', fails: ['outcome', 'communication'] },
   { name: 'the races table shows prisoners of a race in communication', target: 'intelligencePage', from: 'if (race.CommStatus === COMMUNICATION_ESTABLISHED) {\n        return \'\'\n      } else if', to: 'if (false) {\n        return \'\'\n      } else if', fails: ['communication'] },
-  { name: 'the card leaves the bands of the roll out', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active && attempt.columns.length" dense class="communication-table">', to: '<v-simple-table v-if="false" dense class="communication-table">', fails: ['communication'] },
+  { name: 'the card leaves the bands of the roll out', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active && attempt.columns.length" v-guide-anchor="\'intelligence.communication.rolls\'" dense class="communication-table">', to: '<v-simple-table v-if="false" v-guide-anchor="\'intelligence.communication.rolls\'" dense class="communication-table">', fails: ['communication'] },
   { name: 'the rating rows do not say what the prisoners add', target: 'intelligencePage', from: ' ({{ rating(row.base) }} and the prisoners\' {{ rating(row.rating - row.base) }}, held at 1)', to: '', fails: ['communication'] },
   { name: 'the prisoners are looked up by the wrong key', target: 'intelligencePage', from: '[row.AlienRaceID, row]))', to: '[row.Groups, row]))', fails: ['communication'] },
   { name: 'the panel shows for a race in communication', target: 'intelligencePage', from: 'if (!race || race.CommStatus === COMMUNICATION_ESTABLISHED) {\n        return null', to: 'if (!race) {\n        return null', fails: ['communication'] },
   { name: 'the panel does not read the ships', target: 'intelligencePage', from: 'const ratings = contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)', to: 'const ratings = contactRatings([], prisoners, this.blockedBonuses)', fails: ['communication'] },
   { name: 'the bands are shown at one rating only', target: 'intelligencePage', from: '[Math.min(...rated), Math.max(...rated)]', to: '[Math.min(...rated)]', fails: ['communication'] },
   { name: 'the page does not label the new reads', target: 'intelligencePage', from: '  prisoners: \'the prisoners held\',\n  diplomacyShips: \'the ships with a Diplomacy Module\',\n', to: '', fails: ['text'] },
-  { name: 'the classes foot gives the forum\'s figure', target: 'intelligencePage', from: 'at most 20 hull spaces (1,000 tons, the limit included)', to: 'under 1000 tons', fails: ['text'] },
-  { name: 'the classes foot leaves out what a kill does', target: 'intelligencePage', from: '; and a kill raises the observed size to the hull\'s, which moves a Light Naval class above 20 hull spaces to Military.', to: '.', fails: ['text'] },
-  { name: 'the communication foot leaves out where the races detect each other', target: 'intelligencePage', from: 'is not saved, so the rating is listed by its sources and not as one figure.', to: 'is not saved.', fails: ['text'] },
-  { name: 'the communication foot says the attempts end at -4', target: 'intelligencePage', from: 'a change below -3 ends the attempts', to: 'a change below -4 ends the attempts', fails: ['text'] },
-  { name: 'the communication foot speaks of the reader', target: 'intelligencePage', from: 'Use it to see how an attempt at communication with the selected race stands and what the prisoners add to it.', to: 'Use it to see how your attempt at communication with the selected race stands and what the prisoners add to it.', fails: ['text'] },
-  { name: 'the page help leaves the branches out', target: 'glossary', from: ' Classes are grouped into Military, Commercial, Light Naval and Unknown branches as the game\\\'s own class tree draws them, and a class saved under another type is marked.', to: '', fails: ['text'] },
+  { name: 'the observed guide gives the forum\'s figure', target: 'intelligenceGuide', from: 'Light Naval above 0 up to 20 hull spaces (1,000 tons)', to: 'Light Naval under 1000 tons', fails: ['text'] },
+  { name: 'the observed guide leaves out other engines', target: 'intelligenceGuide', from: 'otherwise Military or Commercial by seen engine, or Unknown', to: 'otherwise Military or Commercial', fails: ['text'] },
+  { name: 'the communication guide leaves out where the races detect each other', target: 'intelligenceGuide', from: 'evaluated per increment and not saved, contact rating is broken down by source', to: 'evaluated per increment and not saved', fails: ['text'] },
+  { name: 'the communication guide says the attempts end at -4', target: 'intelligenceGuide', from: 'below minus 3 ends attempts', to: 'below minus 4 ends attempts', fails: ['text'] },
+  { name: 'the communication guide speaks of the reader', target: 'intelligenceGuide', from: 'The game runs communication attempts only while status is Attempting communication', to: 'The game runs your communication attempts only while status is Attempting communication', fails: ['text'] },
+  { name: 'the page help leaves the branches out', target: 'glossary', from: ' (grouped into Military, Commercial, Light Naval and Unknown branches with saved-type mismatch notes)', to: '', fails: ['text'] },
   { name: 'the class rule\'s note leaves out the limit', target: 'intelligence', from: 'Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise', to: 'Light Naval for a small class, otherwise', fails: ['text'] },
   { name: 'the registry declares the saved type as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-01\', table: \'FCT_AlienClass\', columns: Object.freeze([\'AlienClassType\']) }),', fails: ['capability'] },
   { name: 'Communications is not a gated bonus', target: 'capabilities', from: '  22: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', to: '  2222: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', fails: ['capability', ...WITNESS] },
@@ -1112,25 +1095,25 @@ const FAULTS = [
   { name: 'a race with no communication shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = true', fails: ['communication'] },
   { name: 'a race whose communication is impossible shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION || race.CommStatus === COMMUNICATION_IMPOSSIBLE', fails: ['communication'] },
   { name: 'a status the game does not name shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = race.CommStatus !== NO_COMMUNICATION && race.CommStatus !== COMMUNICATION_IMPOSSIBLE', fails: ['communication'] },
-  { name: 'the rating table is drawn for an attempt that does not run', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active" dense class="communication-table">', to: '<v-simple-table v-if="true" dense class="communication-table">', fails: ['communication'] },
+  { name: 'the rating table is drawn for an attempt that does not run', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active" v-guide-anchor="\'intelligence.communication.ratings\'" dense class="communication-table">', to: '<v-simple-table v-if="true" v-guide-anchor="\'intelligence.communication.ratings\'" dense class="communication-table">', fails: ['communication'] },
   { name: 'the notice that no attempt runs is not drawn', target: 'intelligencePage', from: '<div v-if="attempt.notice" class="panel-body caption warning--text">', to: '<div v-if="false" class="panel-body caption warning--text">', fails: ['communication'] },
   { name: 'the chip says attempts run whatever the status', target: 'intelligencePage', from: '{{ attempt.active ? \'Attempts running\' : \'No attempt running\' }}', to: '{{ \'Attempts running\' }}', fails: ['communication'] },
   { name: 'the races table says the prisoners add to an attempt that does not run', target: 'intelligencePage', from: 'return race.CommStatus === ATTEMPTING_COMMUNICATION ? ', to: 'return true ? ', fails: ['communication'] },
   { name: 'a panel with no attempt loses the prisoners', target: 'intelligencePage', from: 'notice: this.inactiveText(race), facts: prisonerFacts,', to: 'notice: this.inactiveText(race), facts: [],', fails: ['communication'] },
   { name: 'impossible communication is worded like no communication', target: 'intelligencePage', from: 'if (race.CommStatus === COMMUNICATION_IMPOSSIBLE) {', to: 'if (false) {', fails: ['communication'] },
   { name: 'the rating the prisoners would add is worded as one that applies', target: 'intelligencePage', from: 'label: active ? \'Rating from the prisoners\' : \'Rating the prisoners would add\'', to: 'label: \'Rating from the prisoners\'', fails: ['communication'] },
-  { name: 'the communication foot leaves out which status runs attempts', target: 'intelligencePage', from: ' The game runs attempts only while the status is Attempting communication; with another status the panel keeps the prisoners and says that no attempt is running, and shows no rating or roll.', to: '', fails: ['text'] },
-  { name: 'the communication foot leaves out the unknown prisoners', target: 'intelligencePage', from: ' Where the processed count of a prisoner group is not saved, a rating below 1 has no figure, since the prisoners could add nothing or 1 to it, and the roll column that rests on it has none either; a rating of 1 or more does not rest on the prisoners and stays.', to: '', fails: ['text'] },
-  { name: 'the page help leaves out which status runs attempts', target: 'glossary', from: '; while the status is Attempting communication, the only status the game runs attempts for, it also shows', to: '; it also shows', fails: ['text'] },
-  { name: 'the contact rule\'s note leaves out the unknown prisoners', target: 'intelligence', from: ' A rating below 1 rests on what the prisoners add, so where a group\\\'s processed count is not saved such a rating is unavailable and names it, and is never taken as the contact\\\'s part alone; a rating of 1 or more does not rest on the prisoners and stays as it is.', to: '', fails: ['text'] },
+  { name: 'the communication guide leaves out which status runs attempts', target: 'intelligenceGuide', from: 'The game runs communication attempts only while status is Attempting communication; other non-established statuses hold processed prisoner counts without running ratings or rolls.', to: '', fails: ['text'] },
+  { name: 'the communication guide leaves out missing prisoner counts', target: 'intelligenceGuide', from: 'Missing prisoner counts leave ratings below 1 and dependent roll columns withheld.', to: '', fails: ['text'] },
+  { name: 'the page help leaves out which status runs attempts', target: 'glossary', from: ' during Attempting communication, and roll outcome bands; with any other status no attempt runs.', to: ' and roll outcome bands.', fails: ['text'] },
+  { name: 'the contact rule\'s note leaves out the unknown prisoners', target: 'intelligence', from: ' A rating below 1 rests on what the prisoners add, so where a group\\\'s processed count is not saved such a rating is unavailable and names it; a rating of 1 or more does not rest on the prisoners and stays as it is.', to: '', fails: ['text'] },
   { name: 'the outcome rule\'s note leaves out which status runs attempts', target: 'intelligence', from: ' The game runs an attempt only for a race whose communication status is Attempting communication; with any other status (none, impossible, established) no attempt runs and none of what follows applies.', to: '', fails: ['text'] },
   { name: 'the outcome comment leaves out which status runs attempts', target: 'intelligence', from: 'the game runs an attempt only for a race whose communication status is Attempting communication; ', to: '', fails: ['text'] },
   { name: 'the outcome comment leaves out the window and final status rules', target: 'intelligence', from: 'the Diplomacy window starts one only from no communication, and communication that is impossible is final', to: '', fails: ['text'] },
   { name: 'the class cell leaves out the saved type', target: 'intelligencePage', from: '<div v-if="item.typeNote" class="caption warning--text">', to: '<div v-if="false" class="caption warning--text">', fails: ['page'] },
   { name: 'the saved type is named as the rule\'s type', target: 'intelligencePage', from: '`Saved as ${result.value.storedLabel}', to: '`Saved as ${result.value.label}', fails: ['page'] },
   { name: 'the note leaves out the branch the rule gives', target: 'intelligencePage', from: '; the observed size and engine place the class under ${result.value.label}', to: '', fails: ['page'] },
-  { name: 'the classes foot leaves out that the saved type lags', target: 'intelligencePage', from: ' The game saves that type with the class and works it out again only when it draws the window, so a saved type can lag behind what has been observed since: the classes are grouped by the type the size and engine give, and a class saved under another type is marked with the type it was saved as, beside its name, never left out.', to: ' A class saved under another type is marked with the type it was saved as.', fails: ['text'] },
-  { name: 'the class rule\'s note says the page groups by the saved type', target: 'intelligence', from: 'so the page groups by the recomputed type and reads the saved type beside it', to: 'so the page groups by the saved type', fails: ['text'] },
+  { name: 'the observed guide leaves out that the saved type lags', target: 'intelligenceGuide', from: '; saved class types that lag behind observations carry a tag', to: '', fails: ['text'] },
+  { name: 'the class rule\'s note says the page groups by the saved type', target: 'intelligence', from: 'the page groups by the recomputed type and reads the saved type beside it', to: 'the page groups by the saved type', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: the limit tested the other way round, the rating's whole part taken after the cap, a flag test with its operands swapped, a band test written with a negation.

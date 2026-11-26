@@ -4,15 +4,16 @@
       <span>Stock rates<provenance-mark v-for="rule in rules" :key="rule" :rule="rule" /></span>
       <span class="caption text--secondary" data-rates-caption>{{ caption }}</span>
     </div>
+    <section-guide topic="history.stock-rates" />
     <div class="panel-body">
-      <div class="history-rates__controls">
+      <div v-guide-anchor="'history.stock-rates.controls'" class="history-rates__controls">
         <v-btn-toggle v-model="rateScope" mandatory dense class="mr-3" data-rates-scope>
-          <v-btn v-for="option in scopes" :key="option.value" :value="option.value" small :title="option.title">{{ option.text }}</v-btn>
+          <v-btn v-for="option in scopes" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
         </v-btn-toggle>
         <v-autocomplete v-if="scope === 'colony' && colonyOptions.length" :value="colonyId" :items="colonyOptions" label="Colony" dense hide-details class="history-rates__select mr-3" data-rates-colony @change="rateColony = $event" />
         <v-select :value="stockKey" :items="stockOptions" label="Stock" dense hide-details class="history-rates__select mr-3" data-rates-stock @change="rateStock = $event" />
         <v-btn-toggle v-model="rateWindow" mandatory dense data-rates-window>
-          <v-btn v-for="option in windows" :key="option.value" :value="option.value" small :title="option.title">{{ option.text }}</v-btn>
+          <v-btn v-for="option in windows" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
         </v-btn-toggle>
       </div>
 
@@ -20,7 +21,7 @@
       <template v-else>
         <v-alert :type="verdict.type" outlined dense class="mt-3 mb-2" data-rates-verdict><strong>{{ kindText }}.</strong> {{ analysis.reason }}</v-alert>
 
-        <div class="history-rates__figures">
+        <div v-guide-anchor="'history.stock-rates.figures'" class="history-rates__figures">
           <div v-for="figure in figures" :key="figure.key" class="history-rates__figure" :data-rates-figure="figure.key">
             <span class="history-rates__label">{{ figure.label }}<provenance-mark :result="figure.result" /></span>
             <span class="history-rates__value">{{ figure.text }}</span>
@@ -56,14 +57,14 @@
           </div>
         </details>
 
-        <div class="history-rates__export mt-2">
-          <v-btn x-small text :disabled="!analysis.rows.length" title="Download the figures, the window, the first and last observation, the sampling gaps, the assumptions and every observation of the window as a CSV, with the rule and status of each figure" data-rates-csv @click="downloadCsv"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn>
-          <v-btn x-small text title="Copy the same facts as plain text" data-rates-copy @click="copyText"><v-icon x-small left>mdi-content-copy</v-icon>Copy text</v-btn>
+        <div v-guide-anchor="'history.stock-rates.export'" class="history-rates__export mt-2">
+          <help-tooltip text="Download the figures, the window, the first and last observation, the sampling gaps, the assumptions and every observation of the window as a CSV, with the rule and status of each figure"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="!analysis.rows.length" data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
+          <help-tooltip text="Copy the same facts as plain text"><template #activator="{ on, attrs }"><v-btn x-small text data-rates-copy v-bind="attrs" v-on="on" @click="copyText"><v-icon x-small left>mdi-content-copy</v-icon>Copy text</v-btn></template></help-tooltip>
           <span v-if="message" class="caption ml-2" data-rates-message>{{ message }}</span>
         </div>
       </template>
 
-      <div class="caption text--secondary mt-3" data-rates-limits>Use it to tell a steady decline from a one-off step before planning around a stock. Rates are per game year over the chosen window of recorded snapshots, with the number of observations each rests on, never from what happened between two saves. Observations at one game time count once, a stock that was not recorded is left out, never read as 0, and a colony that left the save, changed hands or could not be read is not an observation. A step from a transfer or spending, too few observations and a flat or rising stock are told apart. A depletion estimate is shown only for a steady decline over at least {{ minSamples }} observations, with no step and no large opposing changes in the window; its date is the last observation plus the years the estimate gives, and it is an estimate from the window chosen, not a prediction that the stock runs out. Every export names the campaign, the branch, the game, the race and its ID and, for a colony, its PopulationID.</div>
+      <div class="caption text--secondary mt-3" data-rates-notice>Rates follow recorded snapshots over the chosen window rather than save intervals; unrecorded or missing colonies are omitted (never zero), and depletion dates require {{ minSamples }}+ steady decline readings and estimate the selected window only.</div>
     </div>
   </v-card>
 </template>
@@ -77,6 +78,8 @@ import { chartTheme, withAlpha } from '../charts/theme'
 import { activeAppearance } from '../../utilities/appearance'
 import ChartCanvas from '../charts/ChartCanvas.vue'
 import SeriesKey from '../charts/SeriesKey.vue'
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
 const COMPACT = (value) => {
@@ -94,7 +97,7 @@ const KIND_ALERT = { declining: 'warning', spike: 'info', volatile: 'info', nond
 // The panel of the History page that gives the observed rate of one stock of the race or of a followed colony over a window of the recorded snapshots, with the observations behind it and a cautious depletion estimate where they support one. `empireRecord` is the race's history record (its snapshots), `colonyRecord` the shown branch's colony file as the page reads it ({ file, error }), `colonies` the colonies the Colony series panel follows (the settings' entries), `chartOptions` the page's chart options and `year` and `date` its time axis and dates. Everything calculated is in utilities/stock-rates.js; this only chooses, draws and saves.
 export default {
   name: 'StockRates',
-  components: { ChartCanvas, ProvenanceMark, SeriesKey },
+  components: { ChartCanvas, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey },
   mixins: [
     persistedView({
       rateScope: { key: 'historyRateScope', default: SCOPES.EMPIRE, valid: oneOf(Object.values(SCOPES)) },

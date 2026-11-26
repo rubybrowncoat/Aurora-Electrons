@@ -377,7 +377,7 @@ const pageStatements = async (mutate, context) => {
 
   // A page over the snapshots, the settings and the palette given: the page's own script and the real persisted-view mixin, with the store's getters as the page reads them.
   const mount = ({ palette = themes.light, snapshots = SNAPSHOTS, config = new MemoryConfig(), prefix = KEY, RaceID = 7 } = {}) => {
-    const store = Vue.observable({ getters: { racePrefix: prefix, config, database: null, GameID: 1, RaceID, StartYear: START_YEAR, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, failures: [] } } })
+    const store = Object.assign(Vue.observable({ getters: { racePrefix: prefix, config, database: null, GameID: 1, RaceID, StartYear: START_YEAR, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, failures: [] } } }), { commit: () => {} })
     const vm = new Vue({
       mixins: [options],
       data: () => ({ installationNames: {} }),
