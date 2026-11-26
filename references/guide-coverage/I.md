@@ -83,18 +83,8 @@ Verification ownership: this S0 repair owns the source inspection above. `script
 
 ## Remaining legacy-pattern debt
 
+12 of the 13 Slice I debt entries were drained in `AE-GUIDE-03`; only `ColonistFloor.vue` remains and is deferred to Slice B (`/colony-outlook`).
+
 | File | Route/context | Pattern | Ceiling | Owning routes |
 | --- | --- | --- | --- | --- |
-| components/notebook/WorldTags.vue | shared:notebook | title | 1 | /map, /notebook |
 | components/colonies/ColonistFloor.vue | shared:colonies | footer | 1 | /colony-outlook |
-| components/navigation/HistoryButtons.vue | shared:navigation | tooltip | 1 |  |
-| components/navigation/PageTrail.vue | shared:navigation | title | 1 |  |
-| components/navigation/SavePanel.vue | shared:navigation | footer | 1 | / |
-| components/navigation/SavePanel.vue | shared:navigation | title | 2 | / |
-| components/navigation/SaveStatus.vue | shared:navigation | title | 1 |  |
-| components/navigation/SectionFlyout.vue | shared:navigation | title | 1 |  |
-| components/page/CapabilityState.vue | shared:page | footer | 1 |  |
-| components/page/PageLink.vue | shared:page | title | 1 | /colony-outlook, /commanders, /designed-tech, /habitability, /hauling, /information, /lagrange, /log, /logistics, /map, /minerals, /missile-designer, /notebook, /production, /propulsion, /routes, /sensors, /shipyards, /survey-progress, /technologies, /warnings |
-| components/page/StatTiles.vue | shared:page | title | 2 | /colony-outlook, /commanders, /designed-tech, /hauling, /history, /information, /intelligence, /lagrange, /log, /logistics, /mineral-outlook, /minerals, /production, /propulsion, /routes, /sensors, /shipyards, /survey-progress, /technologies, /warnings |
-| pages/about.vue | /about | footer | 3 | /about |
-| pages/settings.vue | /settings | footer | 4 | /settings |

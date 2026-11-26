@@ -46,7 +46,6 @@
                   <span class="legend-item"><span class="swatch swatch-line" :style="{ background: theme.ink }" />Net</span>
                 </div>
                 <chart-canvas type="bar" :data="flowsChart" :options="flowsOptions" :height="320" label="Wealth income and spending per production cycle, by category" />
-                <div class="caption text--secondary mt-2">Income above zero, spending below. The line is the net of each cycle.</div>
               </template>
               <v-data-table v-else :headers="stepHeaders" :items="stepRows" item-key="time" :custom-sort="sortSteps" :sort-by.sync="stepsTable.sortBy" :sort-desc.sync="stepsTable.sortDesc" :items-per-page.sync="stepsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: stepPageSizes }" dense>
                 <template v-for="header in amountHeaders" #[header.slot]="{ item }">{{ money(item[header.value]) }}</template>
@@ -64,7 +63,7 @@
                   <span><v-chip small>Per year, last {{ coverageText }}</v-chip><provenance-mark :result="ledger.coverage" /></span>
                 </div>
                 <section-guide topic="finances.sources" />
-                <div v-guide-anchor="'finances.sources.categories'" class="panel-body">
+                <div class="panel-body">
                   <p class="caption text--secondary">{{ financeNotices.retention }}</p>
                   <div v-for="group in categoryGroups" :key="group.label" class="category-group">
                     <div class="category-group-head">
@@ -92,7 +91,7 @@
                 <section-guide topic="finances.treasury" />
                 <div class="panel-body">
                   <div v-if="treasurySeriesMissing" class="caption text--secondary">{{ treasurySeriesMissing }}</div>
-                  <chart-canvas v-else v-guide-anchor="'finances.treasury.chart'" type="line" :data="treasuryChart" :options="treasuryOptions" :height="280" label="Treasury balance over the window, worked back from today" />
+                  <chart-canvas v-else type="line" :data="treasuryChart" :options="treasuryOptions" :height="280" label="Treasury balance over the window, worked back from today" />
                 </div>
               </v-card>
             </v-col>
@@ -106,11 +105,10 @@
           </div>
           <section-guide topic="finances.reconciliation" />
           <div class="panel-body">
-            <p class="caption text--secondary">{{ financeNotices.residual }}</p>
             <div v-if="anchorCheck.reason" class="caption text--secondary">{{ anchorCheck.reason }}.</div>
             <template v-else>
               <div v-if="anchorCheck.total" class="mb-3">Whole span, {{ date(anchorCheck.total.from) }} to {{ date(anchorCheck.total.to) }}: the treasury changed by <span class="font-weight-medium">{{ signed(anchorCheck.total.storedChange) }}</span>, the logged cycles add up to <span class="font-weight-medium">{{ signed(anchorCheck.total.loggedNet) }}</span>, and the log does not hold <span class="font-weight-medium">{{ residualText(anchorCheck.total.residual) }}</span><provenance-mark :result="anchorCheck.total.result" /></div>
-              <v-data-table v-guide-anchor="'finances.reconciliation.table'" :headers="anchorHeaders" :items="anchorRows" item-key="key" :custom-sort="sortSteps" :sort-by.sync="anchorsTable.sortBy" :sort-desc.sync="anchorsTable.sortDesc" :items-per-page.sync="anchorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: anchorPageSizes }" dense>
+              <v-data-table :headers="anchorHeaders" :items="anchorRows" item-key="key" :custom-sort="sortSteps" :sort-by.sync="anchorsTable.sortBy" :sort-desc.sync="anchorsTable.sortDesc" :items-per-page.sync="anchorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: anchorPageSizes }" dense>
                 <template #[`item.from`]="{ item }">{{ date(item.from) }}</template>
                 <template #[`item.to`]="{ item }">{{ date(item.to) }}</template>
                 <template #[`item.days`]="{ item }">{{ daysText(item.days) }}</template>
@@ -130,7 +128,6 @@
           </div>
           <section-guide topic="finances.payouts" />
           <div class="panel-body">
-            <p class="caption text--secondary">{{ financeNotices.rates }}</p>
             <v-row>
               <v-col cols="12" lg="6">
                 <div class="subtitle-2 mb-1">Rate by category, per unit carried and per billion km travelled</div>

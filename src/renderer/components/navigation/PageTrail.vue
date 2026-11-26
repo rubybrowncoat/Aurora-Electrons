@@ -4,9 +4,13 @@
       <div ref="chips" class="trail__chips">
         <template v-for="(step, position) in steps">
           <v-icon v-if="position" :key="`separator-${step.key}`" x-small class="trail__separator">mdi-chevron-right</v-icon>
-          <span :key="step.key" class="trail__step" :class="{ 'trail__step--now': step.now, 'trail__step--ahead': step.ahead, 'trail__step--disabled': step.disabled }" :style="step.style" :title="step.label ? `${step.page.title} · ${step.label}` : null" role="link" :tabindex="step.disabled ? -1 : 0" @click="jump(step.index)" @keydown.enter="jump(step.index)">
-            <span class="trail__dot" /><span class="trail__text">{{ step.page.tab }}{{ step.label ? ` · ${step.label}` : '' }}</span>
-          </span>
+          <help-tooltip :key="step.key" :text="step.label ? `${step.page.title} · ${step.label}` : null" :disabled="!step.label" placement="bottom">
+            <template #activator="{ on, attrs }">
+              <span class="trail__step" :class="{ 'trail__step--now': step.now, 'trail__step--ahead': step.ahead, 'trail__step--disabled': step.disabled }" :style="step.style" role="link" :tabindex="step.disabled ? -1 : 0" v-bind="attrs" v-on="on" @click="jump(step.index)" @keydown.enter="jump(step.index)">
+                <span class="trail__dot" /><span class="trail__text">{{ step.page.tab }}{{ step.label ? ` · ${step.label}` : '' }}</span>
+              </span>
+            </template>
+          </help-tooltip>
         </template>
       </div>
     </div>
@@ -16,11 +20,13 @@
 <script>
 import { mapActions, mapGetters } from 'vuex'
 
+import HelpTooltip from '../help/HelpTooltip.vue'
 import { activeAppearance } from '../../utilities/appearance'
 import { sectionById, pageByRoute } from '../../utilities/navigation'
 import { sectionStyle } from './section-style'
 
 export default {
+  components: { HelpTooltip },
   data () {
     return {
       clipped: false,

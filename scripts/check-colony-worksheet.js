@@ -335,14 +335,18 @@ const pipeline = async (m, database, scope = SCOPE, terraformers = 10) => {
 
 // ---------- rendering ----------
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+const isTooltip = (node) => /help-tooltip$/i.test(node.tag || '') || Boolean(node.componentOptions && node.componentOptions.tag === 'help-tooltip')
+
+const childrenOf = (node) => [...(node.children || []), ...((node.componentOptions && node.componentOptions.children) || []), ...(isTooltip(node) && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function' ? [].concat(node.data.scopedSlots.activator({ on: {}, attrs: {} }) || []) : [])]
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : childrenOf(node).map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  childrenOf(node).forEach((child) => nodesOf(child, test, found))
 
   return found
 }
@@ -1599,8 +1603,8 @@ const MUTATIONS = [
   { name: 'the cost taken as the cost now, not the worst of the orbit', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.cost.current,', fails: ['parity'] },
   { name: 'the cost taken after terraforming', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.plan && assessment.after ? assessment.after.worst : assessment.cost.worst,', fails: ['parity'] },
   { name: 'the gravity class dropped from the row', file: U, find: 'gravityClass: assessment.gravityClass || null }', replace: 'gravityClass: null }', fails: ['gravity'] },
-  { name: 'the gravity class not drawn beside the cost', file: V, find: '<span v-if="item.gravityClass" class="caption" :title="gravityText(item.gravityClass)" data-cell="gravity-class"> {{ item.gravityClass }}</span>', replace: '', fails: ['gravity'] },
-  { name: 'the gravity class not drawn in the body detail', file: B, find: '<span v-if="assessment.gravityClass" class="caption" :title="gravityText(assessment.gravityClass)" data-detail="gravity-class">{{ assessment.gravityClass }}</span>', replace: '', fails: ['gravity'] },
+  { name: 'the gravity class not drawn beside the cost', file: V, find: '<help-tooltip v-if="item.gravityClass" :text="gravityText(item.gravityClass)"><template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.gravityClass }}</span></template></help-tooltip>', replace: '', fails: ['gravity'] },
+  { name: 'the gravity class not drawn in the body detail', file: B, find: '<help-tooltip v-if="assessment.gravityClass" :text="gravityText(assessment.gravityClass)"><template #activator="{ on, attrs }"><span class="caption" data-detail="gravity-class" v-bind="attrs" v-on="on">{{ assessment.gravityClass }}</span></template></help-tooltip>', replace: '', fails: ['gravity'] },
   { name: 'the year\'s estimates drawn only under a plan', file: B, find: '<template v-if="ownColonies.length">', replace: '<template v-if="plan && ownColonies.length">', fails: ['one-year'] },
   { name: 'the limit of the first species for every body', file: U, find: 'capacityValue: evaluation.capacityNow,', replace: 'capacityValue: row.evaluations[0].capacityNow,', fails: ['parity'] },
   { name: 'the species picked ignored', file: U, find: '(speciesId && row.evaluations.find((evaluation) => evaluation.species.SpeciesID === speciesId)) || row.best', replace: 'row.best', fails: ['species', 'parity'] },
@@ -1641,7 +1645,7 @@ const MUTATIONS = [
   { name: 'the worksheet not mounted', file: P, find: '<colony-worksheet v-if=', replace: '<colony-worksheet-x v-if=', fails: ['page'] },
   { name: 'the worksheet given the filtered rows', file: P, find: ':rows="rows" :species="speciesRows"', replace: ':rows="tableItems" :species="speciesRows"', fails: ['page'] },
   { name: 'the worksheet mounted without a selection', file: P, find: 'speciesRows.length && selectedBodies.length" :selection', replace: 'speciesRows.length" :selection', fails: ['page'] },
-  { name: 'the worksheet not registered', file: P, find: 'components: { BodyDetail, ColonyWorksheet, LoadState,', replace: 'components: { BodyDetail, LoadState,', fails: ['page'] },
+  { name: 'the worksheet not registered', file: P, find: 'components: { BodyDetail, ColonyWorksheet, HelpMarker,', replace: 'components: { BodyDetail, HelpMarker,', fails: ['page'] },
   { name: 'the primary star tested by the star\'s old component name', file: C, find: 'if (star.ComponentNumber === 1) {', replace: 'if (star.Component === 1) {', fails: ['cmc-reach'] },
   { name: 'a companion beyond the reach counted as in reach whatever it orbits from', file: C, find: 'return star.Apoapsis < CMC_REACH_AU || linked([star.StarID])', replace: 'return true', fails: ['cmc-reach'] },
   { name: 'the step that drains worded as about its years', file: B, find: ', {{ stepTime(step) }}.</v-list-item-subtitle>', replace: ', about {{ years(stepYears(step)) }}.</v-list-item-subtitle>', fails: ['drain'] },

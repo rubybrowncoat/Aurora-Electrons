@@ -1,7 +1,8 @@
 <template>
-  <div class="save-status" :class="{ 'error--text': tone === 'bad' }" :title="detail" data-save-status>
-    <v-icon x-small :color="tone === 'bad' ? 'error' : null" class="save-status__icon">{{ icon }}</v-icon>
-    <span class="save-status__text">{{ text }}</span>
+  <div class="save-status" :class="{ 'error--text': tone === 'bad' }" data-save-status>
+    <help-tooltip :text="detail" :disabled="!detail" placement="bottom">
+      <template #activator="{ on, attrs }"><span class="save-status__summary" tabindex="0" v-bind="attrs" v-on="on"><v-icon x-small :color="tone === 'bad' ? 'error' : null" class="save-status__icon">{{ icon }}</v-icon><span class="save-status__text">{{ text }}</span></span></template>
+    </help-tooltip>
     <v-btn v-if="status === 'failed' || recovery.state !== 'ok'" x-small text color="error" class="save-status__retry" data-save-reopen @click="reopen">Reopen save</v-btn>
     <v-btn v-if="capabilityStatus === 'failed'" x-small text color="error" class="save-status__retry" data-capability-retry @click="recheck">Check again</v-btn>
   </div>
@@ -10,6 +11,7 @@
 <script>
 import { mapGetters, mapState } from 'vuex'
 
+import HelpTooltip from '../help/HelpTooltip.vue'
 import { gameTime } from '../../utilities/aurora'
 import { describeRecovery } from '../../store/freshness'
 import { REFUSALS } from '../../utilities/capabilities'
@@ -36,6 +38,7 @@ const ageLabel = (ms) => {
 // What the shell says about how current its picture of the save is (store/freshness.js): when the last successful read happened by the wall clock, the game date that read returned for the selected game, and whether the latest refresh is still running or has failed (the read shown is then stale). A page whose inputs failed adds which ones, with the age of their last good read. The capability check of the copy (store/capabilities.js) adds a note only where the open page or the shell is not fully supported, and always a line to the hover text: the structure checked, apart from the formula version the schema stands for.
 export default {
   name: 'SaveStatus',
+  components: { HelpTooltip },
   data () {
     return {
       now: Date.now(),
@@ -235,6 +238,13 @@ export default {
   line-height: 1;
   white-space: nowrap;
   color: var(--ae-muted);
+}
+
+.save-status__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .save-status__text {

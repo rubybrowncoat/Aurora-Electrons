@@ -1,13 +1,12 @@
 <template>
   <div class="history-buttons">
-    <v-tooltip v-for="direction in directions" :key="direction.key" bottom open-delay="300" :disabled="menu.open">
+    <help-tooltip v-for="direction in directions" :key="direction.key" :text="directionTooltip(direction)" placement="bottom" :disabled="menu.open">
       <template #activator="{ on, attrs }">
         <v-btn icon :disabled="!direction.entries.length || direction.entries[0].disabled" v-bind="attrs" v-on="on" @click="jump(direction.entries[0].index)" @contextmenu.prevent="openMenu($event, direction.key)">
           <v-icon>{{ direction.icon }}</v-icon>
         </v-btn>
       </template>
-      <span>{{ direction.label }}{{ direction.entries.length ? ` to ${direction.entries[0].title}` : '' }} · {{ direction.shortcut }}</span>
-    </v-tooltip>
+    </help-tooltip>
 
     <v-menu v-model="menu.open" :position-x="menu.x" :position-y="menu.y" absolute offset-y>
       <v-list dense min-width="240">
@@ -26,11 +25,13 @@
 <script>
 import { mapActions, mapGetters } from 'vuex'
 
+import HelpTooltip from '../help/HelpTooltip.vue'
 import { activeAppearance } from '../../utilities/appearance'
 import { pageByRoute, sectionById } from '../../utilities/navigation'
 import { sectionStyle } from './section-style'
 
 export default {
+  components: { HelpTooltip },
   data () {
     return {
       menu: { open: false, x: 0, y: 0, direction: 'back' },
@@ -56,6 +57,10 @@ export default {
     ...mapActions('navigation', [
       'jump',
     ]),
+
+    directionTooltip (direction) {
+      return `${direction.label}${direction.entries.length ? ` to ${direction.entries[0].title}` : ''} · ${direction.shortcut}`
+    },
 
     describe (entries) {
       return entries.map(({ index, path, label, disabled }) => {

@@ -1,49 +1,49 @@
 <template>
-  <v-card class="panel notebook-digest" data-summary="Review economic changes in observed saves since the last acknowledged save." elevation="1">
+  <v-card class="panel notebook-digest" data-summary="Review economic changes in observed saves since the baseline." elevation="1">
     <div class="panel-head">
-      <span>Economic changes since the last acknowledgment</span>
+      <span>Economic changes since baseline</span>
       <span class="caption text--secondary" data-digest-caption>{{ caption }}</span>
     </div>
+    <section-guide topic="notebook.digest" />
     <div class="panel-body">
       <v-alert v-if="problem" type="warning" outlined dense :data-digest-error="problemKind">{{ problem }}</v-alert>
-      <div v-else-if="!campaign" class="caption text--secondary" data-digest-waiting>The campaign of the open save is not settled yet, so no acknowledgment can be read or kept.</div>
+      <div v-else-if="!campaign" class="caption text--secondary" data-digest-waiting>The campaign is still loading; baseline comparisons appear once the save history settles.</div>
       <template v-else>
         <div v-if="digest.state !== 'ready'" class="caption" :data-digest-state="digest.state">{{ digest.reason }}</div>
 
         <template v-if="digest.state === 'ready'">
-          <div class="caption" data-digest-boundary>Compared with the save acknowledged at {{ date(digest.boundary.t) }}<provenance-mark :result="digest.coverage.result" /> and the open save at {{ date(digest.to.t) }}.</div>
+          <div class="caption" data-digest-boundary>Compared against the baseline at {{ date(digest.boundary.t) }}<provenance-mark :result="digest.coverage.result" /> and the open save at {{ date(digest.to.t) }}.</div>
           <div class="caption text--secondary" data-digest-coverage>{{ coverage }}</div>
 
-          <div v-if="!digest.groups.length" class="caption mt-2" data-digest-none>{{ digest.items.length ? 'Every change is acknowledged.' : 'No change in the figures compared.' }}</div>
+          <div v-if="!digest.groups.length" class="caption mt-2" data-digest-none>{{ digest.items.length ? 'All changes since the baseline are dismissed.' : 'No changes since the baseline.' }}</div>
           <div v-for="group in digest.groups" :key="group.key" class="notebook-digest__group mt-3" :data-digest-group="group.key">
             <div class="font-weight-medium">{{ group.name }}<span class="caption text--secondary ml-2">{{ groupKind(group) }}</span><page-link v-if="group.type === 'colony' && !group.stale" class="ml-1" :to="linkTo.production(group.id)" :name="group.name" /></div>
             <div v-for="item in group.items" :key="item.key" class="notebook-digest__item" :data-digest-item="item.key" :data-digest-kind="item.kind">
               <v-chip x-small outlined class="mr-2">{{ kindName(item.kind) }}</v-chip><span data-digest-text>{{ text(item) }}</span><provenance-mark :result="item.result" />
-              <v-btn x-small text class="ml-2" :disabled="busy" data-digest-acknowledge-item @click="acknowledgeItem(item)">Acknowledge</v-btn>
+              <v-btn x-small text class="ml-2" :disabled="busy" data-digest-acknowledge-item @click="acknowledgeItem(item)">Dismiss</v-btn>
             </div>
           </div>
 
           <div v-if="digest.unknown.length" class="mt-3" data-digest-unknown>
-            <div class="caption text--secondary">Not comparable, so no change can be stated:</div>
+            <div class="caption text--secondary">Missing figures prevent comparison:</div>
             <div v-for="entry in digest.unknown" :key="entry.key" class="caption" data-digest-unknown-item>{{ entry.label }}: {{ unknownText }}<provenance-mark :result="entry.result" /></div>
           </div>
 
-          <div v-if="digest.hidden" class="caption text--secondary mt-3" data-digest-hidden>{{ hiddenText }}<v-btn x-small text class="ml-2" :disabled="busy" data-digest-show @click="showAcknowledged">Show them again</v-btn></div>
+          <div v-if="digest.hidden" class="caption text--secondary mt-3" data-digest-hidden>{{ hiddenText }}<v-btn x-small text class="ml-2" :disabled="busy" data-digest-show @click="showAcknowledged">Show dismissed</v-btn></div>
         </template>
 
         <div class="notebook__actions">
           <v-btn small depressed color="primary" :disabled="busy || !acknowledgeable" data-digest-acknowledge @click="acknowledge">{{ acknowledgeLabel }}</v-btn>
-          <span v-if="!acknowledgeable && digest.state !== 'waiting'" class="caption text--secondary" data-digest-cannot>The open save has no recorded snapshot to take as the boundary.</span>
+          <span v-if="!acknowledgeable && digest.state !== 'waiting'" class="caption text--secondary" data-digest-cannot>The open save has no recorded snapshot yet to use as a baseline.</span>
         </div>
         <v-alert v-if="message" :type="messageType" outlined dense class="mt-2" data-digest-message>{{ message }}</v-alert>
-
-        <div class="caption text--secondary mt-3" data-digest-limits>Use it to decide which changes still need attention and which can be acknowledged. The digest groups the changes by the object they are about: installations and ships of the race, stockpiles that ran out or are back, the treasury, followed colonies and project notes. Only the net change between two observed saves is shown, saves that were never observed are named as gaps, and acknowledged changes stay hidden. The digest says nothing of what happened between two observed saves: a build that finished and was spent, a stockpile that ran out and refilled, or a note edited and edited back leaves no trace. A bottleneck here is a sum over the colonies reaching none or recovering, so one colony may still run dry under a positive sum. The acknowledgment belongs to the race on this branch: another branch, another race or another campaign never reads it, a fork starts with none, and an open save from before the boundary or from another history is not compared. Acknowledging writes only the app's settings, never the save.</div>
       </template>
     </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { linkTo } from '../../utilities/deep-links'
@@ -56,10 +56,10 @@ import { countText } from '../../utilities/math'
 
 const GROUP_KINDS = { empire: 'summed over the race', colony: 'colony', body: 'body', fleet: 'fleet', tech: 'tech', design: 'designed tech' }
 
-// The panel of the Notebook page that shows what changed in the race's economy since the last acknowledgment, on the branch of the open save. `campaign` is the settled { campaignId, branchId } of the open save, `notes` the entries of the notes of the race on the branch (null when they cannot be read), `names` the installation types' names and `recording` what the recorder has reported for the open save (utilities/economy-digest.js `recordingStateOf`): '' only when a pass of it wrote the snapshot of this copy of the save, otherwise the stage of its failure or 'pending' (the default), which leaves the snapshot found at the game time unconfirmed, so nothing is compared or acknowledged. The acknowledgment is read from and written to the digest's own store file under the campaign, the race and the branch (utilities/economy-digest.js).
+// The panel of the Notebook page that shows what changed in the race's economy since the baseline, on the branch of the open save. `campaign` is the settled { campaignId, branchId } of the open save, `notes` the entries of the notes of the race on the branch (null when they cannot be read), `names` the installation types' names and `recording` what the recorder has reported for the open save (utilities/economy-digest.js `recordingStateOf`): '' only when a pass of it wrote the snapshot of this copy of the save, otherwise the stage of its failure or 'pending' (the default), which leaves the snapshot found at the game time unconfirmed, so nothing is compared or stored as baseline. The baseline record is read from and written to the digest's own store file under the campaign, the race and the branch (utilities/economy-digest.js).
 export default {
   name: 'ChangeDigest',
-  components: { PageLink, ProvenanceMark },
+  components: { PageLink, ProvenanceMark, SectionGuide },
   props: {
     config: {
       type: Object,
@@ -195,7 +195,7 @@ export default {
     },
 
     acknowledgeLabel() {
-      return this.digest.state === 'ready' ? 'Acknowledge all changes' : this.record ? 'Take the open save as the boundary' : 'Acknowledge the open save'
+      return this.digest.state === 'ready' ? 'Update baseline' : this.record ? 'Reset baseline to open save' : 'Set baseline'
     },
 
     acknowledgeable() {
@@ -224,7 +224,7 @@ export default {
     },
 
     hiddenText() {
-      return `${this.hidden} acknowledged ${this.hidden === 1 ? 'change is' : 'changes are'} hidden. A change that moves again after being acknowledged shows again.`
+      return `${this.hidden} dismissed ${this.hidden === 1 ? 'change is' : 'changes are'} hidden. Items appear again automatically if their values change further.`
     },
 
     hidden() {
@@ -256,7 +256,7 @@ export default {
 
     failed(error) {
       this.failureName = error && error.name ? error.name : 'Error'
-      this.message = error instanceof DigestChanged || error instanceof DigestLimit || error instanceof DigestScopeChanged || error instanceof DigestUnreadable || error instanceof DigestUnprotected ? error.message : `The acknowledgment could not be written: ${error.message}`
+      this.message = error instanceof DigestChanged || error instanceof DigestLimit || error instanceof DigestScopeChanged || error instanceof DigestUnreadable || error instanceof DigestUnprotected ? error.message : `The baseline could not be saved: ${error.message}`
       this.messageType = 'warning'
       this.revision += 1
     },

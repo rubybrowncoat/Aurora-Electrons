@@ -6,48 +6,52 @@
       <template v-if="ready">
         <div class="toolbar" data-guide-host>
           <section-guide topic="minerals.toolbar" />
-          <div v-guide-anchor="'minerals.toolbar.picks'" class="tool tool--mineral">
-            <div class="tool__label caption text--secondary">Mineral</div>
-            <v-select v-model="focusId" :items="mineralItems" item-text="name" item-value="id" aria-label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
-          </div>
-          <div class="tool tool--reach">
-            <div class="tool__label caption text--secondary">Systems</div>
-            <v-select v-model="reach" :items="reachItems" item-text="label" item-value="id" aria-label="Systems" :disabled="!!selection" dense outlined hide-details>
-              <template #item="{ item }">
-                <v-list-item-content>
-                  <v-list-item-title>{{ item.label }}</v-list-item-title>
-                  <v-list-item-subtitle>{{ item.note }}</v-list-item-subtitle>
-                </v-list-item-content>
-              </template>
-            </v-select>
-          </div>
-          <div v-if="selection" class="tool tool--selection">
-            <div class="tool__label caption text--secondary">Picked</div>
-            <v-chip label close class="selection-chip" close-label="Show every system again" :title="selection.title" @click:close="clearSelection">{{ selection.label }}</v-chip>
-          </div>
-          <div class="tool tool--actions">
-            <v-menu offset-y left :close-on-content-click="false" max-width="440">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Deposit options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
-              </template>
-              <v-card class="pa-4">
-                <div class="subtitle-2">Bodies</div>
-                <v-radio-group v-model="orbital" dense hide-details class="mt-1">
-                  <v-radio v-for="option in orbitalOptions" :key="option.value" :value="option.value" :label="option.text" />
-                </v-radio-group>
-                <div class="caption text--secondary mt-1">{{ orbitalLimitNote }}</div>
-                <div class="subtitle-2 mt-4">Deposits</div>
-                <v-row dense class="mt-1">
-                  <v-col cols="6">
-                    <v-select v-model="minAccessibility" :items="accessibilitySteps" label="Accessibility from" dense outlined hide-details />
-                  </v-col>
-                  <v-col cols="6">
-                    <v-text-field v-model.number="minAmount" type="number" min="0" label="Tonnes from" dense outlined hide-details clearable />
-                  </v-col>
-                </v-row>
-                <v-btn v-if="activeOptionCount" text small class="mt-3" @click="resetOptions">Reset options</v-btn>
-              </v-card>
-            </v-menu>
+          <div v-guide-anchor="'minerals.toolbar.picks'" class="toolbar-picks">
+            <div class="tool tool--mineral">
+              <div class="tool__label caption text--secondary">Mineral</div>
+              <v-select v-model="focusId" :items="mineralItems" item-text="name" item-value="id" aria-label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
+            </div>
+            <div class="tool tool--reach">
+              <div class="tool__label caption text--secondary">Systems</div>
+              <v-select v-model="reach" :items="reachItems" item-text="label" item-value="id" aria-label="Systems" :disabled="!!selection" dense outlined hide-details>
+                <template #item="{ item }">
+                  <v-list-item-content>
+                    <v-list-item-title>{{ item.label }}</v-list-item-title>
+                    <v-list-item-subtitle>{{ item.note }}</v-list-item-subtitle>
+                  </v-list-item-content>
+                </template>
+              </v-select>
+            </div>
+            <div v-if="selection" class="tool tool--selection">
+              <div class="tool__label caption text--secondary">Picked</div>
+              <help-tooltip :text="selection.title" :disabled="!selection.title || selection.title === selection.label">
+                <template #activator="{ on, attrs }"><v-chip label close class="selection-chip" close-label="Show every system again" v-bind="attrs" v-on="on" @click:close="clearSelection">{{ selection.label }}</v-chip></template>
+              </help-tooltip>
+            </div>
+            <div class="tool tool--actions">
+              <v-menu offset-y left :close-on-content-click="false" max-width="440">
+                <template #activator="{ on, attrs }">
+                  <v-btn outlined aria-label="Deposit options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
+                </template>
+                <v-card class="pa-4">
+                  <div class="subtitle-2">Bodies</div>
+                  <v-radio-group v-model="orbital" dense hide-details class="mt-1">
+                    <v-radio v-for="option in orbitalOptions" :key="option.value" :value="option.value" :label="option.text" />
+                  </v-radio-group>
+                  <div class="caption text--secondary mt-1">{{ orbitalLimitNote }}</div>
+                  <div class="subtitle-2 mt-4">Deposits</div>
+                  <v-row dense class="mt-1">
+                    <v-col cols="6">
+                      <v-select v-model="minAccessibility" :items="accessibilitySteps" label="Accessibility from" dense outlined hide-details />
+                    </v-col>
+                    <v-col cols="6">
+                      <v-text-field v-model.number="minAmount" type="number" min="0" label="Tonnes from" dense outlined hide-details clearable />
+                    </v-col>
+                  </v-row>
+                  <v-btn v-if="activeOptionCount" text small class="mt-3" @click="resetOptions">Reset options</v-btn>
+                </v-card>
+              </v-menu>
+            </div>
           </div>
         </div>
 
@@ -61,7 +65,7 @@
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
               </div>
               <section-guide topic="minerals.by-mineral" />
-              <v-simple-table v-guide-anchor="'minerals.by-mineral.table'" dense class="overview-table">
+              <v-simple-table dense class="overview-table">
                 <thead>
                   <tr>
                     <th>Mineral</th>
@@ -78,10 +82,16 @@
                     <td class="font-weight-medium">{{ row.name }}</td>
                     <td>
                       <div class="band-cell">
-                        <div class="band-meter" :title="bandTitle(row)">
-                          <div v-for="band in bands" :key="band.id" class="band-meter__part" :style="{ width: `${row.amount ? (row.bands[band.id] / row.amount) * 100 : 0}%`, background: bandColors[band.id] }" />
-                        </div>
-                        <span class="text-no-wrap" :class="{ 'text--secondary': !row.amount }" :title="`${count(row.amount)} t`">{{ compact(row.amount) }}</span>
+                        <help-tooltip :text="bandTitle(row)">
+                          <template #activator="{ on, attrs }">
+                            <div class="band-meter" v-bind="attrs" v-on="on">
+                              <div v-for="band in bands" :key="band.id" class="band-meter__part" :style="{ width: `${row.amount ? (row.bands[band.id] / row.amount) * 100 : 0}%`, background: bandColors[band.id] }" />
+                            </div>
+                          </template>
+                        </help-tooltip>
+                        <help-tooltip :text="`${count(row.amount)} t`">
+                          <template #activator="{ on, attrs }"><span class="text-no-wrap" :class="{ 'text--secondary': !row.amount }" v-bind="attrs" v-on="on">{{ compact(row.amount) }}</span></template>
+                        </help-tooltip>
                       </div>
                     </td>
                     <td class="text-right">
@@ -97,8 +107,8 @@
                         <span class="text--secondary">—</span><provenance-mark v-if="row.bestResult" :result="row.bestResult" />
                       </template>
                     </td>
-                    <td class="text-right text-no-wrap" :class="{ 'text--secondary': !row.stock }" :title="exactTons(row.stockResult)">{{ tons(row.stock) }}<provenance-mark v-if="unsure(row.stockResult)" :result="row.stockResult" /></td>
-                    <td class="text-right text-no-wrap" :class="{ 'text--secondary': !row.free }" :title="exactTons(row.freeResult)">{{ tons(row.free) }}<provenance-mark v-if="unsure(row.freeResult)" :result="row.freeResult" /></td>
+                    <td class="text-right text-no-wrap" :class="{ 'text--secondary': !row.stock }"><help-tooltip :text="exactTons(row.stockResult)" :disabled="!isAvailable(row.stockResult)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(row.stock) }}</span></template></help-tooltip><provenance-mark v-if="unsure(row.stockResult)" :result="row.stockResult" /></td>
+                    <td class="text-right text-no-wrap" :class="{ 'text--secondary': !row.free }"><help-tooltip :text="exactTons(row.freeResult)" :disabled="!isAvailable(row.freeResult)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(row.free) }}</span></template></help-tooltip><provenance-mark v-if="unsure(row.freeResult)" :result="row.freeResult" /></td>
                     <td class="text-no-wrap">
                       <span v-if="row.short" class="error--text">{{ row.short }} short</span>
                       <span v-if="row.short && row.below" class="text--secondary"> · </span>
@@ -110,10 +120,6 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="panel-foot caption text--secondary">
-                Click a mineral to focus the page on it, then click it again to show all minerals. In the ground counts deposits in the chosen systems that pass the options, split by accessibility. A deposit counts as mined if a colony on the body has mines or orbital miners are there. It is untapped if nobody mines it and no known alien colony holds the body. Colonies short counts colonies whose build queues need more than their stock. Below reserve counts colonies holding less than the reserve set for them.
-                A dash is a figure the save does not record, never 0. Hover its mark for what is missing.
-              </div>
             </v-card>
           </v-col>
           <v-col cols="12" xl="5">
@@ -128,7 +134,7 @@
               </div>
               <section-guide topic="minerals.map" />
               <div class="panel-body">
-                <system-map v-guide-anchor="'minerals.map.canvas'" :systems="mapNodes" :links="mapLinks" :selected="mapSelected" :height="mapHeight" :aria-label="`Known systems sized by the ${focusName} in their deposits`" @select="selectSystem" />
+                <system-map :systems="mapNodes" :links="mapLinks" :selected="mapSelected" :height="mapHeight" :aria-label="`Known systems sized by the ${focusName} in their deposits`" @select="selectSystem" />
                 <div class="caption text--secondary">Positions as on the game's galactic map. Size shows the tonnes of {{ focusName }} in the deposits that pass the options and the deposit view; colour, the best accessibility among them. Click a system to list only its deposits and colonies, and again to show them all.</div>
               </div>
             </v-card>
@@ -138,7 +144,7 @@
         <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} deposits` : 'Bodies with deposits' }}<provenance-mark rule="minerals.potential" /></span>
-            <span class="head-tools">
+            <span v-guide-anchor="'minerals.deposits.filters'" class="head-tools">
               <v-btn-toggle v-model="depositView" mandatory dense>
                 <v-btn v-for="view in depositViews" :key="view.id" :value="view.id" small>{{ view.label }}&nbsp;<span class="text--secondary">{{ count(viewCounts[view.id]) }}</span></v-btn>
               </v-btn-toggle>
@@ -163,13 +169,19 @@
               </div>
             </template>
             <template #[`item.amount`]="{ item }">
-              <div v-if="focus" class="text-no-wrap" :title="`${count(item.amount)} t`">{{ compact(item.amount) }}</div>
+              <help-tooltip v-if="focus" :text="`${count(item.amount)} t`">
+                <template #activator="{ on, attrs }"><div class="text-no-wrap" v-bind="attrs" v-on="on">{{ compact(item.amount) }}</div></template>
+              </help-tooltip>
               <div v-else-if="item.body.bare" class="py-2 text--secondary">No mineral deposit recorded</div>
               <div v-else class="py-2">
                 <div class="mineral-strip">
-                  <span v-for="cell in item.cells" :key="cell.id" class="mineral-strip__cell" :class="{ 'mineral-strip__cell--empty': !cell.deposit, 'mineral-strip__cell--out': cell.deposit && !cell.passes }" :style="cell.deposit && cell.passes ? { background: withAlpha(bandColors[cell.band], 0.3), borderBottomColor: bandColors[cell.band] } : {}" :title="cell.title">{{ cell.short }}</span>
+                  <help-tooltip v-for="cell in item.cells" :key="cell.id" :text="cell.title">
+                    <template #activator="{ on, attrs }"><span class="mineral-strip__cell" :class="{ 'mineral-strip__cell--empty': !cell.deposit, 'mineral-strip__cell--out': cell.deposit && !cell.passes }" :style="cell.deposit && cell.passes ? { background: withAlpha(bandColors[cell.band], 0.3), borderBottomColor: bandColors[cell.band] } : {}" v-bind="attrs" v-on="on">{{ cell.short }}</span></template>
+                  </help-tooltip>
                 </div>
-                <div class="caption text--secondary text-no-wrap" :title="`${count(item.amount)} t`">{{ compact(item.amount) }} in {{ counted(item.minerals, 'mineral', 'minerals') }}</div>
+                <help-tooltip :text="`${count(item.amount)} t`">
+                  <template #activator="{ on, attrs }"><div class="caption text--secondary text-no-wrap" v-bind="attrs" v-on="on">{{ compact(item.amount) }} in {{ counted(item.minerals, 'mineral', 'minerals') }}</div></template>
+                </help-tooltip>
                 <div v-if="item.unreadable" class="caption warning--text text-no-wrap">+ {{ counted(item.unreadable, 'deposit', 'deposits') }} not recorded</div>
               </div>
             </template>
@@ -186,17 +198,13 @@
               <span class="text-no-wrap">{{ perYear(item.perMineResult) }}</span><provenance-mark v-if="unsure(item.perMineResult)" :result="item.perMineResult" />
             </template>
             <template #[`item.potential`]="{ item }">
-              <span v-if="item.potential === null" class="text--secondary" :title="item.potentialTitle">—</span>
-              <span v-else :class="{ 'success--text font-weight-medium': item.potential >= 7.5, 'text--secondary': item.potential <= 3 }" :title="item.potentialTitle">{{ roundToDecimal(item.potential, 1) }}</span><provenance-mark :result="item.potentialResult" />
+              <span v-if="item.potential === null" class="text--secondary">—</span>
+              <help-tooltip v-else :text="item.potentialTitle">
+                <template #activator="{ on, attrs }"><span :class="{ 'success--text font-weight-medium': item.potential >= 7.5, 'text--secondary': item.potential <= 3 }" v-bind="attrs" v-on="on">{{ roundToDecimal(item.potential, 1) }}</span></template>
+              </help-tooltip><provenance-mark :result="item.potentialResult" />
             </template>
             <template #[`header.potential`]="{ header }">
-              <v-tooltip top max-width="400">
-                <template #activator="{ on }">
-                  <span v-on="on">{{ header.text }}<v-icon x-small class="ml-1">mdi-information-outline</v-icon></span>
-                </template>
-                <span>{{ potentialHint }}</span>
-              </v-tooltip>
-              <provenance-mark rule="minerals.potential" />
+              <span>{{ header.text }}<help-marker subject="Potential" :text="potentialHint" /><provenance-mark rule="minerals.potential" /></span>
             </template>
             <template #[`header.perMine`]="{ header }"><span>{{ header.text }}<provenance-mark rule="minerals.perMine" /></span></template>
             <template #[`header.accessibility`]="{ header }"><span>{{ header.text }}<provenance-mark rule="minerals.depletion" /></span></template>
@@ -204,36 +212,21 @@
             <template #[`header.distanceSort`]="{ header }"><span>{{ header.text }}<provenance-mark rule="minerals.distance" /></span></template>
             <template #[`item.mining`]="{ item }">
               <div class="chip-cell">
-                <v-tooltip v-if="item.body.orbitalEligible" top max-width="320">
-                  <template #activator="{ on }">
-                    <v-chip x-small label outlined v-on="on">Orbital</v-chip>
-                  </template>
-                  <span>{{ count(item.body.Diameter) }} km across: orbital miners can work it (up to {{ count(raceRules.MaximumOrbitalMiningDiameter) }} km), with no colony.</span>
-                </v-tooltip>
-                <v-tooltip v-else-if="item.body.orbitalEligible === null" top max-width="320">
-                  <template #activator="{ on }">
-                    <v-chip x-small label outlined v-on="on">Orbital —</v-chip>
-                  </template>
-                  <span>The body's diameter, or the race's orbital mining limit, is not recorded, so it is not known whether orbital miners can work it.</span>
-                </v-tooltip>
-                <v-tooltip v-if="item.body.complexes" top max-width="360">
-                  <template #activator="{ on }">
-                    <v-chip x-small label :color="appearance.plan.cmc" dark v-on="on"><v-icon x-small left>mdi-pickaxe</v-icon>CMC ×{{ item.body.complexes }}</v-chip>
-                  </template>
-                  <span>{{ cmcText(item.body) }}</span>
-                </v-tooltip>
-                <v-tooltip v-else-if="raceRules.AllowCMC && item.body.cmcCandidate" top max-width="360">
-                  <template #activator="{ on }">
-                    <v-chip x-small label outlined v-on="on">CMC</v-chip>
-                  </template>
-                  <span>Could host a civilian mining complex: more than 10,000 t of {{ item.body.cmcCandidate }} at accessibility 0.7 or better, and the body is close enough to its star. The game founds one only if a colony in the system has over 10 M people, the body isn't banned, its star is in reach (a companion star within 80 AU of what it orbits, or linked by Lagrange points), and no colony on the body has people, an automated mine, a civilian or ex-civilian mining complex, a mass driver or orbital miners at work. It then rolls 1 in 3 for each such body, richest first. The Colonization Planner checks every condition per body.</span>
-                </v-tooltip>
-                <v-tooltip v-if="item.body.GroundMineralSurvey" top max-width="320">
-                  <template #activator="{ on }">
-                    <v-chip x-small label outlined to="/survey-progress" v-on="on">Ground: {{ groundSurvey[item.body.GroundMineralSurvey] }}</v-chip>
-                  </template>
-                  <span>A ground survey can still find more deposits here (potential {{ groundSurvey[item.body.GroundMineralSurvey] }}). Survey Progress tracks the teams on it.</span>
-                </v-tooltip>
+                <help-tooltip v-if="item.body.orbitalEligible" :text="`${count(item.body.Diameter)} km diameter: orbital miners fit up to ${count(raceRules.MaximumOrbitalMiningDiameter)} km.`">
+                  <template #activator="{ on, attrs }"><v-chip x-small label outlined v-bind="attrs" v-on="on">Orbital</v-chip></template>
+                </help-tooltip>
+                <help-tooltip v-else-if="item.body.orbitalEligible === null" text="Body diameter or race orbital mining limit is missing, so eligibility is unknown.">
+                  <template #activator="{ on, attrs }"><v-chip x-small label outlined v-bind="attrs" v-on="on">Orbital —</v-chip></template>
+                </help-tooltip>
+                <help-tooltip v-if="item.body.complexes" :text="cmcText(item.body)">
+                  <template #activator="{ on, attrs }"><v-chip x-small label :color="appearance.plan.cmc" dark v-bind="attrs" v-on="on"><v-icon x-small left>mdi-pickaxe</v-icon>CMC ×{{ item.body.complexes }}</v-chip></template>
+                </help-tooltip>
+                <help-tooltip v-else-if="raceRules.AllowCMC && item.body.cmcCandidate" :text="`Eligible deposit (>10,000 t ${item.body.cmcCandidate} at 0.7+ accessibility) within star reach. Full founding checks appear in Colonization Planner.`">
+                  <template #activator="{ on, attrs }"><v-chip x-small label outlined v-bind="attrs" v-on="on">CMC</v-chip></template>
+                </help-tooltip>
+                <help-tooltip v-if="item.body.GroundMineralSurvey" :text="`Ground survey can still uncover deposits (potential ${groundSurvey[item.body.GroundMineralSurvey]}). Opens Survey Progress.`">
+                  <template #activator="{ on, attrs }"><v-chip x-small label outlined to="/survey-progress" :aria-label="`Ground: ${groundSurvey[item.body.GroundMineralSurvey]} — open Survey Progress`" v-bind="attrs" v-on="on">Ground: {{ groundSurvey[item.body.GroundMineralSurvey] }}</v-chip></template>
+                </help-tooltip>
               </div>
             </template>
             <template #[`item.workedSort`]="{ item }">
@@ -248,7 +241,7 @@
             <template #[`item.distanceSort`]="{ item }">
               <div v-if="item.body.distance" class="py-2 ml-auto distance-cell">
                 <div class="text-no-wrap">{{ distanceText(item.body.distance) }}<provenance-mark :result="item.body.distanceResult" /></div>
-                <div class="caption text--secondary text-truncate" :title="item.body.distance.from.PopName">from {{ item.body.distance.from.PopName }}</div>
+                <div class="caption text--secondary text-truncate">from {{ item.body.distance.from.PopName }}</div>
               </div>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.body.distanceResult" /></span>
             </template>
@@ -268,7 +261,7 @@
                   <tbody>
                     <tr v-for="deposit in item.body.depositList" :key="deposit.MaterialID" :class="{ 'text--disabled': !passesDeposit(deposit) }">
                       <td class="font-weight-medium">{{ mineralName(deposit.MaterialID) }}</td>
-                      <td class="text-right" :title="tonsTitle(deposit.Amount)">{{ tons(deposit.Amount) }}</td>
+                      <td class="text-right"><help-tooltip :text="tonsTitle(deposit.Amount)" :disabled="!Number.isFinite(deposit.Amount)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(deposit.Amount) }}</span></template></help-tooltip></td>
                       <td>{{ plain(deposit.Accessibility) }}<span v-if="deposit.OriginalAcc && deposit.OriginalAcc !== deposit.Accessibility" class="caption text--secondary"> (was {{ deposit.OriginalAcc }})</span></td>
                       <td class="text-right">{{ perYear(perMineOf(deposit)) }}<provenance-mark :result="perMineOf(deposit)" /></td>
                       <td class="text-right">{{ potentialText(potentialOf(deposit)) }}<provenance-mark :result="potentialOf(deposit)" /></td>
@@ -282,9 +275,6 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to choose where to open new mines or send miners. A mine digs {{ mineProductionText }} a year at accessibility 1 with the race's mining tech, times the deposit's accessibility, before the colony's own modifiers; an automated mine digs the same and a civilian mining complex ten times as much. Accessibility holds until a deposit is down to half its original amount, then falls with what is left, to {{ ACCESSIBILITY_FLOOR }} when it is empty. {{ orbitalLimitNote }} Untapped: nobody mines the body and no known alien colony holds it; a colony without mines counts as untapped. Distance is the charted route from the nearest colony of {{ SUPPLY_BASE_MILLIONS }} million people or more. A dash is a figure the save does not record, never 0: hover its mark for what is missing.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
@@ -298,7 +288,7 @@
             </span>
           </div>
           <section-guide topic="minerals.candidates" />
-          <div class="candidate-tools">
+          <div v-guide-anchor="'minerals.candidates.controls'" class="candidate-tools">
             <v-text-field v-for="field in settingFields" :key="field.key" v-model="cmcPreference[field.key]" :label="field.label" :hint="field.hint" :error-messages="settingError(field)" :maxlength="settingMaxText" persistent-hint dense outlined class="candidate-field" />
             <v-btn text small class="candidate-reset" @click="resetPreference">Reset to defaults</v-btn>
           </div>
@@ -334,7 +324,7 @@
             </template>
             <template #[`item.reserve`]="{ item }">
               <div class="py-2">
-                <div class="text-no-wrap" :title="isAvailable(item.reserve) ? `${count(item.reserve.value)} t` : describeResult(item.reserve)">{{ isAvailable(item.reserve) ? compact(item.reserve.value) : '—' }}<provenance-mark :result="item.reserve" /></div>
+                <div class="text-no-wrap"><help-tooltip :text="`${count(item.reserve.value)} t`" :disabled="!isAvailable(item.reserve)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ isAvailable(item.reserve) ? compact(item.reserve.value) : '—' }}</span></template></help-tooltip><provenance-mark :result="item.reserve" /></div>
                 <div class="caption text--secondary text-no-wrap">{{ item.lines.map((line) => line.mineral).join(' and ') }}</div>
               </div>
             </template>
@@ -369,7 +359,7 @@
                   <tbody>
                     <tr v-for="line in item.lines" :key="line.MaterialID">
                       <td class="font-weight-medium">{{ line.mineral }}</td>
-                      <td class="text-right" :title="tonsTitle(line.Amount)">{{ tons(line.Amount) }}<provenance-mark :result="line.amountResult" /></td>
+                      <td class="text-right"><help-tooltip :text="tonsTitle(line.Amount)" :disabled="!Number.isFinite(line.Amount)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(line.Amount) }}</span></template></help-tooltip><provenance-mark :result="line.amountResult" /></td>
                       <td>{{ plain(line.Accessibility) }}<provenance-mark :result="line.accessibilityResult" /></td>
                       <td class="text-right">{{ perYear(line.rate) }}<provenance-mark :result="line.rate" /></td>
                       <td class="text-right">{{ yearsText(line.lifetime) }}<provenance-mark :result="line.lifetime" /></td>
@@ -380,9 +370,6 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to pick where a civilian mining complex is likely to be worth founding: the list ranks the bodies that qualify first. A candidate is a surveyed body within reach of its star, with more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better and no colony on it that has people, an automated mine, a civilian or ex-civilian mining complex, a mass driver or orbital miners at work. A colony with none of these does not exclude its body. Orbital miners count while one of their modules is undamaged and their fleet is at the colony's body, assigned to it or to nothing. The race's own colonies and the alien colonies it knows are read; any other alien colony cannot be seen, so its body can still show as a candidate. A site is listed as possible and stays unknown if the amount or accessibility of such a deposit is not recorded, or if its colony's civilian installations are not fully recorded. The game's other conditions are not checked here. The headline order ranks mining potential, then accessibility, then amount. The optional longevity preference uses editable weights for a weighted mean of the reserve, accessibility and lifetime terms. The lifetime is how long the assumed complexes would take to dig out the qualifying deposits, the longest of them. Neither order is the game's choice of where a complex is founded, which follows its own scoring and a dice roll, and nothing here predicts it. A dash is a figure the save does not record or a field left blank, never 0, and its mark names what is missing.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare each system's civilian mining potential and the wealth its complexes move." elevation="1">
@@ -394,7 +381,7 @@
           </div>
           <section-guide topic="minerals.cmc-systems" />
           <div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
-          <v-data-table v-guide-anchor="'minerals.cmc-systems.table'" :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
+          <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -420,9 +407,6 @@
               <span :key="column" class="text-no-wrap">{{ isAvailable(item[`${column}Result`]) ? count(item[column]) : '—' }}<provenance-mark v-if="!isAvailable(item[`${column}Result`])" :result="item[`${column}Result`]" /></span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to see which of the race's systems could host a civilian mining complex and what the complexes of a system move in wealth. A system is listed when it holds a surveyed body with more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better within reach of its star and the body, or a colony of the race with a complex. Active counts the colonies of the race with a complex; available and blocked split the qualifying bodies without one: blocked where a colony on the body has people, an automated mine, a civilian or ex-civilian complex, a mass driver or orbital miners at work, or the race has banned the body. A known alien colony keeps a complex off under the same conditions; one the race has no record of cannot be seen, so its body can still show as available. The largest colony is the race's largest population there in millions, and the game founds a complex only in a system where a colony of the race holds more than 10 M people. Income and expenditure are a year's tax on the complexes and the year's cost of buying their output, the two civilian mining lines of the wealth ledger; the game charges and pays only for a complex that produces, so the ledger holds less over part of a year. The game's own tab reads the race's population records alone, counts a record with no orbital miners as keeping a complex off and reads neither mass drivers nor complexes; the rows here follow the founding rule, so a body holding only an empty colony is available here and blocked on the tab, and one with orbital miners at work is the other way round. A dash is a figure the save does not record, never 0, and its mark names what is missing.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
@@ -431,7 +415,7 @@
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="minerals.colonies" />
-          <v-data-table v-guide-anchor="'minerals.colonies.table'" :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
+          <v-data-table :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -442,7 +426,7 @@
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
             <template v-for="column in tonnageColumns" #[`item.${column}`]="{ item }">
-              <span :key="column" class="text-no-wrap" :class="{ 'text--secondary': !item[column] }" :title="exactTons(item.results[column])">{{ tons(item[column]) }}<provenance-mark v-if="unsure(item.results[column])" :result="item.results[column]" /></span>
+              <span :key="column" class="text-no-wrap" :class="{ 'text--secondary': !item[column] }"><help-tooltip :text="exactTons(item.results[column])" :disabled="!isAvailable(item.results[column])"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(item[column]) }}</span></template></help-tooltip><provenance-mark v-if="unsure(item.results[column])" :result="item.results[column]" /></span>
             </template>
             <template #[`item.driverSort`]="{ item }">
               <div v-if="item.colony.MassDrivers" class="py-2 wrap-cell">
@@ -456,7 +440,9 @@
                 <div class="text-no-wrap">
                   <v-icon small :color="stockStates[item.state].color" class="mr-1">{{ stockStates[item.state].icon }}</v-icon>{{ stockStates[item.state].label }}<provenance-mark v-if="unsure(item.stateResult)" :result="item.stateResult" />
                 </div>
-                <div v-if="item.stateNote" class="caption text--secondary wrap-cell" :title="item.stateTitle">{{ item.stateNote }}</div>
+                <help-tooltip v-if="item.stateNote" :text="item.stateTitle" :disabled="!item.stateTitle || item.stateTitle === item.stateNote">
+                  <template #activator="{ on, attrs }"><div class="caption text--secondary wrap-cell" v-bind="attrs" v-on="on">{{ item.stateNote }}</div></template>
+                </help-tooltip>
               </div>
             </template>
             <template #expanded-item="{ headers }">
@@ -476,7 +462,7 @@
                   <tbody>
                     <tr v-for="mineral in colonyDetail" :key="mineral.id">
                       <td class="font-weight-medium">{{ mineral.name }}</td>
-                      <td v-for="column in tonnageColumns" :key="column" class="text-right" :class="{ 'text--secondary': !mineral[column] }" :title="exactTons(mineral.results[column])">{{ tons(mineral[column]) }}<provenance-mark v-if="unsure(mineral.results[column])" :result="mineral.results[column]" /></td>
+                      <td v-for="column in tonnageColumns" :key="column" class="text-right" :class="{ 'text--secondary': !mineral[column] }"><help-tooltip :text="exactTons(mineral.results[column])" :disabled="!isAvailable(mineral.results[column])"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(mineral[column]) }}</span></template></help-tooltip><provenance-mark v-if="unsure(mineral.results[column])" :result="mineral.results[column]" /></td>
                       <td>
                         <div class="text-no-wrap"><v-icon small :color="stockStates[mineral.state || 'unknown'].color" class="mr-1">{{ stockStates[mineral.state || 'unknown'].icon }}</v-icon>{{ stockStates[mineral.state || 'unknown'].label }}<provenance-mark v-if="unsure(mineral.results.state)" :result="mineral.results.state" /></div>
                         <div v-if="mineral.advice" class="caption text--secondary">{{ mineral.advice }}<provenance-mark v-if="mineral.adviceRoute" rule="minerals.distance" /></div>
@@ -487,10 +473,6 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to find shortages and stock that can be moved. Freighters, load and unload to reserve orders and mass drivers move only what a colony holds above its reserve. Industrial projects and shipyards draw on the whole stock, reserve included, so a reserve keeps a queue's minerals from being carried off but never holds them back from it. A mass driver sends up to {{ count(MASS_DRIVER_TONS) }} t a year to the colony set as its destination, and nothing with none set; packets bound for a colony that is gone are lost. Queue needs are what the colony's industrial projects (paused and queued ones too) and shipyard tasks that build, repair or refit still need; a scrap task needs no minerals. Expand a colony for each mineral and the nearest colony with stock free to move.
-            A dash is a figure the save does not record, never 0: hover its mark for what is missing. A colony with nothing queued needs 0.
-          </div>
         </v-card>
 
         <v-card class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
@@ -502,7 +484,8 @@
             </span>
           </div>
           <section-guide topic="minerals.cmc-policy" />
-          <v-data-table v-guide-anchor="'minerals.cmc-policy.table'" :headers="policyHeaders" :items="policyRows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="policyTable.sortBy" :sort-desc.sync="policyTable.sortDesc" disable-pagination hide-default-footer no-data-text="No colony of the race has civilian mining complexes that produce.">
+          <div v-if="policyAudit.idle" class="selection-bar caption text--secondary">{{ counted(policyAudit.idle, 'colony', 'colonies') }} with idle complexes omitted (no charge or payout).</div>
+          <v-data-table :headers="policyHeaders" :items="policyRows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="policyTable.sortBy" :sort-desc.sync="policyTable.sortDesc" disable-pagination hide-default-footer no-data-text="No colony of the race has civilian mining complexes that produce.">
             <template v-for="(rule, column) in policyRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -518,7 +501,7 @@
             <template #[`item.outputSort`]="{ item }">
               <div class="py-2">
                 <div class="text-no-wrap">{{ item.complexes === null ? '—' : counted(item.complexes, 'complex', 'complexes') }}<provenance-mark v-if="!isAvailable(item.production)" :result="item.production" /></div>
-                <div class="caption text--secondary text-no-wrap" :title="isAvailable(item.output) ? `${count(item.output.value)} t a year` : describeResult(item.output)">{{ isAvailable(item.output) ? `${compact(item.output.value)} a year` : '—' }}<provenance-mark :result="item.output" /></div>
+                <div class="caption text--secondary text-no-wrap"><help-tooltip :text="`${count(item.output.value)} t a year`" :disabled="!isAvailable(item.output)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ isAvailable(item.output) ? `${compact(item.output.value)} a year` : '—' }}</span></template></help-tooltip><provenance-mark :result="item.output" /></div>
               </div>
             </template>
             <template #[`item.choiceSort`]="{ item }">
@@ -528,10 +511,14 @@
               </div>
             </template>
             <template #[`item.targetSort`]="{ item }">
-              <div class="py-2 wrap-cell policy-wrap" :title="item.target ? `From ${item.name} to ${item.destinationName || 'no destination'}` : null">
-                <div>{{ item.target ? `→ ${item.destinationName || 'no destination'}` : '→ —' }}</div>
-                <div class="caption" :class="targetClass(item)">{{ targetText(item) }}<provenance-mark :result="item.targetResult" /></div>
-              </div>
+              <help-tooltip :text="item.target ? `From ${item.name} to ${item.destinationName || 'no destination'}` : null" :disabled="!item.target">
+                <template #activator="{ on, attrs }">
+                  <div class="py-2 wrap-cell policy-wrap" v-bind="attrs" v-on="on">
+                    <div>{{ item.target ? `→ ${item.destinationName || 'no destination'}` : '→ —' }}</div>
+                    <div class="caption" :class="targetClass(item)">{{ targetText(item) }}<provenance-mark :result="item.targetResult" /></div>
+                  </div>
+                </template>
+              </help-tooltip>
             </template>
             <template #[`item.drivers`]="{ item }">
               <div class="py-2 text-no-wrap">
@@ -562,9 +549,6 @@
               </div>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Check where a bought output is shipped by mass driver and what holds the transfer back. A row is listed for each colony of the race whose civilian mining complexes produce, in every system whatever the view<span v-if="policyAudit.idle">; {{ counted(policyAudit.idle, 'colony', 'colonies') }} with complexes that produce nothing {{ policyAudit.idle === 1 ? 'is' : 'are' }} left out, as the game neither charges nor pays for them</span>. A bought output goes to the colony's stockpile, or by mass driver to its destination when that destination is valid. A taxed output reaches no stockpile, and a computer-run empire keeps its output at no charge. {{ policyRatesNote }} After other mining enters local stock, bought output first fills each mineral reserve; only the remainder leaves in a packet of its own whatever the source's drivers can send. A one-year remainder at held mining rates is set against the drivers' capacity, which limits the stock above the reserve, only where both are known. A destination the game never offers is invalid, and a missing mass driver at either end is listed apart. If switched is hypothetical, the choice is made in the game and nothing here changes the save. Acknowledging a taxed colony as intended is kept for the race and colony, can be withdrawn and leaves the row listed. A dash is a figure the save does not record, never 0. Hover its mark for what is missing.
-          </div>
         </v-card>
       </template>
     </v-container>
@@ -577,6 +561,8 @@ import { mapGetters } from 'vuex'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -664,7 +650,7 @@ const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.Populat
 
 export default {
   name: 'MineralsPage',
-  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     capabilityGates,
     countFormat,
@@ -1215,9 +1201,9 @@ export default {
     },
 
     potentialHint() {
-      const rule = 'A deposit scores 0 to 10 from its amount and accessibility: 20,000 t at accessibility 1 scores 5 and 100,000 t at 0.7 about 8, while at 0.1 it stays under 1 however large. Green from 7.5.'
+      const rule = '0 to 10 deposit score (20,000 t at 1.0 scores 5; 100,000 t at 0.7 scores ~8; green from 7.5).'
 
-      return this.focus ? rule : `The average over the 11 minerals, so a mineral the body lacks counts as 0. ${rule} Hover a value for its minerals.`
+      return this.focus ? rule : `Average across all 11 minerals (missing minerals count as 0). ${rule}`
     },
 
     colonyRows() {
@@ -1972,11 +1958,17 @@ export default {
 
 <style lang="scss">
 .minerals-page {
-  .toolbar {
+  .toolbar,
+  .toolbar-picks {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px 16px;
+  }
+
+  .toolbar-picks {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .tool {

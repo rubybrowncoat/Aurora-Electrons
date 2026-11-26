@@ -33,7 +33,8 @@ export default {
   beforeDestroy () { removeHelpSurface(this) },
   methods: {
     describedAttrs (attrs) {
-      const result = { ...attrs, 'data-help-trigger': '' }
+      const result = { ...attrs }
+      if (!this.disabled) result['data-help-trigger'] = ''
       delete result['aria-haspopup']
       delete result['aria-expanded']
       if (this.open) result['aria-describedby'] = [this.originalDescription, this.tooltipId].filter(Boolean).join(' ')

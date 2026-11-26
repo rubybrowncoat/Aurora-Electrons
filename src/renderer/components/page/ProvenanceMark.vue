@@ -1,6 +1,6 @@
 <template>
   <span v-if="mark" class="provenance-mark" :class="`provenance-mark--${kind}`" role="img" :aria-label="text">
-    <help-popover v-if="result || rule" :label="text" :tab-index="inTableCell ? -1 : 0" compact title="Provenance"><template #activator><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></template>{{ text }}</help-popover>
+    <help-popover v-if="result || rule" :label="text" :tab-index="inTableCell ? -1 : 0" compact :title="mark.label"><template #activator><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></template><div class="provenance-mark__popover"><div v-if="popoverNote">{{ popoverNote }}</div><div v-if="popoverAssumptions.length" class="provenance-mark__meta"><strong>Assumes:</strong> {{ popoverAssumptions.join('; ') }}</div><div v-if="popoverMissing.length" class="provenance-mark__meta"><strong>Missing:</strong> {{ popoverMissing.join(', ') }}</div></div></help-popover>
     <help-tooltip v-else :text="text" placement="bottom"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></span></template></help-tooltip>
   </span>
 </template>
@@ -45,6 +45,15 @@ export default {
     text() {
       return this.result ? describeResult(this.result) : this.rule ? describeRule(this.rule) : this.mark ? this.mark.meaning : ''
     },
+    popoverNote() {
+      return this.result ? this.result.rule.note : this.rule ? (getRule(this.rule) || {}).note || '' : ''
+    },
+    popoverAssumptions() {
+      return this.result ? this.result.assumptions : this.rule ? (getRule(this.rule) || {}).assumptions || [] : []
+    },
+    popoverMissing() {
+      return this.result ? this.result.inputs.missing : []
+    },
   },
   mounted() {
     // Repeated cell rules stay on the column's keyboard help; the icon remains clickable.
@@ -66,5 +75,16 @@ export default {
 
 .provenance-mark__label {
   font-size: 0.75rem;
+}
+
+.provenance-mark__popover {
+  display: grid;
+  gap: 6px;
+  white-space: normal;
+}
+
+.provenance-mark__meta {
+  color: var(--ae-muted);
+  font-size: calc(11px * var(--ae-font-scale));
 }
 </style>

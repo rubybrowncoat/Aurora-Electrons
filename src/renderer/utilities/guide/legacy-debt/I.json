@@ -1,106 +1,10 @@
 [
   {
-    "file": "components/notebook/WorldTags.vue",
-    "route": "shared:notebook",
-    "pattern": "title",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
     "file": "components/colonies/ColonistFloor.vue",
     "route": "shared:colonies",
     "pattern": "footer",
     "count": 1,
     "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
-  },
-  {
-    "file": "components/navigation/HistoryButtons.vue",
-    "route": "shared:navigation",
-    "pattern": "tooltip",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
-  },
-  {
-    "file": "components/navigation/PageTrail.vue",
-    "route": "shared:navigation",
-    "pattern": "title",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "components/navigation/SavePanel.vue",
-    "route": "shared:navigation",
-    "pattern": "footer",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
-  },
-  {
-    "file": "components/navigation/SavePanel.vue",
-    "route": "shared:navigation",
-    "pattern": "title",
-    "count": 2,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "components/navigation/SaveStatus.vue",
-    "route": "shared:navigation",
-    "pattern": "title",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "components/navigation/SectionFlyout.vue",
-    "route": "shared:navigation",
-    "pattern": "title",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "components/page/CapabilityState.vue",
-    "route": "shared:page",
-    "pattern": "footer",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
-  },
-  {
-    "file": "components/page/PageLink.vue",
-    "route": "shared:page",
-    "pattern": "title",
-    "count": 1,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "components/page/StatTiles.vue",
-    "route": "shared:page",
-    "pattern": "title",
-    "count": 2,
-    "owner": "integration",
-    "reason": "Existing explanatory title or component heading prop; feature owner must classify each before removing this entry."
-  },
-  {
-    "file": "pages/about.vue",
-    "route": "/about",
-    "pattern": "footer",
-    "count": 3,
-    "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
-  },
-  {
-    "file": "pages/settings.vue",
-    "route": "/settings",
-    "pattern": "footer",
-    "count": 4,
-    "owner": "integration",
-    "reason": "Unmigrated integration slice; no new occurrences permitted."
+    "reason": "Deferred to Slice B (/colony-outlook): mounted only on pages/colony-outlook.vue."
   }
 ]

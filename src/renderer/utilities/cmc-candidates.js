@@ -50,8 +50,8 @@ registerRule({
   units: 't/yr',
   verification: 'assumed',
   structure: ['the mining value of a civilian mining complex', 'the race\'s mine production', 'the accessibility of the deposit', 'the body\'s radiation level'],
-  note: 'What the assumed number of civilian mining complexes would dig a year from one deposit at its current accessibility, worked as the surface mining rows work it: the complexes times the mining value of one complex, cut to a whole number of mine equivalents, times the race\'s mine production times accessibility times the body\'s radiation modifier (1 less the radiation level over 10,000, never below 0). Hypothetical: no colony exists on the body, so no governor or sector bonus applies. Unknown while a figure of it is not recorded or the number of complexes is blank or rejected.',
-  assumptions: ['no governor or sector bonus applies, as no colony exists on a candidate body', 'every assumed complex works the deposit from now on'],
+  note: 'Estimated annual yield for the assumed number of civilian complexes on one deposit, factoring in race mining tech, accessibility, and body radiation.',
+  assumptions: ['no governor or sector bonus applies on an uninhabited body', 'assumed complexes mine continuously'],
 })
 
 registerRule({
@@ -60,8 +60,8 @@ registerRule({
   units: 'years',
   verification: 'assumed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility, HalfOriginalAmount, OriginalAcc'],
-  note: 'The years until the qualifying deposits of a candidate body are dug out at the assumed rate, the longest of them: the amount above half holds accessibility, then accessibility and output fall with what is left (the decline model of the Mineral Outlook). A body whose radiation leaves the complexes no output has a production lifetime of 0. A deposit whose half of the original amount or original accessibility is not recorded has no lifetime, and neither has a body with one.',
-  assumptions: ['the complexes never dig more than the assumed number', 'nothing else mines the deposits'],
+  note: 'Years for the assumed complexes to deplete the longest-lived qualifying deposit, accounting for accessibility decline below half original tonnage.',
+  assumptions: ['only the assumed complexes mine these deposits'],
 })
 
 registerRule({
@@ -70,7 +70,7 @@ registerRule({
   units: '0 to 1',
   verification: 'assumed',
   structure: ['the reserve, accessibility and lifetime of the candidate', 'the reserve reference and the lifetime horizon typed on the page'],
-  note: 'One term of the longevity preference, between 0 and 1: the reserve over the reference reserve, the accessibility itself, or the lifetime over the horizon, the first and last capped at 1. A player\'s own scale, not a game value.',
+  note: 'Normalized 0–1 score for one longevity factor (reserve against reference, accessibility, or lifetime against horizon).',
 })
 
 registerRule({
@@ -79,8 +79,8 @@ registerRule({
   units: '0 to 1',
   verification: 'assumed',
   structure: ['the terms of the candidate', 'the weights typed on the page'],
-  note: 'The longevity preference score: the weighted mean of the reserve, accessibility and lifetime terms, a term of weight 0 left out. A player\'s own ranking of candidates, not the game\'s selection of where a civilian mining complex is founded and not a prediction of it. Unknown when a weight is blank or rejected, when the weights are all 0, or when a term of weight above 0 is unknown.',
-  assumptions: ['the weights typed on the page', 'a candidate is ranked on its qualifying deposits alone'],
+  note: 'Weighted mean of reserve, accessibility, and lifetime scores; a custom player ranking rather than Aurora\'s own founding selection roll.',
+  assumptions: ['longevity weights set above', 'scored on qualifying Duranium and Gallicite deposits'],
 })
 
 export const RANKINGS = Object.freeze([

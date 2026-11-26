@@ -1,34 +1,25 @@
 <template>
   <div>
     <v-container fluid class="planner-page" :style="sectionColors">
-      <div class="toolbar">
-        <div class="tool tool--species">
-          <div class="tool__label caption text--secondary">Species<provenance-mark v-if="speciesPopulationGap" :result="speciesPopulationGap" /></div>
-          <v-autocomplete v-model="selectedSpeciesId" :items="speciesItems" item-text="text" item-value="value" aria-label="Species" dense outlined hide-details />
-        </div>
-        <div class="tool">
-          <div class="tool__label caption text--secondary">Goal</div>
-          <v-btn-toggle v-model="goal" mandatory dense>
-            <v-tooltip v-for="option in goals" :key="option.id" bottom>
-              <template #activator="{ on }">
-                <v-btn :value="option.id" small v-on="on"><v-icon small left>{{ option.icon }}</v-icon>{{ option.label }}</v-btn>
-              </template>
-              <span>{{ option.hint }}</span>
-            </v-tooltip>
-          </v-btn-toggle>
-        </div>
-        <div class="tool tool--terraformers">
-          <div class="tool__label caption text--secondary">Terraformers<provenance-mark :result="terraformResult" /></div>
-          <v-text-field v-model.number="terraformers" type="number" min="1" aria-label="Terraformers" :rules="[rules.required, rules.positive]" dense outlined hide-details="auto">
-            <template #append>
-              <v-tooltip bottom max-width="260">
-                <template #activator="{ on }">
-                  <v-icon small v-on="on">mdi-information-outline</v-icon>
-                </template>
-                <span>Terraforming: {{ terraformerHint }}</span>
-              </v-tooltip>
-            </template>
-          </v-text-field>
+      <div class="toolbar" data-guide-host>
+        <section-guide topic="habitability.toolbar" />
+        <div v-guide-anchor="'habitability.toolbar.goal'" class="tool-group">
+          <div class="tool tool--species">
+            <div class="tool__label caption text--secondary">Species<provenance-mark v-if="speciesPopulationGap" :result="speciesPopulationGap" /></div>
+            <v-autocomplete v-model="selectedSpeciesId" :items="speciesItems" item-text="text" item-value="value" aria-label="Species" dense outlined hide-details />
+          </div>
+          <div class="tool">
+            <div class="tool__label caption text--secondary">Goal</div>
+            <v-btn-toggle v-model="goal" mandatory dense>
+              <help-tooltip v-for="option in goals" :key="option.id" :text="option.hint">
+                <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on"><v-icon small left>{{ option.icon }}</v-icon>{{ option.label }}</v-btn></template>
+              </help-tooltip>
+            </v-btn-toggle>
+          </div>
+          <div class="tool tool--terraformers">
+            <div class="tool__label caption text--secondary d-flex align-center">Terraformers<provenance-mark :result="terraformResult" /><help-marker subject="Terraformers" :text="`Terraforming: ${terraformerHint}`" /></div>
+            <v-text-field v-model.number="terraformers" type="number" min="1" aria-label="Terraformers" :rules="[rules.required, rules.positive]" dense outlined hide-details="auto" />
+          </div>
         </div>
         <div class="tool tool--systems">
           <div class="tool__label caption text--secondary">Active systems</div>
@@ -63,7 +54,7 @@
           <div class="tool__buttons">
             <v-menu offset-y :close-on-content-click="false">
               <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Filters" v-bind="attrs" v-on="on"><v-icon small left>mdi-filter-variant</v-icon><span class="tool__btn-label">Filters</span><span v-if="activeFilterCount">&nbsp;({{ activeFilterCount }})</span></v-btn>
+                <v-btn v-guide-anchor="'habitability.toolbar.filters'" outlined aria-label="Filters" v-bind="attrs" v-on="on"><v-icon small left>mdi-filter-variant</v-icon><span class="tool__btn-label">Filters</span><span v-if="activeFilterCount">&nbsp;({{ activeFilterCount }})</span></v-btn>
               </template>
               <v-list dense>
                 <v-list-item v-for="filter in filterOptions" :key="filter.key">
@@ -75,67 +66,63 @@
                 </v-list-item>
               </v-list>
             </v-menu>
-            <v-menu offset-y left :close-on-content-click="false" max-width="520">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Ranking" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon><span class="tool__btn-label">Ranking</span></v-btn>
-              </template>
-              <v-card class="pa-4 planner-menu" :style="sectionColors">
-                <div class="subtitle-2 mb-1">How targets are ranked</div>
-                <div class="caption text--secondary mb-3">
-                  A body's worth is its prize (the people it holds, what its deposits are worth, or both), times three discounts that each halve it at the scale below: colony cost (before the race's colonisation tech, so the scale means the same for every race), years of terraforming, and AU from the nearest colony. A plan that drains surface water counts its minimum years, the terraformers' time, so its discount is the most that plan can earn. A plan that raises the pressure or the surface water to damp the seasons of an eccentric orbit counts that work, and its years, like any other step. Only a place to settle that holds the smallest colony or has deposits worth mining is ranked, and a target is "best" from {{ bestScore }}% of the top one. The defaults work as they are.
-                </div>
-                <v-row dense>
-                  <v-col v-for="field in rankingFields" :key="field.key" cols="12" sm="6">
-                    <v-text-field :value="ranking[field.key]" type="number" min="0" :label="field.label" :hint="field.hint" persistent-hint dense outlined @change="(value) => setRanking(field.key, value)" />
-                  </v-col>
-                </v-row>
-                <div class="caption text--secondary mt-2 mb-1">Mineral weights. Each deposit's value (the game's own: accessibility, raised for a big deposit) is multiplied by its weight and by how short the race is of that mineral.</div>
-                <v-row dense>
-                  <v-col v-for="mineral in minerals" :key="mineral.id" cols="6" sm="4">
-                    <v-text-field :value="ranking.weights[mineral.id]" type="number" min="0" step="0.05" :label="mineral.name" :hint="scarcityHint(mineral.id)" persistent-hint dense outlined @change="(value) => setWeight(mineral.id, value)" />
-                  </v-col>
-                </v-row>
-                <v-btn text small class="mt-2" @click="resetRanking">Reset ranking</v-btn>
-              </v-card>
-            </v-menu>
-            <v-menu offset-y left :close-on-content-click="false" max-width="520">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Transit" v-bind="attrs" v-on="on"><v-icon small left>mdi-transit-connection-variant</v-icon><span class="tool__btn-label">Transit</span></v-btn>
-              </template>
-              <v-card class="pa-4 planner-menu" :style="sectionColors">
-                <div class="subtitle-2 mb-1">How transit is estimated<provenance-mark rule="habitability.transitSpeed" /></div>
-                <div class="caption text--secondary mb-3">
-                  The Transit column estimates one representative ship flying one way from the nearest colony with people to a body, by the shortest route over the jump points the race has explored. The speed and the drive are chosen here and never reveal a system or a jump point the race has not found. Planets, moons and the colonies on them keep moving, so every leg inside a system is as saved. Military restriction, danger and alien systems are not applied.
-                </div>
-                <v-row dense>
-                  <v-col cols="12" sm="6">
-                    <v-text-field :value="transitSpeed" type="number" min="0" label="Speed (km/s)" hint="Blank: no time, only jumps and distance" persistent-hint :rules="[rules.speed]" dense outlined @change="setTransitSpeed" />
-                  </v-col>
-                  <v-col cols="12" sm="6">
-                    <v-autocomplete :value="pickedClass" :items="transitClassItems" item-text="text" item-value="id" label="Take from a ship class" :hint="transitClassItems.length ? 'Its top speed and whether its own jump drive carries it' : 'The race has no ship that moves'" persistent-hint :disabled="!transitClassItems.length" dense outlined @change="takeClass" />
-                  </v-col>
-                </v-row>
-                <div class="tool__label caption text--secondary mt-2">Crossing jump points</div>
-                <v-btn-toggle v-model="transitDrive" mandatory dense>
-                  <v-tooltip v-for="option in drives" :key="option.id" bottom max-width="300">
-                    <template #activator="{ on }">
-                      <v-btn :value="option.id" small v-on="on">{{ option.label }}</v-btn>
-                    </template>
-                    <span>{{ option.hint }}</span>
-                  </v-tooltip>
-                </v-btn-toggle>
-                <v-switch v-model="transitLagrange" label="Jump between Lagrange points when shorter" dense hide-details class="mt-3" />
-                <div class="tool__label caption text--secondary mt-2">Sort the Transit column by</div>
-                <v-btn-toggle v-model="transitSort" mandatory dense>
-                  <v-tooltip v-for="option in transitSorts" :key="option.id" bottom max-width="300">
-                    <template #activator="{ on }">
-                      <v-btn :value="option.id" small v-on="on">{{ option.label }}</v-btn>
-                    </template>
-                    <span>{{ option.hint }}</span>
-                  </v-tooltip>
-                </v-btn-toggle>
-              </v-card>
-            </v-menu>
+            <span v-guide-anchor="'habitability.toolbar.ranking'" class="tool__btn-group">
+              <v-menu offset-y left :close-on-content-click="false" max-width="520">
+                <template #activator="{ on, attrs }">
+                  <v-btn outlined aria-label="Ranking" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon><span class="tool__btn-label">Ranking</span></v-btn>
+                </template>
+                <v-card class="pa-4 planner-menu" :style="sectionColors">
+                  <div class="subtitle-2 mb-1">How targets are ranked</div>
+                  <div class="caption text--secondary mb-3">
+                    Targets are scored from population capacity, surveyed mineral value, or both, discounted by pre-skill colony cost, terraforming duration, and distance from the nearest colony. A plan that drains surface water counts its minimum years, the terraformers' time, so its discount is the most that plan can earn. Only bodies above the minimum colony size, mining threshold, or civilian complex requirements receive a rank; best targets score at least {{ bestScore }}% of the top candidate.
+                  </div>
+                  <v-row dense>
+                    <v-col v-for="field in rankingFields" :key="field.key" cols="12" sm="6">
+                      <v-text-field :value="ranking[field.key]" type="number" min="0" :label="field.label" :hint="field.hint" persistent-hint dense outlined @change="(value) => setRanking(field.key, value)" />
+                    </v-col>
+                  </v-row>
+                  <div class="caption text--secondary mt-2 mb-1">Mineral weights. Each deposit's value (the game's own: accessibility, raised for a big deposit) is multiplied by its weight and by how short the race is of that mineral.</div>
+                  <v-row dense>
+                    <v-col v-for="mineral in minerals" :key="mineral.id" cols="6" sm="4">
+                      <v-text-field :value="ranking.weights[mineral.id]" type="number" min="0" step="0.05" :label="mineral.name" :hint="scarcityHint(mineral.id)" persistent-hint dense outlined @change="(value) => setWeight(mineral.id, value)" />
+                    </v-col>
+                  </v-row>
+                  <v-btn text small class="mt-2" @click="resetRanking">Reset ranking</v-btn>
+                </v-card>
+              </v-menu>
+              <v-menu offset-y left :close-on-content-click="false" max-width="520">
+                <template #activator="{ on, attrs }">
+                  <v-btn outlined aria-label="Transit" v-bind="attrs" v-on="on"><v-icon small left>mdi-transit-connection-variant</v-icon><span class="tool__btn-label">Transit</span></v-btn>
+                </template>
+                <v-card class="pa-4 planner-menu" :style="sectionColors">
+                  <div class="subtitle-2 mb-1">How transit is estimated<provenance-mark rule="habitability.transitSpeed" /></div>
+                  <div class="caption text--secondary mb-3">
+                    The Transit column estimates one representative ship flying one way from the nearest colony with people to a body, by the shortest route over the jump points the race has explored. The speed and the drive are chosen here and never reveal a system or a jump point the race has not found. Planets, moons and the colonies on them keep moving, so every leg inside a system is as saved. Military restriction, danger and alien systems are not applied.
+                  </div>
+                  <v-row dense>
+                    <v-col cols="12" sm="6">
+                      <v-text-field :value="transitSpeed" type="number" min="0" label="Speed (km/s)" hint="Blank: no time, only jumps and distance" persistent-hint :rules="[rules.speed]" dense outlined @change="setTransitSpeed" />
+                    </v-col>
+                    <v-col cols="12" sm="6">
+                      <v-autocomplete :value="pickedClass" :items="transitClassItems" item-text="text" item-value="id" label="Take from a ship class" :hint="transitClassItems.length ? 'Its top speed and whether its own jump drive carries it' : 'The race has no ship that moves'" persistent-hint :disabled="!transitClassItems.length" dense outlined @change="takeClass" />
+                    </v-col>
+                  </v-row>
+                  <div class="tool__label caption text--secondary mt-2">Crossing jump points</div>
+                  <v-btn-toggle v-model="transitDrive" mandatory dense>
+                    <help-tooltip v-for="option in drives" :key="option.id" :text="option.hint">
+                      <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
+                    </help-tooltip>
+                  </v-btn-toggle>
+                  <v-switch v-model="transitLagrange" label="Jump between Lagrange points when shorter" dense hide-details class="mt-3" />
+                  <div class="tool__label caption text--secondary mt-2">Sort the Transit column by</div>
+                  <v-btn-toggle v-model="transitSort" mandatory dense>
+                    <help-tooltip v-for="option in transitSorts" :key="option.id" :text="option.hint">
+                      <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
+                    </help-tooltip>
+                  </v-btn-toggle>
+                </v-card>
+              </v-menu>
+            </span>
             <v-menu offset-y left :close-on-content-click="false" max-width="640">
               <template #activator="{ on, attrs }">
                 <v-btn outlined aria-label="Plan states" v-bind="attrs" v-on="on"><v-icon small left>mdi-help-circle-outline</v-icon><span class="tool__btn-label">Plan states</span></v-btn>
@@ -163,12 +150,9 @@
       <v-row dense align="center" class="mt-1">
         <v-col cols="12" class="d-flex align-center flex-wrap view-row">
           <v-btn-toggle v-model="view" mandatory dense class="mr-4">
-            <v-tooltip v-for="option in viewOptions" :key="option.id" bottom max-width="300">
-              <template #activator="{ on }">
-                <v-btn :value="option.id" small v-on="on">{{ option.label }}<span class="view-count">{{ countOf(viewCounts, option.id) }}</span></v-btn>
-              </template>
-              <span>{{ option.hint }}</span>
-            </v-tooltip>
+            <help-tooltip v-for="option in viewOptions" :key="option.id" :text="option.hint">
+              <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}<span class="view-count">{{ countOf(viewCounts, option.id) }}</span></v-btn></template>
+            </help-tooltip>
           </v-btn-toggle>
           <provenance-mark :result="countsResult" class="mr-3" />
           <span class="tool__label caption text--secondary mr-3">Show</span>
@@ -198,20 +182,27 @@
 
       <colony-worksheet v-if="ready && rows && speciesRows.length && selectedBodies.length" :selection="selectedBodies" :rows="rows" :species="speciesRows" :loading="$asyncComputed.assessed.updating || $asyncComputed.rows.updating" />
 
-      <v-card v-if="ready && rows && speciesRows.length" class="mt-3" elevation="2">
+      <v-card v-if="ready && rows && speciesRows.length" class="panel mt-3" data-summary="Rank and compare candidate bodies by colony cost, population limit, mineral value, and transit time." elevation="2">
+        <div class="panel-head">
+          <span>Colonization candidates</span>
+          <span class="caption text--secondary">{{ summaryLine }}</span>
+        </div>
+        <section-guide topic="habitability.bodies" />
         <v-data-table :loading="$asyncComputed.assessed.updating || $asyncComputed.rows.updating" :headers="headers" :items="tableItems" item-key="id" :expanded.sync="expandedRows" show-expand :custom-sort="sortItems" :sort-by.sync="table.sortBy" :sort-desc.sync="table.sortDesc" :items-per-page.sync="table.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
           <template #[`item.data-table-expand`]="{ item, isExpanded, expand }">
             <td class="text-no-wrap">
-              <v-btn v-if="isSelected(item.body)" :color="tone('selected')" icon small @click.stop="deselect(item.body)"><v-icon>mdi-playlist-remove</v-icon></v-btn>
-              <v-btn v-else icon small @click.stop="select(item.body)"><v-icon>mdi-playlist-plus</v-icon></v-btn>
-              <v-btn icon small @click.stop="expand(!isExpanded)"><v-icon>{{ isExpanded ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn>
+              <v-btn v-if="isSelected(item.body)" :color="tone('selected')" icon small aria-label="Remove from comparison" @click.stop="deselect(item.body)"><v-icon>mdi-playlist-remove</v-icon></v-btn>
+              <v-btn v-else icon small aria-label="Add to comparison" @click.stop="select(item.body)"><v-icon>mdi-playlist-plus</v-icon></v-btn>
+              <v-btn icon small :aria-label="isExpanded ? 'Collapse body detail' : 'Expand body detail'" @click.stop="expand(!isExpanded)"><v-icon>{{ isExpanded ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn>
             </td>
           </template>
 
           <template #[`item.sortRank`]="{ item }">
             <div v-if="item.row.rank" class="rank-cell">
               <span class="rank-number">{{ item.row.rank }}</span>
-              <span class="score-meter" :title="`Worth ${roundToDecimal(item.row.score, 0)}% of the best target`"><i :style="{ width: `${item.row.score}%` }" /></span>
+              <help-tooltip :text="`Rank score: ${roundToDecimal(item.row.score, 0)}% of best target`">
+                <template #activator="{ on, attrs }"><span class="score-meter" v-bind="attrs" v-on="on"><i :style="{ width: `${item.row.score}%` }" /></span></template>
+              </help-tooltip>
               <provenance-mark :result="provenanceOf(item.row).score" />
             </div>
             <span v-else-if="item.row.unknown.length" class="caption text--secondary">—<provenance-mark :result="provenanceOf(item.row).score" /></span>
@@ -233,12 +224,9 @@
           </template>
 
           <template #[`item.stateOrder`]="{ item }">
-            <v-tooltip top max-width="360">
-              <template #activator="{ on }">
-                <v-chip small label :color="tone(item.row.state.color)" :dark="item.row.state.target" :outlined="!item.row.state.target" class="plan-chip" v-on="on"><v-icon x-small left>{{ item.row.state.icon }}</v-icon>{{ item.row.state.chip(item.row.facts) }}</v-chip>
-              </template>
-              <span>{{ stateTooltip(item.row) }}</span>
-            </v-tooltip>
+            <help-tooltip :text="stateTooltip(item.row)">
+              <template #activator="{ on, attrs }"><v-chip small label :color="tone(item.row.state.color)" :dark="item.row.state.target" :outlined="!item.row.state.target" class="plan-chip" v-bind="attrs" v-on="on"><v-icon x-small left>{{ item.row.state.icon }}</v-icon>{{ item.row.state.chip(item.row.facts) }}</v-chip></template>
+            </help-tooltip>
             <provenance-mark v-if="item.row.unknown.length" :result="provenanceOf(item.row).score" />
             <provenance-mark v-else-if="showsInfrastructure(item.row)" :result="provenanceOf(item.row).infrastructure" />
           </template>
@@ -248,17 +236,21 @@
               <span class="text--secondary">—</span><provenance-mark :result="provenanceOf(item.row).cost" />
             </template>
             <template v-else-if="item.best.strategy !== 'none'">
-              <v-tooltip top>
-                <template #activator="{ on }">
-                  <span class="text-no-wrap" v-on="on">
-                    <template v-if="item.best.strategy === 'terraform'"><span class="text--secondary">{{ costText(item.best.assessment.cost.worst) }}</span> → </template>{{ costText(item.best.cost) }}<span v-if="item.best.gravityClass" class="caption" :title="gravityText(item.best.gravityClass)" data-cell="gravity-class"> {{ item.best.gravityClass }}</span>
+              <help-tooltip :text="costTooltip(item.best)">
+                <template #activator="{ on, attrs }">
+                  <span class="text-no-wrap" v-bind="attrs" v-on="on">
+                    <template v-if="item.best.strategy === 'terraform'"><span class="text--secondary">{{ costText(item.best.assessment.cost.worst) }}</span> → </template>{{ costText(item.best.cost) }}
                   </span>
                 </template>
-                <span>{{ costTooltip(item.best) }}</span>
-              </v-tooltip>
+              </help-tooltip>
+              <help-tooltip v-if="item.best.gravityClass" :text="gravityText(item.best.gravityClass)">
+                <template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.best.gravityClass }}</span></template>
+              </help-tooltip>
               <provenance-mark :result="provenanceOf(item.row).cost" />
             </template>
-            <span v-else class="text--secondary" :title="item.best.assessment.cost.reason">N/A</span>
+            <help-tooltip v-else :text="item.best.assessment.cost.reason">
+              <template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">N/A</span></template>
+            </help-tooltip>
           </template>
 
           <template #[`item.capacityValue`]="{ item }">
@@ -273,39 +265,27 @@
 
           <template #[`item.mineralValue`]="{ item }">
             <div v-if="item.row.minerals.surveyed" class="text-no-wrap">
-              <v-tooltip v-if="item.row.minerals.deposits" top max-width="360">
-                <template #activator="{ on }">
-                  <span class="mineral-score" :class="{ 'mineral-high': item.row.minerals.rich }" v-on="on">{{ item.row.minerals.value === null ? '—' : roundToDecimal(item.row.minerals.value, 1) }}</span>
-                </template>
-                <span>{{ mineralTooltip(item.row) }}</span>
-              </v-tooltip>
+              <help-tooltip v-if="item.row.minerals.deposits" :text="mineralTooltip(item.row)">
+                <template #activator="{ on, attrs }"><span class="mineral-score" :class="{ 'mineral-high': item.row.minerals.rich }" v-bind="attrs" v-on="on">{{ item.row.minerals.value === null ? '—' : roundToDecimal(item.row.minerals.value, 1) }}</span></template>
+              </help-tooltip>
               <span v-else class="text--secondary">None</span>
               <provenance-mark v-if="item.row.minerals.deposits" :result="provenanceOf(item.row).minerals" />
               <v-chip v-if="item.row.minerals.rich" x-small label :color="tone('rich')" dark class="ml-1">Rich</v-chip>
-              <v-tooltip v-if="item.row.minerals.cmc.length" top max-width="340">
-                <template #activator="{ on }">
-                  <v-chip x-small label outlined class="ml-1" v-on="on">CMC</v-chip>
-                </template>
-                <span>Qualifies for a civilian mining complex with {{ item.row.minerals.cmc.join(', ') }}. {{ cmcNote(item.row) }}</span>
-              </v-tooltip>
+              <help-tooltip v-if="item.row.minerals.cmc.length" :text="cmcTooltip(item.row)">
+                <template #activator="{ on, attrs }"><v-chip x-small label outlined class="ml-1" v-bind="attrs" v-on="on">CMC</v-chip></template>
+              </help-tooltip>
               <span v-if="item.row.minerals.deposits" class="caption text--secondary d-block mineral-note">{{ item.row.minerals.total === null ? '—' : compactTons(item.row.minerals.total) }}<template v-if="scarceNames(item.row)"> · short of {{ scarceNames(item.row) }}</template></span>
             </div>
-            <v-tooltip v-else top>
-              <template #activator="{ on }">
-                <span :style="{ color: tone('unsurveyed') }" v-on="on">Unsurveyed</span>
-              </template>
-              <span>{{ groundSurveyText(item.body) }}</span>
-            </v-tooltip>
+            <help-tooltip v-else :text="groundSurveyText(item.body)">
+              <template #activator="{ on, attrs }"><span :style="{ color: tone('unsurveyed') }" v-bind="attrs" v-on="on">Unsurveyed</span></template>
+            </help-tooltip>
           </template>
 
           <template #[`item.distanceValue`]="{ item }">
             <div v-if="item.row.distance" class="d-flex align-start">
-              <v-tooltip top max-width="320">
-                <template #activator="{ on }">
-                  <span class="text-no-wrap" v-on="on">{{ roundToDecimal(item.row.distance.au, 1) }} AU<span class="caption text--secondary d-block">{{ item.row.distance.jumps }} {{ item.row.distance.jumps === 1 ? 'jump' : 'jumps' }}</span></span>
-                </template>
-                <span>{{ distanceTooltip(item.row) }}</span>
-              </v-tooltip>
+              <help-tooltip :text="distanceTooltip(item.row)">
+                <template #activator="{ on, attrs }"><span class="text-no-wrap" v-bind="attrs" v-on="on">{{ roundToDecimal(item.row.distance.au, 1) }} AU<span class="caption text--secondary d-block">{{ item.row.distance.jumps }} {{ item.row.distance.jumps === 1 ? 'jump' : 'jumps' }}</span></span></template>
+              </help-tooltip>
               <provenance-mark :result="provenanceOf(item.row).distance" />
             </div>
             <template v-else>
@@ -315,35 +295,24 @@
 
           <template #[`item.transitValue`]="{ item }">
             <div class="d-flex align-start">
-              <v-tooltip top max-width="360">
-                <template #activator="{ on }">
-                  <span class="text-no-wrap" v-on="on">
+              <help-tooltip :text="transitTooltip(item.transit)">
+                <template #activator="{ on, attrs }">
+                  <span class="text-no-wrap" v-bind="attrs" v-on="on">
                     <template v-if="item.transit.state === 'routed'"><span v-if="item.transit.days === null" class="text--secondary">No speed</span><template v-else>{{ flyTime(item.transit.days) }}</template><span class="caption text--secondary d-block">{{ transitCaption(item.transit) }}<provenance-mark :result="item.transit.results.route" /></span></template>
                     <template v-else>—<span class="caption text--secondary d-block">{{ transitStateText[item.transit.state] }}</span></template>
                   </span>
                 </template>
-                <span>{{ transitTooltip(item.transit) }}</span>
-              </v-tooltip>
+              </help-tooltip>
               <provenance-mark :result="item.transit.results.time" />
             </div>
           </template>
 
           <template #[`header.sortRank`]="{ header }">
-            <v-tooltip top max-width="320">
-              <template #activator="{ on }">
-                <span v-on="on">{{ header.text }}<sup>(?)</sup></span>
-              </template>
-              <span>Targets are ranked for the chosen goal. The bar is each target's worth against the best one. Colonies, alien colonies, bodies no species can live on and bodies too small to be worth the trip are not ranked.</span>
-            </v-tooltip>
+            <span>{{ header.text }}<help-marker :subject="header.text" text="Ranks candidate bodies for the selected goal. The bar shows each target's score relative to the top target; settled colonies, alien colonies, uninhabitable bodies, and very small deposits stay unranked." /></span>
           </template>
 
           <template #[`header.transitValue`]="{ header }">
-            <v-tooltip top max-width="340">
-              <template #activator="{ on }">
-                <span v-on="on">{{ header.text }}<sup>(?)</sup></span>
-              </template>
-              <span>One representative ship flying one way from the nearest colony with people ({{ transitBasisText }}). Sorting this column orders by {{ transitSortLabel }}. A body with no explored route the ship can fly, or with no speed set for the time, is unknown and sorts last. Set the basis under Transit.</span>
-            </v-tooltip>
+            <span>{{ header.text }}<help-marker :subject="header.text" :text="transitHeaderHelp" /></span>
           </template>
 
           <template #expanded-item="{ item }">
@@ -359,17 +328,21 @@
 </template>
 
 <script>
-import Vue from 'vue'
 import { mapGetters } from 'vuex'
 
 import { sectionStyle } from '../components/navigation/section-style'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import BodyDetail from '../components/planner/BodyDetail.vue'
 import ColonyWorksheet from '../components/planner/ColonyWorksheet.vue'
+import SystemSelect from '../components/planner/SystemSelect.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance, toneColor } from '../utilities/appearance'
@@ -377,6 +350,7 @@ import { areSetsEqual } from '../utilities/generic'
 import { systemBodyName } from '../utilities/aurora'
 import { people } from '../utilities/colonies'
 import { GRAVITY_CLASSES } from '../utilities/habitability'
+import { HABITABILITY_TOPICS } from '../utilities/guide/habitability'
 import { assessBodies, BEST_TARGET_SCORE, cmcNote, GOALS, NO_CMC_RULES, normaliseRanking, NO_OUTLOOK, rankBodies, rowProvenance, terraformCapacityResult, UNKNOWN_STATE } from '../utilities/colonization'
 import { loadBodies, loadCmcRules, loadGases, loadLagrangePoints, loadMineralOutlook, loadRaceRules, loadRoutes, loadSpecies, loadTransitClasses, NO_RACE_RULES, speciesPopulationResult } from '../utilities/colonization-data'
 import { bodyReference, linkTo, queryBodies, queryIds } from '../utilities/deep-links'
@@ -447,32 +421,16 @@ const VIEWS = [
   { id: 'other', label: 'Other bodies', hint: 'Everything else: alien colonies, bodies nobody can live on, bodies too small or poor to be worth the trip, and bodies whose state is unknown for lack of figures', has: (row) => !row.rank && !row.settled },
 ]
 
-// System IDs are numbers; Vuetify's general selection search scans every item for every selected system.
-const SystemSelect = {
-  extends: Vue.component('VAutocomplete'),
-  methods: {
-    setSelectedItems() {
-      const { allItems, internalValue } = this
-      const byId = new Map(allItems.map((item) => [item.SystemID, item]))
-
-      this.selectedItems = (Array.isArray(internalValue) ? internalValue : [internalValue]).filter((id) => byId.has(id)).map((id) => byId.get(id))
-
-      if (!this.isFocused) {
-        this.setSearch()
-      }
-    },
-  },
-}
-
 // The page's reads and what it works out of them stay with the save (query-cache.js `derive`) until the save or an input changes. Each `inputs` entry is what the result depends on; `derive` keeps nothing whose result and inputs together pass its cap, so a huge save's assessment and ranking are worked out but not kept.
 const kept = (vm, slot, inputs, compute) => derive(vm.database, `planner.${slot}`, inputs, compute)
 
 export default {
-  components: { BodyDetail, ColonyWorksheet, LoadState, ProvenanceMark, SystemSelect },
+  components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SystemSelect },
   mixins: [
     capabilityGates,
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       selectedSpeciesId: { key: 'habitabilitySpecies', default: null, scope: 'race' },
@@ -492,6 +450,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: HABITABILITY_TOPICS,
       pageSizes: PAGE_SIZES,
       expandedRows: [],
       detailSpecies: {},
@@ -615,6 +574,9 @@ export default {
     },
     transitSortLabel() {
       return TRANSIT_SORTS.find((option) => option.id === this.transitSort).label.toLowerCase()
+    },
+    transitHeaderHelp() {
+      return `One-way travel estimate from the nearest populated colony (${this.transitBasisText}), sorted by ${this.transitSortLabel}. Unexplored routes or unset speeds sort last.`
     },
     // The estimate of a body's trip: a new one whenever the speed, the drive or Lagrange routing changes. It searches only the jump points the race has charted and explored, whatever the basis.
     transitOf() {
@@ -1024,6 +986,9 @@ export default {
     cmcNote(row) {
       return cmcNote(row.cmcSite)
     },
+    cmcTooltip(row) {
+      return `Qualifies for a civilian mining complex with ${row.minerals.cmc.join(', ')}. ${this.cmcNote(row)}`
+    },
     groundSurveyText(body) {
       return `No geological survey by the race yet. Ground survey potential: ${GROUND_SURVEY[body.GroundMineralSurvey] || 'unknown'}.`
     },
@@ -1185,11 +1150,17 @@ export default {
 <style lang="scss">
 .planner-page {
   // One density for the controls above the table: every field, toggle and button is 40 px tall, each field has its label above it in the same caption style, and the buttons, which carry their own label, sit on the fields' bottom edge.
-  .toolbar {
+  .toolbar,
+  .tool-group {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px 16px;
+  }
+
+  .tool__btn-group {
+    display: inline-flex;
+    gap: 8px;
   }
 
   .tool {

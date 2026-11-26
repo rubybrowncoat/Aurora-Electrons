@@ -1781,7 +1781,7 @@ const MUTANTS = [
   { name: 'the saves at the boundaries count as observed between them', target: 'digest', find: 'snapshot.t > from.t && snapshot.t < to.t', replace: 'snapshot.t >= from.t && snapshot.t <= to.t', fails: ['gaps-coverage', 'gaps-net'] },
   { name: 'the longest stretch is the shortest', target: 'digest', find: 'Math.max(...gaps.map((gap) => gap.seconds))', replace: 'Math.min(...gaps.map((gap) => gap.seconds))', fails: ['gaps-coverage', 'gaps-net'] },
   { name: 'the increments of the ledger are the later count', target: 'digest', find: 'increments: spans ? to.chain.n - from.chain.n : null', replace: 'increments: spans ? to.chain.n : null', fails: ['gaps-coverage', 'gaps-net'] },
-  { name: 'the coverage no longer says that only the net change is shown', target: 'digest', find: 'text: \'Only the net change over each stretch is shown; anything that began and ended inside one is not.\' }', replace: 'text: \'\' }', fails: ['gaps-net'] },
+  { name: 'the coverage no longer says that only the net change is shown', target: 'digest', find: 'text: \'Only net changes over each gap are shown.\' }', replace: 'text: \'\' }', fails: ['gaps-net'] },
   { name: 'a save without a ledger witness is not disclosed', target: 'digest', find: 'increments: coverage.increments, text:', replace: 'increments: coverage.increments ?? 0, text:', fails: ['gaps-net'] },
   { name: 'a thinned history is not disclosed', target: 'digest', find: 'if (coverage.thinning === \'unknown\') {', replace: 'if (false) {', fails: ['gaps-net'] },
   { name: 'an open save before the boundary is compared', target: 'digest', find: 'if (to.t < from.t) {', replace: 'if (false) {', fails: ['rewound'] },

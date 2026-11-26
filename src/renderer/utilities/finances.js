@@ -19,7 +19,7 @@ registerRule({
   units: 'wealth',
   verification: 'confirmed',
   structure: ['FCT_Race.WealthPoints'],
-  note: 'The race\'s stored treasury, shown as saved. A save whose treasury is empty gives no figure, not a treasury of 0.',
+  note: 'Current race treasury as stored in the save. Blank means no figure is recorded rather than 0.',
 })
 
 registerRule({
@@ -28,7 +28,7 @@ registerRule({
   units: 'wealth per cycle',
   verification: 'confirmed',
   structure: WEALTH_STRUCTURE,
-  note: 'A cycle\'s income, spending and net are the stored amounts of its uses added up, income by the use\'s Income flag. Arithmetic on stored values; it holds only what the game logs as income or spending. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, with logged amounts of the newer uses written in from the game\'s own rules.',
+  note: 'Income, spending, and net for each production cycle, summed directly from logged wealth entries using each category\'s income or spending classification.',
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_WealthData.TimeUsed'],
-  note: 'The cycle length is the shortest gap between the logged cycle ends. In one save checked every one of 73 gaps is 5 days; in another the 723 gaps run from 30 minutes to about 2 days, so there the shortest gap is not one cycle length and the longest gap is shown beside it. One logged cycle end has no gap to measure, so a default length is assumed. A log shorter than a year is scaled by the time it spans, checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Cycle duration estimated from the shortest gap between logged cycle timestamps (default 5 days if only one cycle is present; multiple short gaps indicate irregular intervals, so the longest gap is shown beside it).',
 })
 
 registerRule({
@@ -46,7 +46,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_WealthData.TimeUsed', 'FCT_Game.GameTime'],
-  note: 'The time the logged cycles of the window span, from the end before the first one to the last end. The first cycle of a save has no earlier end, so it is taken as long as the one after it, and a window of one cycle without an earlier end takes a default length. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Total days spanned by logged cycles in the selected window, using the following cycle or default step length to estimate the first cycle.',
 })
 
 registerRule({
@@ -55,7 +55,7 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'The net of every logged cycle in the window added up. It is the ledger\'s change, not a stored change of the treasury: the save keeps no earlier treasury to compare it with. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Sum of net logged wealth across all cycles in the selected window; unlogged transfers and cap limits are not reflected here.',
 })
 
 registerRule({
@@ -64,8 +64,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'The window\'s total scaled to 365 days by the time the window spans. Over the 30 days to today the scaled income of one save checked was within 0.01% of the stored annual wealth figure (26324711 against 26325265); over 365 days it was 0.8% under. In another save the scaled income was 9–12% above the stored figure (256977 to 265046 against 237291), so the two do not agree there; the stored figure\'s own definition is not known here. The scaling itself is checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
-  assumptions: ['the rate over the window holds for a year'],
+  note: 'Category total within the window scaled to a 365-day annual rate.',
+  assumptions: ['income and spending continue at the window\'s rate'],
 })
 
 registerRule({
@@ -74,8 +74,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'The yearly income less the yearly spending, both scaled from the window. Arithmetic on the two yearly figures; the saves hold no stored net to compare it with. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
-  assumptions: ['the rate over the window holds for a year'],
+  note: 'Annual income minus annual spending, both scaled from the selected window.',
+  assumptions: ['income and spending continue at the window\'s rate'],
 })
 
 registerRule({
@@ -84,8 +84,8 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Race.WealthPoints', ...WEALTH_STRUCTURE],
-  note: 'The treasury over the yearly shortfall, when the net is negative and the treasury positive; a net of zero or more never empties the treasury, and an empty or negative treasury under a negative net is depleted. Inherits the net\'s estimate; not checked against a later save.',
-  assumptions: ['income and spending stay at the window\'s rate'],
+  note: 'Years until the current treasury runs out at the window\'s net spending rate; a zero or positive net rate never drains reserves.',
+  assumptions: ['income and spending continue at the window\'s rate'],
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: 'fraction',
   verification: 'confirmed',
   structure: WEALTH_STRUCTURE,
-  note: 'A use\'s share of its own side: its window total over the total of the income uses, or of the spending uses. Arithmetic on stored amounts; no share when the side has nothing logged. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Share of total income or total spending contributed by this category over the window.',
 })
 
 registerRule({
@@ -103,7 +103,7 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['FCT_Race.WealthPoints', ...WEALTH_STRUCTURE],
-  note: 'The balance after each cycle: today\'s treasury less every later cycle\'s net. The save keeps no earlier treasury, so the series is not compared with a stored balance, and it misses whatever the game does not log as income or spending.',
+  note: 'Past balances reconstructed backward from the current treasury by subtracting each later cycle\'s logged net change; unlogged treasury movements are excluded.',
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)

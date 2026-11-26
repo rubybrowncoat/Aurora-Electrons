@@ -56,7 +56,7 @@ registerRule({
   units: 'atm of an Earth-sized body a year',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Game.TerraformingSpeed'],
-  note: 'The race\'s terraforming rate times the game\'s terraforming speed (a percentage) times the terraformers entered: the capacity of colonies with no modifier on their output. The save stores no capacity to compare with. A colony of the race on a body is broken down apart (the terraforming capacity rule: governor, sector commander, efficiency, radiation, stability, political status, orbital modules with their crews, captains and naval admin chain), and the ranking and the years of a plan use the terraformers entered. The years of a plan are its work over this capacity; for a plan that drains surface water they are a minimum, since the evaporation of that water, which is not modelled, can make the drain longer however large the capacity.',
+  note: 'Annual atmospheric change using the race\'s base terraforming rate, game speed, and entered terraformer count, without governor or colony modifiers. Plans draining surface water report minimum duration only, since evaporation slows the finish.',
   assumptions: ['no output modifier on the terraformers entered'],
 })
 
@@ -66,7 +66,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius, HydroExt, TidalLock, BodyClass', 'FCT_Species.PopulationDensityModifier'],
-  note: 'Millions of people a body holds before growth stops: surface area (four pi of 3.1416 times the radius squared) times the species\' density, less above 75% water and a fifth on a tide-locked planet. The save stores no capacity to compare with, so the figure is not checked against saved values.',
+  note: 'Estimated maximum population supported by surface area and species density, reduced when water exceeds 75% or on tidally locked bodies.',
 })
 
 registerRule({
@@ -75,7 +75,7 @@ registerRule({
   units: 'deposit value',
   verification: 'assumed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_SystemBodySurveys', 'FCT_RaceMineralData'],
-  note: 'The sum over a body\'s surveyed deposits of the deposit value (accessibility, raised for a big easy deposit and halved for a small one) times the mineral\'s weight set in Ranking times the race\'s scarcity factor from the Mineral Outlook runway. A deposit with no recorded amount (or, over the minimum amount, no accessibility), or of a mineral whose runway is unknown, leaves the sum unknown; a mineral weighted 0 counts for nothing. The weights and the scarcity bands are the Planner\'s choice, and the deposit value is not compared with a stored value.',
+  note: 'Total mineral score across surveyed deposits on the body, weighting deposit value by the Ranking mineral weights and empire mineral scarcity. Deposits below the minimum tonnage count as 0.',
   assumptions: ['mineral weights as set in Ranking'],
 })
 
@@ -85,7 +85,7 @@ registerRule({
   units: 'km, jumps',
   verification: 'estimated',
   structure: ['FCT_RaceJumpPointSurvey.Charted, Explored, IgnoreForDistance', 'FCT_JumpPoint', 'FCT_Population.Capital, Population', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'The kilometres and jumps of the shortest route over the race\'s charted and explored jump points from the nearest colony with people, the capital included. The fewest-jump search reproduced 109 of 110 transit chains stored in move orders; the kilometre route and the choice of the nearest colony as the place to measure from are the Planner\'s reading and have no stored value.',
+  note: 'Shortest distance and jump count over the race\'s charted and explored jump network from the nearest populated colony.',
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: '% of the best target',
   verification: 'assumed',
   structure: ['FCT_SystemBody', 'FCT_Species', 'FCT_MineralDeposit', 'FCT_Population', 'FCT_RaceJumpPointSurvey'],
-  note: 'A planner ranking, not a game rule. Worth is the prize (the share of 1,000 M people the body holds under the game\'s capacity rule and the share of a deposit value of 6, the game\'s mining-colony threshold, that its deposits are worth, or both added) times a discount 1 / (1 + x / scale) for each of the colony cost before the skill, the years of terraforming and the AU from the nearest colony. Each body takes the better of settling it as it is and waiting for its terraforming, and the best species. A plan that drains surface water counts its minimum years, so its discount is the most that plan can earn. The score is the share of the best target\'s worth; a target ranks from 10% and is best from 25%. The weights, scales and thresholds are the Planner\'s choice. The whole path was read; none of it is compared with a game value.',
+  note: 'Planner ranking comparing bodies by potential population capacity and surveyed mineral value, discounted by pre-skill colony cost, terraforming duration, and distance from the nearest colony. Each body uses its highest-scoring species and best timing (immediate settlement or post-terraforming), scaled as a percentage of the top target.',
   assumptions: ['mineral weights, discount scales and thresholds as set in Ranking'],
 })
 
@@ -104,7 +104,7 @@ registerRule({
   units: 'bodies',
   verification: 'confirmed',
   structure: ['FCT_SystemBody', 'FCT_Population'],
-  note: 'The number of bodies of the loaded list that pass a view, plan state, body class, system or filter test. The counting is exact; which body falls in a view or a state follows its rank and colony cost, so a count built on them takes their status.',
+  note: 'Count of loaded bodies matching each view, plan state, class, system, and active filter.',
 })
 
 // The colonisation skill an assessment uses when the race row has none. A figure worked out with it says so.

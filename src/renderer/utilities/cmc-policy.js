@@ -23,7 +23,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.CivilianInstallation, MiningProductionValue', 'FCT_Race.MineProduction', 'FCT_SystemBody.RadiationLevel', 'FCT_MineralDeposit.Amount'],
-  note: 'The complexes produce, and the choice applies, when their capacity (amount times mining value) comes to at least one whole unit, the race\'s mine production is above 0, radiation leaves production above 0 and the body has a deposit left; otherwise the game neither charges nor pays for them, and the colony gets no row. Every complex colony of the saves it was checked on produces, so the cut-off is not observed.',
+  note: 'Complexes produce (and incur charges or tax) when at least 1 whole mining-capacity unit, positive race mining tech, survivable radiation, and remaining deposits exist.',
 })
 
 registerRule({
@@ -32,7 +32,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue', 'FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility', 'FCT_SystemBody.RadiationLevel', 'FCT_CommanderBonuses.BonusValue'],
-  note: 'What the complexes dig a year at each deposit\'s current accessibility: their capacity accumulated from decimal installation amounts and cut to a whole number, times the race\'s mine production, the accessibility, the governor\'s and a quarter of the sector commander\'s mining bonus and the radiation modifier; efficiency, stability and political status do not apply. Each colony that buys and exports in the saves it was checked on shipped exactly this output times the last update\'s length; a year ahead is an estimate, as accessibility falls past half a deposit.',
+  note: 'Annual complex output from mining capacity, race mining tech, deposit accessibility, governor and sector bonuses, and radiation modifier (colony efficiency and stability do not apply).',
 })
 
 registerRule({
@@ -41,7 +41,7 @@ registerRule({
   units: 'wealth/yr',
   verification: 'confirmed',
   structure: ['FCT_PopulationInstallations.Amount', 'FCT_WealthData.Amount, UseID'],
-  note: 'The race pays 250 wealth a year for each complex whose output it buys and collects 125 a year from each complex it taxes; an NPR pays and collects nothing. The save stores no rate: these are the game\'s constants, reproduced to the unit from each colony\'s entry in the wealth ledger (uses 35 and 36) of a save it was checked on, over five updates. A save whose game rules are not known has no rate.',
+  note: 'Fixed rates per active complex: 250 wealth/yr to buy output or 125 wealth/yr collected as tax (computer-run empires pay and collect nothing).',
 })
 
 registerRule({
@@ -50,7 +50,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, RaceID, SystemID'],
-  note: 'A bought output ships to the mass driver destination when that colony exists. Destination 0, or a colony that is gone, leaves the output at the source, as the game reads a missing destination as none. A destination of another race, in another system or the colony itself is never one the game offers, and one of another race would hand the minerals to that race. None of the saves it was checked on has a missing or invalid destination, so those cases are not observed.',
+  note: 'Bought output routes to a valid same-system colony with mass drivers; a missing or invalid destination leaves stock at the source or delivers to the wrong race.',
 })
 
 registerRule({
@@ -59,7 +59,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'The game offers destinations only to a colony with a mass driver, and offers only colonies of the race in the same system with a mass driver of their own; without a driver at the source, the stock above the reserve does not ship. Every destination in the saves it was checked on has drivers at both ends, so a missing one is not observed.',
+  note: 'Packet transfers require operational mass drivers at both source and same-system destination colonies.',
 })
 
 registerRule({

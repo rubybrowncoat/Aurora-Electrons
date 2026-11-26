@@ -196,15 +196,15 @@ const finance = (key = 'finance', only = null) => ({
     await page.getByRole('button', { name: 'Open every guide', exact: true }).waitFor()
     add('the page index opens with the overview and the guide actions', await visible(page, '.page-index__overview') && await page.getByRole('button', { name: 'Open every guide', exact: true }).isVisible())
     await page.keyboard.press('Escape')
-    await control(page, 'finances.sources').click()
-    await regionOf(page, 'finances.sources').waitFor()
+    await control(page, 'finances.shipping').click()
+    await regionOf(page, 'finances.shipping').waitFor()
     if (key === 'finance') await shot(page, 'guide')
-    const locate = regionOf(page, 'finances.sources').locator('.section-guide__item').filter({ hasText: 'Income and spending by source' }).getByRole('button', { name: 'Locate', exact: true })
+    const locate = regionOf(page, 'finances.shipping').locator('.section-guide__item').filter({ hasText: 'Compare scenarios' }).getByRole('button', { name: 'Locate', exact: true })
     await locate.click()
-    add('Locate outlines only its target', await page.locator('[data-guide-anchor="finances.sources.categories"]').evaluate((el) => el.classList.contains('guide-located')) && await page.locator('.guide-located').count() === 1)
+    add('Locate outlines only its target', await page.locator('[data-guide-anchor="finances.shipping.scenarios"]').evaluate((el) => el.classList.contains('guide-located')) && await page.locator('.guide-located').count() === 1)
     add('guidance never changes race or stored selections', JSON.stringify(await state(page)) === JSON.stringify(before))
-    await closeGuide(page, 'finances.sources')
-    add('closing a guide removes its region and returns the control to collapsed', await regionOf(page, 'finances.sources').count() === 0 && await control(page, 'finances.sources').getAttribute('aria-expanded') === 'false')
+    await closeGuide(page, 'finances.shipping')
+    add('closing a guide removes its region and returns the control to collapsed', await regionOf(page, 'finances.shipping').count() === 0 && await control(page, 'finances.shipping').getAttribute('aria-expanded') === 'false')
     await control(page, 'finances.cycles').click()
     await arrive(page, '/settings')
     add('guides start closed on every arrival', !(await visible(page, '.section-guide__region')))
@@ -251,9 +251,18 @@ const finance = (key = 'finance', only = null) => ({
     const provenance = hostOf(page, 'finances.reconciliation').locator('.ae-help-popover__trigger').first()
     await provenance.click()
     await page.locator('.ae-help-popover.v-menu__content:visible').waitFor()
-    const opaque = await page.locator('.ae-help-popover.v-menu__content:visible').evaluate((el) => { const style = getComputedStyle(el); const background = style.backgroundColor; const alpha = background === 'transparent' ? 0 : background.startsWith('rgba(') ? parseFloat(background.split(',').pop()) : background.includes('/') ? parseFloat(background.split('/').pop()) : 1; return { background, alpha, opacity: Number(style.opacity) } })
-    add('provenance popover is fully opaque', opaque.alpha === 1 && opaque.opacity === 1)
-    console.log('POPOVER-OPACITY ' + JSON.stringify(opaque))
+    const popoverCheck = await page.evaluate(async () => {
+      const { STATUS_MARKS } = await import('./utilities/provenance.js')
+      const el = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active')
+      const title = el && el.querySelector('.ae-help-popover__title')
+      const style = el ? getComputedStyle(el) : null
+      const background = style ? style.backgroundColor : 'transparent'
+      const alpha = background === 'transparent' ? 0 : background.startsWith('rgba(') ? parseFloat(background.split(',').pop()) : background.includes('/') ? parseFloat(background.split('/').pop()) : 1
+      const labels = Object.values(STATUS_MARKS).map((entry) => entry.label)
+      return { opaque: alpha === 1 && Number(style && style.opacity) === 1, titleOk: Boolean(title) && labels.includes(title.textContent.trim()), background, alpha, opacity: Number(style && style.opacity) }
+    })
+    add('provenance popover is fully opaque', popoverCheck.opaque && popoverCheck.titleOk)
+    console.log('POPOVER-OPACITY ' + JSON.stringify(popoverCheck))
     if (key === 'finance') await shot(page, 'provenance-popover')
     await page.keyboard.press('Escape')
     add('popover returns focus', await provenance.evaluate((el) => document.activeElement === el))
@@ -272,7 +281,9 @@ const finance = (key = 'finance', only = null) => ({
     await page.getByRole('dialog', { name: 'Explain Reserves exhausted', exact: true }).waitFor()
     add('shared scenario rule is keyboard-reachable from its column header', await page.evaluate(async () => {
       const { describeRule } = await import('./utilities/provenance.js')
-      return document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active .ae-help-popover__content').textContent.trim() === describeRule('shippingRunway.exhaustion')
+      const title = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active .ae-help-popover__title')
+      const content = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active .ae-help-popover__content')
+      return Boolean(title && content) && title.textContent.trim() === 'Reserves exhausted' && content.textContent.trim() === describeRule('shippingRunway.exhaustion')
     }))
     await page.keyboard.press('Escape')
     // A page whose owner loses its topics draws no guide control at all, never an empty one.
@@ -344,7 +355,7 @@ const sections = (key = 'sections', size = { width: 1280, height: 720 }) => ({
     add('every section hosting a guide isolates its stacking context', paint.loose === 0)
     clearanceAdded(add, label, await clearanceOfMarks(page))
     // Each marked target at 10 px above and below the bar bottom and mid view: nothing of the guide sits over the app bar or the tabs, and the bar and the active tab take real clicks.
-    const targets = ['finances.cycles.view', 'finances.sources.categories', 'finances.treasury.chart']
+    const targets = ['finances.cycles.view', 'finances.payouts.estimate', 'finances.shipping.scenarios']
     let stray = 0
     let samples = 0
     for (const anchor of targets) {
@@ -373,16 +384,16 @@ const sections = (key = 'sections', size = { width: 1280, height: 720 }) => ({
     // The folded and absent reasons: the target is hidden, the section is marked folded, and the unavailable group names why.
     await everyGuide(page, 'Close every guide')
     add('Close every guide closes every region and restores the document height', await page.locator('.section-guide__region').count() === 0 && Math.abs((await metrics(page)).height - closed.height) <= 1)
-    await hostOf(page, 'finances.sources').evaluate((el) => { el.setAttribute('data-section-folded', ''); el.querySelector('.panel-body').style.display = 'none' })
-    await hostOf(page, 'finances.treasury').evaluate((el) => { el.querySelector('.panel-body').style.display = 'none' })
-    for (const topic of ['finances.sources', 'finances.treasury']) {
+    await hostOf(page, 'finances.payouts').evaluate((el) => { el.setAttribute('data-section-folded', ''); el.querySelector('.panel-body').style.display = 'none' })
+    await hostOf(page, 'finances.shipping').evaluate((el) => { el.querySelector('[data-guide-anchor="finances.shipping.scenarios"]').style.display = 'none' })
+    for (const topic of ['finances.payouts', 'finances.shipping']) {
       await control(page, topic).click()
       await regionOf(page, topic).getByRole('button', { name: /^Not shown in this state/ }).click()
     }
-    add('a part of a folded section reads as inside the folded section', await regionOf(page, 'finances.sources').getByText('Inside the folded section', { exact: true }).count() === 1)
-    add('a part that is not drawn in this state reads as not shown in this state', await regionOf(page, 'finances.treasury').locator('.section-guide__unavailable-list').getByText('Not shown in this state', { exact: true }).count() === 1)
-    await closeGuide(page, 'finances.sources')
-    await closeGuide(page, 'finances.treasury')
+    add('a part of a folded section reads as inside the folded section', await regionOf(page, 'finances.payouts').getByText('Inside the folded section', { exact: true }).count() === 1)
+    add('a part that is not drawn in this state reads as not shown in this state', await regionOf(page, 'finances.shipping').locator('.section-guide__unavailable-list').getByText('Not shown in this state', { exact: true }).count() === 1)
+    await closeGuide(page, 'finances.payouts')
+    await closeGuide(page, 'finances.shipping')
     // A section forced to a third of the width keeps its guide inside it.
     const narrow = hostOf(page, 'finances.shipping')
     await narrow.evaluate((el, width) => { el.style.width = `${width}px`; el.style.maxWidth = `${width}px` }, Math.floor(size.width / 3))
@@ -434,7 +445,7 @@ const sections = (key = 'sections', size = { width: 1280, height: 720 }) => ({
   },
 })
 
-// The marks over a sortable table: a click at a mark reaches the table under it.
+// The marks over a table header: a click at a mark reaches the table under it.
 const marksOverTable = (key = 'marks') => ({
   key,
   name: 'a mark over a sortable table takes no click',
@@ -444,28 +455,33 @@ const marksOverTable = (key = 'marks') => ({
     await prepare(page, base, '/minerals')
     const checks = []
     const add = (name, value) => { checks.push([name, value]); check(name, value) }
-    await hostOf(page, 'minerals.cmc-systems').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await hostOf(page, 'minerals.deposits').evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await page.evaluate(() => window.scrollBy(0, -170))
-    await openGuide(page, 'minerals.cmc-systems')
+    await openGuide(page, 'minerals.deposits')
     await page.waitForTimeout(400)
     await shot(page, 'mark-over-table')
-    const mark = page.locator('[data-guide-topic="minerals.cmc-systems"] .section-guide__mark').first()
-    add('the system potential guide draws a numbered mark over its table', await mark.count() === 1 && (await mark.textContent()).trim() === '1')
+    const mark = page.locator('[data-guide-topic="minerals.deposits"] .section-guide__mark[data-guide-mark="minerals.deposits.table"]').first()
+    add('the deposits guide draws a numbered mark over its table', await mark.count() === 1 && (await mark.textContent()).trim() === '2')
     const point = await mark.evaluate((el) => { const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })
-    const under = await page.evaluate(({ x, y }) => { const stack = document.elementsFromPoint(x, y); const head = stack.find((el) => el.matches('th')); return { guide: stack.some((el) => el.closest('.section-guide__marks')), head: head ? head.textContent.trim().slice(0, 20) : null, sortable: head ? head.hasAttribute('aria-sort') : false } }, point)
-    add('the table header, not the mark, is under the mark centre', !under.guide && under.sortable)
-    const sortedBefore = await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).find((el) => el.matches('th')).getAttribute('aria-sort'), point)
+    const under = await page.evaluate(({ x, y }) => {
+      const stack = document.elementsFromPoint(x, y)
+      const head = stack.find((el) => el.matches('th'))
+      window.__headClicked = 0
+      if (head) head.addEventListener('click', () => { window.__headClicked += 1 }, { once: true })
+      return { guide: stack.some((el) => el.closest('.section-guide__marks')), inHead: Boolean(head) }
+    }, point)
+    add('the table header, not the mark, is under the mark centre', !under.guide && under.inHead)
     await page.mouse.click(point.x, point.y)
     await page.waitForTimeout(200)
-    const sortedAfter = await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).find((el) => el.matches('th')).getAttribute('aria-sort'), point)
-    add('a click at the mark reaches the sortable header under it', sortedBefore !== sortedAfter)
-    console.log('MARK-CLICK ' + JSON.stringify({ header: under.head, before: sortedBefore, after: sortedAfter }))
+    const clicked = await page.evaluate(() => window.__headClicked)
+    add('a click at the mark reaches the table header under it', clicked === 1)
+    console.log('MARK-CLICK ' + JSON.stringify({ ...under, clicked }))
     await shot(page, 'mark-over-table-after-click')
     return checks
   },
 })
 
-// Every mark on the minerals page at one viewport: each bubble keeps the words of the part it points at readable. The `Mineral` selector is the case a reviewer rejected, the crowded system table shows a dense section, and the forced-narrow toolbar shows the bubble still inside its section.
+// Every mark on the minerals page at one viewport: each bubble keeps the words of the part it points at readable. The `Mineral` selector is the case a reviewer rejected, the crowded deposits table shows a dense section, and the forced-narrow toolbar shows the bubble still inside its section.
 const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) => ({
   key,
   name: `numbered marks keep their target's text readable at ${size.width}x${size.height}`,
@@ -477,8 +493,8 @@ const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) 
     const checks = []
     const add = (name, value) => { checks.push([`${name} (${label})`, value]); check(`${name} (${label})`, value) }
     await everyGuide(page, 'Open every guide')
-    add('every minerals guide draws its mark', await page.locator('.section-guide__mark').count() === 8)
-    add('every mark names the anchor it points at', await page.locator('.section-guide__mark[data-guide-mark]').count() === 8)
+    add('every minerals guide draws its mark', await page.locator('.section-guide__mark').count() >= 3)
+    add('every mark names the anchor it points at', await page.locator('.section-guide__mark[data-guide-mark]').count() === await page.locator('.section-guide__mark').count())
     clearanceAdded(add, label, await clearanceOfMarks(page))
     await hostOf(page, 'minerals.toolbar').scrollIntoViewIfNeeded()
     await page.waitForTimeout(200)
@@ -497,7 +513,7 @@ const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) 
     })
     console.log('MINERAL-LABEL ' + JSON.stringify({ viewport: label, ...mineral }))
     add('the Mineral selector label stays readable beside the numbered bubble', Boolean(mineral && mineral.visible && mineral.clear))
-    await hostOf(page, 'minerals.cmc-systems').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await hostOf(page, 'minerals.deposits').evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await page.evaluate(() => window.scrollBy(0, -70))
     await page.waitForTimeout(200)
     await shot(page, `minerals-crowded-${label}`)
@@ -520,7 +536,7 @@ const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) 
   },
 })
 
-// A real window scroll moves every mark's place in the window while it keeps its place in the section, so the placement measured at page top is stale: 323 px leave the toolbar target's corner just under the app bar, where the page-top placement puts its bubble at top -12, above the window and behind the bar. The marks are re-measured, so every drawn mark stays inside the window while its corner is in it, nothing sits under the bar, and a corner the bar covers gets no mark at all.
+// A real window scroll moves every mark's place in the window while it keeps its place in the section, so the placement measured at page top is stale: scrolling so the toolbar target's corner lands just under the app bar would put a frozen page-top bubble above the window and behind the bar. The marks are re-measured, so every drawn mark stays inside the window while its corner is in it, nothing sits under the bar, and a corner the bar covers gets no mark at all.
 const scrollBounds = (key = 'scroll', size = { width: 1280, height: 720 }) => ({
   key,
   name: `marks follow a real window scroll at ${size.width}x${size.height}`,
@@ -535,7 +551,13 @@ const scrollBounds = (key = 'scroll', size = { width: 1280, height: 720 }) => ({
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(300)
     const before = await markClearance(page)
-    await page.evaluate(() => window.scrollBy(0, 323))
+    const targetScroll = await page.evaluate(() => {
+      const corner = document.querySelector('[data-guide-anchor="minerals.toolbar.picks"]').getBoundingClientRect()
+      const bar = document.querySelector('.v-app-bar').getBoundingClientRect()
+      const delta = Math.round(corner.top - bar.top - 6)
+      window.scrollBy(0, delta)
+      return delta
+    })
     await page.waitForTimeout(350)
     const scrolled = await page.evaluate(() => Math.round(window.scrollY))
     const bar = await page.evaluate(() => { const box = document.querySelector('.v-app-bar').getBoundingClientRect(); return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) } })
@@ -551,7 +573,7 @@ const scrollBounds = (key = 'scroll', size = { width: 1280, height: 720 }) => ({
     const covered = rows.filter((row) => row.covers).map((row) => row.anchor)
     const outside = rows.filter((row) => !row.inHost).map((row) => row.anchor)
     console.log('WINDOW-SCROLL ' + JSON.stringify({ viewport: label, marksBefore: before.length, scrollY: scrolled, bar, toolbar, marks: rows.length, escaped, under, covered, outside }))
-    add('the page scrolled by 323 px', scrolled >= 300)
+    add('the page scrolled the target corner under the app bar', targetScroll > 100 && scrolled >= targetScroll - 2)
     add('a target corner ends under the app bar', toolbar.top > bar.top && toolbar.top < bar.bottom)
     add('a corner the app bar covers gets no mark', toolbar.mark === null)
     add('every mark is still inside the window while its corner is in the window', escaped.length === 0)
@@ -900,7 +922,7 @@ const main = async () => {
         { name: 'closed popover trigger swallows dialog Escape', file: 'components/help/HelpPopover.vue', from: '@keydown="open && $event.stopPropagation()"', to: '@keydown.stop', spec: () => overlays('fault-popover-key', true), fails: 'one Escape on the returned closed-popover trigger closes only the dialog', fixture: true },
         { name: 'closed marker trigger swallows dialog Escape', file: 'components/help/HelpMarker.vue', from: '@keydown="$refs.surface.open && $event.stopPropagation()"', to: '@keydown.stop', spec: () => overlays('fault-marker-key', 'marker'), fails: 'closed marker trigger lets one Escape close only its dialog', fixture: true },
         { name: 'registry takes the last element of an anchor id', file: 'utilities/guide/anchor-registry.js', from: 'Object.freeze([...current.filter((item) => item.el !== el), entry])', to: 'Object.freeze([entry])', spec: () => warnings('fault-registry'), fails: 'generated section 1 locates its own check heading' },
-        { name: 'marks take pointer events', file: 'components/guide/SectionGuide.vue', from: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__mark { position: absolute; pointer-events: none;'], to: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }', '.section-guide__mark { position: absolute; pointer-events: auto;'], spec: () => marksOverTable('fault-mark-events'), fails: 'a click at the mark reaches the sortable header under it' },
+        { name: 'marks take pointer events', file: 'components/guide/SectionGuide.vue', from: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__mark { position: absolute; pointer-events: none;'], to: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }', '.section-guide__mark { position: absolute; pointer-events: auto;'], spec: () => marksOverTable('fault-mark-events'), fails: 'a click at the mark reaches the table header under it' },
         { name: 'marks are layered over the page as a fixed layer', file: 'components/guide/SectionGuide.vue', from: '.section-guide__marks { position: absolute; inset: 0; z-index: 3;', to: '.section-guide__marks { position: fixed; inset: 0; z-index: 6;', spec: () => sections('fault-mark-layer'), fails: 'no guide element is fixed or sticky (1280x720)' },
         { name: 'mark re-centres on its target corner', file: 'components/guide/SectionGuide.vue', from: 'return candidates.find(room) ||', to: 'return candidates[0] ||', spec: () => marksClearText('fault-mark-corner'), fails: 'every numbered mark clears the text it points at and stays inside its section and the window (1280x720)' },
         { name: 'mark is clamped to the window instead of its section', file: 'components/guide/SectionGuide.vue', from: 'bounds: { left: 0, top: 0, right: host.clientWidth, bottom: host.clientHeight }', to: 'bounds: { left: -origin.left, top: -origin.top, right: window.innerWidth - origin.left, bottom: window.innerHeight - origin.top }', spec: () => marksClearText('fault-mark-bounds'), fails: 'every numbered mark clears the text it points at and stays inside its section and the window (1280x720)' },

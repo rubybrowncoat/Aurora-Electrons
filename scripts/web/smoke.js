@@ -285,7 +285,7 @@ const run = async () => {
         await page.evaluate(() => document.documentElement.setAttribute('data-smoke-guide', ''))
         const before = await page.evaluate(() => document.documentElement.scrollHeight)
         // Every guide is opened through the page index, the one control that opens them all.
-        await page.getByRole('button', { name: /^About / }).click()
+        await page.locator('.section-nav__help').getByRole('button', { name: /^About / }).click()
         await page.getByRole('button', { name: 'Open every guide', exact: true }).click()
         await page.keyboard.press('Escape')
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -349,7 +349,7 @@ const run = async () => {
         if (stray) problems.push(`guide: ${stray} sampled points of the app bar and section tabs are covered by a guide element`)
         await page.evaluate(() => window.scrollTo(0, 0))
         await page.screenshot({ path: path.join(OUT, `guide-${route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')}${viewport ? '-' + viewport.label : ''}.png`) })
-        await page.getByRole('button', { name: /^About / }).click()
+        await page.locator('.section-nav__help').getByRole('button', { name: /^About / }).click()
         await page.getByRole('button', { name: 'Close every guide', exact: true }).click()
         await page.keyboard.press('Escape')
         await page.waitForTimeout(300)

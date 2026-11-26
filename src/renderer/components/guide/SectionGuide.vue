@@ -4,13 +4,12 @@
       <template #activator="{ on, attrs }"><button ref="activator" type="button" class="section-guide__activator" :class="{ 'section-guide__activator--open': open }" :aria-label="`Explain ${title}`" :aria-expanded="open ? 'true' : 'false'" :aria-controls="open ? regionId : null" v-bind="attrs" v-on="on" @click="toggle"><v-icon small>{{ open ? 'mdi-help-circle' : 'mdi-help-circle-outline' }}</v-icon></button></template>
     </help-tooltip>
 
-    <div v-if="open && marks.length" class="section-guide__marks" aria-hidden="true">
-      <span v-for="mark in marks" :key="mark.key" class="section-guide__mark" :class="{ 'section-guide__mark--active': mark.key === activeKey, 'section-guide__mark--leader': mark.leader }" :style="markStyle(mark)" :data-guide-mark="mark.anchor">{{ mark.number }}</span>
+    <div v-if="open && (marks.length || frames.length)" class="section-guide__marks" aria-hidden="true">
+      <span v-for="frame in frames" :key="`frame-${frame.key}`" class="section-guide__frame" :class="{ 'section-guide__frame--active': frame.key === highlightedKey, 'section-guide__frame--dim': highlightedKey && frame.key !== highlightedKey }" :style="{ left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` }" />
+      <span v-for="mark in marks" :key="mark.key" class="section-guide__mark" :class="{ 'section-guide__mark--active': mark.key === highlightedKey, 'section-guide__mark--leader': mark.leader, 'section-guide__mark--dim': highlightedKey && mark.key !== highlightedKey }" :style="markStyle(mark)" :data-guide-mark="mark.anchor">{{ mark.number }}</span>
     </div>
 
     <section v-if="open" :id="regionId" class="section-guide__region" :class="{ 'section-guide__region--compact': compact }" :aria-label="`Guide: ${title}`">
-      <p v-if="definition.subtitle" class="section-guide__lead">{{ definition.subtitle }}</p>
-
       <template v-if="compact">
         <div v-if="items.length" class="section-guide__strip" role="group" aria-label="Guide items">
           <button v-for="item in items" :key="item.key" type="button" class="section-guide__chip" :class="{ 'section-guide__chip--active': item.key === current.key }" :aria-pressed="item.key === current.key ? 'true' : 'false'" @click="activeKey = item.key"><span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span>{{ item.card.title }}</button>
@@ -25,8 +24,8 @@
         </div>
       </template>
       <ol v-else-if="items.length" class="section-guide__items" role="list">
-        <li v-for="item in items" :key="item.key" class="section-guide__item" :class="{ 'section-guide__item--active': item.key === activeKey }" @mouseenter="activeKey = item.key" @mouseleave="activeKey = null" @focusin="activeKey = item.key" @focusout="activeKey = null">
-          <div class="section-guide__item-head">
+        <li v-for="item in items" :key="item.key" class="section-guide__item" :class="{ 'section-guide__item--active': item.number && item.key === activeKey }" @mouseenter="activeKey = item.number ? item.key : null" @mouseleave="activeKey = null" @focusin="activeKey = item.number ? item.key : null" @focusout="activeKey = null">
+          <div v-if="!singlePlain" class="section-guide__item-head">
             <span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span>
             <span class="section-guide__item-title">{{ item.card.title }}</span>
             <span class="section-guide__actions">
@@ -48,13 +47,14 @@
 
       <help-terms v-if="allDetail && terms.length" :ids="termIds" class="section-guide__terms-detail" />
 
-      <div class="section-guide__foot">
+      <div class="section-guide__foot" :class="{ 'section-guide__foot--plain': !terms.length && !allDetail }">
         <span v-if="terms.length && !allDetail" class="section-guide__terms">
           <span class="section-guide__block-title">Terms</span>
           <help-popover v-for="term in terms" :key="term.id" compact :label="`Definition of ${term.term}`" :title="term.term"><template #activator><span class="section-guide__term">{{ term.term }}</span></template>{{ term.definition }}</help-popover>
         </span>
         <span class="section-guide__foot-actions">
-          <button v-if="hasDetail" type="button" class="section-guide__action" :aria-pressed="allDetail ? 'true' : 'false'" @click="allDetail = !allDetail">{{ allDetail ? 'First layer only' : 'All detail' }}</button>
+          <button v-if="!compact && singlePlain && items[0].card.detail && !allDetail" type="button" class="section-guide__action" :aria-expanded="detailOpen[items[0].key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${items[0].key}`" @click="toggleDetail(items[0])">{{ detailOpen[items[0].key] ? 'Less' : 'More' }}</button>
+          <button v-if="showAllDetailToggle" type="button" class="section-guide__action" :aria-pressed="allDetail ? 'true' : 'false'" @click="allDetail = !allDetail">{{ allDetail ? 'First layer only' : 'All detail' }}</button>
           <button type="button" class="section-guide__action" @click="close(true)">Close guide</button>
         </span>
       </div>
@@ -87,15 +87,18 @@ export default {
     label: { type: String, default: '' },
   },
   data () {
-    return { open: false, compact: false, activeKey: null, allDetail: false, detailOpen: {}, unavailableOpen: false, targets: {}, places: [], bounds: null, folded: false, marks: [], announcement: '' }
+    return { open: false, compact: false, activeKey: null, locatedKey: null, allDetail: false, detailOpen: {}, unavailableOpen: false, targets: {}, places: [], bounds: null, folded: false, marks: [], frames: [], announcement: '' }
   },
   computed: {
     definition () { return this.$store.getters['guide/topicOf'](this.guideOwner, this.topic) },
+    highlightedKey () { return this.activeKey || this.locatedKey },
     title () { return this.label || (this.definition && this.definition.title) || '' },
     regionId () { return `section-guide-${this._uid}` },
     termIds () { return (this.definition && this.definition.terms) || [] },
     terms () { return this.termIds.map((id) => termById[id]).filter(Boolean) },
     hasDetail () { return this.entries.some(({ card }) => card.detail) || this.terms.length > 0 },
+    singlePlain () { return this.items.length === 1 && !this.unavailable.length && !this.items[0].number && !this.items[0].target },
+    showAllDetailToggle () { return this.entries.filter(({ card }) => card.detail).length > 1 },
     // A card with a part anchor (its id extends the topic's id) is numbered, in card order, whatever happens to be drawn; the numbers are decided by the ids alone.
     entries () {
       let number = 0
@@ -143,7 +146,9 @@ export default {
         this.stopObserving()
         this.clearOutline()
         this.marks = []
+        this.frames = []
         this.activeKey = null
+        this.locatedKey = null
         this.announcement = ''
       }
     },
@@ -322,7 +327,7 @@ export default {
         const rect = el.getBoundingClientRect()
         const visible = this.textBox(el, host, hostRect)
 
-        places.push({ key: entry.key, anchor: entry.card.anchor, number: entry.number, el, corner: { x: rect.left - origin.left, y: rect.top - origin.top }, text: visible && { left: visible.left - origin.left, top: visible.top - origin.top, right: visible.right - origin.left, bottom: visible.bottom - origin.top } })
+        places.push({ key: entry.key, anchor: entry.card.anchor, number: entry.number, el, corner: { x: rect.left - origin.left, y: rect.top - origin.top }, box: { left: rect.left - origin.left, top: rect.top - origin.top, width: rect.width, height: rect.height }, text: visible && { left: visible.left - origin.left, top: visible.top - origin.top, right: visible.right - origin.left, bottom: visible.bottom - origin.top } })
       }
 
       return { targets, places, bounds: { left: 0, top: 0, right: host.clientWidth, bottom: host.clientHeight }, folded: host.hasAttribute('data-section-folded') }
@@ -336,6 +341,7 @@ export default {
       const view = this.visibleWindow()
       const viewport = { left: view.left - origin.left, top: view.top - origin.top, right: view.right - origin.left, bottom: view.bottom - origin.top }
       const marks = []
+      const frames = []
 
       for (const spot of this.places) {
         const rect = spot.el.getBoundingClientRect()
@@ -345,10 +351,19 @@ export default {
         if (onScreen && !inView) continue
         const placed = this.placeMark(spot.corner, spot.text, this.bounds, viewport, inView)
 
-        if (placed) marks.push({ key: spot.key, anchor: spot.anchor, number: spot.number, x: placed.left, y: placed.top, leader: this.leaderOf(placed, spot.corner, spot.text) })
+        if (placed) {
+          marks.push({ key: spot.key, anchor: spot.anchor, number: spot.number, x: placed.left, y: placed.top, leader: this.leaderOf(placed, spot.corner, spot.text) })
+          const left = Math.max(0, spot.box.left - 3)
+          const top = Math.max(0, spot.box.top - 3)
+          const right = Math.min(this.bounds.right, spot.box.left + spot.box.width + 3)
+          const bottom = Math.min(this.bounds.bottom, spot.box.top + spot.box.height + 3)
+
+          if (right - left >= 4 && bottom - top >= 4) frames.push({ key: spot.key, anchor: spot.anchor, x: left, y: top, width: right - left, height: bottom - top })
+        }
       }
 
       this.marks = marks
+      this.frames = frames
     },
     refresh () {
       if (!this.open || !this.definition) return
@@ -410,6 +425,7 @@ export default {
       this.clearOutline()
       el.classList.add('guide-located')
       this.outlined = el
+      this.locatedKey = item.key
       this.outlineTimer = setTimeout(this.clearOutline, LOCATE_MS)
       this.announcement = ''
       this.$nextTick(() => { this.announcement = `Located ${item.card.title}` })
@@ -418,6 +434,7 @@ export default {
       clearTimeout(this.outlineTimer)
       if (this.outlined) this.outlined.classList.remove('guide-located')
       this.outlined = null
+      this.locatedKey = null
     },
   },
 }
@@ -468,8 +485,8 @@ export default {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  margin: 0 0 8px;
-  padding: 10px 24px 8px;
+  margin: 0;
+  padding: 8px 16px;
   background: var(--ae-bg);
   color: var(--ae-ink);
   border-top: 1px solid var(--ae-border);
@@ -479,23 +496,24 @@ export default {
   line-height: calc(17px * var(--ae-font-scale));
 }
 
-.section-guide__lead { margin: 0 0 8px; font-weight: 600; }
+[data-guide-host] > .section-guide > .section-guide__region { margin-bottom: 8px; }
 
-.section-guide__items {
+.section-guide__region .section-guide__items {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 8px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 8px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.section-guide__item { min-width: 0; padding: 4px 6px; border-radius: 6px; }
-.section-guide__item--active { box-shadow: inset 0 0 0 2px var(--ae-primary); }
+.section-guide__item { min-width: 0; padding: 0; border-radius: 4px; }
+.section-guide__item--active { outline: 2px solid var(--ae-primary); outline-offset: 3px; }
 .section-guide__item-head { display: flex; align-items: center; gap: 8px; }
 .section-guide__item-title { flex: 1 1 auto; min-width: 0; font-weight: 600; }
-.section-guide__body { margin: 2px 0 0; }
-.section-guide__detail { margin: 4px 0 0; color: var(--ae-muted); font-size: calc(11px * var(--ae-font-scale)); line-height: calc(16px * var(--ae-font-scale)); }
+.section-guide__body { max-width: 72ch; margin: 0; }
+.section-guide__item-head + .section-guide__body { margin-top: 2px; }
+.section-guide__detail { max-width: 72ch; margin: 4px 0 0; color: var(--ae-muted); font-size: calc(11px * var(--ae-font-scale)); line-height: calc(16px * var(--ae-font-scale)); }
 .section-guide__actions { display: inline-flex; flex: 0 0 auto; gap: 10px; }
 
 .section-guide__number,
@@ -515,6 +533,10 @@ export default {
 
 // Marks are paint only: they take no pointer events and are hidden from assistive technology, so one over a control or a sortable head never takes that control's click.
 .section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.section-guide__frame { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed color-mix(in srgb, var(--ae-primary) 42%, transparent); border-radius: 6px; }
+.section-guide__frame--active { border: 2px solid var(--ae-primary); border-radius: 6px; background: color-mix(in srgb, var(--ae-primary) 6%, transparent); }
+.section-guide__frame--dim,
+.section-guide__mark--dim { opacity: 0.35; }
 .section-guide__mark { position: absolute; pointer-events: none; box-shadow: 0 0 0 1px var(--ae-card); }
 .section-guide__mark--active { box-shadow: 0 0 0 1px var(--ae-card), 0 0 0 3px var(--ae-primary); }
 
@@ -551,11 +573,12 @@ export default {
 .section-guide__term:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 2px; }
 
 .section-guide__unavailable { margin-top: 6px; }
-.section-guide__unavailable-list { margin: 4px 0 0; padding: 0; list-style: none; color: var(--ae-muted); }
+.section-guide__region .section-guide__unavailable-list { margin: 4px 0 0; padding: 0; list-style: none; color: var(--ae-muted); }
 .section-guide__unavailable-list li { display: flex; gap: 12px; }
 .section-guide__reason { margin-left: auto; font-size: calc(11px * var(--ae-font-scale)); }
 
-.section-guide__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--ae-border); }
+.section-guide__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--ae-border); }
+.section-guide__foot--plain { margin-top: 4px; padding-top: 0; border-top: 0; }
 .section-guide__terms { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .section-guide__block-title { color: var(--ae-muted); font-weight: 600; }
 .section-guide__term { border-bottom: 1px dotted currentColor; cursor: help; }
@@ -586,5 +609,5 @@ export default {
 .section-guide__status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 // Where the window is short, a numbered strip of titles with the text of the selected one beneath it keeps a target and its explanation on screen together.
-.section-guide__region--compact { padding-top: 8px; padding-bottom: 6px; }
+.section-guide__region--compact { padding-top: 6px; padding-bottom: 6px; }
 </style>

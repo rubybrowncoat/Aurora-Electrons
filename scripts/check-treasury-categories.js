@@ -378,29 +378,28 @@ check('scan', 'no id of the uses 52 to 55 and no name of them is written in the 
   assert.ok(/income: row\.Income/.test(w.texts.finances), 'the ledger reads the side from the row\'s Income')
 })
 
-check('retention', 'the sources panel keeps the retention limit visible and its guide states classification from the Income flag', async (w) => {
+check('retention', 'the sources panel keeps the retention limit visible and its guide states classification from the game income/spending categories', async (w) => {
   const { finances: f, guide } = await w.modules()
   const text = w.texts.financesPage
   const heading = text.indexOf('data-summary="Compare income sources and spending categories')
   const from = text.lastIndexOf('<v-card', heading)
   const card = text.slice(from, text.indexOf('</v-card>', from))
   const notice = guide.FINANCE_NOTICES.retention
-  const detail = guide.FINANCE_TOPICS.flatMap(({ cards }) => cards).find(({ anchor }) => anchor === 'finances.sources.categories').detail
+  const detail = guide.FINANCE_TOPICS.find(({ id }) => id === 'finances.sources').cards[0].detail
   assert.equal(f.HISTORY_DAYS, 365, 'the yearly scaling uses 365 days')
   assert.ok(card.includes('{{ financeNotices.retention }}'), 'the retention limit stays visible at the yearly figures')
-  assert.ok(/The save keeps 365 days of the log/.test(notice), 'the retained span')
-  assert.ok(/drops a row a year old or older when it saves/.test(notice), 'the dropped row')
-  assert.ok(/the 365 d window is the whole history/.test(notice), 'the longest window')
-  assert.ok(/a log that spans less than a year is scaled to a year by the time it spans/.test(notice), 'the scaling')
-  assert.ok(/Classification follows the Income flag in the wealth use table, never an app-owned list/.test(detail), 'classification from the save')
-  assert.ok(/Engineering, ordnance and ground unit projects and Lost to Independence are spending uses/.test(detail), 'the classified uses')
+  assert.ok(/365 days of the wealth log/.test(notice), 'the retained span')
+  assert.ok(/dropping older entries on save/.test(notice), 'the dropped row')
+  assert.ok(/scaled to a yearly rate/.test(notice), 'the scaling')
+  assert.ok(/game's own income and spending classification/.test(detail), 'classification from the save')
+  assert.ok(/engineering, ordnance, ground unit projects, and Lost to Independence/.test(detail), 'the classified uses')
   assert.ok(!/\b(I|we|you|your|our)\b/i.test(notice + detail), 'impersonal voice')
   assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(notice + detail), 'no release number')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const INCOME_READ = 'income: row.Income === null || row.Income === undefined ? false : !!row.Income'
-const FOOT_RETENTION = 'The save keeps 365 days of the log: the game drops a row a year old or older when it saves, so the 365 d window is the whole history, and a log that spans less than a year is scaled to a year by the time it spans.'
+const FOOT_RETENTION = 'Aurora keeps at most 365 days of the wealth log, dropping older entries on save. Logs spanning less than a year are scaled to a yearly rate.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -418,10 +417,10 @@ const FAULTS = [
   { name: 'the page puts the spending uses under Income', target: 'financesPage', from: 'items: categories.filter((category) => !category.income).sort', to: 'items: categories.filter((category) => category.income).sort', fails: ['page'] },
   { name: 'the page keeps a list of the project use ids', target: 'financesPage', from: 'const WINDOW_DAYS = [30, 90, 180, 365]', to: 'const WINDOW_DAYS = [30, 90, 180, 365]\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
   { name: 'the guide states no retention of the log', target: 'guide', from: FOOT_RETENTION, to: '', fails: ['retention'] },
-  { name: 'the guide states 366 days of the log', target: 'guide', from: 'The save keeps 365 days of the log', to: 'The save keeps 366 days of the log', fails: ['retention'] },
-  { name: 'the guide states no source of the sides', target: 'guide', from: 'Classification follows the Income flag in the wealth use table, never an app-owned list', to: 'Classification follows the app', fails: ['retention'] },
+  { name: 'the guide states 366 days of the log', target: 'guide', from: '365 days of the wealth log', to: '366 days of the wealth log', fails: ['retention'] },
+  { name: 'the guide states no source of the sides', target: 'guide', from: "game\\'s own income and spending classification", to: 'the app', fails: ['retention'] },
   { name: 'the sources panel hides the retention limit', target: 'financesPage', from: '{{ financeNotices.retention }}', to: '', fails: ['retention'] },
-  { name: 'the guide leaves the dropped row out', target: 'guide', from: 'drops a row a year old or older when it saves', to: 'keeps rows', fails: ['retention'] },
+  { name: 'the guide leaves the dropped row out', target: 'guide', from: 'dropping older entries on save', to: 'keeping older entries', fails: ['retention'] },
   { name: 'the shipping runway keeps a list of the project use ids', target: 'runway', from: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY', to: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
   { name: 'the treasury log names Lost to Independence in its code', target: 'anchors', from: 'import { isChain } from \'./history\'', to: 'import { isChain } from \'./history\'\nconst LOST = \'Lost to Independence\'', fails: ['scan'] },
 ]

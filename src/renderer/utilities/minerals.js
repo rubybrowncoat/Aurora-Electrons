@@ -18,7 +18,7 @@ registerRule({
   units: 'points (0 to 10)',
   verification: 'estimated',
   structure: DEPOSIT_COLUMNS,
-  note: 'The page\'s own score of a deposit: atan of (amount over 20,000 t) to the power r times r squared, with r = sin(π/2 × accessibility), scaled to 0 to 10. An approximation of how the game\'s own AI weighs a deposit; not compared with any stored game value. A deposit with no recorded amount or accessibility has no score.',
+  note: 'Approximate deposit score on a 0–10 scale weighting amount and accessibility; higher scores favour large high-accessibility deposits.',
 })
 
 registerRule({
@@ -27,8 +27,8 @@ registerRule({
   units: 'points (0 to 10)',
   verification: 'estimated',
   structure: DEPOSIT_COLUMNS,
-  note: 'The mean of the deposit scores of a body over the 11 minerals, by the same approximation as the deposit score. A body with a deposit that has no recorded amount or accessibility has no score.',
-  assumptions: ['a mineral with no deposit on the body, or outside the options, counts as 0'],
+  note: 'Mean deposit score across all 11 minerals on a body.',
+  assumptions: ['missing or filtered-out minerals count as 0'],
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: 'value',
   verification: 'estimated',
   structure: DEPOSIT_COLUMNS,
-  note: 'Accessibility times a size factor (1 by default, 0.5 under 10,000 t, 1.25, 1.5 and 2 above 100,000, 250,000 and 1,000,000 t at accessibility over 0.4), as the game\'s own AI is understood to value a deposit; nothing under the minimum amount (2,000 t unless given) counts. Not compared with any stored game value. A deposit under the minimum is worth 0, which stays apart from a deposit with no recorded amount or accessibility, which has no value.',
+  note: 'Deposit value using Aurora\'s accessibility and size brackets (minimum 2,000 t unless overridden, boosted for large high-accessibility deposits).',
 })
 
 registerRule({
@@ -46,8 +46,8 @@ registerRule({
   units: 'tier',
   verification: 'assumed',
   structure: ['the mineral\'s runway'],
-  note: 'The planner\'s own policy, not a game rule: a runway under 5 years is critical (factor 3), under 25 short (factor 2) and under 100 running down (factor 1.5); a mineral that holds, grows or lasts a century counts once. A mineral with no known runway has no tier.',
-  assumptions: ['runway thresholds of 5, 25 and 100 years', 'a mineral that holds or grows counts once'],
+  note: 'Planner scarcity multiplier based on mineral runway: ×3 under 5 years, ×2 under 25 years, ×1.5 under 100 years, and ×1 otherwise.',
+  assumptions: ['runway thresholds of 5, 25 and 100 years', 'growing or stable stockpiles use multiplier 1'],
 })
 
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: 'site',
   verification: 'assumed',
   structure: DEPOSIT_COLUMNS,
-  note: 'The page\'s own order for an untapped site: the higher potential to a tenth, then the higher accessibility, then the larger amount. A deposit with no recorded amount or accessibility cannot be ranked and is left out, and the result says how many were.',
+  note: 'Ranks untapped sites by potential (to 0.1), then accessibility, then tonnage.',
   assumptions: ['sites are ordered by potential, then accessibility, then amount'],
 })
 
@@ -66,8 +66,8 @@ registerRule({
   units: 'km',
   verification: 'estimated',
   structure: ['FCT_JumpPoint.Xcor, Ycor, WPLink', 'FCT_RaceJumpPointSurvey.Explored, Charted', 'FCT_Population.SystemID, Capital, Population', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'The shortest charted route in km from the nearest capital or sizeable colony to the body: straight lines inside a system and no distance through a jump point, over explored jump points the race did not mark to ignore. The route search is not compared with a route the game plans. A body that no explored route reaches, or a race with no colony to start from, has no distance.',
-  assumptions: ['routes start at the capital and colonies of the supply base size'],
+  note: 'Shortest explored jump-route distance from the nearest capital or sizeable colony.',
+  assumptions: ['routes start at the capital or colonies at or above supply-base population'],
 })
 
 registerRule({
@@ -76,7 +76,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility'],
-  note: 'What one mine digs a year at the deposit\'s current accessibility: the race\'s mine production times accessibility, before the colony\'s efficiency, stability, governor and radiation. The full surface rate of this product reproduced the logged mining of 385 colony-by-mineral series in a save it was checked on; this page\'s product on its own was not re-checked. A race with no mine production recorded has no figure.',
+  note: 'Annual yield per mine at current accessibility (race mining tech × accessibility, before colony modifiers).',
 })
 
 registerRule({
@@ -85,7 +85,7 @@ registerRule({
   units: 'deposit state',
   verification: 'estimated',
   structure: ['FCT_MineralDeposit.Amount, HalfOriginalAmount'],
-  note: 'A deposit is past half when its amount is under its stored half of the original amount, and accessibility then falls with what is left; above it, the amount above half holds accessibility. The decline model fit 37 declining deposits within 0.005; deposits upgraded by a ground survey keep a stale original amount, which this page reads as stored. A deposit with no recorded half has no state.',
+  note: 'Tracks whether a deposit is still at full accessibility or past half of its original amount and falling.',
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius', 'FCT_Race.MaximumOrbitalMiningDiameter'],
-  note: 'A body is open to orbital miners when its diameter (twice the radius) is no more than the race\'s maximum orbital mining diameter. Compared on stored values; the game\'s own check was not compared. A body with no radius, or a race with no maximum recorded, is neither open nor closed.',
+  note: 'Whether a body\'s diameter is within the race\'s maximum asteroid-mining limit.',
 })
 
 registerRule({
@@ -103,7 +103,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_Game.AllowCMC'],
-  note: 'A body could host a civilian mining complex on its mineral deposits alone when it holds more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better. The body\'s other conditions are not checked here (the Colonization Planner checks them per body). Thresholds as the game\'s rules state them; not reproduced against a saved founding.',
+  note: 'Requires over 10,000 t of Duranium or Gallicite at 0.7 accessibility or higher; other body and system founding checks appear in the Colonization Planner.',
 })
 
 registerRule({
@@ -112,7 +112,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'What a colony\'s mass drivers can send a year: the whole driver count times 5,000 t, after converting each saved amount to decimal and accumulating its weighted capacity. A colony with no whole driver sends nothing, and one with no destination sends nothing whatever its drivers. This is capacity, not a measurement of packets sent.',
+  note: 'Annual mass-driver capacity (whole drivers × 5,000 t/yr); requires a valid destination colony to send packets.',
 })
 
 export const MINERALS = [

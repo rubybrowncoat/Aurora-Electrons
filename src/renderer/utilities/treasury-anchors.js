@@ -14,8 +14,8 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['history snapshots (wealth, game time)', 'FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Income', 'FCT_Race.WealthPoints'],
-  note: 'Between two recorded snapshots of one race, the stored change of the treasury less the net of the logged cycles with a time after the earlier snapshot and up to the later one. A snapshot counts only when the ledger of the open save, digested up to the increment count the snapshot was taken at, equals the digest stored with it. It is what the log does not hold, and no transaction is named for it. It is unknown, not 0, when a snapshot has no stored digest (recorded before the app kept one), is not an earlier point of the open save (another branch, a merged history, a replayed past, a rewound save that holds fewer increments), lies after the open save or holds no treasury, and when the log does not reach back to the earlier snapshot or holds no cycle between the two. It is 0 only when the log accounts for the whole stored change. A window need not end on a logged cycle; the time after the last logged cycle is stated as coverage.',
-  assumptions: ['a cycle logged at the time of a snapshot is already in that snapshot\'s treasury'],
+  note: 'Stored treasury change between two recorded snapshots minus the logged wealth cycles across that interval. Residuals of 0 match completely; nonzero residuals reflect unlogged changes (such as a treasury cap). Spans with missing, unverified, or uncovered history stay blank.',
+  assumptions: ['cycles logged up to a snapshot time are already reflected in that snapshot\'s treasury'],
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)

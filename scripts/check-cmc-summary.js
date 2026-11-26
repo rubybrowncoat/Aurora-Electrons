@@ -249,17 +249,17 @@ const panel = (ctx) => {
   const end = start < 0 ? -1 : text.indexOf('</v-card>', start)
   const card = start < 0 || end < 0 ? '' : text.slice(start, end)
 
-  add('panel: the summary is a section panel with a sentence of what it shows and a foot that opens with how to use it', () => {
+  add('panel: the summary is a section panel with a sentence of what it shows', () => {
     const summary = /data-summary="([^"]+)"/.exec(card)
 
-    return card.length > 0 && summary && summary[1].length > 20 && card.includes('<div class="panel-foot caption text--secondary">') && card.includes('Use it to ') && !RELEASE.test(card) ? true : short(card.slice(0, 200))
+    return card.length > 0 && summary && summary[1].length > 20 && !RELEASE.test(card) ? true : short(card.slice(0, 200))
   })
-  add('panel: the summary panel hosts its section guide and registers the table anchor its topic points at', () => card.includes('<section-guide topic="minerals.cmc-systems" />') && card.includes('v-guide-anchor="\'minerals.cmc-systems.table\'"') ? true : short([card.slice(0, 200), card.includes('<section-guide topic="minerals.cmc-systems" />')]))
+  add('panel: the summary panel hosts its section guide', () => card.includes('<section-guide topic="minerals.cmc-systems" />') ? true : short(card.slice(0, 200)))
   add('panel: the table shows the summary rows and keeps the tab\'s sort, by name until the reader picks a column', () => card.includes(':items="summary.rows"') && card.includes(':custom-sort="sortNullLast"') && card.includes(':sort-by.sync="summaryTable.sortBy"') && card.includes(':sort-desc.sync="summaryTable.sortDesc"') ? true : short(card.slice(0, 300)))
   add('panel: every column carries its rule\'s mark, and a figure that is not known shows a dash with its mark', () => {
     const script = require('vue/compiler-sfc').parse({ source: text }).script.content
 
-    return card.includes('v-for="(rule, column) in summaryRules"') && card.includes('<provenance-mark :rule="rule" />') && card.includes(':result="item.countsResult"') && /\$\{column\}Result/.test(card) && /summaryRules: \{ name: 'cmcSummary\.system'/.test(script) && !PRONOUNS.test(card.replace(/Use it to/g, '')) ? true : 'the panel or its rules do not match'
+    return card.includes('v-for="(rule, column) in summaryRules"') && card.includes('<provenance-mark :rule="rule" />') && card.includes(':result="item.countsResult"') && /\$\{column\}Result/.test(card) && /summaryRules: \{ name: 'cmcSummary\.system'/.test(script) && !PRONOUNS.test(card) ? true : 'the panel or its rules do not match'
   })
   add('panel: the page compiles', () => {
     const errors = templateErrors(text)
@@ -756,13 +756,13 @@ const MUTATIONS = [
   { name: 'the systems left in the order they were found', file: 'summary', find: 'return { rows: summaryRows.sort(byName), systems: summaryRows.length, possible }', replace: 'return { rows: summaryRows, systems: summaryRows.length, possible }', fails: ['order'] },
   { name: 'a system listed for a possible body alone', file: 'summary', find: 'const listed = [...rows.values()].filter((row) => row.candidates.length > 0 || row.active > 0 || row.activeUnknown)', replace: 'const listed = [...rows.values()].filter((row) => row.candidates.length > 0 || row.active > 0 || row.activeUnknown || row.possible > 0)', fails: ['system'] },
   { name: 'the panel without its summary sentence', file: 'page', find: 'data-summary="Compare each system\'s civilian mining potential and the wealth its complexes move."', replace: 'data-text="Compare each system\'s civilian mining potential and the wealth its complexes move."', fails: ['panel'] },
-  { name: 'the panel foot not opening with how to use it', file: 'page', find: 'Use it to see which of the race\'s systems could host a civilian mining complex', replace: 'The summary shows which of the race\'s systems could host a civilian mining complex', fails: ['panel'] },
+  { name: 'the panel without its section guide', file: 'page', find: '<section-guide topic="minerals.cmc-systems" />', replace: '', fails: ['panel'] },
   { name: 'the table not bound to the summary rows', file: 'page', find: ':items="summary.rows"', replace: ':items="summary.possible"', fails: ['panel'] },
   { name: 'the table not keeping the tab\'s sort', file: 'page', find: ' :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc"', replace: '', fails: ['panel'] },
   { name: 'a column without its rule mark', file: 'page', find: "income: 'cmcSummary.wealth', expenditure: 'cmcSummary.wealth' },", replace: 'expenditure: \'cmcSummary.wealth\' },', fails: ['page'] },
   { name: 'the page summary without the colonies', file: 'page', find: 'return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: this.formulaVersion })', replace: 'return cmcSummary({ bodies: this.bodies, colonies: [], systems: this.systems, version: this.formulaVersion })', fails: ['page'] },
   { name: 'the panel without its switched-off caption', file: 'page', find: '<div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race\'s bodies hold, not complexes this game creates.</div>', replace: '', fails: ['panel'] },
-  { name: 'the foot promising a complex appears whatever the game switch', file: 'page', find: 'Use it to see which of the race\'s systems could host a civilian mining complex', replace: 'Use it to see where a civilian mining complex may appear next', fails: ['panel'] },
+  { name: 'the card promising a complex appears whatever the game switch', file: 'page', find: 'not complexes this game creates.', replace: 'where a civilian mining complex may appear next.', fails: ['panel'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

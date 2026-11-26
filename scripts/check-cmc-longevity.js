@@ -625,7 +625,11 @@ const flush = async () => {
   await Vue.nextTick()
 }
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+const isTooltip = (node) => /help-tooltip$/i.test(node.tag || '') || Boolean(node.componentOptions && node.componentOptions.tag === 'help-tooltip')
+
+const tooltipActivator = (node) => (isTooltip(node) && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function' ? [].concat(node.data.scopedSlots.activator({ on: {}, attrs: {} }) || []) : [])
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : [...(node.children || []), ...tooltipActivator(node)].map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
@@ -1866,7 +1870,7 @@ const MUTATIONS = [
   { name: 'a civilian installation without a recorded amount not a gap', file: P, find: '(DIM_PlanetaryInstallation.CivilianInstallation = 1 and (FCT_PopulationInstallations.Amount is null or ', replace: '(DIM_PlanetaryInstallation.CivilianInstallation = 1 and (0 or ', fails: ['read'] },
   { name: 'an installation of another kind without a recorded amount counted as a gap', file: P, find: 'sum(case when FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null', replace: 'sum(case when FCT_PopulationInstallations.Amount is null or FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null', fails: ['read'] },
   { name: 'the headline rank marked by a rule alone', file: P, find: 'Headline {{ rankText(item.headlineRank) }}<provenance-mark :result="item.potentialResult" />', replace: 'Headline {{ rankText(item.headlineRank) }}<provenance-mark rule="minerals.siteOrder" />', fails: ['panel-render'] },
-  { name: 'the amount of a deposit without a mark', file: P, find: '{{ tons(line.Amount) }}<provenance-mark :result="line.amountResult" />', replace: '{{ tons(line.Amount) }}', fails: ['panel-render'] },
+  { name: 'the amount of a deposit without a mark', file: P, find: '</help-tooltip><provenance-mark :result="line.amountResult" />', replace: '</help-tooltip>', fails: ['panel-render'] },
   { name: 'the accessibility of a deposit without a mark', file: P, find: '{{ plain(line.Accessibility) }}<provenance-mark :result="line.accessibilityResult" />', replace: '{{ plain(line.Accessibility) }}', fails: ['panel-render'] },
   { name: 'an unrecorded amount marked as a known figure', file: U, find: 'amountResult: fromSave(\'cmcCandidate.deposit\', deposit.Amount, DEPOSIT_COLUMNS[0])', replace: 'amountResult: ofRule({ rule: \'cmcCandidate.deposit\', value: 0, inputs: { present: [] } })', fails: ['panel-render'] },
   { name: 'the settings persisted for every race', file: P, find: 'cmcPreference: { key: \'mineralsCmcPreference\', default: { ...DEFAULT_SETTINGS }, scope: \'race\'', replace: 'cmcPreference: { key: \'mineralsCmcPreference\', default: { ...DEFAULT_SETTINGS }, scope: \'game\'', fails: ['persist'] },

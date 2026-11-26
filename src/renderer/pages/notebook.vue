@@ -11,6 +11,7 @@
             <span>{{ draft.uuid ? 'Edit note' : 'New note' }}</span>
             <span class="caption text--secondary" data-note-count>{{ caption }}</span>
           </div>
+          <section-guide topic="notebook.form" />
           <div class="panel-body">
             <v-alert v-if="read.error" type="warning" outlined dense data-note-error>The notes cannot be read here: {{ read.error.message }}</v-alert>
             <v-alert v-else-if="records && records.error" type="info" outlined dense data-note-error>The scenario records are not available in this window, so notes are not kept: {{ records.error }}</v-alert>
@@ -47,13 +48,16 @@
             <span>Project notes</span>
             <v-autocomplete v-model="filterSystem" :items="systemFilter" :item-text="countedText" item-value="value" label="System" dense outlined hide-details class="notebook__filter" data-note-filter />
           </div>
+          <section-guide topic="notebook.notes" />
           <div class="panel-body">
             <div v-if="shown.length" data-note-list>
               <div v-for="entry in shown" :key="entry.uuid" class="notebook__row" :data-note="entry.uuid" :data-note-status="entry.status" :data-note-stale="entry.stale" :data-note-system="entry.place.systemId === null ? 'none' : entry.place.systemId">
                 <div class="notebook__head">
                   <v-chip x-small outlined :color="entry.statusColor" data-note-status-chip>{{ entry.statusText }}</v-chip>
                   <span class="notebook__text" data-note-title-text>{{ entry.title }}</span>
-                  <v-chip v-if="entry.link" x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :title="entry.link.reason" :data-link-status="entry.link.status">{{ entry.target.label }}: {{ entry.target.name }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip>
+                  <help-tooltip v-if="entry.link" :text="entry.link.reason">
+                    <template #activator="{ on, attrs }"><v-chip x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :data-link-status="entry.link.status" v-bind="attrs" v-on="on">{{ entry.target.label }}: {{ entry.target.name }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip></template>
+                  </help-tooltip>
                   <v-chip v-if="entry.stale" x-small color="warning" text-color="white" data-note-stale-chip>Stale</v-chip>
                 </div>
                 <div v-if="entry.next" class="caption" data-note-next-text>Next: {{ entry.next }}</div>
@@ -76,7 +80,6 @@
             </div>
             <div v-else-if="scope && !read.error" class="caption text--secondary" data-note-empty>{{ entries.length ? 'No note is in this system.' : 'No notes yet for the race' }}{{ read.notes.length ? ', apart from ' + read.notes.length + ' that this version cannot read' : '' }}.</div>
             <div v-for="note in read.notes" :key="note.uuid" class="caption text--secondary mt-1" data-note-unreadable>{{ note.reason }}</div>
-            <div class="caption text--secondary mt-3" data-note-limits>Use it to judge whether a note still points at the object it was kept for. A note is checked against this save each time and is never moved to another object by its name: a rename keeps the link and shows the new name, and an object that has gone leaves the note stale with the name and system it had when the note was last kept. A colony and a designed tech have no date in the save and an ID can be given again, so the link to one reads not checked and the note shows what holds that ID now, apart from the link. A body in a system found after the branches parted, or a fleet with no creation entry, reads not checked on another branch. A note is kept for this branch unless it is shared; another race or branch never lists it. Nothing here gives an order or writes the save.</div>
           </div>
         </v-card>
 
@@ -85,6 +88,7 @@
             <span>Body tags</span>
             <v-autocomplete :value="tagFilterValue" :items="tagOptions" :item-text="countedText" item-value="value" label="Tag" dense outlined hide-details class="notebook__filter" data-tag-filter @change="tagFilter = $event" />
           </div>
+          <section-guide topic="notebook.tags" />
           <div class="panel-body">
             <world-tags :entries="tagShown" :choices="tagChoices" :suggestions="tagSuggestions" :systems="systems" :system-id.sync="tagPickSystem" :hint="tagHint" :problem="tagProblem" :message="tagMessage" :message-type="tagMessageType" :busy="tagBusy" :scope-key="tagScopeKey" :start-year="StartYear" :empty="tagEmpty" show-system :expect="tagExpect" :save="tagSave" :retag="tagRetag" :clear="tagClear" />
           </div>
@@ -97,10 +101,13 @@
 <script>
 import { mapGetters } from 'vuex'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import ChangeDigest from '../components/notebook/ChangeDigest.vue'
 import WorldTags from '../components/notebook/WorldTags.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import worldTags, { tagFilterView } from '../mixins/world-tags'
@@ -108,6 +115,7 @@ import { readRegistry } from '../utilities/campaign'
 import { linkTo } from '../utilities/deep-links'
 import { recordingStateOf } from '../utilities/economy-digest'
 import { ALL_SYSTEMS, NEXT_LENGTH, NOTE_STATUSES, NOTE_TARGETS, NOTE_TARGET_KEYS, TITLE_LENGTH, bodyIdsOf, deleteNote, filterBySystem, loadBodies, loadNoteObjects, noteChoices, readNotes, registerEconomyNotes, saveNote, scopeOf, systemOptions, withBodies } from '../utilities/economy-notes'
+import { NOTEBOOK_TOPICS } from '../utilities/guide/notebook'
 import { campaignStorage } from '../utilities/history'
 import { LINK_STATUS_TEXT, branchLineage } from '../utilities/history-milestones'
 import { tracked } from '../utilities/load-tracking'
@@ -129,10 +137,11 @@ const linkView = (link) => ({ ...link, color: link.status === 'linked' ? undefin
 
 export default {
   name: 'NotebookPage',
-  components: { ChangeDigest, LoadState, PageLink, WorldTags },
-  mixins: [loadState(INPUT_LABELS), persistedView({ tagFilter: tagFilterView('notebookTagFilter') }), worldTags],
+  components: { ChangeDigest, HelpTooltip, LoadState, PageLink, SectionGuide, WorldTags },
+  mixins: [guideTopics, loadState(INPUT_LABELS), persistedView({ tagFilter: tagFilterView('notebookTagFilter') }), worldTags],
   data() {
     return {
+      guideTopics: NOTEBOOK_TOPICS,
       linkTo,
       statuses: NOTE_STATUSES,
       titleLength: TITLE_LENGTH,

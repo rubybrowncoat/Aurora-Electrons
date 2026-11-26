@@ -24,7 +24,7 @@ const walk = (base) => fs.readdirSync(base, { withFileTypes: true }).flatMap((en
 const relative = (file) => path.relative(root, file).replace(/\\/g, '/')
 const originals = () => Object.fromEntries(walk(root).filter((file) => /\.(?:vue|js)$/.test(file)).map((file) => [relative(file), fs.readFileSync(file, 'utf8')]))
 const patterns = {
-  footer: /\bpanel-foot\b|data-[\w-]*(?:foot|limits)\b/g,
+  footer: /\bpanel-foot\b|data-[\w-]+-(?:foot|limits)\b/g,
   tooltip: /<v-tooltip\b/g,
   title: /(?:\s|:|v-bind:)title\s*=/g,
 }
@@ -35,10 +35,11 @@ const TITLE_PROPS = [
   { file: 'components/page/ProvenanceMark.vue', tags: ['help-popover'], reason: 'Heading inside the provenance popover.' },
   { file: 'components/guide/SectionGuide.vue', tags: ['help-popover'], reason: 'Heading inside the definition popover of a section guide.' },
   { file: 'components/page/SectionNav.vue', tags: ['help-popover'], reason: 'Heading inside the page index popover.' },
+  { file: 'components/navigation/SectionFlyout.vue', tags: ['flyout-panel'], reason: 'Heading of the section flyout.' },
 ]
 const FIRST_OR_SECOND_PERSON = /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 const FIRST_PERSON_I = /\bI(?:['’](?:m|ll|ve|d))?\b/
-const CODE = /\b(?:FCT|DIM|VIR)_\w+|`[^`]*`|\b(?:2\.[67]|3\.[0-2])(?:\.\d+|\.x)?\b|\b[a-z]+[A-Za-z]*\.[a-z][A-Za-z]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b|\b[A-Z]{2,}_[A-Z_]+\b|[A-Za-z-]+\.js\b/
+const CODE = /\b(?:FCT|DIM|VIR)_\w+|`[^`]*`|\b(?:2\.[67]|3\.[0-3])(?:\.\d+|\.x)?\b|\b[a-z]+[A-Za-z]*\.[a-z][A-Za-z]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b|\b[A-Z]{2,}_[A-Z_]+\b|[A-Za-z-]+\.js\b/
 const proseProblem = (text) => (FIRST_OR_SECOND_PERSON.exec(text) || FIRST_PERSON_I.exec(text) || CODE.exec(text) || [])[0]
 const visit = (node, each, parent = null) => {
   if (!node || typeof node.type !== 'string') return
@@ -1053,12 +1054,12 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
 const FAULTS = [
   ['a footer returns', 'pages/finances.vue', '<template>', '<template><div class="panel-foot">Legacy instructions</div>', 'legacy help patterns'],
   ['a raw tooltip returns', 'pages/finances.vue', '<template>', '<template><v-tooltip>Legacy explanation</v-tooltip>', 'legacy help patterns'],
-  ['an anchor dangles', 'pages/finances.vue', 'v-guide-anchor="\'finances.sources.categories\'"', '', 'topic anchors'],
+  ['an anchor dangles', 'pages/finances.vue', 'v-guide-anchor="\'finances.payouts.estimate\'"', '', 'topic anchors'],
   ['a page loses its topic', 'utilities/glossary.js', 'if (!page || page.planned) return []', "if (!page || page.planned || route === '/finances') return []", 'every navigation page'],
-  ['guide prose names game code', 'utilities/guide/finances.js', 'Compare each scenario', 'Specimen.ForbiddenCall() Compare each scenario', 'guide prose'],
+  ['guide prose names game code', 'utilities/guide/finances.js', 'Compare each alternative', 'Specimen.ForbiddenCall() Compare each alternative', 'guide prose'],
   ['an element has no guide card', 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.unused\'"></div>', 'topic anchors'],
-  ['guide prose names a virtual table', 'utilities/guide/finances.js', 'Compare each scenario', 'VIR_SECRET Compare each scenario', 'guide prose'],
-  ['guide prose contains a code span', 'utilities/guide/finances.js', 'Compare each scenario', '`secret` Compare each scenario', 'guide prose'],
+  ['guide prose names a virtual table', 'utilities/guide/finances.js', 'Compare each alternative', 'VIR_SECRET Compare each alternative', 'guide prose'],
+  ['guide prose contains a code span', 'utilities/guide/finances.js', 'Compare each alternative', '`secret` Compare each alternative', 'guide prose'],
 ]
 const runCoverage = async (report) => {
   const sources = originals()
@@ -1094,17 +1095,17 @@ const runCoverage = async (report) => {
     await checkFault('a drained pattern cannot retain its allowance', { ...sources, [drained.file]: sources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns')
     await checkFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar.picks\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar.picks', '/finances', 'key minerals', 'duplicate sites'], 1)
     await checkFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles.view\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1)
-    await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Income and spending', 'prefix mismatch'])
+    await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Cycle view', 'prefix mismatch'])
     const shippingTag = sources['pages/finances.vue'].match(/<shipping-runway\b[^>]*\/>/)[0]
     await checkFault('4 import without rendered tag', replace(sources, 'pages/finances.vue', shippingTag, ''), 'topic anchors', ['finances.shipping.scenarios', 'finances.shipping.assumptions', 'pages/finances.vue', 'components/finances/ShippingRunway.vue', 'missing tag edge'])
-    await checkFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Mining locations'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[3].cards[0].title', "'VIR' + '_SECRET'"], 1)
+    await checkFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Deposit scores and mining'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[3].cards[1].title', "'VIR' + '_SECRET'"], 1)
     await checkFault('6 computed directive binding', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.\' + \'unused\'"></div>'), 'statically readable', ['pages/finances.vue', 'binding', "'finances.' + 'unused'"], 1)
     const calledRoot = replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: settingsTopics()')
     await checkFault('7 call as topic root', calledRoot, 'statically readable', ['pages/settings.vue', 'guideTopics', 'CallExpression'], 1)
     const componentTopics = replace(sources, 'components/finances/ShippingRunway.vue', 'export default {', "export default { computed: { guideTopics () { this.$store.commit('guide/setTopics', { topics: [] }); return [] } },")
     await checkFault('8 component declaration and direct commit', componentTopics, 'statically readable', ['components/finances/ShippingRunway.vue', 'guideTopics', 'guide/setTopics'], 2)
     await checkFault('9 overview global branch', replace(sources, 'utilities/glossary.js', "title: 'About this page', body: help.overview", "title: 'About this page', body: globalThis.flag ? 'VIR_SECRET' : help.overview"), 'every navigation page', ['overviewTopicsFor', 'body', 'globalThis'], 1)
-    const selector = (body) => replace(sources, 'utilities/guide/finances.js', "body: 'Switch between the cycle chart and the sortable table.'", body)
+    const selector = (body) => replace(sources, 'utilities/guide/finances.js', "body: 'Switch between the bar chart and the sortable table to inspect income, spending, and net balance per cycle.',\n        detail: 'Bars above zero are income and bars below zero are spending; the line shows net change per cycle.',", `${body},`)
     await checkFault('10 unreachable selector leaf', selector("state: (s) => s.ready ? { body: 'Clean wording.' } : { body: 'VIR_SECRET' }"), 'guide prose', ['utilities/guide/finances.js', 'cards[0]', 'state.branch', 'VIR_SECRET'], 1)
     await checkFault('11 selector guard call', selector("state: (s) => Date.now() > 0 ? { body: 'Clean wording.' } : { body: 'Waiting wording.' }"), 'statically readable', ['utilities/guide/finances.js', 'cards[0]', 'CallExpression'], 1)
     await checkFault('12 foreign topic id', replace(sources, 'utilities/guide/settings.js', "id: 'settings.format'", "id: 'finances.format'"), 'topic anchors', ['pages/settings.vue', 'finances.format', 'page key settings'], 1)

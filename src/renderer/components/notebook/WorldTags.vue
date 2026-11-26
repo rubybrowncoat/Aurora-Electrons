@@ -18,7 +18,9 @@
             <v-chip small outlined data-tag-chip>{{ row.tag }}</v-chip>
             <span class="world-tags__body" data-tag-body>{{ row.kind }}: {{ row.target.name }}<template v-if="row.link && row.link.nowNamed"> (now {{ row.link.nowNamed }})</template></span>
             <v-chip v-if="row.stale" x-small color="warning" text-color="white" data-tag-stale-chip>Stale</v-chip>
-            <v-chip v-else-if="row.link && row.link.status !== 'linked'" x-small color="grey" text-color="white" :title="row.link.reason" data-tag-link-chip>Not checked</v-chip>
+            <help-tooltip v-else-if="row.link && row.link.status !== 'linked'" :text="row.link.reason || null" :disabled="!row.link.reason">
+              <template #activator="{ on, attrs }"><v-chip x-small color="grey" text-color="white" data-tag-link-chip v-bind="attrs" v-on="on">Not checked</v-chip></template>
+            </help-tooltip>
           </div>
           <div class="caption text--secondary" data-tag-place>
             {{ row.place.systemId === null ? 'No system known' : `${row.place.lastKnown ? 'Last known in' : 'In'} ${row.place.systemName || `system ${row.place.systemId}`}` }}
@@ -49,6 +51,7 @@
 </template>
 
 <script>
+import HelpTooltip from '../help/HelpTooltip.vue'
 import PageLink from '../page/PageLink.vue'
 import { linkTo } from '../../utilities/deep-links'
 import { gameDateText } from '../../utilities/history-milestones'
@@ -59,7 +62,7 @@ const RULE = 'A tag can be put on any planet, moon, asteroid or comet of a syste
 
 // The tags of the race's bodies, as a form to put a tag on a body and the list of the tags it is given: the part of the Notebook and the Galaxy Map that both create, change and clear the tags of one store (mixins/world-tags.js). The parent filters the tags it passes in (`entries`) and does the writing (`save`, `retag` and `clear` are its functions, each answering with whether the change was made).
 export default {
-  components: { PageLink },
+  components: { HelpTooltip, PageLink },
   props: {
     // The tags to list.
     entries: { type: Array, required: true },
