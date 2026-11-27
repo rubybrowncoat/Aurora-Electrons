@@ -46,6 +46,9 @@ const PAGES = Object.freeze([
 ])
 PAGES.forEach(Object.freeze)
 
+// The note on why the app has no thread on the Aurora 4x forums. The About page links to it while this is set, and says "coming soon" while it is empty.
+const FORUMS_NOTE_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons/blob/master/disclosure/aurora-4x-forums.md'
+
 const sectionById = Object.fromEntries(SECTIONS.map((section) => [section.id, section]))
 const pageByRoute = Object.fromEntries(PAGES.map((page) => [page.route, page]))
 
@@ -56,4 +59,4 @@ const needsRace = (path) => {
   return !(page && page.noRace)
 }
 
-export { SECTIONS, PAGES, sectionById, pageByRoute, needsRace }
+export { SECTIONS, PAGES, FORUMS_NOTE_URL, sectionById, pageByRoute, needsRace }

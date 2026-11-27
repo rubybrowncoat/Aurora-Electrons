@@ -59,10 +59,20 @@
                 </v-list-item-content>
               </v-list-item>
               <v-list-item>
-                <v-list-item-icon><v-icon>mdi-forum-outline</v-icon></v-list-item-icon>
+                <v-list-item-icon><v-icon>mdi-comment-multiple-outline</v-icon></v-list-item-icon>
                 <v-list-item-content>
                   <v-list-item-title>Discussions</v-list-item-title>
-                  <v-list-item-subtitle class="text-wrap">Suggestions, comments and general conversation about Aurora Electrons: <external-link :href="discussionsUrl" class="discussions-link" /></v-list-item-subtitle>
+                  <v-list-item-subtitle><external-link :href="discussionsUrl" class="discussions-link" /></v-list-item-subtitle>
+                </v-list-item-content>
+              </v-list-item>
+              <v-list-item>
+                <v-list-item-icon><v-icon>mdi-forum-outline</v-icon></v-list-item-icon>
+                <v-list-item-content>
+                  <v-list-item-title>Aurora 4x forums</v-list-item-title>
+                  <v-list-item-subtitle class="text-wrap">
+                    <external-link v-if="forumsNoteUrl" :href="forumsNoteUrl" class="forum-link">Why Aurora Electrons isn't on the Aurora 4x forums</external-link>
+                    <span v-else class="forum-soon">Coming soon</span>
+                  </v-list-item-subtitle>
                 </v-list-item-content>
               </v-list-item>
             </v-list>
@@ -194,6 +204,7 @@ import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
 import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
+import { FORUMS_NOTE_URL } from '../utilities/navigation'
 import { version } from '../../../package.json'
 
 const REPO_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons'
@@ -217,6 +228,7 @@ export default {
       guideTopics: ABOUT_TOPICS,
       version,
       auroraLine: READ_SAVES,
+      forumsNoteUrl: FORUMS_NOTE_URL,
       repoUrl: REPO_URL,
       issuesUrl: `${REPO_URL}/issues`,
       discussionsUrl: `${REPO_URL}/discussions`,
