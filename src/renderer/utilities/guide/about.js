@@ -4,9 +4,9 @@ export const ABOUT_TOPICS = admitTopics('about', [
   {
     id: 'about.links',
     title: 'Links',
-    subtitle: 'Where to report bugs and follow updates.',
+    subtitle: 'Where to report bugs and talk about the app.',
     cards: [
-      { title: 'Issues and updates', body: 'Open an issue on the project repository to report bugs or broken save reads, and check the forum thread for release notes and updates.' },
+      { title: 'Issues and discussions', body: 'Open an issue on the project repository to report bugs or broken save reads. Use [[ui:Discussions]] for suggestions, comments and general conversation about Aurora Electrons.' },
     ],
   },
   {
@@ -16,8 +16,8 @@ export const ABOUT_TOPICS = admitTopics('about', [
     cards: [
       {
         title: 'Save and app files',
-        body: 'The app only reads the Aurora save file and never modifies it automatically. Settings and Empire History snapshots are stored separately in the data folder shown here.',
-        detail: 'The one action that writes back to the save is the Galaxy Map Save Positions button, which asks for confirmation first. Remembered page views can be cleared from Settings.',
+        body: 'Aurora save files are only read, with one exception. Settings and [[ui:Empire History]] snapshots are stored separately in the data folder shown here.',
+        detail: 'The only action that writes to a save is [[ui:Galaxy Map]]\'s [[ui:Save positions]] button, which asks for confirmation first. Remembered page views can be cleared in [[ui:Settings]].',
       },
     ],
   },
@@ -29,7 +29,7 @@ export const ABOUT_TOPICS = admitTopics('about', [
       {
         title: 'Bundled assets and notices',
         body: 'Open any notice button in a row to inspect the full license text bundled with that font, icon set or community theme adaptation.',
-        detail: 'Code libraries are linked under Built with. Visual inspirations share no source code, fonts or images. Game assets such as portraits and flags are read from the Aurora installation rather than bundled.',
+        detail: 'Code libraries are linked under [[ui:Built with]]. Visual inspirations share no source code, fonts or images. Race flags are read from the Aurora installation rather than bundled.',
       },
     ],
   },

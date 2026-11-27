@@ -81,7 +81,7 @@ registerRule({
   units: '% of 10 M people',
   verification: 'assumed',
   structure: ['FCT_Population.Population'],
-  note: 'How far a system\'s colonies fill the pie in the Colonies colouring: their people against a display threshold, not a game limit. A colony with no stored population has no figure.',
+  note: 'How far a system\'s colonies fill the pie in the [[ui:Colonies]] colouring: their people against a display threshold, not a game limit. A colony with no stored population has no figure.',
   assumptions: ['10 million people fill the pie'],
 })
 
@@ -108,7 +108,7 @@ registerRule({
   units: 'map units',
   verification: 'assumed',
   structure: ['FCT_Population.Population'],
-  note: 'A visual scale: a marker grows with the number of colonies and the people in a system, from 44 map units to 104. It carries no game value.',
+  note: 'A visual scale: a marker grows with the number of colonies and the people in a system, from 44 towards 104 map units. It carries no game value.',
   assumptions: ['a system whose colonies have no stored population is sized by their number alone'],
 })
 

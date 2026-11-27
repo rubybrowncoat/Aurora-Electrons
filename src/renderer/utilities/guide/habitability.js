@@ -8,19 +8,19 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
     cards: [
       {
         title: 'Species, goal, and terraformers',
-        body: 'Pick a specific species or the best per body, set the Goal between People, Minerals, and Both, and enter how many terraformers to assume for time estimates.',
-        detail: 'Terraformer years assume unboosted installations at the race\'s base rate and game speed; actual colony breakdowns appear inside expanded body details.',
+        body: 'Pick one species or [[ui:Best of all species]], set the [[ui:Goal]] to [[ui:People]], [[ui:Minerals]] or [[ui:Both]], and enter how many terraformers to assume for time estimates.',
+        detail: 'Terraformer years assume unboosted installations at the race\'s base rate and game speed; the expanded row of a body lists the real terraforming capacity of each colony the race has there.',
         anchor: 'habitability.toolbar.goal',
       },
       {
         title: 'Ranking weights and transit',
-        body: 'Open Ranking to tune deposit thresholds, mineral weights, and cost, time, and distance scales, or open Transit to pick a representative ship speed and drive.',
-        detail: 'Scores blend potential population capacity and surveyed mineral value, discounted by colony cost, minimum terraforming duration, and distance from the nearest populated colony.',
+        body: 'Open [[ui:Ranking]] to tune deposit thresholds, mineral weights, and cost, time, and distance scales, or open [[ui:Transit]] to pick a representative ship speed and drive.',
+        detail: 'A score counts population capacity, surveyed mineral value or both, as the [[ui:Goal]] sets, discounted by colony cost, the years of terraforming, and distance from the nearest populated colony.',
         anchor: 'habitability.toolbar.ranking',
       },
       {
         title: 'Systems, filters, and plan states',
-        body: 'Narrow candidates by Active systems or Filters, click entries in Plan states to filter by habitability readiness, and isolate selected bodies for side-by-side comparison.',
+        body: 'Narrow candidates by [[ui:Active systems]] or [[ui:Filters]], click a state in [[ui:Plan states]] to show only the bodies in it, and use [[ui:Isolate in Planner]] to list only the bodies picked for comparison.',
         anchor: 'habitability.toolbar.filters',
       },
     ],
@@ -33,8 +33,8 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
     cards: [
       {
         title: 'Table columns and row details',
-        body: 'Sort any column, queue bodies for side-by-side comparison with the playlist icon, and expand a row to inspect per-species suitability, orbital seasons, gas limits, and deposits.',
-        detail: 'Unsurveyed bodies hide mineral deposits until geologically surveyed by the race. Bodies missing required physical or species values stay marked as Unknown rather than showing 0.',
+        body: 'Sort any column, select bodies for side-by-side comparison with the add icon at the start of each row, and expand a row to inspect per-species suitability, orbital seasons, gas limits, and deposits.',
+        detail: 'A body\'s deposits are shown only once the race has surveyed it geologically. Bodies missing required physical or species values stay marked as [[ui:Unknown]] rather than showing 0.',
       },
     ],
     terms: ['colony-cost', 'infrastructure', 'deposit', 'accessibility', 'estimated-output'],
@@ -46,8 +46,8 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
     cards: [
       {
         title: 'Side-by-side figures',
-        body: 'Compare raw colony cost, population limit, and every mineral\'s tonnage and accessibility for the selected bodies. Pick a Species in the panel header to compare all selected bodies for that species.',
-        detail: 'Colony cost uses the worst point in each body\'s orbit, and deposits appear only for bodies the race has geologically surveyed. Every column sorts independently without combining values into a ranking score.',
+        body: 'Compare raw colony cost, population limit, and every mineral\'s tonnage and accessibility for the selected bodies. Pick a [[ui:Species]] in the panel header to compare all selected bodies for that species.',
+        detail: 'Colony cost uses the worst point in each body\'s orbit, and deposits appear only for bodies the race has geologically surveyed. Every column sorts on its own, and the figures are never combined into a ranking score.',
       },
     ],
     terms: ['colony-cost', 'body-capacity', 'deposit', 'accessibility'],

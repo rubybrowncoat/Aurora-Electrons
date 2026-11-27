@@ -18,7 +18,7 @@ registerRule({
   units: 'points (0 to 10)',
   verification: 'estimated',
   structure: DEPOSIT_COLUMNS,
-  note: 'Approximate deposit score on a 0–10 scale weighting amount and accessibility; higher scores favour large high-accessibility deposits.',
+  note: 'Approximate deposit score on a 0–10 scale weighting amount and accessibility; large deposits at high accessibility score highest.',
 })
 
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: 'site',
   verification: 'assumed',
   structure: DEPOSIT_COLUMNS,
-  note: 'Ranks untapped sites by potential (to 0.1), then accessibility, then tonnage.',
+  note: 'Ranks untapped sites by potential (to 0.1), then accessibility, then amount.',
   assumptions: ['sites are ordered by potential, then accessibility, then amount'],
 })
 
@@ -76,7 +76,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility'],
-  note: 'Annual yield per mine at current accessibility (race mining tech × accessibility, before colony modifiers).',
+  note: 'Annual yield per mine at current accessibility (the race\'s mine production × accessibility, before colony modifiers).',
 })
 
 registerRule({
@@ -85,7 +85,7 @@ registerRule({
   units: 'deposit state',
   verification: 'estimated',
   structure: ['FCT_MineralDeposit.Amount, HalfOriginalAmount'],
-  note: 'Tracks whether a deposit is still at full accessibility or past half of its original amount and falling.',
+  note: 'Whether a deposit still has its original accessibility or is past half of its original amount, where accessibility falls.',
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius', 'FCT_Race.MaximumOrbitalMiningDiameter'],
-  note: 'Whether a body\'s diameter is within the race\'s maximum asteroid-mining limit.',
+  note: 'Whether a body\'s diameter is within the race\'s orbital mining diameter limit.',
 })
 
 registerRule({
@@ -103,7 +103,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_Game.AllowCMC'],
-  note: 'Requires over 10,000 t of Duranium or Gallicite at 0.7 accessibility or higher; other body and system founding checks appear in the Colonization Planner.',
+  note: 'Requires over 10,000 t of Duranium or Gallicite at 0.7 accessibility or higher; the other conditions on the body and its system are in the [[ui:Colonization Planner]].',
 })
 
 registerRule({
@@ -221,7 +221,7 @@ export const betterSite = (a, b) => roundToDecimal(a.potential, 1) - roundToDeci
 
 // The best untapped `site` as a result (value: the site) with its `potential` result. `unranked` is how many untapped deposits could not be ranked for want of a recorded amount, accessibility or mining on their body. No site and none unranked is a result of nothing to rank: null. No site but some unranked is unknown.
 export const bestSiteResult = (site, potential, unranked = 0) => {
-  const assumptions = unranked ? [`${unranked} untapped ${unranked === 1 ? 'deposit' : 'deposits'} with no recorded amount, accessibility or mining left out of the ranking`] : []
+  const assumptions = unranked ? [`${unranked === 1 ? '1 deposit is' : `${unranked} deposits are`} left out of the ranking: ${unranked === 1 ? 'its amount or accessibility is not recorded, or it is not known whether its body is mined' : 'their amount or accessibility is not recorded, or it is not known whether their body is mined'}`] : []
 
   if (!site) {
     return unranked ? unavailable({ rule: 'minerals.siteOrder', missing: DEPOSIT_INPUTS, assumptions }) : null

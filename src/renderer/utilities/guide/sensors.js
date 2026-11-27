@@ -4,27 +4,27 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
   {
     id: 'sensors.toolbar',
     title: 'Sensor planner controls',
-    subtitle: 'Switch between Active, Passive, and Beam FC planning modes, inputs, and tech levels.',
+    subtitle: 'Pick the mode (Active, Passive or Beam FC), enter its inputs and choose the tech levels.',
     cards: [
       {
         title: 'Planning mode switch',
-        body: 'Switch between Active, Passive, and Beam FC views and toggle Hide obsolete to filter outdated designs.',
-        detail: 'Each planning mode saves its own typed inputs and technology overrides for the selected race.',
+        body: 'Switch between [[ui:Active]], [[ui:Passive]], and [[ui:Beam FC]] modes and toggle [[ui:Hide obsolete]].',
+        detail: 'The inputs typed in each mode are kept for the race, and the three modes share the tech levels chosen.',
         anchor: 'sensors.toolbar.mode',
       },
       {
         title: 'Mode inputs',
         state: (s) => {
-          if (s.mode === 'passive') return { body: 'Enter speed shares, assumed enemy thermal, EM, active range and resolution figures, a proposed passive sensor size, and a class to profile.', detail: 'Speed shares list percentages of top speed, always keeping idle and full columns visible.' }
-          if (s.mode === 'beam') return { body: 'Enter wanted beam fire control range, tracking speed, and toggle Single weapon where the race holds that technology.', detail: 'Beam fire controls can size independently by range and tracking speed multipliers.' }
-          return { body: 'Choose target kind (Tons, Own class, or Missile), target size, wanted detection range, preferred resolution, and target jammer.', detail: 'A missile target ignores the jammer field for both search sensors and missile fire controls, while retaining any entered value for ship targets.' }
+          if (s.mode === 'passive') return { body: 'Enter [[ui:Speed shares]], [[ui:Enemy thermal sensitivity]], [[ui:Enemy EM sensitivity]], [[ui:Enemy active range]], [[ui:Enemy resolution]], [[ui:Proposed sensor size]], and [[ui:Class for the speed and reduction panels]].', detail: '[[ui:Speed shares]] list percentages of top speed, always keeping idle and full columns visible.' }
+          if (s.mode === 'beam') return { body: 'Enter [[ui:Wanted range]] and [[ui:Wanted tracking speed]], and toggle [[ui:Single weapon]] where the race holds that technology.', detail: 'The range and the tracking speed are sized separately, each by its own multiplier.' }
+          return { body: 'Choose [[ui:Target]] ([[ui:Tons]], [[ui:Own class]], or [[ui:Missile]]), [[ui:Target size]] or target selection, [[ui:Wanted range]], [[ui:Resolution]], and [[ui:Jammer]].', detail: 'A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target.' }
         },
         anchor: 'sensors.toolbar.inputs',
       },
       {
         title: 'Tech menu levels',
-        body: 'Open Tech to design against current game defaults, earlier researched levels, or a hypothetical next research level.',
-        detail: 'A hypothetical selection flags the button and marks every sensor figure calculated from it.',
+        body: 'Open [[ui:Tech]] to design against current game defaults, earlier researched levels, or a hypothetical next research level.',
+        detail: 'Selecting a hypothetical level highlights the [[ui:Tech]] button and adds the assumption to the mark of every figure built on it.',
         anchor: 'sensors.toolbar.tech',
       },
     ],
@@ -36,15 +36,15 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     subtitle: 'Review the incoming missile target and return to Missile Designer.',
     cards: [
       {
-        title: 'Handover summary and provenance',
-        body: 'Inspect the missile size, signature, flight range, hit-chance assumptions, and carried tech lines sent from Missile Designer.',
-        detail: 'Figures are marked Assumed for candidates using hypothetical or typed tech, saved missiles altered since export, or unusable tech levels; candidates using usable researched levels keep the detection rule status.',
+        title: 'Handover summary and status',
+        body: 'Inspect the missile\'s size and range, the target signature, resolution and jammer it was evaluated under, and the tech it is built on, as sent from [[ui:Missile Designer]].',
+        detail: 'The size and the range are labelled Assumed for a candidate on hypothetical or typed tech, a saved missile that changed since the handover, or a missile built on a tech level that cannot be used; otherwise they are labelled Estimated. The target signature, resolution and jammer are Assumed for every missile.',
         anchor: 'sensors.handoff.figures',
       },
       {
         title: 'Back link and handover persistence',
-        body: 'Return to Missile Designer or open the referenced missile on Designed Tech.',
-        detail: 'Editing mode, target kind, missile size, wanted range, or a carried resolution ends the handover; changing jammer or tech levels keeps the handover active.',
+        body: 'Return to [[ui:Missile Designer]] or open the referenced missile on [[ui:Designed Tech]].',
+        detail: 'Changing the mode, the [[ui:Target]], the [[ui:Missile size]], the [[ui:Wanted range]] or a carried [[ui:Resolution]] marks the handover [[ui:Edited since]]; changing [[ui:Jammer]] or tech levels keeps the handover active.',
         anchor: 'sensors.handoff.links',
       },
     ],
@@ -57,14 +57,14 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Class signature breakdown',
-        body: 'Compare base and cloaked cross-section, strongest active EM, shield EM, and thermal signatures across the chosen speed shares.',
-        detail: 'Cross-section equals hull tons divided by 50 per HS (or cloak rating), floored at 0.3 HS. Rebuilt thermal and cross-section values are checked against stored save figures, showing a warning control beside any mismatch and a breakdown control on active EM.',
+        body: 'Compare base and cloaked cross-section, strongest active EM, shield EM, and thermal signatures across the chosen [[ui:Speed shares]].',
+        detail: 'Cross-section is the hull size in HS (its tons over 50), times the cloak rating for a cloaked class, and never under 0.3 HS. The thermal and cross-section figures the rules give are compared with the ones the save stores, and a warning icon marks a class where they differ. The help marker in the [[ui:EM active sensor]] column lists the EM of each active sensor.',
         anchor: 'sensors.signatures.table',
       },
       {
         title: 'Enemy reach against each class',
-        body: 'Read the range at which the typed enemy thermal, EM, and active sensors detect each race class.',
-        detail: 'Calculations assume full shields, undamaged engines, and no towing. Speed shares define the columns in this table and the tables below.',
+        body: 'Read the range at which the typed enemy thermal, EM, and active sensors detect each class of the race.',
+        detail: 'Calculations assume full shields, undamaged engines, and no towing. [[ui:Speed shares]] define the columns of both [[ui:Signatures]] tables and of [[ui:Thermal reduction]].',
         anchor: 'sensors.signatures.reach',
       },
     ],
@@ -78,13 +78,12 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
       {
         title: 'Chart and Table toggle',
         body: 'Switch between the plotted thermal curve and the exact figure table for the selected class.',
-        detail: 'Both Chart and Table views display the exact same speed-share points.',
         anchor: 'sensors.speed.view',
       },
       {
         title: 'Speed curve and table',
         body: 'See how throttling engine power lowers thermal signature and shrinks enemy passive detection range.',
-        detail: 'Speed shares follow the toolbar list, keeping idle and full speed always present.',
+        detail: 'The curve and the table run from idle to full speed in steps of 5% of top speed; the [[ui:Speed shares]] typed in the toolbar are not used here.',
         anchor: 'sensors.speed.plot',
       },
     ],
@@ -103,8 +102,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
       },
       {
         title: 'Detection curves and tables',
-        body: 'Compare saved race passive sensors alongside the Proposed sensor size and the typed enemy passive sensor.',
-        detail: 'The Table tab lists every researched sensor and point, while the Chart plots up to the eight strongest researched sensors plus any typed enemy sensor and drops points incompatible with log scales.',
+        body: 'Compare the race\'s researched passive sensors with a sensor of the [[ui:Proposed sensor size]] and the typed enemy sensor.',
+        detail: 'The table lists every sensor and every signature. The chart draws the first eight sensors of the table and any typed enemy sensor, and leaves out a signature of 0, which a logarithmic axis cannot show.',
         anchor: 'sensors.passive-range.curves',
       },
     ],
@@ -117,8 +116,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Reduction levels table',
-        body: 'Compare resized engines, ship thermal signature across speed shares, and BP changes from unreduced up to maximum tech.',
-        detail: 'Rebuilt thermal engines scale size and cost under the chosen engine tech levels, marking any hypothetical level in use.',
+        body: 'Compare the engine cost and the class\'s thermal signature at each speed share, at every thermal reduction level the race has researched.',
+        detail: 'Each engine of the class is designed again at the level, from its own engine and fuel techs. The level sets the share of the engine\'s power that shows as heat, and its cost factor applies only when that share is under 1. The row marked [[ui:Current]] is the level the class\'s engines use.',
         anchor: 'sensors.thermal-reduction.table',
       },
     ],
@@ -131,8 +130,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Resolution pair sizing table',
-        body: 'Compare the smallest active search sensor and missile fire control at each legal resolution, including best cost and cloaked target rows.',
-        detail: 'Cross-section equals typed or class tons divided by 50 per HS (or cloak rating), floored at 0.3 HS. The selected best row defines the proposed pair evaluated across Range curve, Saved pair, Hardening and ECCM, and Classes against the proposed pair.',
+        body: 'Compare the smallest active search sensor and missile fire control at each legal resolution, with the cheapest pair marked [[ui:Best]]; a class with a working cloak gets a second table for the cloak damaged.',
+        detail: 'Cross-section is the size in HS (the typed or class tons over 50), times the cloak rating for a cloaked class, and never under 0.3 HS. The row of the [[ui:Resolution]] chosen in the toolbar, or the [[ui:Best]] row when [[ui:Best]] is chosen, is the proposed pair that [[ui:Range curve]], [[ui:Hardening and ECCM]], and [[ui:Classes against the proposed pair]] use.',
         anchor: 'sensors.active-sizing.table',
       },
     ],
@@ -145,14 +144,13 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Target sizes list',
-        body: 'Set comma-separated target cross-section tonnages to sweep along the curve and table.',
-        detail: 'Each target size evaluates cross-section floored at 0.3 HS under the active jammer setting.',
+        body: 'Type the [[ui:Target sizes]] in tons, separated by commas; each is a point of the curve and a row of the table.',
+        detail: 'Each size is turned into a cross-section of at least 0.3 HS (its tons over 50), and every range is worked out against the [[ui:Jammer]] typed in the toolbar.',
         anchor: 'sensors.range-curve.sizes',
       },
       {
         title: 'Reach chart and table',
         body: 'Toggle between the logarithmic chart and the exact comparison table for the proposed pair and saved active sensors.',
-        detail: 'Chart and Table views present the same target-size calculations.',
         anchor: 'sensors.range-curve.plot',
       },
     ],
@@ -165,14 +163,14 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Sensor and fire control pickers',
-        body: 'Pick one researched active search sensor and one missile fire control to test against the toolbar target.',
-        detail: 'Missile targets omit jammer attenuation for both picked components.',
+        body: 'Pick one researched active [[ui:Search sensor]] and one [[ui:Missile fire control]] to test against the toolbar target.',
+        detail: 'A missile target takes no jammer, for either design picked.',
         anchor: 'sensors.saved-pair.pickers',
       },
       {
         title: 'Reach check and alternative sizing',
-        body: 'See whether each picked sensor reaches the wanted range, which limits the pair, and the best newly sized replacement.',
-        detail: 'The comparison repeats active pair sizing at the proposed pair rules so size and cost differences are visible immediately.',
+        body: 'See whether each picked sensor reaches the wanted range, which of the two limits the pair, and the best newly sized replacement.',
+        detail: 'The pair to design instead is the best one at the saved search sensor\'s resolution when a pair reaches the range there, and the best overall otherwise.',
         anchor: 'sensors.saved-pair.results',
       },
     ],
@@ -181,12 +179,12 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
   {
     id: 'sensors.hardening-eccm',
     title: 'Hardening and ECCM',
-    subtitle: 'Compare electronic hardening and ECCM tiers on the proposed pair.',
+    subtitle: 'Compare electronic hardening and ECCM levels on the proposed pair.',
     cards: [
       {
         title: 'Hardening and ECCM table',
-        body: 'Inspect how higher ECCM levels offset the target jammer and track BP cost across hardening tiers.',
-        detail: 'Each point target jammer exceeds ECCM scales active range by 0.75, while missile targets ignore jammer completely. The row carrying the Current badge marks the tech levels set in the toolbar.',
+        body: 'Read the cost of the pair at each hardening and ECCM level and whether it still reaches the range against the jammer.',
+        detail: 'Each level by which the target\'s jammer exceeds ECCM scales active range by 0.75, and a missile target takes no jammer. The row carrying the [[ui:Current]] badge marks the tech levels set in the toolbar.',
         anchor: 'sensors.hardening-eccm.table',
       },
     ],
@@ -199,8 +197,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Existing active designs table',
-        body: 'Sort researched active sensors and fire controls by reach, size, resolution, and cost, or follow links to Designed Tech.',
-        detail: 'Designed Tech links inspect the stored component design in detail; missile targets apply no jammer reduction.',
+        body: 'Sort researched active sensors and fire controls by reach, [[ui:Size (HS)]], [[ui:Resolution (HS)]], and [[ui:Cost (BP)]], or follow links to [[ui:Designed Tech]].',
+        detail: 'Each design links to its row in [[ui:Designed Tech]]. A missile target takes no jammer.',
         anchor: 'sensors.existing-designs.table',
       },
     ],
@@ -209,12 +207,12 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
   {
     id: 'sensors.class-reach',
     title: 'Classes against the proposed pair',
-    subtitle: 'Check proposed search and missile fire control reach against race ships cloaked and uncloaked.',
+    subtitle: 'Check proposed search and missile fire control reach against each class with its cloak working and damaged.',
     cards: [
       {
         title: 'Class reach table',
-        body: 'Compare detection range for the proposed pair from Sizing against every saved race class with cloak working and damaged.',
-        detail: 'Cross-section uses hull tons over 50 per HS (or cloak rating), floored at 0.3 HS.',
+        body: 'Compare detection range for the proposed pair from [[ui:Sizing]] against each saved class with cloak working and damaged.',
+        detail: 'The cross-section is the class size in HS (its tons over 50) times the cloak rating while the cloak works, and the size alone when it is damaged; neither goes under 0.3 HS.',
         anchor: 'sensors.class-reach.table',
       },
     ],
@@ -227,8 +225,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Independent axis sizing table',
-        body: 'Compare the single smallest beam fire control for wanted range alone, tracking speed alone, and both combined.',
-        detail: 'Shows how much size comes from range multiplier versus tracking speed multiplier, and reflects Single weapon if enabled.',
+        body: 'Read the smallest multiplier that reaches the wanted range and the one that reaches the wanted tracking speed, each sized on its own.',
+        detail: 'The chip beside the title says whether the control sized is unrestricted or a single weapon one, and the tiles above give the size and cost of the control with both multipliers.',
         anchor: 'sensors.beam-requirement.axes',
       },
     ],
@@ -241,8 +239,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Multiplier grid',
-        body: 'Compare combinations up to maximum researched multipliers, with the Sized badge marking the design matching the requirement.',
-        detail: 'Range multiplier past the 1,400,000 km cap wastes excess multiplier by adding size and crew without increasing BP cost, since cost uses the capped range.',
+        body: 'Compare designs at fixed range and tracking multipliers (0.5–4), with the [[ui:Sized]] badge marking the design matching the requirement.',
+        detail: 'A range multiplier that takes the range past the 1,400,000 km cap adds size and crew but no range; the cost does not rise either, since it is worked out from the capped range.',
         anchor: 'sensors.beam-multipliers.table',
       },
     ],
@@ -255,8 +253,8 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Beam designs table',
-        body: 'Check which saved beam fire controls meet wanted range and tracking speed, see which axis limits a design, or open Designed Tech.',
-        detail: 'Verdicts show whether each saved design clears both axes or fails on range, tracking speed, or missing save figures.',
+        body: 'Check which saved beam fire controls meet wanted range and tracking speed, see which axis limits a design, or open [[ui:Designed Tech]].',
+        detail: 'Verdicts show whether each saved design clears both axes or falls short on range, tracking speed or both; a figure the save lacks leaves the verdict Unknown.',
         anchor: 'sensors.beam-existing.table',
       },
     ],

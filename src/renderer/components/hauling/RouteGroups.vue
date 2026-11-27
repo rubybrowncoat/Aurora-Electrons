@@ -74,7 +74,7 @@
 
       <div v-guide-anchor="'hauling.coverage.closed'" class="px-4 pt-3 pb-1" data-route-closed>
         <div class="route-groups__title">Queues that do not repeat ({{ audit.closed.length }})</div>
-        <div class="caption text--secondary">A queue that closes on itself but is set to run once, or a fixed number of times, moves cargo while it runs and then stops. It is listed here and never counted as service.</div>
+        <div class="caption text--secondary" data-guide-notice>A queue that closes on itself but is set to run once, or a fixed number of times, moves cargo while it runs and then stops. It is listed here and never counted as service.</div>
         <div v-for="record in audit.closed" :key="record.FleetID" class="route-groups__fleet" :data-route-closed-fleet="record.FleetID">
           <span class="font-weight-medium" data-route-fleet-name>{{ record.FleetName }}</span>
           <span class="text--secondary"> · <span data-route-shape>{{ shapeText(record) }}</span> · {{ flowsOf(record) }}</span>

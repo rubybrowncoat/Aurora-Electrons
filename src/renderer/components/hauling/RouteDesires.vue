@@ -85,13 +85,14 @@
         </template>
       </v-data-table>
       <div v-for="note in read.notes" :key="note.uuid" class="px-4 py-1 caption text--secondary" data-desire-note-unlisted>{{ note.reason }}</div>
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-desire-note>Desired routes are local records that issue no game orders. An unknown cycle is shown as not known, never as uncovered.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-desire-note><ui-prose text="Desired routes are local records that issue no game orders. An unknown cycle is shown as [[ui:Not known]], never as [[ui:No capable active fleet]]." /></div>
     </template>
   </v-card>
 </template>
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
@@ -106,7 +107,7 @@ const NO_COVER = Object.freeze({ state: 'unknown', reason: 'the saved orders are
 // The desired routes of the player as local records (utilities/route-desires.js), each set against the observed routes. `read` is what the host's `desireRead` gives, `covers` the host's desires with their coverage (`coverDesires`); the read behind them is the host's, with its own loading, failure and Retry.
 export default {
   name: 'RouteDesires',
-  components: { LoadState, SectionGuide },
+  components: { LoadState, SectionGuide, UiProse },
   mixins: [
     persistedView({
       desiresTable: tableView('haulingRouteDesiresTable', { itemsPerPage: 10, itemsPerPageOptions: PAGE_SIZES }),

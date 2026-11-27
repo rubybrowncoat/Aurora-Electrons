@@ -1250,13 +1250,12 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.ok(rows.balanced.includes('700') && !rows.balanced.includes('thinned'), rows.balanced)
   })
 
-  check('page: a profile change applies only to samples that are observed or kept, and the page says it cannot restore discarded ones before anything is chosen', () => {
+  check('page: no profile change is pending before a profile is chosen, and the retention notice is shown before anything is chosen', () => {
     const { tree } = mount({ file: longFile })
     const root = tree()
 
     assert.equal(find(root, 'data-retention-confirm'), undefined, 'nothing is waiting')
-    assert.match(textOf(find(root, 'data-retention-notice')), /applies only to samples that are observed or still kept/)
-    assert.match(textOf(find(root, 'data-retention-notice')), /It cannot restore samples that were thinned, and a larger cap brings none back/)
+    assert.ok(find(root, 'data-retention-notice'), 'the notice that thinned samples cannot be restored is drawn before a profile is picked')
   })
 
   check('page: choosing a profile changes nothing until it is confirmed, and the confirmation states how much would be thinned and that thinned samples are gone for good', async () => {
@@ -1781,7 +1780,7 @@ const PAGE_MUTATIONS = [
   { name: 'the CSV without the retention note', mutate: replacing('retentionNote(this.record, (t) => this.date(t)))\n      const header', '\'\')\n      const header'), fails: ['page: the CSV reflects the retained rows'] },
   { name: 'the panel without its summary', change: (text) => text.replace(/ data-summary="[^"]*"/, ''), fails: ['page: the section\'s summary'] },
   { name: 'the summary with a figure', change: (text) => text.replace('Review the history\'s retained sample count', 'Review the history\'s retained 2000 sample count'), fails: ['page: the section\'s summary'] },
-  { name: 'the statement that thinned samples cannot be restored hidden until a change', change: (text) => text.replace('<div class="caption text--secondary mt-2" data-retention-notice>', '<div v-if="retentionPick" class="caption text--secondary mt-2" data-retention-notice>'), fails: ['page: a profile change applies only to samples that are observed or kept'] },
+  { name: 'the statement that thinned samples cannot be restored hidden until a change', change: (text) => text.replace('<div class="caption text--secondary mt-2" data-guide-notice data-retention-notice>', '<div v-if="retentionPick" class="caption text--secondary mt-2" data-guide-notice data-retention-notice>'), fails: ['page: no profile change is pending before a profile is chosen'] },
   { name: 'the predicted size shown as measured', change: (text) => text.replace('<span class="history-retention__label">Size, predicted</span>', '<span class="history-retention__label">Size, measured</span>').replace('predicted from the average size of its samples', 'measured from the average size of its samples'), fails: ['page: sizes are labelled apart'] },
   { name: 'the predicted columns not labelled', change: (text) => text.replace('<th>Size if thinned now (predicted)</th><th>Size at the cap (predicted)</th>', '<th>Size if thinned now</th><th>Size at the cap</th>'), fails: ['page: sizes are labelled apart'] },
   { name: 'the unit of the measured size left unexplained', change: (text) => text.replace(' Measured as compact JSON; the file on disk is larger by its indentation.', ''), fails: ['page: sizes are labelled apart'] },

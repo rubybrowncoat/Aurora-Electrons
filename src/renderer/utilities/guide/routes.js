@@ -4,12 +4,12 @@ export const ROUTES_TOPICS = admitTopics('routes', [
   {
     id: 'routes.toolbar',
     title: 'Route order, speed, and movement options',
-    subtitle: 'Set path objective, travel speed or class benchmark, movement restrictions, and stop order.',
+    subtitle: 'Choose what the route is ranked by, the speed it is timed at, the movement options and the order of the stops.',
     cards: [
       {
         title: 'Path mode, speed, options, and reverse',
-        body: 'Switch Route between Fewest jumps, Shortest, and Fastest time, enter Speed directly or pick a ship class, toggle civilian or gate/Lagrange rules under Options, or reverse stops.',
-        detail: 'Fastest time ranks paths by upper-bound elapsed time including crew jump-shock waits on saved positions, falling back to shortest distance when no fleet crew provides shock data. Options match fleet auto-route checks for avoided danger, military-restricted systems, stabilised gates, and Lagrange jumps.',
+        body: 'Switch [[ui:Route]] between [[ui:Fewest jumps]], [[ui:Shortest]], and [[ui:Fastest time]], enter [[ui:Speed]] directly or pick a ship class, tick the [[ui:Movement settings]] under [[ui:Options]], or reverse stops.',
+        detail: '[[ui:Fastest time]] ranks routes by the longest the trip can take, counting the wait for jump shock after each jump, with every body at its saved position. Without a fleet whose crew is known it ranks by shortest distance. The [[ui:Options]] are the checks a fleet\'s own auto-route makes: danger to avoid, military restricted systems, stabilised jump points and Lagrange jumps.',
         anchor: 'routes.toolbar.controls',
       },
     ],
@@ -18,17 +18,17 @@ export const ROUTES_TOPICS = admitTopics('routes', [
   {
     id: 'routes.stops',
     title: 'Stops',
-    subtitle: 'Build an ordered stop list, toggle cycle return, and read leg summaries.',
+    subtitle: 'List the route\'s stops in order, with the option of returning to the start and a summary of each leg.',
     cards: [
       {
         title: 'Cycle switch and Add stop',
-        body: 'Switch Return to start to close the loop back to the first stop, or open Add stop to append systems, colonies, bodies, waypoints, or fleets.',
+        body: 'Switch [[ui:Return to start]] to close the loop back to the first stop, or open [[ui:Add stop]] to append systems, colonies, bodies, waypoints, or fleets.',
         anchor: 'routes.stops.tools',
       },
       {
         title: 'Reordering, replacing, and leg arrival positions',
-        body: 'Drag stops by their handles or use row buttons to move, replace, append after, or remove stops while reading per-leg jump and time totals underneath.',
-        detail: 'Systems arrive at the entry jump point and depart from it (starting from system centre when a system is first). Circular bodies, moons, trojans, and eccentric orbits within one orbit of their last update advance to each leg arrival time so the next leg departs from that updated position, while saved-position times hold every body still.',
+        body: 'Drag a stop by its handle, or use the buttons on its row to move it, change it, add a stop after it or remove it. The summary of the leg to the next stop is shown under each stop.',
+        detail: 'A route to a system ends at the jump point it enters by, and the next leg leaves from there; a route that starts at a system starts at its centre. Bodies on circular orbits, moons, trojans and bodies on eccentric orbits within one orbit of their last update are placed where they will be when each leg arrives, and the next leg leaves from that position. The saved-position times keep every body still.',
         anchor: 'routes.stops.items',
       },
     ],
@@ -41,14 +41,14 @@ export const ROUTES_TOPICS = admitTopics('routes', [
     cards: [
       {
         title: 'Map legend',
-        body: 'Match ring markers for stops, green lines for planned route legs, blue shading for reachability, amber for avoided systems, and muted nodes for unreachable systems.',
-        detail: 'Systems are shaded by jump count when Fewest jumps is active and by distance in kilometres under Shortest or Fastest time.',
+        body: 'Stops are ringed and the route is drawn as a green line. Systems that can be reached are blue, lighter the farther they are. Avoided systems are amber and systems out of reach are muted.',
+        detail: 'Systems are shaded by jump count when [[ui:Fewest jumps]] is active and by distance in kilometres under [[ui:Shortest]] or [[ui:Fastest time]].',
         anchor: 'routes.map.legend',
       },
       {
         title: 'Interactive system map',
-        body: 'Click any system node on the galactic map to append it as the last stop of the route.',
-        detail: 'Systems left at the map origin appear beside a linked neighbour system, and legs lacking an explored route draw as a straight bridge line.',
+        body: 'Click any system on the map to append it as the last stop of the route.',
+        detail: 'A system the game left at the centre of its map is drawn beside a system it links to, and a leg with no explored route is drawn as a straight line.',
         anchor: 'routes.map.canvas',
       },
     ],
@@ -62,7 +62,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Leg breakdown and elapsed-time rules',
         body: 'Expand or collapse each leg to inspect step distances, Lagrange jumps, stabilised jump-point icons, flight time ranges, and wait bounds.',
-        detail: 'Transits themselves take zero seconds, while each fleet jump draws a crew shock delay waited out only for the portion not spent during subsequent flight and stops up to 12 hours of subpulse retry margin. Nebula dust caps speed using thinnest fleet armour times 2,500 over system density at fleet passes. Elapsed times evaluate on saved body positions because wait ranges yield no single arrival instant.',
+        detail: 'A jump takes no time, but it leaves the fleet with jump shock, and the fleet cannot jump again until the shock has cleared. Only the part of the shock that is left when the fleet reaches the next jump point is added as a wait, with up to 12 hours more because the game tries a blocked jump again only at the next subpulse. In nebula systems, dust caps fleet speed at (thinnest armour × 2,500) / dust density. A route whose time is a range, because of a jump shock wait or a nebula cap, keeps the saved body positions, since a range gives no single arrival time. So does every route under [[ui:Fastest time]].',
         anchor: 'routes.detail.table',
       },
     ],
@@ -80,7 +80,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       },
       {
         title: 'Reachability table and quick append',
-        body: 'Sort systems by jumps, distance, travel time, or status and click any row to append that system as the next stop.',
+        body: 'Sort systems by [[ui:Jumps]], [[ui:Distance]], or [[ui:Status]] and click any row to append that system as the next stop.',
         detail: 'Routes to a system finish at the entry jump point and routes from a system begin at system centre using only explored jump points and active movement options.',
         anchor: 'routes.distances.table',
       },

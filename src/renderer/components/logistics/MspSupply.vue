@@ -73,7 +73,7 @@
           </td>
         </template>
       </v-data-table>
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-msp-note>NPR output is unavailable without the shared capital mineral stock and its allocation across producers. Class-haul timing omits jump shock waits, which can move arrival beyond the selected period. Saved remaining needs do not fix project timing, so queue-idle and queue-active scenarios are not guaranteed bounds. Unknown donor output, deliveries with unknown timing or size, and colony-launched packets are excluded rather than counted as zero.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-msp-note>NPR output is unavailable without the shared capital mineral stock and its allocation across producers. Class-haul timing omits jump shock waits, which can move arrival beyond the selected period. Saved remaining needs do not fix project timing, so queue-idle and queue-active scenarios are not guaranteed bounds. Unknown donor output, deliveries with unknown timing or size, and colony-launched packets are excluded rather than counted as zero.</div>
     </template>
   </v-card>
 </template>

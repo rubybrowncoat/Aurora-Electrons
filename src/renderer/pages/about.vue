@@ -61,11 +61,8 @@
               <v-list-item>
                 <v-list-item-icon><v-icon>mdi-forum-outline</v-icon></v-list-item-icon>
                 <v-list-item-content>
-                  <v-list-item-title>Forum thread</v-list-item-title>
-                  <v-list-item-subtitle>
-                    <external-link v-if="forumUrl" :href="forumUrl" class="forum-link" />
-                    <span v-else class="forum-soon">Coming soon</span>
-                  </v-list-item-subtitle>
+                  <v-list-item-title>Discussions</v-list-item-title>
+                  <v-list-item-subtitle class="text-wrap">Suggestions, comments and general conversation about Aurora Electrons: <external-link :href="discussionsUrl" class="discussions-link" /></v-list-item-subtitle>
                 </v-list-item-content>
               </v-list-item>
             </v-list>
@@ -73,7 +70,7 @@
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Locate the current save, settings and Empire History files." elevation="1">
+          <v-card class="panel flex-grow-1" data-summary="Locate the current save, [[ui:Settings]] and [[ui:Empire History]] files." elevation="1">
             <div class="panel-head">
               <span>Data</span>
               <v-btn v-if="dataFolder" small outlined @click="openDataFolder"><v-icon small left>mdi-folder-open-outline</v-icon>Open folder</v-btn>
@@ -197,7 +194,6 @@ import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
 import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
-import { FORUM_URL } from '../utilities/navigation'
 import { version } from '../../../package.json'
 
 const REPO_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons'
@@ -221,9 +217,9 @@ export default {
       guideTopics: ABOUT_TOPICS,
       version,
       auroraLine: READ_SAVES,
-      forumUrl: FORUM_URL,
       repoUrl: REPO_URL,
       issuesUrl: `${REPO_URL}/issues`,
+      discussionsUrl: `${REPO_URL}/discussions`,
       authorUrl: 'https://github.com/rubybrowncoat',
       auroraForumUrl: 'https://aurora4x.com/',
 

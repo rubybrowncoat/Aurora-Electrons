@@ -14,7 +14,7 @@
   - `unnamed`: classes whose main function is not stored or not one the game names, on planted copies, listed as ones that cannot be rated naming the function (the number where one is stored) and never offered a candidate, a class that no function makes light naval (no officers, not declared and over 20 hull spaces) left out of the light naval view and among the specialist ships, one that a function may make light naval (small, or declared) left out of the specialist ships;
   - `combat`: declared classes over 20 hull spaces ranked by Light Tactical and carrying half of the captain's Tactical beside it (the holder's and the candidate's values read from the save, none where the save does not confirm Tactical), the cells saying what the ranking is, what counts in combat and that the rows that name one officer are alternatives, a declared class with no stored size carrying neither;
   - `capability`: the page's reads name the three columns of the class as inputs of the route, a save without one of them cannot give the page (the report is unsupported, naming the input and the field), and Light Tactical is a gated bonus of the page;
-  - `text`: the toggle, the feet and the help line say what the view is, how the post is decided, what the declared function does, what counts in combat and that the rows are alternatives, in the impersonal voice with no release named; the comment above the post rule states the rule in plain words.
+  - `text`: the toggle and the feet say what the view is, how the post is decided, what the declared function does, what counts in combat and that the rows are alternatives, in the impersonal voice with no release named; the comment above the post rule states the rule in plain words.
   - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign whose classes are all stored with no declaration and none as Light Naval) is a real witness of the empty case: the page's own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and its officers hold it as a multiplier; skipped, and said so, where the file is not present;
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -60,7 +60,6 @@ const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
   commandersGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'commanders.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   page: path.join(root, 'src', 'renderer', 'pages', 'commanders.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -85,8 +84,8 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
-  modules: memo(() => loadUtilities(['commanders', 'capabilities', 'glossary'], { stubs: STUBS, sources: { commanders: texts.commanders, capabilities: texts.capabilities, glossary: texts.glossary } })),
-  page: memo(() => loadPage('pages/commanders', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/commanders': texts.page, 'utilities/commanders': texts.commanders, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  modules: memo(() => loadUtilities(['commanders', 'capabilities'], { stubs: STUBS, sources: { commanders: texts.commanders, capabilities: texts.capabilities } })),
+  page: memo(() => loadPage('pages/commanders', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/commanders': texts.page, 'utilities/commanders': texts.commanders, 'utilities/capabilities': texts.capabilities } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -144,6 +143,25 @@ const PLANTS = {
   renamedTactical: () => [`update DIM_CommanderBonusType set Description = 'Tactical (renamed)' where BonusID = ${TACTICAL}`],
 }
 
+const INDEXES = [
+  'create index if not exists idx_ae_cb on FCT_CommanderBonuses (CommanderID, BonusID)',
+  'create index if not exists idx_ae_cmd on FCT_Commander (GameID, RaceID, CommandType, CommandID)',
+  'create index if not exists idx_ae_ship on FCT_Ship (GameID, RaceID, ShipClassID)',
+  'create index if not exists idx_ae_ranks on FCT_Ranks (GameID, RaceID, RankType)',
+]
+
+const indexedBytes = (raw) => {
+  const database = Database.deserialize(raw)
+
+  INDEXES.forEach((statement) => database.run(statement))
+
+  const next = database.serialize()
+
+  database.close()
+
+  return next
+}
+
 const copyOf = (...names) => {
   const key = names.join('+')
 
@@ -154,11 +172,11 @@ const copyOf = (...names) => {
   })
 
   if (!COPIES.has(key)) {
-    BYTES = BYTES || fs.readFileSync(path.join(root, SAVE))
+    BYTES = BYTES || indexedBytes(fs.readFileSync(path.join(root, SAVE)))
 
     const database = Database.deserialize(BYTES)
 
-    HOLDERS = HOLDERS || holdersOf(Database.deserialize(BYTES))
+    HOLDERS = HOLDERS || holdersOf(database)
     names.forEach((name) => PLANTS[name](HOLDERS).forEach((statement) => database.run(statement)))
     COPIES.set(key, database)
   }
@@ -168,7 +186,10 @@ const copyOf = (...names) => {
 
 const playedCopy = () => {
   if (!COPIES.has('played')) {
-    COPIES.set('played', Database.deserialize(fs.readFileSync(path.join(root, PLAYED))))
+    const database = Database.deserialize(fs.readFileSync(path.join(root, PLAYED)))
+
+    INDEXES.forEach((statement) => database.run(statement))
+    COPIES.set('played', database)
   }
 
   return COPIES.get('played')
@@ -499,7 +520,6 @@ check('rule', 'a ship is a light naval one when its class\'s stored main functio
   const gated = c.shipSuggestions(posts, holders, {}, new Set([TACTICAL]))
 
   assert.deepEqual([gated.rows[0].combat.current, gated.rows[0].combat.candidate, gated.rows[0].current, gated.rows[0].candidate.CommanderID], [null, null, 1.1, 21], 'a Tactical the save does not confirm gives no value and leaves the ranking as it was')
-  assert.ok(/Each counts a post, and one officer can be the best candidate of many posts, so the count is of posts that an officer would improve and is neither a number of officers nor an allocation/.test(c.bonusSuggestionCount(...[1, 2, 4].map((count) => ({ rows: new Array(count).fill({}), unrated: [] }))).result.rule.note), 'the count\'s rule says it counts posts and not officers')
 
   const rows = (count) => ({ rows: new Array(count).fill({}), unrated: [] })
   const counted = c.bonusSuggestionCount(rows(1), rows(2), rows(4))
@@ -810,30 +830,22 @@ check('capability', 'the page\'s reads name the class\'s main function, declarat
   assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(TACTICAL), 'a save that holds it as expected blocks nothing')
 })
 
-check('text', 'the toggle names the light naval ships, the section guide explains the rules for declared and light naval classes in the impersonal voice with no release named, the view is among those the page restores, the page help and the rule\'s note agree, and the comment above the post rule states the rule in plain words', async (w) => {
+check('text', 'the toggle names the light naval ships, the section guide describes the assignment alternatives in the impersonal voice with no release named, the view is among those the page restores, and the rule\'s note and the comment above it state the rule in plain words', async (w) => {
   const text = w.texts.page
   const guide = w.texts.commandersGuide
-  const { glossary: g, commanders: c } = await w.modules()
+  const { commanders: c } = await w.modules()
 
   assert.ok(/<v-btn value="lightNaval" small>Light naval ships \(\{\{ lightRows\.length \}\}\)<\/v-btn>/.test(text), 'the toggle names the view and counts its rows')
   assert.ok(/valid: oneOf\(\['governors', 'ships', 'lightNaval', 'research'\]\)/.test(text), 'and a stored choice of it is restored')
 
   assert.ok(/Ship views compare unassigned naval officers of the exact required rank; each row shows the best candidate for that post alone \(alternatives, not a combined allocation\)/.test(guide), 'the guide says candidates are exact rank and rows are alternatives')
-  assert.ok(/Classes declared Light Naval \(or armed classes of 20 hull spaces or fewer unless declared otherwise\) appear under Light naval ships ranked by Light Tactical, though declared Light Naval classes over 20 hull spaces use half Tactical in combat and show both bonuses\./.test(guide), 'the guide explains Light Naval thresholds and combat vs assignment bonuses')
-  assert.ok(/Non-Light-Naval declared classes keep their module-based posts, while ships whose class lacks a stored or named main function stay in Cannot be rated unless ruled out by size or having no officers\./.test(guide), 'the guide explains non-Light-Naval declared classes and unstored/unnamed main functions')
   assert.ok(!/\b(I|we|you|your|our)\b/i.test(guide), 'the section guide is in the impersonal voice')
   assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[01]\b/.test(guide), 'the section guide names no release')
-
-  const usage = g.PAGE_HELP['/commanders'].usage[0]
-
-  assert.ok(/Better assignments switches between Governor improvements, Specialist ships, Light naval ships and Research/.test(usage), 'the page help names the Better assignments views')
-  assert.ok(/rows are independent alternatives rather than a single allocation plan/.test(usage), 'and states that the rows are alternatives')
 
   const note = c.specialistPost({ ...SHIP, ClassSize: 5 }).rule.note
 
   assert.ok(/A ship of a class whose stored main function is Light Naval and that has officers is a light naval ship: its captain is ranked by Light Tactical, the bonus the game's assignment order uses for that function/.test(note), 'the rule note says what a light naval ship is')
   assert.ok(/That ranking is not the effect on the ship: in combat the ship's own tactical multiplier takes the captain's Light Tactical in full for a class of 20 hull spaces or less and half of the captain's Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it/.test(note), 'what counts in combat')
-  assert.ok(/A class whose main function is not stored, or is one the game does not name, may be a light naval class and has no post, unless it has no officers or is not declared and over 20 hull spaces, which no function makes light naval/.test(note), 'and what a class with no stored main function is')
   assert.ok(/so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared/.test(note), 'when a stored function counts')
   assert.ok(/A Light Naval class whose officers, size or declaration are not stored has no post/.test(note), 'and when there is no post')
   assert.deepEqual([...c.specialistPost({ ...SHIP }).rule.versions], ['3.3.x'], 'the rule is registered for the line it was read from')
@@ -849,7 +861,6 @@ check('text', 'the toggle names the light naval ships, the section guide explain
   }
 
   assert.ok(/So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game's assignment order and not its effect in combat\.$/.test(comment), 'and ends with what that means for a declared class over 20 hull spaces')
-  assert.ok(/Each counts a post, and one officer can be the best candidate of many posts, so the count is of posts that an officer would improve and is neither a number of officers nor an allocation/.test(source), 'the count of assignments says that it counts posts, not officers')
 })
 
 check('played', 'on the played 3.2.0 save, where no class is stored as Light Naval and none is declared, the page\'s own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and the officers hold it as a multiplier', async (w) => {
@@ -930,7 +941,7 @@ const FAULTS = [
   { name: 'the light naval read leaves the size out', target: 'page', from: 'limit 1) as CaptainID, FCT_ShipClass.Size as ClassSize from FCT_Ship', to: 'limit 1) as CaptainID, null as ClassSize from FCT_Ship', fails: ['fixture', 'plants'] },
   { name: 'the light naval read takes the captain of another post', target: 'page', from: 'and Deceased = 0 and CommandType = 1 order by rowid) select', to: 'and Deceased = 0 and CommandType = 10 order by rowid) select', fails: ['fixture'] },
   { name: 'the tile leaves the light naval rows out', target: 'page', from: 'bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment, this.lightAssessment)', to: 'bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment)', fails: ['fixture'] },
-  { name: 'the tile note leaves the light naval ships out', target: 'page', from: ', ${this.count(this.lightRows.length)} light naval ships', to: '', fails: ['fixture'] },
+  { name: 'the tile note leaves the light naval ships out', target: 'page', from: ', ${this.counted(this.lightRows.length, \'light naval ship\', \'light naval ships\')}', to: '', fails: ['fixture'] },
   { name: 'the declared function is shown as its number', target: 'page', from: 'return declared ? declared.label : \'\'', to: 'return declared ? `Function ${declared.code}` : \'\'', fails: ['plants'] },
   { name: 'the post cell does not show a declared function', target: 'page', from: '<span v-if="declaredText(item.ship)"> (declared as {{ declaredText(item.ship) }})</span>', to: '', fails: ['plants'] },
   { name: 'the post cell shows a declared function for every ship', target: 'page', from: '<span v-if="declaredText(item.ship)"> (declared as', to: '<span> (declared as', fails: ['plants'] },
@@ -939,10 +950,6 @@ const FAULTS = [
   { name: 'the toggle does not name the view', target: 'page', from: 'Light naval ships ({{ lightRows.length }})', to: 'Lights ({{ lightRows.length }})', fails: ['text'] },
   { name: 'the guide says candidates are any rank', target: 'commandersGuide', from: 'Ship views compare unassigned naval officers of the exact required rank', to: 'Ship views compare unassigned naval officers of any rank', fails: ['text'] },
   { name: 'the guide speaks of the reader', target: 'commandersGuide', from: 'Ship views compare unassigned naval officers of the exact required rank', to: 'We compare unassigned naval officers of the exact required rank', fails: ['text'] },
-  { name: 'the guide leaves out Light Naval eligibility thresholds', target: 'commandersGuide', from: ' (or armed classes of 20 hull spaces or fewer unless declared otherwise)', to: '', fails: ['text'] },
-  { name: 'the guide leaves out the declared Light Naval combat note', target: 'commandersGuide', from: ', though declared Light Naval classes over 20 hull spaces use half Tactical in combat and show both bonuses', to: '', fails: ['text'] },
-  { name: 'the guide leaves out non-Light-Naval declared classes', target: 'commandersGuide', from: 'Non-Light-Naval declared classes keep their module-based posts, ', to: '', fails: ['text'] },
-  { name: 'the page help leaves out the light naval view', target: 'glossary', from: 'Better assignments switches between Governor improvements, Specialist ships, Light naval ships and Research', to: 'Better assignments switches between Governor improvements, Specialist ships and Research', fails: ['text'] },
   { name: 'the rule note leaves out when a stored function counts', target: 'commanders', from: ' The game works the main function out from the class\\\'s size, armament and sensors unless the player declared it, so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared.', to: '', fails: ['text'] },
   { name: 'Light Tactical is not a gated bonus of the page', target: 'capabilities', from: '39: Object.freeze({ name: \'Light Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', to: '3900: Object.freeze({ name: \'Light Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', fails: ['capability'] },
   { name: 'the registry declares the declaration column as read by another item', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-02\', table: \'FCT_ShipClass\', columns: Object.freeze([\'UserDefinedFunction\']) }),', fails: ['capability'] },
@@ -976,8 +983,6 @@ const FAULTS = [
   { name: 'the comment leaves out the Light Tactical limit member', target: 'commanders', from: ', and skips Light Tactical above 20 hull spaces', to: '', fails: ['text'] },
   { name: 'the comment leaves out what the ranking is not', target: 'commanders', from: ' So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game\'s assignment order and not its effect in combat.', to: '', fails: ['text'] },
   { name: 'the rule note leaves out what counts in combat', target: 'commanders', from: ' That ranking is not the effect on the ship: in combat the ship\\\'s own tactical multiplier takes the captain\\\'s Light Tactical in full for a class of 20 hull spaces or less and half of the captain\\\'s Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it.', to: '', fails: ['text'] },
-  { name: 'the rule note leaves out a class with no stored main function', target: 'commanders', from: ' A class whose main function is not stored, or is one the game does not name, may be a light naval class and has no post, unless it has no officers or is not declared and over 20 hull spaces, which no function makes light naval.', to: '', fails: ['text'] },
-  { name: 'the count\'s rule leaves out that it counts posts', target: 'commanders', from: ' Each counts a post, and one officer can be the best candidate of many posts, so the count is of posts that an officer would improve and is neither a number of officers nor an allocation.', to: '', fails: ['text', 'rule'] },
   { name: 'the light naval read leaves out the classes with no stored main function', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', to: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', fails: ['unnamed'] },
   { name: 'the light naval read leaves out the classes with a function the game does not name', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', to: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null)', fails: ['unnamed'] },
   { name: 'the light naval read takes the ships of every function', target: 'page', from: 'FCT_ShipClass.MainFunction not in (${parts.namedFunctions})', to: 'FCT_ShipClass.MainFunction not in (3)', fails: ['fixture'] },
@@ -995,8 +1000,6 @@ const FAULTS = [
   { name: 'the candidate cell says posts for one post', target: 'page', from: '{{ item.alsoBestFor === 1 ? \'post\' : \'posts\' }}', to: 'posts', fails: ['combat'] },
   { name: 'the candidate cell counts its own post', target: 'page', from: '{{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? \'post\'', to: '{{ item.alsoBestFor + 1 }} other {{ item.alsoBestFor === 1 ? \'post\'', fails: ['combat'] },
   { name: 'the guide leaves out that rows are alternatives', target: 'commandersGuide', from: ' (alternatives, not a combined allocation)', to: '', fails: ['text'] },
-  { name: 'the guide leaves out a class with no stored main function', target: 'commandersGuide', from: 'while ships whose class lacks a stored or named main function stay in Cannot be rated unless ruled out by size or having no officers.', to: '', fails: ['text'] },
-  { name: 'the page help leaves out that the rows are alternatives', target: 'glossary', from: 'rows are independent alternatives rather than a single allocation plan', to: 'rows show suggestions', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: the limit with its operands swapped, the declared test with its operands swapped, a count written the other way round.

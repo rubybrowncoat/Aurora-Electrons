@@ -157,7 +157,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_Population mineral stock and reserve', 'FCT_IndustrialProjects and shipyard tasks', 'FCT_MassDriverPackets'],
-  note: 'A colony is short of a mineral by what its build queue needs beyond its stock and the packets on their way, and by its reserve when that is asked for; it gives what it holds above its reserve and its own queue. Which colony covers which shortfall (the nearest with stock to spare first) is the planner\'s choice, not a game rule.',
+  note: 'A colony is short of a mineral by what its build queue needs beyond its stock and the packets on their way, and, with [[ui:Fill reserves]] on, by what it then still lacks of its reserve; it gives what it holds above its reserve and its own queue. Which colony covers which shortfall (the nearest with stock to spare first) is the planner\'s choice, not a game rule.',
   assumptions: ['the queue\'s needs are what the build queue asks for now', 'the nearest colony with stock to spare supplies first', 'minerals already in a freighter\'s hold are not counted'],
 })
 
@@ -167,6 +167,6 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_ShipClass.CargoCapacity, MaxSpeed'],
-  note: 'Holds a class needs for the haul times its round trip (cargo only), for one ship and for all the class\'s ships. The ships are taken as fully crewed and undamaged.',
+  note: 'For one ship, the time is the number of holds the haul fills multiplied by the class\'s round trip (cargo only); with all the class\'s ships the holds are shared between them and rounded up to whole trips. The ships are taken as fully crewed and undamaged.',
   assumptions: ['full holds', 'fully crewed, undamaged ships', 'top speed both ways'],
 })

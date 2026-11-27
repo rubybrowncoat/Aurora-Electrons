@@ -4,7 +4,7 @@
 
   bun scripts/check-procurement-manifest.js [--no-mutations] [--no-saves]
 
-  The manifest is run on hull plans, stock, claims and queued projects worked by hand (labelled synthetic): overlapping plans divide each stocked component once and the stock goes to the first plan in the order listed; the stock at the colony the hulls are needed at is used before the stock elsewhere (the colonies in its system first), and stock before queued manufacture, local before remote; what a task takes is taken when it is made, so a construction or refit task holds nothing, while an automatic refit, a task whose type is not known, an unread task list and a hand entry that is not a number hold back the whole stock of the component they could claim; a stock row with no amount is unknown and an absent row is none; a queued project is counted in whole units from the remaining amount and the part-built unit, a paused or unknown one is no supply, and an unread queue makes a shortage an upper bound; the export separates available, held back, queued and net shortage and local from remote stock, and an unknown figure is an empty cell, never 0.
+  The manifest is run on hull plans, stock, claims and queued projects worked by hand (labelled synthetic): overlapping plans divide each stocked component once and the stock goes to the first plan in the order listed; the stock at the colony the hulls are needed at is used before the stock elsewhere (the colonies in its system first), and stock before queued manufacture, local before remote; a task takes stock at creation, but a construction or refit task that repeats can take stock again, even with Use Components off if the race has not researched a part; that also applies to an automatic refit with more than one ship left; a stock row with no amount is unknown and an absent row is none; a queued project is counted in whole units from the remaining amount and the part-built unit, a paused or unknown one is no supply, and an unread queue makes a shortage an upper bound; the export separates available, held back, queued and net shortage and local from remote stock, and an unknown figure is an empty cell, never 0.
 
   The reads run on a small in-memory database of their own (a column or table the save lacks is unknown, not 0), the component and the page are run as pseudo instances and their text is read, and the save (the fixture of scripts/lib/fixtures.js, the migrated Galactic Shogunate save, game 141, race 784, read-only; one that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, compared with raw counts, the manifest of real classes with its allocation invariants, the shared component read (cost and mount counts) against the design data, and copies of the save in memory (temporary tables over the read-only save) with an automatic refit that holds stock back and a stock row left without an amount.
 
@@ -90,6 +90,12 @@ const rowOf = (result, componentId) => result.rows.find((row) => row.componentId
 const project = (over = {}) => ({ id: 1, populationId: 1, componentId: 102, amount: 4.0268, partial: 0.9732, paused: 0, name: 'Sensor', ...over })
 
 const withStock = (changes) => ({ ...STOCK, ...Object.fromEntries(Object.entries(changes).map(([id, rows]) => [id, rows])) })
+
+const uncertainPart = part(104, 'Shield', 2, 1, 10, { researched: null })
+const retainedAlien = part(105, 'Reactor', 1, 1, 10, { researched: 0 })
+const REPEAT_PARTS = { 1: [ALIEN(2), SENSOR(3), uncertainPart, retainedAlien], 2: [ALIEN(1), SENSOR(1), retainedAlien] }
+const REPEAT_STOCK = withStock({ 2: { 102: 5 }, 3: { 101: 4, 102: 2, 104: 1, 105: 4 } })
+const claimsOf = (result) => result.claims.map((claim) => [claim.populationId, claim.componentId, claim.proof, claim.units])
 
 // The cells of a CSV text, as a spreadsheet reads them (quotes and doubled quotes).
 const parseCsv = (text) => {
@@ -308,7 +314,7 @@ const pure = (ctx) => {
     return true
   })
 
-  add('held: an automatic refit holds back the whole stock of the components it adds at its colony (the sensors at the near colony), and one with Use Components off holds none', () => {
+  add('held: an automatic refit holds back the whole stock of the components it adds at its colony (the sensors at the near colony), but takes none with Use Components off and without a stored repeat', () => {
     const refit = { id: 1, populationId: 3, typeId: 4, classId: 1, refitId: 2, useComponents: 1 }
     const result = run({ tasks: [refit] })
     const sensor = rowOf(result, 102)
@@ -322,10 +328,15 @@ const pure = (ctx) => {
     assert.equal(engine.netBasis, 'exact')
     assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
 
-    const off = run({ tasks: [{ ...refit, useComponents: 0 }] })
+    for (const hulls of [undefined, null, 1]) {
+      const off = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [{ ...refit, classId: 2, refitId: 1, useComponents: 0, hulls }] })
 
-    assert.deepEqual(off.claims, [])
-    assert.equal(rowOf(off, 102).net, 1)
+      assert.deepEqual(off.claims, [])
+      assert.deepEqual(off.tasks.map((task) => task.state), ['none'])
+      assert.equal(rowOf(off, 101).available.remote, 4)
+      assert.equal(rowOf(off, 102).available.remote, 7)
+      assert.equal(rowOf(off, 102).net, 1)
+    }
 
     const unknownFlag = run({ tasks: [{ ...refit, useComponents: null }] })
 
@@ -334,27 +345,89 @@ const pure = (ctx) => {
     return true
   })
 
-  add('held: a construction or refit task that repeats (it still makes more than one ship) holds back the stock of the components it may take again for each later ship, with no amount proven, and one of a single ship, with no stored count or with Use Components off holds none', () => {
+  add('held: a construction or refit task that repeats with Use Components on or not known holds back the stock of the components it may take again, with no amount proven', () => {
     const build = { id: 1, populationId: 3, typeId: 0, classId: 1, refitId: 0, useComponents: 1, totalBP: 90, classCost: 100, hulls: 3 }
     const refit = { id: 2, populationId: 3, typeId: 2, classId: 1, refitId: 2, useComponents: 1, hulls: 2 }
-    const claimsOf = (result) => result.claims.map((claim) => [claim.populationId, claim.componentId, claim.proof, claim.units])
     const repeating = run({ tasks: [build] })
     const refitting = run({ tasks: [refit] })
     const unknownClass = run({ tasks: [{ ...build, classId: 99 }] })
+    const unknownFlag = run({ tasks: [{ ...build, useComponents: null }, { ...refit, useComponents: null }] })
 
     assert.deepEqual(repeating.tasks.map((task) => [task.state, task.hulls]), [['successors', 3]])
-    assert.ok(repeating.tasks[0].reason.includes('2 more ships'), repeating.tasks[0].reason)
     assert.deepEqual(claimsOf(repeating), [[3, 101, 'unknown', null], [3, 102, 'unknown', null], [3, 103, 'unknown', null]])
     assert.deepEqual([rowOf(repeating, 101).reserved, rowOf(repeating, 102).reserved], [{ proven: 0, unknown: 4 }, { proven: 0, unknown: 2 }])
     assert.deepEqual(refitting.tasks.map((task) => task.state), ['successors'])
     assert.deepEqual(claimsOf(refitting), [[3, 102, 'unknown', null]])
     assert.deepEqual(claimsOf(unknownClass), [[3, null, 'unknown', null]])
     assert.deepEqual(unknownClass.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual(claimsOf(unknownFlag), [...claimsOf(repeating), ...claimsOf(refitting)])
 
-    for (const task of [{ ...build, hulls: 1 }, { ...build, hulls: null }, { ...build, hulls: undefined }, { ...build, useComponents: 0 }, { ...refit, hulls: 1 }, { ...refit, useComponents: 0 }]) {
-      const result = run({ tasks: [task] })
+    for (const task of [{ ...build, hulls: 1, useComponents: 0 }, { ...build, hulls: null }, { ...build, hulls: undefined }, { ...refit, hulls: 1 }, { ...refit, hulls: null, useComponents: 0 }]) {
+      const result = run({ parts: REPEAT_PARTS, tasks: [task] })
 
       assert.deepEqual([result.claims, result.tasks.map((row) => row.state)], [[], ['taken']])
+    }
+
+    for (const task of [build, refit]) {
+      const result = run({ tasks: [{ ...task, useComponents: 0 }] })
+
+      assert.deepEqual([result.claims, result.tasks.map((row) => row.state)], [[], ['taken']])
+    }
+
+    return true
+  })
+
+  add('repeat-off-build: a repeating construction with Use Components off holds back only alien parts and parts with unknown research', () => {
+    const build = { id: 1, populationId: 3, typeId: 0, classId: 1, useComponents: 0, hulls: 3 }
+    const result = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [build] })
+
+    assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual(claimsOf(result), [[3, 101, 'unknown', null], [3, 104, 'unknown', null], [3, 105, 'unknown', null]])
+    assert.deepEqual(rowOf(result, 101).reserved, { proven: 0, unknown: 4 })
+    assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 101).net, rowOf(result, 101).netBasis], [3, 0, 3, 'at most'])
+    assert.deepEqual([rowOf(result, 102).reserved.unknown, rowOf(result, 102).available.remote, rowOf(result, 104).available.remote], [0, 7, 0])
+
+    return true
+  })
+
+  add('repeat-off-refit: a repeating refit or automatic refit with Use Components off only holds back additions that are alien or whose research is not known', () => {
+    for (const typeId of [2, 4]) {
+      const refit = { id: 1, populationId: 3, typeId, classId: 2, refitId: 1, useComponents: 0, hulls: 2 }
+      const result = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [refit] })
+
+      assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+      assert.deepEqual(claimsOf(result), [[3, 101, 'unknown', null], [3, 104, 'unknown', null]])
+      assert.deepEqual(rowOf(result, 101).reserved, { proven: 0, unknown: 4 })
+      assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 101).net, rowOf(result, 101).netBasis], [3, 0, 3, 'at most'])
+      assert.deepEqual([rowOf(result, 102).reserved.unknown, rowOf(result, 102).available.remote, rowOf(result, 104).available.remote, rowOf(result, 105).available.remote], [0, 7, 0, 4])
+    }
+
+    return true
+  })
+
+  add('repeat-off-build-unread: a repeating construction with Use Components off holds back every component at its colony when the class is not known', () => {
+    const build = { id: 1, populationId: 3, typeId: 0, classId: 99, useComponents: 0, hulls: 2 }
+    const result = run({ tasks: [build] })
+
+    assert.deepEqual(claimsOf(result), [[3, null, 'unknown', null]])
+    assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 102).available.remote], [3, 10, 5])
+    assert.deepEqual([rowOf(result, 102).net, rowOf(result, 102).netBasis], [3, 'at most'])
+
+    return true
+  })
+
+  add('repeat-off-refit-unread: a refit or automatic refit that may take stock holds back every component at its colony when either class is not known', () => {
+    for (const [typeId, useComponents, hulls] of [[2, 0, 2], [2, 1, 2], [2, null, 2], [4, 0, 2], [4, 1, null], [4, null, null]]) {
+      for (const [classId, refitId] of [[99, 2], [1, 99]]) {
+        const refit = { id: 1, populationId: 3, typeId, classId, refitId, useComponents, hulls }
+        const result = run({ tasks: [refit] })
+
+        assert.deepEqual(claimsOf(result), [[3, null, 'unknown', null]])
+        assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+        assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 102).available.remote], [3, 10, 5])
+        assert.deepEqual([rowOf(result, 102).net, rowOf(result, 102).netBasis], [3, 'at most'])
+      }
     }
 
     return true
@@ -1169,6 +1242,7 @@ const components = (ctx) => {
     assert.equal(sensorOf(unread).net, 8)
     assert.equal(sensorOf(queued).net, 0)
     assert.equal(sensorOf(unreadQueue).netBasis, 'at most')
+    assert.deepEqual(unread.tiles.slice(-1).map((tile) => [tile.value, tile.rule]), [[String(unread.manifest.totals.unknownRows), 'production.procurementManifest']])
 
     return true
   })
@@ -1238,7 +1312,6 @@ const templates = (ctx) => {
 
   add('template: the summary, guide and template are impersonal (no I, you or we)', () => {
     assert.ok(text.includes('<section-guide topic="production.procurement" />'), 'missing procurement section guide')
-    assert.ok(/classes are allocated in the order listed/i.test(guide), 'guide does not state plan allocation order')
     assert.ok(!voice.test(summary), summary)
     assert.ok(!voice.test(guide), (guide.match(voice) || [])[0])
     assert.ok(!voice.test((text.match(/<template>[\s\S]*<\/template>/) || [''])[0].replace(/\{\{[^}]*\}\}/g, '').replace(/data-[a-z-]+="[^"]*"/g, '')))
@@ -1675,12 +1748,14 @@ const MUTATIONS = [
   { name: 'an unknown claim leaves the stock free', file: U, find: 'const back = claim.unknown.length ? held : proven', replace: 'const back = proven', fails: ['held', 'save-planted'] },
   { name: 'claims beyond the stock hold back more than there is', file: U, find: 'const proven = Math.min(held, claim.proven)', replace: 'const proven = claim.proven', fails: ['held'] },
   { name: 'the available figure ignores what is held back', file: U, find: 'availableLocal += free', replace: 'availableLocal += held', fails: ['held'] },
-  { name: 'an automatic refit claims nothing', file: U, find: 'ids.forEach((componentId) => claims.push(', replace: 'ids.slice(0, 0).forEach((componentId) => claims.push(', fails: ['held', 'save-planted'] },
+  { name: 'an automatic refit claims nothing', file: U, find: 'holdBack(additions(task),', replace: 'holdBack([],', fails: ['held', 'save-planted'] },
   { name: 'an automatic refit with Use Components off claims stock', file: U, find: 'if (task.useComponents === 0) {', replace: 'if (false) {', fails: ['held'] },
-  { name: 'a repeating task holding nothing', file: U, find: ' && later > 0 && task.useComponents !== 0) {', replace: ' && false) {', fails: ['held'] },
-  { name: 'a repeating task counted from a single ship', file: U, find: 'const later = isNumber(task.hulls) && task.hulls > 1 ? task.hulls - 1 : 0', replace: 'const later = 0', fails: ['held'] },
-  { name: 'a repeating refit holding every component of its class', file: U, find: 'holdBack(task.typeId === TASK_TYPE.CONSTRUCTION ? (mounted ? mounted.map((part) => part.componentId) : null) : additions(task), reason,', replace: 'holdBack(mounted ? mounted.map((part) => part.componentId) : null, reason,', fails: ['held'] },
-  { name: 'a repeating task with Use Components off holding stock', file: U, find: ' && later > 0 && task.useComponents !== 0) {', replace: ' && later > 0) {', fails: ['held'] },
+  { name: 'a repeating task holding nothing', file: U, find: 'if (later > 0) {', replace: 'if (false) {', fails: ['held', 'repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task counted from a single ship', file: U, find: 'const later = isNumber(task.hulls) && task.hulls > 1 ? task.hulls - 1 : 0', replace: 'const later = isNumber(task.hulls) && task.hulls >= 1 ? task.hulls : 0', fails: ['held'] },
+  { name: 'a repeating refit holding every component of its target class', file: U, find: 'const mounted = construction ? parts[task.classId] || null : additions(task)', replace: 'const mounted = parts[construction ? task.classId : task.refitId] || null', fails: ['held', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off dropping the alien parts from its claim', file: U, find: 'researchOf(part) !== true', replace: 'researchOf(part) === null', fails: ['repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off dropping the parts with unknown research from its claim', file: U, find: 'researchOf(part) !== true', replace: 'researchOf(part) === false', fails: ['repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off and a missing class list holds nothing', file: U, find: 'if (!off || candidates === null || candidates.length) {', replace: 'if (!off || candidates?.length) {', fails: ['repeat-off-build-unread', 'repeat-off-refit-unread'] },
   { name: 'a task\'s count of ships read as 1', file: D, find: 'hulls: numberOrNull(row.NumShips)', replace: 'hulls: 1', fails: ['loaders'] },
   { name: 'a construction task holds the stock it used', file: U, find: 'rows.push({ ...base, state: \'taken\', reason: \'The stock this task uses was taken when it was made.\' })', replace: 'rows.push({ ...base, state: \'taken\', reason: \'The stock this task uses was taken when it was made.\' })\n      claims.push({ populationId: task.populationId, componentId: null, units: null, proof: \'unknown\', source: \'task\', taskId: task.id, reason: \'held\' })', fails: ['held', 'save-tasks'] },
   { name: 'an unread task list holds nothing', file: U, find: 'if (!read) {\n    claims.push(', replace: 'if (false) {\n    claims.push(', fails: ['held', 'save-manifest'] },
@@ -1739,7 +1814,6 @@ const MUTATIONS = [
   { name: 'the sizes of the tons not passed on', file: C, find: 'components: this.procurement.components,', replace: 'components: {},', fails: ['component'] },
   { name: 'the panel without a data-summary', file: C, find: 'class="panel procurement-manifest" data-summary="', replace: 'class="panel procurement-manifest" data-sum="', fails: ['template'] },
   { name: 'the data-summary with a figure', file: C, find: 'data-summary="Find component shortages for a batch of hulls', replace: 'data-summary="Find component shortages for a batch of 100 hulls', fails: ['template'] },
-  { name: 'the guide speaking to a person', file: G, find: 'classes are allocated in the order listed', replace: 'your classes are allocated in the order listed', fails: ['template'] },
   { name: 'the CSV button gone', file: C, find: ' data-manifest-csv @click="downloadCsv"', replace: '', fails: ['template'] },
   { name: 'the copy button gone', file: C, find: ' data-manifest-copy @click="copyText"', replace: '', fails: ['template'] },
   { name: 'the claims without a mark', file: C, find: '<provenance-mark rule="production.procurementReservations" />', replace: '', fails: ['template'] },
@@ -1778,7 +1852,7 @@ const MUTATIONS = [
   { name: 'the unknown remote queue told as the known projects in the text', file: U, find: 'elsewhere ${stockText(row.queued.remote, row.queued.known.remote)}', replace: 'elsewhere ${figure(row.queued.known.remote)}', fails: ['queueunknown'] },
   { name: 'the panel hides the known part beside an unknown queue', file: C, find: '<span v-if="item.queued.remote === null" class="caption text--secondary">', replace: '<span v-if="false" class="caption text--secondary">', fails: ['template'] },
   // the alien components, the unknown demand and the mixed claims
-  { name: 'an alien component built with the hull', file: U, find: 'const route = part.researched === 0 ? \'stock\' :', replace: 'const route = false ? \'stock\' :', fails: ['alien'] },
+  { name: 'an alien component built with the hull', file: U, find: 'const route = researched === false ? \'stock\' :', replace: 'const route = false ? \'stock\' :', fails: ['alien'] },
   { name: 'the stock-required route left out of the export', file: U, find: 'stock: \'stock required (not researched by the race)\' }', replace: '}', fails: ['alien'] },
   { name: 'a stock-required shortage said to be built with the hull in the text', file: U, find: 'row.route === \'stock\' ? \' (stock required: the race has not researched it, so it cannot be made)\' : \'\'', replace: 'row.route === \'stock\' ? \' (built with the hull)\' : \'\'', fails: ['alien'] },
   { name: 'a stock-required shortage given a cost in build points', file: U, find: 'need.cost !== null && need.route !== \'stock\' ? net * need.cost : null', replace: 'need.cost !== null ? net * need.cost : null', fails: ['alien'] },
@@ -1796,8 +1870,8 @@ const MUTATIONS = [
   { name: 'the panel usage cell reading 0 for a need not known', file: C, find: '{{ item.needed === null ? \'not known\' : `', replace: '{{ `', fails: ['template'] },
   { name: 'an unknown claim erasing the proven reservation', file: U, find: 'provenHeld += proven\n', replace: 'provenHeld += claim.unknown.length ? 0 : proven\n', fails: ['claims'] },
   { name: 'an unknown claim holding back the proven stock twice', file: U, find: 'unknownHeld += held - proven', replace: 'unknownHeld += held', fails: ['claims'] },
-  { name: 'a stock requirement only where the other flags are known', file: U, find: 'const route = part.researched === 0 ? \'stock\' :', replace: 'const route = part.researched === 0 && buildability.buildable === false && part.prototype === 0 && part.shippingLine === 0 ? \'stock\' :', fails: ['alien'] },
-  { name: 'a component whose research is not known routed by its other flags', file: U, find: ': !isNumber(part.researched) ? \'unknown\' : buildability.buildable === true', replace: ': buildability.buildable === true', fails: ['alien'] },
+  { name: 'a stock requirement only where the other flags are known', file: U, find: 'const route = researched === false ? \'stock\' :', replace: 'const route = researched === false && buildability.buildable === false && part.prototype === 0 && part.shippingLine === 0 ? \'stock\' :', fails: ['alien'] },
+  { name: 'a component whose research is not known routed by its other flags', file: U, find: ': researched === null ? \'unknown\' : buildability.buildable === true', replace: ': buildability.buildable === true', fails: ['alien'] },
 ]
 
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))

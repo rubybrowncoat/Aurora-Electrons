@@ -1348,7 +1348,7 @@ const statements = (ctx) => {
       self.years = (value) => ctx.pageOptions.methods.years.call(self, value)
       self.time = (value, basis) => ctx.pageOptions.methods.time.call(self, value, basis)
 
-      return ctx.pageOptions.methods.stateTooltip.call(self, row)
+      return ctx.pageOptions.methods.stateTooltip.call(self, row).map((run) => run.text ?? run.label).join('')
     }
 
     try {

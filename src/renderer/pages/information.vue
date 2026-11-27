@@ -5,9 +5,8 @@
       <fuel-reserve-reader :key="`${GameID}-${RaceID}`" @reserves="fuelReserveRead = $event" />
 
       <template v-if="ready">
-        <div data-guide-host>
-          <section-guide topic="information.toolbar" />
-          <div v-guide-anchor="'information.toolbar.controls'" class="px-1">
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'information.toolbar.controls'">
             <div class="toolbar">
               <div class="tool tool--place">
                 <div class="tool__label caption text--secondary">From</div>
@@ -22,7 +21,7 @@
                 </v-autocomplete>
               </div>
               <div class="tool tool--swap">
-                <help-tooltip text="Swap From and To" :disabled="!destination"><template #activator="{ on, attrs }"><v-btn icon :disabled="!destination" aria-label="Swap From and To" v-bind="attrs" v-on="on" @click="swap"><v-icon>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip prose="Swap [[ui:From]] and [[ui:To]]" :disabled="!destination"><template #activator="{ on, attrs }"><v-btn icon :disabled="!destination" aria-label="Swap From and To" v-bind="attrs" v-on="on" @click="swap"><v-icon>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
               </div>
               <div class="tool tool--place">
                 <div class="tool__label caption text--secondary">To</div>
@@ -77,6 +76,7 @@
               </div>
             </div>
           </div>
+          <section-guide topic="information.toolbar" />
         </div>
 
         <div v-if="avoidNote" class="mt-2 caption" :class="avoidNote.tone" data-avoid-note>{{ avoidNote.text }}<v-btn v-if="avoidState.failed" x-small text class="ml-2" @click="retryAvoid">Retry</v-btn></div>
@@ -85,9 +85,9 @@
         <stat-tiles :tiles="tiles" class="mt-1" />
 
         <v-alert v-if="!destination" type="info" dense outlined class="mt-4 mb-0">Pick a destination to see what the fleets could move there.</v-alert>
-        <v-alert v-for="problem in problems" :key="problem.text" type="warning" dense outlined class="mt-4 mb-0">{{ problem.text }}</v-alert>
+        <v-alert v-for="problem in problems" :key="problem.key" type="warning" dense outlined class="mt-4 mb-0"><ui-prose :text="problem.runs" /></v-alert>
 
-        <v-card class="panel" data-summary="Compare fleets by travel time and carrying capacity on the selected run." elevation="1">
+        <v-card class="panel" data-summary="Compare the ship classes of each fleet by travel time and carrying capacity on the selected run." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Fleets on this run<provenance-mark rule="transport.roundTrip" label /></span>
@@ -109,13 +109,13 @@
             <template #[`item.colonists`]="{ item }"><span v-if="item.colonists !== null" class="text-no-wrap">{{ count(item.colonists) }}</span><span v-else class="text--secondary">—</span></template>
             <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ count(item.speed) }} km/s</span></template>
             <template #[`item.tripDays`]="{ item }">
-              <help-tooltip v-if="item.status === 'ok' || item.status === 'range'" :text="tripTitle(item)" :disabled="!tripTitle(item)">
+              <help-tooltip v-if="item.status === 'ok' || item.status === 'range'" :text="tripTitle(item)" :disabled="!tripTitle(item)" dedicated>
                 <template #activator="{ on, attrs }">
                   <div class="py-2 text-no-wrap" v-bind="attrs" v-on="on">
                     <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
                     <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
-                    <div v-if="item.detourText" class="caption text--secondary route-detour" data-detour>{{ item.detourText }}</div>
-                    <help-tooltip v-if="item.propagation" :text="propagationText(item)"><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
+                    <div v-if="item.detourRuns && item.detourRuns.length" class="caption text--secondary route-detour" data-detour><ui-prose :text="item.detourRuns" /></div>
+                    <help-tooltip v-if="item.propagation" :text="propagationText(item)" dedicated><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
                   </div>
                 </template>
               </help-tooltip>
@@ -146,7 +146,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary"><template v-if="versionNote">{{ versionNote }} </template>Classes unable to load retain no times, trips, or fuel; jump shock, nebula speed limits, and post-jump waits are omitted from class-alone runs.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><template v-if="versionNote">{{ versionNote }} </template>A class that cannot load has no times, trips or fuel. The waits for jump shock and the nebula speed limits are left out of a class timed alone.</div>
           <div v-if="payoutNote" v-guide-anchor="'information.classes.payout'" class="panel-body caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
         </v-card>
 
@@ -179,12 +179,12 @@
               <span v-else class="text--secondary">—</span>
             </template>
             <template #[`item.tripDays`]="{ item }">
-              <help-tooltip v-if="(item.status === 'ok' || item.status === 'range') && item.timingKnown" :text="tripTitle(item)" :disabled="!tripTitle(item)">
+              <help-tooltip v-if="(item.status === 'ok' || item.status === 'range') && item.timingKnown" :text="tripTitle(item)" :disabled="!tripTitle(item)" dedicated>
                 <template #activator="{ on, attrs }">
                   <div class="py-2 text-no-wrap" v-bind="attrs" v-on="on">
                     <div>{{ duration(item.tripSeconds / SECONDS_PER_DAY) }}<provenance-mark v-if="item.provenance" :result="item.provenance" /></div>
                     <div class="caption text--secondary">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }} · {{ distance(item.km) }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
-                    <help-tooltip v-if="item.propagation" :text="propagationText(item)"><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
+                    <help-tooltip v-if="item.propagation" :text="propagationText(item)" dedicated><template #activator="{ on: propOn, attrs: propAttrs }"><div class="caption text--secondary" data-propagation v-bind="propAttrs" v-on="propOn">{{ propagationText(item) }}</div></template></help-tooltip>
                   </div>
                 </template>
               </help-tooltip>
@@ -201,7 +201,7 @@
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
-            <template #[`item.draw`]="{ item }"><help-tooltip v-if="item.draw !== null" :text="item.drawTitle" :disabled="!item.drawTitle"><template #activator="{ on, attrs }"><span class="text-no-wrap" data-fleet-draw v-bind="attrs" v-on="on">{{ item.draw }} of {{ item.drawOf }}</span></template></help-tooltip><span v-else class="text--secondary">—</span></template>
+            <template #[`item.draw`]="{ item }"><help-tooltip v-if="item.draw !== null" :text="item.drawTitle" :disabled="!item.drawTitle" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" data-fleet-draw v-bind="attrs" v-on="on">{{ item.draw }} of {{ item.drawOf }}</span></template></help-tooltip><span v-else class="text--secondary">—</span></template>
             <template #[`item.statusSort`]="{ item }">
               <div class="py-2">
                 <div class="text-no-wrap" data-fleet-status>
@@ -265,7 +265,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template>Fleets with every hold in tow are unsupported, and fleets lacking crew data omit round-trip times. Draw order follows the Fleets pick (or fleet name) rather than table sort, {{ fillNote }} excluding the fleet's own tankers.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} The fleet's own tankers are not counted.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
@@ -305,7 +305,7 @@
               </template>
             </template>
           </v-data-table>
-          <div v-if="CivilianShippingLinesActive && idleNote" class="px-4 pb-3 pt-2 caption text--secondary">{{ idleNote }}</div>
+          <div v-if="CivilianShippingLinesActive && idleNote" class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose :text="idleNote" /></div>
         </v-card>
       </template>
     </v-container>
@@ -320,6 +320,7 @@ import FuelReserveReader from '../components/page/FuelReserveReader.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -339,6 +340,7 @@ import { loadHandlingSupport } from '../utilities/handling-support'
 import { linkTo, queryPlaceKeys } from '../utilities/deep-links'
 import { INFORMATION_TOPICS } from '../utilities/guide/information'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, searchRoutes } from '../utilities/jump-graph'
+import { labelRefWords } from '../utilities/label-ref'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText } from '../utilities/math'
 import { colonyPlaces, filterPlace, searchable, systemPlaces } from '../utilities/places'
@@ -347,7 +349,7 @@ import { loadFormulaVersion } from '../utilities/capabilities'
 import { amountText, describeTariffVersion, payoutRows } from '../utilities/civilian-tariff'
 import { loadShippingTax } from '../utilities/shipping-runway'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, colonyEndpoint, describeFormulaVersion, fleetCanTransit, handlingRows, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
-import { avoidFields, cutOffText, detourText, loadPlannedAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
+import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
 import { distanceResult, simulateCycles } from '../utilities/route-plan'
@@ -426,7 +428,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles },
+  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,
@@ -836,10 +838,15 @@ export default {
       const byNote = new Map()
 
       this.runs.filter((row) => row.status === 'noroute').forEach((row) => {
-        byNote.set(row.note, [...(byNote.get(row.note) || []), row.FleetName])
+        const runs = Array.isArray(row.note) ? row.note : [{ text: row.note }]
+        const key = labelRefWords(runs)
+        const group = byNote.get(key)
+
+        if (group) group.names.push(row.FleetName)
+        else byNote.set(key, { runs, names: [row.FleetName] })
       })
 
-      return [...byNote].map(([note, names]) => ({ text: `${nameList(unique(names))}: ${note}` }))
+      return Array.from(byNote, ([key, { runs, names }]) => ({ key, runs: [{ text: `${nameList(unique(names))}: ` }, ...runs] }))
     },
 
     noRowsText() {
@@ -888,7 +895,7 @@ export default {
         {
           label: 'Trips a year',
           value: working.length ? this.count(trips, 1) : '—',
-          result: yearOf(working, 'transport.freightPerYear', trips, 'trips/yr'),
+          result: yearOf(working, 'transport.tripsPerYear', trips, 'trips/yr'),
           note: !working.length ? none : shortest === longest ? `${first.jumps} ${first.jumps === 1 ? 'jump' : 'jumps'}, ${this.distance(first.km)} one way` : `${this.distanceRange(shortest, longest)} one way`,
         },
         {
@@ -987,7 +994,7 @@ export default {
     idleNote() {
       const hidden = this.workRows.length - this.workVisible.length
 
-      return hidden ? `${this.count(hidden)} ${hidden === 1 ? 'request' : 'requests'} with nothing to supply, ask for or carry ${hidden === 1 ? 'is' : 'are'} hidden; the Options list them.` : ''
+      return hidden ? [{ text: `${this.count(hidden)} ${hidden === 1 ? 'request' : 'requests'} with nothing to supply, ask for or carry ${hidden === 1 ? 'is' : 'are'} hidden; the ` }, { label: 'Options' }, { text: ' list them.' }] : ''
     },
   },
   methods: {
@@ -1101,7 +1108,7 @@ export default {
     safeFields(reach) {
       const detour = reach.safe && reach.safe.detour
 
-      return { detourText: detour ? detourText(detour, this.distance) : '', pathResult: this.pathOf(reach), savedPositions: reach.route ? this.positionsOf(reach) : null }
+      return { detourRuns: detour ? detourRuns(detour, this.distance) : [], pathResult: this.pathOf(reach), savedPositions: reach.route ? this.positionsOf(reach) : null }
     },
 
     // The positions a run's endpoints and the Lagrange points of its route are held at (utilities/route-position.js).
@@ -1129,7 +1136,7 @@ export default {
       if (!open) {
         return 'No explored jump route connects them.'
       } else if (safe && safe.status === 'blocked') {
-        return cutOffText(safe.cutOff)
+        return cutOffRuns(safe.cutOff)
       }
 
       const hint = !profile.gates ? '' : group.canTransit ? ' The Stabilised jump points only option is on.' : ` A jump drive that covers the ship would make it ${open.jumps} ${open.jumps === 1 ? 'jump' : 'jumps'}.`
@@ -1261,7 +1268,7 @@ export default {
       const timed = runs
       const left = profile.cargo.left.ships.length
       const known = timingKnown(ledger)
-      const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), status, timingKnown: known, jumps: reach.route.jumps, km: reach.route.km, tripSeconds: trip.tripSeconds, travelSeconds: trip.travelSeconds, handlingSeconds: trip.handlingSeconds, limiting: trip.limiting, cycleRows: timed ? this.cycleRows(trip, ledger, known) : [], provenance: withPositions(fleetTripResult(trip, profile), positions), estimate: trip.estimate, handlingRows: handlingRows(trip.stops.map((stop, index) => ({ key: `${base.key}-${index}`, label: `${stop.where === 'origin' ? 'Loading' : 'Unloading'} ${stop.kind} at ${endpoints[stop.where].place}`, breakdown: stop.breakdown }))), participantRows: participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation && simulation.annual.compared ? this.propagationOf(simulation, yearly(heldTrip), yearly(trip), works) : null }
+      const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), status, timingKnown: known, jumps: reach.route.jumps, km: reach.route.km, tripSeconds: trip.tripSeconds, travelSeconds: trip.travelSeconds, handlingSeconds: trip.handlingSeconds, serviceSeconds: trip.serviceSeconds, waitSeconds: trip.waitSeconds, limiting: trip.limiting, cycleRows: timed ? this.cycleRows(trip, ledger, known) : [], provenance: withPositions(fleetTripResult(trip, profile), positions), estimate: trip.estimate, handlingRows: handlingRows(trip.stops.map((stop, index) => ({ key: `${base.key}-${index}`, label: `${stop.where === 'origin' ? 'Loading' : 'Unloading'} ${stop.kind} at ${endpoints[stop.where].place}`, breakdown: stop.breakdown }))), participantRows: participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation && simulation.annual.compared ? this.propagationOf(simulation, yearly(heldTrip), yearly(trip), works) : null }
       const problems = trip.problems.map((problem) => capital(problem.text)).join('; ')
       const ledgerWords = runs ? ledgerNote(ledger, { litres: (value) => `${this.count(value)} L`, hours: (value) => this.span(value * 3600) }) : null
 
@@ -1398,18 +1405,21 @@ export default {
       if (!found) {
         return ''
       } else if (!found.moved) {
-        return `Static: ${found.reasons.join('; ')}.`
+        return `Saved positions kept: ${found.reasons.join('; ')}.`
       }
 
       const { held, used } = found
       const signed = (value, digits = 0) => `${value < 0 ? '−' : '+'}${this.count(Math.abs(value), digits)}`
       const throughput = !found.operational ? '' : [`${signed(used.trips - held.trips, 2)} trips/yr`, used.tons === null ? '' : `${signed(used.tons - held.tons)} t/yr`, used.colonists === null ? '' : `${signed(used.colonists - held.colonists)} colonists/yr`].filter(Boolean).join(', ')
 
-      return `Propagated ${this.duration(used.days)} against ${this.duration(held.days)} on the saved positions${throughput ? `; ${throughput}` : ''}.`
+      return `${this.duration(used.days)} with positions worked out for each arrival, against ${this.duration(held.days)} on the saved positions${throughput ? `; ${throughput}` : ''}.`
     },
 
     tripTitle(run) {
-      return `${this.duration(run.travelSeconds / SECONDS_PER_DAY)} flying at ${this.count(run.speed)} km/s, ${this.duration(run.handlingSeconds / SECONDS_PER_DAY)} loading and unloading${run.limiting ? `, the slowest stop set by ${run.limiting.ship.ShipName} at a loading strength of ${this.count(run.limiting.strength, 1)}` : ''}`
+      const fuel = Number.isFinite(run.serviceSeconds) && run.serviceSeconds !== 0 ? `, ${this.span(run.serviceSeconds)} refuelling` : ''
+      const shock = run.waitSeconds && (run.waitSeconds.lo !== 0 || run.waitSeconds.hi !== 0) ? `, ${this.spanRange(run.waitSeconds.lo, run.waitSeconds.hi)} waiting for the jump shock` : ''
+
+      return `${this.duration(run.travelSeconds / SECONDS_PER_DAY)} flying at ${this.count(run.speed)} km/s, ${this.duration(run.handlingSeconds / SECONDS_PER_DAY)} loading and unloading${fuel}${shock}${run.limiting ? `, the slowest stop set by ${run.limiting.ship.ShipName} at a loading strength of ${this.count(run.limiting.strength, 1)}` : ''}`
     },
 
     // A count of installations, which shipments can split in parts.

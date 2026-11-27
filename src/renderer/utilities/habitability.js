@@ -77,7 +77,7 @@ registerRule({
   units: 'colony cost',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Gravity, SurfaceTemp, BaseTemp, Albedo, AtmosPress, DustLevel, HydroExt, HydroID, TidalLock, Eccentricity, Year, StarLuminosity', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas', 'DIM_Gases', 'FCT_Species', 'FCT_Race.ColonizationSkill'],
-  note: 'Highest of six environmental factors (temperature, pressure, breathable gas, dangerous gas, water, gravity) across now, periapsis, and apoapsis, multiplied by the race\'s colonization skill. Low gravity below the species minimum flags LG (< 0.1 g) or LGR (>= 0.1 g); exceeding a < 0.1 g species maximum flags N.',
+  note: 'Highest of six environmental factors (temperature, pressure, breathable gas, dangerous gas, water, gravity) across now, periapsis, and apoapsis, multiplied by the race\'s colonization skill. A body below the species\' minimum gravity is marked [[ui:LG]] when its gravity is under 0.1 g and [[ui:LGR]] when it is 0.1 g or more. A body above the minimum is marked [[ui:N]] when the species\' own maximum is under 0.1 g.',
 })
 
 registerRule({
@@ -86,7 +86,7 @@ registerRule({
   units: 'infrastructure per million people',
   verification: 'estimated',
   structure: ['FCT_Species.PopulationDensityModifier', 'FCT_SystemBody.Gravity'],
-  note: 'Infrastructure required per million inhabitants: colony cost times 100 (or 200 on LG/LGR low-gravity worlds), divided by species density and rounded up.',
+  note: 'Infrastructure required per million inhabitants: colony cost times 100 (or 200 on [[ui:LG]]/[[ui:LGR]] low-gravity worlds), divided by species density and rounded up.',
 })
 
 const NOTHING = Object.freeze([])
@@ -337,7 +337,7 @@ export const uncolonisableReason = (body, species) => {
   }
 
   if (body.FixedBody) {
-    return 'Fixed body'
+    return 'Deep space population site'
   }
 
   if (body.Gravity > species.MaximumGravity) {

@@ -886,7 +886,7 @@ check('beam: a range above the cap claims no reach, a multiplier past the cap is
   assert.equal(beyond.range.capKm, 1400000)
   unknown(beyond.tiles.range, 'a range above 1,400,000 km')
   unknown(beyond.design, 'the design for a range above the cap')
-  assert.ok(beyond.tiles.range.inputs.missing.some((text) => text.includes('1400000')))
+  assert.deepEqual(beyond.tiles.range.inputs.missing.flatMap((text) => text.match(/\d[\d']*/g) || []), ["1'400'000"])
 
   const capped = m.sp.beamSizing({ rangeKm: 1400000, trackingKmS: 10000, tech: wide })
 
@@ -902,6 +902,7 @@ check('beam: a range above the cap claims no reach, a multiplier past the cap is
   assert.equal(fast.tracking.greatest, 16000)
   assert.equal(fast.tracking.reachKm, null)
   unknown(fast.tiles.tracking, 'a tracking speed beyond the techs')
+  assert.deepEqual(fast.tiles.tracking.inputs.missing.flatMap((text) => text.match(/\d[\d']*/g) || []), ["16'000"])
   unknown(fast.design, 'the design for a tracking speed beyond the techs')
 
   for (const [rangeKm, trackingKmS] of [['', 10000], [0, 10000], [200000, ''], [200000, 'fast'], [null, null]]) {

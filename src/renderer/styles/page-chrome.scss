@@ -207,6 +207,8 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
   }
 }
 
+.ae-label-ref { font-weight: 600; }
+
 // Shared help tooltip (components/help/HelpTooltip.vue). Compact, readable, themed.
 .ae-help-tooltip.v-tooltip__content {
   background: rgb(from var(--ae-card) r g b / 1);
@@ -223,7 +225,8 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
 }
 
 // Guide locate highlight.
-.guide-located { outline: 3px solid var(--ae-primary); outline-offset: 2px; }
+.guide-located { outline: 3px solid var(--help-accent, var(--ae-primary)); outline-offset: 2px; }
+.guide-located.guide-located--framed { outline: none; }
 
 .ae-help-popover.v-menu__content {
   background: rgb(from var(--ae-card) r g b / 1);

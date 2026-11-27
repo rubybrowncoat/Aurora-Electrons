@@ -1,21 +1,30 @@
 <template>
-  <help-popover v-if="structured" :label="`Explain ${subject}`" :title="subject" class="ae-help-marker"><template #activator><v-icon small>mdi-help-circle-outline</v-icon></template><slot>{{ text }}</slot></help-popover>
-  <help-tooltip v-else ref="surface" :text="text"><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" v-bind="attrs" :aria-label="`Explain ${subject}`" v-on="on" @keydown="$refs.surface.open && $event.stopPropagation()" @click.stop.prevent><v-icon small>mdi-help-circle-outline</v-icon></button></template></help-tooltip>
+  <help-popover v-if="structured" :label="`Explain ${subject}`" :title="subject" class="ae-help-marker"><template #activator><v-icon small>mdi-help-circle-outline</v-icon></template><slot><ui-prose v-if="prose !== null" :text="prose" /><template v-else>{{ text }}</template></slot></help-popover>
+  <help-tooltip v-else :text="text" :prose="prose" dedicated><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" v-bind="attrs" :aria-label="`Explain ${subject}`" v-on="on" @click.prevent><v-icon small>mdi-help-circle-outline</v-icon></button></template></help-tooltip>
 </template>
 
 <script>
+import { labelRefWords, stripLabelRefs } from '../../utilities/label-ref'
 import HelpPopover from './HelpPopover.vue'
 import HelpTooltip from './HelpTooltip.vue'
+import UiProse from './UiProse.vue'
 
 export default {
   name: 'HelpMarker',
-  components: { HelpPopover, HelpTooltip },
+  components: { HelpPopover, HelpTooltip, UiProse },
   props: {
     subject: { type: String, required: true },
     text: { type: String, default: '' },
+    prose: { type: [String, Array], default: null },
   },
   computed: {
-    structured () { return Boolean(this.$slots.default || this.text.length > 48 || /\n|https?:/.test(this.text)) },
+    structured () {
+      if (this.$slots.default) return true
+
+      const content = this.prose === null ? this.text : typeof this.prose === 'string' ? stripLabelRefs(this.prose) : labelRefWords(this.prose)
+
+      return content.length > 48 || /\n|https?:/.test(content)
+    },
   },
 }
 </script>

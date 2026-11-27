@@ -88,7 +88,7 @@
                   </div>
                   <span v-else class="text--secondary">None at this rank<provenance-mark :result="item.result" /></span>
                   <div v-if="item.otherRanks" class="caption text--secondary">{{ item.otherRanks }} better at other ranks</div>
-                  <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned officers cannot be compared: a bonus or rank is not stored</div>
+                  <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned {{ item.unknownCandidates === 1 ? 'officer' : 'officers' }} cannot be compared: a bonus or rank is not stored</div>
                 </template>
               </v-data-table>
               <div v-else class="panel-body caption text--secondary">{{ shipEmptyText }}</div>
@@ -104,7 +104,7 @@
                 <template #[`item.project`]="{ item }">
                   <div class="py-2">
                     <div class="font-weight-medium">{{ item.project.ProjectName }}<page-link v-if="item.project.TechID" :to="techLink(item.project.TechID)" :name="item.project.ProjectName" class="ml-1" /></div>
-                    <div class="caption text--secondary">{{ item.project.PopName }} · {{ item.project.FieldName }} · {{ plain(item.project.Facilities) }} labs</div>
+                    <div class="caption text--secondary">{{ item.project.PopName }} · {{ item.project.FieldName }} · {{ plain(item.project.Facilities) }} {{ Number(item.project.Facilities) === 1 ? 'lab' : 'labs' }}</div>
                   </div>
                 </template>
                 <template #[`item.holder`]="{ item }">
@@ -116,7 +116,7 @@
                 </template>
                 <template #[`item.candidate`]="{ item }">
                   <div class="font-weight-medium">{{ item.candidate.Name }}</div>
-                  <div class="caption text--secondary">× {{ fixed(item.candidateMultiplier, 2) }}, runs up to {{ item.candidateLabs }} labs<provenance-mark :result="item.result" /></div>
+                  <div class="caption text--secondary">× {{ fixed(item.candidateMultiplier, 2) }}, runs up to {{ item.candidateLabs }} {{ item.candidateLabs === 1 ? 'lab' : 'labs' }}<provenance-mark :result="item.result" /></div>
                 </template>
               </v-data-table>
               <div v-else class="panel-body caption text--secondary" :data-research-skipped="researchAssessment.skipped ? 'true' : null">{{ researchAssessment.skipped ? researchAssessment.skipped : projects.length ? (researchAssessment.unrated.length ? 'No unassigned scientist of the right field, able to run the labs, would research faster on a project that can be rated.' : 'No unassigned scientist of the right field, able to run the labs, would research faster.') : 'No research projects are running.' }}</div>
@@ -172,10 +172,10 @@
             <template #[`header.bonusList`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.bonusValue" /></span></template>
             <template #[`item.Name`]="{ item }">
               <span class="font-weight-medium" :data-roster-name="item.CommanderID">{{ item.Name }}</span>
-              <help-tooltip v-if="item.StoryCharacter" text="Story character: never retires"><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
+              <help-tooltip v-if="item.StoryCharacter" prose="Story character: never retires" dedicated><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
             </template>
             <template #[`item.rankSort`]="{ item }">
-              <help-tooltip :text="item.RankName" :disabled="!item.RankName"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
+              <help-tooltip :text="item.RankName" :disabled="!item.RankName" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
             </template>
             <template #[`item.assignment`]="{ item }">
               <span v-if="item.CommandType === 0" class="text--secondary">Unassigned</span>
@@ -198,16 +198,16 @@
               <span v-else class="text--secondary">—<provenance-mark v-if="item.selectedBonusResult" :result="item.selectedBonusResult" /></span>
             </template>
             <template #[`item.bonusList`]="{ item }">
-              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description"><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
+              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description" dedicated><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
             </template>
             <template #[`item.traitCount`]="{ item }">
-              <help-tooltip v-if="item.traitNames.length" :text="item.traitNames.join(', ')"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.traitNames.length }}</span></template></help-tooltip>
+              <help-tooltip v-if="item.traitNames.length" :text="item.traitNames.join(', ')" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.traitNames.length }}</span></template></help-tooltip>
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
-          <div v-if="unassignedOnly && counts.noPost" class="panel-body caption text--secondary">{{ count(counts.noPost) }} commanders with no stored post are not shown: whether they are unassigned is not known.<provenance-mark :result="counts.idleResult" /></div>
-          <div v-if="rosterNotRated" class="panel-body caption text--secondary" data-roster-not-rated>{{ rosterNotRated }}</div>
-          <div class="panel-body caption text--secondary">Health risk is the game's own figure (1 is the healthiest); its scale is not documented.</div>
+          <div v-if="unassignedOnly && counts.noPost" class="panel-body caption text--secondary" data-guide-notice>{{ counted(counts.noPost, 'commander', 'commanders') }} with no stored post {{ counts.noPost === 1 ? 'is' : 'are' }} not shown: whether they are unassigned is not known.<provenance-mark :result="counts.idleResult" /></div>
+          <div v-if="rosterNotRated.length" class="panel-body caption text--secondary" data-roster-not-rated><ui-prose :text="rosterNotRated" /></div>
+          <div class="panel-body caption text--secondary" data-guide-notice><ui-prose text="[[ui:Health risk]] is the game's own figure (1 is the healthiest); its scale is not documented." /></div>
         </v-card>
 
         <v-card class="panel" data-summary="Review the careers of commanders who are prisoners, retired or dead." elevation="1">
@@ -227,12 +227,12 @@
             <template #[`item.Name`]="{ item }">
               <div class="py-2">
                 <span class="font-weight-medium">{{ item.Name }}</span>
-                <help-tooltip v-if="item.StoryCharacter" text="Story character: never retires"><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
+                <help-tooltip v-if="item.StoryCharacter" prose="Story character: never retires" dedicated><template #activator="{ on, attrs }"><v-icon small class="ml-1" aria-label="Story character: never retires" v-bind="attrs" v-on="on">mdi-book-open-variant</v-icon></template></help-tooltip>
                 <div class="caption text--secondary">{{ item.typeLabel }}</div>
               </div>
             </template>
             <template #[`item.rankLabel`]="{ item }">
-              <help-tooltip :text="item.RankName" :disabled="!item.RankName"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
+              <help-tooltip :text="item.RankName" :disabled="!item.RankName" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ item.rankLabel }}</span></template></help-tooltip>
             </template>
             <template #[`item.statusLabel`]="{ item }">
               <div>{{ item.statusLabel }}</div>
@@ -250,13 +250,13 @@
               <span v-else>{{ item.age }}</span><provenance-mark :result="item.ageResult" />
             </template>
             <template #[`item.kills`]="{ item }">
-              <help-tooltip :text="`${count(item.KillTonnageMilitary)} t military, ${count(item.KillTonnageCommercial)} t commercial`"><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.kills }" v-bind="attrs" v-on="on">{{ count(item.kills) }}</span></template></help-tooltip><provenance-mark :result="item.killsResult" />
+              <help-tooltip :text="`${count(item.KillTonnageMilitary)} t military, ${count(item.KillTonnageCommercial)} t commercial`" dedicated><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.kills }" v-bind="attrs" v-on="on">{{ count(item.kills) }}</span></template></help-tooltip><provenance-mark :result="item.killsResult" />
             </template>
             <template #[`item.medalTotal`]="{ item }">
-              <help-tooltip :text="item.Medals || ''" :disabled="!item.Medals"><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.medalTotal }" v-bind="attrs" v-on="on">{{ count(item.medalTotal) }}</span></template></help-tooltip><provenance-mark :result="item.medalsResult" />
+              <help-tooltip :text="item.Medals || ''" :disabled="!item.Medals" dedicated><template #activator="{ on, attrs }"><span :class="{ 'text--secondary': !item.medalTotal }" v-bind="attrs" v-on="on">{{ count(item.medalTotal) }}</span></template></help-tooltip><provenance-mark :result="item.medalsResult" />
             </template>
             <template #[`item.bonusList`]="{ item }">
-              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description"><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
+              <help-tooltip v-for="bonus in item.bonusList" :key="bonus.id" :text="bonus.description" :disabled="!bonus.description" dedicated><template #activator="{ on, attrs }"><span class="bonus-chip" v-bind="attrs" v-on="on">{{ bonus.abbrev }} {{ bonus.text }}</span></template></help-tooltip>
             </template>
             <template #[`item.Processed`]="{ item }">
               {{ item.Processed === null || item.Processed === undefined ? '—' : item.Processed ? 'Yes' : 'Not yet' }}
@@ -273,7 +273,7 @@
             </template>
           </v-data-table>
           <div v-else class="panel-body caption text--secondary">No commander of the race is a prisoner, retired or dead in the save, and the race holds no prisoners.</div>
-          <div v-if="unsettled" class="panel-body caption text--secondary">{{ count(unsettled) }} commanders have no stored retirement or prisoner flag, so they are in neither the roster nor these groups and the counts are lower bounds.<provenance-mark :result="formerGroups[0].result" /></div>
+          <div v-if="unsettled" class="panel-body caption text--secondary" data-guide-notice>{{ counted(unsettled, 'commander has', 'commanders have') }}<ui-prose text=" no stored retirement or prisoner flag, so they are in neither the [[ui:Roster]] nor these groups and the counts are lower bounds." /><provenance-mark :result="formerGroups[0].result" /></div>
         </v-card>
 
         <v-card class="panel" data-summary="Review naval admin commands, fleets and ships or ground formations, with the commander in each post." elevation="1" data-structure>
@@ -309,7 +309,7 @@
               </template>
             </v-data-table>
           </template>
-          <div class="panel-body caption text--secondary">A post whose holders cannot be told is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
+          <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
       </template>
     </v-container>
@@ -321,6 +321,7 @@ import { mapGetters, mapState } from 'vuex'
 
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -338,7 +339,7 @@ import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyNotice, hie
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
-import { describeResult, isAvailable, valueOrNull } from '../utilities/provenance'
+import { describeResultsRuns, isAvailable, valueOrNull } from '../utilities/provenance'
 import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 
 const INPUT_LABELS = {
@@ -393,7 +394,7 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse, WipNotice },
   mixins: [
     deepLink,
     guideTopics,
@@ -583,12 +584,12 @@ export default {
       const stats = this.governorStats
       const captainless = captainlessShips(this.specialistShips)
       const suggestions = bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment, this.lightAssessment)
-      const tile = (value, results, fields) => ({ ...fields, value, title: `${value}. ${results.map(describeResult).join('. ')}` })
-      const captainNote = captainless.value ? `${this.count(captainless.value)} specialist ships without a captain` : captainless.unknown ? 'No specialist ship of a known class lacks a captain' : 'Every specialist ship has a captain'
-      const vacantNotes = [captainNote, captainless.unknown ? `${this.count(captainless.unknown)} captainless ships of unknown class` : '', stats.popGaps ? `${this.count(stats.popGaps)} colonies without a governor and no stored population` : ''].filter(Boolean).join(', ')
-      const typeNote = [...counts.types.map((type) => `${this.count(type.total)} ${type.plural.toLowerCase()}`), counts.untyped ? `${this.count(counts.untyped)} with no stored type` : '', counts.unsettled ? `${this.count(counts.unsettled)} with no stored status, not counted` : ''].filter(Boolean).join(', ')
-      const idleNote = [...counts.types.map((type) => `${this.count(type.idle)} ${type.label.toLowerCase()}`), counts.noPost ? `${this.count(counts.noPost)} with no stored post, not counted` : ''].filter(Boolean).join(', ')
-      const suggestionNote = `${this.count(this.governorRows.length)} governor improvements, ${this.count(this.shipRows.length)} specialist ships, ${this.count(this.lightRows.length)} light naval ships, ${this.count(this.researchRows.length)} research projects${suggestions.unknown ? `, ${this.count(suggestions.unknown)} assignments cannot be rated` : ''}`
+      const tile = (value, results, fields) => ({ ...fields, value, titleProse: [{ text: `${value}. ` }, ...describeResultsRuns(results)] })
+      const captainNote = captainless.value ? `${this.counted(captainless.value, 'specialist ship', 'specialist ships')} without a captain` : captainless.unknown ? 'No specialist ship of a known class lacks a captain' : 'Every specialist ship has a captain'
+      const vacantNotes = [captainNote, captainless.unknown ? `${this.counted(captainless.unknown, 'captainless ship', 'captainless ships')} of unknown class` : '', stats.popGaps ? `${this.counted(stats.popGaps, 'colony', 'colonies')} without a governor and no stored population` : ''].filter(Boolean).join(', ')
+      const typeNote = [...counts.types.map((type) => this.counted(type.total, type.singular.toLowerCase(), type.plural.toLowerCase())), counts.untyped ? `${this.count(counts.untyped)} with no stored type` : '', counts.unsettled ? `${this.count(counts.unsettled)} with no stored status, not counted` : ''].filter(Boolean).join(', ')
+      const idleNote = [...counts.types.map((type) => this.counted(type.idle, type.singular.toLowerCase(), type.plural.toLowerCase())), counts.noPost ? `${this.count(counts.noPost)} with no stored post, not counted` : ''].filter(Boolean).join(', ')
+      const suggestionNote = `${this.counted(this.governorRows.length, 'governor improvement', 'governor improvements')}, ${this.counted(this.shipRows.length, 'specialist ship', 'specialist ships')}, ${this.counted(this.lightRows.length, 'light naval ship', 'light naval ships')}, ${this.counted(this.researchRows.length, 'research project', 'research projects')}${suggestions.unknown ? `, ${this.counted(suggestions.unknown, 'assignment', 'assignments')} cannot be rated` : ''}`
 
       return [
         tile(this.count(counts.total), [counts.totalResult], { label: 'Commanders', note: typeNote }),
@@ -683,7 +684,12 @@ export default {
     rosterNotRated() {
       const { post, rank, age } = this.rosterFiltered.notRated
 
-      return [post ? `${this.count(post)} commanders with no stored post are not shown by the post filter.` : '', rank ? `${this.count(rank)} commanders with no stored rank are not shown by the rank filter.` : '', age ? `${this.count(age)} commanders whose age cannot be worked out are not shown by the age range.` : ''].filter(Boolean).join(' ')
+      const runs = []
+      if (post) runs.push({ text: `${this.counted(post, 'commander', 'commanders')} with no stored post ${post === 1 ? 'is' : 'are'} not shown by the ` }, { label: 'Post' }, { text: ' filter.' })
+      if (rank) runs.push({ text: `${post ? ' ' : ''}${this.counted(rank, 'commander', 'commanders')} with no stored rank ${rank === 1 ? 'is' : 'are'} not shown by the ` }, { label: 'Rank' }, { text: ' filter.' })
+      if (age) runs.push({ text: `${post || rank ? ' ' : ''}${this.counted(age, 'commander', 'commanders')} whose age cannot be worked out ${age === 1 ? 'is' : 'are'} not shown by the age range.` })
+
+      return runs
     },
 
     // The reads that hold the page back: every one but the command structure's, which have their own note.
@@ -919,12 +925,12 @@ export default {
         return 'The race has no colonies.'
       }
 
-      const proposed = stats.improvements ? `${this.count(stats.improvements)} improvements, naming ${this.count(stats.candidates)} distinct unassigned ${stats.candidates === 1 ? 'administrator' : 'administrators'}` : '0 improvements'
+      const proposed = stats.improvements ? `${this.counted(stats.improvements, 'improvement', 'improvements')}, naming ${this.counted(stats.candidates, 'distinct unassigned administrator', 'distinct unassigned administrators')}` : '0 improvements'
       const unknown = stats.unknown.assigned + stats.unknown.vacant
-      const gaps = [unknown ? `${this.count(unknown)} cannot be rated` : '', stats.popGaps ? `${this.count(stats.popGaps)} without a governor have no stored population` : ''].filter(Boolean).map((text) => ` · ${text}`).join('')
-      const noPost = stats.noPostAdmins ? `, and ${this.count(stats.noPostAdmins)} administrators have no stored post` : ''
+      const gaps = [unknown ? `${this.count(unknown)} cannot be rated` : '', stats.popGaps ? `${this.count(stats.popGaps)} without a governor ${stats.popGaps === 1 ? 'has' : 'have'} no stored population` : ''].filter(Boolean).map((text) => ` · ${text}`).join('')
+      const noPost = stats.noPostAdmins ? `, and ${this.counted(stats.noPostAdmins, 'administrator has', 'administrators have')} no stored post` : ''
 
-      return `${this.colonyCount(stats.assigned)} with a governor · ${this.count(stats.vacant)} vacant · ${proposed}${gaps} · ${this.count(stats.idleAdmins)} unassigned administrators, ${this.count(stats.eligibleIdle)} of them holding a bonus some colony requires${noPost}`
+      return `${this.counted(stats.assigned, 'colony', 'colonies')} with a governor · ${this.count(stats.vacant)} vacant · ${proposed}${gaps} · ${this.counted(stats.idleAdmins, 'unassigned administrator', 'unassigned administrators')}, ${this.count(stats.eligibleIdle)} of them holding a bonus some colony requires${noPost}`
     },
 
     // Why the governor table is empty. A colony filter gets its own reason, never the empire-wide one.
@@ -935,7 +941,7 @@ export default {
         return this.focusColony ? `No governor improvement for ${this.focusColony.PopName}. The filter is limited to this colony.` : 'No colony of the race has this ID.'
       }
 
-      return stats.colonies ? `No governor improvements for any colony. ${this.colonyCount(stats.assigned)} with a governor, ${stats.vacant} vacant.` : 'No governor improvements: the race has no colonies.'
+      return stats.colonies ? `No governor improvements for any colony. ${this.counted(stats.assigned, 'colony', 'colonies')} with a governor, ${stats.vacant} vacant.` : 'No governor improvements: the race has no colonies.'
     },
 
     governorEmptyReasons() {
@@ -950,12 +956,14 @@ export default {
         if (status === 'unrated') {
           reasons.push('No required bonus is set for this colony (Governor tab of the Economics window), so no administrator is compared.')
         } else if (status === 'no-candidate') {
-          reasons.push(colony.GovernorID ? `No unassigned administrator holds the required bonus (${bonus}), so nobody can replace the current governor.` : `The colony is vacant, and none of the ${this.count(stats.idleAdmins)} unassigned administrators holds the required bonus (${bonus}).`)
+          const idleWithoutBonus = stats.idleAdmins === 1 ? 'the 1 unassigned administrator does not hold' : `none of the ${this.count(stats.idleAdmins)} unassigned administrators holds`
+
+          reasons.push(colony.GovernorID ? `No unassigned administrator holds the required bonus (${bonus}), so nobody can replace the current governor.` : `The colony is vacant, and ${idleWithoutBonus} the required bonus (${bonus}).`)
         } else if (status === 'not-stronger') {
           reasons.push(`The best unassigned administrator with the required bonus (${bonus}) does not beat the current governor on this colony's bonuses.`)
         }
 
-        reasons.push(stats.improvements ? `${this.count(stats.improvements)} improvements for other colonies are hidden by this filter.` : 'The empire has no governor improvements either.')
+        reasons.push(stats.improvements ? `${this.counted(stats.improvements, 'improvement', 'improvements')} for other colonies ${stats.improvements === 1 ? 'is' : 'are'} hidden by this filter.` : 'The empire has no governor improvements either.')
 
         return reasons
       }
@@ -986,7 +994,7 @@ export default {
       if (stats.colonies && !stats.idleAdmins) {
         reasons.push('No administrator is unassigned.')
       } else if (stats.colonies > unrated + unknown && !stats.eligibleIdle) {
-        reasons.push(`None of the ${this.count(stats.idleAdmins)} unassigned administrators holds a required bonus of any colony.`)
+        reasons.push(stats.idleAdmins === 1 ? 'The 1 unassigned administrator does not hold a required bonus of any colony.' : `None of the ${this.count(stats.idleAdmins)} unassigned administrators holds a required bonus of any colony.`)
       }
 
       return reasons
@@ -1059,8 +1067,8 @@ export default {
     plain(value) {
       return isKnownNumber(value) ? value : UNKNOWN_TEXT
     },
-    colonyCount(value) {
-      return `${this.count(value)} ${value === 1 ? 'colony' : 'colonies'}`
+    counted(value, one, many) {
+      return `${this.count(value)} ${value === 1 ? one : many}`
     },
     fixed(value, decimals) {
       return isKnownNumber(value) ? roundToDecimal(value, decimals).toFixed(decimals) : UNKNOWN_TEXT

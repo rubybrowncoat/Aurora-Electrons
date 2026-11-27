@@ -286,7 +286,7 @@ const resolvedLinks = (adapter, record, context) => {
   }
 
   if (context === undefined || context === null) {
-    return unknown('no save was given to resolve the links against')
+    return unknown('Not checked: this save\'s objects were not read for this branch')
   }
 
   let rows
@@ -294,7 +294,7 @@ const resolvedLinks = (adapter, record, context) => {
   try {
     rows = adapter.resolve(copy(record.links), context)
   } catch (error) {
-    return unknown(`the links could not be resolved (${error && error.message ? error.message : String(error)})`)
+    return unknown(`Not checked: ${error && error.message ? error.message : String(error)}`)
   }
 
   if (!Array.isArray(rows) || rows.length !== record.links.length) {

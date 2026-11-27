@@ -8,20 +8,20 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Hull and performance targets',
-        body: 'Enter the hull without engines and fuel or pick a Saved class, then set Speed at least, the Range or Endurance goal, and the Cruise power.',
-        detail: 'Choosing a saved class copies its hull without engines and fuel and populates its mounted engines for comparison. Changing any target runs the search again.',
+        body: 'Enter the [[ui:Hull without engines and fuel]] or pick a [[ui:Saved class]], then set [[ui:Speed at least]], the [[ui:Range]] or [[ui:Endurance]] goal, and the [[ui:Cruise power]].',
+        detail: 'Choosing a saved class copies its hull without engines and fuel and lists the class, with the engines it mounts, as the first row of the table for comparison. Changing any target runs the search again.',
         anchor: 'propulsion.toolbar.inputs',
       },
       {
         title: 'Engines menu filters and stepping',
-        body: 'Limit the search by engine kind, fewest and most engines, maximum share of the finished ship held by engines and tanks, or a single researched Engine tried.',
-        detail: 'An owned engine fixes size, thrust, and fuel use so only its count is searched. Sizes step by 0.1 HS to 10 HS, 0.25 HS to 20 HS, and 1 HS above, and thrust steps by 0.05; turning on researched-limit stepping tries any limit falling between steps once.',
+        body: 'Limit the search by engine kind, fewest and most engines, maximum share of the finished ship held by engines and tanks, or a single researched [[ui:Engine]].',
+        detail: 'Picking an [[ui:Engine]] the race already has fixes the size, thrust and fuel use, so only the number of engines is searched. Sizes step by 0.1 HS to 10 HS, 0.25 HS to 20 HS, and 1 HS above, and thrust steps by 0.05; turning on [[ui:Try a researched limit between two steps]] tries any limit falling between steps once.',
         anchor: 'propulsion.toolbar.engines',
       },
       {
         title: 'Tech menu levels',
-        body: 'Each line starts at the level the race designs with, or choose an earlier researched level or a hypothetical next level.',
-        detail: 'Selecting a hypothetical next tech level marks every result built on it, and a missing prerequisite is stated next to the affected line.',
+        body: 'Each line starts at the level the race designs with; an earlier researched level or a hypothetical next level can be chosen instead.',
+        detail: 'Selecting a hypothetical next tech level labels every result built on it as [[ui:Hypothetical tech]], and states any missing prerequisite beside the affected line.',
         anchor: 'propulsion.toolbar.tech',
       },
     ],
@@ -34,14 +34,14 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Ranked sets and expanded details',
-        body: 'Click a row to select a set for the panels below, expand a row to inspect its engine and stock fuel tanks, or export the table to CSV.',
-        detail: 'Sets rank by the least HS taken by engines and tanks, then the least BP cost, then higher speed. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed equals total engine power over finished-ship size in HS times 1,000, floored and capped at 270,000 km/s, including fuel tanks in finished-ship size. Saved classes agree when the save stores the same speed.',
+        body: 'Click a row to select a set for the panels below, expand a row to inspect its engine and stock fuel tanks, or export the table to [[ui:CSV]].',
+        detail: 'Sets rank by the least HS taken by engines and tanks, then the least BP cost, then higher speed. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed is the total engine power divided by the size of the finished ship in HS, fuel tanks included, times 1,000, rounded down and capped at 270,000 km/s. The speed of a saved class is confirmed when the save stores the same figure.',
         anchor: 'propulsion.sets.table',
       },
       {
         title: 'Status basis',
-        body: 'Read the confirmation basis for the currently selected propulsion set.',
-        detail: 'Marks beside speed, burn, range, endurance, and BP distinguish confirmed, estimated, assumed, and unavailable values across both the table and the CSV export.',
+        body: 'See how far each figure of the selected set is confirmed.',
+        detail: 'The status mark beside speed, burn, range, endurance and BP says whether the value is confirmed, estimated, assumed or unavailable, and the CSV gives the same status in a column beside each.',
         anchor: 'propulsion.sets.basis',
       },
     ],
@@ -50,24 +50,24 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
   {
     id: 'propulsion.mission-brief',
     title: 'Mission brief',
-    subtitle: 'Judge alternatives against role limits and order passing candidates by priority.',
+    subtitle: 'Judge every alternative against the ship\'s requirements, and order those with the same verdict by the preferences.',
     cards: [
       {
         title: 'Requirements and presets',
         body: 'Load a starting preset or define size, speed, range, endurance, cargo, hangar, deployment, and classification limits.',
-        detail: 'Presets offer starting guidance rather than game rules, using 50 tons per HS. A brief saves for the selected race across every campaign branch.',
+        detail: 'A preset is a starting point, not a game rule. Sizes are converted at 50 tons per HS. A brief is saved for the race and is there on every branch of the campaign.',
         anchor: 'propulsion.mission-brief.requirements',
       },
       {
         title: 'Preferences',
-        body: 'Add preference metrics and toggle Min or Max direction to rank alternatives within the same requirement verdict.',
+        body: 'Pick up to three figures to prefer and set each to [[ui:Min]] or [[ui:Max]]. They order the alternatives that reach the same verdict.',
         detail: 'Preferences apply in listed order within a verdict and never promote an alternative past a failed requirement.',
         anchor: 'propulsion.mission-brief.preferences',
       },
       {
         title: 'Verdict table',
-        body: 'Inspect how each search alternative and the saved class score across every requirement: meets, open, fails, or no requirement.',
-        detail: 'When a requirement passes, fails, or lacks data, the row shows found versus required values and the reason. A propulsion set answers cargo, hangar, and deployment only as unknown and answers classification only when an engine is military, while a saved class uses stored values.',
+        body: 'The table gives the verdict of every set of the search and of the saved class: [[ui:Meets]], [[ui:Open]], [[ui:Fails]] or [[ui:No requirement]]. A row can be opened to see each requirement.',
+        detail: 'Each requirement is shown with the value required, the value found and the reason. A propulsion set has no cargo, hangar or deployment figure, so those stay unknown, and it has a classification only when an engine is military. A saved class uses the values the save stores.',
         anchor: 'propulsion.mission-brief.results',
       },
     ],
@@ -76,19 +76,19 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
   {
     id: 'propulsion.trade-off',
     title: 'Trade-off',
-    subtitle: 'Visualise hull share against speed or range across non-dominated sets.',
+    subtitle: 'See how much of the ship the propulsion takes against speed or range, for the sets that no other beats on both.',
     cards: [
       {
         title: 'Metric and view switches',
-        body: 'Switch between Speed and Range metrics and between the scatter Chart and the Table view.',
-        detail: 'The Table view provides the exact values behind every charted point, placing the saved class first.',
+        body: 'Switch between [[ui:Speed]] and [[ui:Range]], and between the chart and the table.',
+        detail: 'The table gives the exact values of every point of the chart, with the saved class first.',
         anchor: 'propulsion.trade-off.controls',
       },
       {
-        title: 'Pareto frontier and status marks',
+        title: 'Sets no other beats',
         state: (s) => {
-          if (s.rangeMode === 'range') return { body: 'Shows sets that no other candidate beats on both smaller propulsion share and higher speed or range.', detail: 'Under a Range goal, every set already clears the target, so range variations reflect whole-tank rounding. Saved-class speed, range, and BP carry Confirmed marks when rule and save agree; designed-set BP is marked Estimated.' }
-          return { body: 'Shows sets that no other candidate beats on both smaller propulsion share and higher speed or range.', detail: 'Under an Endurance goal, range follows the resulting cruise burn; without a fuel target, range stays unavailable. Saved-class speed, range, and BP carry Confirmed marks when rule and save agree; designed-set BP is marked Estimated.' }
+          if (s.rangeMode === 'range') return { body: 'The panel shows the sets that no other set beats on both counts: a smaller share of the ship and a higher speed or range.', detail: 'Under a [[ui:Range]] goal, every set already clears the target, so the ranges differ only because fuel tanks come whole. Saved-class speed, range, and BP show as Confirmed when the formula matches the save; designed-set BP is Estimated.' }
+          return { body: 'The panel shows the sets that no other set beats on both counts: a smaller share of the ship and a higher speed or range.', detail: 'With an [[ui:Endurance]] goal, the range follows from the fuel that endurance needs at [[ui:Cruise power]]. With no target there is no fuel, and the range is unavailable. Saved-class speed, range, and BP show as Confirmed when the formula matches the save; designed-set BP is Estimated.' }
         },
         anchor: 'propulsion.trade-off.view',
       },
@@ -98,18 +98,18 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
   {
     id: 'propulsion.efficient',
     title: 'Efficient sets',
-    subtitle: 'Compare sets across multiple unweighted least-or-most objectives.',
+    subtitle: 'Pick the axes that matter, each as Least or Most, and see the sets that no other set beats on all of them.',
     cards: [
       {
         title: 'Axis toggles',
-        body: 'Toggle Least, Most, or Off for BP, propulsion tonnage, speed, range, endurance, and payload.',
+        body: 'Toggle [[ui:Least]], [[ui:Most]], or [[ui:Off]] for [[ui:BP]], [[ui:Propulsion tonnage]], [[ui:Speed]], [[ui:Range]], [[ui:Endurance]], and [[ui:Payload]].',
         detail: 'Changing any axis runs the search again. Payload equals the hull without engines or fuel, so it stays constant across one search and never separates sets.',
         anchor: 'propulsion.efficient.axes',
       },
       {
         title: 'Efficient front table',
-        body: 'Review every set that meets the targets and is not beaten across all selected axes, expanding rows for tied candidates.',
-        detail: 'Comparison evaluates every set tried by the search up to a 2,000-set cap without adding scores across axes. Sets missing any selected axis drop out and are counted in the summary note, and tied sets group under the first found.',
+        body: 'The table lists every set that meets the targets and that no other set beats on all the axes picked. A row can be expanded to see the sets tied with it.',
+        detail: 'Every set that meets the targets is compared, and the table holds at most 2,000 sets; a comparison cut at that limit is marked [[ui:Provisional]]. A set is beaten only when another is at least as good on every axis and better on one, and nothing is added up into a score. A set with no figure on a picked axis takes no part and is counted in the note above the table, and tied sets are listed under the first one found.',
         anchor: 'propulsion.efficient.table',
       },
     ],
@@ -118,12 +118,12 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
   {
     id: 'propulsion.fuel-tanks',
     title: 'Fuel tanks',
-    subtitle: 'Inspect stock fuel tank packing for the selected propulsion set.',
+    subtitle: 'See the stock fuel tanks that carry the fuel of the selected set.',
     cards: [
       {
         title: 'Tank package breakdown',
-        body: 'Lists the researched stock tanks selected to carry the fuel required by the active set and target.',
-        detail: 'Packing uses the planner rule rather than an official game rule: fewest total HS holding the litres within tolerance, then fewest BP, then fewest tanks, so several smaller tanks can beat one large tank. Whole tanks add spare litres, and a range target is satisfied at the finished-ship speed including tanks.',
+        body: 'The table lists the researched stock tanks chosen to carry the fuel the selected set needs for its target.',
+        detail: 'The game has no packing rule, so the planner uses its own: the fewest HS that hold the litres, then the fewest BP, then the fewest tanks, so several small tanks can beat one large one. Tanks come whole, so some litres are spare, and a range target is met at the speed of the finished ship with its tanks.',
         anchor: 'propulsion.fuel-tanks.table',
       },
     ],
@@ -137,7 +137,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
       {
         title: 'Power settings table',
         body: 'Shows hourly burn, range, and endurance for the selected set at full power, half power, and the chosen cruise power.',
-        detail: 'Burn scales proportionally with power fraction, so throttling down extends endurance while leaving total range unchanged. Range equals fuel divided by full-power burn times speed times 3,600.',
+        detail: 'Burn is proportional to power, so throttling down extends endurance while leaving total range unchanged. Range is the hours the fuel lasts at full power, times the speed in km/s, times 3,600.',
         anchor: 'propulsion.burn.table',
       },
     ],
@@ -150,8 +150,8 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Drive sizing and squadron limits',
-        body: 'Lists self-carrying military and commercial jump drives sized to fit the finished ship and states how many squadron ships each moves.',
-        detail: 'A military drive sizes as ship HS divided by efficiency times the larger of 1 and the fourth root of ship HS over 20. Cost equals ship HS divided by efficiency times squadron size and radius multipliers times 5; crew is twice the military-equivalent size rounded, and HTK is its floored square root before the commercial fivefold. A commercial drive multiplies size and squadron capacity by five. Sizing uses the chosen efficiency tech level (defaulting to the game pick) together with default squadron size and radius techs, starting from rounded-up hull HS (or a fifth for commercial) and stepping by 1 HS until self-carrying, leaving armour unchanged.',
+        body: 'The table lists a military and a commercial jump drive, each sized to move the finished ship with the drive aboard, and the note under it gives the squadron limits of the design.',
+        detail: 'The size of a military drive is ship HS / (efficiency × the larger of 1 and the fourth root of (ship HS / 20)). Its cost is ship HS / efficiency × the squadron size multiplier × the squadron radius multiplier × 5. Its crew is twice its size, rounded, and its HTK is the square root of its size, rounded down. A commercial drive is five times the size and moves a ship five times as large; its crew and HTK come from the size before the five times. The design uses the jump drive efficiency level chosen in [[ui:Tech]], which starts at the game\'s pick, and the default squadron size and radius techs. It designs for the hull\'s HS rounded up (a fifth of that for a commercial drive) and raises that by 1 HS until the drive can move the hull with the drive aboard. The armour is left as it is.',
         anchor: 'propulsion.jump-drive.table',
       },
     ],

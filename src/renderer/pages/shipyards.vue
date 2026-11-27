@@ -32,7 +32,7 @@
                 <div class="py-2 d-flex align-center">
                   <div class="flex-grow-1">
                     <div class="font-weight-medium">{{ item.name }}</div>
-                    <div class="caption text--secondary">{{ item.colony || '—' }}<v-chip v-if="item.shipBased === true" x-small class="ml-1">Ship-based</v-chip><help-marker v-if="item.shipBased === true" subject="Ship-based yard" text="The yard belongs to a ship and cannot be modified." /></div>
+                    <div class="caption text--secondary">{{ item.colony || '—' }}<v-chip v-if="item.shipBased === true" x-small class="ml-1">Ship-based</v-chip><help-marker v-if="item.shipBased === true" subject="Ship-based yard" prose="The yard belongs to a ship and cannot be modified." /></div>
                   </div>
                   <page-link v-if="item.populationId" :to="linkTo.production(item.populationId)" :name="item.colony || ''" />
                 </div>
@@ -44,12 +44,12 @@
               </template>
               <template #[`item.capacity`]="{ item }">{{ count(item.capacity) }}</template>
               <template #[`item.tooledName`]="{ item }">
-                <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>
+                <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" prose="A light yard needs no tooling: it takes the classes that fit its capacity." /></template>
                 <span v-else-if="item.tooled === undefined" class="text-no-wrap">—<provenance-mark :result="item.tooledGap" /></span>
                 <span v-else-if="item.tooled === null" class="text--secondary">None</span>
                 <span v-else class="d-flex align-center flex-wrap">
                   {{ item.tooledName }}
-                  <v-chip v-if="item.tooled.obsolete === true" x-small class="ml-1">Obsolete</v-chip><help-marker v-if="item.tooled.obsolete === true" subject="Obsolete class" text="The class the yard is tooled for is marked obsolete." />
+                  <v-chip v-if="item.tooled.obsolete === true" x-small class="ml-1">Obsolete</v-chip><help-marker v-if="item.tooled.obsolete === true" subject="Obsolete class" prose="The class the yard is tooled for is marked [[ui:Obsolete]]." />
                   <page-link :to="linkTo.propulsion({ class: item.tooled.id })" :name="item.tooledName" />
                 </span>
               </template>
@@ -58,7 +58,7 @@
                 <span v-else-if="!item.taskCount" class="text--secondary">None</span>
                 <div v-else class="py-1">
                   <div class="font-weight-medium">{{ count(item.taskCount) }}</div>
-                  <div v-for="line in item.taskLines.slice(0, 3)" :key="line.id" class="caption text--secondary">{{ line.label }}<span v-if="line.hullsText"> ({{ line.hullsText }})<help-marker subject="Remaining ships" :text="line.hullsNote" /></span> · {{ line.subject }} · <span class="text-no-wrap">{{ taskTime(line) }}<provenance-mark :result="line.result" /></span></div>
+                  <div v-for="line in item.taskLines.slice(0, 3)" :key="line.id" class="caption text--secondary">{{ line.label }}<span v-if="line.hullsText"> ({{ line.hullsText }})<help-marker subject="Remaining ships" :prose="line.hullsNote" /></span> · {{ line.subject }} · <span class="text-no-wrap">{{ taskTime(line) }}<provenance-mark :result="line.result" /></span></div>
                   <div v-if="item.taskLines.length > 3" class="caption text--secondary">and {{ count(item.taskLines.length - 3) }} more</div>
                 </div>
               </template>
@@ -93,7 +93,7 @@
                         </thead>
                         <tbody>
                           <tr v-for="line in item.taskLines" :key="line.id">
-                            <td>{{ line.label }}<div v-if="line.hullsText" class="caption text--secondary">{{ line.hullsText }}<help-marker subject="Remaining ships" :text="line.hullsNote" /></div></td>
+                            <td>{{ line.label }}<div v-if="line.hullsText" class="caption text--secondary">{{ line.hullsText }}<help-marker subject="Remaining ships" :prose="line.hullsNote" /></div></td>
                             <td>{{ line.subject }}</td>
                             <td class="text-right">{{ count(line.remaining, 1) }}</td>
                             <td class="text-right text-no-wrap">{{ line.rate === null ? '—' : count(line.rate, 1) }}<provenance-mark :result="line.rateResult" /></td>
@@ -131,7 +131,7 @@
               </template>
             </v-data-table>
           </div>
-          <div class="panel-body pt-2 caption text--secondary">Continual upgrade times (~) are approximate; a retool holds no slipway.</div>
+          <div class="panel-body pt-2 caption text--secondary" data-guide-notice>Continual upgrade times (~) are approximate; a retool holds no slipway.</div>
         </v-card>
 
         <v-card v-if="view === 'growth'" class="panel" data-summary="Compare build-point costs and time to add a slipway or capacity to a shipyard." elevation="1">
@@ -176,7 +176,7 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="caption text--secondary mt-2">The 500 t and 2,000 t steps are estimated from the pattern of the other steps; continual upgrade times (~) are approximate and the final period may overshoot the target.</div>
+              <div class="caption text--secondary mt-2" data-guide-notice>The 500 t and 2,000 t steps are estimated from the pattern of the other steps; continual upgrade times (~) are approximate.</div>
             </div>
           </div>
         </v-card>
@@ -194,7 +194,7 @@
           <section-guide topic="shipyards.refit-matrix" />
           <div class="panel-body">
             <div v-guide-anchor="'shipyards.refit-matrix.table'">
-              <div v-if="matrix.tooLarge" class="caption text--secondary">The filters leave {{ count(matrix.pairs) }} pairs, more than the matrix draws at once ({{ count(matrixLimit) }}). {{ narrowHint }}</div>
+              <div v-if="matrix.tooLarge" class="caption text--secondary">The filters leave {{ count(matrix.pairs) }} pairs, more than the matrix draws at once ({{ count(matrixLimit) }}). <ui-prose :text="narrowHint" /></div>
               <div v-else-if="!matrix.rows.length || !matrix.columns.length" class="caption text--secondary">No class matches the filters.</div>
               <div v-else class="matrix-scroll">
                 <table class="refit-matrix" aria-label="Refit time and cost from each class (rows) to each class (columns)">
@@ -215,7 +215,7 @@
                         </span>
                       </th>
                       <td v-for="cell in row.cells" :key="cell.target.id" class="matrix-cell" :class="{ 'is-same': cell.state === 'same', 'is-selected': row.source.id === fromId && cell.target.id === toId }">
-                        <help-tooltip v-if="cell.state === 'outside'" text="Outside the size window: clear the filter to price it, or pick the two classes below.">
+                        <help-tooltip v-if="cell.state === 'outside'" prose="Outside the size window: clear the filter to price it, or pick the two classes below." dedicated>
                           <template #activator="{ on, attrs }"><span tabindex="0" class="text--secondary" v-bind="attrs" v-on="on">·</span></template>
                         </help-tooltip>
                         <help-tooltip v-else-if="cell.state === 'priced'" :text="cellTitle(row.source, cell)" :max-width="360">
@@ -242,7 +242,7 @@
                 </table>
               </div>
             </div>
-            <div class="caption text--secondary mt-2">Times assume one slipway working at the quickest eligible yard. Wrench: yards taking the class now or when a slipway frees; tools: yards needing a retool; ≥ marks counts with unknown yards; — means eligibility or rate is not known.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice>Times assume one slipway working at the quickest eligible yard. Wrench: yards taking the class now or when a slipway frees; tools: yards needing a retool; ≥ marks counts with unknown yards; — means eligibility or rate is not known.</div>
           </div>
         </v-card>
 
@@ -251,7 +251,7 @@
             <span>Selected refit<provenance-mark rule="refit.minerals" label /><provenance-mark rule="refit.cost" /></span>
             <span v-guide-anchor="'shipyards.selected-refit.pickers'" class="d-flex align-center flex-wrap controls">
               <v-autocomplete v-model="fromId" :items="classOptions" item-text="name" item-value="id" label="From class" dense outlined hide-details clearable class="class-picker" />
-              <help-tooltip text="Swap the two classes"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Swap the two classes" :disabled="!fromId && !toId" v-bind="attrs" v-on="on" @click="swapPair"><v-icon>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip prose="Swap the two classes"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Swap the two classes" :disabled="!fromId && !toId" v-bind="attrs" v-on="on" @click="swapPair"><v-icon small>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
               <v-autocomplete v-model="toId" :items="classOptions" item-text="name" item-value="id" label="To class" dense outlined hide-details clearable class="class-picker" />
             </span>
           </div>
@@ -345,7 +345,7 @@
                 </v-simple-table>
               </v-col>
             </v-row>
-            <div class="caption text--secondary mt-2">Removed components give no credit; minerals count added parts only, each count at one decimal.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice>Removed components give no credit; minerals count added parts only, each count at one decimal.</div>
           </div>
         </v-card>
 
@@ -364,7 +364,7 @@
           <div v-guide-anchor="'shipyards.class-yards.table'">
             <div v-if="!yardScope" class="panel-body caption text--secondary">{{ yardsHint }}</div>
             <template v-else>
-              <div v-if="scopeNote" class="panel-body caption text--secondary">{{ scopeNote }}</div>
+              <div v-if="scopeNote" class="panel-body caption text--secondary" data-guide-notice>{{ scopeNote }}</div>
               <v-data-table :headers="yardHeaders" :items="yardRows" item-key="id" :custom-sort="sortNullLast" :sort-by.sync="yardsTable.sortBy" :sort-desc.sync="yardsTable.sortDesc" disable-pagination hide-default-footer>
                 <template #[`item.name`]="{ item }">
                   <div class="py-2 d-flex align-center">
@@ -381,7 +381,7 @@
                 </template>
                 <template #[`item.capacity`]="{ item }">{{ count(item.capacity) }}</template>
                 <template #[`item.tooledName`]="{ item }">
-                  <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>
+                  <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" prose="A light yard needs no tooling: it takes the classes that fit its capacity." /></template>
                   <span v-else-if="item.tooled === undefined" class="text-no-wrap">—<provenance-mark :result="item.tooledGap" /></span>
                   <span v-else-if="item.tooled === null" class="text--secondary">None</span>
                   <span v-else>{{ item.tooledName }}</span>
@@ -408,7 +408,7 @@
               </v-data-table>
             </template>
           </div>
-          <div class="panel-body pt-2 caption text--secondary">Not checked: whether ships of the source class are at the yard's colony, or whether a damaged ship is there to repair.</div>
+          <div class="panel-body pt-2 caption text--secondary" data-guide-notice>Not checked: whether ships of the source class are at the yard's colony, or whether a damaged ship is there to repair.</div>
         </v-card>
 
         <platform-paths v-if="view === 'classes'" :classes="classes" :extras="platformSources.extras" :components="components" :yards="yards" :colonies="platformColonies" :context="eligibilityContext" :version="formulaVersion" :researched="platformSources.researched" />
@@ -435,7 +435,7 @@
               <span class="d-flex align-center">
                 {{ item.targetName }}
                 <page-link v-if="item.targetId" :to="linkTo.propulsion({ class: item.targetId })" :name="item.targetName" />
-                <help-tooltip v-if="item.sourceId && item.targetId" text="Show this refit above"><template #activator="{ on, attrs }"><v-btn icon x-small aria-label="Show this refit above" v-bind="attrs" v-on="on" @click="selectPairById(item.sourceId, item.targetId)"><v-icon small>mdi-eye-outline</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip v-if="item.sourceId && item.targetId" prose="Show this refit above"><template #activator="{ on, attrs }"><v-btn icon x-small aria-label="Show this refit above" v-bind="attrs" v-on="on" @click="selectPairById(item.sourceId, item.targetId)"><v-icon small>mdi-eye-outline</v-icon></v-btn></template></help-tooltip>
               </span>
             </template>
             <template #[`item.stored`]="{ item }">{{ count(item.stored, 1) }}</template>
@@ -467,6 +467,7 @@ import { mapGetters } from 'vuex'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -483,6 +484,7 @@ import { SHIPYARDS_TOPICS } from '../utilities/guide/shipyards'
 import { tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
+import { plural } from '../utilities/mine-bootstrap'
 import { loadPlatformSources } from '../utilities/platform-paths'
 import { flagOf, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, sortNullLast } from '../utilities/production'
 import { isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
@@ -547,7 +549,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -756,7 +758,7 @@ export default {
 
     // Which filters would narrow a matrix that is too big to draw.
     narrowHint() {
-      const off = [!this.sizeWindow ? 'turn on "Within 20% of the size"' : '', !this.shipsOnly ? 'turn on "Classes with ships"' : '', !this.hideObsolete ? 'turn on "Hide obsolete"' : ''].filter(Boolean)
+      const off = [!this.sizeWindow ? 'turn on [[ui:Within 20% of the size]]' : '', !this.shipsOnly ? 'turn on [[ui:Classes with ships]]' : '', !this.hideObsolete ? 'turn on [[ui:Hide obsolete]]' : ''].filter(Boolean)
 
       return off.length ? `Narrow them: ${off.join(', ')} or search for a class.` : 'Narrow them: search for a class.'
     },
@@ -1089,9 +1091,9 @@ export default {
       const operationsValue = valueOrNull(operations)
 
       return [
-        { label: 'Shipyards', value: this.count(yards.length), rule: 'refit.yardEligibility', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
-        { label: 'Free slipways', value: `${this.count(free)} of ${this.count(slipways)}`, rule: 'refit.yardEligibility', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
-        { label: 'Work running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, rule: 'production.shipFinish', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
+        { label: 'Shipyards', value: this.count(yards.length), title: 'The number of the race\'s shipyards in the save. The note splits them by their stored type.', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
+        { label: 'Free slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipways or tasks are not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
+        { label: 'Work running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, title: 'The number of tasks at the race\'s shipyards. The note counts the yards with an upgrade or a retool under way.', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
         { label: 'Shipyard operations', value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2), rule: 'shipyardGrowth.operations', result: operations, note: 'Multiplier on the price of every upgrade and retool' },
       ]
     },
@@ -1130,7 +1132,7 @@ export default {
       const lead = light.length ? `Naval and commercial yards, and ${this.count(light.length)} light ${light.length === 1 ? 'yard' : 'yards'} that need no retool` : 'Naval and commercial yards'
 
       return [
-        { label: 'Refits priced', value: matrix.tooLarge ? UNKNOWN_TEXT : this.count(matrix.priced), rule: 'refit.cost', note: matrix.tooLarge ? this.narrowHint : `${this.count(matrix.rows.length)} source classes into ${this.count(matrix.columns.length)} target classes${matrix.unpriced ? `; ${this.count(matrix.unpriced)} with no price, a figure missing` : ''}` },
+        { label: 'Refits priced', value: matrix.tooLarge ? UNKNOWN_TEXT : this.count(matrix.priced), rule: 'refit.cost', noteProse: matrix.tooLarge ? this.narrowHint : '', note: matrix.tooLarge ? '' : `${this.count(matrix.rows.length)} source classes into ${this.count(matrix.columns.length)} target classes${matrix.unpriced ? `; ${this.count(matrix.unpriced)} with no price, a figure missing` : ''}` },
         { label: 'Yards that refit and retool', value: this.count(covered.length + light.length), rule: 'refit.yardEligibility', note: notCovered ? `${lead}; ${notCovered}` : lead },
         { label: 'Refits running', value: this.count(refits.length), rule: 'refit.cost', result: refitBalance.result, note: refitBalance.note },
         { label: 'Retools running', value: this.count(retools.length), rule: 'refit.retool', result: retoolBalance.result, note: retoolBalance.note },
@@ -1312,7 +1314,7 @@ export default {
       const target = task.refitId && classById[task.refitId] ? ` to ${classById[task.refitId].name}` : ''
       const repeats = isNumber(task.hulls) && task.hulls > 1
 
-      return { id: task.id, label: SHIPYARD_TASK_TYPES[task.taskType] || `Task ${task.taskType}`, subject: `${task.className || task.name || '—'}${target}`, remaining: task.remaining, hulls: task.hulls, hullsText: repeats ? `1 of ${this.count(task.hulls)} left` : '', hullsNote: repeats ? `The count is the ${this.count(task.hulls)} ships the task still builds, this one included: the save does not store the total the task was given. The time left covers them all; Left (BP) is this ship's.` : '', paused: task.paused === true, rate: valueOrNull(finish.rate), rateResult: finish.rate, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
+      return { id: task.id, label: SHIPYARD_TASK_TYPES[task.taskType] || `Task ${task.taskType}`, subject: `${task.className || task.name || '—'}${target}`, remaining: task.remaining, hulls: task.hulls, hullsText: repeats ? `1 of ${this.count(task.hulls)} left` : '', hullsNote: repeats ? `The count is the ${this.count(task.hulls)} ships the task still builds, this one included: the save does not store the total the task was given. The [[ui:Time left]] covers them all; [[ui:Left (BP)]] is this ship's.` : '', paused: task.paused === true, rate: valueOrNull(finish.rate), rateResult: finish.rate, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
     },
 
     // A yard's own activity as { label, detail, paused, approx, days, result, idle }: an upgrade or a retool, timed as the Production Recap times it.
@@ -1403,7 +1405,7 @@ export default {
     cellTitle(source, cell) {
       const total = valueOrNull(cell.refit.total)
       const { info } = cell
-      const takes = info.unknownYards ? `at least ${info.refitYards} yards take the target class now or when a slipway frees` : `${info.refitYards} yards take the target class now or when a slipway frees`
+      const takes = `${info.unknownYards ? 'at least ' : ''}${info.refitYards} ${plural(info.refitYards, 'yard takes', 'yards take')} the target class now or when a slipway frees`
       const retools = info.unknownYards ? `at least ${info.retoolYards} would take it after a retool, and ${info.unknownYards} more are not known either way` : `${info.retoolYards} would take it after a retool`
 
       return `${source.name} to ${cell.target.name}: ${this.count(total, 1)} BP, ${this.percent(cell.shareSource)} of ${source.name}'s cost, ${this.percent(cell.shareTarget)} of ${cell.target.name}'s cost; ${takes}, ${retools}`

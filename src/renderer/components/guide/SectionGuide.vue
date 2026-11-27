@@ -1,42 +1,65 @@
 <template>
   <div v-if="definition" class="section-guide" :data-guide-topic="topic" @keydown.esc="onEscape">
-    <help-tooltip :text="`Explain ${title}`" placement="bottom">
+    <help-tooltip :text="`Explain ${title}`" :prose="tooltipProse" placement="bottom">
       <template #activator="{ on, attrs }"><button ref="activator" type="button" class="section-guide__activator" :class="{ 'section-guide__activator--open': open }" :aria-label="`Explain ${title}`" :aria-expanded="open ? 'true' : 'false'" :aria-controls="open ? regionId : null" v-bind="attrs" v-on="on" @click="toggle"><v-icon small>{{ open ? 'mdi-help-circle' : 'mdi-help-circle-outline' }}</v-icon></button></template>
     </help-tooltip>
 
     <div v-if="open && (marks.length || frames.length)" class="section-guide__marks" aria-hidden="true">
-      <span v-for="frame in frames" :key="`frame-${frame.key}`" class="section-guide__frame" :class="{ 'section-guide__frame--active': frame.key === highlightedKey, 'section-guide__frame--dim': highlightedKey && frame.key !== highlightedKey }" :style="{ left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` }" />
+      <span v-for="frame in frames" :key="`frame-${frame.key}`" class="section-guide__frame" :class="{ 'section-guide__frame--active': frame.key === highlightedKey, 'section-guide__frame--located': frame.key === locatedKey, 'section-guide__frame--dim': highlightedKey && frame.key !== highlightedKey }" :style="{ left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` }" />
       <span v-for="mark in marks" :key="mark.key" class="section-guide__mark" :class="{ 'section-guide__mark--active': mark.key === highlightedKey, 'section-guide__mark--leader': mark.leader, 'section-guide__mark--dim': highlightedKey && mark.key !== highlightedKey }" :style="markStyle(mark)" :data-guide-mark="mark.anchor">{{ mark.number }}</span>
     </div>
 
     <section v-if="open" :id="regionId" class="section-guide__region" :class="{ 'section-guide__region--compact': compact }" :aria-label="`Guide: ${title}`">
       <template v-if="compact">
-        <div v-if="items.length" class="section-guide__strip" role="group" aria-label="Guide items">
-          <button v-for="item in items" :key="item.key" type="button" class="section-guide__chip" :class="{ 'section-guide__chip--active': item.key === current.key }" :aria-pressed="item.key === current.key ? 'true' : 'false'" @click="activeKey = item.key"><span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span>{{ item.card.title }}</button>
+        <div class="section-guide__top">
+          <div v-if="items.length" class="section-guide__strip" role="group" aria-label="Guide items">
+            <button v-for="item in items" :key="item.key" type="button" class="section-guide__chip" :class="{ 'section-guide__chip--active': item.key === current.key, 'section-guide__chip--highlighted': item.number && item.key === hoveredMarkKey }" :aria-pressed="item.key === current.key ? 'true' : 'false'" @click="selectCompact(item)"><span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span>{{ item.card.title }}</button>
+          </div>
+          <span v-if="showAllDetailToggle" class="section-guide__actions">
+            <button type="button" class="section-guide__action" :aria-pressed="allDetail ? 'true' : 'false'" @click="allDetail = !allDetail">{{ allDetail ? 'First layer only' : 'All detail' }}</button>
+          </span>
         </div>
-        <div v-if="current" class="section-guide__item section-guide__item--lone">
-          <p class="section-guide__body">{{ current.card.body }}</p>
-          <p v-if="current.card.detail && detailShown(current)" :id="`${regionId}-detail-${current.key}`" class="section-guide__detail">{{ current.card.detail }}</p>
-          <div class="section-guide__actions">
-            <button v-if="current.target" type="button" class="section-guide__action" @click="locate(current)">Locate</button>
-            <button v-if="current.card.detail && !allDetail" type="button" class="section-guide__action" :aria-expanded="detailOpen[current.key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${current.key}`" @click="toggleDetail(current)">{{ detailOpen[current.key] ? 'Less' : 'More' }}</button>
+        <div v-if="current" class="section-guide__item section-guide__item--lone" :class="{ 'section-guide__item--active': current.number && current.key === hoveredMarkKey, 'section-guide__item--clickable': Boolean(current.target) }" @click="onItemClick(current, $event)">
+          <div class="section-guide__plain">
+            <div class="section-guide__plain-copy">
+              <p class="section-guide__body"><ui-prose :text="current.card.body" /></p>
+              <p v-if="current.card.detail && detailShown(current)" :id="`${regionId}-detail-${current.key}`" class="section-guide__detail"><ui-prose :text="current.card.detail" /></p>
+            </div>
+            <div v-if="current.card.detail && !allDetail" class="section-guide__actions">
+              <button type="button" class="section-guide__action" :aria-expanded="detailOpen[current.key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${current.key}`" @click.stop="toggleDetail(current)">{{ detailOpen[current.key] ? 'Less' : 'More' }}</button>
+            </div>
           </div>
         </div>
       </template>
-      <ol v-else-if="items.length" class="section-guide__items" role="list">
-        <li v-for="item in items" :key="item.key" class="section-guide__item" :class="{ 'section-guide__item--active': item.number && item.key === activeKey }" @mouseenter="activeKey = item.number ? item.key : null" @mouseleave="activeKey = null" @focusin="activeKey = item.number ? item.key : null" @focusout="activeKey = null">
-          <div v-if="!singlePlain" class="section-guide__item-head">
-            <span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span>
-            <span class="section-guide__item-title">{{ item.card.title }}</span>
-            <span class="section-guide__actions">
-              <button v-if="item.target" type="button" class="section-guide__action" @click="locate(item)">Locate</button>
-              <button v-if="item.card.detail && !allDetail" type="button" class="section-guide__action" :aria-expanded="detailOpen[item.key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${item.key}`" @click="toggleDetail(item)">{{ detailOpen[item.key] ? 'Less' : 'More' }}</button>
-            </span>
-          </div>
-          <p class="section-guide__body">{{ item.card.body }}</p>
-          <p v-if="item.card.detail && detailShown(item)" :id="`${regionId}-detail-${item.key}`" class="section-guide__detail">{{ item.card.detail }}</p>
-        </li>
-      </ol>
+      <div v-else-if="singlePlain" class="section-guide__item section-guide__plain">
+        <div class="section-guide__plain-copy">
+          <p class="section-guide__body"><ui-prose :text="items[0].card.body" /></p>
+          <p v-if="items[0].card.detail && detailShown(items[0])" :id="`${regionId}-detail-${items[0].key}`" class="section-guide__detail"><ui-prose :text="items[0].card.detail" /></p>
+        </div>
+        <span v-if="items[0].card.detail && !allDetail" class="section-guide__actions">
+          <button type="button" class="section-guide__action" :aria-expanded="detailOpen[items[0].key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${items[0].key}`" @click="toggleDetail(items[0])">{{ detailOpen[items[0].key] ? 'Less' : 'More' }}</button>
+        </span>
+      </div>
+      <template v-else>
+        <div v-if="showAllDetailToggle" class="section-guide__bar">
+          <span class="section-guide__actions">
+            <button type="button" class="section-guide__action" :aria-pressed="allDetail ? 'true' : 'false'" @click="allDetail = !allDetail">{{ allDetail ? 'First layer only' : 'All detail' }}</button>
+          </span>
+        </div>
+        <ol v-if="items.length" class="section-guide__items" role="list">
+          <li v-for="item in items" :key="item.key" class="section-guide__item" :class="{ 'section-guide__item--active': item.number && item.key === highlightedKey, 'section-guide__item--clickable': Boolean(item.target) }" @click="onItemClick(item, $event)" @mouseenter="activeKey = item.number ? item.key : null" @mouseleave="activeKey = null" @focusin="activeKey = item.number ? item.key : null" @focusout="activeKey = null">
+            <div class="section-guide__item-head">
+              <button v-if="item.target" type="button" class="section-guide__item-trigger" :aria-label="`Locate ${item.card.title}`" @click.stop="locate(item)"><span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span><span class="section-guide__item-title">{{ item.card.title }}</span></button>
+              <template v-else><span v-if="item.number" class="section-guide__number" aria-hidden="true">{{ item.number }}</span><span class="section-guide__item-title">{{ item.card.title }}</span></template>
+              <span v-if="item.card.detail && !allDetail" class="section-guide__actions">
+                <button type="button" class="section-guide__action" :aria-expanded="detailOpen[item.key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${item.key}`" @click.stop="toggleDetail(item)">{{ detailOpen[item.key] ? 'Less' : 'More' }}</button>
+              </span>
+            </div>
+            <p class="section-guide__body"><ui-prose :text="item.card.body" /></p>
+            <p v-if="item.card.detail && detailShown(item)" :id="`${regionId}-detail-${item.key}`" class="section-guide__detail"><ui-prose :text="item.card.detail" /></p>
+          </li>
+        </ol>
+      </template>
 
       <div v-if="unavailable.length" class="section-guide__unavailable">
         <button type="button" class="section-guide__action" :aria-expanded="unavailableOpen ? 'true' : 'false'" :aria-controls="`${regionId}-unavailable`" @click="unavailableOpen = !unavailableOpen">Not shown in this state ({{ unavailable.length }})</button>
@@ -47,15 +70,10 @@
 
       <help-terms v-if="allDetail && terms.length" :ids="termIds" class="section-guide__terms-detail" />
 
-      <div class="section-guide__foot" :class="{ 'section-guide__foot--plain': !terms.length && !allDetail }">
-        <span v-if="terms.length && !allDetail" class="section-guide__terms">
+      <div v-if="terms.length && !allDetail" class="section-guide__foot">
+        <span class="section-guide__terms">
           <span class="section-guide__block-title">Terms</span>
-          <help-popover v-for="term in terms" :key="term.id" compact :label="`Definition of ${term.term}`" :title="term.term"><template #activator><span class="section-guide__term">{{ term.term }}</span></template>{{ term.definition }}</help-popover>
-        </span>
-        <span class="section-guide__foot-actions">
-          <button v-if="!compact && singlePlain && items[0].card.detail && !allDetail" type="button" class="section-guide__action" :aria-expanded="detailOpen[items[0].key] ? 'true' : 'false'" :aria-controls="`${regionId}-detail-${items[0].key}`" @click="toggleDetail(items[0])">{{ detailOpen[items[0].key] ? 'Less' : 'More' }}</button>
-          <button v-if="showAllDetailToggle" type="button" class="section-guide__action" :aria-pressed="allDetail ? 'true' : 'false'" @click="allDetail = !allDetail">{{ allDetail ? 'First layer only' : 'All detail' }}</button>
-          <button type="button" class="section-guide__action" @click="close(true)">Close guide</button>
+          <help-popover v-for="term in terms" :key="term.id" compact :label="`Definition of ${term.term}`" :title="term.term"><template #activator><span class="section-guide__term">{{ term.term }}</span></template><ui-prose :text="term.definition" /></help-popover>
         </span>
       </div>
       <span class="section-guide__status" role="status" aria-live="polite">{{ announcement }}</span>
@@ -67,6 +85,7 @@
 import HelpPopover from '../help/HelpPopover.vue'
 import HelpTerms from '../help/HelpTerms.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import { PAGES } from '../../utilities/navigation'
 import { termById } from '../../utilities/glossary'
 import { resolveAnchor, unavailableReason } from '../../utilities/guide/anchor-registry'
@@ -79,19 +98,20 @@ const LOCATE_MS = 1800
 
 export default {
   name: 'SectionGuide',
-  components: { HelpPopover, HelpTerms, HelpTooltip },
+  components: { HelpPopover, HelpTerms, HelpTooltip, UiProse },
   inject: { guideOwner: { default: null } },
   props: {
     topic: { type: String, required: true },
     // The title of a templated section, for the control's name; a static section takes the topic title.
     label: { type: String, default: '' },
+    tooltipProse: { type: String, default: null },
   },
   data () {
-    return { open: false, compact: false, activeKey: null, locatedKey: null, allDetail: false, detailOpen: {}, unavailableOpen: false, targets: {}, places: [], bounds: null, folded: false, marks: [], frames: [], announcement: '' }
+    return { open: false, compact: false, activeKey: null, locatedKey: null, hoveredMarkKey: null, allDetail: false, detailOpen: {}, unavailableOpen: false, targets: {}, places: [], bounds: null, folded: false, marks: [], frames: [], announcement: '' }
   },
   computed: {
     definition () { return this.$store.getters['guide/topicOf'](this.guideOwner, this.topic) },
-    highlightedKey () { return this.activeKey || this.locatedKey },
+    highlightedKey () { return this.activeKey || this.hoveredMarkKey || this.locatedKey },
     title () { return this.label || (this.definition && this.definition.title) || '' },
     regionId () { return `section-guide-${this._uid}` },
     termIds () { return (this.definition && this.definition.terms) || [] },
@@ -149,10 +169,10 @@ export default {
         this.frames = []
         this.activeKey = null
         this.locatedKey = null
+        this.hoveredMarkKey = null
         this.announcement = ''
       }
     },
-    '$store.state.guide.request' (request) { if (this.definition) this.open = request.open },
     '$store.state.guide.revision' () { this.schedule() },
     definition (definition) { if (!definition) this.open = false },
   },
@@ -336,6 +356,7 @@ export default {
     place () {
       if (!this.open || !this.bounds) return
       const host = this.hostElement()
+      const isToolbar = (host.getAttribute('data-guide-host') || '').startsWith('toolbar')
       const hostRect = host.getBoundingClientRect()
       const origin = { left: hostRect.left + host.clientLeft, top: hostRect.top + host.clientTop }
       const view = this.visibleWindow()
@@ -353,10 +374,14 @@ export default {
 
         if (placed) {
           marks.push({ key: spot.key, anchor: spot.anchor, number: spot.number, x: placed.left, y: placed.top, leader: this.leaderOf(placed, spot.corner, spot.text) })
-          const left = Math.max(0, spot.box.left - 3)
-          const top = Math.max(0, spot.box.top - 3)
-          const right = Math.min(this.bounds.right, spot.box.left + spot.box.width + 3)
-          const bottom = Math.min(this.bounds.bottom, spot.box.top + spot.box.height + 3)
+          const tight = spot.el.matches('.v-btn, .tool__btn-group') || this.places.some((other) => other !== spot && other.el.contains(spot.el))
+          let pad = isToolbar ? 7 : 6
+
+          if (tight) pad = 4
+          const left = Math.max(1, spot.box.left - pad)
+          const top = Math.max(1, spot.box.top - pad)
+          const right = Math.min(this.bounds.right - 1, spot.box.left + spot.box.width + pad)
+          const bottom = Math.min(this.bounds.bottom - 1, spot.box.top + spot.box.height + pad)
 
           if (right - left >= 4 && bottom - top >= 4) frames.push({ key: spot.key, anchor: spot.anchor, x: left, y: top, width: right - left, height: bottom - top })
         }
@@ -392,8 +417,37 @@ export default {
     onScroll (event) {
       this.schedule(this.hostElement().contains(event.target))
     },
+    // Hovering a numbered mark highlights its matching description card without taking pointer events off the target.
+    onHostPointerMove (event) {
+      if (!this.open || !this.marks.length) { this.hoveredMarkKey = null; return }
+      const host = this.pointerHost || this.hostElement()
+      const rect = host.getBoundingClientRect()
+      const x = event.clientX - (rect.left + host.clientLeft)
+      const y = event.clientY - (rect.top + host.clientTop)
+      const hit = this.marks.find((mark) => x >= mark.x - 2 && x <= mark.x + 20 && y >= mark.y - 2 && y <= mark.y + 20)
+
+      this.hoveredMarkKey = hit ? hit.key : null
+    },
+    onHostPointerLeave () { this.hoveredMarkKey = null },
+    selectCompact (item) {
+      this.activeKey = item.key
+      if (item.target) this.locate(item)
+    },
+    onItemClick (item, event) {
+      if (!item || !item.target) return
+      if (event && event.target && event.target.closest('button, a')) return
+      if (window.getSelection && String(window.getSelection()).length > 0) return
+      this.locate(item)
+    },
     // The marks are watched while the guide is open: a resize anywhere in the section, a scroll anywhere in the page, or an anchor registering. A scroll is caught on the window in the capture phase because a scroller inside the section never bubbles its scroll out, while the page's own scroll moves a corner towards or behind the chrome. Each is coalesced to one frame.
     startObserving () {
+      if (!this.pointerHost) {
+        const host = this.hostElement()
+
+        host.addEventListener('pointermove', this.onHostPointerMove, { passive: true })
+        host.addEventListener('pointerleave', this.onHostPointerLeave)
+        this.pointerHost = host
+      }
       if (this.observer || typeof ResizeObserver === 'undefined') return
       this.observer = new ResizeObserver(this.schedule)
       this.observed = new Set()
@@ -406,6 +460,11 @@ export default {
       for (const el of elements) if (!this.observed.has(el)) { this.observer.observe(el); this.observed.add(el) }
     },
     stopObserving () {
+      if (this.pointerHost) {
+        this.pointerHost.removeEventListener('pointermove', this.onHostPointerMove)
+        this.pointerHost.removeEventListener('pointerleave', this.onHostPointerLeave)
+        this.pointerHost = null
+      }
       if (!this.observer) return
       this.observer.disconnect()
       this.observer = null
@@ -423,7 +482,10 @@ export default {
       if (!el || !document.contains(el)) return
       el.scrollIntoView({ behavior: this.reducedMotion() ? 'auto' : 'smooth', block: 'center' })
       this.clearOutline()
+      const framed = this.frames.some((frame) => frame.key === item.key)
+
       el.classList.add('guide-located')
+      if (framed) el.classList.add('guide-located--framed')
       this.outlined = el
       this.locatedKey = item.key
       this.outlineTimer = setTimeout(this.clearOutline, LOCATE_MS)
@@ -432,7 +494,7 @@ export default {
     },
     clearOutline () {
       clearTimeout(this.outlineTimer)
-      if (this.outlined) this.outlined.classList.remove('guide-located')
+      if (this.outlined) this.outlined.classList.remove('guide-located', 'guide-located--framed')
       this.outlined = null
       this.locatedKey = null
     },
@@ -446,11 +508,28 @@ export default {
 [data-guide-host]:has(> .section-guide) {
   position: relative;
   isolation: isolate;
+  anchor-scope: --guide-head;
 }
 
-// The control sits in the corner; the head keeps clear of it.
-.panel:has(> .section-guide) > .panel-head { padding-right: 56px; }
-[data-guide-host]:not(.panel):has(> .section-guide) { padding-right: 44px; }
+// The control sits beside the heading; the head keeps clear of it. Toolbar hosts keep the button inline at the right edge so neither their controls nor their guides are pushed sideways.
+.v-card.panel:has(> .section-guide) > .panel-head,
+.panel:has(> .section-guide) > .panel-head { padding-right: 56px; anchor-name: --guide-head; }
+
+[data-guide-host].v-card:has(> .section-guide) > .v-toolbar { anchor-name: --guide-head; }
+[data-guide-host].v-card:has(> .section-guide) > .v-toolbar .v-toolbar__content { padding-right: 48px; }
+[data-guide-host]:not(.panel):not(.v-card):not([data-guide-host^="toolbar"]):has(> .section-guide) > :first-child { padding-right: 40px; anchor-name: --guide-head; }
+
+[data-guide-host^="toolbar"]:has(> .section-guide) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  align-items: flex-end;
+  margin: -8px -8px 0;
+  padding: 8px;
+}
+
+[data-guide-host="toolbar-center"]:has(> .section-guide) { align-items: center; }
+[data-guide-host^="toolbar"]:has(> .section-guide) > :not(.section-guide) { flex: 1 1 0%; min-width: 0; }
 
 .section-guide { display: contents; }
 
@@ -472,12 +551,26 @@ export default {
   cursor: pointer;
 }
 
-[data-guide-host]:not(.panel) > .section-guide > .section-guide__activator { top: 4px; right: 8px; }
+@supports (anchor-name: --a) and (anchor-scope: --a) {
+  .panel:has(> .section-guide) > .section-guide > .section-guide__activator,
+  [data-guide-host].v-card:has(> .section-guide) > .section-guide > .section-guide__activator,
+  [data-guide-host]:not(.panel):not(.v-card):not([data-guide-host^="toolbar"]):has(> .section-guide) > .section-guide > .section-guide__activator {
+    position-anchor: --guide-head;
+    top: anchor(top);
+    bottom: anchor(bottom);
+    margin-block: auto;
+  }
+}
+
+[data-guide-host^="toolbar"]:has(> .section-guide) > .section-guide > .section-guide__activator { position: static; flex: 0 0 auto; margin-bottom: 6px; }
+[data-guide-host="toolbar-center"]:has(> .section-guide) > .section-guide > .section-guide__activator { margin-bottom: 0; }
+[data-guide-host]:not(.panel):not(.v-card):not([data-guide-host^="toolbar"]) > .section-guide > .section-guide__activator { top: 2px; right: 0; }
+[data-guide-host].v-card > .section-guide > .section-guide__activator { top: 18px; right: 16px; color: rgba(255, 255, 255, 0.85); }
 
 .section-guide__activator .v-icon { color: inherit; }
-.section-guide__activator--open { color: var(--ae-primary); }
+.section-guide__activator--open { color: var(--help-accent-text, var(--ae-primary)); }
 .section-guide__activator:hover { color: var(--ae-ink); }
-.section-guide__activator--open:hover { color: var(--ae-primary); }
+.section-guide__activator--open:hover { color: var(--help-accent-text, var(--ae-primary)); }
 .section-guide__activator:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 1px; }
 
 .section-guide__region {
@@ -486,35 +579,46 @@ export default {
   min-width: 0;
   box-sizing: border-box;
   margin: 0;
-  padding: 8px 16px;
+  padding: 10px 16px;
   background: var(--ae-bg);
   color: var(--ae-ink);
   border-top: 1px solid var(--ae-border);
   border-bottom: 1px solid var(--ae-border);
-  border-left: 3px solid var(--ae-primary);
+  border-left: 3px solid var(--help-accent, var(--ae-primary));
   font-size: calc(12px * var(--ae-font-scale));
   line-height: calc(17px * var(--ae-font-scale));
 }
 
-[data-guide-host]:not(.panel) > .section-guide > .section-guide__region { margin-bottom: 8px; }
+[data-guide-host^="toolbar"] > .section-guide > .section-guide__region { margin-top: 10px; margin-bottom: 4px; }
+[data-guide-host]:not(.panel):not(.v-card):not([data-guide-host^="toolbar"]) > .section-guide > .section-guide__region { margin-bottom: 10px; }
+
+.section-guide__bar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.section-guide__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.section-guide__top .section-guide__strip { margin-bottom: 0; }
 
 .section-guide__region .section-guide__items {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 8px 20px;
+  gap: 8px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.section-guide__item { min-width: 0; padding: 0; border-radius: 4px; }
-.section-guide__item--active { outline: 2px solid var(--ae-primary); outline-offset: 3px; }
+.section-guide__item { min-width: 0; padding: 8px 12px; border: 1.5px solid transparent; border-radius: 6px; transition: border-color 120ms ease, background-color 120ms ease; }
+.section-guide__item--clickable { cursor: pointer; }
+.section-guide__item--clickable:hover,
+.section-guide__item--active { border-color: var(--help-accent, var(--ae-primary)); background: color-mix(in srgb, var(--help-accent, var(--ae-primary)) 5%, transparent); }
 .section-guide__item-head { display: flex; align-items: center; gap: 8px; }
+.section-guide__item-trigger { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.section-guide__item-trigger:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 2px; border-radius: 3px; }
 .section-guide__item-title { flex: 1 1 auto; min-width: 0; font-weight: 600; }
-.section-guide__body { max-width: 72ch; margin: 0; }
-.section-guide__item-head + .section-guide__body { margin-top: 2px; }
-.section-guide__detail { max-width: 72ch; margin: 4px 0 0; color: var(--ae-muted); font-size: calc(11px * var(--ae-font-scale)); line-height: calc(16px * var(--ae-font-scale)); }
-.section-guide__actions { display: inline-flex; flex: 0 0 auto; gap: 10px; }
+.section-guide__region p.section-guide__body { margin: 0; }
+.section-guide__item-head + p.section-guide__body { margin-top: 4px; }
+.section-guide__region p.section-guide__detail { margin: 6px 0 0; color: var(--ae-muted); font-size: calc(11px * var(--ae-font-scale)); line-height: calc(16px * var(--ae-font-scale)); }
+.section-guide__actions { display: inline-flex; flex: 0 0 auto; gap: 12px; }
+.section-guide__plain { display: flex; align-items: flex-start; gap: 16px; padding: 2px 0; border: 0; }
+.section-guide__plain-copy { flex: 1 1 auto; min-width: 0; }
 
 .section-guide__number,
 .section-guide__mark {
@@ -524,7 +628,7 @@ export default {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--ae-primary);
+  background: var(--help-accent-text, var(--ae-primary));
   color: var(--ae-on-fill);
   font-size: calc(11px * var(--ae-font-scale));
   font-weight: 700;
@@ -533,12 +637,13 @@ export default {
 
 // Marks are paint only: they take no pointer events and are hidden from assistive technology, so one over a control or a sortable head never takes that control's click.
 .section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
-.section-guide__frame { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed color-mix(in srgb, var(--ae-primary) 42%, transparent); border-radius: 6px; }
-.section-guide__frame--active { border: 2px solid var(--ae-primary); border-radius: 6px; background: color-mix(in srgb, var(--ae-primary) 6%, transparent); }
+.section-guide__frame { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed color-mix(in srgb, var(--help-accent, var(--ae-primary)) 42%, transparent); border-radius: 6px; }
+.section-guide__frame--active { border: 2px solid var(--help-accent, var(--ae-primary)); border-radius: 6px; background: color-mix(in srgb, var(--help-accent, var(--ae-primary)) 6%, transparent); }
+.section-guide__frame--located { box-shadow: 0 0 0 2px color-mix(in srgb, var(--help-accent, var(--ae-primary)) 24%, transparent); background: color-mix(in srgb, var(--help-accent, var(--ae-primary)) 9%, transparent); }
 .section-guide__frame--dim,
 .section-guide__mark--dim { opacity: 0.35; }
 .section-guide__mark { position: absolute; pointer-events: none; box-shadow: 0 0 0 1px var(--ae-card); }
-.section-guide__mark--active { box-shadow: 0 0 0 1px var(--ae-card), 0 0 0 3px var(--ae-primary); }
+.section-guide__mark--active { box-shadow: 0 0 0 1px var(--ae-card), 0 0 0 3px var(--help-accent, var(--ae-primary)); }
 
 // A mark that had to leave its target's corner for the label's sake keeps its connection with a hairline from the corner. It is paint only, like the mark, and is left out when it would cross the text.
 .section-guide__mark--leader::before {
@@ -548,7 +653,7 @@ export default {
   top: var(--leader-y);
   width: var(--leader-length);
   height: 1px;
-  background: var(--ae-primary);
+  background: var(--help-accent, var(--ae-primary));
   opacity: 0.55;
   transform: rotate(var(--leader-angle));
   transform-origin: 0 0;
@@ -558,7 +663,7 @@ export default {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ae-primary);
+  color: var(--help-accent-text, var(--ae-primary));
   font: inherit;
   font-size: calc(11px * var(--ae-font-scale));
   letter-spacing: normal;
@@ -577,12 +682,57 @@ export default {
 .section-guide__unavailable-list li { display: flex; gap: 12px; }
 .section-guide__reason { margin-left: auto; font-size: calc(11px * var(--ae-font-scale)); }
 
-.section-guide__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--ae-border); }
-.section-guide__foot--plain { margin-top: 4px; padding-top: 0; border-top: 0; }
+[data-guide-notice] { display: none !important; }
+
+.panel:has(> .section-guide > .section-guide__region) [data-guide-notice],
+[data-guide-host]:has(> .section-guide > .section-guide__region) [data-guide-notice] {
+  display: block !important;
+  margin: 8px 16px 12px !important;
+  padding: 8px 12px !important;
+  border: 1px solid color-mix(in srgb, var(--help-accent, var(--ae-primary)) 28%, var(--ae-border));
+  border-left: 3px solid var(--help-accent, var(--ae-primary));
+  border-radius: 0 5px 5px 0;
+  background: var(--ae-bg);
+  color: var(--ae-ink) !important;
+  font-size: calc(12px * var(--ae-font-scale)) !important;
+  line-height: calc(17px * var(--ae-font-scale)) !important;
+}
+
+.panel:has(> .section-guide > .section-guide__region) .panel-body [data-guide-notice],
+[data-guide-host]:has(> .section-guide > .section-guide__region) .panel-body [data-guide-notice] { margin: 8px 0 4px !important; }
+
+// A note that sits in the panel itself, not in its body, spans the panel like the guide's own insert.
+.panel:has(> .section-guide > .section-guide__region) > [data-guide-notice],
+[data-guide-host]:has(> .section-guide > .section-guide__region) > [data-guide-notice] {
+  margin: 0 !important;
+  padding: 10px 16px !important;
+  border: 0;
+  border-top: 1px solid var(--ae-border);
+  border-bottom: 1px solid var(--ae-border);
+  border-left: 3px solid var(--help-accent, var(--ae-primary));
+  border-radius: 0;
+}
+
+.panel:has(> .section-guide > .section-guide__region) [data-guide-notice]::before,
+[data-guide-host]:has(> .section-guide > .section-guide__region) [data-guide-notice]::before {
+  content: 'Guide note';
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--help-accent, var(--ae-primary)) 14%, transparent);
+  color: var(--help-accent-text, var(--ae-primary));
+  font-size: calc(10px * var(--ae-font-scale));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.section-guide__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--ae-border); }
 .section-guide__terms { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .section-guide__block-title { color: var(--ae-muted); font-weight: 600; }
 .section-guide__term { border-bottom: 1px dotted currentColor; cursor: help; }
-.section-guide__foot-actions { display: inline-flex; gap: 16px; margin-left: auto; }
 .section-guide__terms-detail { margin: 6px 0 0; }
 
 .section-guide__strip { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 4px; }
@@ -602,9 +752,9 @@ export default {
   cursor: pointer;
 }
 
-.section-guide__chip--active { border-color: var(--ae-primary); box-shadow: inset 0 0 0 1px var(--ae-primary); }
-.section-guide__item--lone { padding: 2px 0; }
-.section-guide__item--lone .section-guide__actions { display: flex; margin-top: 2px; }
+.section-guide__chip--active { border-color: var(--help-accent, var(--ae-primary)); box-shadow: inset 0 0 0 1px var(--help-accent, var(--ae-primary)); }
+.section-guide__chip--highlighted { border-color: var(--help-accent, var(--ae-primary)); background: color-mix(in srgb, var(--help-accent, var(--ae-primary)) 8%, transparent); }
+.section-guide__item--lone { padding: 4px 8px; }
 
 .section-guide__status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

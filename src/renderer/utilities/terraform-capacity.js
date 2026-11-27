@@ -28,7 +28,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.TerraformValue', 'FCT_Population.Efficiency, UnrestPoints, PoliticalStatus', 'DIM_PopPoliticalStatus.ProductionMod', 'FCT_SystemBody.RadiationLevel', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_RaceSysSurvey.SectorID'],
-  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number, scaled by the governor\'s Terraforming bonus, a quarter of the sector commander\'s, colony efficiency, radiation, stability and political status production modifier (a missing commander counts as 1; species and economy modifiers do not apply).',
+  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number, scaled by the governor\'s Terraforming bonus, a quarter of the sector commander\'s, the colony\'s efficiency, the radiation and stability factors and the production modifier of its political status (a missing commander counts as 1; species and economy modifiers do not apply).',
   assumptions: ['A colony without a governor or a sector commander has a bonus of 1'],
 })
 
@@ -39,7 +39,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Fleet.RaceID, AssignedPopulationID, OrbitBodyID, Xcor, Ycor, ParentCommandID', 'FCT_Population.RaceID, SystemBodyID', 'FCT_SystemBody.Xcor, Ycor', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent.Number', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_NavalAdminCommand'],
-  note: 'The race\'s terraforming rate times the undamaged terraforming modules on qualifying ships at the colony, weighted by each ship\'s crew share, its captain\'s Terraforming bonus, and the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet qualifies when it belongs to the colony\'s race, sits within one coordinate unit of the body, and is assigned to that colony or none; fleets assigned elsewhere add nothing, and an unassigned fleet positioned where multiple colonies qualify leaves orbital output unavailable. Colony modifiers do not apply to orbital modules.',
+  note: 'The race\'s terraforming rate times the undamaged terraforming modules on qualifying ships at the colony, weighted by each ship\'s crew share, its captain\'s Terraforming bonus, and the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet qualifies when it belongs to the colony\'s race, sits within one unit of the body on both axes, and is assigned to that colony or none; fleets assigned elsewhere add nothing, and an unassigned fleet that qualifies at more than one colony leaves orbital output unavailable. Colony modifiers do not apply to orbital modules.',
   assumptions: ['A ship without a captain has a bonus of 1', 'A fleet or a colony body with no saved position is matched by the body the fleet orbits'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent)',
   verification: 'estimated',
   structure: ['terraform.installationOutput', 'terraform.orbitalOutput', 'FCT_Game.TerraformingSpeed'],
-  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed percentage. Represents the yearly pressure added to an Earth-sized body before scaling to the target body\'s surface area.',
+  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed percentage. It is the pressure an Earth-sized body would gain in a year. The rate on the colony\'s own body is this figure scaled by the body\'s surface area.',
 })
 
 registerRule({
@@ -58,7 +58,7 @@ registerRule({
   units: 'atm/yr',
   verification: 'estimated',
   structure: ['terraform.capacity', 'FCT_SystemBody.Radius', 'crew.terraforming'],
-  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's surface (4 × ${PI_APPROX} × radius²). Pressure changes on a gas at this rate over the time elapsed while the capacity and assignment hold.`,
+  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's surface (4 × ${PI_APPROX} × radius²). The pressure of the gas the colony is adding or removing changes at this rate for as long as the capacity and the terraforming order stay as they are.`,
   assumptions: ['The capacity holds over the whole job'],
 })
 
@@ -69,7 +69,7 @@ registerRule({
   units: 'K',
   verification: 'estimated',
   structure: ['FCT_SystemBody.BaseTemp, Albedo, AtmosPress, DustLevel, SurfaceTemp, Year, Eccentricity, OrbitalDistance, DistanceToParent', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas.GasAtm, FrozenOut', 'DIM_Gases.GHGas, AntiGHGas', 'production.terraformRate'],
-  note: 'The temperature estimated after one year of terraforming with Aestusium or Frigusium compared with the body\'s current recomputed temperature: base temperature times greenhouse multiplier times albedo divided by anti-greenhouse multiplier (each multiplier capped at 3). Aestusium adds the full annual rate to greenhouse gas; Frigusium adds a tenth to greenhouse gas and the full annual rate to anti-greenhouse gas. Because the estimate ignores seasonal eccentricity dampening, on eccentric orbits it compares against the season-dampened current temperature.',
+  note: 'The temperature estimated after one year of terraforming with Aestusium or Frigusium compared with the body\'s current recomputed temperature: base temperature times greenhouse multiplier times albedo divided by anti-greenhouse multiplier (each multiplier capped at 3). Aestusium adds the full annual rate to greenhouse gas; Frigusium adds a tenth to greenhouse gas and the full annual rate to anti-greenhouse gas. The estimate leaves out the smoothing of the seasons on an eccentric orbit, but the current temperature it is compared with includes it.',
   assumptions: ['The body\'s base temperature is the one the game works with at the present orbital distance', 'A gas frozen out adds nothing to either sum'],
 })
 
@@ -246,7 +246,7 @@ export const terraformBreakdown = ({ raceRate, speed, source, admins = {} }) => 
 
     lines.push(
       { key: `modules${index}`, label: `Undamaged orbital modules${name}`, value: group.modules, text: `${text(group.modules, 0)} on ${group.ships} ${group.ships === 1 ? 'ship' : 'ships'}` },
-      { key: `staffed${index}`, label: 'At the crews aboard', value: group.staffed, text: text(group.staffed, 2) },
+      { key: `staffed${index}`, label: 'Scaled by the crew aboard', value: group.staffed, text: text(group.staffed, 2) },
       { key: `effective${index}`, label: 'With the captains\' bonuses', value: group.effective, text: `${text(group.effective, 2)}${group.captainless ? ` (${group.captainless} without a captain, ×1)` : ''}` },
       { key: `admin${index}`, label: 'Naval admin chain\'s bonus', value: group.admin, text: group.admin === null ? 'not known' : `×${text(group.admin)}` }
     )
@@ -259,7 +259,7 @@ export const terraformBreakdown = ({ raceRate, speed, source, admins = {} }) => 
   lines.push(
     { key: 'speed', label: 'Game speed', value: isNumber(speed) ? speed / 100 : null, text: isNumber(speed) ? `×${text(speed / 100)} (${text(speed, 2)}%)` : 'not known' },
     { key: 'capacity', label: 'Earth-equivalent capacity', value: capacity.value, text: `${text(capacity.value)} atm a year` },
-    { key: 'area', label: 'Body area against the Earth\'s', value: scale, text: radius === null ? 'not known' : `×${text(scale)} (radius ${radius} km)` },
+    { key: 'area', label: 'Earth\'s area over the body\'s', value: scale, text: radius === null ? 'not known' : `×${text(scale)} (radius ${radius} km)` },
     { key: 'result', label: 'Rate on this body', value: rate.value, text: `${text(rate.value)} atm a year` }
   )
 

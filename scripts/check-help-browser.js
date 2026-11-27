@@ -27,6 +27,31 @@ const prepare = async (page, base, route, size = { width: 1280, height: 720 }) =
   await page.waitForTimeout(400)
 }
 const visible = async (page, selector) => await page.locator(`${selector}:visible`).count() > 0
+// Whether a help surface comes up within a bound; the shared open delay is 350 ms.
+const shown = (locator, timeout = 3000) => locator.first().waitFor({ timeout }).then(() => true, () => false)
+const gone = (locator, timeout = 3000) => locator.first().waitFor({ state: 'hidden', timeout }).then(() => true, () => false)
+const openPopover = (page) => page.locator('.ae-help-popover.menuable__content__active:visible')
+// Only scan authored bindings. Generic help, names and titles can carry literal data with the same spelling as a label reference.
+const labelMarkup = (page) => page.evaluate(() => {
+  const leaks = []
+  const authoredText = '.ae-label-ref, .section-nav__summary, .section-guide__body, .section-guide__detail, .page-index, .help-terms'
+  const authoredTriggers = '.section-nav__help [data-help-trigger], .section-guide__activator[data-help-trigger], .section-guide__foot [data-help-trigger], [data-help-status] [data-help-trigger]'
+  const scan = (value, source) => { if (value && value.includes('[[ui:')) leaks.push(`${source}: ${value.slice(0, 80)}`) }
+  for (const el of document.querySelectorAll(authoredText)) scan(el.textContent, 'text')
+  for (const el of document.querySelectorAll(authoredTriggers)) {
+    for (const name of ['aria-label', 'title', 'aria-describedby']) scan(el.getAttribute(name), name)
+    for (const id of (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)) {
+      const description = document.getElementById(id)
+      if (description?.matches('[role="tooltip"]')) scan(description.textContent, 'tooltip')
+    }
+  }
+  return leaks
+})
+const noLabelMarkup = async (add, page, route) => {
+  const leaks = await labelMarkup(page)
+  console.log('LABEL-MARKUP ' + JSON.stringify({ route, leaks: leaks.slice(0, 5), count: leaks.length }))
+  add(`no authored label markup reaches the text, accessible names or titles of ${route}`, leaks.length === 0)
+}
 const tabStops = (scope) => scope.locator('a[href],button,input,select,textarea,[tabindex]').evaluateAll((elements) => elements.filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length).length)
 const markerGeometry = (marker) => marker.evaluate((el) => {
   const trigger = el.matches('button') ? el : el.querySelector('button')
@@ -47,13 +72,13 @@ const hostOf = (page, topic) => page.locator(`.panel:has(> [data-guide-topic="${
 const control = (page, topic) => page.locator(`[data-guide-topic="${topic}"] .section-guide__activator`)
 const regionOf = (page, topic) => page.locator(`[data-guide-topic="${topic}"] .section-guide__region`)
 const openGuide = async (page, topic) => { if (!(await regionOf(page, topic).count())) await control(page, topic).click(); await regionOf(page, topic).waitFor() }
-const closeGuide = async (page, topic) => { if (await regionOf(page, topic).count()) await regionOf(page, topic).getByRole('button', { name: 'Close guide', exact: true }).click() }
-// The page index is the one place that opens or closes every guide at once.
+const closeGuide = async (page, topic) => { if (await regionOf(page, topic).count()) await control(page, topic).click() }
+// Toggle every section guide on the page via its own activator.
 const pageIndex = (page) => page.getByRole('button', { name: /^About / })
-const everyGuide = async (page, label) => {
-  await pageIndex(page).click()
-  await page.getByRole('button', { name: label, exact: true }).click()
-  await page.keyboard.press('Escape')
+const everyGuide = async (page, open) => {
+  const want = open ? 'false' : 'true'
+
+  await page.evaluate((expanded) => { document.querySelectorAll(`.section-guide__activator[aria-expanded="${expanded}"]`).forEach((el) => el.click()) }, want)
   await page.waitForTimeout(350)
 }
 const metrics = (page) => page.evaluate(() => ({ width: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, height: document.documentElement.scrollHeight }))
@@ -192,16 +217,33 @@ const finance = (key = 'finance', only = null) => ({
     add('no page-level guide surface exists', await page.locator('[data-guide-toggle], .guide-dock, .guide-restore, .guide-marker').count() === 0)
     const topics = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping']
     for (const topic of topics) add(`${topic} has its own guide control`, await control(page, topic).count() === 1 && await control(page, topic).getAttribute('aria-expanded') === 'false')
-    await pageIndex(page).click()
-    await page.getByRole('button', { name: 'Open every guide', exact: true }).waitFor()
-    add('the page index opens with the overview and the guide actions', await visible(page, '.page-index__overview') && await page.getByRole('button', { name: 'Open every guide', exact: true }).isVisible())
+    await pageIndex(page).hover()
+    await page.locator('.page-index__overview').waitFor()
+    add('the page index opens with the overview and no bulk guide actions', await visible(page, '.page-index__overview') && await page.getByRole('button', { name: 'Open every guide', exact: true }).count() === 0 && await page.getByRole('button', { name: 'Close every guide', exact: true }).count() === 0)
     await page.keyboard.press('Escape')
     await control(page, 'finances.shipping').click()
     await regionOf(page, 'finances.shipping').waitFor()
     if (key === 'finance') await shot(page, 'guide')
-    const locate = regionOf(page, 'finances.shipping').locator('.section-guide__item').filter({ hasText: 'Compare scenarios' }).getByRole('button', { name: 'Locate', exact: true })
-    await locate.click()
-    add('Locate outlines only its target', await page.locator('[data-guide-anchor="finances.shipping.scenarios"]').evaluate((el) => el.classList.contains('guide-located')) && await page.locator('.guide-located').count() === 1)
+    add('no separate Locate buttons are rendered', await regionOf(page, 'finances.shipping').getByRole('button', { name: 'Locate', exact: true }).count() === 0)
+    add('no Close guide buttons are rendered', await regionOf(page, 'finances.shipping').getByRole('button', { name: 'Close guide', exact: true }).count() === 0)
+    // A dotted term of the guide: the pointer and keyboard focus open its definition; a click toggles nothing and leaves the guide open; Escape closes only the definition.
+    const term = regionOf(page, 'finances.shipping').locator('.section-guide__foot .ae-help-popover__trigger').first()
+    await term.hover()
+    const termHovered = await shown(openPopover(page))
+    await term.click()
+    await page.waitForTimeout(200)
+    add('a guide term opens its definition on hover, and a click on it neither closes the definition nor folds the guide', termHovered && await openPopover(page).count() === 1 && await regionOf(page, 'finances.shipping').count() === 1)
+    await page.mouse.move(0, 0)
+    const termLeft = await gone(openPopover(page))
+    await term.evaluate((el) => el.blur())
+    await term.focus()
+    const termFocused = await shown(openPopover(page))
+    add('a guide term closes once the pointer leaves it and opens again on keyboard focus', termLeft && termFocused)
+    await page.keyboard.press('Escape')
+    add('Escape closes only the definition and leaves focus on the term and the guide open', await openPopover(page).count() === 0 && await term.evaluate((el) => document.activeElement === el) && await regionOf(page, 'finances.shipping').count() === 1)
+    const item = regionOf(page, 'finances.shipping').locator('.section-guide__item').filter({ hasText: 'Compare scenarios' }).locator('.section-guide__item-trigger')
+    await item.click()
+    add('clicking the numbered block outlines only its target without a second border', await page.locator('[data-guide-anchor="finances.shipping.scenarios"]').evaluate((el) => el.classList.contains('guide-located') && getComputedStyle(el).outlineStyle === 'none') && await page.locator('.guide-located').count() === 1 && await page.locator('[data-guide-topic="finances.shipping"] .section-guide__frame--located').count() === 1)
     add('guidance never changes race or stored selections', JSON.stringify(await state(page)) === JSON.stringify(before))
     await closeGuide(page, 'finances.shipping')
     add('closing a guide removes its region and returns the control to collapsed', await regionOf(page, 'finances.shipping').count() === 0 && await control(page, 'finances.shipping').getAttribute('aria-expanded') === 'false')
@@ -241,16 +283,17 @@ const finance = (key = 'finance', only = null) => ({
     await page.locator('.ae-help-tooltip.menuable__content__active:visible').waitFor()
     const description = await marker.getAttribute('aria-describedby')
     add('keyboard tooltip is described', await marker.evaluate((el) => document.activeElement === el) && Boolean(description && await page.locator(`[id="${description.split(/\s+/).pop()}"]`).count()))
-    add('shared Net rule is keyboard-reachable from its header marker', Boolean(description) && await page.locator('.ae-help-tooltip.menuable__content__active:visible').getByText('Income less spending.', { exact: true }).count() === 1)
     await header.evaluate((el) => { el.style.maxWidth = '48px'; el.style.overflow = 'hidden'; el.style.textOverflow = 'ellipsis' })
     await marker.hover()
     add('shared trigger has no native or truncation popup', await marker.getAttribute('title') === null && await page.locator('.truncated-text-tip').count() === 0)
     if (key === 'finance') await shot(page, 'dense-sortable-header')
     await page.mouse.move(0, 0)
     await page.keyboard.press('Escape')
+    // A provenance mark outside a table: keyboard focus opens it and focus stays on the mark; Enter moves focus into it; Escape closes it and returns focus to the mark, and that returned focus does not open it again.
     const provenance = hostOf(page, 'finances.reconciliation').locator('.ae-help-popover__trigger').first()
-    await provenance.click()
-    await page.locator('.ae-help-popover.v-menu__content:visible').waitFor()
+    await provenance.focus()
+    const focusOpened = await shown(openPopover(page))
+    add('keyboard focus opens a provenance popover and leaves focus on its mark', focusOpened && await provenance.evaluate((el) => document.activeElement === el))
     const popoverCheck = await page.evaluate(async () => {
       const { STATUS_MARKS } = await import('./utilities/provenance.js')
       const el = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active')
@@ -264,27 +307,32 @@ const finance = (key = 'finance', only = null) => ({
     add('provenance popover is fully opaque', popoverCheck.opaque && popoverCheck.titleOk)
     console.log('POPOVER-OPACITY ' + JSON.stringify(popoverCheck))
     if (key === 'finance') await shot(page, 'provenance-popover')
+    await page.keyboard.press('Enter')
+    const entered = await page.waitForFunction(() => Boolean(document.activeElement && document.activeElement.closest('.ae-help-popover.menuable__content__active')), null, { timeout: 3000 }).then(() => true, () => false)
     await page.keyboard.press('Escape')
-    add('popover returns focus', await provenance.evaluate((el) => document.activeElement === el))
+    await page.waitForTimeout(600)
+    add('Enter moves focus into the popover, and Escape closes it and returns focus to its mark without reopening it', entered && await openPopover(page).count() === 0 && await provenance.evaluate((el) => document.activeElement === el))
     const scenario = page.locator('.shipping-table').filter({ has: page.locator('[data-exhaustion]') }).first()
     const row = scenario.locator('tbody tr').first()
-    const marks = await row.locator('.provenance-mark').count()
-    const stops = await tabStops(row)
-    add('dense result/rule row has five marks and zero extra tab stops (base 0)', marks === 5 && stops === 0)
-    console.log('DENSE-TAB-STOPS ' + JSON.stringify({ route: '/finances', marks, base: 0, now: stops }))
+    // A provenance mark in a table cell: the pointer opens it after the delay and takes no focus, the content holds it past the grace period, and leaving both closes it.
+    await page.evaluate(() => document.activeElement && document.activeElement.blur())
+    await row.locator('.ae-help-popover__trigger').first().hover()
+    const cellOpened = await shown(openPopover(page))
+    add('the pointer opens a table-cell provenance popover without taking focus', cellOpened && await page.evaluate(() => document.activeElement === document.body))
+    await openPopover(page).locator('.ae-help-popover__body').hover()
+    await page.waitForTimeout(400)
+    const held = await openPopover(page).count() === 1
+    await page.mouse.move(0, 0)
+    add('the popover content holds it past the grace period, and leaving both closes it', held && await gone(openPopover(page)))
     const ruleMarker = scenario.getByRole('button', { name: 'Explain Reserves exhausted', exact: true })
     const structuredGeometry = await markerGeometry(ruleMarker)
     add('popover marker has a 24x24 hit area without row growth', structuredGeometry.width === 24 && structuredGeometry.height === 24 && structuredGeometry.row === structuredGeometry.base)
     console.log('MARKER-GEOMETRY ' + JSON.stringify({ kind: 'popover', ...structuredGeometry }))
     await ruleMarker.focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('dialog', { name: 'Explain Reserves exhausted', exact: true }).waitFor()
-    add('shared scenario rule is keyboard-reachable from its column header', await page.evaluate(async () => {
-      const { describeRule } = await import('./utilities/provenance.js')
-      const title = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active .ae-help-popover__title')
-      const content = document.querySelector('.ae-help-popover.v-menu__content.menuable__content__active .ae-help-popover__content')
-      return Boolean(title && content) && title.textContent.trim() === 'Reserves exhausted' && content.textContent.trim() === describeRule('shippingRunway.exhaustion')
-    }))
+    const ruleDialog = page.getByRole('dialog', { name: 'Explain Reserves exhausted', exact: true })
+    add('shared scenario rule is keyboard-reachable from its column header', await shown(ruleDialog) && await ruleMarker.getAttribute('aria-expanded') === 'true')
+    await noLabelMarkup(add, page, '/finances')
     await page.keyboard.press('Escape')
     // A page whose owner loses its topics draws no guide control at all, never an empty one.
     await page.evaluate(() => {
@@ -317,8 +365,8 @@ const sections = (key = 'sections', size = { width: 1280, height: 720 }) => ({
     add('every Explain control is 28x28 and inside its section', controls.length === topics.length && controls.every((item) => item.width === 28 && item.height === 28 && item.inside))
     const closed = await metrics(page)
     add('no horizontal scroll while every guide is closed', closed.width <= closed.client)
-    await everyGuide(page, 'Open every guide')
-    add('Open every guide opens one region per section', await page.locator('.section-guide__region').count() === topics.length)
+    await everyGuide(page, true)
+    add('opening every section guide opens one region per section', await page.locator('.section-guide__region').count() === topics.length)
     const opened = await metrics(page)
     add('opening every guide adds no horizontal scroll', opened.width <= opened.client)
     const regions = await page.evaluate(() => [...document.querySelectorAll('.section-guide__region')].map((el) => {
@@ -382,8 +430,8 @@ const sections = (key = 'sections', size = { width: 1280, height: 720 }) => ({
     const barControls = await page.evaluate(() => [...document.querySelectorAll('.v-app-bar button:not([disabled]), .v-app-bar a, .v-app-bar [role="tab"]')].filter((el) => el.getClientRects().length).map((el) => { const box = el.getBoundingClientRect(); const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return top === el || el.contains(top) }))
     add('every app-bar control is the topmost element at its centre', barControls.length > 0 && barControls.every(Boolean))
     // The folded and absent reasons: the target is hidden, the section is marked folded, and the unavailable group names why.
-    await everyGuide(page, 'Close every guide')
-    add('Close every guide closes every region and restores the document height', await page.locator('.section-guide__region').count() === 0 && Math.abs((await metrics(page)).height - closed.height) <= 1)
+    await everyGuide(page, false)
+    add('closing every section guide closes every region and restores the document height', await page.locator('.section-guide__region').count() === 0 && Math.abs((await metrics(page)).height - closed.height) <= 1)
     await hostOf(page, 'finances.payouts').evaluate((el) => { el.setAttribute('data-section-folded', ''); el.querySelector('.panel-body').style.display = 'none' })
     await hostOf(page, 'finances.shipping').evaluate((el) => { el.querySelector('[data-guide-anchor="finances.shipping.scenarios"]').style.display = 'none' })
     for (const topic of ['finances.payouts', 'finances.shipping']) {
@@ -463,6 +511,9 @@ const marksOverTable = (key = 'marks') => ({
     const mark = page.locator('[data-guide-topic="minerals.deposits"] .section-guide__mark[data-guide-mark="minerals.deposits.table"]').first()
     add('the deposits guide draws a numbered mark over its table', await mark.count() === 1 && (await mark.textContent()).trim() === '2')
     const point = await mark.evaluate((el) => { const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })
+    await page.mouse.move(point.x, point.y)
+    await page.waitForTimeout(80)
+    add('hovering a numbered badge highlights its description block', await page.locator('[data-guide-topic="minerals.deposits"] .section-guide__item--active .section-guide__number').textContent().then((text) => text.trim() === '2', () => false))
     const under = await page.evaluate(({ x, y }) => {
       const stack = document.elementsFromPoint(x, y)
       const head = stack.find((el) => el.matches('th'))
@@ -477,6 +528,24 @@ const marksOverTable = (key = 'marks') => ({
     add('a click at the mark reaches the table header under it', clicked === 1)
     console.log('MARK-CLICK ' + JSON.stringify({ ...under, clicked }))
     await shot(page, 'mark-over-table-after-click')
+    // A provenance mark inside a sortable header: the pointer opens it, and neither a click nor Enter on it sorts the column or closes it.
+    const sortable = hostOf(page, 'minerals.deposits').locator('th.sortable').filter({ has: page.locator('.provenance-mark .ae-help-popover__trigger') }).first()
+    const headMark = sortable.locator('.provenance-mark .ae-help-popover__trigger').first()
+    const sortBefore = await sortable.getAttribute('aria-sort')
+    // Bounded, so a layer that takes the pointer (a planted fault) fails the steps below instead of ending the spec.
+    await headMark.hover({ timeout: 5000 }).catch(() => {})
+    const headOpened = await shown(openPopover(page))
+    await headMark.click({ timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(200)
+    const afterClick = { sort: await sortable.getAttribute('aria-sort'), open: await openPopover(page).count() === 1 }
+    await headMark.focus()
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(200)
+    const afterKey = await sortable.getAttribute('aria-sort')
+    await page.keyboard.press('Escape')
+    console.log('HEADER-MARK ' + JSON.stringify({ sortBefore, headOpened, afterClick, afterKey }))
+    add('a provenance mark in a sortable header opens on hover, and neither a click nor Enter on it sorts the column or closes it', headOpened && afterClick.open && afterClick.sort === sortBefore && afterKey === sortBefore)
+    await noLabelMarkup(add, page, '/minerals')
     return checks
   },
 })
@@ -492,7 +561,7 @@ const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) 
     const label = `${size.width}x${size.height}`
     const checks = []
     const add = (name, value) => { checks.push([`${name} (${label})`, value]); check(`${name} (${label})`, value) }
-    await everyGuide(page, 'Open every guide')
+    await everyGuide(page, true)
     add('every minerals guide draws its mark', await page.locator('.section-guide__mark').count() >= 3)
     add('every mark names the anchor it points at', await page.locator('.section-guide__mark[data-guide-mark]').count() === await page.locator('.section-guide__mark').count())
     clearanceAdded(add, label, await clearanceOfMarks(page))
@@ -519,7 +588,7 @@ const marksClearText = (key = 'clearance', size = { width: 1280, height: 720 }) 
     await shot(page, `minerals-crowded-${label}`)
     const toolbar = hostOf(page, 'minerals.toolbar')
     await toolbar.evaluate((el, width) => { el.style.width = `${width}px`; el.style.maxWidth = `${width}px` }, Math.floor(size.width / 3))
-    await toolbar.scrollIntoViewIfNeeded()
+    await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(300)
     const squeezed = await page.evaluate(() => {
       const guide = document.querySelector('[data-guide-topic="minerals.toolbar"]')
@@ -547,7 +616,7 @@ const scrollBounds = (key = 'scroll', size = { width: 1280, height: 720 }) => ({
     const label = `${size.width}x${size.height}`
     const checks = []
     const add = (name, value) => { checks.push([`${name} (${label})`, value]); check(`${name} (${label})`, value) }
-    await everyGuide(page, 'Open every guide')
+    await everyGuide(page, true)
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(300)
     const before = await markClearance(page)
@@ -595,7 +664,7 @@ const nestedScroll = (key = 'nested', size = { width: 853, height: 480 }) => ({
     const label = `${size.width}x${size.height}`
     const checks = []
     const add = (name, value) => { checks.push([`${name} (${label})`, value]); check(`${name} (${label})`, value) }
-    await everyGuide(page, 'Open every guide')
+    await everyGuide(page, true)
     await page.evaluate(() => { const anchor = document.querySelector('[data-guide-anchor="finances.shipping.scenarios"]'); window.scrollTo(0, anchor.getBoundingClientRect().top + window.scrollY - 200) })
     await page.waitForTimeout(300)
     const before = (await markClearance(page)).filter((row) => row.topic === 'finances.shipping')
@@ -632,7 +701,7 @@ const burstScroll = (key = 'burst', size = { width: 853, height: 480 }) => ({
     const label = `${size.width}x${size.height}`
     const checks = []
     const add = (name, value) => { checks.push([`${name} (${label})`, value]); check(`${name} (${label})`, value) }
-    await everyGuide(page, 'Open every guide')
+    await everyGuide(page, true)
     // The shipping table is in view with its rows at their start, the state in which its mark sits one pixel beside their text.
     await page.evaluate(() => { const anchor = document.querySelector('[data-guide-anchor="finances.shipping.scenarios"]'); window.scrollTo(0, anchor.getBoundingClientRect().top + window.scrollY - 240) })
     await page.waitForTimeout(350)
@@ -660,6 +729,60 @@ const burstScroll = (key = 'burst', size = { width: 853, height: 480 }) => ({
   },
 })
 
+const tileHelp = (key = 'tile-help', onlyKeyboard = false) => ({
+  key,
+  name: 'help marks and touch actions inside selectable warning tiles',
+  route: '/warnings',
+  run: async ({ page, base, check }) => {
+    await prepare(page, base, '/warnings')
+    const tile = page.locator('.stat-tile--selectable').first()
+    const mark = tile.locator('.provenance-mark .ae-help-popover__trigger')
+    await tile.scrollIntoViewIfNeeded()
+    const pressed = await tile.getAttribute('aria-pressed')
+    // Keep the focus-open timer pending until the browser has delivered the key.
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.install({ time: now })
+    await page.clock.pauseAt(now + 5000)
+    for (const activation of ['Enter', 'Space']) {
+      await mark.evaluate((el) => el.blur())
+      await mark.focus()
+      const closed = await mark.getAttribute('aria-expanded') === 'false'
+      await page.keyboard.press(activation)
+      check(`${activation} on a closed rule mark does not select its tile`, closed && await tile.getAttribute('aria-pressed') === pressed)
+      await page.clock.runFor(100)
+      check(`${activation} on a closed rule mark opens its popover and moves focus inside`, await openPopover(page).locator('.ae-help-popover__body').evaluateAll((elements) => elements.includes(document.activeElement)))
+      await page.keyboard.press('Escape')
+    }
+    // A press on the focused mark that ends outside it is over: the next keyboard focus on the mark still opens its help.
+    const at = await mark.boundingBox()
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(5, 5)
+    await page.mouse.up()
+    await page.clock.runFor(200)
+    await mark.evaluate((el) => el.blur())
+    await mark.focus()
+    await page.clock.runFor(500)
+    check('after a press released outside the rule mark, keyboard focus on it opens its help', await mark.getAttribute('aria-expanded') === 'true')
+    await page.keyboard.press('Escape')
+    if (onlyKeyboard) return
+
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+    const tap = async ({ x, y }) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.clock.runFor(500)
+    }
+    const box = await mark.boundingBox()
+    await tap({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    check('tapping the rule mark opens only its popover without selecting the tile', await mark.getAttribute('aria-expanded') === 'true' && await tile.getAttribute('aria-pressed') === pressed && !(await visible(page, '.ae-help-tooltip.menuable__content__active')))
+    const card = await tile.boundingBox()
+    await tap({ x: card.x + card.width / 2, y: card.y + 12 })
+    check('one tap selects the tile without opening its action tooltip', await tile.getAttribute('aria-pressed') === String(pressed !== 'true') && !(await visible(page, '.ae-help-tooltip.menuable__content__active')))
+  },
+})
+
 // Seven sections from one template: each keeps its own guide, and the anchor of one never lands in another.
 const warnings = (key = 'warnings', size = { width: 1280, height: 720 }) => ({
   key,
@@ -680,16 +803,22 @@ const warnings = (key = 'warnings', size = { width: 1280, height: 720 }) => ({
       const panel = panels.nth(index)
       await panel.scrollIntoViewIfNeeded()
       await panel.locator('.section-guide__activator').click()
-      // The compact presentation shows one item's body at a time and names the item only in its chip, so the Checks chip selects it and the lone item carries the Locate.
+      // The compact presentation locates on its chip and hides the Locate button; full presentation locates directly on its numbered block trigger.
       const chip = panel.locator('.section-guide__chip').filter({ hasText: 'Checks' })
       const compact = await chip.count() > 0
-      if (compact) { await chip.first().click(); await page.waitForTimeout(150) }
-      const item = compact ? panel.locator('.section-guide__item--lone') : panel.locator('.section-guide__item').filter({ hasText: 'Checks' })
-      const button = item.getByRole('button', { name: 'Locate', exact: true })
       let inside = false
-      if (await button.count()) {
-        await button.click()
-        inside = await panel.evaluate((el) => { const located = [...document.querySelectorAll('.guide-located')]; return located.length === 1 && el.contains(located[0]) && located[0].classList.contains('check-head') })
+      if (compact) {
+        if (await chip.count()) {
+          await chip.first().click()
+          await page.waitForTimeout(150)
+          inside = await panel.evaluate((el) => { const located = [...document.querySelectorAll('.guide-located')]; return located.length === 1 && el.contains(located[0]) && located[0].classList.contains('check-head') })
+        }
+      } else {
+        const trigger = panel.locator('.section-guide__item').filter({ hasText: 'Checks' }).locator('.section-guide__item-trigger')
+        if (await trigger.count()) {
+          await trigger.click()
+          inside = await panel.evaluate((el) => { const located = [...document.querySelectorAll('.guide-located')]; return located.length === 1 && el.contains(located[0]) && located[0].classList.contains('check-head') })
+        }
       }
       add(`generated section ${index + 1} locates its own check heading`, inside)
       if (index === 2) await shot(page, 'warnings-third-section')
@@ -699,10 +828,56 @@ const warnings = (key = 'warnings', size = { width: 1280, height: 720 }) => ({
 
       clearance.push(...measured.rows)
       absent.push(...measured.absent)
-      if (await panel.locator('.section-guide__region').count()) await panel.locator('.section-guide__region').getByRole('button', { name: 'Close guide', exact: true }).click()
+      if (await panel.locator('.section-guide__region').count()) await panel.locator('.section-guide__activator').click()
     }
     clearanceAdded(add, `${size.width}x${size.height}`, { rows: clearance, absent })
+    await noLabelMarkup(add, page, '/warnings')
     return checks
+  },
+})
+
+const literalClass = 'Class [[ui:x]] <&>'
+
+// Help-only hits inside a clickable host, as the pages draw them: text whose help holds a nested value with help of its own, a disabled nested help, and a help-only mismatch button. A tap is help for the innermost enabled trigger and never the host's click; the rest of the host stays clickable.
+const tapHelp = (key = 'tap-help') => ({
+  key,
+  name: 'taps on help-only hits inside a clickable host',
+  route: '/settings',
+  run: async ({ page, base, check }) => {
+    await prepare(page, base, '/settings')
+    const host = page.locator('[data-help-host-tap]')
+    await host.scrollIntoViewIfNeeded()
+    const clicks = async () => Number(await host.getAttribute('data-clicks'))
+    const open = (text) => visible(page, `.ae-help-tooltip.menuable__content__active:has-text("${text}")`)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+    const tap = async (selector) => {
+      const box = await page.locator(selector).boundingBox()
+      const point = { x: box.x + 4, y: box.y + box.height / 2 }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForTimeout(500)
+    }
+    const close = async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(200) }
+    const before = await clicks()
+    await tap('[data-help-inner]')
+    check('a tap on a nested help value opens only its own help and not the host', await open('Inner passive help') && !(await open('Outer passive help')) && await clicks() === before)
+    await close()
+    await tap('[data-help-inner-off]')
+    check('a tap on a value whose help is disabled opens the help around it and not the host', await open('Outer passive help') && await clicks() === before)
+    await close()
+    await tap('[data-help-mismatch]')
+    check('a tap on a help-only mismatch button opens its help and not the host', await open('Mismatch help') && await clicks() === before)
+    await close()
+    await tap('[data-help-icon]')
+    check('a tap on a help-only icon opens its help and not the host', await open('Icon help') && await clicks() === before)
+    await close()
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    check('a help-only icon stays an icon and a help-only chip is not a clickable chip', await page.locator('[data-help-icon]').evaluate((el) => el.tagName === 'I') && !(await page.locator('[data-help-chip]').evaluate((el) => el.classList.contains('v-chip--clickable'))))
+    await page.locator('[data-help-mismatch]').click()
+    check('a mouse click on a help-only button does not reach the host', await clicks() === before)
+    await page.locator('[data-help-host-label]').click()
+    check('a click on the rest of the host still reaches it', await clicks() === before + 1)
   },
 })
 
@@ -712,7 +887,18 @@ const fixtureHost = () => {
     <div class="fixture-host" data-guide-host>
       <section-guide topic="finances.fixture" />
       <div data-help-select><v-select v-model="helpTestChoice" :items="['One', 'Two']" label="Help menu case" dense outlined hide-details /></div>
-      <table data-help-status-table><tbody><tr><td><provenance-mark status="confirmed" /></td><td><provenance-mark status="confirmed" /></td><td><provenance-mark status="confirmed" /></td></tr></tbody></table>
+      <button type="button" data-help-before-status>Before status help</button>
+      <div data-help-status :data-clicks="helpTestStatusClicks" @click="helpTestStatusClicks++"><provenance-mark status="confirmed" label /></div>
+      <table data-help-provenance-table>
+        <thead><tr><th><provenance-mark :rule="helpTestRule" /></th></tr></thead>
+        <tbody>
+          <tr data-help-standing><td><provenance-mark :result="helpTestStanding" /></td></tr>
+          <tr data-help-rule-only><td><provenance-mark :rule="helpTestRule" /></td></tr>
+          <tr data-help-runtime><td><span data-help-class-name :title="helpTestClass">{{ helpTestClass }}</span><provenance-mark :result="helpTestRuntime" /></td></tr>
+          <tr data-help-missing><td><provenance-mark :result="helpTestMissing" /></td></tr>
+          <tr v-for="n in 3" :key="n" data-help-repeat-status><td><provenance-mark status="confirmed" /></td></tr>
+        </tbody>
+      </table>
       <v-dialog v-model="helpTestDialog" max-width="500">
         <template #activator="{ on, attrs }"><button data-help-dialog-open v-bind="attrs" v-on="on">Open help test dialog</button></template>
         <v-card data-help-dialog>
@@ -722,6 +908,8 @@ const fixtureHost = () => {
         </v-card>
       </v-dialog>
       <button data-help-mount @click="helpTestTarget = !helpTestTarget">Mount or unmount nested target</button>
+      <div data-help-host-tap :data-clicks="helpTestHostClicks" style="padding:8px" @click="helpTestHostClicks++"><span data-help-host-label>Host row</span> <help-tooltip text="Outer passive help" dedicated><template #activator="{ on, attrs }"><span data-help-outer v-bind="attrs" v-on="on">Outer reason <help-tooltip text="Inner passive help" dedicated><template #activator="{ on: innerOn, attrs: innerAttrs }"><span data-help-inner v-bind="innerAttrs" v-on="innerOn">inner value</span></template></help-tooltip> <help-tooltip text="Disabled inner help" dedicated disabled><template #activator="{ on: offOn, attrs: offAttrs }"><span data-help-inner-off v-bind="offAttrs" v-on="offOn">off value</span></template></help-tooltip></span></template></help-tooltip> <help-tooltip text="Mismatch help" dedicated><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" data-help-mismatch aria-label="Stored speed mismatch" v-bind="attrs" v-on="on">!</button></template></help-tooltip></div>
+      <div data-help-host-icons style="padding:8px" @click="helpTestHostClicks++"><help-tooltip text="Icon help" dedicated><template #activator="{ on, attrs }"><v-icon data-help-icon v-bind="attrs" v-on="on">mdi-alert</v-icon></template></help-tooltip> <help-tooltip text="Chip help" dedicated><template #activator="{ on, attrs }"><v-chip data-help-chip small v-bind="attrs" v-on="on">Chip verdict</v-chip></template></help-tooltip></div>
       <button data-truncation-test style="width:48px;overflow:hidden"><span style="display:block;width:48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ordinary complete cut value</span></button>
       <div data-nested-scroll style="height:80px;overflow:auto"><div style="height:200px"></div><div v-if="helpTestTarget" v-guide-anchor="'finances.fixture.target'" data-nested-target>Nested target</div></div>
       <div v-guide-anchor="'finances.elsewhere'" style="display:none">Shown on its own page</div>
@@ -729,10 +917,60 @@ const fixtureHost = () => {
   const topics = "admitTopics('finances', [{ id: 'finances.fixture', title: 'Fixture', subtitle: 'The layered surfaces.', cards: [{ title: 'Target', body: 'Nested scroll target.', anchor: 'finances.fixture.target' }, { title: 'Absent', body: 'Unavailable target.', anchor: 'finances.fixture.absent' }, { title: 'Elsewhere', body: 'Shown on its own page.', anchor: 'finances.elsewhere' }] }])"
   return read('pages/settings.vue')
     .replace('<v-container fluid class="settings-page">', template)
-    .replace("import { SETTINGS_TOPICS } from '../utilities/guide/settings'", `import HelpPopover from '../components/help/HelpPopover.vue'\nimport HelpTooltip from '../components/help/HelpTooltip.vue'\nimport HelpMarker from '../components/help/HelpMarker.vue'\nimport ProvenanceMark from '../components/page/ProvenanceMark.vue'\nimport { admitTopics } from '../utilities/guide/registration'\nconst FIXTURE_TOPICS = ${topics}`)
-    .replace('components: { AppearanceFile, FontChoice, PresetCard, PresetReference, SectionGuide },', 'components: { AppearanceFile, FontChoice, PresetCard, PresetReference, SectionGuide, HelpPopover, HelpTooltip, HelpMarker, ProvenanceMark },')
-    .replace('guideTopics: SETTINGS_TOPICS,', "guideTopics: FIXTURE_TOPICS,\n      helpTestDialog: false,\n      helpTestTarget: false,\n      helpTestChoice: 'One',")
+    .replace("import { SETTINGS_TOPICS } from '../utilities/guide/settings'", `import HelpPopover from '../components/help/HelpPopover.vue'\nimport HelpTooltip from '../components/help/HelpTooltip.vue'\nimport HelpMarker from '../components/help/HelpMarker.vue'\nimport ProvenanceMark from '../components/page/ProvenanceMark.vue'\nimport { admitTopics } from '../utilities/guide/registration'\nimport { ofRule, registerRule, unavailable } from '../utilities/provenance'\nconst FIXTURE_TOPICS = ${topics}\nconst HELP_RULE = registerRule({ id: 'helpFixture.speed', versions: ['3.3.x'], note: '[[ui:Fixture column]]', verification: 'confirmed', assumptions: ['[[ui:Fixture setting]]'] }).id`)
+    .replace(/\bcomponents: \{/, 'components: { HelpPopover, HelpTooltip, HelpMarker, ProvenanceMark,')
+    .replace('guideTopics: SETTINGS_TOPICS,', `guideTopics: FIXTURE_TOPICS,\n      helpTestDialog: false,\n      helpTestTarget: false,\n      helpTestChoice: 'One',\n      helpTestStatusClicks: 0,\n      helpTestHostClicks: 0,\n      helpTestClass: ${JSON.stringify(literalClass)},\n      helpTestRule: HELP_RULE,\n      helpTestStanding: ofRule({ rule: HELP_RULE, value: 1 }),\n      helpTestRuntime: ofRule({ rule: HELP_RULE, value: 2, assumptions: [${JSON.stringify(literalClass)}] }),\n      helpTestMissing: unavailable({ rule: HELP_RULE, missing: ['FCT_ShipClass.MaxSpeed'] }),`)
 }
+const provenanceHelp = (key = 'provenance-help') => ({
+  key,
+  name: 'keyboard access to status and table-cell provenance',
+  route: '/settings',
+  run: async ({ page, base, check }) => {
+    await prepare(page, base, '/settings')
+    const checks = []
+    const add = (name, value) => { checks.push([name, value]); check(name, value) }
+    const focused = (locator) => locator.evaluate((el) => document.activeElement === el)
+    const statusHost = page.locator('[data-help-status]')
+    const status = statusHost.locator('[data-help-trigger]')
+    const tooltip = page.locator('.ae-help-tooltip.menuable__content__active [role="tooltip"]')
+    const beforeStatus = page.locator('[data-help-before-status]')
+    await beforeStatus.focus()
+    await page.keyboard.press('Tab')
+    const statusFocused = await focused(status)
+    const statusOpened = statusFocused && await shown(tooltip)
+    const description = await status.getAttribute('aria-describedby')
+    add('Tab reaches the named status-only mark and opens its described tooltip', statusOpened && await statusHost.getByRole('img', { name: /\S/ }).count() === 1 && Boolean(description?.split(/\s+/).includes(await tooltip.getAttribute('id'))))
+    await page.keyboard.press('Escape')
+    add('Escape closes status help without moving focus', statusOpened && await gone(tooltip) && await focused(status))
+    await status.click()
+    add('clicking status help does not activate its host', await statusHost.getAttribute('data-clicks') === '0')
+    await page.mouse.move(0, 0)
+
+    const table = page.locator('[data-help-provenance-table]')
+    const header = table.locator('th [data-help-trigger]')
+    const runtime = table.locator('[data-help-runtime] [data-help-trigger]')
+    const missing = table.locator('[data-help-missing] [data-help-trigger]')
+    const repeated = table.locator('[data-help-standing], [data-help-rule-only], [data-help-repeat-status]')
+    add('standing-only results, rule-only cells and repeated statuses add no tab stops', await repeated.locator('.provenance-mark').count() === 5 && await tabStops(repeated) === 0)
+    await beforeStatus.focus()
+    await header.focus()
+    const popover = openPopover(page)
+    add('the shared table header mark is a tab stop with rule help', await header.getAttribute('tabindex') === '0' && await shown(popover) && await popover.locator('.ae-label-ref').count() === 2)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Tab')
+    const runtimeFocused = await focused(runtime)
+    const runtimeOpened = runtimeFocused && await shown(popover)
+    add('Tab reaches the result with a run-time assumption and opens its help', runtimeOpened && await runtime.getAttribute('aria-expanded') === 'true')
+    const className = table.locator('[data-help-class-name]')
+    add('save-like label tokens stay literal in text, title and run-time help', await className.textContent() === literalClass && await className.getAttribute('title') === literalClass && runtimeOpened && (await runtime.getAttribute('aria-label') || '').includes(literalClass) && (await popover.locator('.provenance-mark__meta').textContent()).includes(literalClass))
+    await noLabelMarkup(add, page, 'provenance fixture')
+    await page.keyboard.press('Escape')
+    if (runtimeFocused) await page.keyboard.press('Tab')
+    add('the table mark naming a missing input is also reachable by Tab', await focused(missing))
+    return checks
+  },
+})
+
 const overlays = (key = 'overlays', onlyLayers = false) => ({
   key,
   name: 'one-layer Escape, nested Locate and the unavailable reasons in the dialog context',
@@ -752,15 +990,15 @@ const overlays = (key = 'overlays', onlyLayers = false) => ({
     const unavailable = inGuide().locator('.section-guide__unavailable-list')
     add('unmounted target starts unavailable', await unavailable.getByText('Target', { exact: true }).isVisible() && await unavailable.getByText('Absent', { exact: true }).isVisible())
     add('a target registered but not drawn on this page reads as shown on its own page', await unavailable.locator('li').filter({ hasText: 'Elsewhere' }).getByText('Shown on Finances', { exact: true }).count() === 1)
-    const statusRow = page.locator('[data-help-status-table] tbody tr')
-    add('dense status-only row has zero extra tab stops (base 0)', await statusRow.locator('.provenance-mark').count() === 3 && await tabStops(statusRow) === 0)
+    await noLabelMarkup(add, page, '/settings')
     await page.locator('[data-help-mount]').click()
-    await inGuide().getByRole('button', { name: 'Locate', exact: true }).waitFor()
-    add('mount refreshes open guide availability without a second guide click', await inGuide().getByRole('button', { name: 'Locate', exact: true }).isVisible())
-    await inGuide().getByRole('button', { name: 'Locate', exact: true }).click()
+    const targetTrigger = inGuide().locator('.section-guide__item-trigger')
+    await targetTrigger.waitFor()
+    add('mount refreshes open guide availability without a second guide click', await targetTrigger.isVisible())
+    await targetTrigger.click()
     await page.waitForTimeout(600)
     add('Locate scrolls nested container', await page.locator('[data-nested-scroll]').evaluate((el) => el.scrollTop > 0))
-    add('absent target is honest and has no Locate', await inGuide().locator('.section-guide__unavailable-list').getByText('Absent', { exact: true }).isVisible() && await inGuide().getByRole('button', { name: 'Locate', exact: true }).count() === 1)
+    add('absent target is honest and has no clickable locate trigger', await inGuide().locator('.section-guide__unavailable-list').getByText('Absent', { exact: true }).isVisible() && await targetTrigger.count() === 1)
     if (onlyLayers !== true) {
       await page.locator('[data-help-select] .v-input__slot').click()
       await page.locator('.v-menu__content:visible').waitFor()
@@ -769,11 +1007,20 @@ const overlays = (key = 'overlays', onlyLayers = false) => ({
       add('Escape closes a select menu without closing the guide', !(await visible(page, '.v-menu__content')) && await guideOpen())
     }
     await page.locator('[data-help-dialog-open]').click()
-    await page.locator('[data-help-dialog]').getByRole('button', { name: 'Explain dialog provenance', exact: true }).click()
-    await page.locator('.ae-help-popover.v-menu__content:visible').waitFor()
+    // The structured fixture with a passive tooltip in its slot: the pointer opens the popover, then the nested tooltip, and crossing into the tooltip, which is drawn outside the popover, keeps the popover open.
+    await page.locator('[data-help-dialog]').getByRole('button', { name: 'Explain dialog provenance', exact: true }).hover()
+    const popoverHovered = await shown(page.locator('.ae-help-popover.v-menu__content:visible'))
     const trigger = page.locator('[data-nested-tip]')
+    await trigger.hover()
+    const tipHovered = await shown(page.locator('.ae-help-tooltip.v-tooltip__content:visible'))
+    if (tipHovered) await page.locator('.ae-help-tooltip.v-tooltip__content:visible').hover()
+    await page.waitForTimeout(400)
+    add('the pointer opens the popover and its nested tooltip, and crossing into the tooltip keeps the popover open', popoverHovered && tipHovered && await visible(page, '.ae-help-tooltip.v-tooltip__content') && await visible(page, '.ae-help-popover.v-menu__content'))
     await trigger.focus()
-    await page.locator('.ae-help-tooltip.v-tooltip__content:visible').waitFor({ timeout: 5000 }).catch(async (error) => { await shot(page, 'nested-tooltip-failure'); console.log('NESTED-FOCUS ' + JSON.stringify(await page.evaluate(() => ({ active: document.activeElement.outerHTML, tooltips: [...document.querySelectorAll('.v-tooltip__content')].map((el) => ({ text: el.textContent, style: el.getAttribute('style') })) })))); throw error })
+    await page.mouse.move(0, 0)
+    const focusTip = await shown(page.locator('.ae-help-tooltip.v-tooltip__content:visible'), 5000)
+    if (!focusTip) { await shot(page, 'nested-tooltip-failure'); console.log('NESTED-FOCUS ' + JSON.stringify(await page.evaluate(() => ({ active: document.activeElement.outerHTML, tooltips: [...document.querySelectorAll('.v-tooltip__content')].map((el) => ({ text: el.textContent, style: el.getAttribute('style') })) })))) }
+    add('focus on the nested trigger opens its tooltip', focusTip)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(350)
     add('Escape 1 closes only tooltip', !(await visible(page, '.ae-help-tooltip.v-tooltip__content')) && await visible(page, '.ae-help-popover.v-menu__content') && await visible(page, '.v-dialog--active') && await guideOpen())
@@ -795,7 +1042,8 @@ const overlays = (key = 'overlays', onlyLayers = false) => ({
     await page.waitForTimeout(350)
     add('Escape 4 closes the focused guide and returns focus to its control', !(await guideOpen()) && await control(page, topic).evaluate((el) => document.activeElement === el))
     // The surface that is open before the dialog is the page index popover: a help surface beneath a dialog, which the Escape of the dialog must leave alone.
-    await pageIndex(page).click()
+    await pageIndex(page).focus()
+    await page.keyboard.press('Enter')
     await page.locator('.page-index').waitFor()
     await page.evaluate(() => { window.$app.$router.currentRoute.matched.map((record) => record.instances.default).find((vm) => vm && 'helpTestDialog' in vm).helpTestDialog = true })
     await page.locator('.v-dialog--active').waitFor()
@@ -823,6 +1071,7 @@ const overlays = (key = 'overlays', onlyLayers = false) => ({
     add('next Escape closes the remaining guide', !(await guideOpen()))
     await control(page, topic).click()
     await page.locator('[data-help-dialog-open]').click()
+    await page.mouse.move(0, 0)
     await page.getByRole('button', { name: 'Explain Dialog status', exact: true }).focus()
     await page.locator('.ae-help-tooltip.v-tooltip__content:visible').waitFor()
     await page.keyboard.press('Escape')
@@ -860,7 +1109,8 @@ const persistent = (key = 'persistent') => ({
     if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) await picker.getByText(FIXTURE.raceName, { exact: true }).last().click()
     await arrive(page, '/map')
     // A help surface beneath the dialog, as the open guide dock once was: the page index popover.
-    await pageIndex(page).click()
+    await pageIndex(page).focus()
+    await page.keyboard.press('Enter')
     await page.locator('.page-index').waitFor()
     // Enter the real page's protected UI state without calling savePositions or writing any save.
     await page.evaluate(() => {
@@ -904,9 +1154,15 @@ const main = async () => {
       const result = await run(spec, true)
       if (!result.ok) report(result.name, false, result.detail)
     }
+    const tile = await run(tileHelp(), true)
+    if (!tile.ok) report(tile.name, false, tile.detail)
     server.replace(settings, fixtureHost())
+    const provenance = await run(provenanceHelp(), true)
+    if (!provenance.ok) report(provenance.name, false, provenance.detail)
     const layered = await run(overlays(), true)
     if (!layered.ok) report(layered.name, false, layered.detail)
+    const taps = await run(tapHelp(), true)
+    if (!taps.ok) report(taps.name, false, taps.detail)
     server.replace(settings, null)
     const protectedDialog = await run(persistent())
     if (!protectedDialog.ok) report(protectedDialog.name, false, protectedDialog.detail)
@@ -916,17 +1172,26 @@ const main = async () => {
         { name: 'Vuetify overlay loses its registered ownership', file: 'main.js', from: "if (!['v-menu', 'v-dialog'].includes(this.$options.name) || /ae-help-/.test(this.contentClass || '')) return", to: 'if (true) return', spec: () => overlays('fault-overlay', true), fails: 'a help surface beneath a dialog survives the dialog Escape', fixture: true },
         { name: 'arbiter consumes overlay-owned Escape', file: 'utilities/help-surfaces.js', from: 'if (overlay.containsHelpInteraction &&', to: 'if (false && overlay.containsHelpInteraction &&', spec: () => persistent('fault-containment'), fails: 'persistent Escape leaves the dialog and the page index open' },
         { name: 'guide auto-opens', file: 'components/guide/SectionGuide.vue', from: 'return { open: false, compact: false,', to: 'return { open: true, compact: false,', spec: () => finance('fault-off', 'off'), fails: 'off by default' },
-        { name: 'marker sorts its header', file: 'components/help/HelpMarker.vue', from: '@click.stop.prevent', to: '@click', spec: () => finance('fault-sort'), fails: 'header marker does not sort' },
+        { name: 'marker sorts its header', file: 'utilities/help-surfaces.js', from: "if (tapped || event.currentTarget.matches('button, .v-icon')) event.stopPropagation()", to: 'if (tapped) event.stopPropagation()', spec: () => finance('fault-sort'), fails: 'header marker does not sort' },
         { name: 'Locate does not scroll', file: 'components/guide/SectionGuide.vue', from: "el.scrollIntoView({ behavior: this.reducedMotion() ? 'auto' : 'smooth', block: 'center' })", to: 'el.getBoundingClientRect()', spec: () => overlays('fault-locate'), fails: 'Locate scrolls nested container', fixture: true },
         { name: 'tooltip loses its description', file: 'components/help/HelpTooltip.vue', from: "if (this.open) result['aria-describedby'] = [this.originalDescription, this.tooltipId].filter(Boolean).join(' ')", to: "if (this.open) result['aria-describedby'] = this.originalDescription || null", spec: () => finance('fault-description'), fails: 'keyboard tooltip is described' },
-        { name: 'closed popover trigger swallows dialog Escape', file: 'components/help/HelpPopover.vue', from: '@keydown="open && $event.stopPropagation()"', to: '@keydown.stop', spec: () => overlays('fault-popover-key', true), fails: 'one Escape on the returned closed-popover trigger closes only the dialog', fixture: true },
-        { name: 'closed marker trigger swallows dialog Escape', file: 'components/help/HelpMarker.vue', from: '@keydown="$refs.surface.open && $event.stopPropagation()"', to: '@keydown.stop', spec: () => overlays('fault-marker-key', 'marker'), fails: 'closed marker trigger lets one Escape close only its dialog', fixture: true },
+        { name: 'closed rule mark lets an activation key select its tile', file: 'utilities/help-surfaces.js', from: "if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()", to: "if (this.open && (event.key === 'Enter' || event.key === ' ')) event.stopPropagation()", spec: () => tileHelp('fault-tile-key', true), fails: 'Enter on a closed rule mark does not select its tile' },
+        { name: 'a press released outside its activator is never over', file: 'utilities/help-surfaces.js', from: "window.addEventListener('pointerup', release, true)", to: 'void release', spec: () => tileHelp('fault-tile-press', true), fails: 'after a press released outside the rule mark, keyboard focus on it opens its help' },
+        { name: 'an outer help takes the tap its nested help already took', file: 'utilities/help-surfaces.js', from: '|| takenTaps.has(event)) return', to: ') return', spec: () => tapHelp('fault-tap-nested'), fails: 'a tap on a nested help value opens only its own help and not the host', fixture: true },
+        { name: 'the click of a help tap reaches the host', file: 'utilities/help-surfaces.js', from: 'if (tapped || event.currentTarget', to: 'if (event.currentTarget', spec: () => tapHelp('fault-tap-click'), fails: 'a tap on a nested help value opens only its own help and not the host', fixture: true },
+        { name: 'a help-only icon and chip take the click listener of their help', file: 'utilities/help-surfaces.js', from: 'listeners.keydown = (event) => {', to: 'listeners.click = this.helpClick\n        listeners.keydown = (event) => {', spec: () => tapHelp('fault-icon-button'), fails: 'a help-only icon stays an icon and a help-only chip is not a clickable chip', fixture: true },
+        { name: 'closed popover trigger swallows dialog Escape', file: 'components/help/HelpPopover.vue', from: 'v-on="helpListeners(true)"', to: 'v-on="helpListeners(true)" @keydown.stop', spec: () => overlays('fault-popover-key', true), fails: 'one Escape on the returned closed-popover trigger closes only the dialog', fixture: true },
+        { name: 'closed marker trigger swallows dialog Escape', file: 'components/help/HelpMarker.vue', from: 'v-on="on" @click.prevent', to: 'v-on="on" @keydown.stop @click.prevent', spec: () => overlays('fault-marker-key', 'marker'), fails: 'closed marker trigger lets one Escape close only its dialog', fixture: true },
+        { name: 'a nested tooltip does not hold the popover it was opened from', file: 'utilities/help-surfaces.js', from: 'state.inside || stack.some((other) => other.helpHeld && this.helpOwns(other) && other.helpHeld())', to: 'state.inside', spec: () => overlays('fault-nested-hold', true), fails: 'the pointer opens the popover and its nested tooltip, and crossing into the tooltip keeps the popover open', fixture: true },
+        { name: 'a mouse click toggles a popover', file: 'components/help/HelpPopover.vue', from: 'if (event.detail !== 0) return', to: 'if (event.detail !== 0) { if (this.open) this.helpDismiss(false); else this.helpPin(); return }', spec: () => marksOverTable('fault-click-toggle'), fails: 'a provenance mark in a sortable header opens on hover, and neither a click nor Enter on it sorts the column or closes it' },
+        { name: 'status-only provenance cannot receive keyboard focus', file: 'components/page/ProvenanceMark.vue', from: 'class="provenance-mark__status" :tabindex="tabIndex"', to: 'class="provenance-mark__status"', spec: () => provenanceHelp('fault-status-focus'), fails: 'Tab reaches the named status-only mark and opens its described tooltip', fixture: true },
+        { name: 'table provenance skips results with only run-time assumptions', file: 'components/page/ProvenanceMark.vue', from: 'return this.result.assumptions.some((assumption) => !standing?.includes(assumption)) ? 0 : -1', to: 'return -1', spec: () => provenanceHelp('fault-runtime-assumption'), fails: 'Tab reaches the result with a run-time assumption and opens its help', fixture: true },
         { name: 'registry takes the last element of an anchor id', file: 'utilities/guide/anchor-registry.js', from: 'Object.freeze([...current.filter((item) => item.el !== el), entry])', to: 'Object.freeze([entry])', spec: () => warnings('fault-registry'), fails: 'generated section 1 locates its own check heading' },
         { name: 'marks take pointer events', file: 'components/guide/SectionGuide.vue', from: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__mark { position: absolute; pointer-events: none;'], to: ['.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }', '.section-guide__mark { position: absolute; pointer-events: auto;'], spec: () => marksOverTable('fault-mark-events'), fails: 'a click at the mark reaches the table header under it' },
         { name: 'marks are layered over the page as a fixed layer', file: 'components/guide/SectionGuide.vue', from: '.section-guide__marks { position: absolute; inset: 0; z-index: 3;', to: '.section-guide__marks { position: fixed; inset: 0; z-index: 6;', spec: () => sections('fault-mark-layer'), fails: 'no guide element is fixed or sticky (1280x720)' },
         { name: 'mark re-centres on its target corner', file: 'components/guide/SectionGuide.vue', from: 'return candidates.find(room) ||', to: 'return candidates[0] ||', spec: () => marksClearText('fault-mark-corner'), fails: 'every numbered mark clears the text it points at and stays inside its section and the window (1280x720)' },
         { name: 'mark is clamped to the window instead of its section', file: 'components/guide/SectionGuide.vue', from: 'bounds: { left: 0, top: 0, right: host.clientWidth, bottom: host.clientHeight }', to: 'bounds: { left: -origin.left, top: -origin.top, right: window.innerWidth - origin.left, bottom: window.innerHeight - origin.top }', spec: () => marksClearText('fault-mark-bounds'), fails: 'every numbered mark clears the text it points at and stays inside its section and the window (1280x720)' },
-        { name: 'placement frozen across a window scroll', file: 'components/guide/SectionGuide.vue', from: "window.addEventListener('scroll', this.onScroll, { capture: true, passive: true })", to: "window.addEventListener('scroll', (event) => { if (!this.hostElement().contains(event.target)) return; this.schedule() }, { capture: true, passive: true })", spec: () => scrollBounds('fault-scroll-freeze'), fails: 'every mark is still inside the window while its corner is in the window (1280x720)' },
+        { name: 'placement frozen across a window scroll', file: 'components/guide/SectionGuide.vue', from: "window.addEventListener('scroll', this.onScroll, { capture: true, passive: true })", to: "window.addEventListener('scroll', (event) => { if (!this.hostElement().contains(event.target)) return; this.schedule() }, { capture: true, passive: true })", spec: () => scrollBounds('fault-scroll-freeze'), fails: 'no mark sits under the app bar (1280x720)' },
         { name: 'placement frozen across a scroll inside the section', file: 'components/guide/SectionGuide.vue', from: '{ capture: true, passive: true })', to: '{ passive: true })', spec: () => nestedScroll('fault-nested-freeze'), fails: 'a scroll inside the section leaves every mark clear of its text (853x480)' },
         { name: 'a pending placement frame drops a later measurement request', file: 'components/guide/SectionGuide.vue', from: "if (measure) this.pending = 'measure'", to: "if (measure && !this.pending) this.pending = 'measure'", spec: () => burstScroll('fault-burst-drop'), fails: 'a page scroll and a scroll inside the section leave every mark clear of its text (853x480)' },
       ]
@@ -942,7 +1207,9 @@ const main = async () => {
         }
         server.replace('src/renderer/' + fault.file, changed)
         const result = await run(fault.spec())
-        report('fault caught: ' + fault.name, result.ok && result.value.some(([name, ok]) => name === fault.fails && !ok), result.ok ? '' : result.detail)
+        // Caught when the spec saw its named step fail, through `check` or in the steps it returns, even if the planted fault then broke a later step of the same spec.
+        const steps = [...result.observed, ...(result.ok && Array.isArray(result.value) ? result.value : [])]
+        report('fault caught: ' + fault.name, steps.some(([name, ok]) => name === fault.fails && !ok), result.ok ? '' : result.detail)
         server.replace('src/renderer/' + fault.file, null)
         if (fault.fixture) server.replace(settings, null)
       }

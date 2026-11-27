@@ -214,7 +214,7 @@ export const mspMineralShortfall = (colony, modifier) => {
 
 // Keep the missing actual-output inputs when every colony is unavailable, rather than replacing them with an unnamed missing total.
 const mspOutputTotal = (outputs) => {
-  const total = totalOf('logistics.mspOutput', outputs, 'colonies')
+  const total = totalOf('logistics.mspOutput', outputs, ['colony', 'colonies'])
 
   return total.unknown && !isAvailable(total.result) ? { ...total, result: unavailable({ rule: 'logistics.mspOutput', missing: [...new Set(outputs.flatMap((output) => output.inputs.missing))] }) } : total
 }
@@ -230,14 +230,24 @@ export const facilityCapacity = (colony) => {
   return factors.every(isNumber) ? Math.max(0, factors.reduce((product, factor) => product * factor, 1)) : null
 }
 
-// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. A row that is itself a sum may count, in `missingKey`, the members it left out: the row then stays in the sum as a partial figure, those members are counted as unknown and the result says so. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is.
-export const columnTotal = (rule, rows, key, label, noun, flags = [], missingKey = null) => {
+// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. A row that is itself a sum may count, in `missingKey`, the members it left out: the row then stays in the sum as a partial figure, those members are counted as unknown and the result says so. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is. Pass the singular and plural nouns as [one, many] for the count left out.
+export const columnTotal = (rule, rows, key, label, nouns, flags = [], missingKey = null) => {
   const missingIn = (row) => (missingKey && row[missingKey] > 0 ? row[missingKey] : 0)
   const included = (row) => isNumber(row[key]) && !flags.some((flag) => row[flag] > 0)
-  const total = totalOf(rule, rows.map((row) => (included(row) ? ofRule({ rule, value: row[key], inputs: { present: [label] }, assumptions: missingIn(row) ? [`${missingIn(row)} of the ${noun} have no figure and are not counted`] : [] }) : unavailable({ rule, missing: [label] }))), noun)
+  const results = rows.map((row) => {
+    if (!included(row)) {
+      return unavailable({ rule, missing: [label] })
+    }
+
+    const missing = missingIn(row)
+    const assumptions = missing ? [`${missing} of the ${nouns[1]} ${missing === 1 ? 'has no figure and is not counted' : 'have no figure and are not counted'}`] : []
+
+    return ofRule({ rule, value: row[key], inputs: { present: [label] }, assumptions })
+  })
+  const total = totalOf(rule, results, nouns)
   const unknown = rows.reduce((count, row) => count + (included(row) ? missingIn(row) : missingIn(row) || 1), 0)
 
-  return { result: total.result, unknown, value: valueOrNull(total.result), gap: unknown ? `${label} of ${unknown} ${noun}` : null }
+  return { result: total.result, unknown, value: valueOrNull(total.result), gap: unknown ? `${label} of ${unknown} ${nouns[unknown === 1 ? 0 : 1]}` : null }
 }
 
 // The total only where every row has a figure: a partial sum would pass for the whole.
@@ -265,9 +275,9 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const capacityGaps = [...(surfaceUnknown ? [`the maintenance facility figures of ${surfaceUnknown} ${surfaceUnknown === 1 ? 'colony' : 'colonies'}`] : []), ...(moduleUnknown ? [`the undamaged maintenance modules of ${moduleUnknown} ${moduleUnknown === 1 ? 'ship' : 'ships'}${isNumber(maintenanceCapacity) ? '' : ' and the racial maintenance capacity'}`] : [])]
     const capacity = capacityGaps.length ? null : location.sources.reduce((total, source) => total + source.tons, 0)
     const capacityResult = capacity === null ? unavailable({ rule: CAPACITY_RULE, missing: capacityGaps }) : ofRule({ rule: CAPACITY_RULE, value: capacity, inputs: { present: ['the facilities and maintenance modules there'] } })
-    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', 'ships', ['MaintainedUnknown', 'TonsUnknown'])
-    const shipsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedShips', 'the maintained ships', 'ships', ['MaintainedUnknown'])
-    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', 'ships', ['MaintainedUnknown', 'AnnualUnknown'])
+    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', ['ship', 'ships'], ['MaintainedUnknown', 'TonsUnknown'])
+    const shipsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedShips', 'the maintained ships', ['ship', 'ships'], ['MaintainedUnknown'])
+    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', ['ship', 'ships'], ['MaintainedUnknown', 'AnnualUnknown'])
     const tons = wholeValue(tonsTotal)
     const required = wholeValue(requiredTotal)
     const modifierKnown = isNumber(economicModifier)
@@ -279,16 +289,16 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const outputs = location.colonies.map((colony) => mspOutput(colony, modifierOf(colony.PopulationID)))
     const potentials = location.colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID)))
     const made = mspOutputTotal(outputs)
-    const possible = totalOf('logistics.mspProduction', potentials, 'colonies')
+    const possible = totalOf('logistics.mspProduction', potentials, ['colony', 'colonies'])
     const potential = valueOrNull(possible.result)
     const production = valueOrNull(made.result)
     // Output lost to input minerals running short, and which minerals.
     const blocked = location.colonies.reduce((total, colony, index) => total + (colony.MaintProdStatus && valueOrNull(mspPopulated(colony)) === true && isAvailable(potentials[index]) && isAvailable(outputs[index]) ? potentials[index].value - outputs[index].value : 0), 0)
     const missing = [...new Set(location.colonies.flatMap((colony) => mspMineralShortfall(colony, modifierOf(colony.PopulationID))))]
-    const stock = columnTotal(STOCK_RULE, location.colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', 'colonies')
+    const stock = columnTotal(STOCK_RULE, location.colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
     const supplyRows = rows.filter((row) => row.designated !== false)
-    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', 'ships', ['SupplyUnknown'])
-    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', 'ships', ['SupplyUnknown'])
+    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
+    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', ['ship', 'ships'], ['SupplyUnknown'])
     const netResult = combine({ rule: LOCATION_RULE, parts: { production: made.result, upkeep: upkeepResult }, compute: (values) => values.production - values.upkeep, inputs: { present: ['the upkeep of the ships there'] } })
     const net = valueOrNull(netResult)
     const stockGaps = [stock.gap, supply.gap].filter(Boolean)
@@ -328,7 +338,7 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
       runway: valueOrNull(runwayResult),
       runwayResult,
       // The warning level of the colonies that give one; a colony with none set does not warn.
-      warningLevel: columnTotal(STOCK_RULE, location.colonies, 'WarningMSP', 'the warning level', 'colonies').value ?? 0,
+      warningLevel: columnTotal(STOCK_RULE, location.colonies, 'WarningMSP', 'the warning level', ['colony', 'colonies']).value ?? 0,
     }
   })
 }
@@ -338,10 +348,10 @@ export const maintenanceSupplyTotals = (locations, modifierOf) => {
   const colonies = [...new Map(locations.flatMap((location) => location.colonies).map((colony) => [colony.PopulationID, colony])).values()]
   const ships = [...new Map(locations.flatMap((location) => location.shipRows).map((ship) => [ship.ShipID, { ...ship, ...shipFigures(ship) }])).values()]
   const made = mspOutputTotal(colonies.map((colony) => mspOutput(colony, modifierOf(colony.PopulationID))))
-  const possible = totalOf('logistics.mspProduction', colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID))), 'colonies')
-  const stock = columnTotal(STOCK_RULE, colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', 'colonies')
-  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated !== false), 'SupplyMSP', 'the stock of the supply ships', 'ships', ['SupplyUnknown'])
-  const stocks = totalOf(STOCK_RULE, [stock.result, supply.result], 'stocks')
+  const possible = totalOf('logistics.mspProduction', colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID))), ['colony', 'colonies'])
+  const stock = columnTotal(STOCK_RULE, colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
+  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated !== false), 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
+  const stocks = totalOf(STOCK_RULE, [stock.result, supply.result], ['stock', 'stocks'])
 
   return {
     stock: stock.value ?? 0,
@@ -565,7 +575,7 @@ export const compact = (value) => {
 const LOGISTICS_VERSIONS = ['3.3.x']
 // The two harvester rules a played save of the line reproduces: its stored tank levels equal the rule's fuel over the gap between two saves (scripts/check-harvesters.js with --since).
 const HARVESTER_VERSIONS = ['3.3.x']
-const LEDGER = 'matches the game mineral ledger rules'
+const LEDGER = 'matches the Sorium the game\'s mineral ledger logs for fuel refining'
 
 registerRule({
   id: 'logistics.refineryOutput',
@@ -573,7 +583,7 @@ registerRule({
   units: 'L/yr',
   verification: 'confirmed',
   structure: ['FCT_Population.Refineries, FuelProduction, FuelProdStatus', 'the colony\'s production modifier'],
-  note: `Whole refinery capacity times the racial rate times the colony's production modifier, while production is on and Sorium remains; ${LEDGER}. Positive stocks below one tonne still support refining. The annualised rate is not the fuel made over a stock-limited increment.`,
+  note: `Whole refinery capacity times the racial rate times the colony's production modifier, while production is on and Sorium remains. The corresponding Sorium use ${LEDGER}. Positive stocks below one tonne still support refining. The annualised rate is not the fuel made over a stock-limited increment.`,
 })
 
 registerRule({
@@ -592,7 +602,7 @@ registerRule({
   units: 'MSP/yr',
   verification: 'confirmed',
   structure: ['FCT_Population.MaintenanceFacilities, MSPProduction, MaintProdStatus', 'the colony\'s production modifier'],
-  note: 'Each saved installation amount is converted to decimal before weighting and summation. The weighted maintenance facility sum is truncated once to a whole count before multiplying by the racial BP rate, 4 MSP per BP and the production modifier. Whether production is on and what the available minerals allow are applied separately to the output.',
+  note: 'The colony\'s maintenance facilities are added up in exact decimal arithmetic, each installation\'s amount times its maintenance value. The weighted maintenance facility sum is truncated once to a whole count before multiplying by the racial BP rate, 4 MSP per BP and the production modifier. Whether production is on and what the available minerals allow are applied separately to the output.',
 })
 
 registerRule({
@@ -601,8 +611,8 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['population.orbitalCensus', 'the colony\'s selected-race attribution'],
-  note: 'Maintenance supply production runs only while the shared surface plus orbital population census proves a positive population belonging to the selected race. An undecided census or race leaves actual output unavailable unless production is independently excluded.',
-  assumptions: ['The shared census holds saved positions and assignments fixed; population stays at its present level'],
+  note: 'Maintenance supply production runs only while the colony\'s surface and orbital population together is above 0 and the colony belongs to the selected race. Where the population or the colony\'s race cannot be read, the output is not known, unless production is switched off or the colony has less than one whole maintenance facility, which makes it 0.',
+  assumptions: ['Ark fleets stay at the colonies where the save has them; population stays at its present level'],
 })
 
 registerRule({
@@ -648,7 +658,7 @@ registerRule({
   units: 't, MSP/yr',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Commercial, Size, Cost, SupplyShip', 'FCT_Ship.MaintenanceState, MothershipID'],
-  note: 'What the ships of a location need maintained: classes that are not commercial and not in a military hangar (a supply ship is tried before those tests), a class\'s cost over 4 (its full cost while overhauling) a year. A ship the save does not describe is left out of the sums.',
+  note: 'The tonnage and yearly supplies of the ships a location maintains. A ship counts when its class is not commercial and it is not in a military hangar; a non-commercial supply ship counts whether it is in a hangar or not. Each needs a quarter of its class\'s cost in MSP a year, or the whole cost while it is overhauling. A ship the save does not describe is left out of the sums.',
   assumptions: ['A military class in no hangar is maintained where its fleet is', 'Ships in a training command and ships in a yard task are maintained like the rest'],
 })
 
@@ -658,7 +668,7 @@ registerRule({
   units: 'MSP/yr, t, years',
   verification: 'estimated',
   structure: ['FCT_Fleet.Xcor, Ycor, SystemID', 'FCT_ShipClass.Commercial, Size', 'FCT_Population maintenance columns', 'logistics.maintenancePool'],
-  note: 'Capacity, upkeep, net MSP and runway of the ships and colonies of one maintenance location, grouped as the game groups them. Ship upkeep is scaled by coverage. Runway divides the stock and supply ships\' stock by upkeep less the mineral-limited output from whole facility units; the production and stock results remain part of the estimate.',
+  note: 'Capacity, upkeep, net MSP and runway of the ships and colonies of one maintenance location, grouped as the game groups them. Ship upkeep is scaled by coverage. Runway divides the stock and supply ships\' stock by upkeep less the mineral-limited output from whole facility units. It is given only while the net is negative, and it is not known while the production or a stock is not known.',
   assumptions: ['Ships use the supplies of their location: its colonies, then its supply ships, then their own', 'A ship in a military hangar needs none'],
 })
 
@@ -678,7 +688,7 @@ registerRule({
   units: 'L/yr per ship',
   verification: 'confirmed',
   structure: ['FCT_ClassComponent and FCT_DamagedComponent (the undamaged harvester modules)', 'FCT_Race.FuelProduction', 'FCT_Ship.CurrentCrew, FCT_ShipClass.Crew', 'FCT_CommanderBonuses (Mining) and the naval admin chain', 'FCT_MineralDeposit.Accessibility of the body at the fleet\'s coordinates'],
-  note: 'Undamaged modules times the racial Fuel Production rate (not the component value) times commander and naval administration Mining bonuses, deposit accessibility, and crew share when short-crewed; fleets without command use the race root naval admin command.',
+  note: 'Undamaged modules times the racial Fuel Production rate (not the component value) times commander and naval administration Mining bonuses, deposit accessibility, and crew share when short-crewed; a fleet with no naval admin command uses the race\'s root command.',
 })
 
 registerRule({
@@ -687,6 +697,6 @@ registerRule({
   units: 'L',
   verification: 'confirmed',
   structure: ['logistics.harvesterOutput', 'FCT_Ship.Fuel and the undamaged FuelStorage components (FCT_ClassComponent, FCT_DamagedComponent)', 'FCT_MineralDeposit.Amount'],
-  note: 'Caps unconstrained harvester output over the chosen horizon by deposit Sorium reserves (2,000 litres per tonne) and remaining free room in undamaged fuel tanks.',
+  note: 'Caps unconstrained harvester output over the chosen horizon by the Sorium left in the deposit (2,000 litres per tonne) and the free room in undamaged fuel tanks.',
   assumptions: ['The deposit\'s accessibility holds over the horizon: it falls once less than half of the original amount is left, and that is not applied', 'Ships over one deposit take it in turn, so a body\'s total is held to the deposit and each ship\'s own figure is taken against all of it', 'The ship stays where it is, with its modules, crew and commanders, over the horizon'],
 })

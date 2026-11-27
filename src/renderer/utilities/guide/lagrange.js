@@ -8,13 +8,13 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
     cards: [
       {
         title: 'Map coordinates, zoom gestures, and system click',
-        body: 'Systems start at galactic map positions, with systems left at map origin placed beside a linked neighbour and unpositioned systems omitted. Wheel zooms, dragging pans, and clicking a system filters Planets and moons and Jump point infrastructure, clears search, and scrolls to Planets and moons.',
-        detail: 'Filtering keeps the current view switch in Planets and moons, so a system with only stable points appears empty under To stabilise until switched to Stable or All.',
+        body: 'Systems are drawn where the game\'s galactic map has them. A system the game left at the centre of its map is drawn beside a system it links to, and one with no position is left out. The wheel zooms and dragging pans. Clicking a system limits [[ui:Planets and moons]] and [[ui:Jump point infrastructure]] to it, clears the [[ui:Search]] and scrolls to [[ui:Planets and moons]].',
+        detail: 'Filtering keeps the current view switch in [[ui:Planets and moons]], so a system with only stable points appears empty under [[ui:To stabilise]] until switched to [[ui:Stable]] or [[ui:All]].',
         anchor: 'lagrange.map.canvas',
       },
       {
         title: 'Map legend and display scale',
-        body: 'Dot colour and size step with how many stable Lagrange points the system holds on a display scale, and ring borders mark systems with race colonies.',
+        body: 'A dot\'s colour and size change with the number of stable Lagrange points in its system; the scale is a display choice, not a game rule. A ring marks a system with colonies.',
         anchor: 'lagrange.map.legend',
       },
     ],
@@ -27,14 +27,14 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
     cards: [
       {
         title: 'View switch, colony filter, and search',
-        body: 'Switch between To stabilise, Stable, and All, filter to Systems with colonies, narrow by Search, or dismiss an active system filter chip.',
-        detail: 'Planets and moons of 0.25 Earth masses or more with no point yet appear in To stabilise; Stable and All also include lighter bodies that already hold a point. The top tile counts bodies holding at least one point rather than total distinct points.',
+        body: 'Switch between [[ui:To stabilise]], [[ui:Stable]], and [[ui:All]], filter to [[ui:Systems with colonies]], or narrow by [[ui:Search]].',
+        detail: 'Planets and moons of 0.25 Earth masses or more with no point yet appear in [[ui:To stabilise]]; [[ui:Stable]] and [[ui:All]] also include lighter bodies that already hold a point. The [[ui:Stable Lagrange points]] tile counts bodies holding at least one point rather than total distinct points.',
         anchor: 'lagrange.bodies.controls',
       },
       {
         title: 'Stabilisation time formula and table links',
-        body: 'Time takes 60 divided by square root of Earth masses in 30-day months, scaled by 2 minus the quickest usable ship captain Production bonus and class crew divided by crew aboard; rows link to Colonization Planner and Galaxy Map, and swap icons mark systems with two or more points.',
-        detail: 'Times model the race single quickest ship with an undamaged module, crew aboard, and Production bonus below 2, rather than multi-ship fleets which do not stack. Bonus scaling is an estimate not verified against a completed stabilisation. Saves store existing points rather than computing world-generation rules.',
+        body: 'Stabilisation time is 60 ÷ √(Earth masses) in 30-day months, scaled by (2 − captain Production bonus) and (class crew ÷ crew aboard) using the fastest usable ship. Rows link to [[ui:Colonization Planner]] and [[ui:Galaxy Map]]; a swap icon marks systems with two or more stable points where ships can jump in-system.',
+        detail: 'Times are for the race\'s quickest ship that has an undamaged module, a crew aboard and a Production bonus below 2; more ships in the same fleet do not shorten the time. How the bonus scales the time is an estimate that has not been checked against a finished stabilisation. Stable points are read from the save as they are; the page does not work out where the game generates them.',
         anchor: 'lagrange.bodies.table',
       },
     ],
@@ -43,12 +43,12 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
   {
     id: 'lagrange.ships',
     title: 'Stabilisation ships',
-    subtitle: 'Review active stabilisation-capable ships, captains, multipliers, and fleet activity.',
+    subtitle: 'See the ships with a stabilisation module, their captains, their time multipliers and what their fleets are doing.',
     cards: [
       {
-        title: 'Ships table and fleet activity resolution',
-        body: 'Compare captain Production bonuses, crew ratios, time multipliers, and current Lagrange or jump point work; click a fleet link to open Route Finder.',
-        detail: 'Where queued order indices are absent or tied, Doing lists every candidate starting order deterministically. Jump point stabilisation orders omit remaining time because order durations lack a known time unit, detailed in Jump point infrastructure. This panel hides when no ships exist or when required lookup data is withheld.',
+        title: 'Ships table and what each fleet is doing',
+        body: 'Compare captain Production bonuses, crew ratios, time multipliers, and current Lagrange or jump point work; click a fleet link to open [[ui:Route Finder & Distances]].',
+        detail: 'Where the save does not say which of a fleet\'s orders comes first, [[ui:Doing]] lists every order that could be first. A jump point stabilisation order shows no time left, because the unit of its stored time is not known; [[ui:Jump point infrastructure]] says more. The panel is hidden when the race has no ship with a stabilisation module, or when the save lacks what the table needs.',
         anchor: 'lagrange.ships.table',
       },
     ],
@@ -61,8 +61,8 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
     cards: [
       {
         title: 'Gates, salvos, and detection limits',
-        body: 'Check charted jump point gates, active race stabilisation orders, nearby minefields and buoys within 1 km per axis, and contacts detected at the point; click a link to inspect the point on the map.',
-        detail: 'Minefields and buoys count the race own stationary missile salvos near the point, treating two-stage missile designs as mines and leaving alien salvos under Detected contacts; probes lack a distinct save flag so no probe count is shown. Stabilisation orders omit remaining time because order time lacks a known unit. Earlier contacts mark detections last updated before the current game time.',
+        body: 'For each charted jump point the table shows whether it is a gate, the race\'s own stabilisation orders, the minefields and buoys within 1 km of it on each axis, and the contacts detected there. The link beside a point opens it on the [[ui:Galaxy Map]].',
+        detail: '[[ui:Minefields]] and [[ui:Buoys]] count the race\'s own stationary missile salvos at the point, each salvo once whatever missiles it holds: a salvo of a two-stage design counts as a mine, any other as a buoy. Salvos of other races are counted under [[ui:Detected (other races)]]. The save has no flag for a probe, so [[ui:Probes]] gives no count. A stabilisation order shows no time left, because the unit of its stored time is not known. Earlier contacts are detections last updated before the current game time.',
         anchor: 'lagrange.infrastructure.table',
       },
     ],

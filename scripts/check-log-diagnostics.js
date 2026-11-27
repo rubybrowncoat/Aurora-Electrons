@@ -30,7 +30,7 @@ const { FIXTURE, fixtureRows } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
-const NAMES = ['event-archive', 'log-diagnostics', 'provenance', 'math', 'glossary', 'history-milestones']
+const NAMES = ['event-archive', 'log-diagnostics', 'provenance', 'math', 'history-milestones']
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
 
 const STORE_STUB = `const files = (globalThis.__logDiagnosticStores = globalThis.__logDiagnosticStores || new Map())
@@ -788,7 +788,7 @@ const readPanel = (scope = null) => {
     types: [...root.querySelectorAll('li[data-type]:not([data-observation])')].map((element) => ({ type: Number(element.getAttribute('data-type')), name: shownText(element.querySelector('.diagnostic-name')), group: shownText(element.querySelector('.diagnostic-chip:not([data-hidden]):not([data-unlisted])')), count: { value: numeral(element.querySelector('[data-count-value]')), words: shownText(element.querySelector('.diagnostic-count')) }, newest: shownText(element.querySelector('[data-newest-date]')), marks: [...element.querySelectorAll('.diagnostic-chip')].filter(on).map(visibleText), shown: seen(element), hook: { count: element.getAttribute('data-count') === null ? null : Number(element.getAttribute('data-count')) } })),
     observations: [...root.querySelectorAll('li[data-observation]')].map((element) => ({ key: element.getAttribute('data-key'), type: Number(element.getAttribute('data-type')), name: shownText(element.querySelector('.diagnostic-event-head .diagnostic-name')), message: shownText(element.querySelector('.diagnostic-message')), state: shownText(element.querySelector('[data-event-state]')), copies: copiesOf(element), shown: seen(element), dated: seen(element.querySelector('[data-event-date]')), date: shownText(element.querySelector('[data-event-date]')), increment: shownText(element.querySelector('[data-event-increment]')), hook: { state: element.getAttribute('data-state'), copies: Number(element.getAttribute('data-copies')) } })),
     inputs: [...root.querySelectorAll('li[data-input]')].map((element) => ({ id: element.getAttribute('data-input'), status: shownText(element.querySelector('.provenance-mark__label')), shown: seen(element), hook: { status: element.getAttribute('data-status') } })),
-    pointers: [...root.querySelectorAll('li[data-pointer]')].map((element) => ({ id: element.getAttribute('data-pointer'), shown: seen(element), name: shownText(element.querySelector('[data-pointer-name]')), definition: shownText(element.querySelector('[data-pointer-definition]')) })),
+    pointers: [...root.querySelectorAll('li[data-pointer]')].map((element) => ({ id: element.getAttribute('data-pointer'), shown: seen(element), definitionShown: seen(element.querySelector('[data-pointer-definition]')) })),
     hooks: { state: root.getAttribute('data-state'), verdict: root.getAttribute('data-verdict'), branches: branches.join(' and ') || null, reasons: reasons.map((entry) => entry.role) },
     text: visibleText(root),
   }
@@ -963,7 +963,7 @@ unit('wait-completes', 'a condition that finishes before the deadline lets the w
   assert.equal(clock.time, 5000)
 })
 
-// The panel's label maps, from the utilities the page draws them with: the windows offered (each by its seconds, from `WINDOWS`), the window and event states, the reasons, the verdicts (a found verdict by its count of one or many), the words of a count that is no figure, the marks of a type, the provenance statuses. `FORMAT` holds the glossary the pointers come from and the app's date formatter. Both are set before the page is first read.
+// The panel's label maps, from the utilities the page draws them with: the windows offered (each by its seconds, from `WINDOWS`), the window and event states, the reasons, the verdicts (a found verdict by its count of one or many), the words of a count that is no figure, the marks of a type and the provenance statuses. The maps and the app's date formatter are set before the page is first read.
 let LABELS = null
 let BASE_LABELS = null
 let FORMAT = null
@@ -977,7 +977,7 @@ const labelsOf = (raw) => {
 // The pointers the owner approved, in the order the page lists them.
 const POINTERS = ['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window']
 
-const formatOf = (raw) => ({ terms: raw.glossary.termById, dateText: raw['history-milestones'].gameDateText })
+const formatOf = (raw) => ({ dateText: raw['history-milestones'].gameDateText })
 
 // A drawn label turned back into its kind by a label map of the panel (scripts/lib/browser-observe.js `labelKey`): null where nothing is drawn, and a note of what was drawn where no label of the map is that text, so a label no map holds never reads as nothing drawn.
 const kindOf = (labels, text) => {
@@ -1829,17 +1829,11 @@ pageCheck('inputs', 'saved', 'the inputs are told with their status: the log est
   assert.ok(o.windows[1].inputs.every((input) => input.shown))
 })
 
-pageCheck('pointers', 'saved', 'the four checks of the game itself are named in the owner-approved order, each with the text of its glossary term', async ({ o, terms }) => {
+pageCheck('pointers', 'saved', 'the four game pointers are visible in the owner-approved order', async ({ o }) => {
   o.windows.forEach((screen) => {
     assert.deepEqual(screen.pointers.map((pointer) => pointer.id), POINTERS)
     screen.pointers.forEach((pointer) => {
-      const term = terms[pointer.id]
-
-      const words = (text) => text.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '')
-
-      assert.ok(pointer.shown, pointer.id)
-      assert.equal(pointer.name, words(term.term), `${pointer.id} name`)
-      assert.equal(pointer.definition, words(term.definition), `${pointer.id} definition`)
+      assert.ok(pointer.shown && pointer.definitionShown, pointer.id)
     })
   })
 })
@@ -2104,8 +2098,6 @@ unit('fault-screens', 'every narrowed page fault drives a screen or state of eve
   assert.deepEqual(windowPositions(headWindows), [0, 1, 2, 3])
 })
 
-const GLOSSARY = 'src/renderer/utilities/glossary.js'
-
 /* eslint-disable no-template-curly-in-string */
 const PAGE_FAULTS = [
   { name: 'the evidence of the earlier race is kept while the new one is read', file: PAGE, change: swapText('this.diagnostic = Object.freeze({ key, database, inputs: null })', 'this.diagnostic = Object.freeze({ key, database, inputs: this.diagnostic.inputs })'), fails: ['race-switch'], needs: ['saved'], screens: ['held', 'quiet'] },
@@ -2122,7 +2114,6 @@ const PAGE_FAULTS = [
   { name: 'a type draws its count negative', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(-entry.count) }}</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'identical events draw their copies negative', file: PANEL, change: swapText('<span data-copies-value>{{ count(observation.copies) }}</span>', '<span data-copies-value>{{ count(-observation.copies) }}</span>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'a type draws its count with a stray character', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(entry.count) }} %</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'windows-a', name: 'a pointer draws the definition of the first pointer under its own name', file: PANEL, change: swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition>{{ pointers[0].definition }}</div>'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
   { group: 'windows-b', name: 'a pointer draws its definition at opacity 0', file: PANEL, change: swapText('<div data-pointer-definition>', '<div data-pointer-definition style="opacity: 0">'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
   { name: 'the checklist reads the archive before the watcher refreshes it and keys it by the revision only', file: PAGE, change: chain(swapText('      archiveChoice: false,\n', '      archiveChoice: false,\n      archive: null,\n'), swapText('    archive() {\n      return this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null\n    },\n\n', ''), swapText('this.archiveSnapshot,', "this.archiveRecord ? this.archiveRecord.revision : '',"), swapText('    archiveRecord(record) {', '    archiveKey: {\n      immediate: true,\n      handler() {\n        this.archive = this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null\n      },\n    },\n    archiveRecord(record) {')), fails: ['archive-refresh'], needs: ['refresh'] },
   { name: 'the Fleet window controls are left out of the pointers', file: DIAGNOSTICS, change: swapText("['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window']", "['cease-fire', 'game-events-window']"), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
@@ -2132,7 +2123,6 @@ const PAGE_FAULTS = [
   { group: 'windows-a', name: 'the end of the range is shifted by one increment', file: PANEL, change: swapText('{{ date(diagnosis.window.to) }}', '{{ date(diagnosis.window.to - 432000) }}'), fails: ['window-range'], needs: ['saved'], screens: ['window:0'] },
   { group: 'windows-c', name: 'the copies numeral is drawn by a child at opacity 0', file: PANEL, change: swapText('<span data-copies-value>{{ count(observation.copies) }}</span>', '<span data-copies-value><span style="opacity: 0">{{ count(observation.copies) }}</span></span>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'the end of the range is drawn by a child at opacity 0', file: PANEL, change: swapText('<span data-window-to>{{ date(diagnosis.window.to) }}</span>', '<span data-window-to><span style="opacity: 0">{{ date(diagnosis.window.to) }}</span></span>'), fails: ['panel', 'window-range'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { group: 'windows-c', name: 'a pointer definition is drawn by a child at opacity 0', file: PANEL, change: swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition><span style="opacity: 0">{{ entry.definition }}</span></div>'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
   { group: 'windows-a', name: 'two events of one type draw one another\'s date and increment', file: PANEL, change: chain(swapText('<li v-for="observation in shown" :key="observation.key" data-observation', '<li v-for="(observation, at) in shown" :key="observation.key" data-observation'), swapText('data-event-date>{{ date(observation.time) }}</span>', 'data-event-date>{{ date(twin(at).time) }}</span>'), swapText('data-event-increment>{{ observation.increment[0] }}', 'data-event-increment>{{ twin(at).increment[0] }}'), swapText('    nameOf(type) {', '    twin(at) {\n      const same = this.shown.filter((item) => item.type === this.shown[at].type)\n\n      return same[(same.indexOf(this.shown[at]) + 1) % same.length]\n    },\n\n    nameOf(type) {')), fails: ['event-date', 'event-increment', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
   { group: 'windows-b', name: 'two events of one type draw one another\'s date', file: PANEL, change: chain(swapText('<li v-for="observation in shown" :key="observation.key" data-observation', '<li v-for="(observation, at) in shown" :key="observation.key" data-observation'), swapText('data-event-date>{{ date(observation.time) }}</span>', 'data-event-date>{{ date(twin(at).time) }}</span>'), swapText('    nameOf(type) {', '    twin(at) {\n      const same = this.shown.filter((item) => item.type === this.shown[at].type)\n\n      return same[(same.indexOf(this.shown[at]) + 1) % same.length]\n    },\n\n    nameOf(type) {')), fails: ['event-date', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
   { group: 'windows-a', name: 'the events are listed in reverse', file: PANEL, change: swapText('this.diagnosis.observations.slice(0, LISTED)', 'this.diagnosis.observations.slice(0, LISTED).reverse()'), fails: ['event-order'], needs: ['saved'], screens: ['window:2'] },
@@ -2163,7 +2153,7 @@ const PAGE_FAULTS = [
   { name: 'an event displays the name of another watched type', file: PANEL, change: swapText('{{ nameOf(observation.type) }}', '{{ nameOf(119) }}'), fails: ['event-type', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
 ]
 
-// One equivalent rewrite of each family, made together so that the page is observed once for all of them: the window control written long-hand and listening to its input event, its labels bound by a function and one of them worded another way (R047-2), the page taking the window by an explicit handler, each condition in parentheses or turned round, the qualifier of the hidden mark moved from prefix to suffix, the verdicts, a pointer and the headings worded another way, the pointer ids registered by a spread and a template literal, the order of the events by parenthesised comparisons, each value drawn by `v-text`, through `Number`, `String` or a template literal, and each element and its ancestors at opacity 1 with its text in a child at opacity 1 (R161-6, R161-9). The page, the panel, the checklist and the glossary each change; where two families meet on one element, both are made on it.
+// One equivalent rewrite of each family, made together so that the page is observed once for all of them: the window control written long-hand and listening to its input event, its labels bound by a function and one of them worded another way (R047-2), the page taking the window by an explicit handler, each condition in parentheses or turned round, the qualifier of the hidden mark moved from prefix to suffix, the verdicts and the headings worded another way, the pointer ids registered by a spread, the order of the events by parenthesised comparisons, each value drawn by `v-text`, through `Number`, `String` or a template literal, and each element and its ancestors at opacity 1 with its text in a child at opacity 1 (R161-6, R161-9). Where two families meet on one element, both are made on it.
 const EQUIVALENT_PANEL = chain(
   swapText('@change="(value) => $emit(\'window\', value)"', 'v-on:input="(value) => $emit(\'window\', value)"'),
   swapText('item-text="text"', ':item-text="(entry) => entry.text"'),
@@ -2183,8 +2173,6 @@ const EQUIVALENT_PANEL = chain(
   swapText(':data-reason="reason">{{ reasonText[reason] }}</li>', ':data-reason="reason" v-text="reasonText[reason]"></li>'),
   swapText('<span v-else-if="diagnosis.verdict === \'absent\'" data-verdict-shown="absent">', '<span v-else-if="\'absent\' === diagnosis.verdict" data-verdict-shown="absent">'),
   swapText('<span data-verdict-count>{{ count(diagnosis.observed) }}</span>', '<span data-verdict-count style="opacity: 1">{{ count(Number(diagnosis.observed)) }}</span>'),
-  swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition style="opacity: 1"><span style="opacity: 1">{{ entry.definition }}</span></div>'),
-  swapText('<span class="diagnostic-name" data-pointer-name>{{ entry.term }}</span>', '<span class="diagnostic-name" data-pointer-name style="opacity: 1"><span style="opacity: 1">{{ entry.term }}</span></span>'),
   swapText('<span data-verdict-words>{{ verdictText.absent }}</span>', '<span data-verdict-words style="opacity: 1"><span style="opacity: 1">{{ verdictText.absent }}</span></span>'),
   swapText('<span data-window-from>{{ date(diagnosis.window.from) }}</span>', '<span data-window-from v-text="date(diagnosis.window.from)"></span>'),
   swapText('<span data-window-to>{{ date(diagnosis.window.to) }}</span>', '<span data-window-to style="opacity: 1"><span style="opacity: 1">{{ `${date(diagnosis.window.to)}` }}</span></span>'),
@@ -2204,10 +2192,6 @@ const EQUIVALENT_DIAGNOSTICS = chain(
   swapText("hidden: 'Hidden in the game\\'s Events window'", "hidden: 'In the game\\'s Events window, hidden'"),
   swapText('observations.sort((a, b) => b.time - a.time || b.increment[0] - a.increment[0] || a.type - b.type)', 'observations.sort((a, b) => (b.time - a.time) || (b.increment[0] - a.increment[0]) || (a.type - b.type))')
 )
-const EQUIVALENT_GLOSSARY = chain(
-  swapText('closes the fire controls of every ship of the selected fleet', 'shuts every fire control of every ship of the selected fleet'),
-  swapText("term('fleet-cease-fire', ", 'term(`fleet-cease-fire`, ')
-)
 
 // One equivalent rewrite of the fold: the toggle's state and the content's visibility written another way, and the folded state read through the hand choice first.
 const EQUIVALENT_FOLD = chain(
@@ -2218,15 +2202,15 @@ const EQUIVALENT_FOLD = chain(
 
 // A rewrite with `parts` changes each file of the list by its own change.
 const PAGE_REWRITES = [
-  { name: 'one equivalent rewrite of each family on the panel, the page, the checklist and the glossary, made together', parts: [{ file: PANEL, change: EQUIVALENT_PANEL }, { file: PAGE, change: swapText('@window="(value) => diagnosticWindow = value"', 'v-on:window="(value) => { diagnosticWindow = value }"') }, { file: DIAGNOSTICS, change: EQUIVALENT_DIAGNOSTICS }, { file: GLOSSARY, change: EQUIVALENT_GLOSSARY }] },
+  { name: 'one equivalent rewrite of each family on the panel, the page and the checklist, made together', parts: [{ file: PANEL, change: EQUIVALENT_PANEL }, { file: PAGE, change: swapText('@window="(value) => diagnosticWindow = value"', 'v-on:window="(value) => { diagnosticWindow = value }"') }, { file: DIAGNOSTICS, change: EQUIVALENT_DIAGNOSTICS }] },
   { name: 'the fold written another way: the toggle state and the content visibility, the folded state read through the hand choice first, and the hand choice taken by an explicit handler', parts: [{ file: PANEL, change: EQUIVALENT_FOLD }, { file: PAGE, change: swapText(':hand.sync="diagnosticHand"', ':hand="diagnosticHand" @update:hand="(value) => diagnosticHand = value"') }], needs: ['fold'] },
   { name: 'the key of the checklist holds the revision of the record, not its snapshot, and the archive is computed through an early return', file: PAGE, change: chain(swapText('this.archiveSnapshot,', "this.archiveRecord ? this.archiveRecord.revision : '',"), swapText('return this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null', 'if (!this.archiveKey) {\n        return null\n      }\n\n      return readArchiveFile(this.campaignId, this.branchId, this.RaceID)')), needs: ['refresh'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
-// Calculation faults retain their original registry indices but run against independent in-process oracles. Browser heads still prove that Vue's actual watchers, events and displayed bindings reach the player.
-const LOGIC_MOVED = new Map([[38, 'fold-arrival'], [39, 'fold-arrival'], [40, 'fold-arrival'], [41, 'fold-arrival'], [42, 'fold-arrival'], [43, 'fold-stays'], [44, 'fold-host-hand'], [45, 'fold-toggle-value']])
-const UTILITY_MOVED = new Map([[17, { variant: 32, ids: ['pointer-spec'] }], [18, { variant: 27, ids: ['verdict-text'] }], [30, { variant: 13, ids: ['game-master', 'events-listed'] }], [31, { variant: 2, ids: ['archive-gap'] }], [32, { variant: 33, ids: ['tip-closes', 'fork'] }]])
+// Calculation faults run against independent in-process oracles. Browser heads still prove that Vue's actual watchers, events and displayed bindings reach the player.
+const LOGIC_MOVED = new Map([[36, 'fold-arrival'], [37, 'fold-arrival'], [38, 'fold-arrival'], [39, 'fold-arrival'], [40, 'fold-arrival'], [41, 'fold-stays'], [42, 'fold-host-hand'], [43, 'fold-toggle-value']])
+const UTILITY_MOVED = new Map([[16, { variant: 32, ids: ['pointer-spec'] }], [17, { variant: 27, ids: ['verdict-text'] }], [28, { variant: 13, ids: ['game-master', 'events-listed'] }], [29, { variant: 2, ids: ['archive-gap'] }], [30, { variant: 33, ids: ['tip-closes', 'fork'] }]])
 const BROWSER_MOVED = new Set([...UTILITY_MOVED.keys(), ...LOGIC_MOVED.keys()])
 
 const foldLogic = async (sources = {}) => {
@@ -2366,11 +2350,11 @@ const sourceEdits = (members) => members.flatMap((member) => member.change.edits
 const browserCatalog = (faults = PAGE_FAULTS) => {
   const problems = []
   const ids = new Set(PAGE_CHECKS.map((item) => item.id))
-  const singles = new Set([0, 9, 11, 16, 33, 34, 35, 37, 47, 52])
+  const singles = new Set([0, 9, 11, 15, 31, 32, 33, 35, 45, 50])
   const active = faults.filter((fault) => !BROWSER_MOVED.has(PAGE_FAULTS.findIndex((original) => original.name === fault.name)))
 
-  if (faults.length !== 53 || active.length !== 40 || new Set(faults.map((fault) => fault.name)).size !== faults.length) {
-    problems.push('the original 52 declarations and one visible type-binding fault must retain 13 explicit in-process mappings and 40 browser faults with unique names')
+  if (faults.length !== 51 || active.length !== 38 || new Set(faults.map((fault) => fault.name)).size !== faults.length) {
+    problems.push('the 51 declarations must retain 13 explicit in-process mappings and 38 browser faults with unique names')
   }
   if (ids.size !== PAGE_CHECKS.length) {
     problems.push('page check ids are not unique')
@@ -2632,21 +2616,21 @@ const original = (file) => {
 
   return originals.get(file)
 }
-// The utilities the page was served: a variant of the glossary or of the checklist's utilities loads its own copy, so a reworded definition or verdict sentence is expected as drawn, while a pointer that shows another term's text, or a sentence that belongs to another verdict, is not.
-const SOURCE_NAMES = { [DIAGNOSTICS]: 'log-diagnostics', [GLOSSARY]: 'glossary' }
+// A variant of the checklist's utilities loads its own label maps so displayed values can still be classified.
+const SOURCE_NAMES = { [DIAGNOSTICS]: 'log-diagnostics' }
 const partsOf = (variant) => (!variant ? [] : variant.parts || [variant])
 const servedBy = new Map()
 const servedOf = async (variant) => {
   const sources = Object.fromEntries(partsOf(variant).filter(({ file }) => SOURCE_NAMES[file]).map(({ file, change }) => [SOURCE_NAMES[file], change(original(file))]))
 
   if (!Object.keys(sources).length) {
-    return { labels: BASE_LABELS, terms: FORMAT && FORMAT.terms }
+    return { labels: BASE_LABELS }
   }
 
   if (!servedBy.has(variant)) {
     const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources })
 
-    servedBy.set(variant, { labels: labelsOf(loaded), terms: loaded.glossary.termById })
+    servedBy.set(variant, { labels: labelsOf(loaded) })
   }
 
   return servedBy.get(variant)

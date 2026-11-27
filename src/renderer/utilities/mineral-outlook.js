@@ -23,7 +23,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['DIM_PlanetaryInstallation.MiningProductionValue, Workers, CivilianInstallation', 'FCT_PopulationInstallations.Amount', 'FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility', 'FCT_Population.Efficiency, UnrestPoints', 'FCT_SystemBody.RadiationLevel', 'DIM_PopPoliticalStatus.ProductionMod', 'FCT_Commander, FCT_CommanderBonuses'],
-  note: 'Yearly tonnage mined by a colony\'s mines from a deposit at current accessibility. Manned mines scale with colony efficiency, stability, and political status; automated mines and civilian complexes do not; radiation, governor, and quarter-weighted sector bonuses scale all installations. Each installation pool is rounded down to whole units.',
+  note: 'Yearly tonnage mined by a colony\'s mines from a deposit at current accessibility. Manned mines scale with colony efficiency, stability, and political status; automated mines and civilian complexes do not; radiation, the governor\'s Mining bonus and a quarter of the sector commander\'s scale every kind of mine. The capacity of each kind of mine is rounded down to a whole number.',
 })
 
 registerRule({
@@ -32,7 +32,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_ShipClass.MiningModules, Crew', 'FCT_Ship.CurrentCrew', 'FCT_Race.MineProduction, MaximumOrbitalMiningDiameter', 'FCT_MineralDeposit.Accessibility', 'FCT_SystemBody.Radius', 'FCT_Commander, FCT_CommanderBonuses', 'FCT_NavalAdminCommand'],
-  note: 'Estimated yearly tonnage mined by an orbital miner: active mining modules times race mine production, commander and naval-admin Mining bonuses, crew ratio, and deposit accessibility, provided the body diameter does not exceed the orbital mining limit. Class module counts are used without subtracting damaged modules, and estimates below half-mined may read slightly low.',
+  note: 'Estimated yearly tonnage mined by an orbital miner: mining modules times race mine production, commander and naval-admin Mining bonuses, crew ratio, and deposit accessibility, provided the body diameter does not exceed the orbital mining limit. Class module counts are used without subtracting damaged modules, and on a deposit mined below half of its original amount the estimate may read slightly low.',
 })
 
 registerRule({
@@ -41,7 +41,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['the colonies\' and orbital miners\' rows of one deposit or mineral'],
-  note: 'The sum of the rates of the colonies and orbital miners on one deposit, or of one mineral\'s deposits: as strong as the weakest rate summed, and unavailable while one of them is.',
+  note: 'The sum of the rates of the colonies and orbital miners on one deposit, or of one mineral\'s deposits: as certain as the least certain rate in the sum, and unavailable while any of them is.',
 })
 
 registerRule({
@@ -50,7 +50,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_RaceMineralData.MineralID, MineralDataType, Amount, Time', 'FCT_Game.GameTime'],
-  note: 'Annual production or use over the chosen ledger window, scaled to 365 days and adding unlogged mining where colonies buy civilian output for mass-driver export; inter-colony transfers are excluded. Saves without a ledger estimate output from active mines and model use across industry queues, refineries, maintenance, and shipyards, excluding ground training.',
+  note: 'Annual production or use over the chosen ledger window, scaled to 365 days and adding unlogged mining where colonies buy civilian output for mass-driver export; inter-colony transfers are excluded. For a save without a ledger, production is the output of the mines, and use is modelled from the industry queue, the refineries, the maintenance facilities and the shipyards; ground unit training is not counted.',
   assumptions: ['the rate of the ledger window holds for a year'],
 })
 
@@ -60,7 +60,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['production and use of the same mineral'],
-  note: 'A mineral\'s yearly production less its use, each at the rate of the ledger window.',
+  note: 'A mineral\'s yearly production less its use, each at the rate of the ledger window, or as modelled when the save has no ledger.',
 })
 
 registerRule({
@@ -78,8 +78,7 @@ registerRule({
   units: '',
   verification: 'assumed',
   structure: ['the mineral\'s runway, production and use'],
-  note: `The planner's own bands over the runway: critical under ${CRITICAL_RUNWAY_YEARS} years, a warning under ${WARNING_RUNWAY_YEARS}, otherwise falling; a mineral that holds or grows is growing, and one with no production or use is idle. The bands are a planning choice, not a game rule.`,
-  assumptions: [`a runway under ${CRITICAL_RUNWAY_YEARS} years is critical and under ${WARNING_RUNWAY_YEARS} a warning`],
+  note: `The page's own bands over the runway: critical under ${CRITICAL_RUNWAY_YEARS} years, a warning under ${WARNING_RUNWAY_YEARS}, otherwise falling; a mineral that holds or grows is growing, and one with no production or use shows No activity. The bands are a planning choice, not a game rule.`,
 })
 
 registerRule({
@@ -88,8 +87,8 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_MineralDeposit.Amount, Accessibility, HalfOriginalAmount, OriginalAcc', 'the deposit\'s mining rate'],
-  note: 'Projected deposit lifetime assuming fixed mining capacity: output stays flat above half the original deposit, then declines toward 0.1 accessibility without per-increment rounding. Ground surveys can raise accessibility without updating original tonnage.',
-  assumptions: ['Mining capability and other flows hold; decline is continuous, not an increment-by-increment extractor replay', 'Per-increment accessibility rounding is omitted; no proven error bound is established'],
+  note: 'Projected deposit lifetime assuming fixed mining capacity: output stays flat above half the original deposit, then falls as accessibility drops toward 0.1. Ground surveys can raise accessibility without updating original tonnage.',
+  assumptions: ['Mining capability and other flows hold; the decline is worked as a smooth curve, not replayed increment by increment for each mine', 'Per-increment accessibility rounding is omitted; no error bound is proven'],
 })
 
 registerRule({
@@ -98,8 +97,8 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['the mineral\'s stock and cargo in transit', 'its deposits\' forecasts', 'its other production and its use'],
-  note: 'Projected mineral stockpile assuming current mining capacity, other income, and total use remain constant, using continuous deposit decline without per-increment rounding.',
-  assumptions: ['Mining capability, other production and all use stay fixed', 'Continuous aggregate decline omits per-increment, per-extractor rounding and has no proven error bound'],
+  note: 'The stockpile over the coming years: today\'s stock and minerals in transit, plus what the mines deliver as their deposits run down, plus other production less use at today\'s rates.',
+  assumptions: ['Mining capability, other production and all use stay fixed', 'The deposits decline along a smooth curve, without the game\'s rounding for each increment and each mine, and no error bound is proven'],
 })
 
 registerRule({
@@ -108,8 +107,8 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProjectID, Pause, Amount, ProdPerUnit, Percentage, Queue, <mineral>', 'each colony\'s production capacity (production.populationCapacity)', 'FCT_Game.MinConstructionPeriod'],
-  note: 'Estimated mineral demand from queued and active industrial projects across complete minimum construction periods in the next year, assuming unlimited input minerals, fuel, and conversion installations.',
-  assumptions: ['The minimum construction period, capacities and project shares stay fixed for the year', 'Input minerals, fuel and conversion-source installations are unlimited: this is capacity demand, not a stock-constrained completion prediction', 'No project is added; the final incomplete increment of the year is not counted'],
+  note: 'Estimated mineral demand from queued and active industrial projects across complete minimum construction periods in the next year.',
+  assumptions: ['The minimum construction period, capacities and project shares stay fixed for the year', 'Input minerals, fuel and conversion-source installations are unlimited: the figure is what the capacity would use, not a forecast of what the stock lets finish', 'No project is added; the final incomplete increment of the year is not counted'],
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)

@@ -3,8 +3,7 @@
     <load-state class="mb-0" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!loaded" @retry="retryFailedInputs" />
 
     <template v-if="loaded">
-      <div data-guide-host>
-        <section-guide topic="map.toolbar" />
+      <div data-guide-host="toolbar">
         <div class="toolbar">
           <div v-guide-anchor="'map.toolbar.layers'" class="toolbar__layers">
             <div class="tool tool--find">
@@ -53,7 +52,7 @@
                 <div v-if="groupList.length" class="mt-4">
                   <div class="caption text--secondary">Clusters, which stay together ahead of the choices above</div>
                   <div v-for="group in groupList" :key="group.index" class="group-row">
-                    <help-tooltip :text="group.title" :disabled="!group.title"><template #activator="{ on, attrs }"><span class="body-2 text-truncate" v-bind="attrs" v-on="on"><v-icon x-small :color="group.color" class="mr-1">mdi-circle</v-icon>{{ group.name }} ({{ group.systems }})</span></template></help-tooltip>
+                    <help-tooltip :text="group.title" :disabled="!group.title" dedicated><template #activator="{ on, attrs }"><span class="body-2 text-truncate" v-bind="attrs" v-on="on"><v-icon x-small :color="group.color" class="mr-1">mdi-circle</v-icon>{{ group.name }} ({{ group.systems }})</span></template></help-tooltip>
                     <help-tooltip :text="`Delete the ${group.name}`"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Delete the ${group.name}`" v-bind="attrs" v-on="on" @click="dropGroup(group.index)"><v-icon x-small>mdi-close</v-icon></v-btn></template></help-tooltip>
                   </div>
                 </div>
@@ -77,24 +76,25 @@
                 <div class="caption text--secondary mt-2">{{ linkLengthHint }}<provenance-mark v-if="linkLengthRule" :rule="linkLengthRule" /></div>
                 <div v-if="linkLengthGaps" class="caption text--secondary mt-2">{{ linkLengthGaps }}</div>
                 <div class="free-actions">
-                  <help-tooltip text="A force-directed layout that keeps linked systems close"><template #activator="{ on, attrs }"><v-btn outlined small :disabled="linkLength === 'galactic'" v-bind="attrs" v-on="on" @click="applyForces">Forces</v-btn></template></help-tooltip>
-                  <help-tooltip text="Shakes the map loose and separates the systems"><template #activator="{ on, attrs }"><v-btn outlined small v-bind="attrs" v-on="on" @click="scramble">Scramble</v-btn></template></help-tooltip>
+                  <help-tooltip prose="A force-directed layout that keeps linked systems close"><template #activator="{ on, attrs }"><v-btn outlined small :disabled="linkLength === 'galactic'" v-bind="attrs" v-on="on" @click="applyForces">Forces</v-btn></template></help-tooltip>
+                  <help-tooltip prose="Shakes the map loose and separates the systems"><template #activator="{ on, attrs }"><v-btn outlined small v-bind="attrs" v-on="on" @click="scramble">Scramble</v-btn></template></help-tooltip>
                 </div>
-                <div class="caption text--secondary mt-2">Forces don't take galactic distances.</div>
+                <div class="caption text--secondary mt-2"><ui-prose text="[[ui:Forces]] don't take [[ui:Galactic distance]]." /></div>
               </v-card>
             </v-menu>
-            <help-tooltip text="Put every system back where the save has it"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !movedIds.length" v-bind="attrs" v-on="on" @click="revertPositions"><v-icon small left>mdi-undo</v-icon>Revert</v-btn></template></help-tooltip>
-            <help-tooltip text="The life pods and wrecks in the known systems, with a status for each"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !systemRows.length" data-recovery-open v-bind="attrs" v-on="on" @click="openRecovery"><v-icon small left>mdi-lifebuoy</v-icon>Recovery</v-btn></template></help-tooltip>
+            <help-tooltip prose="Put every system back where the save has it"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !movedIds.length" v-bind="attrs" v-on="on" @click="revertPositions"><v-icon small left>mdi-undo</v-icon>Revert</v-btn></template></help-tooltip>
+            <help-tooltip prose="The life pods and wrecks in the known systems, with a status for each"><template #activator="{ on, attrs }"><v-btn outlined :disabled="!!busy || !systemRows.length" data-recovery-open v-bind="attrs" v-on="on" @click="openRecovery"><v-icon small left>mdi-lifebuoy</v-icon>Recovery</v-btn></template></help-tooltip>
             <v-btn outlined color="primary" :disabled="!!busy || !movedIds.length" @click="saveDialog = true"><v-icon small left>mdi-content-save-outline</v-icon>Save positions<span v-if="movedIds.length">&nbsp;({{ movedIds.length }})</span></v-btn>
           </div>
         </div>
+        <section-guide topic="map.toolbar" />
       </div>
 
-      <v-card class="panel map-card" data-summary="Explore known systems and jump links, coloured by the selected measure with markers chosen in Show." elevation="1">
+      <v-card class="panel map-card" data-summary="Explore known systems and jump links, coloured by the selected measure with the markers chosen for the map." elevation="1">
         <div class="panel-head">
           <span v-guide-anchor="'map.galaxy.legend'" class="legend">
             <span v-for="(row, index) in legendRows" :key="index" class="legend-row">
-              <help-tooltip v-for="(item, position) in row" :key="`${position}-${item.kind}-${item.label}`" :text="item.title" :disabled="!item.title">
+              <help-tooltip v-for="(item, position) in row" :key="`${position}-${item.kind}-${item.label}`" :text="item.title" :disabled="!item.title" dedicated>
                 <template #activator="{ on, attrs }">
                   <span class="legend-item" :class="{ 'legend-item--heading': item.kind === 'heading', 'text--secondary': item.kind === 'note' }" v-bind="attrs" v-on="on">
                     <span v-if="item.kind === 'ring'" class="dot dot-ring" :style="{ borderColor: item.color, borderStyle: item.style || 'solid', borderWidth: item.width && `${item.width}px` }" />
@@ -128,9 +128,9 @@
             <div ref="minimap" class="map-minimap" @pointerdown="fitted = false" />
             <div class="map-controls">
               <help-tooltip :text="centreLabel"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="centreLabel" :disabled="!systemRows.length" v-bind="attrs" v-on="on" @click="focusOrigin"><v-icon small>{{ panelSystem ? 'mdi-crosshairs' : 'mdi-crosshairs-gps' }}</v-icon></v-btn></template></help-tooltip>
-              <help-tooltip text="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" :disabled="!systemRows.length" v-bind="attrs" v-on="on" @click="fitView"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
-              <help-tooltip :text="lockLabel"><template #activator="{ on, attrs }"><v-btn icon small :color="locked ? 'primary' : undefined" :aria-pressed="String(locked)" :aria-label="lockLabel" v-bind="attrs" v-on="on" @click="toggleLock"><v-icon small>{{ locked ? 'mdi-lock' : 'mdi-lock-open-variant-outline' }}</v-icon></v-btn></template></help-tooltip>
-              <help-tooltip text="Export as PNG"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Export as PNG" :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on" @click="exportPng"><v-icon small>mdi-camera</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip prose="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" :disabled="!systemRows.length" v-bind="attrs" v-on="on" @click="fitView"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip :prose="lockLabel"><template #activator="{ on, attrs }"><v-btn icon small :color="locked ? 'primary' : undefined" :aria-pressed="String(locked)" :aria-label="lockLabel" v-bind="attrs" v-on="on" @click="toggleLock"><v-icon small>{{ locked ? 'mdi-lock' : 'mdi-lock-open-variant-outline' }}</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip prose="Export as PNG"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Export as PNG" :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on" @click="exportPng"><v-icon small>mdi-camera</v-icon></v-btn></template></help-tooltip>
             </div>
             <div v-if="busy || quality" class="map-status caption">
               <template v-if="busy">
@@ -155,7 +155,7 @@
                 <template v-for="fact in panelFacts">
                   <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
                   <dd :key="`${fact.label}-value`">
-                    <help-tooltip v-if="fact.action" :text="fact.title" :disabled="!fact.title"><template #activator="{ on, attrs }"><a v-bind="attrs" v-on="on" @click="fact.action">{{ fact.value }}</a></template></help-tooltip>
+                    <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" v-on="on" @click="fact.action">{{ fact.value }}</a></template></help-tooltip>
                     <template v-else>{{ fact.value }}</template>
                     <provenance-mark v-if="fact.result" :result="fact.result" />
                   </dd>
@@ -197,7 +197,7 @@
                 <div class="subtitle-1 font-weight-medium">{{ selectedRows.length }} systems selected</div>
                 <v-btn icon small aria-label="Close" @click="clearSelection"><v-icon small>mdi-close</v-icon></v-btn>
               </div>
-              <help-tooltip :text="selectedNames.title" :disabled="!selectedNames.title || selectedNames.title === selectedNames.text"><template #activator="{ on, attrs }"><div class="body-2" v-bind="attrs" v-on="on">{{ selectedNames.text }}</div></template></help-tooltip>
+              <help-tooltip :text="selectedNames.title" :disabled="!selectedNames.title || selectedNames.title === selectedNames.text" dedicated><template #activator="{ on, attrs }"><div class="body-2" v-bind="attrs" v-on="on">{{ selectedNames.text }}</div></template></help-tooltip>
               <div v-if="selectedClusters" class="caption text--secondary mt-1">{{ selectedClusters }}</div>
               <div class="side-actions">
                 <v-btn small outlined :to="mineralsLink(selectedIds)">Minerals</v-btn>
@@ -206,7 +206,7 @@
                 <v-btn small outlined @click="keepTogether(selectedIds)"><v-icon x-small left>mdi-group</v-icon>Make a cluster</v-btn>
                 <v-btn v-if="selectedInGroups" small text @click="leaveGroups(selectedIds)">{{ selectedInGroups === selectedIds.length ? 'Remove from clusters' : `Remove ${selectedInGroups} from clusters` }}</v-btn>
               </div>
-              <div class="caption text--secondary mt-2">Arrange keeps a cluster's systems side by side, and other systems from between them as far as their links allow. Colour by and Borders can show clusters. A system joins one cluster at a time, and a cluster left with one system ends.</div>
+              <div class="caption text--secondary mt-2"><ui-prose text="[[ui:Arrange]] keeps a cluster's systems side by side, and other systems from between them as far as their links allow. [[ui:Colour by]] and [[ui:Borders]] can show clusters. A system joins one cluster at a time, and a cluster left with one system ends." /></div>
             </template>
           </aside>
         </div>
@@ -253,7 +253,7 @@
                   <v-subheader>Hierarchy</v-subheader>
                   <v-list-item v-for="level in hierarchyLevels" :key="level.value" role="menuitemradio" :aria-checked="String(hierarchy === level.value)" @click="hierarchy = level.value">
                     <v-icon class="mr-3" :color="hierarchy === level.value ? 'primary' : undefined">{{ hierarchy === level.value ? 'mdi-radiobox-marked' : 'mdi-radiobox-blank' }}</v-icon>
-                    <help-tooltip :text="level.hint" placement="left"><template #activator="{ on, attrs }"><v-list-item-title v-bind="attrs" v-on="on">{{ level.text }}</v-list-item-title></template></help-tooltip>
+                    <help-tooltip :prose="level.hint" placement="left"><template #activator="{ on, attrs }"><v-list-item-title v-bind="attrs" v-on="on">{{ level.text }}</v-list-item-title></template></help-tooltip>
                   </v-list-item>
                 </v-list>
               </v-card>
@@ -322,6 +322,7 @@ import cola from 'cytoscape-cola'
 import { chartTheme, mapFont, markerPoints, seriesIdentity } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import MapGlyph from '../components/MapGlyph.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -675,7 +676,7 @@ const ARRANGE_DEFAULTS = { mode: GRID_LAYOUT_DEFAULTS.mode, spacing: GRID_LAYOUT
 
 export default {
   name: 'MapPage',
-  components: { HelpTooltip, LoadState, MapGlyph, ProvenanceMark, RecoveryLedger, SectionGuide, SystemView, WorldTags },
+  components: { HelpTooltip, LoadState, MapGlyph, ProvenanceMark, RecoveryLedger, SectionGuide, SystemView, UiProse, WorldTags },
   mixins: [
     countFormat,
     deepLink,
@@ -1616,7 +1617,7 @@ export default {
         features.ships && { label: 'Ships', value: `${this.count(features.ships)}${features.military ? `, ${this.count(features.military)} of them military` : ''}` },
         features.shipyards && { label: 'Shipyards', value: this.count(features.shipyards) },
         features.waypoints && { label: 'Waypoints', value: this.count(features.waypoints) },
-        this.remoteBySystem[system.id] && { label: 'Remote ground formations', value: systemText(this.remoteBySystem[system.id], this.count), title: 'Open them in Survey Progress', action: () => this.$router.push(linkTo.formations(system.SystemID)) },
+        this.remoteBySystem[system.id] && { label: 'Remote ground formations', value: systemText(this.remoteBySystem[system.id], this.count), prose: 'Open them in [[ui:Survey Progress]]', action: () => this.$router.push(linkTo.formations(system.SystemID)) },
         features.contacts.length && { label: 'Alien contacts now', value: features.contacts.map((contact) => `${this.count(contact.count)} ${contact.status === 'unknown' ? 'unidentified' : contact.status}`).join(', ') },
         system.flags.length && { label: 'Flags', value: system.flags.join(', ') },
       ].filter(Boolean)
@@ -3267,7 +3268,7 @@ export default {
           this.finishBusy()
         }
 
-        this.activateSnackbar({ color: 'error', text: `Arrange failed: ${error.message}` })
+        this.activateSnackbar({ color: 'error', prose: [{ label: 'Arrange' }, { text: ` failed: ${error.message}` }] })
 
         return
       }

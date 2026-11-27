@@ -26,7 +26,7 @@
         <tr v-for="item in sorted" :key="item.id" :data-body="item.id">
           <td class="name-col"><span data-cell="name">{{ item.name }}</span><div v-if="unsurveyed(item)" class="caption text--secondary note" data-note="unsurveyed">Deposits not surveyed</div></td>
           <td><span data-cell="species">{{ item.speciesName || unknown }}</span><div v-if="note(item)" class="caption text--secondary note" :data-note="item.state">{{ note(item) }}</div></td>
-          <td class="num"><span data-cell="cost">{{ cost(item.costValue) }}</span><help-tooltip v-if="item.gravityClass" :text="gravityText(item.gravityClass)"><template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.gravityClass }}</span></template></help-tooltip><provenance-mark :result="item.results.cost" /></td>
+          <td class="num"><span data-cell="cost">{{ cost(item.costValue) }}</span><help-tooltip v-if="item.gravityClass" :text="gravityText(item.gravityClass)" dedicated><template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.gravityClass }}</span></template></help-tooltip><provenance-mark :result="item.results.cost" /></td>
           <td class="num"><span data-cell="capacity">{{ people(item.capacityValue) }}</span><provenance-mark :result="item.results.capacity" /></td>
           <template v-for="cell in item.minerals">
             <td :key="`amount-${cell.id}`" class="num"><span :data-cell="`amount-${cell.id}`">{{ tons(cell.amount) }}</span><provenance-mark :result="cell.amountResult" /></td>

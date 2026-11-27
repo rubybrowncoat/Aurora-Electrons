@@ -40,7 +40,7 @@ registerRule({
   units: 't',
   verification: 'assumed',
   structure: ['FCT_ShipClass.CargoCapacity'],
-  note: 'Mineral tonnage one trip of the representative carrier holds: cargo hold capacity divided by 2 t per tonne of mineral. Leave blank to skip load sizing and arrival times.',
+  note: 'Mineral tonnage one trip of the representative carrier holds: the cargo hold\'s capacity divided by 2, since each tonne of mineral takes 2 t of hold. Leave blank to skip load sizing and arrival times.',
   assumptions: ['one carrier, full on every trip', 'the whole hold is free for the mineral'],
 })
 
@@ -50,7 +50,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['mineBootstrap.localBuild', 'deficitSites.route', 'DIM_PlanetaryInstallation.Cost, CargoPoints'],
-  note: 'Days to build the selected mines at the builder colony using its idle construction capacity and carry them one way to an unworked site over explored jump points; worked sites take 0 days.',
+  note: 'Days to build the selected mines at the builder colony using its idle construction capacity and carry them to an unworked site over explored jump points, in as many trips as the carrier\'s hold needs; worked sites take 0 days.',
   assumptions: ['a ship is free at the builder when the mines are finished, apart from the carrier that delivers the mineral', 'a colony stands on the body, or its founding is not counted'],
 })
 
@@ -60,7 +60,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['deficitSites.extraction', 'deficitSites.load', 'FCT_MineralDeposit.Amount, Accessibility, HalfOriginalAmount, OriginalAcc'],
-  note: 'Days to mine one carrier load once active, accounting for falling accessibility past half mined and excluding any existing local stockpile. Supplying mass-driver sites show none.',
+  note: 'Days to mine one carrier load once active, with accessibility falling once the deposit is below half its original amount and excluding any existing local stockpile. A site that already delivers by mass driver shows 0 days.',
   assumptions: ['the stock the site colony already holds is not loaded'],
 })
 
@@ -80,7 +80,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['deficitSites.deployment', 'deficitSites.firstLoad', 'deficitSites.route'],
-  note: 'Days until the first load arrives at the destination colony, waiting for deployment and mining to finish before the return leg. Sites already supplying via mass driver deliver in 0 days.',
+  note: 'Days until the first load arrives at the destination colony: the carrier flies out now, waits at the site until the mines are deployed and the first load is dug, then flies back. Sites already supplying via mass driver deliver in 0 days.',
   assumptions: ['the carrier is free and at the destination colony now', 'the load leaves as soon as it is dug'],
 })
 
@@ -109,8 +109,8 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['mineral.depositForecast', 'deficitSites.deployment'],
-  note: 'Estimated days from now until the deposit runs dry (deployment time plus projected extraction lifetime with accessibility declining below half mined).',
-  assumptions: ['the extraction holds as the accessibility falls, as the Mineral Outlook forecast has it'],
+  note: 'Estimated days from now until the deposit runs dry (deployment time plus projected extraction lifetime with accessibility falling once the deposit is below half its original amount).',
+  assumptions: ['the mining capacity stays the same while the accessibility falls, as the [[ui:Mineral Outlook]] forecast has it'],
 })
 
 registerRule({
@@ -119,7 +119,7 @@ registerRule({
   units: 'rank',
   verification: 'assumed',
   structure: ['deficitSites.firstDelivery', 'deficitSites.delivered', 'deficitSites.deposit'],
-  note: 'Planner sort order: earliest first delivery, then largest annual delivery, then largest deposit. Sites holding less than one load or missing arrival time remain unranked.',
+  note: 'Sort order of the sites: earliest first delivery, then largest annual delivery, then largest deposit. Sites holding less than one load or missing arrival time remain unranked.',
 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)

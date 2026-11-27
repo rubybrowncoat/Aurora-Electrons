@@ -1,10 +1,12 @@
 <template>
-  <dl class="help-terms"><div v-for="term in terms" :key="term.id" :data-term="term.id"><dt>{{ term.term }}<span v-if="term.units"> · {{ term.units }}</span></dt><dd>{{ term.definition }}</dd></div></dl>
+  <dl class="help-terms"><div v-for="term in terms" :key="term.id" :data-term="term.id"><dt>{{ term.term }}<span v-if="term.units"> · {{ term.units }}</span></dt><dd><ui-prose :text="term.definition" /></dd></div></dl>
 </template>
 <script>
 import { termById } from '../../utilities/glossary'
+import UiProse from './UiProse.vue'
 export default {
   name: 'HelpTerms',
+  components: { UiProse },
   props: { ids: { type: Array, required: true } },
   computed: { terms () { return this.ids.map((id) => termById[id]).filter(Boolean) } },
 }

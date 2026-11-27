@@ -19,7 +19,7 @@ registerRule({
   units: 'wealth',
   verification: 'confirmed',
   structure: ['FCT_Race.WealthPoints'],
-  note: 'Current race treasury as stored in the save. Blank means no figure is recorded rather than 0.',
+  note: 'Current race treasury as stored in the save. A dash means no figure is recorded rather than 0.',
 })
 
 registerRule({
@@ -28,7 +28,7 @@ registerRule({
   units: 'wealth per cycle',
   verification: 'confirmed',
   structure: WEALTH_STRUCTURE,
-  note: 'Income, spending, and net for each production cycle, summed directly from logged wealth entries using each category\'s income or spending classification.',
+  note: 'Income, spending, and net for each production cycle, summed from logged wealth entries using each category\'s income or spending classification.',
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_WealthData.TimeUsed'],
-  note: 'Cycle duration estimated from the shortest gap between logged cycle timestamps (default 5 days if only one cycle is present; multiple short gaps indicate irregular intervals, so the longest gap is shown beside it).',
+  note: 'The cycle length, taken as the shortest gap between logged cycle ends. When the gaps differ, the longest gap is shown beside it. With a single cycle end logged, 5 days is assumed.',
 })
 
 registerRule({
@@ -46,7 +46,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_WealthData.TimeUsed', 'FCT_Game.GameTime'],
-  note: 'Total days spanned by logged cycles in the selected window, using the following cycle or default step length to estimate the first cycle.',
+  note: 'Total days spanned by logged cycles in the selected window. When no cycle end is logged before the first cycle, that cycle is taken to be as long as the next one, or 5 days when it is the only one.',
 })
 
 registerRule({
@@ -55,7 +55,7 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'Sum of net logged wealth across all cycles in the selected window; unlogged transfers and cap limits are not reflected here.',
+  note: 'Sum of net logged wealth across all cycles in the selected window; unlogged transfers and the cap of twice the annual wealth are not reflected here.',
 })
 
 registerRule({

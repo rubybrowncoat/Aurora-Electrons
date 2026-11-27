@@ -33,7 +33,7 @@
         The saved brief changed since it was opened{{ conflict.name ? ` (now named ${conflict.name})` : '' }}. Nothing was written.
         <v-btn small text class="ml-2" data-brief="save-over" @click="$emit('save-over')">Save over the other change</v-btn>
       </v-alert>
-      <v-alert v-if="message" type="info" outlined dense class="mb-3" data-brief="message">{{ message }}</v-alert>
+      <v-alert v-if="message" type="info" outlined dense class="mb-3" data-brief="message"><ui-prose v-if="Array.isArray(message)" :text="message" /><template v-else>{{ message }}</template></v-alert>
       <v-alert v-for="entry in ahead" :key="entry.uuid" type="info" outlined dense class="mb-3" data-brief="ahead">
         The brief {{ entry.name }} was made at a later game time than this save, so it is not applied.
         <v-btn small text class="ml-2" data-brief="move" @click="$emit('move', entry.uuid)">Use on this save</v-btn>
@@ -52,7 +52,9 @@
       <div class="caption text--secondary mb-2">A requirement left empty is not required. A figure an alternative does not give counts as unknown, never as a pass.</div>
       <v-row v-guide-anchor="'propulsion.mission-brief.requirements'" dense>
         <v-col v-for="field in fields" :key="field.key" cols="12" sm="6" md="3">
-          <v-text-field :value="typed[field.key]" :label="field.label" :suffix="field.unit" dense outlined hide-details="auto" :hint="field.hint" persistent-hint :error-messages="errors[field.key]" :data-brief-field="field.key" @input="(value) => type(field.key, value)" />
+          <v-text-field :value="typed[field.key]" :label="field.label" :suffix="field.unit" dense outlined hide-details="auto" :hint="field.hint" persistent-hint :error-messages="errors[field.key]" :data-brief-field="field.key" @input="(value) => type(field.key, value)">
+            <template v-if="field.hintProse" #message="{ message: detail }"><ui-prose v-if="detail === field.hint" :text="field.hintProse" /><template v-else>{{ detail }}</template></template>
+          </v-text-field>
           <v-btn-toggle v-if="field.key === 'maxSizeHS'" :value="sizeUnit" mandatory dense class="mt-1" data-brief="size-unit" @change="(value) => $emit('size-unit', value)">
             <v-btn value="hs" x-small>HS</v-btn>
             <v-btn value="tons" x-small>Tons</v-btn>
@@ -72,8 +74,8 @@
         <v-col v-for="(axis, index) in axisRows" :key="index" cols="12" md="4" class="d-flex align-start">
           <v-select :value="axis.figure" :items="axisOptions(index)" :label="`Preference ${index + 1}`" dense outlined clearable hide-details="auto" :data-brief-axis="index" @change="(value) => pickAxis(index, value)" />
           <v-btn-toggle :value="axis.direction" mandatory dense class="ml-2" :disabled="!axis.figure" @change="(value) => pickDirection(index, value)">
-            <help-tooltip text="Smaller first"><template #activator="{ on, attrs }"><v-btn value="min" small v-bind="attrs" v-on="on">Min</v-btn></template></help-tooltip>
-            <help-tooltip text="Larger first"><template #activator="{ on, attrs }"><v-btn value="max" small v-bind="attrs" v-on="on">Max</v-btn></template></help-tooltip>
+            <help-tooltip prose="Smaller first"><template #activator="{ on, attrs }"><v-btn value="min" small v-bind="attrs" v-on="on">Min</v-btn></template></help-tooltip>
+            <help-tooltip prose="Larger first"><template #activator="{ on, attrs }"><v-btn value="max" small v-bind="attrs" v-on="on">Max</v-btn></template></help-tooltip>
           </v-btn-toggle>
         </v-col>
       </v-row>
@@ -84,7 +86,7 @@
       </div>
 
       <div v-if="preview" class="mt-4" data-brief="preview">
-        <div class="overline">Preview of the {{ preview.label }} preset</div>
+        <div class="overline"><ui-prose :text="[{ text: 'Preview of the ' }, { label: preview.label }, { text: ' preset' }]" /></div>
         <div class="caption text--secondary mb-1">{{ preview.summary }}</div>
         <div class="caption text--secondary mb-2">{{ preview.basis }}</div>
         <v-simple-table dense class="detail-table">
@@ -107,7 +109,7 @@
             </tr>
           </tbody>
         </v-simple-table>
-        <div class="caption text--secondary mt-1">Fields that are empty now are ticked; a field that has a value is changed only when ticked. {{ preview.untouched.length ? `The preset gives nothing for ${preview.untouched.join(', ')}, which stay as they are.` : '' }} The saved brief stays as it is until Save.</div>
+        <div class="caption text--secondary mt-1">Fields that are empty now are ticked; a field that has a value is changed only when ticked. {{ preview.untouched.length ? `The preset gives nothing for ${preview.untouched.join(', ')}, which stay as they are.` : '' }} <ui-prose v-if="selected" text="The saved brief stays as it is until [[ui:Save]]." /><template v-else>The saved brief stays as it is until Save.</template></div>
         <div class="mt-2">
           <v-btn small color="primary" class="mr-2" data-brief="apply" @click="$emit('apply')">Apply ticked fields</v-btn>
           <v-btn small text data-brief="cancel-preview" @click="$emit('cancel-preview')">Cancel</v-btn>
@@ -175,9 +177,11 @@
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 import { TONS_PER_HS } from '../../utilities/design-rules'
+import { stripLabelRefs } from '../../utilities/label-ref'
 import { AXES, BRIEF_WORDS, REQUIREMENTS, axisOf, describeCounts, parseField, requirementOf, shownIn, typedText, typedUnit } from '../../utilities/mission-briefs'
 
 const VERDICTS = { meets: 'Meets', open: 'Open', fails: 'Fails', none: 'No requirement' }
@@ -189,7 +193,7 @@ const CLASSIFICATIONS = [{ text: 'Not required', value: null }, { text: 'Militar
 // The fields of a mission brief, the preview of a preset against them and the verdict of every alternative, as the page hands them over. Typing is parsed here (utilities/mission-briefs.js) and only a value that parses is emitted; the fields whose text does not parse are reported (`invalid`), and the text starts over when `identity` changes, which is when another brief is opened.
 export default {
   name: 'MissionBriefPanel',
-  components: { HelpTooltip, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     draft: { type: Object, required: true },
@@ -205,7 +209,7 @@ export default {
     accepted: { type: Array, default: () => [] },
     presets: { type: Array, default: () => [] },
     sizeUnit: { type: String, default: 'hs' },
-    message: { type: String, default: '' },
+    message: { type: [String, Array], default: '' },
     conflict: { type: Object, default: null },
     pending: { type: Object, default: null },
   },
@@ -219,7 +223,11 @@ export default {
   },
   computed: {
     fields() {
-      return REQUIREMENTS.filter((definition) => !definition.values).map((definition) => ({ key: definition.key, label: definition.label, unit: typedUnit(definition, { sizeUnit: this.sizeUnit }), hint: definition.hint }))
+      return REQUIREMENTS.filter((definition) => !definition.values).map((definition) => {
+        const hint = stripLabelRefs(definition.hint)
+
+        return { key: definition.key, label: definition.label, unit: typedUnit(definition, { sizeUnit: this.sizeUnit }), hint, hintProse: hint === definition.hint ? null : definition.hint }
+      })
     },
     classifications() {
       return CLASSIFICATIONS

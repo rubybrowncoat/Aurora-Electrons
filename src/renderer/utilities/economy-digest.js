@@ -42,7 +42,7 @@ registerRule({
   units: 'as the stockpile',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelStockpile, MaintenanceStockpile, Duranium to Gallicite', 'two snapshots of the app\'s history file'],
-  note: 'Empire-wide fuel, maintenance supply, or mineral stockpiles compared against the baseline snapshot. Alerts trigger when the combined total hits zero or recovers; individual colonies may still run empty while total stock stays positive.',
+  note: 'Empire-wide fuel, maintenance supply, or mineral stockpiles compared against the baseline snapshot. A change is listed when the combined total runs out or is above zero again; individual colonies may still run empty while total stock stays positive.',
 })
 
 registerRule({
@@ -51,7 +51,7 @@ registerRule({
   units: 'wealth',
   verification: 'confirmed',
   structure: ['FCT_Race.WealthPoints', 'two snapshots of the app\'s history file'],
-  note: 'Stored wealth balance compared against the baseline snapshot. Alerts when the balance drops below zero or recovers.',
+  note: 'Stored wealth balance compared against the baseline snapshot. A change is listed when the balance drops below zero or is back at zero or more.',
 })
 
 registerRule({
@@ -69,7 +69,7 @@ registerRule({
   units: 'states',
   verification: 'confirmed',
   structure: ['FCT_Population.RaceID, SystemBodyID', 'the colony series of the app\'s history'],
-  note: 'Tracks whether a followed colony present in the baseline snapshot is missing from the open save or has changed hands.',
+  note: 'Reports a followed colony that was observed at the baseline and is not in the open save: it is gone, held by another race, or not the colony that was chosen. It also reports a colony that is observed again.',
 })
 
 registerRule({
@@ -78,7 +78,7 @@ registerRule({
   units: 'fields',
   verification: 'confirmed',
   structure: ['the race\'s project notes in the app\'s scenario records'],
-  note: 'Changes to personal project notes (title, status, next action, or linked target) compared against the baseline snapshot. Notes live in app storage only.',
+  note: 'Changes to project notes (title, status, next action, or linked target) compared against the baseline snapshot. Notes live in app storage only.',
 })
 
 registerRule({
@@ -87,7 +87,7 @@ registerRule({
   units: 's',
   verification: 'confirmed',
   structure: ['snapshot game times', 'the ledger witness of two snapshots'],
-  note: 'Elapsed game time and observed saves recorded between the baseline and open saves. The longest unobserved gap is the widest span where only net change is visible.',
+  note: 'Elapsed game time and the saves observed between the baseline and the open save. The longest unobserved gap is the widest span where only net change is visible.',
 })
 
 export const DIGEST_FOLDER = 'economy-digest'

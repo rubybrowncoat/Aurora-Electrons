@@ -31,7 +31,7 @@
       <v-list-item v-for="entry in recent" :key="entry.path" :data-save-entry="entry.path" :data-save-state="entry.state" :class="{ 'save-panel__entry--unavailable': entry.state === 'unavailable' }">
         <v-list-item-content>
           <v-list-item-title>{{ entry.name }}</v-list-item-title>
-          <help-tooltip :text="entry.path" placement="bottom"><template #activator="{ on, attrs }"><v-list-item-subtitle v-bind="attrs" v-on="on">{{ entry.folder }}</v-list-item-subtitle></template></help-tooltip>
+          <help-tooltip :text="entry.path" placement="bottom" dedicated><template #activator="{ on, attrs }"><v-list-item-subtitle v-bind="attrs" v-on="on">{{ entry.folder }}</v-list-item-subtitle></template></help-tooltip>
           <v-list-item-subtitle v-if="entry.state === 'unavailable'" class="error--text">Unavailable: {{ entry.reason }}</v-list-item-subtitle>
         </v-list-item-content>
         <v-list-item-action class="save-panel__actions">
@@ -39,7 +39,7 @@
           <v-chip v-else-if="entry.openElsewhere" x-small label outlined>Open in another window</v-chip>
           <v-btn v-if="entry.state === 'unavailable'" x-small text color="error" :disabled="busy" data-save-retry @click="select(entry.path)">Retry</v-btn>
           <v-btn v-else-if="!entry.active" x-small text :disabled="busy" data-save-open @click="select(entry.path)">{{ entry.openElsewhere ? 'Go to window' : 'Open' }}</v-btn>
-          <help-tooltip v-if="!entry.active" text="Forget this save" placement="bottom"><template #activator="{ on, attrs }"><v-btn x-small icon aria-label="Forget this save" :disabled="busy" data-save-forget v-bind="attrs" v-on="on" @click="forget(entry.path)"><v-icon small>mdi-close</v-icon></v-btn></template></help-tooltip>
+          <help-tooltip v-if="!entry.active" prose="Forget this save" placement="bottom"><template #activator="{ on, attrs }"><v-btn x-small icon aria-label="Forget this save" :disabled="busy" data-save-forget v-bind="attrs" v-on="on" @click="forget(entry.path)"><v-icon small>mdi-close</v-icon></v-btn></template></help-tooltip>
         </v-list-item-action>
       </v-list-item>
     </v-list>

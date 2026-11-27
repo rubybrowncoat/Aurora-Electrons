@@ -309,7 +309,7 @@ export const sharedHistory = (context, origin) => {
 const UNVERIFIED_TEXT = Object.freeze({
   unwitnessed: 'Not checked: the save stores no date for a colony, one body can hold several, and the ID of a removed colony can be given again to a new one, so nothing shows this is the colony that was linked',
   untimed: 'Not checked: the save does not give the time this object was made, and an ID can be given again to another object, so nothing shows this is the one that was linked',
-  parted: 'Not checked: the object is not shown to have been made before the link\'s branch and this one parted, and an ID can be given again to another object, so this is not known to be the one that was linked',
+  parted: 'Not checked: nothing shows the object was made before this branch split from the branch the link was made on, and an ID can be given again to another object, so this is not known to be the one that was linked',
 })
 
 // Why a link whose object is in the open save, with the fingerprint it was linked with, is still not known to be that object: null when it is known, else the reason. An ID can be given again, so a colony, which the save stores no date for, is never known, and a ship, a fleet or a system is known by a time it was made or found, which must also lie strictly before the two branches parted when the link was made on another branch. `types` is the table of kinds the link is one of (the milestones' own by default); a kind of identity 'static' is a row of the game's own catalogue, which every save of every campaign holds as one and the same, so it is known on any branch.
@@ -402,7 +402,9 @@ export const milestoneAdapter = Object.freeze({
     const objects = context && context.objects ? context.objects[link.type] : null
 
     if (!(objects instanceof Map)) {
-      throw new TypeError(`the ${link.type} objects of the save were not read`)
+      const kind = link.type === 'colony' ? 'colonies' : link.type === 'event' ? 'log events' : linkTypeOf(link.type) ? `${link.type}s` : 'objects'
+
+      throw new TypeError(`the save's ${kind} could not be read`)
     }
 
     return objects.get(link.id) || null

@@ -1497,7 +1497,7 @@ registerRule({
   units: 'hours',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.FuelCapacity, FuelEfficiency, EnginePower'],
-  note: 'Fuel over the burn at the share of power in use; the burn rule is the one of the burn per hour rule.',
+  note: 'Fuel over the burn at the share of power in use; the burn is the one the burn per hour rule gives.',
 })
 
 registerRule({
@@ -1506,8 +1506,8 @@ registerRule({
   units: 'thermal signature',
   verification: 'estimated',
   structure: ['FCT_ShipDesignComponents.StealthRating, ComponentValue', 'FCT_ClassComponent.NumComponent', 'FCT_ShipClass.ClassThermal, EnginePower, Size'],
-  note: 'A ship with no move orders shows a twentieth of its size. A ship with move orders and no engine shows nothing. With an engine it shows the engines\' power times their thermal rating times the share of top speed it moves at, never under that floor, and a top speed of 0, or one past the whole-number game limit it is cut to, shows nothing at all rather than the floor: the top speed is the mounted engine power over the size, times 1,000, cut to that whole number. The saves store the sum at full power (the class thermal signature) and no live signature, so the speed-share rule is not compared with a saved outcome.',
-  assumptions: ['The share of top speed the ship moves at is chosen by the player', 'The engines are all at their nominal count: damage is ignored', 'No ship is under tow, which would raise the mass that sets the speed', 'With several engine designs the game takes the top speed from the first engine design alone; the planner sums the class\'s engines', 'Move orders, an engine aboard and the mounted power that sets the top speed are planner inputs and not live observations: a share of 0 stands for no move orders and a share above it for hypothetical orders, and a class\'s engines for its having an engine'],
+  note: 'A ship with no move orders shows a twentieth of its size. A ship with move orders and no engine shows nothing. With an engine it shows the engines\' power times their thermal rating times the share of top speed it moves at, and never less than a twentieth of its size. The top speed is the mounted engine power over the size, times 1,000, cut to a whole number. A ship whose top speed comes out as 0, or as a number too large for the game to hold, shows nothing at all. The saves store the sum at full power (the class thermal signature) and no live signature, so the speed-share rule is not compared with a saved outcome.',
+  assumptions: ['The share of top speed the ship moves at is chosen by the player', 'The engines are all at their nominal count: damage is ignored', 'No ship is under tow, which would raise the mass that sets the speed', 'With several engine designs the game takes the top speed from the first engine design alone; the planner sums the class\'s engines', 'Move orders, an engine aboard and the mounted power that sets the top speed are planner inputs and not live observations: a share of 0 stands for no move orders and a share above it for hypothetical orders, and a class that mounts engines counts as having an engine'],
 })
 
 registerRule({
@@ -1516,7 +1516,7 @@ registerRule({
   units: 'thermal signature',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.ClassThermal', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentValue, StealthRating of the engines'],
-  note: 'The sum over the class\'s engines of engine count times engine power times thermal rating. A standard class mounts a single engine design; if multiple engine designs appear, the power-weighted sum is treated as estimated rather than averaging the ratings.',
+  note: 'The sum over the class\'s engines of engine count times engine power times thermal rating. A standard class mounts a single engine design; a class with several engine designs still gets this sum, never an average of the ratings, and the figure is then estimated.',
   assumptions: ['The class mounts one engine design, as the game\'s class designer requires'],
 })
 
@@ -1526,7 +1526,7 @@ registerRule({
   units: 'HS',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.ClassCrossSection, SensorReduction, Size', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentValue, CloakRating of the cloaks'],
-  note: 'The hull size times the sensor reduction multiplier, with a minimum floor of 0.3 HS; the reduction is taken from the fitted cloak whose maximum hull limit covers the class size, otherwise 1. Active sensors see the reduced cross-section while the cloak is intact and full hull size if damaged.',
+  note: 'The hull size times the sensor reduction multiplier, never under 0.3 HS; the reduction is taken from the fitted cloak whose maximum hull limit covers the class size, otherwise 1. Active sensors see the reduced cross-section while the cloak is intact and full hull size if damaged.',
   assumptions: ['The cloak is undamaged for the cross-section; the size is the cross-section of a class whose cloak is damaged'],
 })
 
@@ -1546,7 +1546,7 @@ registerRule({
   units: 'EM signature',
   verification: 'estimated',
   structure: ['FCT_ShipClass.ShieldStrength', 'FCT_ShipDesignComponents.ComponentValue, Resolution of the active sensors'],
-  note: 'The EM signature equals shield strength times 30 while shields are active, or an active sensor\'s strength times its resolution (each floored to a whole number, minimum 1) when switched on, evaluated per active sensor design rather than summed. Active emissions are computed from stored strengths rather than read directly from the save.',
+  note: 'The EM signature equals shield strength times 30 while shields are active, or an active sensor\'s strength times its resolution (each floored to a whole number), never under 1 when switched on, evaluated per active sensor design rather than summed. Active emissions are computed from stored strengths rather than read directly from the save.',
   assumptions: ['Shields are up at their full strength: live shields may be lower', 'An active sensor is switched on'],
 })
 
@@ -1556,7 +1556,7 @@ registerRule({
   units: 'HS, L, BP',
   verification: 'assumed',
   structure: ['FCT_ShipDesignComponents.Size, ComponentValue, Cost of the race\'s stock fuel tanks'],
-  note: 'The game has no automatic tank packing rule; the planner searches for an exact combination minimizing HS, then BP, then tank count (or minimizing BP first for cheapest mode) over available stock fuel tanks using stored capacities and costs. Results indicate whether the combination is proved optimal or stopped at a search bound; requests exceeding all tank combinations are unavailable.',
+  note: 'The game has no automatic tank packing rule; the planner searches for an exact combination minimizing HS, then BP, then tank count (or minimizing BP first for cheapest mode) over available stock fuel tanks using stored capacities and costs. Results indicate whether the combination is proved optimal or stopped at a search bound; a request has no package when no tank is usable or the request is too large to size.',
   assumptions: ['The package is chosen by the planner\'s own objective, which the game does not apply', 'A request is met when the litres held reach it within floating-point rounding tolerance'],
 })
 
@@ -1566,7 +1566,7 @@ registerRule({
   units: 'HS, BP',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.Size, Cost, Crew, HTK, ComponentValue, BGTech1..4', 'FCT_TechSystem.AdditionalInfo, AdditionalInfo2'],
-  note: 'Computes the size, cost, crew, HTK and jump capacity of standard jump drive components from their drive techs and hull limits. Legacy commercial drives designed under earlier single-decimal sizing rules may differ from the current formula.',
+  note: 'Computes the size, cost, crew, HTK and jump capacity of standard jump drive components from their drive techs and hull limits. A commercial drive designed when the game rounded the size to 1 decimal can differ from the formula, which rounds to 2.',
 })
 
 registerRule({
@@ -1612,7 +1612,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: ['FCT_ShipDesignComponents.Cost of the stock tanks', 'FCT_TechSystem.AdditionalInfo, AdditionalInfo2 of the engine, fuel and thermal techs'],
-  note: 'Sums engine costs from the engine design rule and fuel tank costs from the selected stock tank combination; reflects propulsion components only rather than the entire ship class.',
+  note: 'Sums engine costs from the engine design rule and fuel tank costs from the selected stock tank combination; it covers the engines and tanks only, not the whole class.',
   assumptions: ['Engines are priced by the design rule, not by a stored component', 'Tanks are the planner\'s own lightest package, which the game does not apply', 'Only the engines and fuel tanks are counted, not the rest of the class'],
 })
 
@@ -1659,7 +1659,7 @@ registerRule({
   units: 'damage roll',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.MaxDACRoll', 'FCT_ClassComponent.ChanceToHit, NumComponent', 'FCT_ShipDesignComponents.Size, ComponentTypeID 11'],
-  note: 'Each non-armour component group adds size times count rounded up to the damage allocation roll; running totals set each hit threshold and the final sum sets the class maximum roll.',
+  note: 'Each non-armour component group adds its size times its count, rounded up, to the damage allocation roll; running totals set each hit threshold and the final sum sets the class maximum roll.',
 })
 
 registerRule({
@@ -1668,7 +1668,7 @@ registerRule({
   units: 'MSP',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.ChanceToHit', 'FCT_ShipClass.MaxDACRoll', 'FCT_ShipDesignComponents.Cost, NoMaintFailure'],
-  note: 'Every damage allocation threshold advances the roll. Only components eligible for maintenance failures contribute their cost times their threshold slice, divided by the total eligible slice width. No eligible slices or only free eligible components gives an average cost of zero.',
+  note: 'The average cost of the components that can fail in maintenance, each weighted by its slice of the damage allocation roll (its threshold less the one before it). A component that cannot fail is left out of the average but still takes its slice of the roll. No eligible slices or only free eligible components gives an average cost of zero.',
 })
 
 registerRule({
@@ -1697,7 +1697,7 @@ registerRule({
   units: 'EP, L/EPH, BP',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.Size, Cost, ComponentValue, FuelEfficiency of a missile engine', 'FCT_TechSystem.AdditionalInfo of the engine, fuel and greatest thrust techs'],
-  note: 'A missile engine\'s power, fuel use and cost from its size, thrust modifier and techs; the fuel use is boosted four times over the excess of the thrust over the race\'s greatest. Reproduces the thrust of every missile engine a saved design uses, to the rounding of its stored power.',
+  note: 'A missile engine\'s power, fuel use and cost from its size, thrust modifier and techs; a thrust above the race\'s greatest thrust modifier multiplies the fuel use by 1 plus four times the excess, the excess taken as a fraction of that greatest modifier. Reproduces the thrust of every missile engine a saved design uses, to the rounding of its stored power.',
   assumptions: ['The engine techs are the levels the race held at the highest development cost'],
 })
 
@@ -1717,7 +1717,7 @@ registerRule({
   units: 'BP, minerals, seconds, km',
   verification: 'estimated',
   structure: ['design.missileAccounting', 'FCT_MissileType.Cost, Uridium, Corundium, Endurance, MaxRange, TotalFlightTime'],
-  note: 'Applies the standard missile accounting formulas when component quantities or multi-stage counts exceed standard tested designs; extreme combinations may diverge from in-game missile cost or stage endurance figures.',
+  note: 'The missile accounting formulas, used past what a saved design confirms. Cost and minerals are estimated when the missile goes beyond the largest sizes, strengths, counts and levels of the saved designs the formulas were checked against. Endurance, range and flight time are estimated for any missile with second stages.',
   assumptions: ['The formulas of the missile accounting rule hold past the quantities and the stage counts a saved design reproduces'],
 })
 
@@ -1747,7 +1747,7 @@ registerRule({
   units: 'HS, km, BP, minerals',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.Size, Cost, Crew, HTK, ComponentValue, MaxSensorRange, Resolution, ECCM, ElectronicCTD, Uridium, Corbomite of an active sensor or a missile fire control', 'FCT_TechSystem.AdditionalInfo of the active sensor strength, EM sensitivity and hardening techs, and AdditionalInfo and AdditionalInfo2 of the ECCM tech'],
-  note: 'An active sensor or missile fire control from its size, resolution and techs: strength is size times strength tech, range is the square root of strength times EM sensitivity times resolution to the two-thirds power divided by pi (3.1416), in millions of km, doubled for a missile fire control. Uridium equals strength to 1 decimal, cost multiplies that by the ECCM cost factor, and hardening tech sets the electronic damage chance without a cost premium.',
+  note: 'An active sensor or missile fire control from its size, resolution and techs: strength is size times strength tech, range is the square root of strength times EM sensitivity times resolution to the two-thirds power divided by pi (3.1416), in millions of km, doubled for a missile fire control. Uridium equals strength to 1 decimal, cost multiplies that by the ECCM cost factor, and hardening tech sets the chance of destruction by electronic damage without a cost premium.',
   assumptions: ['The techs are the ones named by the component\'s tech slots, found by tech type', 'The pi of the range is 3.1416'],
 })
 
@@ -1757,7 +1757,7 @@ registerRule({
   units: 'HS, sensitivity, BP',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.Size, Cost, Crew, HTK, ComponentValue, ElectronicCTD, Uridium of a thermal or EM sensor', 'FCT_TechSystem.AdditionalInfo of the sensitivity and hardening techs'],
-  note: 'A thermal or EM sensor from its size and techs: sensitivity is size times sensitivity tech, cost is that rounded to 1 decimal in Uridium, and hardening tech sets the electronic damage chance without a cost premium.',
+  note: 'A thermal or EM sensor from its size and techs: sensitivity is size times sensitivity tech, cost is that rounded to 1 decimal in Uridium, and hardening tech sets the chance of destruction by electronic damage without a cost premium.',
   assumptions: ['The techs are the ones named by the component\'s tech slots, found by tech type'],
 })
 
@@ -1767,7 +1767,7 @@ registerRule({
   units: 'km, km/s, HS, BP, minerals',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.Size, Cost, Crew, HTK, ComponentValue, TrackingSpeed, FCRangeModifier, FCSpeedModifier, SpecialFunction, ECCM, ElectronicCTD, Uridium, Corbomite of a beam fire control', 'FCT_TechSystem.AdditionalInfo of the fire control distance, speed, single weapon and hardening techs, and AdditionalInfo and AdditionalInfo2 of the ECCM tech'],
-  note: 'A beam fire control from its range and tracking multipliers and techs: range is range multiplier times distance tech, tracking is tracking multiplier times speed tech, size is half the multiplier product times the single-weapon factor (to 2 decimals), and crew is four per HS. Uridium is range over 20,000 times tracking over 1,000 truncated to a whole number times the weapon factor (to 1 decimal); cost multiplies that by the ECCM factor, and hardening tech sets the electronic damage chance without a cost premium.',
+  note: 'A beam fire control from its range and tracking multipliers and techs: range is range multiplier times distance tech, tracking is tracking multiplier times speed tech, size is half the multiplier product times the single-weapon factor (to 2 decimals), and crew is four per HS. Uridium is range over 20,000 times tracking over 1,000 truncated to a whole number times the weapon factor (to 1 decimal); cost multiplies that by the ECCM factor, and hardening tech sets the chance of destruction by electronic damage without a cost premium.',
   assumptions: ['The techs are the ones named by the component\'s tech slots, found by tech type', 'The single weapon tech\'s number is 1 for a full fire control and under 1 for a single weapon one'],
 })
 
@@ -1777,7 +1777,7 @@ registerRule({
   units: 'km, HS',
   verification: 'estimated',
   structure: ['design.beamFireControlDesign', 'FCT_ShipDesignComponents.ComponentValue, Size of beam fire controls'],
-  note: `Beam fire control range is capped at ${BEAM_FIRE_CONTROL_MAX_RANGE_KM.toLocaleString('en-US')} km and component size is floored at ${BEAM_FIRE_CONTROL_MIN_SIZE_HS} HS for standard designs; custom-edited saves may store uncapped figures outside these designer bounds.`,
+  note: `Beam fire control range is capped at ${BEAM_FIRE_CONTROL_MAX_RANGE_KM.toLocaleString('en-US')} km and component size is floored at ${BEAM_FIRE_CONTROL_MIN_SIZE_HS} HS for standard designs; a modded save may store figures outside these limits.`,
   assumptions: ['The limits hold as stated for a stock design', 'A modded save storing an uncapped range is outside them'],
 })
 
@@ -1787,7 +1787,7 @@ registerRule({
   units: 'km',
   verification: 'estimated',
   structure: ['design.activeSensorDesign', 'design.passiveSensorDesign'],
-  note: `The range a sensor detects a target at: the maximum range times the square of the target's signature over the resolution when the signature is below it, times 0.75 to the power of the target's jammer less the sensor's ECCM when the jammer is the stronger, for a ship target; a missile is seen by a signature of its size in MSP over ${MSP_PER_HS}, never below ${MISSILE_SIGNATURE_MIN} HS, and no jammer applies to it; a passive sensor sees a signature at the square root of sensitivity times signature times ${PASSIVE_RANGE_MULTIPLIER.toLocaleString('en-US')} km. The saves store no detection result, so these are checked as arithmetic of the stated rules and as the way the stored maximum range is used, not against a saved outcome. The jammer rule is not the missile hit penalty, which takes 0.75 to the whole jammer.`,
+  note: `The range a sensor detects a target at: the maximum range times the square of the target's signature over the resolution when the signature is below it, times 0.75 to the power of the target's jammer less the sensor's ECCM when the jammer is the stronger, for a ship target; a search sensor sees a missile by a signature of its size in MSP over ${MSP_PER_HS}, never below ${MISSILE_SIGNATURE_MIN} HS, and no jammer applies to it; a missile fire control sees a missile by its size in MSP, never below ${MISSILE_FIRE_CONTROL_SIGNATURE_MIN}, also with no jammer; a passive sensor sees a signature at the square root of sensitivity times signature, times ${PASSIVE_RANGE_MULTIPLIER.toLocaleString('en-US')} km. The saves store no detection result, so the checks cover only the arithmetic of these rules and the use of the stored maximum range, not a saved outcome. The jammer rule is not the missile hit penalty, which takes 0.75 to the whole jammer.`,
   assumptions: ['The resolution and the signature are in the same unit (HS)', 'No target jammer means a jammer of 0'],
 })
 
@@ -1797,6 +1797,6 @@ registerRule({
   units: 'HS, km',
   verification: 'estimated',
   structure: ['design.activeSensorDesign', 'design.sensorDetection', 'design.beamFireControlDesign'],
-  note: 'The smallest legal size of an active sensor or missile fire control, or the smallest legal multipliers of a beam fire control, that reaches a wanted range, by the forward rules; the next smaller legal size falls short of it, or a minimum or a beyond-largest bound is reported. The legal sizes are the design window\'s lists, which the saves do not store: the AI\'s own sensors are saved at sizes off them.',
+  note: 'The smallest legal size of an active sensor or missile fire control, or the smallest legal multipliers of a beam fire control, that reaches a wanted range, by the sensor and fire control design rules. The next smaller legal size falls short of the range. When the smallest legal size already reaches it, or the largest does not, that is reported instead. The legal sizes are the design window\'s lists, which the saves do not store: the AI\'s own sensors are saved at sizes off them.',
   assumptions: ['The legal sizes, resolutions and multipliers are those the design window offers', 'The techs are the levels the race holds'],
 })

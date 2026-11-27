@@ -93,7 +93,7 @@ registerRule({
   units: 'event types',
   verification: 'confirmed',
   structure: ['DIM_EventType.EventTypeID'],
-  note: 'Whether the open save\'s event table lists a watched type. A type the table lacks may not exist in the save\'s game version, so no row of it is not an observation of anything.',
+  note: 'Whether the open save\'s event table lists a watched type. A type the table lacks may not exist in the save\'s game version, so finding no row of that type means nothing.',
 })
 
 registerRule({
@@ -102,7 +102,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: [],
-  note: 'The checklist reads only event rows and does not inspect ships, fleets, boarding parties, or fire-control tables.',
+  note: 'The checklist does not read ships, fleets, boarding parties, or fire-control tables.',
 })
 
 // ---- Reading --------------------------------------------------------------------------------------------------------

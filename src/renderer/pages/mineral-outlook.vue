@@ -1,9 +1,8 @@
 <template>
   <div>
     <v-container fluid class="mineral-outlook">
-      <div data-guide-host>
-        <section-guide topic="mineral-outlook.toolbar" />
-        <div v-guide-anchor="'mineral-outlook.toolbar.controls'" class="px-1">
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'mineral-outlook.toolbar.controls'">
           <v-row dense align="center" class="mb-1">
             <v-col cols="auto" class="d-flex align-center mr-4">
               <span class="caption text--secondary mr-2">Ledger window</span>
@@ -22,6 +21,7 @@
             </v-col>
           </v-row>
         </div>
+        <section-guide topic="mineral-outlook.toolbar" />
       </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!forecastReady" class="mt-3" @retry="retryFailedInputs" />
@@ -67,10 +67,10 @@
                   <chart-canvas type="line" :data="outputChart" :options="outputOptions" :height="210" :label="`Projected ${focusRow.name} mining output over ${horizon} years`" />
                 </v-col>
               </v-row>
-              <v-alert v-else type="info" outlined dense class="mb-2">{{ projectionUnavailableText }}</v-alert>
+              <v-alert v-else type="info" outlined dense class="mb-2"><ui-prose :text="projectionUnavailableProse" /></v-alert>
             </div>
-            <div class="caption text--secondary">
-              Continuous decline holds current mining capacity and other flows fixed without per-increment rounding; minerals in transit count as stock.
+            <div class="caption text--secondary" data-guide-notice>
+              The projection holds current mining capacity and other flows fixed without per-increment rounding; minerals in transit count as stock.
             </div>
           </div>
         </v-card>
@@ -115,7 +115,7 @@
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
-          <div v-if="!hasLedger" class="px-4 py-2 caption text--secondary">No mineral ledger in this save: production comes from mines and uses are modelled over the next 12 months.</div>
+          <div v-if="!hasLedger" class="px-4 py-2 caption text--secondary" data-guide-notice>No mineral ledger in this save: production comes from mines and uses are modelled over the next 12 months.</div>
         </v-card>
         <v-card class="panel" data-summary="Review logged or modelled mineral uses and choose which to include in the runway." elevation="1">
           <div class="panel-head">
@@ -151,10 +151,10 @@
               <span>Mineral sources and uses<provenance-mark rule="mineral.flowPerYear" label /></span>
               <span class="d-flex align-center">
                 <v-btn-toggle v-model="flowsView" mandatory dense>
-                  <help-tooltip text="Chart view">
+                  <help-tooltip prose="Chart view">
                     <template #activator="{ on, attrs }"><v-btn value="chart" small aria-label="Chart view" v-bind="attrs" v-on="on"><v-icon small>mdi-chart-bar</v-icon></v-btn></template>
                   </help-tooltip>
-                  <help-tooltip text="Table view">
+                  <help-tooltip prose="Table view">
                     <template #activator="{ on, attrs }"><v-btn value="table" small aria-label="Table view" v-bind="attrs" v-on="on"><v-icon small>mdi-table</v-icon></v-btn></template>
                   </help-tooltip>
                 </v-btn-toggle>
@@ -177,7 +177,7 @@
                   <span :key="group.key" class="text-no-wrap">{{ tons(item[group.key]) }}</span>
                 </template>
               </v-data-table>
-              <div class="caption text--secondary mt-2">The ledger's uses are all shown here. The switches under Mineral uses apply to the runway and the Used column only.</div>
+              <div class="caption text--secondary mt-2"><ui-prose text="The ledger's uses are all shown here. The switches under [[ui:Mineral uses]] apply to the runway and the [[ui:Used / yr]] column only." /></div>
             </v-card-text>
           </v-card>
         </v-dialog>
@@ -201,7 +201,7 @@
           </template>
           <template #[`item.amount`]="{ item }">{{ tons(item.amount) }}</template>
           <template #[`item.accessibility`]="{ item }">
-            {{ fixed(item.accessibility, 2) }}<help-marker v-if="item.forecast.upgraded" text="Raised by a ground survey; the depletion forecast uses the game's stored original values." label="Ground survey accessibility note" class="ml-1" />
+            {{ fixed(item.accessibility, 2) }}<help-marker v-if="item.forecast.upgraded" prose="Raised by a ground survey; the depletion forecast uses the game's stored original values." label="Ground survey accessibility note" class="ml-1" />
           </template>
           <template #[`item.rate`]="{ item }">
             <span v-if="item.rate === null" class="text--secondary">—</span>
@@ -229,7 +229,7 @@
                 <chart-canvas type="line" :data="depositChart(item)" :options="depositOptions(item)" :height="200" :label="`${item.mineral} output at ${item.bodyName} over time`" />
               </template>
               <div class="caption text--secondary mt-1">
-                {{ depositNote(item) }}
+                <ui-prose :text="depositNote(item)" />
               </div>
             </td>
           </template>
@@ -248,6 +248,7 @@ import { chartTheme, flowColor, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import DeficitSites from '../components/minerals/DeficitSites.vue'
 import MineralSupply from '../components/minerals/MineralSupply.vue'
 import LoadState from '../components/page/LoadState.vue'
@@ -275,7 +276,7 @@ import { gateMiningRows, loadOrbitalMining, loadSurfaceMining } from '../utiliti
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { loadTransfers, loadSiteRoutes, mineralSupply, scenarioEntries, transferFlows } from '../utilities/mineral-supply'
 import { industryUsage } from '../utilities/production'
-import { describeResult, describeRule, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 
 const BUCKET_DAYS = 5
 // The production cycle when the ledger has too few production ticks to measure it (the game's default).
@@ -321,7 +322,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'MineralOutlookPage',
-  components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },
+  components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,
@@ -723,7 +724,7 @@ export default {
       return [
         {
           label: 'Shortest runway',
-          title: shortest ? describeResult(shortest.results.runway) : unknown.length ? describeResult(unknown[0].results.runway) : describeRule('mineral.runway'),
+          titleProse: shortest ? describeResultRuns(shortest.results.runway) : unknown.length ? describeResultRuns(unknown[0].results.runway) : describeRuleRuns('mineral.runway'),
           value: runwayValue,
           note: runwayNote,
           icon: shortest ? this.statusIcon(shortest.status) : unknown.length ? null : 'mdi-check-circle',
@@ -731,13 +732,13 @@ export default {
         },
         {
           label: 'Minerals running down',
-          title: describeRule('mineral.runway'),
+          titleProse: describeRuleRuns('mineral.runway'),
           value: `${declining.length} of ${rows.length - unknown.length}`,
           note: [declining.length ? declining.map((row) => row.name).join(', ') : 'None', unknownNote].filter(Boolean).join(' · '),
         },
         {
           label: `Deposits emptying within ${this.horizon} y`,
-          title: describeRule('mineral.depositForecast'),
+          titleProse: describeRuleRuns('mineral.depositForecast'),
           value: !active.length && !idle.length && noForecast.length ? '—' : `${emptying.length}`,
           note: depositNote,
           icon: emptying.length ? 'mdi-alert' : null,
@@ -745,7 +746,7 @@ export default {
         },
         {
           label: 'Mined per year',
-          title: describeResult(mined),
+          titleProse: describeResultRuns(mined),
           value: this.tons(valueOrNull(mined)),
           note: !this.hasLedger ? 'From mines, all minerals' : Object.keys(this.unloggedResults).length ? 'Ledger plus unlogged mining, all minerals' : 'From the ledger, all minerals',
         },
@@ -847,8 +848,8 @@ export default {
       return isAvailable(this.projection.result)
     },
 
-    projectionUnavailableText() {
-      return this.projection.result ? `The projection is not available. ${describeResult(this.projection.result)}.` : ''
+    projectionUnavailableProse() {
+      return this.projection.result ? [{ text: 'The projection is not available. ' }, ...describeResultRuns(this.projection.result), { text: '.' }] : []
     },
 
     stockChart() {
@@ -1185,18 +1186,18 @@ export default {
     },
     depositNote(deposit) {
       if (!deposit.known) {
-        return `No forecast. ${describeResult(deposit.forecastResult)}.`
+        return [{ text: 'No forecast. ' }, ...describeResultRuns(deposit.forecastResult), { text: '.' }]
       }
 
       const { forecast } = deposit
 
       if (forecast.idle) {
-        return 'Nothing is being mined here at the moment (no workers or a colony at zero efficiency).'
+        return [{ text: 'Nothing is being mined here at the moment (no workers or a colony at zero efficiency).' }]
       } else if (forecast.yearsToHalf === null) {
-        return `Accessibility doesn't decline here; at today's rate it's empty in ${this.years(forecast.yearsToDepletion)}.`
+        return [{ text: `Accessibility doesn't decline here; at today's rate it's empty in ${this.years(forecast.yearsToDepletion)}.` }]
       }
 
-      return `Accessibility holds at ${this.fixed(deposit.OriginalAcc, 2)} until half the deposit is mined, then falls toward 0.10, slowing output until it's empty in ${this.years(forecast.yearsToDepletion)}.`
+      return [{ text: `Accessibility holds at ${this.fixed(deposit.OriginalAcc, 2)} until half the deposit is mined, then falls toward 0.10, slowing output until it's empty in ${this.years(forecast.yearsToDepletion)}.` }]
     },
 
     lineOptions({ unit, markers = [], extraLabel = null, span = this.horizon }) {

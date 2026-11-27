@@ -22,7 +22,7 @@ registerRule({
   versions: VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_MoveOrders.MoveActionID', 'FCT_MoveOrders.DestinationType', 'FCT_MoveOrders.DestinationID', 'FCT_MoveOrders.Arrived', 'FCT_MoveOrders.TimeRequired', ...STRUCTURE_POINT],
-  note: 'Stabilising a jump point is an order of the builder\'s own fleet (move action 64); the point holds no progress. An order that has arrived is construction in progress, counting down while its time required is above 0 and waiting for completion at 0; one that has not arrived is queued or on its way. Only the race\'s own orders are readable, so another race\'s work is not known. The time required has no verified unit, so no time left is given.',
+  note: 'Stabilising a jump point is an order of the builder\'s own fleet (move action 64); the point holds no progress. An order that has arrived is construction in progress, counting down while its time required is above 0 and waiting for completion at 0; one that has not arrived is queued or on its way. Only the race\'s own orders are readable, so another race\'s work is not known. The game counts the time required down in seconds. This view does not show the time left.',
 })
 
 // The salvo rule: the game's orbital position update sets the position of a missile salvo whose `OrbitLagrangeID` names a Lagrange point to the point's, after the point itself has moved.
@@ -32,7 +32,7 @@ registerRule({
   units: 'salvos',
   verification: 'estimated',
   structure: ['FCT_MissileSalvo.MissileSalvoID', 'FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.MissileSpeed', 'FCT_MissileSalvo.LurkerMode', 'FCT_MissileSalvo.SystemID', 'FCT_MissileSalvo.Xcor', 'FCT_MissileSalvo.Ycor', 'FCT_MissileType.SecondStageID', ...STRUCTURE_POINT],
-  note: 'Mines and sensor buoys have no table of their own: they are stationary missile salvos, one count per salvo ID. A salvo is stationary when its speed is 0 or when it lurks, whatever its speed. A Lagrange-anchored salvo has the point\'s saved coordinates and counts by that position just like any other stationary salvo; the anchor alone does not establish separation from a jump point. A design with a second stage is taken as a mine and one without as a buoy; this split matches saved design names but is not source-confirmed. A salvo counts in the same system within 1 km on each axis, as one object rather than as the missiles in it.',
+  note: 'Mines and sensor buoys have no table of their own: they are stationary missile salvos, one count per salvo ID. A salvo is stationary when its speed is 0 or when it lurks, whatever its speed. A Lagrange-anchored salvo has the point\'s saved coordinates and counts by that position just like any other stationary salvo; the anchor alone does not establish separation from a jump point. A design with a second stage is taken as a mine and one without as a buoy; this split matches saved design names but is not source-confirmed. A salvo counts at a jump point when it is in the same system and within 1 km of it on each axis, as one object rather than as the missiles in it.',
   assumptions: ['a stationary salvo of a design with a second stage is a mine', 'a stationary salvo of a design without a second stage is a buoy'],
 })
 
@@ -42,7 +42,7 @@ registerRule({
   units: 'salvos',
   verification: 'confirmed',
   structure: ['FCT_Contacts.ContactID', 'FCT_Contacts.ContactType', 'FCT_Contacts.DetectRaceID', 'FCT_Contacts.LastUpdate', 'FCT_Contacts.Speed', 'FCT_Game.GameTime', ...STRUCTURE_POINT],
-  note: 'Another race\'s stationary salvos are only known as contacts. A detected salvo has one contact row for each way it was detected, so the count is of distinct salvo IDs, and counts the ones whose contact was updated at the game time now. A salvo the race has not detected is not known, so a count is no evidence that none sits there; its kind (mine or buoy) is not known either. Contacts last updated earlier are kept as earlier ones. A contact with no update time is neither current nor earlier, so the detected and earlier figures of a point it sits at are unknown.',
+  note: 'Another race\'s stationary salvos are only known as contacts. A detected salvo has one contact row for each way it was detected, so the count is of distinct salvo IDs, and counts the ones whose contact was updated at the game time now. A salvo the race has not detected is not known, so a count is no evidence that none sits there; the kind of a detected salvo (mine or buoy) is not known either. Contacts last updated earlier are kept as earlier ones. A contact with no update time is neither current nor earlier, so the detected and earlier figures of a point it sits at are unknown.',
 })
 
 registerRule({
@@ -50,7 +50,7 @@ registerRule({
   versions: ['x'],
   verification: 'estimated',
   structure: ['FCT_Ship.ShipID'],
-  note: 'A probe is an ordinary ship of a class the player named: the save has no probe type, and a ship cannot be told to be a probe by its class name, so no probe count is given.',
+  note: 'A probe is an ordinary ship of a class the player named: the save has no probe type, and a class name does not show whether a ship is a probe, so no probe count is given.',
 })
 
 // What the table says in place of a figure the save cannot give.

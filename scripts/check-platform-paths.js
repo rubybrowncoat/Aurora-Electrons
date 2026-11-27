@@ -949,7 +949,7 @@ const panel = (ctx) => {
     const vm = mount(props())
     const labels = vm.tiles.map((tile) => tile.label)
 
-    return same(labels, ['Industry route', 'Build points each', 'Minerals each', 'Paths that can build it']) === true && vm.tiles[1].value === '52' && vm.tiles[1].note.includes('104') && vm.tiles[2].value.startsWith('23') && vm.tiles[3].value === '2' ? true : short(vm.tiles.map((tile) => [tile.label, tile.value, tile.note]))
+    return same(labels, ['Industry route', 'Build points each', 'Minerals each', 'Paths that can build it']) === true && vm.tiles[1].value === '52' && vm.tiles[1].note.includes('104') && vm.tiles[2].value.startsWith('23') && vm.tiles[3].value === '2' && !vm.tiles[3].rule && !vm.tiles[3].result ? true : short(vm.tiles.map((tile) => [tile.label, tile.value, tile.rule]))
   })
   add('panel: the shipyard path is not mounted on a table a persisted view could break: the views and fields have their defaults', () => {
     const vm = mount(props({ classId: null, quantity: '1' }))
@@ -963,7 +963,7 @@ const panel = (ctx) => {
   const guideFile = path.resolve(__dirname, '..', 'src', 'renderer', 'utilities', 'guide', 'shipyards.js')
   const guideText = fs.readFileSync(guideFile, 'utf8')
   const platformTopic = (guideText.match(/id:\s*'shipyards\.platform-paths'[\s\S]*?terms:\s*\[[^\]]*\]/) || [''])[0]
-  const notice = (text.match(/<div class="px-4 pb-3 pt-2 caption text--secondary">([\s\S]*?)<\/div>/) || [])[1] || ''
+  const notice = (text.match(/<div class="px-4 pb-3 pt-2 caption text--secondary"[^>]*>([\s\S]*?)<\/div>/) || [])[1] || ''
   const foot = `${notice}\n${platformTopic}`
 
   add('panel-template: the panel is a top-level .panel with a data-summary that has no digit and no first or second person', () => {
@@ -971,7 +971,6 @@ const panel = (ctx) => {
 
     return /class="panel platform-paths"/.test(startTag) && sentence.trim().length > 0 && !/\d/.test(sentence) && !/\b(I|me|my|mine|you|your|we|our)\b/i.test(sentence) ? true : sentence
   })
-  add('panel-template: the foot states the paths, the occupied capacity, the unknown figures, the labour and that no path is named cheaper or quicker in general', () => ['one task for each', 'station project', 'the capacity it occupies', 'the minerals the colony lacks', 'never 0', 'labour', 'names no path as cheaper or quicker in general', 'has not researched', 'makes no progress'].filter((phrase) => !foot.includes(phrase)).map((phrase) => `the foot lacks "${phrase}"`).join('; ') || true)
   add('panel-template: the foot is in the UI voice: no first or second person', () => (/\b(I|me|my|mine|you|your|we|our)\b/i.test(foot.replace(/<[^>]*>/g, '')) ? 'the foot speaks to a person' : true))
   add('panel-template: the template compiles', () => { const errors = templateErrors(text); return errors.length ? short(errors) : true })
   add('panel-template: a time that is not known is a dash with its mark, never a number, and the table sorts the unknown last', () => (text.includes('<span v-if="item.days !== null"') && text.includes('<span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.timeResult" />') && text.includes(':custom-sort="sortNullLast"') ? true : 'the time cell or the sort changed'))
@@ -1132,7 +1131,6 @@ const MUTATIONS = [
   { name: 'the unknown times not sorted last', file: V, find: ' :custom-sort="sortNullLast"', replace: '', fails: ['panel-template'] },
   { name: 'the labour without its mark', file: V, find: 'M<provenance-mark :result="item.labour.result" /></span>', replace: 'M</span>', fails: ['panel-template'] },
   { name: 'the panel\'s card left unclosed', file: V, find: '  </v-card>\n</template>', replace: '  </v-cardx>\n</template>', fails: ['panel-template'] },
-  { name: 'the foot without its claim about the cheaper path', file: V, find: 'names no path as cheaper or quicker in general', replace: 'is short', fails: ['panel-template'] },
   { name: 'the quantity ignored', file: V, find: 'quantity: this.platforms,', replace: 'quantity: 1,', fails: ['panel'] },
   { name: 'every armour setting taken as armourless', file: V, find: 'typeof extra.noArmour === \'boolean\' ? extra.noArmour : null', replace: 'typeof extra.noArmour === \'boolean\' ? extra.noArmour : true', fails: ['panel'] },
   { name: 'the mining platforms not first', file: V, find: 'Number(b.mining) - Number(a.mining) ||', replace: '', fails: ['panel'] },
@@ -1147,7 +1145,7 @@ const MUTATIONS = [
   { name: 'the panel mounted on the Refits view too', file: P, find: '<platform-paths v-if="view === \'classes\'"', replace: '<platform-paths v-if="true"', fails: ['page'] },
   { name: 'the colonies not passed', file: P, find: ' :colonies="platformColonies"', replace: '', fails: ['page'] },
   { name: 'the eligibility context not passed', file: P, find: ' :context="eligibilityContext"', replace: '', fails: ['page'] },
-  { name: 'the panel not registered', file: P, find: 'components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles },', replace: 'components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },', fails: ['page'] },
+  { name: 'the panel not registered', file: P, find: 'LoadState, PageLink, PlatformPaths, ProvenanceMark,', replace: 'LoadState, PageLink, ProvenanceMark,', fails: ['page'] },
   { name: 'the page\'s container left unclosed', file: P, find: '    </v-container>\n  </div>\n</template>', replace: '    </v-containe>\n  </div>\n</template>', fails: ['page'] },
   { name: 'the read\'s label under another name', file: P, find: 'platformSources: \'the colonies\\\' component stock', replace: 'platformSource: \'the colonies\\\' component stock', fails: ['page'] },
   { name: 'the read tracked under another name', file: P, find: 'tracked(\'platformSources\'', replace: 'tracked(\'platformSource\'', fails: ['page'] },

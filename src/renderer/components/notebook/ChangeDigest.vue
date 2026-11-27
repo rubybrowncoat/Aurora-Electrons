@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel notebook-digest" data-summary="Review economic changes in observed saves since the baseline." elevation="1">
+  <v-card class="panel notebook-digest" data-summary="Review economic changes since the baseline." elevation="1">
     <div class="panel-head">
       <span>Economic changes since baseline</span>
       <span class="caption text--secondary" data-digest-caption>{{ caption }}</span>

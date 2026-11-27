@@ -62,7 +62,7 @@
         </template>
       </v-data-table>
     </template>
-    <div class="px-4 pb-3 pt-2 caption text--secondary">The comparison is per colony on current rates and stock, names no path as cheaper or quicker in general, assumes Use Components is ticked for researched parts, and excludes a retool's own minerals. Missing rates, capacities or stocks stay not known, never 0.<provenance-mark rule="platformPaths.recipe" /><provenance-mark rule="platformPaths.stationClass" /><provenance-mark rule="platformPaths.spaceport" /></div>
+    <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>The comparison is per colony on current rates and stock, names no path as cheaper or quicker in general, assumes Use Components is ticked for researched parts, and excludes a retool's own minerals. Missing rates, capacities or stocks stay not known, never 0.<provenance-mark rule="platformPaths.recipe" /><provenance-mark rule="platformPaths.stationClass" /><provenance-mark rule="platformPaths.spaceport" /></div>
   </v-card>
 </template>
 
@@ -233,7 +233,7 @@ export default {
         { label: 'Industry route', value: verdict, note: station.blockers[0] || station.missing[0] || 'Armourless, the race\'s own and not obsolete', rule: 'platformPaths.stationClass' },
         { label: 'Build points each', value: this.count(recipe.bp, 0), note: platforms === null ? 'No quantity entered' : `For ${this.count(platforms, 0)} platforms: ${this.count(isNumber(recipe.bp) ? recipe.bp * platforms : null, 0)}`, result: recipe.result },
         { label: 'Minerals each', value: total === null ? '—' : `${this.count(total, 0)} t`, note: platforms === null ? 'No quantity entered' : `For ${this.count(platforms, 0)} platforms: ${total === null ? '—' : `${this.count(total * platforms, 0)} t`}, before any stored components`, result: recipe.result },
-        { label: 'Paths that can build it', value: platforms === null ? '—' : String(able), note: `Of ${rows.length} paths${unknown ? `; ${unknown} not known, not counted` : ''}`, rule: 'platformPaths.yard' },
+        { label: 'Paths that can build it', value: platforms === null ? '—' : String(able), note: `Of ${rows.length} paths${unknown ? `; ${unknown} not known, not counted` : ''}`, title: 'The number of shipyards and colonies that can build the platforms now, with no retool first and no wait for a slipway or for free construction capacity. A path that is not known is not counted.' },
       ]
     },
     verdict() {

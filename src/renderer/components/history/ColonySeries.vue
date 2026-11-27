@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel history-colonies" data-summary="Review the colonies followed through the recorded history." elevation="1">
+  <v-card class="panel history-colonies" data-summary="Review which colonies the history follows." elevation="1">
     <div class="panel-head">
       <span>Colony series</span>
       <span class="caption text--secondary" data-colony-caption>{{ caption }}</span>

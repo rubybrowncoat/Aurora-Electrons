@@ -70,7 +70,7 @@
     <!-- Sizes your content based upon application components -->
     <v-main>
       <v-snackbar v-model="snackbarStatus" :timeout="2000" :color="snackbar.color">
-        {{ snackbar.text }}
+        <ui-prose v-if="snackbar.prose !== null" :text="snackbar.prose" /><template v-else>{{ snackbar.text }}</template>
         <v-btn dark text @click="snackbarStatus = false">
           Close
         </v-btn>
@@ -114,6 +114,7 @@ import SectionFlyout from '../components/navigation/SectionFlyout.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
@@ -141,6 +142,7 @@ export default {
     SaveStatus,
     SectionFlyout,
     SectionNav,
+    UiProse,
     UnsupportedSave,
     WipNotice,
   },
@@ -192,8 +194,11 @@ export default {
     appearance () {
       return activeAppearance()
     },
+    // The help of a page (guides, notes, marks, the page index) takes the colour of the page's section; a page outside the sections keeps the theme's primary colour.
     rootStyle () {
-      return appearanceStyle(this.appearance)
+      const section = this.currentSection
+
+      return { ...appearanceStyle(this.appearance), ...(section ? { '--help-accent': section.style['--sc'], '--help-accent-text': section.style['--sc-text'] } : {}) }
     },
 
     // The lamp sets the opposite of the mode drawn now as an explicit Light or Dark theme, which also ends System or a named preset: the title says what it replaces.

@@ -29,7 +29,7 @@
             <v-data-table v-guide-anchor="'intelligence.races.table'" :headers="raceHeaders" :items="rows" item-key="AlienRaceID" :custom-sort="sortNullLast" :sort-by.sync="racesTable.sortBy" :sort-desc.sync="racesTable.sortDesc" :items-per-page.sync="racesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: racePageSizes }" :item-class="(item) => (item.AlienRaceID === selectedId ? 'selected-row' : '')" @click:row="(item) => select(item.AlienRaceID)">
               <template #[`item.AlienRaceName`]="{ item }">
                 <div class="py-2">
-                  <div class="font-weight-medium"><help-tooltip v-if="item.colourSwatch" :text="`Race colour ${item.colourSwatch}`"><template #activator="{ on, attrs }"><span class="race-colour" :style="{ background: item.colourSwatch }" v-bind="attrs" v-on="on" /></template></help-tooltip>{{ item.AlienRaceName }}</div>
+                  <div class="font-weight-medium"><help-tooltip v-if="item.colourSwatch" :text="`Race colour ${item.colourSwatch}`" dedicated><template #activator="{ on, attrs }"><span class="race-colour" :style="{ background: item.colourSwatch }" v-bind="attrs" v-on="on" /></template></help-tooltip>{{ item.AlienRaceName }}</div>
                   <div class="caption text--secondary">{{ item.Abbrev }}</div>
                 </div>
               </template>
@@ -81,7 +81,7 @@
                 <span>Communication attempt<provenance-mark v-for="rule in COMMUNICATION_RULES" :key="rule" :rule="rule" /><v-chip small outlined class="ml-1">{{ attempt.active ? 'Attempts running' : 'No attempt running' }}</v-chip></span>
               </div>
               <section-guide topic="intelligence.communication" />
-              <div v-if="attempt.notice" class="panel-body caption warning--text">{{ attempt.notice }}</div>
+              <div v-if="attempt.notice" class="panel-body caption warning--text"><ui-prose :text="attempt.notice" /></div>
               <div v-guide-anchor="'intelligence.communication.summary'" class="panel-body">
                 <v-row dense>
                   <v-col v-for="fact in attempt.facts" :key="fact.label" cols="12" sm="6" md="4" lg="3">
@@ -121,7 +121,7 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="px-4 pb-3 pt-2 caption text--secondary">Contact detection is not saved, so ratings list by source. Unread prisoner counts or blank captain Communications rows withhold affected ratings below 1 and their roll columns.</div>
+              <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Whether the two races detect each other is not saved, so the rating is listed for each case. A rating that depends on a prisoner count that was not read, or on a captain's Communications row stored without a value, shows no figure, and neither does its roll column.</div>
             </v-card>
 
             <v-row>
@@ -135,7 +135,7 @@
                   </div>
                   <section-guide topic="intelligence.charts" :label="chart.title" />
                   <div class="panel-body">
-                    <div class="caption text--secondary mb-2">{{ chart.note }}</div>
+                    <div class="caption text--secondary mb-2" data-guide-notice><ui-prose :text="chart.noteProse" /></div>
                     <chart-canvas type="line" :data="chart.data" :options="chart.options" :height="240" :label="chart.title" />
                   </div>
                 </v-card>
@@ -171,7 +171,7 @@
                         <div class="caption text--secondary">
                           {{ engineType(item.EngineType) }} · {{ classRole(item.AlienClassRole) }}<span v-if="item.DiplomaticShip"> · diplomatic</span><span v-if="item.ObservedMissileDefence"> · point defence</span>
                         </div>
-                        <div v-if="item.typeNote" class="caption warning--text">{{ item.typeNote }}<provenance-mark :result="flagged(item.typeResult)" /></div>
+                        <div v-if="item.typeNote" class="caption warning--text"><ui-prose :text="item.typeNote" /><provenance-mark :result="flagged(item.typeResult)" /></div>
                       </div>
                     </template>
                     <template #[`item.TCS`]="{ item }">{{ tons(item.tons) }}<provenance-mark :result="unknown(item.sizeResult)" /></template>
@@ -200,7 +200,7 @@
                     <template v-for="field in POPULATION_FIELDS" #[`item.${field.value}`]="{ item }">
                       <span v-if="!available(item.fields[field.value].result)" :key="field.value">—<provenance-mark :result="item.fields[field.value].result" /></span>
                       <span v-else-if="item.fields[field.value].known" :key="field.value">
-                        <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" :text="item.fields[field.value].current === null ? 'Current intelligence is not saved; this is the last value seen.' : 'Last seen at peak intelligence; current intelligence no longer covers it.'">
+                        <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" :prose="item.fields[field.value].current === null ? 'Current intelligence is not saved; this is the last value seen.' : 'This is the last value seen; current intelligence no longer covers it.'" dedicated>
                           <template #activator="{ on, attrs }">
                             <span :class="{ 'stale-value': item.fields[field.value].current !== true }" :tabindex="item.fields[field.value].current !== true ? 0 : undefined" v-bind="attrs" v-on="on">{{ fieldText(field, item.fields[field.value].value) }}</span>
                           </template>
@@ -269,6 +269,7 @@ import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -285,7 +286,7 @@ import { branchStore } from '../utilities/history'
 import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, GROUND_THRESHOLD, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SENSOR_THRESHOLD, SPECIES_STATUS, TONS_PER_SIZE, aliveByClass, aliveShips, alienRacesSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal, separatedNumber } from '../utilities/math'
-import { describeResult, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
 import { loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
@@ -356,7 +357,7 @@ const compact = (value) => {
 
 export default {
   name: 'IntelligencePage',
-  components: { ChartCanvas, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },
+  components: { ChartCanvas, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,
@@ -515,9 +516,9 @@ export default {
 
       return [
         { label: 'Known races', value: this.count(this.rows.length), note: Object.entries(byStatus).map(([label, number]) => `${number} ${label.toLowerCase()}`).join(', ') },
-        { label: 'Ships tracked', title: [describeResult(alive), describeResult(tonnage)].join('. '), value: this.count(valueOrNull(alive)), note: `${this.tons(valueOrNull(tonnage))} still in service, of ${this.count(ever)} ever tracked${unknownNote}` },
-        { label: 'Ships destroyed', title: describeResult(lost), value: this.count(valueOrNull(lost)), note: !isAvailable(lost) ? `${unknownRaces} of ${this.rows.length} races unknown` : lost.value ? `${this.count(this.classes.length)} classes observed` : 'None known' },
-        { label: 'Colonies observed', title: [describeResult(colonies), sizedFlagged ? describeResult(sized) : null].filter(Boolean).join('. '), value: this.count(colonies.value), note: !colonies.value ? 'None known' : isAvailable(sized) ? `${sized.value} with their population known${sized.status === 'estimated' ? ' (estimate: thresholds not checked for this save)' : ''}` : 'Peak intelligence unknown for some' },
+        { label: 'Ships tracked', titleProse: describeResultsRuns([alive, tonnage]), value: this.count(valueOrNull(alive)), note: `${this.tons(valueOrNull(tonnage))} still in service, of ${this.count(ever)} ever tracked${unknownNote}` },
+        { label: 'Ships destroyed', titleProse: describeResultRuns(lost), value: this.count(valueOrNull(lost)), note: !isAvailable(lost) ? `${unknownRaces} of ${this.rows.length} races unknown` : lost.value ? `${this.count(this.classes.length)} classes observed` : 'None known' },
+        { label: 'Colonies observed', titleProse: describeResultsRuns(sizedFlagged ? [colonies, sized] : [colonies]), value: this.count(colonies.value), note: !colonies.value ? 'None known' : isAvailable(sized) ? `${sized.value} with their population known${sized.status === 'estimated' ? ' (estimate: thresholds not checked for this save)' : ''}` : 'Peak intelligence unknown for some' },
       ]
     },
 
@@ -583,7 +584,7 @@ export default {
       // A series' unknown points stay null, which a chart draws as a gap, and one without a year is left out.
       const placed = (points, key) => points.map((point) => ({ x: this.year(point.t), y: point[key] })).filter((point) => point.x !== null)
       // What a panel's note says of a result that is missing inputs or not available at all.
-      const gapNote = (result) => (!isAvailable(result) ? ` ${describeResult(result)}.` : result.inputs.missing.length ? ` Missing ${result.inputs.missing.join(', ')}.` : '')
+      const gapNote = (result) => (!isAvailable(result) ? [{ text: ' ' }, ...describeResultRuns(result), { text: '.' }] : result.inputs.missing.length ? [{ text: ` Missing ${result.inputs.missing.join(', ')}.` }] : [])
       const recordedNote = timeline.length > 1 ? `Recorded since ${this.date(timeline[0].t)}.` : 'Recording starts now: points are added when it changes.'
       const fleet = rebuildFleet(this.selectedShips, this.selected.Now, this.StartYear)
       const translating = timeline.some((snapshot) => snapshot.comm === ATTEMPTING_COMMUNICATION)
@@ -607,7 +608,7 @@ export default {
           key: 'diplomacy',
           title: 'Diplomatic points',
           summary: 'Track diplomatic points with the selected alien race against treaty and status thresholds.',
-          note: `${recordedNote} Dashed lines are where treaties and statuses change.${gapNote(diplomacy)}`,
+          noteProse: [{ text: `${recordedNote} Dashed lines are where treaties and statuses change.` }, ...gapNote(diplomacy)],
           results: [diplomacy],
           data: { datasets: [line('Diplomatic points', pointsOf(diplomacy), 0)] },
           options: this.options({ y: (value) => this.count(value) }, { levels: DIPLOMACY_LINES }, { suggestedMax: lineAbove ? lineAbove.y : undefined, suggestedMin: lineBelow ? lineBelow.y : undefined }),
@@ -616,7 +617,7 @@ export default {
           key: 'fleet',
           title: 'Ships tracked',
           summary: 'Track the selected alien race\'s ships and tonnage over time, including ships in service and destroyed.',
-          note: !this.selectedShips.length ? 'No ships tracked.' : `${isAvailable(fleet) ? 'Rebuilt from when each ship was first seen and last hit or seen, back to first contact.' : 'The fleet cannot be rebuilt.'}${gapNote(fleet)}`,
+          noteProse: !this.selectedShips.length ? [{ text: 'No ships tracked.' }] : [{ text: isAvailable(fleet) ? 'Rebuilt from when each ship was first seen and last hit or seen, back to first contact.' : 'The fleet cannot be rebuilt.' }, ...gapNote(fleet)],
           results: [fleet],
           data: {
             datasets: [
@@ -630,8 +631,8 @@ export default {
         {
           key: 'intelligence',
           title: translating ? 'Intelligence and translation' : 'Race intelligence',
-          summary: 'Track intelligence points on the selected alien race and translation progress during contact attempts.',
-          note: `${recordedNote} Marks show where points were spent on a discovery.${gapNote(intelligence)}${gapNote(rewards)}${translation ? gapNote(translation) : ''}`,
+          summary: 'Track intelligence points on the selected alien race and translation progress during communication attempts.',
+          noteProse: [{ text: `${recordedNote} Marks show where points were spent on a discovery.` }, ...gapNote(intelligence), ...gapNote(rewards), ...(translation ? gapNote(translation) : [])],
           results: translation ? [intelligence, rewards, translation] : [intelligence, rewards],
           data: { datasets: intelDatasets },
           options: this.options({ y: (value) => this.count(value), y1: translating ? (value) => this.count(value) : null }, { markers: pointsOf(rewards).map((t) => ({ x: this.year(t), label: 'Discovery' })).filter((marker) => marker.x !== null) }, { min: 0, suggestedMax: REWARD_COST, ticks: { precision: 0 } }),
@@ -890,10 +891,14 @@ export default {
       const status = communicationLabel(race.CommStatus)
 
       if (race.CommStatus === COMMUNICATION_IMPOSSIBLE) {
-        return `No attempt is running: communication is impossible. The game runs attempts only while the status is ${attempting} and starts none for a race whose communication is impossible.`
+        return [{ text: 'No attempt is running: communication is impossible. The game runs attempts only while the status is ' }, { label: attempting }, { text: ' and starts none for a race whose communication is impossible.' }]
       }
 
-      return `No attempt is running: the status is ${status}. The game runs attempts only while the status is ${attempting}${race.CommStatus === NO_COMMUNICATION ? ', which the Diplomacy window sets from no communication' : ''}.`
+      const runs = [{ text: 'No attempt is running: the status is ' }, { label: status }, { text: '. The game runs attempts only while the status is ' }, { label: attempting }]
+      if (race.CommStatus === NO_COMMUNICATION) runs.push({ text: ', which the Diplomacy window sets from ' }, { label: status })
+      runs.push({ text: '.' })
+
+      return runs
     },
     rating(value) {
       return this.count(value, 2)

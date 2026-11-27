@@ -714,6 +714,17 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.equal(records[0].some((cell) => /^[=+\-@\t\r]/.test(cell)), false)
   })
 
+  check('the toolbar CSV includes each retained installation type even outside the span, in installation ID order', () => {
+    const [first, ...rest] = FIXTURE_SNAPSHOTS
+    const installationNames = { 1: 'Workshop', 2: 'Depot', 9: 'Antenna' }
+    const { vm } = mounted({ snapshots: [{ ...first, installations: { ...first.installations, 9: 17 } }, ...rest], data: { span: 10, installationNames } })
+    const file = csvOf(vm, null, 'downloadCsv')
+
+    assert.deepEqual(vm.installationOptions.map((option) => option.value), [2, 1], 'the picker still follows the span and sorts by name')
+    assert.deepEqual(file.header.filter((name) => Object.values(installationNames).includes(name)), Object.values(installationNames))
+    assert.deepEqual(file.rows.map((row) => row[installationNames[9]]), ['17', '0', '0', '0', '0', '', '0', '0'])
+  })
+
   check('a series the chart does not draw is not exported: a mineral that is not picked, a change that is undefined, a type that is not chosen', () => {
     const { vm } = mounted({ data: { mineralIds: [1, 2], installationIds: [1] } })
     const absolute = csvOf(vm, 'minerals')
@@ -1342,6 +1353,7 @@ const PAGE_MUTATIONS = [
   { name: 'the table download is not written by the shared writer', mutate: replacing('row.map((value) => csvCell(value)).join(\',\')).join(\'\\n\')', 'row.map((value) => value).join(\',\')).join(\'\\n\')'), fails: ['page: the table download writes the name of an installation'] },
   { name: 'the table download does not quote a carriage return', sources: () => ({ 'utilities/csv-cell': csvCellFaulted('/[",\\r\\n]/.test(text)', '/[",\\n]/.test(text)') }), fails: ['page: the table download writes the name of an installation'] },
   { name: 'the table download does not guard a text that starts like a formula', sources: () => ({ 'utilities/csv-cell': csvCellFaulted('guard && typeof value === \'string\' && FORMULA_START.test(value)', 'false') }), fails: ['page: the table download writes the name of an installation'] },
+  { name: 'the toolbar CSV takes its installations from the selected span', mutate: replacing('this.allSnapshots.forEach((snapshot) => Object.keys(snapshot.installations', 'this.snapshots.forEach((snapshot) => Object.keys(snapshot.installations'), fails: ['page: the toolbar CSV includes each retained installation type'] },
 ]
 
 const mutatedCopy = ({ file, find, replace }) => {

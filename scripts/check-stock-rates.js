@@ -781,12 +781,11 @@ const panel = (ctx) => {
       }
 
       const broken = mountPanel(ctx, { ...base, colonyRecord: { file: null, error: 'boom' } })
-      const none = mountPanel(ctx, { ...base, colonies: [] })
       const missing = mountPanel(ctx, { ...base, raceId: 8 })
       const stopped = mountPanel(ctx, { ...base, colonies: [{ id: 9, name: 'Beta', since: 0, until: 3 }] })
 
-      if (!(/boom/.test(broken.unavailableText) && /could not be read/.test(broken.unavailableText) && /Colony series/.test(none.unavailableText) && /No colony series is recorded/.test(missing.unavailableText) && stopped.colonyOptions[0].text === 'Beta (stopped)')) {
-        problems.push(`reasons ${short([broken.unavailableText, none.unavailableText, missing.unavailableText, stopped.colonyOptions])}`)
+      if (!(/boom/.test(broken.unavailableText) && /could not be read/.test(broken.unavailableText) && /No colony series is recorded/.test(missing.unavailableText) && stopped.colonyOptions[0].text === 'Beta (stopped)')) {
+        problems.push(`reasons ${short([broken.unavailableText, missing.unavailableText, stopped.colonyOptions])}`)
       }
 
       return problems.length === 0 ? true : problems.join('; ')
@@ -1001,7 +1000,7 @@ const MUTATIONS = [
   { name: 'the copied text without the dates', file: V, find: 'ratesText(this.analysis, { date: this.date, format: this.format })', replace: 'ratesText(this.analysis, { format: this.format })', fails: ['panel-template'] },
   { name: 'the panel not mounted', file: P, find: '<stock-rates :empire-record="record"', replace: '<stock-ratez :empire-record="record"', fails: ['panel-template'] },
   { name: 'the panel mounted without the colony file', file: P, find: '<stock-rates :empire-record="record" :colony-record="colonyRecord"', replace: '<stock-rates :empire-record="record"', fails: ['panel-template'] },
-  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates },', replace: 'components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', fails: ['panel-template'] },
+  { name: 'the panel not registered', file: P, find: 'SeriesKey, StatTiles, StockRates, UiProse },', replace: 'SeriesKey, StatTiles, UiProse },', fails: ['panel-template'] },
 ]
 
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))

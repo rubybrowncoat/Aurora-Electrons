@@ -8,8 +8,8 @@ export const NOTEBOOK_TOPICS = admitTopics('notebook', [
     cards: [
       {
         title: 'Baseline and dismissed items',
-        body: 'Set a baseline to mark the open save as the starting point, dismiss individual changes once reviewed, and use Show dismissed to bring hidden items back.',
-        detail: 'Comparisons only report net differences between observed saves while the app was open. Anything built and consumed, emptied and refilled, or edited back between saves leaves no trace. Baselines and dismissed items stay in app storage for this race and branch without modifying the save.',
+        body: '[[ui:Set baseline]] to mark the open save as the starting point, [[ui:Dismiss]] individual changes once reviewed, and use [[ui:Show dismissed]] to bring hidden items back.',
+        detail: 'The comparison shows only the net difference between the baseline and the open save, and the app sees only the saves that were open while it ran. Anything built and consumed, emptied and refilled, or edited back between saves leaves no trace. Baselines and dismissed items stay in app storage for this race and branch.',
       },
     ],
     terms: ['project-note', 'snapshot'],
@@ -17,12 +17,12 @@ export const NOTEBOOK_TOPICS = admitTopics('notebook', [
   {
     id: 'notebook.form',
     title: 'Note editor',
-    subtitle: 'Write and update personal notes linked to bodies, colonies, fleets, or technologies.',
+    subtitle: 'Write and update notes linked to bodies, colonies, fleets, or technologies.',
     cards: [
       {
         title: 'Creating and linking notes',
-        body: 'Pick an object type, system, and target, then set a plan title, status, and next action.',
-        detail: 'Enable Include techs not yet researched to link planned research projects, or share a note across every branch of the campaign. Notes are saved only in app storage and never write orders to the save.',
+        body: 'Choose [[ui:About]] (category), [[ui:System]], and target, then set [[ui:Plan]], [[ui:Status]], and [[ui:Next action]].',
+        detail: 'Enable [[ui:Include techs not yet researched]] to link one of them, or toggle [[ui:Share with every branch of this campaign]]. Notes are saved only in app storage.',
       },
     ],
     terms: ['project-note', 'research-project', 'component-design'],
@@ -30,12 +30,12 @@ export const NOTEBOOK_TOPICS = admitTopics('notebook', [
   {
     id: 'notebook.notes',
     title: 'Project notes',
-    subtitle: 'Review stored notes, filter by system, and check whether each save link still matches.',
+    subtitle: 'Review the notes, filter them by system, and check whether each note\'s link still holds in the open save.',
     cards: [
       {
         title: 'Link checks and branch status',
-        body: 'Each note checks its target against the open save and marks whether the link is active, missing, changed, or unchecked.',
-        detail: 'Renamed targets stay linked under their new name, while missing targets stay readable as stale entries. Colonies and designed techs lack creation timestamps, so links to them show as not checked and display whatever currently holds that slot.',
+        body: 'Each note\'s link is checked against the open save, and the chip after its title reads linked, gone, changed, or not checked.',
+        detail: 'Renamed targets stay linked under their new name, while missing targets stay readable as stale entries. The save stores no date for a colony or a designed tech, and an ID can be given again, so a link to one reads not checked and the note shows whatever holds that ID now.',
       },
     ],
     terms: ['project-note', 'component-design'],
@@ -47,7 +47,7 @@ export const NOTEBOOK_TOPICS = admitTopics('notebook', [
     cards: [
       {
         title: 'Tagging bodies',
-        body: 'Choose a system and body, enter a tag, and filter or edit saved tags below. Tags shown here stay synchronized with the Galaxy Map.',
+        body: 'Choose a system and body, enter a tag, and filter or edit saved tags below. Tags shown here stay synchronised with the [[ui:Galaxy Map]].',
       },
     ],
     terms: ['body-tag'],

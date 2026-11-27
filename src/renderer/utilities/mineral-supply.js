@@ -15,7 +15,7 @@ registerRule({
   units: 'route',
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, PurchaseCivilianMinerals', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'Describes the potential route for a mining site: bought civilian output bound for a destination fills the colony\'s own stock up to its reserve first (after other mining adds its share), and only what is left goes into the packet, so a colony at or above its reserve sends all of it. Stock above reserve travels only via the colony\'s own mass drivers. Freighters and packet origins are not tracked in the save.',
+  note: 'Describes the potential route for a mining site: bought civilian output bound for a destination fills the colony\'s own stock up to its reserve first (after other mining adds its share), and only what is left goes into the packet, so a colony at or above its reserve sends all of it. Stock above reserve travels only via the colony\'s own mass drivers. The save does not record where a freighter\'s load is going or which site a packet came from.',
 })
 
 // The civilian output that goes into the packet, as the game works it for each mineral: what the colony mines in the step less the civilian share of it (the civilian over the total mining production, times what is mined) is added to the colony's stockpile (the mineral columns of FCT_Population) first, when it is above 0; the colony's reserve of the mineral (the Reserve<mineral> columns of FCT_Population) less that stockpile as it then stands is the shortfall; when the shortfall is above 0 the smaller of the civilian share and the shortfall is added to the stockpile as well, and what is left of the civilian share goes into the packet when it is above 0; the packet enters the game only when its total is above 0. The figure is that one step taken for a year of today's output against today's stockpile and reserve: the civilian output less the smaller of it and the reserve's shortfall after the stockpile and what the other mines add, the shortfall never below 0.
@@ -25,7 +25,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population.PurchaseCivilianMinerals, MassDriverDest', 'FCT_Population.<mineral>, Reserve<mineral>', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue', 'FCT_MineralDeposit.Accessibility'],
-  note: 'What the civilian complexes of a colony whose output the race buys send by packet a year: their share of the colony\'s mining rate, less what fills the colony\'s own stock up to its reserve first. That top-up is the reserve less the stock and less what the colony\'s other mines and orbital miners add, never below 0 and never more than the complexes\' output: a colony at or above its reserve sends all of it, and one far below it sends none. A colony that taxes its complexes, or has no destination, sends no output this way. The rate, the stock and the reserve are today\'s, and a year\'s output meets them in a single step where the game works each production step in turn; accessibility falls as a deposit is worked past half.',
+  note: 'What the civilian complexes of a colony whose output the race buys send by packet a year: their share of the colony\'s mining rate, less what fills the colony\'s own stock up to its reserve first. That top-up is the reserve less the stock and less what the colony\'s other mines and orbital miners add, never below 0 and never more than the complexes\' output: a colony at or above its reserve sends all of it, and one far below it sends none. A colony that taxes its complexes, or has no destination, sends no output this way. The rate, the stock and the reserve are today\'s, and a year\'s output meets them in a single step where the game works each production step in turn, and the rate is not lowered for the accessibility that falls once a deposit is worked past half.',
 })
 
 // What the site adds to its own stockpile, by the same rule as above: the stockpile takes the output of the manned and automated mines and the orbital miners, and the smaller of the civilian output and the reserve's shortfall, so the site adds its extraction less what goes into the packet.
@@ -45,7 +45,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['the site\'s route', 'FCT_RaceMineralData.Amount, MineralDataType 12'],
-  note: 'Yearly tonnage sent from a site to a destination via a packet route: 0 with no route, what the colony\'s reserve leaves of bought civilian output, plus observed ledger mass-driver shipments when a ledger is available. Freighter destinations are not recorded.',
+  note: 'Yearly tonnage a site sends to its destination by packet: 0 with no packet route; otherwise what the colony\'s reserve leaves of the bought civilian output, plus what the ledger shows the site\'s drivers sending. Where the drivers ship stock and the ledger covers no days, the figure is unavailable. Freighter destinations are not recorded.',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['FCT_RaceMineralData.Amount, MineralDataType 8, 12, PopulationID, MineralID'],
-  note: 'Observed yearly tonnage sent via mass driver or loaded onto freighters from the mineral ledger. Mass-driver rows record stock launches rather than bought civilian complex packets.',
+  note: 'Yearly tonnage the mineral ledger shows sent by mass driver or loaded onto freighters. The ledger\'s mass-driver entries record the packets the drivers launch from stock, not the packets of civilian output the race buys.',
 })
 
 registerRule({
@@ -81,7 +81,16 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_ShipCargo.Amount, CargoTypeID 3, CargoID'],
-  note: 'Minerals currently held in freighter cargo bays. Because destinations are not stored in the save, shipboard cargo counts toward total holdings without supplying any destination until unloaded.',
+  note: 'Minerals held in freighter cargo bays. Because destinations are not stored in the save, shipboard cargo counts toward total holdings without supplying any destination until unloaded.',
+})
+
+registerRule({
+  id: 'mineralSupply.held',
+  versions: SUPPLY_VERSIONS,
+  units: 't',
+  verification: 'confirmed',
+  structure: ['FCT_Population.<mineral>', 'FCT_MassDriverPackets.<mineral>', 'FCT_ShipCargo.Amount, CargoTypeID 3, CargoID'],
+  note: 'The stock of the race\'s colonies, the packets in flight and the minerals aboard ships, added together.',
 })
 
 registerRule({
@@ -90,7 +99,7 @@ registerRule({
   units: 't/yr',
   verification: 'assumed',
   structure: ['a delivery entered on the page'],
-  note: 'Temporary hypothetical delivery from a site to a colony entered on this page; never saved or counted in real routes.',
+  note: 'Hypothetical delivery from a site to a colony entered on this page; never saved or counted in real routes.',
   assumptions: ['the delivery is a hypothetical input, not a route or a packet the save holds'],
 })
 
@@ -417,7 +426,7 @@ export const empireSupply = ({ routes, sites, destinations, lost, packets, cargo
   const inFlightByColony = stocks.map((item) => item.inbound)
   const inFlight = packets ? sumResults({ rule: 'minerals.inFlight', results: [...inFlightByColony, lost] }) : unavailable({ rule: 'minerals.inFlight', missing: ['the mass-driver packets'] })
   const aboard = cargoResult(cargo, materialId)
-  const held = combine({ rule: 'mineralSupply.afterArrival', parts: { stock, inFlight, aboard }, compute: (values) => values.stock + values.inFlight + values.aboard })
+  const held = combine({ rule: 'mineralSupply.held', parts: { stock, inFlight, aboard }, compute: (values) => values.stock + values.inFlight + values.aboard })
   const landed = combine({ rule: 'mineralSupply.afterArrival', parts: { held: sumResults({ rule: 'mineralSupply.afterArrival', results: stocks.map((item) => combine({ rule: 'mineralSupply.afterArrival', parts: { stock: item.stock, inbound: item.inbound }, compute: (values) => values.stock + values.inbound })) }), lost, aboard }, compute: (values) => values.held + values.lost + values.aboard })
 
   return {

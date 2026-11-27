@@ -47,7 +47,7 @@
           </div>
         </v-alert>
       </div>
-      <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-station-message>{{ message }}</v-alert>
+      <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-station-message><ui-prose v-if="Array.isArray(message)" :text="message" /><template v-else>{{ message }}</template></v-alert>
 
       <div class="px-4 py-1">
         <v-switch v-model="showAll" v-guide-anchor="'logistics.fleet-stations.show-all'" label="Show fleets without a note" dense hide-details class="mt-0" data-station-show-all />
@@ -91,7 +91,7 @@
                     <span class="text--secondary">{{ roleText(target.role) }}:</span>
                     <span class="font-weight-medium"> {{ target.name }}</span><span v-if="target.nowNamed" class="text--secondary"> (now {{ target.nowNamed }})</span>
                     <span v-if="target.systemName" class="text--secondary"> in {{ target.systemName }}</span>
-                    <help-tooltip :text="target.verdict.reason" :disabled="!target.verdict.reason"><template #activator="{ on, attrs }"><v-chip x-small class="ml-1" :color="verdictColor(target)" :text-color="verdictColor(target) ? 'white' : undefined" v-bind="attrs" v-on="on">{{ verdictText(target) }}</v-chip></template></help-tooltip>
+                    <help-tooltip :text="target.verdict.reason" :disabled="!target.verdict.reason" dedicated><template #activator="{ on, attrs }"><v-chip x-small class="ml-1" :color="verdictColor(target)" :text-color="verdictColor(target) ? 'white' : undefined" v-bind="attrs" v-on="on">{{ verdictText(target) }}</v-chip></template></help-tooltip>
                     <v-btn v-if="target.verdict.state === 'review' && target.role !== 'fleet'" x-small depressed color="warning" class="ml-1" :disabled="busy" data-station-confirm @click="confirm(item.entry, target.role)">Confirm this {{ target.label.toLowerCase() }}</v-btn>
                     <div v-if="target.verdict.state === 'review' && target.row" class="caption" data-station-holder>The {{ target.label.toLowerCase() }} that holds this ID is now named {{ target.row.name }}{{ resemblanceText(target.verdict.resemblance) }}. Nothing shows it is the one the note named.</div>
                   </div>
@@ -226,7 +226,7 @@
 
       <div v-for="note in view.notes" :key="note.uuid" class="px-4 caption text--secondary mt-1" data-station-unreadable>{{ note.reason }}</div>
 
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-station-note>Notes are local records that issue no game order and apply only once fleet and target identities are confirmed; reused IDs never inherit notes. Matching coordinates within game tolerance counts as on station without following a moving body, and deleted targets stay marked stale under their last recorded name.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-station-note><ui-prose text="Notes are local records that issue no game order and apply only once fleet and target identities are confirmed; a reused ID never picks up a note unasked. A fleet at the station's coordinates, within the game's tolerance, counts as on station but does not follow a body that moves, and deleted targets stay marked [[ui:Stale]] under their last recorded name." /></div>
     </template>
   </v-card>
 </template>
@@ -234,6 +234,7 @@
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { failureWords } from '../../utilities/provenance'
@@ -250,7 +251,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, fleetPick: 
 // The intended station and supply base of each fleet as local notes (utilities/fleet-stations.js), with the fleet's location and its saved orders beside them as three separate regions. `view` is what the host's `stationView` gives; the reads behind it are the host's, each with its own loading, failure and Retry.
 export default {
   name: 'FleetStations',
-  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide, UiProse },
   props: {
     // The reads' state `{ loading, failed, error }`, and what they gave once in (null until then).
     state: {
@@ -503,7 +504,7 @@ export default {
       const stored = draft.uuid ? this.allEntries.find((entry) => entry.uuid === draft.uuid) : null
 
       if (draft.uuid && !stored) {
-        this.say('This note is no longer kept, so the edit is not written. Cancel to start again.')
+        this.say([{ text: 'This note is no longer kept, so the edit is not written. ' }, { label: 'Cancel' }, { text: ' to start again.' }])
 
         return
       }
@@ -515,13 +516,13 @@ export default {
       }
 
       if ((draft.stationMode === 'body' || draft.stationMode === 'waypoint') && !draft.stationPick) {
-        this.say('Pick the station, or choose none.')
+        this.say([{ text: 'Pick the station, or choose ' }, { label: 'None' }, { text: '.' }])
 
         return
       }
 
       if (draft.baseMode === 'colony' && !draft.basePick) {
-        this.say('Pick the supply base, or choose none.')
+        this.say([{ text: 'Pick the supply base, or choose ' }, { label: 'None' }, { text: '.' }])
 
         return
       }

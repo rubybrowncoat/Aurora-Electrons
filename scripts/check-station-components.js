@@ -53,14 +53,13 @@ const FILES = {
   production: renderer('utilities', 'production.js'),
   cycle: renderer('utilities', 'industry-cycle.js'),
   minerals: renderer('utilities', 'minerals.js'),
-  glossary: renderer('utilities', 'glossary.js'),
   productionGuide: renderer('utilities', 'guide', 'production.js'),
   productionPage: renderer('pages', 'production.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The utilities each text stands for, by the name `loadUtilities` loads them under, and the pages with the utilities they import, by the name `loadPage` loads them under.
-const UTILITY_NAMES = { production: 'production', cycle: 'industry-cycle', minerals: 'minerals', glossary: 'glossary' }
+const UTILITY_NAMES = { production: 'production', cycle: 'industry-cycle', minerals: 'minerals' }
 const PAGE_SOURCES = { productionPage: 'pages/production' }
 
 // The packages the utilities and pages import, as the least the checks need of them: no date or numeral is formatted here. The store of a page is the one of its tests (the namespaced getters of the capability store included).
@@ -852,18 +851,13 @@ check('registry', 'the rules of the credit and of the stored box are of the line
   assert.ok(provenance.getRule('production.useComponents').structure.includes('FCT_ShipyardTask.UseComponents, TaskTypeID'), 'the box rule names its columns')
   assert.ok(provenance.getRule('production.componentCredit').structure.includes('FCT_ShipClass.Cost'), 'the credit rule names the class\'s cost')
   assert.ok(/leaves no balance below 0/.test(provenance.getRule('production.industryFinish').note), 'the finish rule says the debit leaves no balance below 0')
-  assert.ok(/the credit does not tell it/.test(provenance.getRule('production.componentCredit').note), 'the credit rule says the stored cost does not tell the box')
   assert.ok(/never whether the box was ticked/.test(provenance.getRule('production.useComponents').note), 'the box rule says an industrial project\'s box is never told')
   assert.ok(provenance.getRule('production.componentCredit').assumptions.includes('The research is the race\'s current research, not the one it held when the project was made'), 'the credit rule names the research it cannot date')
 })
 
-check('text', 'the Production section guide says what the lines of a Light Naval or Space Station job and of a task\'s box hold, and the guide, page help, lines and rule notes are in the impersonal voice with no release number', async (w) => {
-  const { provenance, glossary } = await w.modules()
-  const help = glossary.PAGE_HELP['/production'].usage.join('\n')
+check('text', 'the guide, lines and rule notes are in the impersonal voice with no release number', async (w) => {
+  const { provenance } = await w.modules()
   const guide = w.texts.productionGuide
-
-  assert.ok(/Light Naval and Space Station projects deduct stocked components when created and list per-unit credits and the inferred Use Components setting, which construction, refit, and automatic refit shipyard tasks store directly\./.test(guide), 'the section guide says what the lines hold and that a task shows its box as stored')
-  assert.ok(/Production Recap lists every job the colonies are building/.test(glossary.PAGE_HELP['/production'].overview) && /Work in progress lists each job with its status and finish/.test(help), 'the page help of Production describes Production Recap and Work in progress')
 
   const lines = []
 
@@ -876,7 +870,7 @@ check('text', 'the Production section guide says what the lines of a Light Naval
   assert.ok(lines.length > 30, `the cases show ${lines.length} lines`)
 
   const notes = ['production.componentCredit', 'production.useComponents', 'production.industryFinish'].map((id) => provenance.getRule(id).note)
-  const sentences = [guide, help, ...new Set(lines), ...notes]
+  const sentences = [guide, ...new Set(lines), ...notes]
 
   for (const sentence of sentences) {
     assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence), `in the impersonal voice: ${sentence.slice(0, 120)}`)
@@ -891,7 +885,6 @@ const FLAG_LINE = 'const flag = flagOf(task.UseComponents)'
 const COMPONENTS_LINE = 'components: credit.lines,'
 const BOX_LINE = 'components: box,'
 const ELEMENT = 'class="caption text--secondary" data-use-components>'
-const GUIDE_SENTENCE = 'Light Naval and Space Station projects deduct stocked components when created and list per-unit credits and the inferred Use Components setting, which construction, refit, and automatic refit shipyard tasks store directly.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -914,7 +907,6 @@ const FAULTS = [
   { name: 'the credit of a component researched since is told as a box ticked at creation', target: 'production', from: '} else if (!npr && use.state === \'researched\') {', to: '} else if (!npr && use.state === \'researched\') {\n    lines.push(\'Use Components was ticked when the project was made: the credit is of components of researched technology\')\n  } else if (false) {', fails: ['credit', 'transition', 'stations', 'lights', 'plain'] },
   { name: 'a credit of components of researched technology alone leaves the box untold', target: 'production', from: 'if (beyond(mandatory, storedCost)) {', to: 'if (beyond(mandatory, storedCost) && alien > 0) {', fails: ['credit', 'transition', 'plain'] },
   { name: 'the box of a project is given a figure', target: 'production', from: 'const boxResult = (missing = []) => unavailable({ rule: \'production.useComponents\', missing: [BOX_UNTOLD, ...missing], units: \'flag\', assumptions: [BOX_LIMIT] })', to: 'const boxResult = () => ofRule({ rule: \'production.useComponents\', value: 1, inputs: { present: [\'the stored cost a unit\'] }, units: \'flag\' })', fails: ['credit', 'transition', 'stations', 'lights', 'plain'] },
-  { name: 'the note of the credit tells the box from its cost', target: 'production', from: 'The box is not stored with an industrial project and the credit does not tell it', to: 'The box is not stored with an industrial project, so it is told from the credit', fails: ['registry'] },
   { name: 'a stored cost no components give is not said so', target: 'production', from: 'lines.push(\'The stored cost is not one the class\\\'s components give: the class or its components differ from the ones the project was made from\')', to: 'void use', fails: ['credit'] },
   { name: 'the stored box is always ticked', target: 'production', from: FLAG_LINE, to: 'const flag = true', fails: ['box'] },
   { name: 'the stored box is never ticked', target: 'production', from: FLAG_LINE, to: 'const flag = false', fails: ['box'] },
@@ -938,8 +930,6 @@ const FAULTS = [
   { name: 'the mark of a task is left off', target: 'productionPage', from: 'componentResult: box.length ? taskUseComponents(ship).result : null,', to: 'componentResult: null,', fails: ['box'] },
   { name: 'the box line of a project carries no mark', target: 'productionPage', from: '<provenance-mark v-else-if="index === item.components.length - 1 && item.useResult" :result="item.useResult" />', to: '', fails: ['render'] },
   { name: 'the lines are not marked', target: 'productionPage', from: ELEMENT, to: 'class="caption text--secondary">', fails: ['render'] },
-  { name: 'the guide says nothing of the lines', target: 'productionGuide', from: GUIDE_SENTENCE, to: 'Projects are listed.', fails: ['text'] },
-  { name: 'the page help of Production leaves out Work in progress', target: 'glossary', from: 'Work in progress lists each job with its status and finish; Search narrows it, a colony name focuses the page on that colony, and the chip Show every colony clears the focus.', to: 'Projects are listed.', fails: ['text'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

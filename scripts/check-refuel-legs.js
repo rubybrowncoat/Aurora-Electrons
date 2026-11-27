@@ -565,7 +565,7 @@ const methodText = (page, name) => {
   return page.slice(start, end + 7)
 }
 
-const ROW_METHODS = ['safeFields', 'positionsOf', 'pathOf', 'fleetLedgers', 'fleetStageOf', 'flownTripOf', 'flownLegs', 'fleetRunOf', 'simulate', 'propagationOf']
+const ROW_METHODS = ['safeFields', 'positionsOf', 'pathOf', 'fleetLedgers', 'fleetStageOf', 'flownTripOf', 'flownLegs', 'fleetRunOf', 'simulate', 'propagationOf', 'tripTitle']
 const MOTION_MODULES = ['route-position', 'route-plan', 'jump-graph', 'orbit-propagation', 'route-time', 'transport', 'math', 'load-tracking', 'safe-routes']
 
 const rockOf = (id, distance, bearing, year) => ({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * 149600000 * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * 149600000 * Math.sin(((bearing - 90) * Math.PI) / 180) })
@@ -606,8 +606,42 @@ const motionOf = async (ctx) => {
     const stage = vm.fleetStageOf(setup, endpoints, held)
     const ledger = vm.fleetLedgers([setup], (entry) => vm.flownLegs(entry, stage)).get(5)
     const row = vm.fleetRunOf(setup, endpoints, stage, ledger)
+    const times = []
+    const tooltip = row.timingKnown && (row.status === 'ok' || row.status === 'range') ? vm.tripTitle.call({
+      ...vm,
+      duration: String,
+      span: (seconds) => {
+        times.push(seconds)
 
-    return { row, stage, ledger, km: route.km, printed: row.ledgerView.stops.map((stop) => ({ key: stop.key, figures: stop.parts.flatMap((part) => part.figures.map((figure) => `${figure.label}: ${figure.text}`)) })) }
+        return '[1]'
+      },
+      spanRange: (low, high) => {
+        times.push([low, high])
+
+        return '[2]'
+      },
+    }, row) : ''
+
+    // A run whose refuelling takes no time but whose jump shock does wait: the refuelling formatter must not be called or bound, while the shock range must be.
+    const zeroRefuelTimes = []
+    const zeroRefuelTooltip = vm.tripTitle.call({
+      ...vm,
+      duration: String,
+      span: (seconds) => {
+        zeroRefuelTimes.push(seconds)
+
+        return '[1]'
+      },
+      spanRange: (low, high) => {
+        zeroRefuelTimes.push([low, high])
+
+        return '[2]'
+      },
+      count: (value) => String(value),
+    }, { travelSeconds: 100, speed: 1000, handlingSeconds: 10, serviceSeconds: 0, waitSeconds: { lo: 5, hi: 10 }, limiting: null })
+    const zeroRefuelBindings = zeroRefuelTooltip.match(/\[\d\]/g) || []
+
+    return { row, stage, ledger, km: route.km, times, timingBindings: tooltip.match(/\[\d\]/g) || [], zeroRefuelTimes, zeroRefuelBindings, printed: row.ledgerView.stops.map((stop) => ({ key: stop.key, figures: stop.parts.flatMap((part) => part.figures.map((figure) => `${figure.label}: ${figure.text}`)) })) }
   }
 }
 
@@ -633,7 +667,17 @@ const motionChecks = {
       assert.deepEqual([known.stage.moved, known.stage.clockUnknown, known.row.status, known.ledger.legs.filter((leg) => Number.isFinite(leg.km)).length], [true, false, 'ok', 2], 'known hours: the flown distances are the ledger\'s legs and the run can run')
       assert.equal(Number.isFinite(known.row.fuel) && Number.isFinite(known.row.returnShare), true, 'known hours: the fuel a trip and the return are figures')
       assert.deepEqual([flightOf(known) !== 'Not known', tripFuelOf(known).every(([perTrip, share]) => Number.isFinite(perTrip) && Number.isFinite(share))], [true, true], 'known hours: the flying time and the fuel of each ship are figures')
+      const service = ctx.mod.serviceSeconds(known.ledger)
+
+      assert.ok(service.origin + service.destination > 0)
+      assert.deepEqual([known.row.waitSeconds.lo, known.row.waitSeconds.hi], [0, 0])
+      assert.deepEqual(known.times, [service.origin + service.destination])
+      assert.deepEqual(known.timingBindings, ['[1]'])
     }
+
+    // Zero refuelling with a nonzero jump-shock wait: the refuelling formatter is neither called nor bound, while the shock range is.
+    assert.deepEqual(slow.zeroRefuelTimes, [[5, 10]], 'zero refuelling: only the shock range is formatted')
+    assert.deepEqual(slow.zeroRefuelBindings, ['[2]'], 'zero refuelling: only the shock range is bound')
 
     // The fill target of the switch reaches the ledgers: with the hours known, the run takes the litres it needs with the switch on and a full tank with it off.
     const receivedOf = (run) => run.ledger.stops.map((stop) => stop.receivedTotal)
@@ -1902,6 +1946,9 @@ const observeSession = async (variant, wanted) => {
     if (wanted.includes('required')) {
       step('taking only what the run needs, then the full tanks again')
       await pickFleets(page, [FLEET.Zulu.id, FLEET.Yankee.id])
+      const fleetGuide = page.locator('[data-guide-topic="information.fleets"]')
+      if (!(await fleetGuide.locator('.section-guide__region').count())) await fleetGuide.locator('.section-guide__activator').click()
+      await fleetGuide.locator('.section-guide__region').waitFor()
       await setRequired(page, true)
       out.required = { on: await readView(page, [FLEET.Zulu.id, FLEET.Yankee.id]) }
       await setRequired(page, false)

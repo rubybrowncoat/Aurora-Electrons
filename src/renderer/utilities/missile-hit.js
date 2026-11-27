@@ -25,7 +25,7 @@ registerRule({
   units: 'multiplier',
   verification: 'estimated',
   structure: ['FCT_MissileType.ECCM', 'the target\'s missile jammer strength (entered)'],
-  note: 'A target\'s missile jammer lowers a missile\'s hit chance only when its strength exceeds the missile\'s ECCM. The chance is then multiplied by 0.75 to the power of the whole jammer strength, not of the surplus over ECCM, so falling even one point short incurs the full penalty. No hit chance is stored in the save.',
+  note: 'A target\'s missile jammer lowers a missile\'s hit chance only when its strength exceeds the missile\'s ECCM. The chance is then multiplied by 0.75 to the power of the whole jammer strength, not of the surplus over ECCM, so an ECCM even one point below the jammer\'s strength takes the full penalty. No hit chance is stored in the save.',
 })
 
 registerRule({
@@ -34,8 +34,8 @@ registerRule({
   units: '%',
   verification: 'estimated',
   structure: ['FCT_MissileType.Speed, ATG, ECCM', 'the target speed, the target\'s missile jammer strength and the tactical modifier (entered)'],
-  assumptions: ['The tactical modifier is entered, 1 unless stated: the launching ship\'s crew, morale and commander bonuses are not read from the save'],
-  note: 'The missile\'s speed divided by the target\'s speed, times 10, times the tactical modifier, times terminal guidance (at least 1), times the jammer effect, as a percentage; a stationary target starts at 100 before other factors. This is the uncapped continuous chance, not read from the save.',
+  assumptions: ['The [[ui:Tactical modifier]] is entered, 1 unless stated: the launching ship\'s crew, morale and commander bonuses are not read from the save'],
+  note: 'The missile\'s speed divided by the target\'s speed, times 10, times the [[ui:Tactical modifier]], times terminal guidance (at least 1), times the jammer effect, as a percentage; a stationary target is at 100 whatever the other factors. This is the uncapped continuous chance, not read from the save.',
 })
 
 registerRule({
@@ -44,7 +44,7 @@ registerRule({
   units: '%',
   verification: 'estimated',
   structure: ['the raw hit chance'],
-  note: 'The raw hit chance capped at 100 before a warhead rolls; a raw chance above 100 cannot exceed 100.',
+  note: 'The raw hit chance capped at 100 before a warhead rolls.',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   verification: 'estimated',
   structure: ['the capped hit chance'],
   assumptions: ['The roll is a fair whole number from 1 to 100 and a warhead hits when the roll is not above its chance'],
-  note: 'The chance one warhead has on a whole-number roll: the capped chance rounded down to a whole percent. Whether the game keeps a fraction of a percent, rounds or truncates the chance it rolls against is not settled, so this estimate sits beside the continuous capped figure.',
+  note: 'The chance one warhead has on a whole-number roll: the capped chance rounded down to a whole percent. The game keeps the fraction of the capped chance and rolls a whole number from 1 to 100 against it, so the fraction never changes a roll.',
 })
 
 registerRule({
@@ -73,7 +73,7 @@ registerRule({
   units: 'km/s',
   verification: 'estimated',
   structure: ['FCT_MissileType.Speed, ATG, ECCM', 'the target\'s missile jammer strength and the tactical modifier (entered)'],
-  note: 'The target speed at which the raw hit chance reaches a chosen percentage: missile speed times 10, tactical modifier, terminal guidance and jammer effect divided by that percentage. At 100 it marks the fastest target hit at the cap.',
+  note: 'The target speed at which the raw hit chance reaches a chosen percentage: missile speed times 10, [[ui:Tactical modifier]], terminal guidance and jammer effect divided by that percentage. At 100 it marks the fastest target hit at the cap.',
 })
 
 const MISSILE_SPEED = 'a missile speed above 0'

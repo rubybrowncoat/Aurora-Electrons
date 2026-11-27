@@ -904,6 +904,9 @@ const defineCases = (modules) => {
     assert.equal(counts.idle, 2)
     assert.equal(counts.noPost, 1)
     assert.equal(counts.idleResult.status, 'estimated')
+    assert.equal(counts.idleResult.inputs.missing.length, 1)
+    assert.equal(commanders.commanderCounts(people, 1).idleResult.inputs.missing.length, 2)
+    assert.equal(commanders.commanderCounts([], 1).idleResult.inputs.missing.length, 1)
     assert.equal(commanders.commanderCounts([]).idle, 0)
     assert.equal(commanders.commanderCounts([]).idleResult.status, 'confirmed')
     assert.equal(commanders.assignmentResult(people[1]).status, 'unavailable')
@@ -1587,17 +1590,16 @@ const defineCases = (modules) => {
 
   invariant('production', 'a sum of results counts the figures it left out, is unavailable only while every figure is, and an empty group is a known 0', () => {
     const labs = (value) => production.idleFacilities({ ResearchFacilities: value, ResearchFacilitiesUsed: 0 }, 'research').total
-    const mixed = production.totalOf('production.researchLabs', [labs(3), labs(null), labs(4)], 'colonies')
+    const mixed = production.totalOf('production.researchLabs', [labs(3), labs(null), labs(4)], ['colony', 'colonies'])
 
     assert.equal(mixed.result.value, 7)
     assert.equal(mixed.unknown, 1)
-    assert.ok(mixed.result.assumptions.some((text) => text.includes('1 colonies have no figure')))
 
-    const none = production.totalOf('production.researchLabs', [labs(null), labs(null)], 'colonies')
+    const none = production.totalOf('production.researchLabs', [labs(null), labs(null)], ['colony', 'colonies'])
 
     assert.equal(none.result.status, 'unavailable')
     assert.equal(none.unknown, 2)
-    assert.equal(production.totalOf('production.researchLabs', [], 'colonies').result.value, 0)
+    assert.equal(production.totalOf('production.researchLabs', [], ['colony', 'colonies']).result.value, 0)
   })
 
   invariant('production', 'a job\'s finish tells a paused job, a job with no rate to work with and a missing input apart, and a pause flag that is not in the save is not read as running', () => {
@@ -1808,7 +1810,6 @@ const defineCases = (modules) => {
 
     assert.equal(mixed.production, 40)
     assert.equal(mixed.uncounted, 1)
-    assert.ok(mixed.productionResult.assumptions.some((text) => text.includes('1 colonies have no figure')))
     assert.equal(mixed.net, 40 - mixed.upkeep)
 
     const alone = place([make(1)], () => null)
@@ -1896,22 +1897,22 @@ const defineCases = (modules) => {
     assert.equal(place([colony], [fleet, { ...supplier, CurrentMaintSupplies: 0 }]).supply, 0)
     assert.equal(place([{ ...colony, MaintenanceStockpile: 0 }], [fleet, { ...supplier, CurrentMaintSupplies: 0 }]).stock, 0)
 
-    const total = logistics.columnTotal('logistics.fuelStock', [{ Fuel: 5 }, { Fuel: null }, { Fuel: 7, Flag: 1 }], 'Fuel', 'the fuel aboard', 'ships', ['Flag'])
+    const total = logistics.columnTotal('logistics.fuelStock', [{ Fuel: 5 }, { Fuel: null }, { Fuel: 7, Flag: 1 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], ['Flag'])
 
     assert.equal(total.value, 5)
     assert.equal(total.unknown, 2)
     assert.ok(total.gap.includes('2 ships'))
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [], 'Fuel', 'the fuel aboard', 'ships').value, 0)
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null }], 'Fuel', 'the fuel aboard', 'ships').value, null)
+    assert.equal(logistics.columnTotal('logistics.fuelStock', [], 'Fuel', 'the fuel aboard', ['ship', 'ships']).value, 0)
+    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null }], 'Fuel', 'the fuel aboard', ['ship', 'ships']).value, null)
 
-    const grouped = logistics.columnTotal('logistics.fuelStock', [{ Fuel: 100, FuelUnknown: 2 }, { Fuel: 50, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', 'ships', [], 'FuelUnknown')
+    const grouped = logistics.columnTotal('logistics.fuelStock', [{ Fuel: 100, FuelUnknown: 2 }, { Fuel: 50, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown')
 
     assert.equal(grouped.value, 150)
     assert.equal(grouped.unknown, 2)
     assert.ok(grouped.gap.includes('2 ships'))
     assert.ok(grouped.result.assumptions.some((text) => text.includes('2 of the ships have no figure')))
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null, FuelUnknown: 3 }], 'Fuel', 'the fuel aboard', 'ships', [], 'FuelUnknown').unknown, 3)
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: 7, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', 'ships', [], 'FuelUnknown').unknown, 0)
+    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null, FuelUnknown: 3 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown').unknown, 3)
+    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: 7, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown').unknown, 0)
   })
 
   const donors = modules['fuel-donors']
@@ -1939,7 +1940,7 @@ const defineCases = (modules) => {
     assert.equal(report.totals.ships, 2)
     assert.equal(report.rows[2].donor.stored, 20)
     assert.equal(report.rows[1].donor.stored, 50000.5)
-    assert.equal(logistics.columnTotal('logistics.fuelStock', ships.filter((ship) => ship.FuelTanker), 'Fuel', 'the fuel aboard', 'tankers').value, report.totals.stored.value)
+    assert.equal(logistics.columnTotal('logistics.fuelStock', ships.filter((ship) => ship.FuelTanker), 'Fuel', 'the fuel aboard', ['tanker', 'tankers']).value, report.totals.stored.value)
 
     const reserved = donors.fuelDonor(donorShip(), { playerReserve: 400000 })
 

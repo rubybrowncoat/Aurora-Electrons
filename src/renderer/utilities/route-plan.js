@@ -2,7 +2,7 @@
 
 import { flyRoute, routeLegs, routeRecords, routeResults, searchRoutes } from './jump-graph'
 import { REASONS } from './orbit-propagation'
-import { combine, envelope, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
 import { NEBULA_GAP, carriedDelay, elapsedResult, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
 
@@ -385,7 +385,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['route.distanceKm', 'route.effectiveSpeed'],
-  note: 'The route\'s distance divided by one speed, in the unit that reads best. A transit takes no time, and the jump shock a fleet waits out after each and the nebula speed caps are not in this figure: the jump wait and the elapsed time count them where the fleet\'s crew is read. Acceleration and refuelling are left out, so the figure is not compared with times the game stores.',
+  note: 'The route\'s distance divided by one speed, in the unit that reads best. A transit takes no time, and the jump shock a fleet waits out after each and the nebula speed caps are not in this figure: the jump wait and the elapsed time count them where the fleet\'s crew is read. Refuelling is left out, so the figure is not compared with times the game stores.',
   assumptions: ['one speed all the way', 'no nebula limits or refuelling stops'],
 })
 
@@ -395,8 +395,8 @@ registerRule({
   units: 'km/s',
   verification: 'assumed',
   structure: ['FCT_ShipClass.MaxSpeed', 'FCT_Fleet.Speed'],
-  note: 'The speed a route is flown at: the one entered here or taken from a fleet, otherwise the median top speed of the ship classes the race has ships of that move. With neither there is no speed and no travel time.',
-  assumptions: ['the speed entered here, or the median top speed of the classes in service'],
+  note: 'The speed a route is flown at: the one entered here or taken from a fleet, otherwise the middle top speed of the ship classes in service that can move, or the slower of the middle two when there is an even number of classes. With neither there is no speed and no travel time.',
+  assumptions: ['the speed entered here, or the middle top speed of the classes in service that can move, or the slower of the middle two when there is an even number of classes'],
 })
 
 registerRule({
@@ -414,7 +414,7 @@ registerRule({
   units: 'systems',
   verification: 'confirmed',
   structure: ['FCT_RaceSysSurvey', 'FCT_JumpPoint', 'FCT_RaceJumpPointSurvey.Explored'],
-  note: 'Counts of the known systems by how an explored route from the first stop meets them: reached, avoided by an option, cut off by an option or out of reach. Which systems an option avoids is its own rule .',
+  note: 'Counts of the known systems by how an explored route from the first stop meets them: reached, avoided by an option, cut off by an option or out of reach. Which systems an option avoids is its own rule.',
   assumptions: ['the avoid and transit options chosen here'],
 })
 
@@ -424,7 +424,7 @@ registerRule({
   units: 'systems',
   verification: 'assumed',
   structure: ['FCT_RaceSysSurvey.DangerRating, NoAutoRoute, MilitaryRestrictedSystem, ControlRaceID', 'FCT_ShipClass.ProtectionValue', 'FCT_AlienRace.TradeTreaty', 'FCT_RaceJumpPointSurvey.MilitaryRestricted', 'FCT_JumpPoint.JumpGateStrength'],
-  note: 'The movement settings of a fleet applied to a route: a system is avoided for a danger rating its own ships\' protection value does not outweigh, for an alien owner without a trade treaty, for the no auto-route flag or, for civilian shipping, for military restriction; a jump point is left out unless stabilised or unrestricted when those options are on. The settings are the player\'s choice, and the danger rule itself is not checked against saved routes.',
+  note: 'The movement settings of a fleet applied to a route: a system is avoided for a danger rating the protection value of the race\'s ships there does not outweigh, for an alien owner without a trade treaty, for the no auto-route flag or, for civilian shipping, for military restriction; a jump point is left out unless stabilised or unrestricted when those options are on. The settings are the player\'s choice, and the danger rule itself is not checked against saved routes.',
   assumptions: ['a system or jump point whose flag or rating the save does not hold is avoided, since a fleet entering it unchecked could be unsafe', 'a system with no ships of the race has a protection value of 0'],
 })
 
@@ -576,12 +576,12 @@ export const planResults = (plan, assumptions = []) => {
 }
 
 // A flight time that a wait for the jump shock was meant to join but could not (the crew is not known): the figure stays, as an estimate that names what it lacks and says the waits are not counted. An unavailable result stays so.
-export const withoutWaits = (result, missing) => (!result || result.status === 'unavailable' ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: [...result.assumptions, 'the waits for the jump shock are not counted'] }))
+export const withoutWaits = (result, missing) => (!result || result.status === 'unavailable' ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'the waits for the jump shock are not counted') }))
 
 // The waits and the elapsed time of a timed plan as results, each on the plan's positions (the timed order is on the saved ones): { wait (the longest, seconds), elapsed (days at the upper case) }. A plan with a leg that has no route counts only the legs that have one, as an estimate that says so.
 const timeResults = (plan) => {
   const { time } = plan
-  const partial = (result) => (plan.missing && result.status !== 'unavailable' ? envelope({ value: result.value, status: 'estimated', rule: result.rule.id, inputs: { present: result.inputs.present, missing: [`an explored route for ${plan.missing} of ${plan.legs.length} legs`] }, units: result.units, assumptions: [...result.assumptions, 'only the legs with a route are counted'] }) : result)
+  const partial = (result) => (plan.missing && result.status !== 'unavailable' ? envelope({ value: result.value, status: 'estimated', rule: result.rule.id, inputs: { present: result.inputs.present, missing: [`an explored route for ${plan.missing} of ${plan.legs.length} legs`] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'only the legs with a route are counted') }) : result)
   const made = (result) => withPositions(partial(result), plan.positions)
 
   return { wait: made(waitResult(time.wait, time.missing)), elapsed: made(elapsedResult(time.total, time.missing)) }

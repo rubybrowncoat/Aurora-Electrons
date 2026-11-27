@@ -1,6 +1,6 @@
 <template>
   <div class="save-status" :class="{ 'error--text': tone === 'bad' }" data-save-status>
-    <help-tooltip :text="detail" :disabled="!detail" placement="bottom">
+    <help-tooltip :text="detail" :disabled="!detail" placement="bottom" dedicated>
       <template #activator="{ on, attrs }"><span class="save-status__summary" tabindex="0" v-bind="attrs" v-on="on"><v-icon x-small :color="tone === 'bad' ? 'error' : null" class="save-status__icon">{{ icon }}</v-icon><span class="save-status__text">{{ text }}</span></span></template>
     </help-tooltip>
     <v-btn v-if="status === 'failed' || recovery.state !== 'ok'" x-small text color="error" class="save-status__retry" data-save-reopen @click="reopen">Reopen save</v-btn>
@@ -201,7 +201,7 @@ export default {
       const gates = [...Object.values(this.capabilities.gates.bonuses), ...Object.values(this.capabilities.gates.components)]
       const unmatched = gates.filter((gate) => gate.status === 'unavailable').length
 
-      return `Capability check of database copy ${this.capabilityGeneration}: ${count('supported')} of ${reports.length} reports supported, ${count('degraded')} degraded, ${count('unsupported')} unsupported; ${unmatched} of ${gates.length} lookup rows not as expected. ${formula}.`
+      return `Capability check of database copy ${this.capabilityGeneration}: ${count('supported')} of ${reports.length} pages supported, ${count('degraded')} degraded, ${count('unsupported')} unsupported; ${unmatched} of ${gates.length} lookup rows not as expected. ${formula}.`
     },
   },
   created () {

@@ -31,8 +31,8 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Population.Efficiency, the colony\'s construction capacity and its running projects', 'DIM_PlanetaryInstallation.Cost, Workers'],
-  note: 'The days the colony\'s own construction takes: the build cost over the share of its yearly construction capacity that running projects leave idle. The capacity already carries the saved efficiency, so a colony short of workers builds slower. Manned mines add workers to the colony\'s requirement and can push its efficiency down once built.',
-  assumptions: ['the idle share stays as it is', 'the whole idle share goes to the mines', 'the mineral stock covers the recipe', 'orbital workers use the per-colony saved-position census, held fixed over the forecast'],
+  note: 'The days the colony\'s own construction takes: the build cost over the share of its yearly construction capacity that running projects leave idle. The capacity already includes the saved efficiency, so a colony short of workers builds slower. Manned mines add workers to the colony\'s requirement and can push its efficiency down once built.',
+  assumptions: ['the idle share stays as it is', 'the whole idle share goes to the mines', 'the mineral stock covers the recipe', 'the people in orbit are the ones the saved fleet positions and assignments put at the colony, and their number stays the same over the forecast'],
 })
 
 registerRule({
@@ -41,8 +41,8 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Population (builder colony capacity and stock)', 'FCT_ShipClass.CargoCapacity, MaxSpeed, Size, MilitaryEngines and the jump drives of the class', 'FCT_Ship (ships of each class)', 'jump points'],
-  note: 'The days to build the mines at another colony of the race (the same capacity rule as the local build) and to carry them in by one freighter class (holds times the round trip of the Hauling Planner). A class whose jump drives cover its size crosses unstabilised jump points itself; any other class takes a route over stabilised jump points, or needs a jump-capable tender. The freight deficit is the tonnage beyond one lift of the whole class, the labour deficit the workers the mines need beyond the colony\'s free workers (a shortage the colony already has is not the mines\').',
-  assumptions: ['the freighters are free and fully crewed', 'full holds', 'the stock at the builder covers the recipe', 'mines already installed elsewhere are not counted', 'orbital workers use the per-colony saved-position census, held fixed over the forecast'],
+  note: 'The days to build the mines at another colony of the race (the same capacity rule as the local build) and to carry them in by one freighter class (holds times the [[ui:Round trip]] of the [[ui:Hauling Planner]]). A class whose jump drives cover its size crosses unstabilised jump points itself; any other class takes a route over stabilised jump points, or needs a jump-capable tender. The freight deficit is the tonnage beyond one lift of the whole class, the labour deficit the workers the mines need beyond the colony\'s free workers (a shortage the colony already has is not the mines\').',
+  assumptions: ['the freighters are free and fully crewed', 'full holds', 'the stock at the builder covers the recipe', 'mines already installed elsewhere are not counted', 'the people in orbit are the ones the saved fleet positions and assignments put at the colony, and their number stays the same over the forecast'],
 })
 
 // The formula: the game adds the construction production times the ground formations' construction modifier times their construction rating to the colony's construction capacity, and nothing in the game changes the modifier from its initial 1: the engineer term is the race's construction rate times the rating and nothing scales it by the economic or radiation modifier. The rating is the formations' construction rating (its elements' units times the class's construction rating, times the commander's effective Production multiplier, which the game works over a whole-number command capacity modifier), and the chain of parents passes on a share of 0.25. The per-turn refresh calls the rating with the fortification engineers included and the load-time one with them excluded.
@@ -52,7 +52,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormation (population, ship and parent)', 'FCT_GroundUnitFormationElement.Units', 'FCT_GroundUnitClass.ConstructionRating, Size, HQCapacity', 'FCT_Commander, FCT_CommanderBonuses (bonus 5, Production)', 'FCT_Race.ConstructionProduction'],
-  note: 'Added construction rate from ground engineer formations (units times construction rating times commander Production bonus chain), forming an upper bound because fortification assignments are not saved.',
+  note: 'Added construction rate from ground engineer formations (the race\'s construction rate times units times construction rating times commander Production bonus chain), forming an upper bound because fortification assignments are not saved.',
   assumptions: ['no engineers are assigned to fortification work', 'a moved formation keeps only the parents already at the colony', 'moving the engineers takes no time and the troop ships are free'],
 })
 

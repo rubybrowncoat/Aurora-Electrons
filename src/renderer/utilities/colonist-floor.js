@@ -30,7 +30,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.Population', 'FCT_PopulationInstallations.Amount', 'FCT_Shipyard.Slipways, ParentShipID', 'the worker split rule'],
-  note: 'The lowest population the colony could be left with that still has as many workers as its installations and shipyards need today, found by taking people away step by step and stopping before the first step that leaves it short. A shipyard aboard a ship needs no workers from the colony. Every population between that lowest one and the current one keeps the colony staffed, so the figure never counts a removal that passes through a shortage. The worker split under it is confirmed against stored efficiency; the search for the limit is not checked against saved data. A colony already short has no room to give.',
+  note: 'The lowest population the colony could be left with that still has as many workers as its installations and shipyards need today, found by taking people away step by step and stopping before the first step that leaves it short. A shipyard aboard a ship needs no workers from the colony. The worker split under it is confirmed against stored efficiency; the search for the limit is not checked against saved data. A colony already short has no room to give.',
   assumptions: ['the installations, shipyards and maximum colony cost stay as they are today', 'agriculture takes its share of the surface people who remain, then services take their share of surface and orbital people', 'orbital population stays at the colony while surface colonists leave'],
 })
 
@@ -41,7 +41,7 @@ registerRule({
   verification: 'estimated',
   structure: ['the staffing rule', 'the retained floor entered here'],
   note: 'The smaller of two limits: the population above the retained floor the player entered, and the population above the lowest one that keeps the installations staffed. The limit that is smaller is the one that binds; with no floor entered only the staffing limit applies, and a floor that is blank is not 0.',
-  assumptions: ['the retained floor is the player\'s own figure, not a game rule'],
+  assumptions: [],
 })
 
 registerRule({
@@ -50,8 +50,8 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['the staffing rule', 'the batch entered here'],
-  note: 'What a colony is left with after the selected batch leaves it: the population, the services and agriculture those people need, the workers that remain, the workers the industry needs and the workers it is short, each from the same worker split. The shortage is the workers the industry needs beyond those that remain, never negative; a balance within the Outlook\'s tolerance is not a shortage.',
-  assumptions: ['the batch leaves at once and nothing grows back', 'the batch is the selected number of colonists, a figure the player chose'],
+  note: 'What a colony is left with after the selected batch leaves it: the population, the services and agriculture those people need, the workers that remain, the workers the industry needs and the workers it is short, each from the same worker split. The shortage is the workers the industry needs beyond those that remain, never negative; a balance within the [[ui:Colony Outlook]]\'s tolerance is not a shortage.',
+  assumptions: ['the batch leaves at once and nothing grows back'],
 })
 
 registerRule({
@@ -69,7 +69,7 @@ registerRule({
   versions: FIXTURE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_Population.ColonistDestination', 'FCT_Population.PoliticalStatus', 'FCT_Population.MilitaryRestrictedColony'],
-  note: 'Whether civilian shipping lines can pick up colonists (marked as an unrestricted imperial source colony). Imperial fleets can load colonists from any colony regardless.',
+  note: 'Whether civilian shipping lines can pick up colonists: the colony has to be marked a source of colonists, be an imperial population and not be restricted to military use. A fleet of the race can load colonists from any colony, whether or not it meets these conditions.',
 })
 
 registerRule({
@@ -78,7 +78,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.AvailableColonists', 'FCT_Population.ColonizationPressure', 'FCT_Population.Population'],
-  note: 'Stored emigrant pool available for civilian shipping lines and its post-batch ceiling based on current population and colonization pressure.',
+  note: 'Stored emigrant pool available for civilian shipping lines and the ceiling it can refill to: the colonization pressure\'s share of the population, now and after the batch leaves.',
   assumptions: ['the pool is read as stored, in millions of people'],
 })
 

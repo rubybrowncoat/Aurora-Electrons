@@ -14,7 +14,7 @@ registerRule({
   units: 'bodies',
   verification: 'confirmed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_SystemBody.BodyClass, BodyTypeID, OrbitalDistance, Eccentricity', 'FCT_Star.ComponentNumber, OrbitingComponent, OrbitalDistance, Eccentricity', 'FCT_LagrangePoint.StarID, PlanetID', 'FCT_SystemBodySurveys.SystemBodyID', 'FCT_BannedBodies.SystemBodyID', 'FCT_Population.Population, SystemBodyID', 'FCT_PopulationInstallations.PlanetaryInstallationID, Amount', 'the undamaged orbital mining modules of the fleets'],
-  note: 'Eligible bodies with over 10,000 t of Duranium or Gallicite at 0.7+ accessibility within star range, split into available vs. blocked by existing colonies, blocking installations, mass drivers, active orbital miners, or body bans.',
+  note: 'Eligible bodies with over 10,000 t of Duranium or Gallicite at 0.7+ accessibility within star range, counted as [[ui:Available]] or [[ui:Blocked]]. A body is blocked by a colony that has people, an automated mine, a civilian or ex-civilian mining complex or a mass driver, by orbital miners at work there, or by a ban on the body.',
 })
 
 registerRule({
@@ -32,7 +32,7 @@ registerRule({
   units: 'million people',
   verification: 'confirmed',
   structure: ['FCT_Population.Population, SystemID'],
-  note: 'Largest own colony population in the system (civilian complexes only spawn in systems with a colony over 10 million people).',
+  note: 'Largest colony population in the system (civilian complexes only spawn in systems with a colony over 10 million people).',
 })
 
 registerRule({
@@ -41,7 +41,7 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.CivilianInstallation, MiningProductionValue', 'FCT_Population.PurchaseCivilianMinerals', 'the civilian mining rates'],
-  note: 'Full-year rate per active complex: 250 wealth/yr spent buying output or 125 wealth/yr collected in tax (actual ledger entries only accrue while a complex produces).',
+  note: 'Full-year rate per complex: 250 wealth/yr spent buying output or 125 wealth/yr collected in tax (actual ledger entries only accrue while a complex produces).',
 })
 
 const known = (value) => typeof value === 'number' && Number.isFinite(value)

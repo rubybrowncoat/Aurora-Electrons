@@ -1050,7 +1050,9 @@ const nodesOf = (tree, test, found = []) => {
   return found
 }
 
-const textOf = (tree) => (tree === null || tree === undefined ? '' : Array.isArray(tree) ? tree.map(textOf).join('') : tree.tag ? textOf(tree.children) : tree.text || '')
+// A `<ui-prose>` child stands for the words of its runs or marked string, read without the markup.
+const proseWords = (text) => (Array.isArray(text) ? text.map((run) => run.text ?? run.label).join('') : String(text).replace(/\[\[ui:([^[\]\n]+)\]\]/g, '$1'))
+const textOf = (tree) => (tree === null || tree === undefined ? '' : Array.isArray(tree) ? tree.map(textOf).join('') : tree.tag === 'ui-prose' && tree.data && tree.data.attrs && 'text' in tree.data.attrs ? proseWords(tree.data.attrs.text) : tree.componentOptions && tree.componentOptions.propsData && 'text' in tree.componentOptions.propsData ? proseWords(tree.componentOptions.propsData.text) : tree.tag ? textOf(tree.children) : tree.text || '')
 
 const CORE_KEYS = ['commanders', 'bonusTypes', 'traits', 'colonies', 'ships', 'lightShips', 'projects', 'former', 'formerHistory', 'held', 'unsettled', 'noResearch']
 const OPTIONAL_KEYS = ['navalTree', 'groundTree']

@@ -18,7 +18,7 @@
             <v-chip small outlined data-tag-chip>{{ row.tag }}</v-chip>
             <span class="world-tags__body" data-tag-body>{{ row.kind }}: {{ row.target.name }}<template v-if="row.link && row.link.nowNamed"> (now {{ row.link.nowNamed }})</template></span>
             <v-chip v-if="row.stale" x-small color="warning" text-color="white" data-tag-stale-chip>Stale</v-chip>
-            <help-tooltip v-else-if="row.link && row.link.status !== 'linked'" :text="row.link.reason || null" :disabled="!row.link.reason">
+            <help-tooltip v-else-if="row.link && row.link.status !== 'linked'" :text="row.link.reason || null" :disabled="!row.link.reason" dedicated>
               <template #activator="{ on, attrs }"><v-chip x-small color="grey" text-color="white" data-tag-link-chip v-bind="attrs" v-on="on">Not checked</v-chip></template>
             </help-tooltip>
           </div>
@@ -46,7 +46,7 @@
       </div>
       <div v-else class="caption text--secondary mt-2" data-tag-empty>{{ empty }}</div>
     </template>
-    <div v-if="!compact" class="caption text--secondary mt-3" data-tag-rule>{{ RULE }}</div>
+    <div v-if="!compact" class="caption text--secondary mt-3" :data-guide-notice="!compact ? '' : null" data-tag-rule>{{ RULE }}</div>
   </div>
 </template>
 

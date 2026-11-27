@@ -52,8 +52,8 @@ export const CARGO_TRANSFER = 'The cargo of this cycle is not worked out: the co
 
 // The rules this module implements, registered once (utilities/provenance.js). Loading time is `transport.handlingTime`, whose strength and landing rules the Hauling page shares with Transport. Evidence: docs/plans/backlog/evidence/AE-080-01.md.
 const HAULING_VERSIONS = ['3.3.x']
-export const ORDER_OFFSET_ASSUMPTION = 'a cycle with a minimum-distance order keeps the destinations at their saved positions; moving-body arrivals with an offset are not predicted'
-export const CYCLE_START_ASSUMPTION = 'a cycle starts at a saved exit fixed by a transit or an order without a distance offset; when none exists, one traversal starts at the first saved exit and the yearly forecast assumes that traversal repeats'
+export const ORDER_OFFSET_ASSUMPTION = 'a cycle with a minimum-distance order keeps the destinations at their saved positions; where a moving body will be when the fleet arrives is not worked out for such a cycle'
+export const CYCLE_START_ASSUMPTION = 'the cycle is timed from where the fleet is after the first order that is a transit or has no minimum distance; when every order has a minimum distance, it is timed once from the first order\'s saved destination and the yearly forecast assumes that pass repeats'
 
 registerRule({
   id: 'hauling.routeDistance',
@@ -71,7 +71,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Fleet.Speed', 'FCT_MoveOrders.OrderDelay', 'FCT_ShipClass.CargoCapacity, ColonistCapacity'],
-  note: 'Moving time at the fleet\'s set speed plus loading and unloading as the stop handling time gives them plus the orders\' own delays plus, for each transit through a jump point, the wait for the jump shock the fleet\'s ships draw where the fleet\'s crew is read, counted at its upper case. Loading counts the officers\' Logistics bonuses, and a cycle comes out long when a bonus is not known; refuelling and overhauls are not counted.',
+  note: 'Moving time at the fleet\'s set speed plus loading and unloading as the stop handling time gives them plus the orders\' own delays plus, for each transit through a jump point, the wait for the jump shock the fleet\'s ships draw, at its longest and only where the fleet\'s crew is read. Loading counts the officers\' Logistics bonuses, and a cycle comes out long when a bonus is not known; refuelling and overhauls are not counted.',
   assumptions: ['full loads, or the amounts set on the orders', 'the fleet\'s set speed all the way', 'no refuelling or overhaul stops', ORDER_OFFSET_ASSUMPTION, CYCLE_START_ASSUMPTION],
 })
 
@@ -111,7 +111,7 @@ registerRule({
   units: 'billion km/yr',
   verification: 'estimated',
   structure: ['FCT_ShipClass.MaxSpeed, CargoCapacity, EnginePower, FuelEfficiency'],
-  note: 'Top speed x a year of seconds, capacity x that distance, and the full-power burn over a year.',
+  note: 'Top speed times the seconds in a year, and one ship\'s full-power burn for a year.',
   assumptions: ['top speed and full power all year, never stopping to load or refuel'],
 })
 
@@ -121,7 +121,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_MoveOrders.PopulationID'],
-  note: 'Each unload is credited with the cargo the fleet holds when it gets there, times the cycles a year.',
+  note: 'Each unload is credited with what its order unloads from the cargo the fleet has when it gets there, times the cycles a year.',
   assumptions: ['every cycle delivers the same load', ORDER_OFFSET_ASSUMPTION, CYCLE_START_ASSUMPTION],
 })
 

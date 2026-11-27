@@ -1,9 +1,8 @@
 <template>
   <div>
     <v-container fluid class="outlook-page">
-      <div data-guide-host>
-        <section-guide topic="colony-outlook.toolbar" />
-        <div v-guide-anchor="'colony-outlook.toolbar.controls'" class="px-1">
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'colony-outlook.toolbar.controls'">
           <v-row dense align="center" class="mb-1">
             <v-col cols="auto" class="d-flex align-center mr-4">
               <span class="caption text--secondary mr-2">Horizon</span>
@@ -25,6 +24,7 @@
             </v-col>
           </v-row>
         </div>
+        <section-guide topic="colony-outlook.toolbar" />
       </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
@@ -53,7 +53,7 @@
               <div class="py-2 d-flex align-center">
                 <div>
                   <div class="font-weight-medium">
-                    <help-tooltip v-if="item.Capital" text="Capital colony"><template #activator="{ on, attrs }"><v-icon small class="mr-1" aria-label="Capital colony" v-bind="attrs" v-on="on">mdi-star</v-icon></template></help-tooltip>{{ item.name }}
+                    <help-tooltip v-if="item.Capital" prose="Capital colony" dedicated><template #activator="{ on, attrs }"><v-icon small class="mr-1" aria-label="Capital colony" v-bind="attrs" v-on="on">mdi-star</v-icon></template></help-tooltip>{{ item.name }}
                   </div>
                   <div class="caption text--secondary">{{ item.place }}<span v-if="multiSpecies"> · {{ item.SpeciesName }}</span></div>
                 </div>
@@ -74,7 +74,7 @@
             </template>
             <template #[`item.fillSort`]="{ item }">
               <div class="fill-cell">
-                <help-tooltip :text="fillTitle(item)">
+                <help-tooltip :text="fillTitle(item)" dedicated>
                   <template #activator="{ on, attrs }">
                     <div class="meter" v-bind="attrs" v-on="on">
                       <div v-if="item.fill !== null" class="meter-fill" :class="{ warning: item.fill > 1 / 3 }" :style="{ width: `${Math.min(100, item.fill * 100)}%` }" />
@@ -94,7 +94,7 @@
             </template>
             <template #[`item.workersSort`]="{ item }">
               <div class="worker-cell">
-                <help-tooltip v-if="item.workersNow" :text="workerTitle(item.workersNow)">
+                <help-tooltip v-if="item.workersNow" :text="workerTitle(item.workersNow)" dedicated>
                   <template #activator="{ on, attrs }">
                     <div class="worker-bar" v-bind="attrs" v-on="on">
                       <div v-for="segment in workerSegments(item.workersNow)" :key="segment.key" class="worker-segment" :class="segment.className" :style="segment.style" />
@@ -146,7 +146,7 @@
                       </tbody>
                     </v-simple-table>
                     <div class="caption text--secondary mt-2">{{ workerNote(item) }}</div>
-                    <div v-if="committedView" class="caption text--secondary mt-1">{{ committedNote(item) }}<provenance-mark :result="item.committedResult" /></div>
+                    <div v-if="committedView" class="caption text--secondary mt-1"><ui-prose :text="committedNote(item)" /><provenance-mark :result="item.committedResult" /></div>
                   </v-col>
                 </v-row>
                 <v-row v-if="committedView && item.events.length">
@@ -320,6 +320,7 @@ import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, patternImage, seriesIdentity, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -341,7 +342,7 @@ import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
 import { industryUsage, prepareForecast } from '../utilities/production'
-import { describeResult, valueOrNull } from '../utilities/provenance'
+import { describeResultsRuns, valueOrNull } from '../utilities/provenance'
 import { FULL_CAPACITY_YARD_SQL } from '../utilities/shipyard-types'
 import { committedSplitResult, committedWorkforce, workforceNeeds } from '../utilities/workforce-demand'
 import { loadFormulaVersion } from '../utilities/capabilities'
@@ -394,7 +395,7 @@ const COLONY_PAGE_SIZES = [25, 50, -1]
 
 export default {
   name: 'ColonyOutlookPage',
-  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },
+  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,
@@ -720,7 +721,7 @@ export default {
       const unknownWorkers = rows.filter((row) => !row.workersNow || !row.workersLater).length
       const unknownGrowth = Math.max(capped.unknown, crowded.unknown)
       const unknownInfrastructure = Math.max(needed.unknown, cost.unknown)
-      const tile = (value, parts, fields) => ({ ...fields, value, title: `${value}. ${parts.map(describeResult).join('. ')}` })
+      const tile = (value, parts, fields) => ({ ...fields, value, titleProse: [{ text: `${value}. ` }, ...describeResultsRuns(parts)] })
       let neededNote = 'Infrastructure needed is unavailable'
       let neededText = '—'
 
@@ -1128,7 +1129,7 @@ export default {
     },
     committedNote(row) {
       if (!row.committed) {
-        return `What the queue and the shipyard upgrades add is unavailable, ${this.missingText(row.committedResult)}.`
+        return [{ text: `What the queue and the shipyard upgrades add is unavailable, ${this.missingText(row.committedResult)}.` }]
       } else if (!row.events.length) {
         return 'No queued installation or shipyard upgrade changes the workers needed.'
       }
@@ -1136,10 +1137,10 @@ export default {
       const during = row.duringNote ? ` ${row.duringNote}.` : ''
 
       if (row.laterRange) {
-        return `The first figure counts only the completions the forecast supports; "At worst" counts every completion that could happen by then${row.mayBeShortLater ? ', and the colony is not certain to be short of workers but may be' : ''}.${during}`
+        return [{ text: 'The first figure counts only the completions the forecast supports; ' }, { label: 'At worst' }, { text: ` counts every completion that could happen by then${row.mayBeShortLater ? ', and the colony is not certain to be short of workers but may be' : ''}.${during}` }]
       }
 
-      return `Every completion the forecast supports is counted at its date.${during}`
+      return [{ text: `Every completion the forecast supports is counted at its date.${during}` }]
     },
     duringNote(row) {
       const { committed } = row

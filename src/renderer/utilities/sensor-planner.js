@@ -16,8 +16,8 @@
 // - `beamSizing(...)`: `{ restriction, range, tracking, request, design, tiles, table }`; `existingBeamControls(...)`: `[{ row, range, tracking, meets, limiting }]`, each axis `{ result, wanted, meets }` and the range also `aboveCap` (the stored range is above the cap of a designed control; it is kept and checked as stored).
 
 import { BEAM_FIRE_CONTROL_MAX_RANGE_KM, FIRE_CONTROL_MULTIPLIERS, FIRE_CONTROL_SPECIAL, SENSOR_MODES, SENSOR_RESOLUTIONS_HS, SENSOR_RULES, TONS_PER_HS, activeSensorDesign, beamFireControlDesign, beamFireControlForRequest, classCrossSection, fireControlTracking, missileFireControlSignature, missileSignature, passiveSensorDesign, reaches, sensorEffectiveRange, sensorSizeForRange } from './design-rules'
-import { isKnownNumber } from './math'
-import { STATUS, combine, envelope, isAvailable, ofRule, unavailable, valueOrNull } from './provenance'
+import { countText, isKnownNumber } from './math'
+import { STATUS, combine, envelope, isAvailable, joinAssumptions, ofRule, unavailable, valueOrNull } from './provenance'
 import { SENSOR_PLANNER_LINES } from './race-tech'
 import { classSignatures } from './signatures'
 import { NO_TECH_CHOICES, candidateText, describeHypothetical, markHypothetical, resolveChoices } from './tech-scenarios'
@@ -211,7 +211,7 @@ export const targetOf = ({ kind, tons = null, cls = null, msp = null, origin = n
 
     const sees = ['a missile is seen by its size in MSP over 20 per HS, never under 0.3 HS, and no jammer applies to it', 'a missile fire control sees a missile by its size in MSP, never under 0.33, and no jammer applies to it']
     const label = origin ? `${origin.name}, ${size} MSP` : `${size} MSP missile`
-    const seenBy = (value, text) => (origin ? envelope({ value, status: origin.status, rule: SENSOR_RULES.detection, inputs: { present: origin.present }, assumptions: [...origin.assumptions, text] }) : typedSignature(SENSOR_RULES.detection, value, 'missile size', [`a missile of ${size} MSP typed here`, text]))
+    const seenBy = (value, text) => (origin ? envelope({ value, status: origin.status, rule: SENSOR_RULES.detection, inputs: { present: origin.present }, assumptions: joinAssumptions(origin.assumptions, text) }) : typedSignature(SENSOR_RULES.detection, value, 'missile size', [`a missile of ${size} MSP typed here`, text]))
     const signature = seenBy(missileSignature({ sizeMsp: size }), sees[0])
     const fireControlSignature = seenBy(missileFireControlSignature({ sizeMsp: size }), sees[1])
 
@@ -515,12 +515,12 @@ const axisOf = ({ axis, wanted, tech }) => {
   return Object.freeze({ ...base, status: value.status, multiplier: value.multiplier, exactMultiplier: value.exactMultiplier, smaller: value.smaller, reachKm: sized ? (isRange ? Math.min(cap, value.multiplier * rating.info) : fireControlTracking(value.multiplier, rating.info)) : null, result })
 }
 
-const axisTile = (axis, units) => {
+const axisTile = (axis, units, format) => {
   if (axis.reachKm !== null) {
     return combine({ rule: SENSOR_RULES.beam, parts: { requirement: axis.result }, compute: () => axis.reachKm, units })
   }
 
-  const missing = isAvailable(axis.result) ? [axis.beyondCap ? `a range within ${axis.capKm} km, which no fire control exceeds` : `a ${axis.axis === 'range' ? 'range' : 'tracking speed'} within the greatest the techs give, ${axis.greatest} ${units}`] : axis.result.inputs.missing
+  const missing = isAvailable(axis.result) ? [axis.beyondCap ? `a range within ${format(axis.capKm, 0)} km, which no fire control exceeds` : `a ${axis.axis === 'range' ? 'range' : 'tracking speed'} within the greatest the techs give, ${format(axis.greatest, 0)} ${units}`] : axis.result.inputs.missing
 
   return unavailable({ rule: SENSOR_RULES.beam, missing, units })
 }
@@ -538,7 +538,7 @@ const tableDesign = ({ rangeMultiplier, trackingMultiplier, tech, weaponNumber }
 }
 
 // The beam fire control that reaches `rangeKm` and tracks `trackingKmS`, with the range requirement and the tracking requirement each reported on its own (a range above 1,400,000 km cannot claim reach: the game caps it there), the restriction ('single weapon' only when the race has researched or hypothetically chose the single-weapon tech, 'unrestricted' otherwise, the two always told apart), and a table of designs at multipliers (`multipliers` { range, tracking } of legal multipliers; the sized pair is added to it and flagged `proposed`).
-export const beamSizing = ({ rangeKm = null, trackingKmS = null, tech = NO_SENSOR_TECH, singleWeapon = false, multipliers = {} } = {}) => {
+export const beamSizing = ({ rangeKm = null, trackingKmS = null, tech = NO_SENSOR_TECH, singleWeapon = false, multipliers = {}, format = countText } = {}) => {
   const figures = techOf(tech)
   const restricted = Boolean(singleWeapon)
   const weaponNumber = weaponNumberOf(figures, restricted)
@@ -567,8 +567,8 @@ export const beamSizing = ({ rangeKm = null, trackingKmS = null, tech = NO_SENSO
     request,
     design,
     tiles: Object.freeze({
-      range: axisTile(range, 'km'),
-      tracking: axisTile(tracking, 'km/s'),
+      range: axisTile(range, 'km', format),
+      tracking: axisTile(tracking, 'km/s', format),
       size: combine({ rule: SENSOR_RULES.beam, parts: { design }, compute: (values) => values.design.sizeHS, units: 'HS' }),
       cost: combine({ rule: SENSOR_RULES.beam, parts: { design }, compute: (values) => values.design.cost, units: 'BP' }),
     }),

@@ -26,7 +26,7 @@ export const SOURCE_LABELS = Object.freeze({ saved: 'Saved design', researched: 
 
 export const PLANNER_FIGURE = 'Planner figure'
 export const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
-export const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed), per warhead. PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength and the hit chance are those of one warhead and are not multiplied by the number of warheads.'
+export const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed). PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength is that of all the missile\'s warheads together and the hit chance is that of one warhead; the figure is not multiplied by the number of warheads.'
 
 const VERSIONS = ['3.3.x']
 
@@ -38,8 +38,8 @@ registerRule({
   units: 'damage',
   verification: STATUS.ASSUMED,
   structure: ['FCT_MissileType.WarheadStrength, Speed, ATG, ECCM, MultipleWarheads', 'the target speed, missile jammer, tactical modifier and point-defence figure (entered)'],
-  assumptions: ['The point-defence figure is a planning attenuation in km/s, not a verified interception model', 'The figure is per warhead: the warhead strength and the capped hit chance are those of one warhead, and neither is multiplied by the number of warheads; the chance of the missile being shot down is not applied'],
-  note: 'The planner figure: the warhead strength times the capped hit chance (as a fraction) times one less the point-defence figure over the missile speed. It is the planner\'s own heuristic and is no game statistic. Valid only for a finite point-defence figure of 0 or more that is not above the missile speed, with a speed above 0; elsewhere it is unavailable, never negative.',
+  assumptions: ['The [[ui:Point-defence figure (planner)]] is a planning attenuation in km/s, not a verified interception model', 'The warhead strength is that of all the missile\'s warheads together and the capped hit chance is that of one warhead; the figure is not multiplied by the number of warheads; the chance of the missile being shot down is not applied'],
+  note: 'The planner figure: the warhead strength times the capped hit chance (as a fraction) times one less the [[ui:Point-defence figure (planner)]] over the missile speed. It is the planner\'s own heuristic and is no game statistic. Valid only for a finite point-defence figure of 0 or more that is not above the missile speed, with a speed above 0; elsewhere it is unavailable, never negative.',
 })
 
 registerRule({
@@ -195,10 +195,10 @@ export const INPUT_ROWS = Object.freeze([
   Object.freeze({ id: 'engineMsp', label: 'Engine size, each', unit: 'MSP', digits: 4, size: true, hint: 'The size of one engine. The engines together are counted to 4 decimals.' }),
   Object.freeze({ id: 'thrust', label: 'Missile thrust modifier', unit: '×', digits: 4, hint: 'The thrust modifier the missile engine is designed at. A ship engine\'s thrust limits do not apply to it.' }),
   Object.freeze({ id: 'maxThrust', label: 'Greatest thrust modifier', unit: '×', digits: 4, hint: 'The race\'s greatest thrust modifier tech: above it the fuel use of a missile engine is boosted. For a saved design it is the level that reproduces its stored fuel use.' }),
-  Object.freeze({ id: 'overboost', label: 'Overboost fuel multiplier', unit: '×', digits: 4, hint: 'The fuel use at the thrust over the fuel use with no overboost: 1 at or below the greatest thrust modifier.' }),
+  Object.freeze({ id: 'overboost', label: 'Overboost fuel multiplier', unit: '×', digits: 4, hint: 'The fuel use at this thrust divided by the fuel use with no overboost: 1 at or below the greatest thrust modifier.' }),
   Object.freeze({ id: 'fuelMsp', label: 'Fuel', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to fuel: 2,500 litres to the MSP, the litres cut to a whole number.' }),
   Object.freeze({ id: 'warheadMsp', label: 'Warhead', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to the warhead.' }),
-  Object.freeze({ id: 'warheads', label: 'Warheads', unit: '', digits: 0, hint: 'Each warhead after the first adds 0.1 MSP to the size and cost.' }),
+  Object.freeze({ id: 'warheads', label: 'Warheads', unit: '', digits: 0, hint: 'Each warhead after the first adds 0.1 MSP to the size and 0.1 BP to the cost.' }),
   Object.freeze({ id: 'decoys', label: 'ECM decoys', unit: '', digits: 0, hint: 'Each decoy adds 0.5 MSP.' }),
   Object.freeze({ id: 'activeMsp', label: 'Active sensor', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to an active sensor. Under 0.25 MSP a sensor has no strength.' }),
   Object.freeze({ id: 'thermalMsp', label: 'Thermal sensor', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to a thermal sensor.' }),
@@ -225,7 +225,7 @@ export const FIGURE_ROWS = Object.freeze([
   Object.freeze({ id: 'signature', label: 'Signature', unit: 'HS', digits: 4, saved: null, precision: 'The size over 20 MSP, never below 0.3 HS.', hint: 'The size another active sensor sees the missile by.' }),
   Object.freeze({ id: 'reach', label: 'Sensor reach against the target', unit: 'km', digits: 0, saved: null, precision: 'The sensor range cut by the square of the target\'s signature over the sensor\'s resolution when the target is under it.', hint: 'The range at which the missile\'s own active sensor sees a target of the signature entered above.' }),
   Object.freeze({ id: 'cost', label: 'Cost', unit: 'BP', digits: 4, saved: 'Cost', precision: 'The contributions added up, each to 3 or 4 decimals.', hint: 'The build cost of the missile.' }),
-  Object.freeze({ id: 'hitChance', label: 'Hit chance', unit: '%', digits: 2, saved: null, precision: 'The capped chance of one warhead against the target speed, jammer and modifier of the scenario.', hint: 'The shared combat hit chance, limited to 100.' }),
+  Object.freeze({ id: 'hitChance', label: 'Hit chance', unit: '%', digits: 2, saved: null, precision: 'The capped chance of one warhead against the target speed, jammer and modifier of the scenario.', hint: 'The hit chance, limited to 100.' }),
   Object.freeze({ id: 'planner', label: PLANNER_FIGURE, unit: 'damage', digits: 3, saved: null, precision: PLANNER_FIGURE_FORMULA, hint: PLANNER_FIGURE_HINT }),
 ])
 
@@ -827,7 +827,7 @@ const cellText = (cell, digits, unit) => (cell.value === null ? `unknown (${cell
 // The comparison as plain text for a note or a message: one block a column, the figures with their units and status, the planner figure named as such with its formula and the point-defence figure it used, and what could not be worked out with the reason.
 export const summaryText = (comparison, scenario) => {
   const settings = scenarioOf(scenario)
-  const lines = [`Missile designer comparison. ${PLANNER_FIGURE}: ${PLANNER_FIGURE_FORMULA}, a planner figure and not a game statistic, per warhead (not multiplied by the number of warheads). Point-defence figure ${settings.pd} km/s; target speed ${settings.targetSpeed} km/s, missile jammer ${settings.jammer}, tactical modifier ${settings.modifier}.`]
+  const lines = [`Missile designer comparison. ${PLANNER_FIGURE}: ${PLANNER_FIGURE_FORMULA}, a planner figure and not a game statistic, not multiplied by the number of warheads. Point-defence figure ${settings.pd} km/s; target speed ${settings.targetSpeed} km/s, missile jammer ${settings.jammer}, tactical modifier ${settings.modifier}.`]
 
   comparison.columns.forEach((column) => {
     lines.push('', `${column.role === BASELINE ? 'Baseline (pinned)' : 'Alternative'}: ${column.name} (${SOURCE_LABELS[column.source]})`)

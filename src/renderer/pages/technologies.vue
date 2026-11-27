@@ -1,9 +1,8 @@
 <template>
   <div>
     <v-container fluid class="tech-page" :style="rootStyle">
-      <div data-guide-host>
-        <section-guide topic="technologies.toolbar" />
-        <div v-guide-anchor="'technologies.toolbar.controls'" class="px-1">
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'technologies.toolbar.controls'">
           <v-row dense align="center" class="mb-1">
             <v-col cols="auto" class="mr-4">
               <v-btn-toggle :value="shownView" mandatory dense @change="setView">
@@ -17,6 +16,7 @@
             </v-col>
           </v-row>
         </div>
+        <section-guide topic="technologies.toolbar" />
       </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
@@ -72,7 +72,7 @@ import { TECHNOLOGY_TOPICS } from '../utilities/guide/technologies'
 import { tracked } from '../utilities/load-tracking'
 import { isKnownNumber, UNKNOWN_TEXT } from '../utilities/math'
 import { sectionById } from '../utilities/navigation'
-import { describeResult, isAvailable } from '../utilities/provenance'
+import { isAvailable } from '../utilities/provenance'
 import { ACTIVE, AVAILABLE, availableResult, BLOCKED, buildLines, buildTechGraph, countStatuses, DONE, durationLabel, evaluateResearch, fieldBonuses, freeScientistsResult, groupTechs, labsResults, loadResearchConstructs, LOCKED, nextLandingResult, outputResult, QUEUED, researchedResults, researchState, scheduleProjects, startPointsResult } from '../utilities/research'
 import { NO_RESEARCH_UNREAD, NO_RESEARCH_WORDS, loadNoResearchProjects } from '../utilities/research-data'
 
@@ -274,10 +274,11 @@ export default {
 
     tiles() {
       const { counts, schedule, scientists, output } = this.research
-      const tile = (fields, ...results) => ({ ...fields, result: results[0], title: results.map(describeResult).join('. ') })
+      const tile = (fields, result) => ({ ...fields, result })
       const done = researchedResults(counts)
       const labs = labsResults(this.labs, schedule)
       const next = this.nextLanding
+      const available = availableResult(counts)
       const plural = (number, one, many) => (number === 1 ? one : many)
       const share = isAvailable(done.share) ? `${this.count(done.share.value * 100)}%` : 'No share'
       const busy = isAvailable(labs.assigned) ? this.count(labs.assigned.value) : UNKNOWN_TEXT
@@ -292,10 +293,10 @@ export default {
       const nothing = next.unknown ? `${this.count(next.unknown)} ${plural(next.unknown, 'project has', 'projects have')} no landing time${next.causes.length ? `, missing ${next.causes.join(', ')}` : ''}` : schedule.length ? 'Every project is paused or has no scientist or rate' : 'No research project is under way'
 
       return [
-        tile({ label: 'Researched', value: `${this.count(done.done.value)} of ${this.count(done.reachable.value)}`, note: `${share}${isAvailable(done.share) ? ' of what the race can research' : ': nothing is reachable to measure against'}${counts[BLOCKED] ? `, ${this.count(counts[BLOCKED])} more out of reach` : ''}`, icon: 'mdi-check-circle', iconColor: 'primary' }, done.done, done.share),
-        tile({ label: 'Research output', value: isAvailable(output.result) ? `${this.count(output.result.value)} RP a year` : '—', note: `${this.count(output.projects)} ${plural(output.projects, 'project', 'projects')}${unrated}, ${busy} of ${built} labs busy${idleText}${overText}`, icon: idle && !exempt ? 'mdi-alert' : null, iconColor: 'warning' }, output.result, labs.assigned, labs.built, labs.idle),
+        tile({ label: 'Researched', value: `${this.count(done.done.value)} of ${this.count(done.reachable.value)}`, note: `${share}${isAvailable(done.share) ? ' of what the race can research' : ': nothing is reachable to measure against'}${counts[BLOCKED] ? `, ${this.count(counts[BLOCKED])} more out of reach` : ''}`, icon: 'mdi-check-circle', iconColor: 'primary' }, done.done),
+        tile({ label: 'Research output', value: isAvailable(output.result) ? `${this.count(output.result.value)} RP a year` : '—', note: `${this.count(output.projects)} ${plural(output.projects, 'project', 'projects')}${unrated}, ${busy} of ${built} labs busy${idleText}${overText}`, icon: idle && !exempt ? 'mdi-alert' : null, iconColor: 'warning' }, output.result),
         next.project ? tile({ label: 'Next to land', value: next.project.Name, note: isAvailable(next.result) ? `${landing}${next.unknown ? `; ${this.count(next.unknown)} ${plural(next.unknown, 'project', 'projects')} with no landing time could land first` : ''}` : `Landing date unavailable: ${next.result.inputs.missing.join(', ')}` }, next.result) : tile({ label: 'Next to land', value: next.unknown ? '—' : 'Nothing running', note: nothing }, next.result),
-        tile({ label: 'Available now', value: `${this.count(availableResult(counts).value)} ${plural(counts[AVAILABLE], 'technology', 'technologies')}`, note: `${this.count(freeScientistsResult(this.scientists).value)} free ${plural(scientists.total, 'scientist', 'scientists')} to run them` }, availableResult(counts), freeScientistsResult(this.scientists)),
+        tile({ label: 'Available now', value: `${this.count(available.value)} ${plural(counts[AVAILABLE], 'technology', 'technologies')}`, note: `${this.count(freeScientistsResult(this.scientists).value)} free ${plural(scientists.total, 'scientist', 'scientists')} to run them` }, available),
       ]
     },
   },

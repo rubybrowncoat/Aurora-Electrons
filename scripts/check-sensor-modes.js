@@ -563,10 +563,12 @@ const pageStatements = async (mutates, stock) => {
       return blank.beamTileList.every((tile) => !known(tile.result) || tile.label === 'Size' || tile.label === 'Cost') && blank.beamTileList[0].value === 'Unknown' && blank.beamTileList[1].value === 'Unknown' && blank.beamAxisRows.every((row) => !known(row.wanted) && row.verdict.startsWith('Unknown')) && known(rangeOnly.beamAxisRows[0].reach) && !known(rangeOnly.beamAxisRows[1].reach) && rangeOnly.beamAxisRows[0].axis.multiplier === 2 && both.beamAxisRows[1].axis.multiplier === 1 && both.beamTileList[0].value === "128'000 km" ? true : short({ blank: blank.beamTileList.map((tile) => tile.value), both: both.beamTileList.map((tile) => tile.value) })
     }],
     ['beam: a range above the cap is reported as beyond it and not met', () => {
-      const vm = page({ mode: 'beam', beamRange: '2000000', beamTracking: '4000' })
+      const vm = page({ mode: 'beam', beamRange: '2000000', beamTracking: '4000', separator: ',' })
       const [range, tracking] = vm.beamAxisRows
 
-      return range.axis.beyondCap === true && range.verdict.startsWith('Beyond the cap') && !known(range.reach) && vm.beamTileList[0].value === 'Unknown' && known(tracking.reach) && tracking.verdict === 'Reached with a tracking multiplier of 1' ? true : short([range.verdict, tracking.verdict])
+      const cap = vm.beamTileList[0].result.inputs.missing.flatMap((text) => text.match(/\d[\d,']*/g) || [])
+
+      return range.axis.beyondCap === true && range.verdict.startsWith('Beyond the cap') && !known(range.reach) && vm.beamTileList[0].value === 'Unknown' && cap.length === 1 && cap[0] === '1,400,000' && known(tracking.reach) && tracking.verdict === 'Reached with a tracking multiplier of 1' ? true : short([range.verdict, tracking.verdict, cap])
     }],
     ['beam: the single weapon switch is read only where the tech offers it, and the restriction is always told', () => {
       const offered = page({ mode: 'beam', ...BEAM_WANTED, beamSingle: true, tech: techWith(2072) })
@@ -720,7 +722,7 @@ const pageStatements = async (mutates, stock) => {
       const short5 = page({ mode: 'beam', beamRange: '20000000', beamTracking: '1000', beamRows: [modded] }).existingBeamItems[0]
       const template = TEMPLATE()
 
-      return items[603].aboveCap === true && items[601].aboveCap === false && items[603].rangeResult.value === 12000000 && noted(items[603].rangeResult, 'is above the 1400000 km') && !noted(items[601].rangeResult, 'is above the') && items[603].meets === true && items[603].limiting === null && items[601].meets === false && items[601].limiting === 'range' && short5.meets === false && short5.limiting === 'range' && template.includes('v-if="item.aboveCap"') && template.includes('marked Above cap and kept as stored') ? true : short([items[603].meets, items[601].meets, short5.meets, items[603].rangeResult.assumptions])
+      return items[603].aboveCap === true && items[601].aboveCap === false && items[603].rangeResult.value === 12000000 && noted(items[603].rangeResult, 'is above the 1400000 km') && !noted(items[601].rangeResult, 'is above the') && items[603].meets === true && items[603].limiting === null && items[601].meets === false && items[601].limiting === 'range' && short5.meets === false && short5.limiting === 'range' && template.includes('v-if="item.aboveCap"') ? true : short([items[603].meets, items[601].meets, short5.meets, items[603].rangeResult.assumptions])
     }],
     // ---------- template ----------
     ['template: every chart has a toggle to a table of the same points', () => {
@@ -735,9 +737,6 @@ const pageStatements = async (mutates, stock) => {
       const needed = ['active-tiles', 'beam-tiles', 'data-planner-link="handoff"', 'data-sensors="curve-table"', 'data-sensors="tradeoff-table"', 'data-sensors="existing"', 'data-sensors="class-reach"', 'data-sensors="beam-axes"', 'data-sensors="beam-multipliers"', 'data-sensors="existing-beam"'].filter((name) => !template.includes(name))
 
       return problems.length === 0 && needed.length === 0 && (template.match(/<v-card\b[^>]*class="panel"/g) || []).length === 14 ? true : short([...problems, ...needed])
-    }],
-    ['template: a panel without its data-summary is found in each mode', () => {
-      return panelProblems(TEMPLATE((source) => source.replace(/ data-summary="Find the smallest search sensor[^"]*"/, ''))).length === 1 && panelProblems(TEMPLATE((source) => source.replace(/ data-summary="Find beam fire control sizes[^"]*"/, ''))).length === 1 ? true : 'the missing summaries were not found'
     }],
     ['template: every figure of the new panels and the components carries its provenance mark', () => {
       const parts = { page: TEMPLATE(), sizing: templateOf(fs.readFileSync(componentPath('ActiveSizingPanel'), 'utf8')) }

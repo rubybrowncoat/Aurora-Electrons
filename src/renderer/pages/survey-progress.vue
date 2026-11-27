@@ -206,7 +206,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary">{{ count(deployTotals.others) }} {{ deployTotals.others === 1 ? 'formation of the race is' : 'formations of the race are' }} no geological or xenoarchaeology specialist, or {{ deployTotals.others === 1 ? 'has' : 'have' }} a rating the save leaves unknown.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ count(deployTotals.others) }} {{ deployTotals.others === 1 ? 'formation of the race is' : 'formations of the race are' }} no geological or xenoarchaeology specialist, or {{ deployTotals.others === 1 ? 'has' : 'have' }} a rating the save leaves unknown.</div>
         </v-card>
 
         <v-card v-if="deployment" class="panel" data-targets="panel" data-summary="Find known bodies with work for geological survey or xenoarchaeology formations." elevation="1">
@@ -227,7 +227,7 @@
             <template #[`item.left`]="{ item }">{{ leftText(item) }}</template>
             <template #[`item.status`]="{ item }"><span :class="{ 'text--secondary': item.status !== 'unstaffed' }">{{ targetStatus(item.status) }}</span></template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary">{{ ruinSummary }}</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ ruinSummary }}</div>
         </v-card>
 
         <v-card v-if="formations" ref="formationsPanel" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
@@ -336,9 +336,10 @@
                 </td>
               </template>
             </v-data-table>
-            <div class="px-4 pb-3 pt-2 caption text--secondary">
-              {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}. <div v-if="observationKey" class="mt-2" data-observe="note">{{ observationRule }} <span data-observe="record">{{ observationNote }}</span></div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
+              {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}.
             </div>
+            <div v-if="observationKey" class="px-4 pb-3 pt-2 caption text--secondary" data-observe="note">{{ observationRule }} <span data-observe="record">{{ observationNote }}</span></div>
           </template>
         </v-card>
       </template>

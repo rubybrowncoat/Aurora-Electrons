@@ -8,8 +8,8 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     cards: [
       {
         title: 'Category, search, and column toggles',
-        body: 'Choose a Category, narrow by name or type in Search, or open Filters to hide obsolete, commercial, or civilian designs, keep only Unused designs, or add Per hull space figures.',
-        detail: 'Unused means mounted on no class of the race (missiles and species are never mounted on classes). One hull space equals 50 tons; for missiles and missile engines, normalized figures are per MSP instead of hull space.',
+        body: 'Choose a [[ui:Category]], use [[ui:Search]] to narrow by name or type, or open [[ui:Filters]] to hide obsolete, commercial, or civilian designs, show [[ui:Unused only]], or add [[ui:Per hull space figures]].',
+        detail: 'Unused means mounted on no class of the race (missiles and species are never mounted on classes). One hull space equals 50 tons; for missiles and missile engines, the figures are per MSP instead.',
         anchor: 'designed-tech.toolbar.controls',
       },
     ],
@@ -18,17 +18,17 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
   {
     id: 'designed-tech.table',
     title: 'Component designs',
-    subtitle: 'Inspect known researched and starting designs, class usage, and active ship counts.',
+    subtitle: 'Inspect the designs the race knows, the classes that mount them and the ships in service.',
     cards: [
       {
         title: 'Comparison picks',
-        body: 'Check up to three designs in the table to open the side-by-side comparison below, or click Clear to drop saved picks for this category and race.',
+        body: 'Check two or three designs in the table to open the side-by-side comparison below; picks are remembered per category and race.',
         anchor: 'designed-tech.table.selection',
       },
       {
         title: 'Design specs and class expansion',
-        body: 'Sort designs, inspect column help markers for definitions, hover cells for breakdowns, or expand a design to see every mounting class (obsolete classes included) and ships in service.',
-        detail: 'Commercial covers non-military systems plus jump drives built as commercial drives; Civilian covers shipping-line designs; Baseline marks base game components. Obsolete flags only hide designs from game design pickers while existing classes keep them.',
+        body: 'Sort designs, inspect column help markers for definitions, hover cells for breakdowns, or expand a design to see every class that mounts it (obsolete classes included) and [[ui:Ships in service]].',
+        detail: '[[ui:Commercial]] covers non-military systems plus jump drives built as commercial drives; [[ui:Civilian]] covers shipping-line designs; [[ui:Baseline]] marks base game components. An obsolete design is hidden from the game\'s design lists, and classes that already mount it keep it.',
         anchor: 'designed-tech.table.rows',
       },
     ],
@@ -37,17 +37,17 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
   {
     id: 'designed-tech.compare',
     title: 'Compare designs',
-    subtitle: 'Weigh differences across selected designs with best/worst and highest/lowest indicators.',
+    subtitle: 'See how the picked designs differ, with the best and worst or the highest and lowest value of each row marked.',
     cards: [
       {
         title: 'Legend and picks',
-        body: 'Tinted rows mark attributes that differ across the picked designs; green Best and red Worst arrows highlight winners when all picked designs share one component type and the attribute has a better side.',
-        detail: 'Uncoloured arrows mark highest and lowest values when an attribute has no better side (such as sensor resolution) or when comparing mixed component types. Click Clear or individual close icons to adjust picks.',
+        body: 'Tinted rows mark attributes that differ across the picked designs; a green [[ui:Best]] arrow and a red [[ui:Worst]] arrow are shown when all picked designs share one component type and the attribute has a better side.',
+        detail: 'Uncoloured arrows mark highest and lowest values when an attribute has no better side (such as sensor resolution) or when comparing mixed component types.',
         anchor: 'designed-tech.compare.legend',
       },
       {
-        title: 'Attribute rows and normalized rates',
-        body: 'Check per-hull-space and per-build-point rows alongside raw totals to compare efficiency across designs of different sizes, and inspect row help markers for attribute notes.',
+        title: 'Attribute rows and normalised rates',
+        body: 'Check per-hull-space and per-build-point rows alongside raw totals to compare efficiency across designs of different sizes, and open a row\'s help marker for a note on its attribute.',
         anchor: 'designed-tech.compare.table',
       },
     ],
@@ -60,19 +60,19 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     cards: [
       {
         title: 'Target scenario and proposed missile',
-        body: 'Enter Target speed, Target missile jammer, and launching ship Tactical modifier, plus optional Proposed missile fields (joining the table once Speed is entered).',
-        detail: 'Tactical modifier defaults to 1 because launching ship crew, morale, and commander bonuses are not read from the save.',
+        body: 'Enter the [[ui:Target speed]], the [[ui:Target missile jammer]] and the [[ui:Tactical modifier]] of the launching ship. The [[ui:Proposed missile]] fields are optional, and the missile joins the table once its [[ui:Speed]] is entered.',
+        detail: '[[ui:Tactical modifier]] defaults to 1 because launching ship crew, morale, and commander bonuses are not read from the save.',
         anchor: 'designed-tech.hit-chance.inputs',
       },
       {
         title: 'Hit chance table',
-        body: 'Raw chance equals missile speed divided by target speed times 10, tactical modifier (at least 1 terminal guidance), and jammer effect; Capped chance limits it to 100%, and a stationary target hits at 100% before jammer.',
-        detail: 'A target missile jammer applies only when stronger than the missile\'s ECCM, multiplying hit chance by 0.75 raised to the whole jammer strength. Roll rounds capped chance down to a whole percent on a 1 to 100 roll; Expected hits multiply warheads by hit chance without point-defence or fuel limits.',
+        body: '[[ui:Raw chance]] is (missile speed ÷ target speed) × 10, multiplied by terminal guidance (at least 1), the tactical modifier and the jammer effect. [[ui:Capped chance]] is the raw chance limited to 100%, and a stationary target is hit at 100% before any jammer counts.',
+        detail: 'A target missile jammer applies only when stronger than the missile\'s ECCM, multiplying hit chance by 0.75 raised to the whole jammer strength. [[ui:Roll]] rounds capped chance down to a whole percent on a 1 to 100 roll; Expected hits multiply warheads by hit chance without point-defence or fuel limits.',
         anchor: 'designed-tech.hit-chance.table',
       },
       {
         title: 'Speed and jammer curves',
-        body: 'Select any missile row (or pick one in Missile to chart) to inspect how hit chance and expected hits vary across target speeds and jammer levels.',
+        body: 'Click a missile\'s row, or pick a missile beside [[ui:Where the chance changes]], to see how its hit chance and expected hits vary with target speed and jammer strength.',
         anchor: 'designed-tech.hit-chance.focus',
       },
     ],

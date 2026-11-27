@@ -8,23 +8,23 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
     cards: [
       {
         title: 'Assignment views',
-        body: 'Switch between Governor improvements, Specialist ships, Light naval ships, and Research to review candidate gains in each group.',
+        body: 'Switch between [[ui:Governor improvements]], [[ui:Specialist ships]], [[ui:Light naval ships]], and [[ui:Research]] to see where an unassigned commander would do better than the one in the post.',
         anchor: 'commanders.suggestions.views',
       },
       {
         title: 'Governor ranking',
         body: 'Governor suggestions consider unassigned administrators who hold the colony\'s required bonus, ranking by required, then secondary, then tertiary bonus.',
-        detail: 'Nothing is assigned automatically from this page; unrated colonies are listed below the table with the missing input.',
+        detail: 'Unrated colonies are listed below the table with the missing input.',
         anchor: 'commanders.suggestions.content',
       },
       {
         title: 'Specialist and light naval ships',
         body: 'Ship views compare unassigned naval officers of the exact required rank; each row shows the best candidate for that post alone (alternatives, not a combined allocation), while "other ranks" notes officers needing promotion or manual assignment.',
-        detail: 'Terraformers and mining ships use the captain\'s full bonus. Survey ships with a Science Department use the science officer one rank below class rank (clamped at rank 1); other survey ships use the captain\'s bonus (the post label notes halved bonus over 20 hull spaces). Senior CO ships raise the captain\'s rank by one unless the class is already at the highest rank or the setting is missing, which puts the ship in Cannot be rated. Classes declared Light Naval (or armed classes of 20 hull spaces or fewer unless declared otherwise) appear under Light naval ships ranked by Light Tactical, though declared Light Naval classes over 20 hull spaces use half Tactical in combat and show both bonuses. Non-Light-Naval declared classes keep their module-based posts, while ships whose class lacks a stored or named main function stay in Cannot be rated unless ruled out by size or having no officers.',
+        detail: 'Terraformers and mining ships use the captain\'s full bonus. A survey ship with a Science Department uses its science officer, whose rank is one below the rank the class requires and never below the lowest rank. Other survey ships use the captain\'s bonus, which counts half on a class over 20 hull spaces, as the post label says. On a [[ui:Senior CO]] ship the captain\'s rank is one higher; where the class already requires the highest rank, or the save does not store the setting, the ship is listed under [[ui:Cannot be rated, so left out of the table]]. A class declared Light Naval, or an armed class of 20 hull spaces or fewer that is not declared otherwise, is listed under [[ui:Light naval ships]] and ranked by Light Tactical. A declared Light Naval class over 20 hull spaces uses half of Tactical in combat, so its rows show both bonuses. A class declared with another function keeps the post its modules give it. A ship whose class has no stored main function, or one the game does not name, stays under [[ui:Cannot be rated, so left out of the table]] unless its size or its lack of officers rules out Light Naval.',
       },
       {
         title: 'Research scientists',
-        body: 'Research suggestions require an unassigned scientist in the project\'s field whose Research Administration covers the project\'s laboratories, weighing Research bonus at four times in-field and once outside.',
+        body: 'A research suggestion needs an unassigned scientist of the project\'s field whose Research Administration covers the project\'s laboratories. The Research bonus counts four times in the scientist\'s own field and once outside it.',
       },
     ],
     terms: ['commander-bonus', 'research-project', 'hull-space', 'estimated-output'],
@@ -36,18 +36,18 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
     cards: [
       {
         title: 'Commander types',
-        body: 'Switch between Naval officers, Ground commanders, Administrators, and Scientists; focusing a specific commander locks the roster filters until cleared.',
+        body: 'Switch between [[ui:Naval officers]], [[ui:Ground officers]], [[ui:Administrators]], and [[ui:Scientists]]; while the roster is focused on one commander, its filters are locked.',
         anchor: 'commanders.roster.type',
       },
       {
         title: 'Roster filters',
-        body: 'Filter by Unassigned only, Search names and assignments, Sort by bonus, Research field, Post, Rank, or inclusive Age from and Age to bounds.',
+        body: 'Filter by [[ui:Unassigned only]], [[ui:Search names and assignments]], [[ui:Sort by bonus]], [[ui:Research field]], [[ui:Post]], [[ui:Rank]], or [[ui:Age from]] and [[ui:Age to]], which include both ends.',
         anchor: 'commanders.roster.filters',
       },
       {
         title: 'Age, health risk, bonuses, and traits',
-        body: 'Age sums the species graduation age and floored elapsed career years; hover icons, ranks, bonus chips, and trait counts for full descriptions.',
-        detail: 'Health risk values at 6 or higher are highlighted in warning colour; story characters display a book icon because they never retire.',
+        body: '[[ui:Age]] is the species\' graduation age plus the elapsed career years, rounded down to whole years. Hover an icon, a rank, a bonus chip or a trait count for its full description.',
+        detail: '[[ui:Health risk]] values at 6 or higher are highlighted in warning colour; story characters display a book icon because they never retire.',
         anchor: 'commanders.roster.table',
       },
     ],
@@ -56,17 +56,17 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
   {
     id: 'commanders.former',
     title: 'Former commanders',
-    subtitle: 'Inspect prisoners, retired officers, dead commanders, and held alien prisoners with their career logs.',
+    subtitle: 'Inspect the race\'s prisoners and its retired and dead commanders with their career records, and the alien prisoners it holds.',
     cards: [
       {
         title: 'Former groups',
-        body: 'Switch between Prisoners, Retired, Dead, and Alien prisoners; expand any non-held row to read the commander\'s notes and full career history.',
+        body: 'Switch between [[ui:Prisoners]], [[ui:Retired]], [[ui:Dead]], and [[ui:Alien prisoners]]; expand a row in any group but [[ui:Alien prisoners]] to read the commander\'s notes and full career history.',
         anchor: 'commanders.former.group',
       },
       {
         title: 'Retention, captors, and tooltips',
-        body: 'Prisoners are always kept by the game (captor follows the race owning the holding ship or colony as known) and Alien prisoners lists other races\' commanders held on this race\'s ships or colonies, whereas retired or dead commanders are deleted on save unless Retain is pressed in Aurora.',
-        detail: 'Age at death runs to the commander\'s last career record. Hover kills for military vs commercial tonnage, medals for award names, ranks for full titles, and bonus chips for bonus descriptions.',
+        body: 'The game always keeps prisoners, but deletes retired and dead commanders when it saves unless Retain is pressed in Aurora. A prisoner\'s captor is the race that owns the ship or colony holding them, where that is known. [[ui:Alien prisoners]] lists other races\' commanders held on the race\'s ships or colonies.',
+        detail: '[[ui:Age at death]] runs to the commander\'s last career record. Hover [[ui:Kills (t)]] for military and commercial tonnage, [[ui:Medals]] for award names, ranks for full titles, and bonus chips for bonus descriptions.',
         anchor: 'commanders.former.table',
       },
     ],
@@ -75,21 +75,21 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
   {
     id: 'commanders.structure',
     title: 'Command structure',
-    subtitle: 'Review naval and ground hierarchies with post holders and export CSV or Markdown diagrams.',
+    subtitle: 'Review naval and ground hierarchies with post holders and export them as CSV or Markdown.',
     cards: [
       {
         title: 'View, shipping lines, and exports',
-        body: 'Toggle between Naval and Ground hierarchies, optionally include Shipping lines in Naval view, or download the full structure as CSV (one row per entry with path) or nested Markdown with a top-level Mermaid diagram.',
+        body: 'Toggle between [[ui:Naval]] and [[ui:Ground]] hierarchies, optionally include [[ui:Shipping lines]] in [[ui:Naval]] view, or download the full structure as [[ui:CSV]] (one row per entry with path) or nested [[ui:Markdown]] with a top-level Mermaid diagram.',
         anchor: 'commanders.structure.controls',
       },
       {
         title: 'Single-branch Markdown export',
-        body: 'Pick an admin command or formation under Branch and click Branch to export only that subtree and its own Mermaid diagram.',
+        body: 'Pick an admin command or formation under [[ui:Branch]] and click [[ui:Branch]] to export it and everything under it as Markdown, with a Mermaid diagram of its own.',
         anchor: 'commanders.structure.branch',
       },
       {
         title: 'Hierarchy table',
-        body: 'Inspect parent-child indentation and post holders; fleets are containers rather than posts, and entries with missing, foreign, or looping parents appear at the top level with a note.',
+        body: 'Each entry is indented under its parent and shows who holds its post; a fleet is not a post, and entries with missing, foreign, or looping parents appear at the top level with a note.',
         anchor: 'commanders.structure.table',
       },
     ],

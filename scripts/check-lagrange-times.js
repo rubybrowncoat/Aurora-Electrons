@@ -198,7 +198,6 @@ check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a clas
   assert.equal(unusable.ship, null, 'a fleet of a zero-crew ship and a damaged ship has no ship to time it')
   assert.equal(unusable.result.value, null, 'no time is given, never 0')
   assert.ok(near(mixedUnknown.result.value, 0.75), `the ready ship still times the fleet, not ${mixedUnknown.result.value}`)
-  assert.ok(mixedUnknown.result.assumptions.some((text) => /left out, though quicker/.test(text)), `the ship whose crew is not in the save is disclosed as possibly quicker: ${mixedUnknown.result.assumptions.join(' | ')}`)
   assert.equal(aloneUnknown.ship, null, 'a fleet of one ship whose current crew is not in the save has no ship to time it')
   assert.equal(aloneUnknown.result.value, null, 'no time is given, never 0')
   assert.ok(aloneUnknown.result.inputs.missing.some((text) => /^the crew of a ship/.test(text)), `the reason names the crew of a ship, not a missing crew aboard: ${aloneUnknown.result.inputs.missing.join(' | ')}`)

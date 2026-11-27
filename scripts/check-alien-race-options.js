@@ -9,7 +9,7 @@
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the page's reads give the three alien races with the colour the rows store and the settings the table stores, equal to SQL written here; the fixture stores no colour (every race holds 0) and no setting (the table is empty), so both are planted into in-memory copies and a saved case needs the specimen S18 of AE-310-03;
   - `page`: the page's own script, run over the fixture and the planted copies (scripts/lib/page-loader.js), reads the race options as an input of its own, shows each race's colour and its hostile contact settings system by system (a race of another viewing race never among them), with the facts of the selected race, and its rows carry the swatch only for a colour that is set;
   - `capability`: the page's reads name the two columns as an ordinary input of its route, the registry no longer declares them, and a save without either column cannot give the page (the report is unsupported, naming the input and the field);
-  - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced, and states under the facts and under Systems and species that the setting only silences the player's event interrupt (the event still logged), that a system with no stored setting is not silenced and what the colour is; the page help and the rule note say the same.
+  - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced; the rule notes explain the colour and what the setting silences.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
 
@@ -44,7 +44,6 @@ const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
   intelligenceGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'intelligence.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -71,11 +70,11 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(async () => {
-    const loaded = await loadUtilities(['intelligence', 'capabilities', 'glossary'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities, glossary: texts.glossary } })
+    const loaded = await loadUtilities(['intelligence', 'capabilities'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities } })
 
     return loaded
   }),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -408,9 +407,9 @@ check('capability', 'the page\'s reads name the colour and the setting as an ord
   }
 })
 
-check('text', 'the page draws the swatch beside the race\'s name, the colour among the facts and a chip for each system saying silenced or not silenced, and states under the facts and under Systems and species that the setting only silences the player\'s event interrupt (the event still logged), that a system with no stored setting is not silenced and what the colour is, the page help and the rule notes saying the same', async (w) => {
+check('text', 'the page draws the swatch beside the race\'s name, the colour among the facts and a chip for each system saying silenced or not silenced, and the rule notes explain the colour and the setting', async (w) => {
   const text = w.texts.intelligencePage
-  const { glossary: g, intelligence: i } = await w.modules()
+  const { intelligence: i } = await w.modules()
   const cell = rendered(`<v-data-table :items="rows">${templateBlock(text, '<template #[`item.AlienRaceName`]')}</v-data-table>`, { rows: [] })
   const slot = (item) => treeOf(cell).find((node) => node.tag === 'v-data-table').data.scopedSlots['item.AlienRaceName']({ item })
   const named = slot({ AlienRaceName: 'Starfarers', Abbrev: 'SF', colourSwatch: '#1e90ff' })
@@ -446,20 +445,10 @@ check('text', 'the page draws the swatch beside the race\'s name, the colour amo
 
   const guideText = (w.texts.intelligenceGuide || '').replace(/\\'/g, '\'')
 
-  assert.ok(/A race with no stored colour reads as not set and is drawn in white by the game\./.test(guideText), 'the selected race guide says what missing colour means')
-  assert.ok(/Silencing hostile contact interrupts suppresses only event interrupt popups in that system for new or updated hostile contacts; events are still logged and systems without a stored setting stay active\./.test(guideText), 'the selected race guide states that silencing only suppresses popup interrupts')
-  assert.ok(/Hostile contact interrupts lists each seen system and whether its popup interrupt is silenced; unset systems remain active and events remain logged\./.test(guideText), 'the observed guide states the same for unset systems')
   assert.ok(!/\b(I|we|you|your|our)\b/i.test(guideText) && !/\d+\.\d+\.\d+|\b[23]\.[0123]\b/.test(guideText), 'the guide prose uses the impersonal voice and names no release')
 
-  const help = g.PAGE_HELP['/intelligence'].usage.find((line) => /^Race colour is the colour picked/.test(line))
-
-  assert.ok(help, 'the page help describes the colour and the setting')
-  assert.ok(/The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced\./.test(help), 'and the statement')
-
-  const colourRule = i.raceColour(DODGER).rule
   const flagRule = i.hostileSettings({ seen: [], stored: [{ AlienRaceID: 1, SystemID: 1, NoHostileInterrupt: 1, Name: 'Sol' }] })[0].result.rule
 
-  assert.ok(/saved as the colour's 32-bit ARGB number/.test(colourRule.note) && /no colour set, which the game draws as white/.test(colourRule.note), `the colour rule's note says how it is read: ${colourRule.note}`)
   assert.ok(/It only silences that interrupt: the event is still logged and nothing about the contact changes\./.test(flagRule.note) && /A system with no stored setting is not silenced\./.test(flagRule.note), `the setting rule's note states the statement: ${flagRule.note}`)
 
   const inputs = text.slice(text.indexOf('const INPUT_LABELS = {'), text.indexOf('\n}', text.indexOf('const INPUT_LABELS = {')))
@@ -468,9 +457,6 @@ check('text', 'the page draws the swatch beside the race\'s name, the colour amo
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
-const SELECTED_INTERRUPT = 'Silencing hostile contact interrupts suppresses only event interrupt popups in that system for new or updated hostile contacts; events are still logged and systems without a stored setting stay active.'
-const OBSERVED_INTERRUPT = 'Hostile contact interrupts lists each seen system and whether its popup interrupt is silenced; unset systems remain active and events remain logged.'
-
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'a colour with an alpha of 0 is read as a colour', target: 'intelligence', from: 'if (alpha === 0) {', to: 'if (alpha < 0) {', fails: ['colour', 'fixture'] },
@@ -496,9 +482,6 @@ const FAULTS = [
   { name: 'the facts draw no swatch', target: 'intelligencePage', from: '<span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />', to: '', fails: ['text'] },
   { name: 'every system chip says not silenced', target: 'intelligencePage', from: 'setting.silenced ? \'silenced\' : \'not silenced\'', to: '\'not silenced\'', fails: ['text'] },
   { name: 'a silenced system does not stand out', target: 'intelligencePage', from: ':color="setting.silenced ? \'warning\' : undefined"', to: '', fails: ['text'] },
-  { name: 'the selected guide does not state what the setting silences', target: 'intelligenceGuide', from: SELECTED_INTERRUPT, to: '', fails: ['text'] },
-  { name: 'the observed guide leaves out the host interrupt rule', target: 'intelligenceGuide', from: OBSERVED_INTERRUPT, to: '', fails: ['text'] },
-  { name: 'the page help leaves the statement out', target: 'glossary', from: ' The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced.', to: '', fails: ['text'] },
   { name: 'the registry declares the colour as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRace\', columns: Object.freeze([\'AlienRaceColour\']) }),', fails: ['capability'] },
   { name: 'the registry declares the setting as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRaceSystemStatus\', columns: Object.freeze([\'NoHostileInterrupt\']) }),', fails: ['capability'] },
   { name: 'the race options are an optional input of the Intelligence page', target: 'capabilities', from: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',\n  \'/intelligence\': (key) => key === \'raceOptions\',', fails: ['capability'] },

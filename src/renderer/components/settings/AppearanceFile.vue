@@ -2,7 +2,7 @@
   <div class="appearance-file" :data-appearance-details="kept ? 'kept' : 'draft'">
     <div class="appearance-file__head">
       <span class="body-2" data-appearance-name>{{ appearance.name }}</span>
-      <span class="caption text--secondary">{{ appearance.mode === 'dark' ? 'Dark mode' : 'Light mode' }} · {{ kept ? 'kept in the settings' : 'a draft, kept only by Apply' }}</span>
+      <span class="caption text--secondary">{{ appearance.mode === 'dark' ? 'Dark mode' : 'Light mode' }} · <ui-prose :text="kept ? 'kept in the settings' : 'a draft, kept only by [[ui:Apply]]'" /></span>
     </div>
 
     <div v-if="file.description" class="caption" data-appearance-description>{{ file.description }}</div>
@@ -12,7 +12,7 @@
       <li data-appearance-base>{{ baseText }}</li>
       <li v-if="originText" data-appearance-origin>{{ originText }}</li>
       <li v-if="referenceText" data-appearance-reference>{{ referenceText }}</li>
-      <li data-appearance-font>{{ fontText }} <v-btn v-if="usable" x-small text color="primary" data-appearance-use-font @click="$emit('use-font', file.font.choice)">Preview {{ file.font.family }}</v-btn></li>
+      <li data-appearance-font><ui-prose :text="fontText" /> <v-btn v-if="usable" x-small text color="primary" data-appearance-use-font @click="$emit('use-font', file.font.choice)">Preview {{ file.font.family }}</v-btn></li>
     </ul>
 
     <v-alert v-if="notice" type="warning" text dense class="mb-0" data-appearance-font-notice>{{ notice }}</v-alert>
@@ -34,14 +34,14 @@
     </v-alert>
 
     <v-alert v-if="report.blocking.length" type="error" text dense class="mb-0" data-appearance-blocking>
-      <div>Apply is blocked: the text would be unreadable.</div>
+      <div><ui-prose text="[[ui:Apply]] is blocked: the text would be unreadable." /></div>
       <ul class="appearance-file__list">
         <li v-for="finding in report.blocking" :key="finding.label">{{ finding.label }}: {{ finding.foreground }} on {{ finding.surface }} is {{ ratioText(finding.ratio) }}:1, under the {{ finding.minimum }}:1 that is the least that can be read.</li>
       </ul>
     </v-alert>
 
     <v-alert v-if="report.findings.length" type="warning" text dense class="mb-0" data-appearance-findings>
-      <div><span data-appearance-count>{{ count(report.findings.length) }}</span> of {{ count(report.checked) }} contrast measurements are under their minimum (4.5:1 for text, 3:1 for graphics and chart slots, 2.5:1 for disabled text), in {{ count(groups.length) }} {{ groups.length === 1 ? 'place' : 'places' }}. {{ report.blocking.length ? '' : 'Apply asks for a confirmation first.' }}</div>
+      <div><span data-appearance-count>{{ count(report.findings.length) }}</span> of {{ count(report.checked) }} contrast measurements are under their minimum (4.5:1 for text, 3:1 for graphics and chart slots, 2.5:1 for disabled text), in {{ count(groups.length) }} {{ groups.length === 1 ? 'place' : 'places' }}. <ui-prose v-if="!report.blocking.length" text="[[ui:Apply]] asks for a confirmation first." /></div>
       <ul class="appearance-file__list">
         <li v-for="group in shownGroups" :key="group.label"><span data-appearance-finding>{{ group.label }}</span>: {{ group.foreground }} on {{ group.surface }} is {{ ratioText(group.ratio) }}:1, under {{ group.minimum }}:1{{ group.more ? ` (and ${count(group.more)} more of the same)` : '' }}.</li>
       </ul>
@@ -49,21 +49,24 @@
     </v-alert>
     <div v-else class="caption text--secondary" data-appearance-pass>All {{ count(report.checked) }} measured contrasts pass.</div>
 
-    <div class="caption text--secondary">Measured here: text, graphics, table row washes, filled chips and the nine chart slots, with the checks the built-in presets are held to. The colour-vision simulation, the Galaxy Map's menu and the stylesheet's own rules are not measured for a file.</div>
+    <div class="caption text--secondary" data-guide-notice><ui-prose text="Measured here: text, graphics, table row washes, filled chips and the nine chart slots, with the checks the built-in presets are held to. The colour-vision simulation, the [[ui:Galaxy Map]]'s menu and the stylesheet's own rules are not measured for a file." /></div>
   </div>
 </template>
 
 <script>
+import UiProse from '../help/UiProse.vue'
 import countFormat from '../../mixins/count-format'
 import { ROLE_PATHS, fontNotice } from '../../utilities/appearance-file'
 import { fontInForce } from '../../utilities/appearance-font'
 import { resolveAppearance } from '../../utilities/appearance'
+import { parseLabelRefs } from '../../utilities/label-ref'
 
 const SHOWN_GROUPS = 12
 
 // What the imported appearance file says besides its colours, and how its colours measure: the kind of base it fills omitted roles from, the roles it did fill in, where it says it came from, the font it names and the contrast findings. `entry` is `{ appearance, report }` of `importedAppearances()`; `kept` says it is the one kept in the settings and not a draft. Reads only; it changes nothing.
 export default {
   name: 'AppearanceFile',
+  components: { UiProse },
   mixins: [countFormat],
   props: {
     entry: { type: Object, required: true },
@@ -128,7 +131,7 @@ export default {
         return 'Font: none named, so the typeface in force is kept.'
       }
 
-      return supported ? `Font: ${family}, one of the typefaces offered under Typeface and text size. Applying the file does not change the typeface in force.` : `Font: ${family}.`
+      return supported ? [{ text: `Font: ${family}, one of the typefaces offered under ` }, ...parseLabelRefs('[[ui:Typeface and text size]]. Applying the file does not change the typeface in force.')] : [{ text: `Font: ${family}.` }]
     },
 
     // A typeface the file names that is offered, and not the one in force already: the preview button.

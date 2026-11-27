@@ -3,9 +3,8 @@
     <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
     <template v-if="ready">
-      <div data-guide-host>
-        <section-guide topic="log.toolbar" />
-        <div v-guide-anchor="'log.toolbar.controls'" class="px-1">
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'log.toolbar.controls'">
           <div class="toolbar">
             <v-text-field v-model="search" label="Search messages" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="tool tool--search" />
             <v-combobox :value="keywords" label="Keywords (any)" multiple chips small-chips deletable-chips dense outlined hide-details clearable :delimiters="[',']" append-icon="" class="tool tool--keywords" @change="setKeywords" />
@@ -33,6 +32,7 @@
             </v-menu>
           </div>
         </div>
+        <section-guide topic="log.toolbar" />
       </div>
 
       <stat-tiles dense class="my-2" :tiles="tiles" />
@@ -69,7 +69,7 @@
           </div>
         </div>
         <section-guide topic="log.events" />
-        <div class="px-4 pb-2 caption text--secondary">{{ depthText }}</div>
+        <div class="px-4 pb-2 caption text--secondary" data-guide-notice>{{ depthText }}</div>
         <window-virtual-scroll v-if="displayRows.length" ref="events" v-guide-anchor="'log.events.list'" :items="displayRows" :item-height="84" :bench="4" class="events">
           <template #default="{ item: row }">
             <div v-if="row.divider" class="last-look"><v-icon small class="mr-2">mdi-history</v-icon>Last look<span class="ml-2 caption">{{ newCount ? 'Older events below' : 'No newer events in this view' }}</span></div>
@@ -78,9 +78,9 @@
                 <div class="event-heading">
                   <v-icon small class="mr-2" :style="{ color: 'inherit' }">{{ eventIcons[row.event.EventType] || 'mdi-text-box-outline' }}</v-icon>
                   <span class="event-type">{{ row.event.TypeName }}</span>
-                  <help-tooltip v-if="isInterrupting(row.event)" :text="interruptTitle"><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip>
+                  <help-tooltip v-if="isInterrupting(row.event)" :prose="interruptTitle" dedicated><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip>
                   <span v-if="row.group" class="repeat-count">{{ count(row.events.length) }} events</span>
-                  <help-tooltip v-if="isHidden(row.event)" :text="hiddenTitle"><template #activator="{ on, attrs }"><span class="new-label hidden-label" v-bind="attrs" v-on="on">Hidden in the game</span></template></help-tooltip>
+                  <help-tooltip v-if="isHidden(row.event)" :prose="hiddenTitle" dedicated><template #activator="{ on, attrs }"><span class="new-label hidden-label" v-bind="attrs" v-on="on">Hidden in the game</span></template></help-tooltip>
                   <span v-if="isNew(row.event)" class="new-label">New</span>
                   <span v-if="!row.group && isPinned(row.event)" class="new-label pinned-label">Pinned</span>
                   <span class="event-date">{{ row.group ? row.event.Day : row.event.DateTime }}</span>
@@ -88,7 +88,7 @@
                   <page-link v-if="row.event.KnownSystemID && (!row.group || row.sameSystem)" :to="systemLink(row.event)" :name="row.event.SystemName" />
                   <page-link v-if="row.event.SystemBodyID && (!row.group || row.sameColony)" :to="bodyLink(row.event)" :name="row.event.ColonyName" />
                   <span v-if="row.event.archived && row.event.ColonyName && (!row.group || row.sameColony)" class="event-place">{{ row.event.ColonyName }}</span>
-                  <help-tooltip v-if="!row.group" :text="pinTitle(row.event)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"><v-btn icon x-small :style="{ color: 'inherit' }" :disabled="!canPin" :aria-pressed="String(isPinned(row.event))" :aria-label="isPinned(row.event) ? 'Unpin this event' : 'Pin this event'" @click.stop="togglePin(row.event)" @keydown.native.stop><v-icon small>{{ isPinned(row.event) ? 'mdi-pin' : 'mdi-pin-outline' }}</v-icon></v-btn></span></template></help-tooltip>
+                  <help-tooltip v-if="!row.group" :prose="pinTitle(row.event)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"><v-btn icon x-small :style="{ color: 'inherit' }" :disabled="!canPin" :aria-pressed="String(isPinned(row.event))" :aria-label="isPinned(row.event) ? 'Unpin this event' : 'Pin this event'" @click.stop="togglePin(row.event)" @keydown.native.stop><v-icon small>{{ isPinned(row.event) ? 'mdi-pin' : 'mdi-pin-outline' }}</v-icon></v-btn></span></template></help-tooltip>
                   <help-tooltip :text="`Hide ${row.event.TypeName} events`"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Hide ${row.event.TypeName} events`" v-bind="attrs" v-on="on" @click.stop="hideType(row.event)" @keydown.native.stop><v-icon small>mdi-eye-off-outline</v-icon></v-btn></template></help-tooltip>
                   <v-icon v-if="row.group" small :style="{ color: 'inherit' }">{{ expandedGroups.includes(row.key) ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
                 </div>
@@ -106,8 +106,8 @@
 
     <v-dialog :value="!!detail" max-width="760" @input="(value) => { if (!value) detail = null }">
       <v-card v-if="detail" class="event-detail">
-        <v-card-title class="event-detail-title">{{ detail.TypeName }}<help-tooltip v-if="isInterrupting(detail)" :text="interruptTitle"><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip><v-spacer /><v-btn icon aria-label="Close event" @click="detail = null"><v-icon>mdi-close</v-icon></v-btn></v-card-title>
-        <v-card-subtitle class="event-detail-meta">{{ detail.DateTime }}<span v-if="detail.SystemName"> · {{ detail.SystemName }}</span><span v-if="detail.ColonyName"> · {{ detail.ColonyName }}</span><span v-if="detail.archived"> · From the archive</span><span v-if="isPinned(detail)"> · Pinned</span><help-tooltip v-if="isHidden(detail)" :text="hiddenTitle"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"> · Hidden in the game</span></template></help-tooltip></v-card-subtitle>
+        <v-card-title class="event-detail-title">{{ detail.TypeName }}<help-tooltip v-if="isInterrupting(detail)" :prose="interruptTitle" dedicated><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip><v-spacer /><v-btn icon aria-label="Close event" @click="detail = null"><v-icon>mdi-close</v-icon></v-btn></v-card-title>
+        <v-card-subtitle class="event-detail-meta">{{ detail.DateTime }}<span v-if="detail.SystemName"> · {{ detail.SystemName }}</span><span v-if="detail.ColonyName"> · {{ detail.ColonyName }}</span><span v-if="detail.archived"> · From the archive</span><span v-if="isPinned(detail)"> · Pinned</span><help-tooltip v-if="isHidden(detail)" :prose="hiddenTitle" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"> · Hidden in the game</span></template></help-tooltip></v-card-subtitle>
         <v-card-text class="event-detail-message" :style="eventStyle(detail)">{{ detail.MessageText }}</v-card-text>
         <v-card-text v-if="pinMessage" class="error--text py-2" role="alert">{{ pinMessage }}</v-card-text>
         <v-card-actions class="event-detail-actions">

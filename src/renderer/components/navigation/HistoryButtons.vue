@@ -1,6 +1,6 @@
 <template>
   <div class="history-buttons">
-    <help-tooltip v-for="direction in directions" :key="direction.key" :text="directionTooltip(direction)" placement="bottom" :disabled="menu.open">
+    <help-tooltip v-for="direction in directions" :key="direction.key" :prose="directionTooltip(direction)" placement="bottom" :disabled="menu.open">
       <template #activator="{ on, attrs }">
         <v-btn icon :disabled="!direction.entries.length || direction.entries[0].disabled" v-bind="attrs" v-on="on" @click="jump(direction.entries[0].index)" @contextmenu.prevent="openMenu($event, direction.key)">
           <v-icon>{{ direction.icon }}</v-icon>
@@ -59,14 +59,17 @@ export default {
     ]),
 
     directionTooltip (direction) {
-      return `${direction.label}${direction.entries.length ? ` to ${direction.entries[0].title}` : ''} · ${direction.shortcut}`
+      const [entry] = direction.entries
+      const shortcut = ` · ${direction.shortcut}`
+
+      return entry ? [{ text: `${direction.label} to ` }, { label: entry.pageTitle }, { text: `${entry.label ? ` · ${entry.label}` : ''}${shortcut}` }] : `${direction.label}${shortcut}`
     },
 
     describe (entries) {
       return entries.map(({ index, path, label, disabled }) => {
         const page = pageByRoute[path.split('?')[0]]
 
-        return { index, disabled, title: label ? `${page.title} · ${label}` : page.title, icon: page.icon, style: sectionStyle(activeAppearance(), sectionById[page.section]) }
+        return { index, disabled, pageTitle: page.title, label, title: label ? `${page.title} · ${label}` : page.title, icon: page.icon, style: sectionStyle(activeAppearance(), sectionById[page.section]) }
       })
     },
 

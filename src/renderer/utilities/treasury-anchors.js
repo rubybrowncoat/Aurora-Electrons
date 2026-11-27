@@ -3,7 +3,7 @@
 import { scanLedger } from './campaign'
 import { SECONDS_PER_DAY } from './finances'
 import { isChain } from './history'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 
 // A residual no larger than this is float noise from adding thousands of amounts, so the window balances.
 export const BALANCE_TOLERANCE = 1e-6
@@ -14,7 +14,7 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['history snapshots (wealth, game time)', 'FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Income', 'FCT_Race.WealthPoints'],
-  note: 'Stored treasury change between two recorded snapshots minus the logged wealth cycles across that interval. Residuals of 0 match completely; nonzero residuals reflect unlogged changes (such as a treasury cap). Spans with missing, unverified, or uncovered history stay blank.',
+  note: 'Stored treasury change between two recorded snapshots minus the logged wealth cycles across that interval. A residual of 0 means the log accounts for the whole stored change. Any other residual is change the log does not hold, such as wealth the treasury cap removed. Spans with missing, unverified, or uncovered history stay blank.',
   assumptions: ['cycles logged up to a snapshot time are already reflected in that snapshot\'s treasury'],
 })
 
@@ -146,7 +146,7 @@ const totalOf = (windows) => {
   const first = windows[0]
   const last = windows[windows.length - 1]
   const balanced = windows.every((window) => window.balanced)
-  const assumptions = [...new Set(windows.flatMap((window) => window.result.assumptions))]
+  const assumptions = joinAssumptions(...windows.map((window) => window.result.assumptions))
   const residual = balanced ? 0 : sum('residual')
   const result = ofRule({ rule: 'finances.treasuryResidual', value: residual, inputs: { present: ['recorded snapshots', 'wealth log'] }, assumptions })
 

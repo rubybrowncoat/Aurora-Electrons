@@ -284,10 +284,8 @@ const run = async () => {
       if (GUIDE) {
         await page.evaluate(() => document.documentElement.setAttribute('data-smoke-guide', ''))
         const before = await page.evaluate(() => document.documentElement.scrollHeight)
-        // Every guide is opened through the page index, the one control that opens them all.
-        await page.locator('.section-nav__help').getByRole('button', { name: /^About / }).click()
-        await page.getByRole('button', { name: 'Open every guide', exact: true }).click()
-        await page.keyboard.press('Escape')
+        // Open every section guide on the page through its own activator control.
+        await page.evaluate(() => { document.querySelectorAll('.section-guide__activator[aria-expanded="false"]').forEach((el) => el.click()) })
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         await page.waitForTimeout(300)
         const guide = await page.evaluate(() => {
@@ -349,9 +347,7 @@ const run = async () => {
         if (stray) problems.push(`guide: ${stray} sampled points of the app bar and section tabs are covered by a guide element`)
         await page.evaluate(() => window.scrollTo(0, 0))
         await page.screenshot({ path: path.join(OUT, `guide-${route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')}${viewport ? '-' + viewport.label : ''}.png`) })
-        await page.locator('.section-nav__help').getByRole('button', { name: /^About / }).click()
-        await page.getByRole('button', { name: 'Close every guide', exact: true }).click()
-        await page.keyboard.press('Escape')
+        await page.evaluate(() => { document.querySelectorAll('.section-guide__activator[aria-expanded="true"]').forEach((el) => el.click()) })
         await page.waitForTimeout(300)
         const after = await page.evaluate(() => document.documentElement.scrollHeight)
         if (Math.abs(after - before) > 1) problems.push(`guide: closing every guide leaves the page ${after} px tall against ${before} px before`)

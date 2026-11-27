@@ -52,7 +52,7 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['FCT_Race.AnnualWealth'],
-  note: 'The race\'s stored annual wealth when the snapshot was taken. What the column counts (income or net) is inferred from the saves and not checked against the wealth ledger.',
+  note: 'The race\'s stored annual wealth when the snapshot was taken. It is the wealth the race\'s colonies produce in a year from their taxable workers and financial centres, with no spending taken off; it is not checked against the wealth ledger.',
 })
 
 registerRule({
@@ -61,7 +61,7 @@ registerRule({
   units: 't, L, MSP',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelStockpile, MaintenanceStockpile, Duranium to Gallicite'],
-  note: 'The sum of the colonies\' stockpile of one fuel, maintenance supply or mineral when the snapshot was taken, as stored. Ships\' own stocks are not in it. A colony with no stored amount leaves the sum unknown.',
+  note: 'The sum of the colonies\' stockpile of fuel, of maintenance supplies or of one mineral when the snapshot was taken, as stored. Ships\' own stocks are not in it. A colony with no stored amount leaves the sum unknown.',
 })
 
 registerRule({
@@ -70,7 +70,7 @@ registerRule({
   units: 'ships',
   verification: 'confirmed',
   structure: ['FCT_Ship, FCT_ShipClass.Commercial'],
-  note: 'The race\'s ships of non-shipping-line fleets, military or commercial by their class, when the snapshot was taken. No ship of a kind is a known 0.',
+  note: 'The number of the race\'s ships that belong to no shipping line, military or commercial by their class, when the snapshot was taken. No ship of a kind is a known 0.',
 })
 
 // Fleet and sub-fleet military tonnage is the hull spaces of the ships of a kind summed as fractional values and converted once at 50 t per hull space.
@@ -80,7 +80,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size', 'FCT_Ship'],
-  note: 'The hull spaces of the race\'s ships of one kind, added up as stored fractional class sizes and converted once at 50 t per hull space (an estimated conversion constant). A class with no stored size leaves the sum unknown.',
+  note: 'The hull spaces of the race\'s ships of one kind, or of both kinds for the fleet total, added up as stored fractional class sizes and converted once at 50 t per hull space. A class with no stored size leaves the sum unknown.',
 })
 
 registerRule({
@@ -143,7 +143,7 @@ registerRule({
   units: 'game year',
   verification: 'confirmed',
   structure: ['FCT_Game.StartYear', 'snapshot game times'],
-  note: 'A snapshot\'s year is the game\'s start year plus its game time over 31,536,000 s. Without a start year no calendar year can be given and the axis counts game years elapsed.',
+  note: 'A snapshot\'s year is the game\'s start year plus its game time in seconds divided by 31,536,000. Without a start year no calendar year can be given and the axis counts game years elapsed.',
 })
 
 // The rule each snapshot field is figured by, and the name a result gives for it when the field is missing.

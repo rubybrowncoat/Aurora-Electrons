@@ -41,7 +41,7 @@
           </v-col>
           <v-col cols="12" sm="6" md="3">
             <v-btn-toggle :value="drive" dense @change="setDrive">
-              <help-tooltip v-for="option in drives" :key="option.id" :text="option.hint">
+              <help-tooltip v-for="option in drives" :key="option.id" :prose="option.hint">
                 <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
               </help-tooltip>
             </v-btn-toggle>

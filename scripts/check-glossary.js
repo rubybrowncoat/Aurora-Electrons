@@ -200,6 +200,25 @@ const synthetic = (m, tree) => {
       ])
     }],
 
+    ['results of one rule shown together keep each change of status, but do not label a repeated one', async () => {
+      const rule = provenance.listRules().find((entry) => entry.verification !== 'unavailable' && provenance.STATUS_MARKS[entry.verification])
+      const shown = provenance.ofRule({ rule: rule.id, value: 1, inputs: { present: ['a figure'] } })
+      const lacking = provenance.unavailable({ rule: rule.id, missing: ['a figure'] })
+      const label = (result) => provenance.STATUS_MARKS[result.status].label
+      const marked = (text, result) => text.split('. ').filter((part) => part === label(result) || part.startsWith(`${label(result)}: `)).length
+      const mixed = provenance.describeResults([shown, lacking])
+      const same = provenance.describeResults([shown, shown])
+      const back = provenance.describeResults([shown, lacking, shown])
+      const stays = provenance.describeResults([shown, lacking, lacking])
+
+      return firstProblem([
+        ['a differing status', marked(mixed, lacking) === 1 ? '' : `the ${label(lacking)} status of the second result is lost`],
+        ['a repeated status', marked(same, shown) === 1 ? '' : 'a repeated status is labelled again'],
+        ['a status changed back', marked(back, shown) === 2 ? '' : `the return to ${label(shown)} on the third result is lost`],
+        ['a changed status repeated', marked(stays, lacking) === 1 ? '' : `the ${label(lacking)} status is labelled again on the third result`],
+      ])
+    }],
+
     ['no unavailable result names a table or column among its missing inputs, as the provenance mark shows them', async () => {
       // A table or column name, qualified or bare (a CamelCase word such as PopulationGrowthModifier, or a word that is a key of the row the result was made from), as the mark would print it: a ship or a class name of the test data is one capitalised word and passes.
       const code = /\b(?:FCT|DIM|VIR)_\w+|\b[A-Za-z]+\.[A-Za-z]+\b|\b[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/
@@ -298,7 +317,6 @@ const synthetic = (m, tree) => {
         gives('reserve beyond the need', of(10, 0, 20, 100), 10, 80),
         gives('reserve beyond the stock', of(50, 0, 20, 100), 0, 50),
         gives('reserve beyond stock and packets', of(50, 30, 20, 100), 0, 20),
-        ...says('haul-shortfall', 'mass-driver packets', 'larger of that held amount', 'Freighter cargo already under way is not counted'),
       ])
     }],
 
@@ -469,17 +487,16 @@ const MUTATIONS = [
   // eslint-disable-next-line no-template-curly-in-string
   ['the footer of a chart names the rule by its id', path.join('utilities', 'finances.js'), "(result ? STATUS_MARKS[result.status].label : '')", '(result ? `${STATUS_MARKS[result.status].label}: ${result.rule.id}` : \'\')', ['no text a result gives a tooltip']],
   // eslint-disable-next-line no-template-curly-in-string
-  ['the mark of a result names the rule by its id', path.join('utilities', 'provenance.js'), '`${STATUS_MARKS[result.status].label}: ${result.rule.note}`', '`${STATUS_MARKS[result.status].label}: ${result.rule.id}: ${result.rule.note}`', ['no text a result gives a tooltip']],
+  ['the mark of a result names the rule by its id', path.join('utilities', 'provenance.js'), 'note: noteRuns(result.rule),', 'note: [{ text: `${result.rule.id}: ` }, ...noteRuns(result.rule)],', ['no text a result gives a tooltip']],
   // eslint-disable-next-line no-template-curly-in-string
-  ['the mark of a rule names the rule by its id', path.join('utilities', 'provenance.js'), '`${STATUS_MARKS[rule.verification].label}: ${rule.note}`', '`${STATUS_MARKS[rule.verification].label}: ${rule.id}: ${rule.note}`', ['no text a result gives a tooltip']],
+  ['the mark of a rule names the rule by its id', path.join('utilities', 'provenance.js'), 'note: noteRuns(rule),', 'note: [{ text: `${rule.id}: ` }, ...noteRuns(rule)],', ['no text a result gives a tooltip']],
   // eslint-disable-next-line no-template-curly-in-string
-  ['the mark of a result names a column of a table', path.join('utilities', 'provenance.js'), '`${STATUS_MARKS[result.status].label}: ${result.rule.note}`', '`${STATUS_MARKS[result.status].label}: ${result.rule.note} (FCT_Ship.CurrentCrew)`', ['no text a result gives a tooltip']],
+  ['the mark of a result names a column of a table', path.join('utilities', 'provenance.js'), 'note: noteRuns(result.rule),', 'note: [...noteRuns(result.rule), { text: \' (FCT_Ship.CurrentCrew)\' }],', ['no text a result gives a tooltip']],
   // eslint-disable-next-line no-template-curly-in-string
   ['the footer of a chart names a property of an object', path.join('utilities', 'finances.js'), "(result ? STATUS_MARKS[result.status].label : '')", '(result ? `${STATUS_MARKS[result.status].label}: ledger.series2` : \'\')', ['no text a result gives a tooltip']],
-  ['the guide speaks to the reader', HELP_PANEL, '>Close guide</button>', '>Close your guide</button>', ['the help speaks in the impersonal voice']],
-  ['a page overview speaks to the reader', GLOSSARY, 'overview: \'Production Recap lists every job', 'overview: \'Your Production Recap lists every job', ['the help speaks in the impersonal voice']],
-  ['a page usage note is blank', GLOSSARY, '    usage: [\n      \'Show picks', '    usage: [\n      \'\',\n      \'Show picks', ['every planner route of the registry has help with an overview']],
-  ['a page loses its overview', GLOSSARY, 'overview: \'Production Recap lists every job', 'about: \'Production Recap lists every job', ['every planner route of the registry has help with an overview']],
+  ['the guide speaks to the reader', HELP_PANEL, '>Not shown in this state ({{ unavailable.length }})</button>', '>Not shown in your state ({{ unavailable.length }})</button>', ['the help speaks in the impersonal voice']],
+  ['a page usage note is blank', GLOSSARY, '    ],\n    terms: [\'build-points\', \'research-points\', \'production-capacity\'', '      \'\',\n    ],\n    terms: [\'build-points\', \'research-points\', \'production-capacity\'', ['every planner route of the registry has help with an overview']],
+  ['a page loses its overview', GLOSSARY, '  \'/production\': {\n    overview:', '  \'/production\': {\n    about:', ['every planner route of the registry has help with an overview']],
   ['the shortage rule starts counting packets on their way', path.join('utilities', 'colony-minerals.js'), 'state: stockState(values, exporting)', 'state: stockState({ ...values, stock: values.stock + values.inbound }, exporting)', ['a mineral shortage is']],
   ['the shortage rule wants two tons', path.join('utilities', 'colony-minerals.js'), 'if (needs - stock >= 1) {', 'if (needs - stock >= 2) {', ['a mineral shortage is']],
   ['the haul plan stops counting packets as held', path.join('utilities', 'haul-plan.js'), 'const held = mineral.stock + mineral.inbound', 'const held = mineral.stock', ['a hauling shortfall counts']],

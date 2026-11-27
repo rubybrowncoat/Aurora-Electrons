@@ -7,7 +7,8 @@
 // A column that does not apply to a row is empty. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading apostrophe, so a spreadsheet shows it as text and never runs it; the columns of numbers are not touched.
 
 import { csvCell } from './csv-cell'
-import { getRule } from './provenance'
+import { labelRefWords } from './label-ref'
+import { getRule, ruleDescription } from './provenance'
 
 export const CSV_COLUMNS = [
   'Record',
@@ -114,7 +115,12 @@ const rulesOf = (model) => {
   return model.series.filter((entry) => !seen.has(entry.rule) && seen.add(entry.rule))
 }
 
-const ruleText = (entry) => `${entry.rule} (${entry.ruleStatus}): ${entry.ruleNote}${entry.assumptions.length ? ` Assumes ${joined(entry.assumptions)}.` : ''}`
+// A sentence copied out of the app, so a label the rule names keeps its quotes.
+const ruleText = (entry) => {
+  const { note, assumptions } = ruleDescription(entry.rule)
+
+  return `${entry.rule} (${entry.ruleStatus}): ${labelRefWords(note, true)}${assumptions.length ? ` Assumes ${labelRefWords(assumptions, true)}.` : ''}`
+}
 
 // The CSV of a model, as the header and one line per row.
 export const exportCsv = (model) => {

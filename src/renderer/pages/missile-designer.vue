@@ -56,7 +56,7 @@
                 <v-text-field v-model="targetSignature" suffix="HS" aria-label="Signature of the target in HS, for the reach of the missile's own sensor" :error-messages="scenarioErrors.targetSignature" dense outlined hide-details="auto" data-field="targetSignature" />
               </div>
             </div>
-            <div class="caption text--secondary mt-2">Point-defence attenuation feeds the planner figure only (not a game statistic, no verified interception model) and must stay between 0 and missile speed.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice><ui-prose text="Point-defence attenuation feeds the [[ui:Planner figure]] only (not a game statistic, no verified interception model) and must stay between 0 and missile speed." /></div>
           </div>
         </v-card>
 
@@ -92,7 +92,7 @@
           <div v-if="!comparison.columns.length" class="panel-body text--secondary" data-designer="empty">Pin a saved missile as the baseline, or add an alternative, to compare.</div>
           <template v-else>
             <missile-compare-table v-guide-anchor="'missile-designer.comparison.table'" :comparison="comparison" :links="columnLinks" @remove="removeAlternative" />
-            <div class="panel-body pt-2 caption text--secondary">Missing save figures stay unknown, never 0, and unknown or unsupported figures never count as agreement. Warhead damage, hit chance, and the planner figure (a planner heuristic, not a game statistic) are per warhead.</div>
+            <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="Missing save figures stay unknown, never 0, and unknown or unsupported figures never count as agreement. [[ui:Warhead damage]] is the strength of all the missile's warheads together, and the [[ui:Hit chance]] is that of one warhead. The [[ui:Planner figure]] (a planner heuristic, not a game statistic) is the product of the two, adjusted for point defence, and is not multiplied by the number of warheads." /></div>
           </template>
         </v-card>
 
@@ -109,7 +109,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Run a bounded search of missile engine, fuel, warhead and option sizes for one goal." data-designer="optimiser" elevation="1">
+        <v-card class="panel" data-summary="Run a bounded search of engine, fuel and warhead sizes and options for one goal." data-designer="optimiser" elevation="1">
           <div class="panel-head">
             <span>Missile optimiser<v-chip v-if="optimiserIncomplete" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="optimiserHypothetical" x-small color="warning" outlined class="ml-2" data-tech="optimiser-hypothetical">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -132,7 +132,7 @@
                 </div>
               </div>
             </div>
-            <div class="caption text--secondary mt-2">Searches stop at 200,000 candidates or 30 seconds and mark results incomplete rather than exhaustive. The planner figure is not a game statistic.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice><ui-prose text="Searches stop at 200,000 candidates or 30 seconds and the result is then marked [[ui:Incomplete]]. The [[ui:Planner figure]] is not a game statistic." /></div>
             <v-progress-linear v-if="optimiserRunning" :value="optimiserProgress * 100" height="3" class="mt-3" aria-label="Optimising" data-optimiser="progress" />
             <v-alert v-if="optimiserProblems" type="error" outlined dense class="mt-3" data-optimiser="errors">The optimisation does not run: {{ optimiserProblems }}</v-alert>
             <v-alert v-if="optimiserError" type="error" outlined dense class="mt-3" data-optimiser="failed">The optimisation failed: {{ optimiserError }}</v-alert>
@@ -155,7 +155,7 @@
           <section-guide topic="missile-designer.launcher" />
           <div v-guide-anchor="'missile-designer.launcher.coverage'" class="panel-body">
             <launcher-coverage :sensors="launcherSensorRows" :selection="launcherSelection" :items="launcherItems" :missiles="launcherMissileRows" :jammer="launcherJammer" :jammer-problem="launcherJammerProblem" @sensor="setLauncherSensor" @jammer="setLauncherJammer" />
-            <div class="caption text--secondary mt-2">Missing sensor or target figures stay unknown, never 0, and a missing saved sensor is not replaced by typed figures.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice>Missing sensor or target figures stay unknown, never 0, and a missing saved sensor is not replaced by typed figures.</div>
           </div>
         </v-card>
 
@@ -184,7 +184,7 @@
             <div v-guide-anchor="'missile-designer.sensor-sizing.table'" class="mt-3">
               <active-sizing-panel :scenarios="embedScenarios" />
             </div>
-            <div class="caption text--secondary mt-2">Blank wanted range or target signature leaves sizing unknown, never 0; jammer sets target sensor jammer rather than missile jammer.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice><ui-prose text="With no [[ui:Target signature]], or with no [[ui:Wanted range]] and no baseline to take it from, the sizing is unknown, never 0; the jammer here is the target's sensor jammer, not its missile jammer." /></div>
           </div>
         </v-card>
 
@@ -223,7 +223,7 @@
                 </v-list-item-action>
               </v-list-item>
             </v-list>
-            <div class="caption text--secondary mt-2">Saved comparisons stay in app records for this branch; nothing is written into the Aurora save.</div>
+            <div class="caption text--secondary mt-2" data-guide-notice>Saved comparisons stay in app records for this branch; nothing is written into the Aurora save.</div>
           </div>
         </v-card>
       </template>
@@ -240,6 +240,7 @@ import MissileDraftEditor from '../components/missiles/MissileDraftEditor.vue'
 import MissileOptimiser from '../components/missiles/MissileOptimiser.vue'
 import MissileOptimiserResults from '../components/missiles/MissileOptimiserResults.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ActiveSizingPanel from '../components/sensors/ActiveSizingPanel.vue'
@@ -300,7 +301,7 @@ const validAlternatives = (value) => Array.isArray(value) && problemsOf({ name: 
 // A page for the missile designer: the researched missiles of the race and the missiles it could design, side by side under one scenario (utilities/missile-designer.js).
 export default {
   name: 'MissileDesignerPage',
-  components: { ActiveSizingPanel, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, SectionGuide },
+  components: { ActiveSizingPanel, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, SectionGuide, UiProse },
   mixins: [
     countFormat,
     deepLink,

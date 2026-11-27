@@ -72,7 +72,7 @@
         <ul class="diagnostic-list">
           <li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id">
             <span class="diagnostic-name" data-pointer-name>{{ entry.term }}</span>
-            <div data-pointer-definition>{{ entry.definition }}</div>
+            <div data-pointer-definition><ui-prose :text="entry.definition" /></div>
           </li>
         </ul>
       </div>
@@ -86,6 +86,7 @@
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 import { COUNT_TEXT, DEFAULT_WINDOW, GROUPS, LISTED, MARK_TEXT, POINTER_TERMS, REASON_TEXT, STATE_TEXT, VERDICT_TEXT, WATCHED, WINDOWS } from '../../utilities/log-diagnostics'
@@ -97,7 +98,7 @@ const FOLDED_NOTE = { absent: 'None found', unavailable: 'Not covered by the log
 
 // The Short-interval checklist of the Game Log (utilities/log-diagnostics.js): `diagnosis` is the checklist for the open save's race, or null when none can be placed; `pending` is true while it has not been read for the race and save now open; `seconds` is the window chosen. It emits `window` with the seconds picked. It folds under its title, leaving a note of the verdict: `hand` is null until the player folds or unfolds it, then true (folded) or false, and the host keeps it for the visit (`:hand.sync`), since the panel is made again when the race changes.
 export default {
-  components: { ProvenanceMark, SectionGuide },
+  components: { ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     diagnosis: { type: Object, default: null },

@@ -52,7 +52,7 @@ rule('brief.setPayloadSpace', STATUS.ASSUMED, 'The finished size of a designed s
 rule('brief.classSize', STATUS.CONFIRMED, 'A saved class\'s size, as the save stores it', 'HS')
 rule('brief.classPayloadSpace', STATUS.CONFIRMED, 'A saved class\'s stored size less the stored sizes of its engines and fuel tanks', 'HS')
 rule('brief.rangeKm', STATUS.CONFIRMED, 'The range in billions of km times 1,000,000,000', 'km')
-rule('brief.cruiseEndurance', STATUS.ASSUMED, 'The fuel held over the burn at the cruise power the brief names', 'days', ['The cruise power is the one the brief names'])
+rule('brief.cruiseEndurance', STATUS.ASSUMED, 'The fuel held over the burn at the [[ui:Cruise power]] the brief names', 'days', ['The [[ui:Cruise power]] is the one the brief names'])
 rule('brief.classCargo', STATUS.CONFIRMED, 'A saved class\'s cargo capacity as the save stores it, in tons: each hold stores 50 points to the HS of its size and a point is a ton', 'tons')
 rule('brief.classHangar', STATUS.CONFIRMED, 'A saved class\'s hangar capacity as the save stores it, in HS of the ships it holds', 'HS')
 rule('brief.classDeployment', STATUS.CONFIRMED, 'A saved class\'s planned deployment, as the save stores it', 'months')
@@ -67,7 +67,7 @@ export const REQUIREMENTS = Object.freeze([
   Object.freeze({ key: 'maxSizeHS', label: 'Ship size', figure: 'sizeHS', comparison: 'atMost', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The finished ship may be this big, hull and propulsion included.' }),
   Object.freeze({ key: 'minSpeedKmS', label: 'Speed', figure: 'speedKmS', comparison: 'atLeast', unit: 'km/s', input: Object.freeze({ unit: 'km/s', scale: 1, digits: 0 }), hint: 'The top speed at full power.' }),
   Object.freeze({ key: 'minRangeKm', label: 'Range', figure: 'rangeKm', comparison: 'atLeast', unit: 'km', input: Object.freeze({ unit: 'bn km', scale: KM_PER_BN, digits: 2 }), hint: 'The distance the fuel carries the ship, the same at any speed.' }),
-  Object.freeze({ key: 'minEnduranceDays', label: 'Endurance', figure: 'enduranceDays', comparison: 'atLeast', unit: 'days', input: Object.freeze({ unit: 'days', scale: 1, digits: 1 }), needs: 'cruiseShare', hint: 'The days the fuel lasts at the cruise power below.' }),
+  Object.freeze({ key: 'minEnduranceDays', label: 'Endurance', figure: 'enduranceDays', comparison: 'atLeast', unit: 'days', input: Object.freeze({ unit: 'days', scale: 1, digits: 1 }), needs: 'cruiseShare', hint: 'The days the fuel lasts at the [[ui:Cruise power]] below.' }),
   Object.freeze({ key: 'minPayloadHS', label: 'Space beside the engines and tanks', figure: 'payloadHS', comparison: 'atLeast', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The hull left for everything but the engines and fuel tanks.' }),
   Object.freeze({ key: 'minCargoTons', label: 'Cargo capacity', figure: 'cargoTons', comparison: 'atLeast', unit: 'tons', input: Object.freeze({ unit: 'tons', scale: 1, digits: 0 }), hint: 'The tons the cargo holds carry. A hold stores 50 tons for each HS of its size.' }),
   Object.freeze({ key: 'minHangarHS', label: 'Hangar space', figure: 'hangarHS', comparison: 'atLeast', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The HS of ships the hangars hold. A deck holds a little less than its own size.' }),
@@ -413,7 +413,7 @@ export const figureOf = (alternative, key, context) => {
 const basisOf = (row) => {
   const speed = row.provenance && row.provenance.speed
 
-  return speed ? { status: isAvailable(speed) ? speed.status : STATUS.CONFIRMED, assumptions: [...speed.assumptions] } : { status: STATUS.CONFIRMED, assumptions: [] }
+  return speed ? { status: isAvailable(speed) ? speed.status : STATUS.CONFIRMED, assumptions: speed.assumptions } : { status: STATUS.CONFIRMED, assumptions: [] }
 }
 
 const commercialOf = (figures) => (figures && typeof figures.commercial === 'boolean' ? figures.commercial : null)

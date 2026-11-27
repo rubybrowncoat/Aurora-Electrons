@@ -3,7 +3,7 @@
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
 import { columnsOf } from './mine-bootstrap-data'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 import { RETRY_ASSUMPTION } from './route-time'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, UNVERIFIED_VERSION, missingInputsOf, roundTrip } from './transport'
 
@@ -29,7 +29,7 @@ registerRule({
   units: 'km/s',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size, EnginePower', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.OverhaulFactor, MothershipID, TractorTargetShipID, TractorParentShipID', 'FCT_Fleet.Speed, UseMaximumSpeed'],
-  note: 'A fleet sails at the speed of its slowest independent ship: 1,000 x the ship\'s undamaged engine power x its overhaul factor / its mass (its size, plus the size of a ship it tows), cut to a whole number. A ship in a hangar or under tow does not limit it, and a ship with no working engines that nothing carries leaves the fleet unable to move. The saved speed is kept apart from this recomputed maximum: a fleet set to its maximum takes the maximum, any other the saved speed up to it.',
+  note: 'A fleet sails at the speed of its slowest independent ship: 1,000 x the ship\'s undamaged engine power x its overhaul factor / its mass (its size, plus the size of a ship it tows), cut to a whole number. A ship in a hangar or under tow does not limit it, and a ship with no working engines that nothing carries slows the fleet to 1 km/s, which the planner treats as unable to move. The saved speed is kept apart from this recomputed maximum: a fleet set to its maximum takes the maximum, any other the saved speed up to it.',
   assumptions: ['a ship with no fuel aboard or in maintenance is taken at its working speed, as the plan assumes full tanks'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_ShipClass.CargoCapacity, ColonistCapacity', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.MothershipID, TractorParentShipID'],
-  note: 'The holds and berths of the independent ships, each counted once, each as the ship has it after damage (the class\'s capacity less its damaged cargo holds and colonist or passenger modules). What a ship carries in a hangar or under tow can be loaded or not by the game\'s rules for a version this planner has not checked, so such a craft\'s cargo is left out and named, not guessed.',
+  note: 'The holds and berths of the independent ships, each counted once, each as the ship has it after damage (the class\'s capacity less its damaged cargo holds and colonist or passenger modules). Whether a craft in a hangar or under tow can load and unload has not been checked for this game version, so such a craft\'s cargo is left out and named, not guessed.',
   assumptions: ['cargo aboard a carried or towed craft is not counted'],
 })
 
@@ -59,7 +59,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['transport.fleetSpeed', 'transport.fleetCargo', 'the explored jump points'],
-  note: 'One travel cycle for the whole fleet: twice the route at the fleet\'s one speed plus loading and unloading at both ends, each stop taking the slowest ship\'s time, and the wait for the jump shock the ships draw, counted at its upper case. Ships work in parallel at a stop, so a fast ship waits for the slowest at the stop and sails at the fleet\'s speed.',
+  note: 'One travel cycle for the whole fleet: twice the route at the fleet\'s one speed plus loading and unloading at both ends, each stop taking the slowest ship\'s time, and the wait for the jump shock the ships draw, counted at its longest. Ships work in parallel at a stop, so a fast ship waits for the slowest at the stop and sails at the fleet\'s speed.',
   assumptions: ['one speed all the way and both ways', 'full holds', 'no refuelling or overhaul stops'],
 })
 
@@ -363,7 +363,7 @@ export const fleetTripResult = (trip, profile) => {
     const { inputs, assumptions } = bonusProvenance(trip)
     const notes = [...(profile.cargo.left.ships.length ? ['the holds of carried or towed craft are not counted'] : []), ...(trip.waitSeconds && trip.waitSeconds.hi > 0 ? [RETRY_ASSUMPTION] : [])]
 
-    return ofRule({ rule: 'transport.fleetTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs, assumptions: [...(trip.versionSupported ? [] : [UNVERIFIED_VERSION]), ...assumptions, ...notes] })
+    return ofRule({ rule: 'transport.fleetTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs, assumptions: joinAssumptions(trip.versionSupported ? [] : UNVERIFIED_VERSION, assumptions, notes) })
   } else if (trip.status === 'unknown' || trip.status === 'unsupported' || trip.status === 'immobile') {
     const stopProblems = trip.problems.filter((problem) => problem.where !== 'fleet')
     const missing = [...new Set([...stopProblems.length ? missingInputsOf(stopProblems) : [], ...trip.problems.filter((problem) => problem.where === 'fleet').map((problem) => problem.text)])]

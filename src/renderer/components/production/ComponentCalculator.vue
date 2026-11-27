@@ -7,7 +7,7 @@
         <v-btn small text :disabled="!hasEdits" @click="resetStock">Reset stock</v-btn>
       </span>
     </div>
-    <section-guide topic="production.component-calculator" />
+    <section-guide topic="production.component-calculator" tooltip-prose="Explain [[ui:Component calculator]]" />
     <wip-notice title="The component calculator" panel />
     <div v-if="!classes.length" class="pa-4 text--secondary">The race has no ship class to take components from.</div>
     <div v-else-if="!colonies.length" class="pa-4 text--secondary">The race has no colony with construction capacity to build components.</div>
@@ -23,7 +23,7 @@
         <div class="px-4">
           <stat-tiles :tiles="tiles" compact />
         </div>
-        <div class="px-4 pb-2">
+        <div class="px-4 pt-3 pb-2">
           <v-progress-linear v-if="computing" indeterminate height="2" class="mb-2" />
           <div v-for="line in verdict" :key="line.text" class="verdict" :class="line.tone ? `${line.tone}--text` : ''">
             <v-icon small :color="line.tone" class="mr-1">{{ line.icon }}</v-icon>{{ line.text }}<router-link v-if="line.mineral" :to="mineralLink(line.mineral)" class="ml-1">{{ line.mineral.name }} in the Mineral Breakdown</router-link>
@@ -43,7 +43,7 @@
         </template>
         <template #[`item.units`]="{ item }">
           <span v-if="item.buildable === true">{{ count(item.units) }}</span>
-          <help-tooltip v-else :text="item.buildable === false ? item.why : item.missing.join('; ')"><template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">—</span></template></help-tooltip>
+          <help-tooltip v-else :text="item.buildable === false ? item.why : `Not known: ${item.missing.join('; ')}`" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">—</span></template></help-tooltip>
         </template>
         <template #[`item.bp`]="{ item }">
           <span v-if="item.buildable === true">{{ count(item.bp) }}</span>
@@ -57,7 +57,7 @@
           <span class="caption text--secondary">{{ item.note }}</span>
         </template>
       </v-data-table>
-      <div class="px-4 pb-3 pt-2 caption text--secondary">
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
         Other colonies' stock is not counted. Edited stock figures are temporary assumptions dropped when the save is reloaded.
       </div>
     </template>
@@ -335,7 +335,9 @@ export default {
       }
 
       if (plan.finish && plan.finish.latest !== null && plan.available > 0) {
-        lines.push({ icon: 'mdi-calendar-alert', tone: 'warning', text: `At the ${this.count(plan.available, 2)}% that is free the batch finishes ${this.finishWords(plan)}, ${this.count(plan.finish.latest - this.deadlineDays, 1)} days after the deadline.` })
+        const late = plan.finish.latest - this.deadlineDays
+
+        lines.push({ icon: 'mdi-calendar-alert', tone: 'warning', text: `At the ${this.count(plan.available, 2)}% that is free the batch finishes ${this.finishWords(plan)}, ${this.count(late, 1)} ${Math.round(late * 10) === 10 ? 'day' : 'days'} after the deadline.` })
       } else if (plan.available <= 0) {
         lines.push({ icon: 'mdi-calendar-alert', tone: 'warning', text: 'No share is free: the colony\'s projects out of the queue hold all of it.' })
       }

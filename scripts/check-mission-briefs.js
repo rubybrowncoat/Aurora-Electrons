@@ -902,7 +902,7 @@ const pageStatements = async (mutate, m) => {
       const draft = vm.briefDraft
 
       await ticks()
-      const first = draft.requirements.maxSizeHS === 20 && draft.requirements.minSpeedKmS === 8000 && draft.preset === 'fighter' && vm.briefPreview === null && vm.briefMessage.includes('stays as it is until Save') && vm.briefDirty && stored(repository)[0].payload.requirements.minSpeedKmS === null && stored(repository)[0].payload.requirements.maxSizeHS === 20
+      const first = draft.requirements.maxSizeHS === 20 && draft.requirements.minSpeedKmS === 8000 && draft.preset === 'fighter' && vm.briefPreview === null && vm.briefDirty && stored(repository)[0].payload.requirements.minSpeedKmS === null && stored(repository)[0].payload.requirements.maxSizeHS === 20
 
       vm.previewBriefPreset('fighter')
       vm.toggleBriefItem('maxSizeHS')

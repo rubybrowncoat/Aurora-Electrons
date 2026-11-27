@@ -2,7 +2,7 @@
   <div class="font-choice" data-font-choice>
     <div class="setting__text">
       <div class="body-2">Typeface and text size</div>
-      <div class="caption text--secondary">{{ note }}</div>
+      <div class="caption text--secondary"><ui-prose :text="note" /></div>
     </div>
 
     <div class="font-choice__families" role="radiogroup" aria-label="Typeface">
@@ -42,11 +42,13 @@
 <script>
 import { mapActions } from 'vuex'
 
+import UiProse from '../help/UiProse.vue'
 import { DEFAULT_FONT, FONT_FAMILIES, FONT_SCALES, appliedFont, applyFont, cancelFontPreview, familyOf, familyStatus, fontInForce, fontProblem, fontRoles, isFontPreviewing, previewFont, resetFont, scaleLabel } from '../../utilities/appearance-font'
 
 // The typeface and text size of the app (utilities/appearance-font.js): the families offered, each drawn in itself as it is in force (a family that is not installed shows the typeface that replaces it), the bounded text sizes, and what the choice in force resolves to. A choice previews on every page at once; Apply keeps it, Cancel and leaving Settings drop it, and Reset keeps the bundled default.
 export default {
   name: 'FontChoice',
+  components: { UiProse },
   props: {
     // The settings store the choice is kept in.
     config: { type: Object, required: true },
@@ -93,7 +95,9 @@ export default {
     },
 
     note() {
-      return `A bounded choice of typeface and text size for every page, chart and map. ${this.previewing ? 'Previewed on every page; Apply keeps it.' : `Now ${familyOf(this.applied.family).name} at ${scaleLabel(this.applied.scale)}.`}`
+      const text = 'A bounded choice of typeface and text size for every page, chart and map. '
+
+      return this.previewing ? `${text}Previewed on every page; [[ui:Apply]] keeps it.` : [{ text: `${text}Now ${familyOf(this.applied.family).name} at ${scaleLabel(this.applied.scale)}.` }]
     },
   },
   beforeDestroy() {

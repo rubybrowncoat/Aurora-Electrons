@@ -19,10 +19,10 @@
               <v-list-item-subtitle>{{ describe(preset) }}</v-list-item-subtitle>
             </v-list-item-content>
             <v-list-item-action class="preset-actions">
-              <help-tooltip text="Rename"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="`Rename ${preset.name}`" v-bind="attrs" v-on="on" @click.stop="startRename(preset)"><v-icon small>mdi-pencil-outline</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip prose="Rename"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="`Rename ${preset.name}`" v-bind="attrs" v-on="on" @click.stop="startRename(preset)"><v-icon small>mdi-pencil-outline</v-icon></v-btn></template></help-tooltip>
             </v-list-item-action>
             <v-list-item-action class="preset-actions">
-              <help-tooltip text="Delete"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="`Delete ${preset.name}`" v-bind="attrs" v-on="on" @click.stop="$emit('remove', preset.id)"><v-icon small>mdi-delete-outline</v-icon></v-btn></template></help-tooltip>
+              <help-tooltip prose="Delete"><template #activator="{ on, attrs }"><v-btn icon small :aria-label="`Delete ${preset.name}`" v-bind="attrs" v-on="on" @click.stop="$emit('remove', preset.id)"><v-icon small>mdi-delete-outline</v-icon></v-btn></template></help-tooltip>
             </v-list-item-action>
           </template>
         </v-list-item>

@@ -5,16 +5,15 @@
 
       <template v-if="ready">
         <v-alert v-if="largeProblem" type="warning" dense text class="mb-2">{{ largeProblem }}</v-alert>
-        <v-alert v-if="timeNotice" type="info" dense text class="mb-2" data-time-notice>{{ timeNotice }}</v-alert>
+        <v-alert v-if="timeNotice" type="info" dense text class="mb-2" data-time-notice><ui-prose :text="timeNotice" /></v-alert>
 
-        <div data-guide-host>
-          <section-guide topic="routes.toolbar" />
-          <div v-guide-anchor="'routes.toolbar.controls'" class="px-1">
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'routes.toolbar.controls'">
             <div class="toolbar">
               <div class="tool">
                 <div class="tool__label caption text--secondary">Route</div>
                 <v-btn-toggle v-model="order" mandatory dense>
-                  <help-tooltip v-for="option in orders" :key="option.value" placement="bottom" :text="option.hint">
+                  <help-tooltip v-for="option in orders" :key="option.value" placement="bottom" :prose="option.hint">
                     <template #activator="{ on, attrs }">
                       <v-btn :value="option.value" small :data-order="option.value" v-bind="attrs" v-on="on">{{ option.label }}</v-btn>
                     </template>
@@ -59,10 +58,11 @@
                 </v-menu>
               </div>
               <div class="tool tool--actions">
-                <help-tooltip text="Reverse the stops" :disabled="stopKeys.length < 2"><template #activator="{ on, attrs }"><v-btn icon :disabled="stopKeys.length < 2" aria-label="Reverse the stops" v-bind="attrs" v-on="on" @click="reverse"><v-icon>mdi-swap-vertical</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip prose="Reverse the stops" :disabled="stopKeys.length < 2"><template #activator="{ on, attrs }"><v-btn icon :disabled="stopKeys.length < 2" aria-label="Reverse the stops" v-bind="attrs" v-on="on" @click="reverse"><v-icon>mdi-swap-vertical</v-icon></v-btn></template></help-tooltip>
               </div>
             </div>
           </div>
+          <section-guide topic="routes.toolbar" />
         </div>
 
         <stat-tiles :tiles="tiles" class="mt-1" />
@@ -73,7 +73,7 @@
             <stop-list :rows="stopRows" :cycle="cycle" :groups="pickerGroups" @insert="insertStop" @replace="replaceStop" @remove="removeStop" @move="moveStop" @need="ensureLarge" @update:cycle="(value) => (cycle = value)" />
           </v-col>
           <v-col cols="12" lg="7" xl="8">
-            <v-card class="panel" data-summary="Explore the planned route across known systems shaded by distance from the first stop." elevation="1">
+            <v-card class="panel" data-summary="Explore the planned route across known systems shaded by how far each is from the first stop." elevation="1">
               <div class="panel-head">
                 <span>Route map<provenance-mark rule="route.reachShade" /></span>
                 <span v-guide-anchor="'routes.map.legend'" class="legend">
@@ -115,7 +115,7 @@
                 <div>{{ item.from }}</div>
                 <div class="leg-next">
                   <v-icon x-small>mdi-arrow-right</v-icon>
-                  <span v-if="item.gate">{{ lastWord(item.to)[0] }}<span class="text-no-wrap">{{ lastWord(item.to)[1] }} <help-tooltip text="A stabilised jump point: ships without a jump drive can transit"><template #activator="{ on, attrs }"><v-icon x-small :color="colors.route" v-bind="attrs" v-on="on">mdi-gate</v-icon></template></help-tooltip></span></span>
+                  <span v-if="item.gate">{{ lastWord(item.to)[0] }}<span class="text-no-wrap">{{ lastWord(item.to)[1] }} <help-tooltip prose="A stabilised jump point: ships without a jump drive can transit" dedicated><template #activator="{ on, attrs }"><v-icon x-small :color="colors.route" v-bind="attrs" v-on="on">mdi-gate</v-icon></template></help-tooltip></span></span>
                   <span v-else>{{ item.to }}</span>
                 </div>
                 <div v-if="item.via" class="caption text--secondary">Lagrange jump from {{ item.via[0] }} to {{ item.via[1] }}</div>
@@ -131,7 +131,7 @@
               <span v-else class="text-no-wrap">{{ timeText(item.total) }}</span><provenance-mark :result="item.timeResult" />
             </template>
           </v-data-table>
-          <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are flying {{ speedText }}, counted from the first stop. {{ shockFoot }}<provenance-mark :result="speedResult" /></div>
+          <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are for flying {{ speedText }}, counted from the first stop.<template v-if="shockFoot">{{ ' ' }}<ui-prose :text="shockFoot" /></template><provenance-mark :result="speedResult" /></div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare explored-route distances, jumps and travel times from the first stop to every known system." elevation="1" data-distance-panel>
@@ -169,6 +169,7 @@ import { chartTheme, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -178,6 +179,7 @@ import StopList from '../components/routes/StopList.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
+import { parseLabelRefs } from '../utilities/label-ref'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
@@ -190,7 +192,7 @@ import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeText } from '../utilities/math'
 import { countLargePlaces, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
-import { describeResult, describeRule, failureWords, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, failureWords, valueOrNull } from '../utilities/provenance'
 import { fleetProfile, loadFleetShips } from '../utilities/fleet-profile'
 import { avoidance, detailTotal, distanceResult, flightSpeed, planResults, planRoute, stepCounts, transitOptions, travelTime, withoutWaits } from '../utilities/route-plan'
 import { ADAPTERS, ORBIT_FAMILIES, lagrangeEndpoint, lagrangeWords, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
@@ -226,7 +228,7 @@ const OPTIONS = [
 const ORDERS = [
   { value: 'jumps', label: 'Fewest jumps', hint: 'The game\'s auto-route: the fewest transits, then the shorter way.' },
   { value: 'km', label: 'Shortest', hint: 'The fewest kilometres, as the galactic map\'s distances measure.' },
-  { value: 'time', label: 'Fastest time', hint: 'Ranks routes by elapsed time for the first-stop fleet, including jump shock draws on saved positions; falls back to shortest distance when no fleet crew is known.' },
+  { value: 'time', label: 'Fastest time', hint: 'Ranks routes by elapsed time for the fleet taken as the first stop, counting the longest jump shock waits, with every body where the save has it. Without a fleet\'s crew it ranks by distance.' },
 ]
 const SECONDS_PER_DAY = 86400
 const DISTANCE_PAGE_SIZES = [15, 30, -1]
@@ -244,7 +246,7 @@ const firstOf = (value) => (Array.isArray(value) ? value[0] : value)
 // The route as a list of stops, each a place key of utilities/deep-links.js, planned leg by leg (utilities/route-plan.js), with the stops' places drawn on the map and listed with their legs.
 export default {
   name: 'RoutesPage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -456,14 +458,22 @@ export default {
       const crew = this.crewTiming
 
       if (!crew || !crew.shock) {
-        return `Jump shock wait requires a fleet crew (${this.crewState}), so jump routes take longer than shown; nebula dust speed limits apply only when fleet armour is known.${this.order === 'time' ? ' Fastest time falls back to saved positions without moving bodies ahead.' : ''}`
+        const text = `Jump shock wait requires a fleet crew (${this.crewState}), so jump routes take longer than shown; nebula dust speed limits apply only when fleet armour is known.`
+
+        return this.order === 'time' ? [{ text }, ...parseLabelRefs(' [[ui:Fastest time]] falls back to saved positions without moving bodies ahead.')] : [{ text }]
       }
 
-      if (this.order === 'time' || this.plan.static) {
-        return 'Fastest time ranks routes on upper-case jump shock and saved body positions without moving bodies ahead.'
+      if (this.order === 'time') {
+        return '[[ui:Fastest time]] ranks routes by the upper end of each trip\'s travel time, including jump shock waits, with every body where the save has it.'
       }
 
-      return 'Elapsed times evaluate on saved body positions because jump shock delay ranges leave no single arrival instant.'
+      const { total, wait } = this.plan.time
+
+      if (!this.plan.static && total && total.hi > total.lo && wait.hi > wait.lo) {
+        return 'Elapsed times use the saved body positions, because a jump shock wait that is a range gives no single arrival time.'
+      }
+
+      return ''
     },
 
     // The order the routes are searched by: fastest time needs the shock a crew draws, so without it the route follows the distance and nothing is called fastest.
@@ -477,7 +487,7 @@ export default {
         return ''
       }
 
-      return this.timing ? `Fastest time needs the jump shock a fleet's crew draws: ${this.crewState}. The route follows the shortest distance until it is known, and no route is called the fastest.` : 'Fastest time needs a speed: enter one or take a fleet as the first stop. The route follows the shortest distance until then.'
+      return this.timing ? [...parseLabelRefs('[[ui:Fastest time]] needs the jump shock a fleet\'s crew draws: '), { text: this.crewState }, { text: '. The route follows the shortest distance until it is known, and no route is called the fastest.' }] : '[[ui:Fastest time]] needs a speed: enter one or take a fleet as the first stop. The route follows the shortest distance until then.'
     },
 
     // Why the crew is not in: no fleet taken, its ships still being read, or what the fleet lacks.
@@ -842,7 +852,7 @@ export default {
           label: 'Jumps',
           hook: 'jumps',
           value: jumps && jumps.value !== null ? this.count(jumps.value) : '—',
-          title: jumps ? describeResult(jumps) : describeRule('route.jumps'),
+          titleProse: jumps ? describeResultRuns(jumps) : describeRuleRuns('route.jumps'),
           note: legs ? [stabilised, unrouted].filter(Boolean).join('; ') : 'Add a second stop below, or click a system on the map',
           icon: warn ? 'mdi-alert-outline' : undefined,
           iconColor: warn ? 'warning' : undefined,
@@ -850,20 +860,20 @@ export default {
         {
           label: 'Distance',
           value: km && km.value !== null ? this.distance(km.value) : '—',
-          title: km ? describeResult(km) : describeRule('route.distanceKm'),
+          titleProse: km ? describeResultRuns(km) : describeRuleRuns('route.distanceKm'),
           note: km && km.value !== null ? `${this.count(km.value / KM_PER_AU, 1)} AU${warn ? ', without the legs that have no route' : ''}${plan.static ? `; ${this.distance(plan.static.km)} on the saved positions` : ''}` : '',
         },
         {
           label: 'Travel time',
           hook: 'time',
           value: time && time.value !== null ? (time === elapsed ? this.span(time.value * SECONDS_PER_DAY) : this.flyTime(time.value)) : '—',
-          title: time ? describeResult(time) : describeRule('route.travelTime'),
+          titleProse: time ? describeResultRuns(time) : describeRuleRuns('route.travelTime'),
           note: this.timeNote(plan),
         },
         {
           label: 'Reachable systems',
           value: this.origin ? `${this.count(reachable)} of ${this.count(this.distanceRows.length)}` : '—',
-          title: describeRule('route.reachableCount'),
+          titleProse: describeRuleRuns('route.reachableCount'),
           note: this.origin ? `From ${this.origin.name}: ${avoided} avoided, ${blocked ? `${blocked} cut off by the options, ` : ''}${out} out of reach` : 'From the first stop',
         },
       ]

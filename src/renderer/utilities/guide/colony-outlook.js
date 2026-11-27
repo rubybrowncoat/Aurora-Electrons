@@ -8,8 +8,8 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
     cards: [
       {
         title: 'Horizon, worker basis, and filters',
-        body: 'Choose how many years ahead to project, toggle Workers needed between Today\'s installations and With the queue, restrict the table to colonies needing attention, or search by colony and system.',
-        detail: 'Attention flags colonies short of workers now, at the horizon, or along the way when queues are counted, as well as colonies expected to outgrow their infrastructure within the horizon.',
+        body: 'Choose how many years ahead to project, toggle [[ui:Workers needed]] between [[ui:Today\'s installations]] and [[ui:With the queue]], restrict the table to colonies needing attention, or search by colony and system.',
+        detail: 'A colony needs attention when it is short of workers now, at the horizon, or along the way when queues are counted, or when it is expected to outgrow its infrastructure within the horizon.',
         anchor: 'colony-outlook.toolbar.controls',
       },
     ],
@@ -22,13 +22,13 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
     cards: [
       {
         title: 'Worker bar key',
-        body: 'Bar segments show how surface and orbital population split across Services, Agriculture, Working, Free, and Short.',
+        body: 'Bar segments show how surface and orbital population split across [[ui:Services]], [[ui:Agriculture]], [[ui:Working]], [[ui:Free]], and [[ui:Short]].',
         anchor: 'colony-outlook.colonies.legend',
       },
       {
         title: 'Growth and workforce projections',
         body: 'Review population forecasts, body crowding (tick mark at one-third capacity where growth begins slowing), infrastructure limits, and worker surpluses; expand a row for charts, tables, and queued jobs.',
-        detail: 'Growth runs in monthly steps with climate, colony cost, radiation, and governor fixed at the snapshot; all races\' surface residents count toward crowding (other races held fixed), and infrastructure shortfalls shrink population rather than capping it cleanly. Only ordinary infrastructure supplies support, with low gravity doubling the requirement. Agriculture draws from surface colonists first, then services draw from surface plus fixed orbital colonists; shipboard shipyards need no colony workers. Under With the queue, the headline forecast counts jobs with supported completion dates while At worst includes every completion that could happen; colonies with low efficiency also appear on Warnings.',
+        detail: 'Growth is worked out month by month, with the climate, colony cost, radiation and governor held as the save has them. Crowding counts the surface residents of every race on the body, with the other races kept at today\'s numbers. A colony short of infrastructure loses people gradually; its population is not simply capped. Only ordinary infrastructure supplies support, with low gravity doubling the requirement. Agriculture draws from surface colonists first, then services draw from surface plus fixed orbital colonists; shipboard shipyards need no colony workers. Under [[ui:With the queue]], the headline forecast counts jobs with supported completion dates while [[ui:At worst]] includes every completion that could happen; colonies with low efficiency also appear on Warnings.',
         anchor: 'colony-outlook.colonies.table',
       },
     ],
@@ -42,7 +42,7 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
       {
         title: 'Orbital colonists and ship breakdown',
         body: 'Compare orbital population and empty standard berths by colony body; expand a row to inspect ships in orbit, or check the lower list for Ark ships not counted toward a colony.',
-        detail: 'Stationary ships without move orders or civilian status match colony coordinates across systems, keeping same-body colony assignments and counting each ship once in totals even at shared coordinates. Cryogenic berths and colonists beyond standard berths are excluded. Orbital colonists contribute to services and industry workers (not surface growth or agriculture) and stay fixed over the forecast horizon.',
+        detail: 'An Ark ship is counted at a colony when its fleet has no move orders, is not civilian and sits at the coordinates of the colony\'s body. Systems are not compared, so bodies at the same coordinates each list the ship, while the totals count it once. A fleet assigned to a colony on the body is counted at that colony. Cryogenic berths and colonists beyond standard berths are excluded. Orbital colonists contribute to services and industry workers (not surface growth or agriculture) and stay fixed over the forecast horizon.',
         anchor: 'colony-outlook.ark.table',
       },
     ],
@@ -55,13 +55,13 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
     cards: [
       {
         title: 'Testing a colonist batch',
-        body: 'Enter a Batch (M people) to see remaining population and worker shortfalls if that single colony supplies the entire batch.',
+        body: 'Enter a [[ui:Batch (M people)]] to see, for each colony, the people left and the workers it would be short if it supplied the whole batch alone.',
         anchor: 'colony-outlook.floor.batch',
       },
       {
         title: 'Staffing floor and retained limits',
-        body: 'Compare each colony\'s Staffing floor (minimum colonists needed for current installations and planetary shipyards) with any optional Retained floor, M (blank means no floor, not zero); expand a row for worker splits and emigrant pools.',
-        detail: 'Can give follows the tighter limit and drops to zero if a colony is already short of workers. Ark orbital colonists count as neither removable colonists nor surface population. Emigrant pools limit only civilian shipping-line pickups from eligible imperial source colonies; future shipping-line pickups stay unknown because future ships, queued loads, and refreshed pressure are not stored.',
+        body: '[[ui:Staffing floor]] is the smallest population that still staffs the colony\'s installations and planetary shipyards. Enter a [[ui:Retained floor, M]] to make a colony keep at least that many people; a blank means no floor, not zero. Expand a row for the worker split and the emigrant pool.',
+        detail: '[[ui:Can give]] follows the tighter limit and drops to zero if a colony is already short of workers. People living aboard Ark ships cannot be taken and are not counted as surface population. The emigrant pool only limits what civilian shipping lines can pick up, and they load only at an imperial colony that is marked as a source and not restricted to military use. What shipping lines will pick up later is not known, because it depends on ships not yet built or assigned, on loads already queued and on the colonization pressure at the next refresh.',
         anchor: 'colony-outlook.floor.table',
       },
     ],
@@ -74,13 +74,13 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
     cards: [
       {
         title: 'Bootstrap setup',
-        body: 'Pick the Colony to gain mining, Mine type, Number of mines, and Builder for the import to compare all three routes side by side.',
+        body: 'Pick the [[ui:Colony to gain mining]], [[ui:Mine type]], [[ui:Number of mines]], and [[ui:Builder for the import]] to compare all three routes side by side.',
         anchor: 'colony-outlook.bootstrap.controls',
       },
       {
         title: 'Route comparison and limits',
-        body: 'Compare Import (built elsewhere and hauled, reporting freight and labour deficits), Local industry (built with the colony\'s idle capacity at saved efficiency), and Ground-force assistance (moved whole engineer formations).',
-        detail: 'Freighters cross unstabilised jump points only when equipped with large enough jump drives, otherwise routing through stabilised gates or requiring a jump tender. Ground-force assistance is unavailable where the save lacks required columns and stays an upper bound because fortification work is not stored. Existing mines elsewhere, free transport ships, troop travel time, and off-colony mineral stocks are excluded.',
+        body: 'Compare [[ui:Import]] (built elsewhere and hauled, reporting freight and labour deficits), [[ui:Local industry]] (built with the colony\'s idle capacity at saved efficiency), and [[ui:Ground-force assistance]] (built by engineer formations moved whole from other colonies).',
+        detail: 'A freighter class crosses unstabilised jump points only when its jump drives are large enough for it. Any other class takes a route over stabilised jump points when there is one, and otherwise needs a jump tender. [[ui:Ground-force assistance]] is unavailable where the save lacks required columns and stays an upper bound because fortification work is not stored. The comparison leaves out mines that already stand elsewhere, the time troops take to travel and minerals held at other colonies, and it takes the troop ships to be free.',
         anchor: 'colony-outlook.bootstrap.routes',
       },
     ],

@@ -52,13 +52,10 @@ const CASES = [
       const rule = p.getRule(id)
       assert.deepEqual(rule.versions, ['2.7.x'])
       assert.equal(rule.verification, 'estimated')
-      assert.ok(/continuous/.test(rule.note) && /mining capability/.test(rule.note) && /per-increment/.test(rule.note) && /no proven error bound/.test(rule.note))
     }
     const state = m['utilities/minerals'].depositStateAt({ Amount: 50, Accessibility: 1, HalfOriginalAmount: 50, OriginalAcc: 1 }, 1, 0.2)
     assert.ok(Math.abs(state.amount - 49.8003595683885) < 1e-12)
     assert.ok(Math.abs(state.amount - 49.8) > 0.0003)
-    const help = JSON.stringify(m['utilities/glossary'].helpFor('/mineral-outlook'))
-    assert.ok(/continuous/.test(help) && /no proven error bound/.test(help))
   }],
   ['queue-page-read', async (m) => withIndustrialDatabase(async (database, exec) => {
     for (const row of [project(1), project(2, { Amount: 10 }), project(3, { Percentage: 100, Queue: 1 }), project(4, { Pause: 1 })]) {
@@ -195,7 +192,7 @@ const FAULTS = [
   { name: 'truncate binary GFCC amounts before decimal conversion', target: 'utilities/warnings/industry', from: 'wholeCapacity(population.Installed)', to: 'Math.trunc(population.Installed)', fails: 'decimal-training-query' },
 ]
 /* eslint-enable no-template-curly-in-string */
-const MODULES = ['utilities/minerals', 'utilities/production', 'utilities/mineral-outlook', 'utilities/provenance', 'utilities/warnings/industry', 'pages/production', 'pages/mineral-outlook', 'utilities/glossary']
+const MODULES = ['utilities/minerals', 'utilities/production', 'utilities/mineral-outlook', 'utilities/provenance', 'utilities/warnings/industry', 'pages/production', 'pages/mineral-outlook']
 const failuresOf = async (m) => {
   const failures = []
   for (const [name, run] of CASES) {

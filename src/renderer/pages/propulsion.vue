@@ -4,8 +4,7 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div data-guide-host>
-          <section-guide topic="propulsion.toolbar" />
+        <div data-guide-host="toolbar">
           <div v-guide-anchor="'propulsion.toolbar.inputs'" class="toolbar">
             <div class="tool tool--hull">
               <div class="tool__label caption text--secondary">Hull without engines and fuel</div>
@@ -50,7 +49,7 @@
                       <v-col cols="4"><v-text-field :value="engineFieldText('max')" type="number" min="1" label="Most" aria-label="Most engines" :error-messages="sweepFields.errors.max" dense outlined hide-details="auto" @input="(value) => setEngineNumber('max', value)" /></v-col>
                       <v-col cols="4"><v-text-field :value="engineFieldText('share')" type="number" min="1" max="100" suffix="%" label="Share" aria-label="Most of the ship the engines and fuel may take, in percent" :error-messages="sweepFields.errors.share" dense outlined hide-details="auto" @input="(value) => setEngineNumber('share', value)" /></v-col>
                     </v-row>
-                    <div class="caption text--secondary mt-1">The share is the most of the finished ship the engines and their fuel tanks may take.</div>
+                    <div class="caption text--secondary mt-1"><ui-prose text="The [[ui:Share]] is the most of the finished ship the engines and their fuel tanks may take." /></div>
                     <v-autocomplete :value="engineId" :items="engineItems" item-text="text" item-value="value" label="Engine" placeholder="Design new engines" prepend-inner-icon="mdi-engine-outline" clearable dense outlined hide-details class="mt-3" @change="(value) => (engineId = value || null)" />
                     <div class="caption text--secondary mt-1">An engine of the race's own fixes the size, thrust and fuel of the set, and only its count is searched.</div>
                     <div v-if="sweepPreview" class="sweep-detail mt-3" data-sweep="detail">
@@ -93,6 +92,7 @@
               </div>
             </div>
           </div>
+          <section-guide topic="propulsion.toolbar" />
         </div>
 
         <div v-if="sweepPreview && sweepPreview.ok" class="sweep-summary caption text--secondary mt-2" data-sweep="summary">
@@ -118,13 +118,13 @@
           <div>{{ result.run.text }}</div>
           <div v-if="result.output.omitted > 0">The best {{ count(result.output.listed) }} are listed; {{ count(result.output.omitted) }} more meet the targets.</div>
         </div>
-        <v-alert v-if="hypotheticalNotice" type="warning" outlined dense class="mt-3" data-tech="hypothetical">{{ hypotheticalNotice }}</v-alert>
+        <v-alert v-if="hypotheticalNotice" type="warning" outlined dense class="mt-3" data-tech="hypothetical">Hypothetical results: {{ hypotheticalNotice }}<ui-prose text=". Each figure built on it is marked [[ui:Assumed]]." /></v-alert>
         <v-alert v-for="item in unresolvedChoices" :key="item.type" type="warning" outlined dense class="mt-3" data-tech="unresolved">{{ item.text }}</v-alert>
         <v-alert v-if="scenarioNotice" type="info" outlined dense class="mt-3" data-tech="scenario-notice">{{ scenarioNotice }}</v-alert>
 
         <stat-tiles :tiles="tiles" class="mt-1" :class="{ 'is-searching': searching }" />
 
-        <v-card class="panel" data-summary="Compare propulsion sets meeting the hull's speed and range targets, ranked by the share of the ship they occupy." elevation="1">
+        <v-card class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -154,7 +154,7 @@
             <template #[`item.speed`]="{ item }">
               <span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span>
               <provenance-mark :result="item.provenance.speed" />
-              <help-tooltip v-if="item.check && !item.check.matches" :text="`The save stores ${count(item.check.stored)} km/s for this class.`">
+              <help-tooltip v-if="item.check && !item.check.matches" :text="`The save stores ${count(item.check.stored)} km/s for this class.`" dedicated>
                 <template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" aria-label="Stored speed mismatch" v-bind="attrs" v-on="on"><v-icon x-small color="warning">mdi-alert-circle-outline</v-icon></button></template>
               </help-tooltip>
             </template>
@@ -234,9 +234,9 @@
               <span v-for="status in statuses" :key="status" class="provenance-basis__legend-item"><provenance-mark :status="status" label />{{ statusMeaning(status) }}</span>
             </div>
             <div class="mt-2">Basis of the figures of {{ selectedSetLabel }}:</div>
-            <div v-for="line in basisRows" :key="line.label" class="provenance-basis__line"><provenance-mark :result="line.result" label /><span class="font-weight-medium">{{ line.label }}</span> {{ basisText(line.result) }}</div>
+            <div v-for="line in basisRows" :key="line.label" class="provenance-basis__line"><provenance-mark :result="line.result" label /><span class="font-weight-medium">{{ line.label }}</span> <ui-prose :text="basisRuns(line.result)" /></div>
           </div>
-          <div class="panel-body pt-2 caption text--secondary">Sizes or thrusts between grid steps are skipped unless enabled in Engines; a figure with nothing to work from shows a dash and is unavailable, never 0.</div>
+          <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="A size or thrust between two steps of the grid is not tried, except a researched limit when [[ui:Try a researched limit between two steps]] is on in [[ui:Engines]]; a figure with nothing to work from shows a dash and is unavailable, never 0." /></div>
         </v-card>
 
         <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
@@ -326,13 +326,13 @@
 
         <v-row>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel in the fewest HS." elevation="1">
+            <v-card class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel." elevation="1">
               <div class="panel-head">
                 <span>Fuel tanks</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
               </div>
               <section-guide topic="propulsion.fuel-tanks" />
-              <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
+              <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
               <div v-else v-guide-anchor="'propulsion.fuel-tanks.table'">
                 <div v-if="!selectedRow.tanks.length" class="panel-body caption text--secondary">The set carries no fuel.</div>
                 <v-simple-table v-else dense>
@@ -362,18 +362,18 @@
                     </tr>
                   </tbody>
                 </v-simple-table>
-                <div v-if="selectedRow.tankPackage" class="panel-body pt-3 caption text--secondary"><provenance-mark :result="selectedRow.provenance.tanks" label /><span class="ml-2">{{ tankPackageText(selectedRow) }}</span></div>
+                <div v-if="selectedRow.tankPackage" class="panel-body pt-3 caption text--secondary"><provenance-mark :result="selectedRow.provenance.tanks" label /><span class="ml-2"><ui-prose :text="tankPackageRuns(selectedRow)" /></span></div>
               </div>
             </v-card>
           </v-col>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and the cruise share." elevation="1">
+            <v-card class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and [[ui:Cruise power]]." elevation="1">
               <div class="panel-head">
                 <span>Burn and endurance</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
               </div>
               <section-guide topic="propulsion.burn" />
-              <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
+              <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
               <v-simple-table v-else v-guide-anchor="'propulsion.burn.table'" dense>
                 <thead>
                   <tr>
@@ -404,7 +404,7 @@
             <v-chip v-if="selectedRow" small>Hull with the propulsion: {{ count(jumpHullHS, 2) }} HS</v-chip>
           </div>
           <section-guide topic="propulsion.jump-drive" />
-          <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
+          <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
           <div v-else-if="!jumpDrives" class="panel-body caption text--secondary">The race has no jump drive efficiency tech researched.</div>
           <template v-else>
             <v-simple-table v-guide-anchor="'propulsion.jump-drive.table'" dense>
@@ -434,9 +434,9 @@
               </tbody>
             </v-simple-table>
             <div class="panel-body pt-3 caption text--secondary">
-              <div>Squadron limits of the automatic design: {{ jumpSquadron }}.</div>
-              <div>The race's own techs, as reference: {{ jumpReference }}.</div>
-              <div v-if="selectedClass && selectedClass.drives.length">The saved class already mounts {{ driveList }}; the figures above are for the hull without them.</div>
+              <div data-guide-notice>Squadron limits of the automatic design: {{ jumpSquadron }}.</div>
+              <div data-guide-notice>The race's own techs, as reference: {{ jumpReference }}.</div>
+              <div v-if="selectedClass && selectedClass.drives.length" data-guide-notice>The saved class already mounts {{ driveList }}; the figures above are for the hull without them.</div>
               <div v-if="jumpAssumptions.length" class="warning--text" data-tech="jump-hypothetical">{{ jumpAssumptions.join('; ') }}. The figures above rest on it and are not the race's today.</div>
             </div>
           </template>
@@ -454,6 +454,7 @@ import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -475,7 +476,7 @@ import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
-import { STATUS, STATUSES, STATUS_MARKS, combine, describeResult, envelope, exportFields, isAvailable, ofRule, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
 import { RESPONSIVENESS, TERMINATION, countText, createRunSlot, describeOutcome } from '../utilities/search-run'
@@ -660,7 +661,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },
+  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -859,7 +860,7 @@ export default {
     hypotheticalNotice() {
       const assumptions = unique([this.propulsionAssumptions, this.jumpAssumptions])
 
-      return assumptions.length ? `Hypothetical results: ${assumptions.join('; ')}. Each figure built on it is marked assumed.` : ''
+      return assumptions.join('; ')
     },
 
     // Why a record's choices are not all applied or kept: a write that failed, a file that cannot be read or made at another game time or by another version.
@@ -914,9 +915,13 @@ export default {
     },
 
     briefNotice() {
-      const parts = [this.briefMessage, this.records && this.records.error ? `The scenario records are not available (${this.records.error}), so a brief cannot be kept.` : '', this.briefRead.error ? `The briefs cannot be read (${this.briefRead.error.message}).` : '', ...this.briefRead.notes.map((note) => note.reason)]
+      const details = [this.records && this.records.error ? `The scenario records are not available (${this.records.error}), so a brief cannot be kept.` : '', this.briefRead.error ? `The briefs cannot be read (${this.briefRead.error.message}).` : '', ...this.briefRead.notes.map((note) => note.reason)].filter(Boolean).join(' ')
 
-      return parts.filter(Boolean).join(' ')
+      if (Array.isArray(this.briefMessage)) {
+        return details ? [...this.briefMessage, { text: ` ${details}` }] : this.briefMessage
+      }
+
+      return [this.briefMessage, details].filter(Boolean).join(' ')
     },
 
     techLines() {
@@ -1015,15 +1020,15 @@ export default {
       const add = (key, label, noun, domain, unit, wrap) => {
         const described = describeSweep(domain, { unit, format })
 
-        lines.push({ key, label, detail: described.text, notes: described.notes, count: described.count, summary: `${this.count(described.count)} ${noun} (${wrap(rangeText(described.first, described.last, { format: (value) => rangeFigure(format(value), { unit: described.unit ? ` ${described.unit}` : '' }) }))})` })
+        lines.push({ key, label, detail: described.text, notes: described.notes, count: described.count, summary: `${this.count(described.count)} ${noun}${described.count === 1 ? '' : 's'} (${wrap(rangeText(described.first, described.last, { format: (value) => rangeFigure(format(value), { unit: described.unit ? ` ${described.unit}` : '' }) }))})` })
       }
 
       if (sweep.sizes) {
-        add('sizes', 'Engine sizes', 'engine sizes', sweep.sizes, this.sweepUnit === 'tons' ? 'tons' : undefined, (text) => text)
-        add('thrusts', 'Engine thrust', 'thrust modifiers', sweep.thrusts, undefined, (text) => `× ${text}`)
+        add('sizes', 'Engine sizes', 'engine size', sweep.sizes, this.sweepUnit === 'tons' ? 'tons' : undefined, (text) => text)
+        add('thrusts', 'Engine thrust', 'thrust modifier', sweep.thrusts, undefined, (text) => `× ${text}`)
       }
 
-      add('counts', 'Engine counts', 'engine counts', sweep.counts, undefined, (text) => text)
+      add('counts', 'Engine counts', 'engine count', sweep.counts, undefined, (text) => text)
 
       return { ok: true, problems: [], lines, notes: lines.flatMap((line) => line.notes), combinations: sweep.combinations }
     },
@@ -1266,7 +1271,7 @@ export default {
       if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
 
-        Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, title: `${cheapest.value}. ${describeResult(cost)}`, note: `${cheapest.note} · cost ${cost.status}` })
+        Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, titleProse: [{ text: `${cheapest.value}. ` }, ...describeResultRuns(cost)], note: `${cheapest.note} · cost ${cost.status}` })
       }
 
       return [
@@ -1743,26 +1748,31 @@ export default {
       return !row.tankPackage ? '' : row.tankPackage.status === 'optimal' ? 'proved lightest' : `not proved: ${row.tankPackage.reason}`
     },
 
-    tankPackageText(row) {
+    tankPackageRuns(row) {
       const { status, requestedLitres, excessLitres } = row.tankPackage
       const litres = `${this.count(requestedLitres)} L`
 
-      return status === 'optimal' ? `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads assumed because the game has no packing rule.` : `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads estimated. The basis above names why.`
+      if (status === 'optimal') {
+        return [{ text: `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
+      }
+
+      return [{ text: `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
     },
 
-    // A result's rule note, assumptions and missing inputs on one line.
-    basisText(result) {
-      const parts = [result.rule.note]
+    // A result's rule note, assumptions and missing inputs on one line, as runs whose registered labels stay marked.
+    basisRuns(result) {
+      const { note, assumptions, missing } = resultDescription(result)
+      const parts = [note]
 
-      if (result.assumptions.length) {
-        parts.push(`assumes ${result.assumptions.join('; ')}`)
+      if (assumptions.length) {
+        parts.push([{ text: 'assumes ' }, ...assumptions])
       }
 
-      if (result.inputs.missing.length) {
-        parts.push(`missing ${result.inputs.missing.join(', ')}`)
+      if (missing.length) {
+        parts.push([{ text: 'missing ' }, ...missing])
       }
 
-      return parts.join(' · ')
+      return parts.flatMap((part, index) => [...(index ? [{ text: ' · ' }] : []), ...part])
     },
 
     // The saved class and every set listed, with the status beside each figure and the rules, assumptions and missing inputs of the row, so a copy keeps what the table showed. An unavailable figure is left empty, never 0.
@@ -1953,7 +1963,8 @@ export default {
       const outcome = applyPreview(this.briefDraft, this.briefPreview, this.briefAccepted)
 
       this.briefDraft = outcome.draft
-      this.briefMessage = outcome.applied.length ? `${outcome.applied.length} ${outcome.applied.length === 1 ? 'field' : 'fields'} of the ${this.briefPreview.label} preset applied to the draft. The saved brief stays as it is until Save.` : 'No field was ticked, so the draft is unchanged.'
+      const applied = outcome.applied.length
+      this.briefMessage = applied ? [{ text: `${applied} ${applied === 1 ? 'field' : 'fields'} of the ` }, { label: this.briefPreview.label }, { text: ' preset applied to the draft. The saved brief stays as it is until ' }, this.briefEntry ? { label: 'Save' } : { text: 'Save' }, { text: '.' }] : 'No field was ticked, so the draft is unchanged.'
       this.briefPreview = null
       this.briefAccepted = []
     },

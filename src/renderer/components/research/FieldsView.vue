@@ -9,7 +9,7 @@
             <span class="rail-name">{{ item.FieldName }}</span>
             <span v-if="countsOf(item).available" class="rail-now">{{ countsOf(item).available }} now</span>
           </span>
-          <help-tooltip :text="`${countsOf(item).done} researched, ${countsOf(item).active + countsOf(item).queued} in progress`"><template #activator="{ on, attrs }"><span class="meter" v-bind="attrs" v-on="on"><span class="meter-fill meter-done" :style="{ width: `${share(countsOf(item).done, reachable(item))}%` }" /><span class="meter-fill meter-active" :style="{ width: `${share(countsOf(item).active + countsOf(item).queued, reachable(item))}%` }" /></span></template></help-tooltip>
+          <help-tooltip :text="`${countsOf(item).done} researched, ${countsOf(item).active + countsOf(item).queued} in progress`" dedicated><template #activator="{ on, attrs }"><span class="meter" v-bind="attrs" v-on="on"><span class="meter-fill meter-done" :style="{ width: `${share(countsOf(item).done, reachable(item))}%` }" /><span class="meter-fill meter-active" :style="{ width: `${share(countsOf(item).active + countsOf(item).queued, reachable(item))}%` }" /></span></template></help-tooltip>
           <span class="caption text--secondary">{{ count(countsOf(item).done) }} of {{ count(reachable(item)) }} researched</span>
         </button>
       </v-card>
@@ -157,7 +157,7 @@
               <span class="panel-title">Out of reach <span class="panel-count">{{ group.blocked.length }}</span></span>
             </v-expansion-panel-header>
             <v-expansion-panel-content>
-              <div class="caption text--secondary mb-2">Techs the race has no way to research: found only in ruins, owned by another empire, behind a technology the game does not provide, or behind an unresearchable prerequisite. A tech with points saved from cancelled research stays in the game's list even so, and is shown here with those points, marked not researchable.</div>
+              <div class="caption text--secondary mb-2"><ui-prose text="Techs the race has no way to research: found only in ruins, owned by another empire, behind a technology the game does not provide, or behind an unresearchable prerequisite. A tech with points saved from cancelled research stays in the game's list even so, and is shown here with those points, marked [[ui:Not researchable]]." /></div>
               <v-data-table :headers="blockedHeaders" :items="blockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="blockedTable.sortBy" :sort-desc.sync="blockedTable.sortDesc" :items-per-page.sync="blockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.name`]="{ item }">
                   <div class="font-weight-medium">{{ item.name }}</div>
@@ -189,6 +189,7 @@ import { isAvailable, unavailable } from '../../utilities/provenance'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, projectIdle, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
@@ -204,7 +205,7 @@ const STATUS_ORDER = [ACTIVE, QUEUED, AVAILABLE, LOCKED, DONE, BLOCKED]
 
 export default {
   name: 'FieldsView',
-  components: { HelpTooltip, PageLink, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, PageLink, ProvenanceMark, SectionGuide, UiProse },
   mixins: [
     countFormat,
     persistedView({

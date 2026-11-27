@@ -8,13 +8,13 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     cards: [
       {
         title: 'System shading and survey ship rings',
-        body: 'Shade colour and dot size track remaining survey points in known systems, with ring outlines highlighting systems holding active survey fleets.',
+        body: 'A system\'s colour shows which surveys are left in it, and the size of its dot how many points remain. A ring marks a system with survey ships in it.',
         anchor: 'survey-progress.map.legend',
       },
       {
         title: 'Map coordinates, zoom gestures, and system click',
-        body: 'Systems draw at galactic map positions with origin-parked systems placed beside a linked system and unpositioned systems omitted; wheel zooms, dragging pans, and clicking a system selects it in Systems.',
-        detail: 'Clicking a system clears Search systems, sorts Systems by remaining work, expands the selected row, scrolls to Systems, and keeps a finished system visible even when Show fully surveyed is off. Note the Jump points tile scopes to known systems only.',
+        body: 'Systems are drawn where the game\'s galactic map has them. A system the game left at its centre is drawn beside a linked system, and one with no place at all is left out. The wheel zooms, a drag pans, and a click on a system selects it in [[ui:Systems]].',
+        detail: 'Clicking a system clears [[ui:Search systems]], sorts [[ui:Systems]] by remaining work, expands the selected row, scrolls to [[ui:Systems]], and keeps a finished system visible even when [[ui:Show fully surveyed]] is off. The [[ui:Gravitational survey left]] tile counts known systems only.',
         anchor: 'survey-progress.map.canvas',
       },
     ],
@@ -27,13 +27,13 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     cards: [
       {
         title: 'Filter fully surveyed and search systems',
-        body: 'Toggle Show fully surveyed to include finished systems, or filter the system table by name with Search systems.',
+        body: 'Toggle [[ui:Show fully surveyed]] to include finished systems, or filter the system table by name with [[ui:Search systems]].',
         anchor: 'survey-progress.systems.controls',
       },
       {
         title: 'Survey points and fleet time estimates',
-        body: 'Compare gravitational locations left, geological body points left (excluding banned bodies), assigned ships, and time to finish for ships already in the system; expand a row for individual body points and location costs.',
-        detail: 'Each gravitational location uses the stored per-system survey cost, while each non-banned body needs radius divided by 10 points (or divided by 100 for gas giants and super-jovians, minimum 1). Systems with zero locations and zero bodies read Done. Single-sensor fleets work in parallel; dual-sensor fleets split time between surveys for the earliest finish without counting inter-target transit.',
+        body: 'Compare gravitational locations left, geological body points left (excluding banned bodies), the survey fleets there, and time to finish for ships already in the system; expand a row for individual body points and location costs.',
+        detail: 'Each gravitational location takes the number of points the save stores for its system. Each body that is not banned takes its radius in km divided by 10, or by 100 for a gas giant or superjovian, and at least 1 point. Systems with zero locations and zero bodies read Done. Fleets with one kind of sensor work side by side. A fleet with both kinds divides its time between the two surveys so that the system is finished soonest, and travel between targets is not counted.',
         anchor: 'survey-progress.systems.table',
       },
     ],
@@ -46,8 +46,8 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     cards: [
       {
         title: 'Daily survey points and rate estimates',
-        body: 'Inspect each survey fleet place, ship names, estimated geological and gravitational points per day, and active orders; click a system or fleet link to open Galaxy Map or Route Finder.',
-        detail: 'Daily rate multiplies undamaged sensor rating by 24 hours, officer factor, crew morale, crew share aboard, embarked craft, naval admin Survey share in range, and the shown game survey speed percentage. Officer factor uses Science Department bonus (zero if damaged) times half captain bonus above 20 hull spaces (or full up to 20, or 1 if no captain). Short-crewed ships apply crew share twice and depend on ship order, yielding a range; gravitational rates remain estimates until save reload.',
+        body: 'Inspect each survey fleet\'s location, ship names, estimated geological and gravitational points per day, and active orders; click a system or fleet link to open [[ui:Galaxy Map]] or [[ui:Route Finder & Distances]].',
+        detail: 'A fleet\'s points a day are worked out ship by ship: the rating of its undamaged sensors times 24 hours, its officer factor, its crew morale and the share of its crew aboard. The ships are added up, embarked ones included, and the sum is multiplied by the naval admin Survey share in range and by the game\'s survey speed. The officer factor is the science officer\'s Survey bonus, which applies only while the Science Department is undamaged, times the captain\'s bonus: the full bonus for a ship of 20 hull spaces or less, half of it for a larger one, and 1 with no captain. The game applies a short-crewed ship\'s crew share twice, and the result depends on the order of the ships, so such a fleet\'s rate lies in a range. The game keeps a fleet\'s gravitational rate in memory until the save is reloaded, so the rate shown may not be the game\'s until then.',
         anchor: 'survey-progress.fleets.table',
       },
     ],
@@ -56,12 +56,12 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
   {
     id: 'survey-progress.ground',
     title: 'Ground surveys',
-    subtitle: 'Review surveyed bodies with remaining ground-survey mineral potential and time left.',
+    subtitle: 'Review the surveyed bodies where a ground survey could still find minerals, with the time left.',
     cards: [
       {
         title: 'Potential levels and team progress',
-        body: 'Check each body stored ground survey potential (from 1 to 5), colony status, completed points, daily rate, and remaining duration.',
-        detail: 'A ground survey requires a colony and geosurvey formations there; finishing work can raise the body mineral accessibility rather than deposit tonnage. Each unit multiplies equipment rate by game survey speed and the square of its commander Survey multiplier, with zero bonus when over headquarters command capacity and a quarter of any excess above 1 added per superior colony commander.',
+        body: 'Check each body\'s stored ground survey potential (Minimal to Excellent), colony status, completed points, daily rate, and remaining duration.',
+        detail: 'A ground survey needs a colony on the body and geosurvey formations there. A finished survey can find a new deposit, enlarge a known one or raise its accessibility. Each formation gives its equipment rating times the game\'s survey speed and the square of its commander\'s Survey multiplier. The commander\'s bonus does not count when the formation and its subordinates exceed what its headquarters can command, and each superior commander at the same colony multiplies it by 1 plus a quarter of that commander\'s own bonus above 1.',
         anchor: 'survey-progress.ground.table',
       },
     ],
@@ -74,8 +74,8 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     cards: [
       {
         title: 'Role filters, state chips, and lift fitting',
-        body: 'Filter formations by geological survey or xenoarchaeology capability and readiness state, expand a row for ranked candidate targets, or review whole-race counts below.',
-        detail: 'Saves store no mission flag, so busy state comes from colony location on a body with matching work (including inactive ancient constructs for xenoarchaeology). Embarked formations show inactive, unknown places show Location not resolved, unread ruins or unknown ratings read as indeterminate activity and stay off idle counts, and idle units bin-pack largest-first into troop ship bays without reading ship positions.',
+        body: 'Filter formations by geological survey or xenoarchaeology role and by state, expand a row for ranked candidate targets, or review whole-race counts below.',
+        detail: 'The save stores no task for a formation, so a formation counts as busy when it stands at a colony on a body that has work for its role; for xenoarchaeology that includes an ancient construct that is not active. An embarked formation counts as not working, and one whose place is not stored shows Location not resolved. Where the ruins could not be read or a rating is unknown, the formation shows Activity not known and is left out of the idle count. Idle formations are packed into the troop ships\' bays, the largest first, without reading where the ships are.',
         anchor: 'survey-progress.deployments.table',
       },
     ],
@@ -88,7 +88,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     cards: [
       {
         title: 'Colony requirements and staffing status',
-        body: 'Toggle Without a formation only to highlight unstaffed sites across surveyed bodies with ground survey potential (matching Ground surveys) and surveyed ruins with unidentified builders.',
+        body: 'The table lists the surveyed bodies with ground survey potential, the same ones as [[ui:Ground surveys]], and the surveyed ruins whose builders are not identified. [[ui:Without a formation only]] keeps the targets where no formation is working.',
         detail: 'Unsurveyed bodies and ruins remain unlisted, and inactive ancient constructs do not appear here. Formations work only at a race colony on the target body, counting populated colonies and unpopulated outposts alike.',
         anchor: 'survey-progress.targets.table',
       },
@@ -98,18 +98,18 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
   {
     id: 'survey-progress.formations',
     title: 'Ground formations',
-    subtitle: 'Audit remote formations stationed outside colonies, template drift, organisation rules, and sightings.',
+    subtitle: 'Find the formations stationed at no colony, compare each formation with its template, and read its role, symbol and echelon and when it was observed.',
     cards: [
       {
         title: 'Remote filter, role chips, template basis, and observation switch',
-        body: 'Filter to remote formations (stationed at no colony of the race), select roles (shared with Specialist deployments), choose Original or Replacement template comparison, or toggle Observe formations.',
-        detail: 'Observation records capture when each formation was first seen at its place and structure on the current branch; switching observation off retains past captures, and a branch fork starts a fresh span.',
+        body: 'Toggle [[ui:Remote only]] to restrict to formations outside colonies, filter by roles, choose [[ui:Original template]] or [[ui:Replacement template]] comparison, or toggle [[ui:Observe formations]].',
+        detail: 'Observation records capture when each formation was first seen where it is and as it is on the current branch; switching observation off retains past captures, and a branch fork starts a fresh span.',
         anchor: 'survey-progress.formations.filters',
       },
       {
         title: 'Element comparison, STO obsolescence, and hierarchy',
-        body: 'Expand any formation row to compare elements and tonnage against its chosen template, check single troop bay fit, inspect game-derived role, symbol, and echelon, or read branch observation history.',
-        detail: 'Obsolete replacement templates holding an STO class require manual replacement review rather than direct upgrade. Formations without element rows or a usable template omit comparison totals; Aurora saves none of role, symbol, and echelon, so each derives from game rules and reads unknown where required fields are missing.',
+        body: 'Expand a formation row to compare its elements and tonnage with the chosen template, to see whether it fits a single troop bay, and to read the role, symbol and echelon the game\'s rules give it and what was observed of it on the branch.',
+        detail: 'A template marked obsolete that holds STO classes calls for a replacement review, not a direct upgrade of the STO class. A formation with no element rows or no usable template is not compared. Aurora saves none of role, symbol and echelon, so each is worked out from the game\'s rules and reads unknown where the save lacks what the rule needs.',
         anchor: 'survey-progress.formations.table',
       },
     ],

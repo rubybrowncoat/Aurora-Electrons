@@ -36,7 +36,7 @@ const FILES = {
   options: 'components/page/AvoidOptions.vue',
 }
 const UTILITIES = ['safe-routes', 'haul-plan', 'route-plan']
-const NAMES = ['safe-routes', 'jump-graph', 'route-plan', 'provenance', 'transport', 'haul-plan', 'hauling']
+const NAMES = ['safe-routes', 'jump-graph', 'label-ref', 'route-plan', 'provenance', 'transport', 'haul-plan', 'hauling']
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(path.join(renderer, file), 'utf8')]))
 const LABELS_STUB = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 const RECORDER = 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults, table: true }); export default (fields) => { globalThis.__persistedFields = fields; return { data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) } }'
@@ -259,7 +259,7 @@ const worldOf = async (edits = []) => {
     return globalThis.__persistedFields
   }
 
-  return { text, m: { safe: loaded['safe-routes'], graph: loaded['jump-graph'], plan: loaded['route-plan'], provenance: loaded.provenance, transport: loaded.transport, haul: loaded['haul-plan'] }, transportPage, haulingPage, transportFields: await fieldsOf('pages/information'), haulingFields: await fieldsOf('pages/hauling') }
+  return { text, m: { safe: loaded['safe-routes'], graph: loaded['jump-graph'], labelRefWords: loaded['label-ref'].labelRefWords, plan: loaded['route-plan'], provenance: loaded.provenance, transport: loaded.transport, haul: loaded['haul-plan'] }, transportPage, haulingPage, transportFields: await fieldsOf('pages/information'), haulingFields: await fieldsOf('pages/hauling') }
 }
 
 // ---------- the template helpers ----------
@@ -333,11 +333,13 @@ const fixtures = (world) => {
   const all = []
   const add = (name, run) => all.push([name, run])
   const { m } = world
-  const { safe, graph } = m
+  const { safe, graph, labelRefWords } = m
   const rules = (settings, rows = ROWS) => safe.avoidRules(rows, settings)
   const plan = (destination, settings, origin = ORIGIN, rows = ROWS) => safe.planRun({ jumpPoints: JUMP_POINTS, origin, destination: place(destination), avoid: rules(settings, rows) })
   const search = (destination, order = 'jumps') => graph.searchRoutes(JUMP_POINTS, [ORIGIN], { order }).toPlace(place(destination))
   const label = (key) => safe.AVOID_OPTIONS.find((option) => option.key === key).label
+  const words = (copy) => Array.isArray(copy) ? labelRefWords(copy) : copy
+  const hasOption = (copy, key) => Array.isArray(copy) && copy.some((run) => run.label === label(key))
   const idsOf = (list) => list.map((entry) => entry.SystemID)
   const sameSet = (actual, expected) => assert.deepEqual([...actual].sort((a, b) => a - b), [...expected].sort((a, b) => a - b))
 
@@ -394,7 +396,7 @@ const fixtures = (world) => {
 
   add('detour: a danger the race\'s ships do not outweigh sends the run the long way round, with the allowed path\'s jumps and kilometres, and the run names the system avoided and the setting responsible', () => {
     const run = plan(6, ON('avoidDanger'))
-    const text = safe.detourText(run.detour, String)
+    const runs = safe.detourRuns(run.detour, String)
 
     assert.equal(run.status, 'detour')
     assert.equal(run.route.jumps, 3)
@@ -410,14 +412,21 @@ const fixtures = (world) => {
     assert.equal(run.detour.jumps, 3)
     assert.equal(run.detour.baseline.jumps, 2)
     assert.equal(run.detour.extraJumps, 1)
-    assert.ok(text.includes('Perilous') && text.includes(label('avoidDanger')), 'the detour names the system and the setting')
+    assert.ok(words(runs).includes('Perilous') && hasOption(runs, 'avoidDanger'), 'the detour names the system and labels the setting')
+    const name = '[[ui:save-supplied name]]'
+    const reason = '[[ui:save-supplied reason]]'
+    const mixed = safe.detourRuns({ ...run.detour, barred: [{ ...run.detour.barred[0], name, reason }] }, String)
+
+    assert.deepEqual(mixed.filter((run) => run.label !== undefined).map((run) => run.label), [label('avoidDanger')])
+    assert.ok(words(mixed).includes(name) && words(mixed).includes(reason), 'markup-looking data survives as literal text')
     assert.equal(plan(26, ON('avoidDanger')).status, 'open', 'a danger the race\'s ships outweigh is not avoided')
     assert.equal(plan(6, ON('avoidAlien')).status, 'open', 'a danger is not avoided by another setting')
   })
 
   add('blocked: a run the settings cut off has no route and names the observed systems that cut it off, nearest the baseline route first, with the setting responsible', () => {
     const run = plan(8, ON('avoidAlien'))
-    const text = safe.cutOffText(run.cutOff)
+    const runs = safe.cutOffRuns(run.cutOff)
+    const text = words(runs)
 
     assert.equal(run.status, 'blocked')
     assert.equal(run.route, null)
@@ -428,7 +437,7 @@ const fixtures = (world) => {
       assert.equal(entry.option, 'avoidAlien')
       assert.equal(entry.basis, 'observed')
     })
-    assert.ok(text.includes('Held') && text.includes('Gatekeeper') && text.includes(label('avoidAlien')), 'the text names the systems and the setting')
+    assert.ok(text.includes('Held') && text.includes('Gatekeeper') && hasOption(runs, 'avoidAlien'), 'the text names the systems and labels the setting')
     assert.ok(!text.includes('Pocket') && !text.includes('Relay'), 'a dead end and a system nothing bars are not named')
     assert.equal(plan(8, ON('avoidDanger')).status, 'open', 'another setting does not cut it off')
     assert.equal(plan(8, ON('avoidDanger', 'avoidAlien', 'skipNoAutoRoute')).status, 'blocked')
@@ -593,8 +602,8 @@ const fixtures = (world) => {
     near(safer.tonsYear, 1000 * saferTrip.trips)
     near(base.tonsYear, 1000 * baseTrip.trips)
     assert.ok(safer.tripSeconds > base.tripSeconds && safer.fuel > base.fuel && safer.tonsYear < base.tonsYear, 'time, burn and throughput move together')
-    assert.ok(safer.detourText.includes('Perilous'), 'the row says what it avoids')
-    assert.equal(base.detourText, '')
+    assert.ok(words(safer.detourRuns).includes('Perilous') && hasOption(safer.detourRuns, 'avoidDanger'), 'the row names the system and labels the setting')
+    assert.equal(base.detourRuns.length, 0)
     assert.ok(safer.pathResult && safer.pathResult.status !== 'unavailable', 'the distance carries a provenance result')
     assert.equal(base.pathResult, null)
 
@@ -605,8 +614,8 @@ const fixtures = (world) => {
     assert.equal(row.tripSeconds, null)
     assert.equal(row.tonsYear, null)
     assert.equal(row.fuel, null)
-    assert.ok(row.note.includes('Held') && row.note.includes('Gatekeeper') && row.note.includes(label('avoidAlien')), 'the note names the systems and the setting')
-    assert.ok(blocked.problems.some((problem) => problem.text.includes('Held')), 'the problem alert says it too')
+    assert.ok(words(row.note).includes('Held') && words(row.note).includes('Gatekeeper') && hasOption(row.note, 'avoidAlien'), 'the note names the systems and labels the setting')
+    assert.ok(blocked.problems.some((problem) => words(problem.runs).includes('Held') && hasOption(problem.runs, 'avoidAlien')), 'the problem alert carries the same system and label')
 
     const cleared = transportVm(ON('avoidDanger'))
 
@@ -664,15 +673,18 @@ const fixtures = (world) => {
     const cut = vm(ON('avoidAlien'), 'Gamma')
 
     near(baseline.planRows[0].km, pathKm([1, 2, 6]))
-    assert.equal(baseline.planRows[0].detourText, '')
+    assert.equal(baseline.planRows[0].detourRuns.length, 0)
     assert.ok(baseline.planRows[0].pathResult === null || baseline.planRows[0].pathResult.rule.id === 'route.distanceKm', 'with no setting on, the distance is stated only as the Route Finder states it, for the positions it rests on')
     near(safer.planRows[0].km, pathKm([6, 20, 1], place(6), ORIGIN))
     assert.equal(safer.planRows[0].jumps, 2)
-    assert.ok(safer.planRows[0].detourText.includes('Perilous'))
+    assert.ok(words(safer.planRows[0].detourRuns).includes('Perilous') && hasOption(safer.planRows[0].detourRuns, 'avoidDanger'))
     assert.ok(safer.planRows[0].pathResult && safer.planRows[0].pathResult.status !== 'unavailable')
     assert.equal(cut.planRows.length, 0)
     assert.equal(cut.unmetRows.length, 1)
-    assert.ok(cut.unmetRows[0].cutTexts.length === 1 && cut.unmetRows[0].cutTexts[0].includes('Held') && cut.unmetRows[0].cutTexts[0].includes('Gamma'), 'the unmet row names the colony and the systems')
+    const [unmet] = cut.unmetRows
+
+    assert.equal(unmet.cuts.length, 1)
+    assert.ok(words(unmet.cuts[0].runs).includes('Held') && words(unmet.cuts[0].runs).includes('Gamma') && hasOption(unmet.cuts[0].runs, 'avoidAlien'), 'the unmet row names the colony and the systems and labels the setting')
     assert.equal(baseline.unmetRows[0] === undefined, true)
 
     const cleared = vm(ON('avoidDanger'), 'Beta')
@@ -761,8 +773,13 @@ const fixtures = (world) => {
       const detour = elements.filter((element) => element.attrsMap['data-detour'] !== undefined)
 
       assert.equal(detour.length, 1)
-      assert.ok(evaluate(detour[0].if, Object.assign(Object.create(vm), { item: { detourText: 'x' } })))
-      assert.ok(!evaluate(detour[0].if, Object.assign(Object.create(vm), { item: { detourText: '' } })))
+      const runs = safe.detourRuns(plan(6, ON('avoidDanger')).detour, String)
+      const row = (detourRuns) => Object.assign(Object.create(vm), { item: { detourRuns } })
+      const prose = elementsOf(detour[0]).find((element) => element.tag === 'ui-prose')
+
+      assert.ok(evaluate(detour[0].if, row(runs)))
+      assert.ok(!evaluate(detour[0].if, row([])))
+      assert.ok(prose && evaluate(bindingsOf(prose).props.text, row(runs)) === runs, 'the caption hands the original runs to UiProse')
       elements.filter((element) => (element.staticClass || '').includes('panel') && element.tag === 'v-card').forEach((panel) => assert.ok(panel.attrsMap['data-summary'], 'a section without a summary'))
     }
   })
@@ -773,8 +790,8 @@ const fixtures = (world) => {
     const importsOf = (text) => acorn.parse(script(text), { ecmaVersion: 'latest', sourceType: 'module' }).body.filter((node) => node.type === 'ImportDeclaration' && /safe-routes$/.test(node.source.value)).flatMap((node) => node.specifiers.map((specifier) => specifier.imported.name))
 
     assert.ok(['AVOID_OPTIONS', 'loadAvoidSystems'].every((name) => importsOf(world.text.routes).includes(name)), 'the Route Finder')
-    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourText', 'cutOffText', 'pathResult', 'unreadResult'].every((name) => importsOf(world.text.hauling).includes(name)), 'Hauling')
-    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourText', 'cutOffText', 'pathResult', 'planRun', 'unreadResult'].every((name) => importsOf(world.text.information).includes(name)), 'Transport')
+    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'unreadResult'].every((name) => importsOf(world.text.hauling).includes(name)), 'Hauling')
+    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'planRun', 'unreadResult'].every((name) => importsOf(world.text.information).includes(name)), 'Transport')
     assert.ok(!world.text.routes.includes('FCT_RaceSysSurvey.DangerRating'), 'the Route Finder keeps no query of its own')
     assert.ok(Array.isArray(safe.AVOID_OPTIONS) && safe.AVOID_OPTIONS.map((option) => option.key).join() === KEYS.join())
   })
@@ -784,9 +801,9 @@ const fixtures = (world) => {
     const texts = [
       ...safe.AVOID_OPTIONS.flatMap((option) => [option.label, option.hint]),
       vm.avoidNote.text,
-      safe.detourText(plan(6, ON('avoidDanger')).detour, String),
-      safe.cutOffText(plan(8, ON('avoidAlien')).cutOff),
-      safe.cutOffText([]),
+      words(safe.detourRuns(plan(6, ON('avoidDanger')).detour, String)),
+      words(safe.cutOffRuns(plan(8, ON('avoidAlien')).cutOff)),
+      words(safe.cutOffRuns([])),
       ...staticTexts(compiled(world.text.options).ast).filter((text) => text.trim()),
       ...Object.values(plan(8, ON('avoidAlien', 'skipNoAutoRoute', 'avoidDanger')).cutOff).map((entry) => entry.reason),
     ]
@@ -970,12 +987,15 @@ const fixtures = (world) => {
     assert.equal(vm.rows.length, 0, 'no military fleet is picked')
     assert.equal(vm.civilianRuns.length, 1)
     assert.equal(run.status, 'noroute')
-    assert.ok(run.note.includes('Held') && run.note.includes(label('avoidAlien')), 'the run names the system and the setting')
+    assert.ok(words(run.note).includes('Held') && hasOption(run.note, 'avoidAlien'), 'the run names the system and labels the setting')
 
     const alerts = elementsOf(compiled(world.text.information).ast).filter((element) => element.for === 'problems')
 
     assert.equal(alerts.length, 1, 'the page lists its problems')
-    assert.ok(evaluate(alerts[0].for, vm).some((problem) => problem.text.includes('Liner') && problem.text.includes('Held') && problem.text.includes(label('avoidAlien'))), 'the alerts name the fleet, the system and the setting')
+    const problem = evaluate(alerts[0].for, vm).find((item) => words(item.runs).includes('Liner') && words(item.runs).includes('Held') && hasOption(item.runs, 'avoidAlien'))
+    const prose = elementsOf(alerts[0]).find((element) => element.tag === 'ui-prose')
+
+    assert.ok(problem && prose && evaluate(bindingsOf(prose).props.text, { problem }) === problem.runs, 'the alert binds its runs directly')
 
     const clear = transportVm(ON(), { destination: 8, store, data: { groups: [line] } })
 
@@ -1158,8 +1178,8 @@ const MUTATIONS = [
   { name: 'a run is planned while the systems are not read', target: 'avoid-routes', find: 'return this.avoidActive && this.avoidRead === null', replace: 'return false', fails: ['pending'] },
   { name: 'Transport times the baseline route', target: 'information', find: 'const route = avoidPending || !safe ? null : safe.route', replace: 'const route = avoidPending || !safe ? null : safe.baseline', fails: ['figures'] },
   { name: 'Transport times a pending run on the baseline', target: 'information', find: '      if (reach.pending) {', replace: '      if (false) {', fails: ['pending'] },
-  { name: 'Transport leaves the detour out of the row', target: 'information', find: "detourText: detour ? detourText(detour, this.distance) : '', pathResult", replace: "detourText: '', pathResult", fails: ['figures'] },
-  { name: 'Transport does not name the systems of a cut-off run', target: 'information', find: 'return cutOffText(safe.cutOff)', replace: "return 'No route.'", fails: ['figures'] },
+  { name: 'Transport leaves the detour out of the row', target: 'information', find: 'detourRuns: detour ? detourRuns(detour, this.distance) : [], pathResult', replace: 'detourRuns: [], pathResult', fails: ['figures'] },
+  { name: 'Transport drops the cut-off systems from the alert', target: 'information', find: 'return cutOffRuns(safe.cutOff)', replace: 'return cutOffRuns([])', fails: ['figures'] },
   { name: 'Hauling plans without its settings', target: 'hauling', find: 'reserves: this.planReserves, avoid: this.avoid })', replace: 'reserves: this.planReserves })', fails: ['hauling'] },
   { name: 'Hauling plans while the systems are not read', target: 'hauling', find: 'this.avoidPending ? { hauls: [], unmet: [] } : planHauls(', replace: 'planHauls(', fails: ['pending'] },
   { name: 'Hauling leaves the cut-off systems out of the unmet rows', target: 'hauling', at: /cuts\.forEach\(\(source\) => row\.cuts\.set\(source\.colony\.PopulationID, [^\n]*\)\)(?=\n)/, to: () => 'cuts.forEach(() => {})', fails: ['hauling'] },

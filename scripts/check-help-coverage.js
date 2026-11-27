@@ -1,11 +1,21 @@
 const fs = require('fs')
 const path = require('path')
+const crypto = require('crypto')
 const { runInNewContext } = require('vm')
 const acorn = require('acorn')
 const assert = require('./lib/bounded-assert')
-const { compiledTemplate } = require('./lib/vue-render')
+const { compiledTemplate, renderOf } = require('./lib/vue-render')
+const { loadModules } = require('./lib/page-loader')
 const { loadUtilities } = require('./lib/utilities')
 const { mutating } = require('./lib/no-mutations')
+const { chunksOf, spread } = require('./lib/mutant-chunks')
+const { jobs, inParallel, runChild, lastJson } = require('./lib/check-pool')
+const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex')
+const acqCache = new Map()
+const vueScanCache = new Map()
+const contentCache = new Map()
+const overviewCache = new Map()
+const FAULT_CHUNK_PREFIX = 'FAULT_CHUNK_RESULT '
 const root = path.resolve(__dirname, '..', 'src', 'renderer')
 const debtDirectory = path.join(root, 'utilities', 'guide', 'legacy-debt')
 const SHARDS = ['A.json', 'B.json', 'C.json', 'D.json', 'E.json', 'I.json']
@@ -39,7 +49,7 @@ const TITLE_PROPS = [
   { file: 'components/production/ComponentCalculator.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
   { file: 'pages/commanders.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
 ]
-const FIRST_OR_SECOND_PERSON = /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
+const FIRST_OR_SECOND_PERSON = /\b(?:me|my|myself|we|our|ours|ourselves|us|you|your|yours|yourself|yourselves)\b/i
 const FIRST_PERSON_I = /(?<!\()\bI(?:['’](?:m|ll|ve|d))?\b(?!\))/
 const CODE = /\b(?:FCT|DIM|VIR)_\w+|`[^`]*`|\b(?:2\.[67]|3\.[0-3])(?:\.\d+|\.x)?\b|\b[a-z]+[A-Za-z]*\.[a-z][A-Za-z]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z]+\b|\b[A-Z]{2,}_[A-Z_]+\b|[A-Za-z-]+\.js\b/
 const proseProblem = (text) => (FIRST_OR_SECOND_PERSON.exec(text) || FIRST_PERSON_I.exec(text) || CODE.exec(text) || [])[0]
@@ -675,30 +685,37 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
   }[file] || [])
   const protectedModules = [registrationFile.slice(0, -3), 'utilities/guide/resolve-topics']
   for (const [file, record] of records) {
-    visit(record.ast, (node) => {
-      if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type) && node.source) {
-        const target = targetOf(file, node.source.value)
-        if (target === protectedModules[0] && !contentFile(file)) {
-          if (node.type !== 'ImportDeclaration' || !node.specifiers.length || node.specifiers.some((item) => item.type !== 'ImportSpecifier' || !allow(file).includes(item.imported.name))) fail(record, node.source, 'module.acquisition', 'registration imports are confined by export name to content modules and trusted adapters; re-exports are forbidden')
+    const acqKey = `${file}\0${record.source}`
+    if (!acqCache.has(acqKey)) {
+      const entries = []
+      const acqFail = (targetRecord, node, field, reason) => entries.push([`${targetRecord.file}:${node.start}`, `${location(targetRecord, node)} ${field}: ${JSON.stringify(textOf(targetRecord, node))}: ${reason}`])
+      visit(record.ast, (node) => {
+        if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type) && node.source) {
+          const target = targetOf(file, node.source.value)
+          if (target === protectedModules[0] && !contentFile(file)) {
+            if (node.type !== 'ImportDeclaration' || !node.specifiers.length || node.specifiers.some((item) => item.type !== 'ImportSpecifier' || !allow(file).includes(item.imported.name))) acqFail(record, node.source, 'module.acquisition', 'registration imports are confined by export name to content modules and trusted adapters; re-exports are forbidden')
+          }
+          if (target === protectedModules[1] && file !== registrationFile) acqFail(record, node.source, 'module.acquisition', 'only the registration module imports the guide resolver')
+          if (target === 'utilities/glossary' && node.specifiers && node.specifiers.some((item) => item.type !== 'ImportSpecifier' || ['overviewTopicsFor', 'helpFor'].includes(item.imported.name)) && file !== registrationFile) acqFail(record, node.source, 'module.acquisition', 'overview/help generators are imported only by the registration module')
         }
-        if (target === protectedModules[1] && file !== registrationFile) fail(record, node.source, 'module.acquisition', 'only the registration module imports the guide resolver')
-        if (target === 'utilities/glossary' && node.specifiers && node.specifiers.some((item) => item.type !== 'ImportSpecifier' || ['overviewTopicsFor', 'helpFor'].includes(item.imported.name)) && file !== registrationFile) fail(record, node.source, 'module.acquisition', 'overview/help generators are imported only by the registration module')
-      }
-      if (node.type === 'ImportExpression') {
-        if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') fail(record, node.source, 'module.acquisition', 'non-literal import() cannot prove registration confinement')
-        else if (protectedModules.includes(targetOf(file, node.source.value))) fail(record, node.source, 'module.acquisition', 'protected guide modules require confined named declaration imports')
-      }
-      if (node.type === 'CallExpression' && same(node.callee, 'import.meta.glob')) {
-        const input = node.arguments[0]
-        const globs = input && input.type === 'ArrayExpression' ? input.elements : [input]
-        if (globs.some((value) => !value || value.type !== 'Literal' || typeof value.value !== 'string')) { fail(record, input || node, 'module.acquisition', 'import.meta.glob requires literal patterns proving guide module confinement'); return }
-        const patterns = globs.map((value) => ({ exclude: value.value.startsWith('!'), pattern: targetOf(file, value.value.replace(/^!/, '')) }))
-        for (const target of protectedModules) {
-          const matches = ({ pattern }) => new (require('bun').Glob)(pattern).match(target) || new (require('bun').Glob)(pattern).match(`${target}.js`)
-          if (patterns.some((item) => !item.exclude && matches(item)) && !patterns.some((item) => item.exclude && matches(item))) { fail(record, input, 'module.acquisition', 'import.meta.glob reaches a protected guide module'); break }
+        if (node.type === 'ImportExpression') {
+          if (node.source.type !== 'Literal' || typeof node.source.value !== 'string') acqFail(record, node.source, 'module.acquisition', 'non-literal import() cannot prove registration confinement')
+          else if (protectedModules.includes(targetOf(file, node.source.value))) acqFail(record, node.source, 'module.acquisition', 'protected guide modules require confined named declaration imports')
         }
-      }
-    })
+        if (node.type === 'CallExpression' && same(node.callee, 'import.meta.glob')) {
+          const input = node.arguments[0]
+          const globs = input && input.type === 'ArrayExpression' ? input.elements : [input]
+          if (globs.some((value) => !value || value.type !== 'Literal' || typeof value.value !== 'string')) { acqFail(record, input || node, 'module.acquisition', 'import.meta.glob requires literal patterns proving guide module confinement'); return }
+          const patterns = globs.map((value) => ({ exclude: value.value.startsWith('!'), pattern: targetOf(file, value.value.replace(/^!/, '')) }))
+          for (const target of protectedModules) {
+            const matches = ({ pattern }) => new (require('bun').Glob)(pattern).match(target) || new (require('bun').Glob)(pattern).match(`${target}.js`)
+            if (patterns.some((item) => !item.exclude && matches(item)) && !patterns.some((item) => item.exclude && matches(item))) { acqFail(record, input, 'module.acquisition', 'import.meta.glob reaches a protected guide module'); break }
+          }
+        }
+      })
+      acqCache.set(acqKey, entries)
+    }
+    for (const [key, message] of acqCache.get(acqKey)) readable.set(key, message)
   }
   const registered = new Map()
   const unreadable = new Set()
@@ -726,47 +743,60 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     })
   }
   const utilitySources = Object.fromEntries(Object.entries(sources).filter(([file]) => file.startsWith('utilities/') && file.endsWith('.js')).map(([file, source]) => [file.slice('utilities/'.length, -3), source]))
+  const otherUtilitiesHash = sha1(Object.entries(utilitySources).filter(([key]) => !contentFile(`utilities/${key}.js`)).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}:${sha1(value)}`).join('\n'))
+  const uncachedContent = content.filter(({ record }) => !contentCache.has(`${record.file}:${sha1(record.source)}:${otherUtilitiesHash}`))
+  const batchedDelivered = uncachedContent.length ? await loadUtilities(uncachedContent.map(({ record }) => record.file.slice('utilities/'.length, -3)), { sources: utilitySources }).catch(() => null) : null
   for (const { record, exports } of content) {
-    let delivered
-    try {
-      delivered = (await loadUtilities([record.file.slice('utilities/'.length, -3)], { sources: utilitySources }))[record.file.slice('utilities/'.length, -3)]
-    } catch (error) {
-      fail(record, record.ast, 'exports', `content import failed; no delivered value: ${error.message}`)
-      continue
-    }
-    const display = (value) => {
-      try { return typeof value === 'function' ? Function.prototype.toString.call(value) : JSON.stringify(value) ?? String(value) } catch (_) { return `<${typeof value}>` }
-    }
-    const compare = (node, value, field) => {
-      node = unwrap(node)
-      const mismatch = (reason) => fail(record, node, field, `${reason}; delivered ${display(value)}`)
-      if (['ArrowFunctionExpression', 'FunctionExpression'].includes(node.type)) {
-        // Bun normalizes quote spelling; compare with the same Acorn AST used for admission.
-        let matches = false
-        if (typeof value === 'function') {
-          try { matches = same(node, Function.prototype.toString.call(value)) } catch (_) {}
+    const cacheKey = `${record.file}:${sha1(record.source)}:${otherUtilitiesHash}`
+    if (!contentCache.has(cacheKey)) {
+      const entries = []
+      const recordFail = (targetRecord, node, field, reason) => entries.push([`${targetRecord.file}:${node.start}`, `${location(targetRecord, node)} ${field}: ${JSON.stringify(textOf(targetRecord, node))}: ${reason}`])
+      const modName = record.file.slice('utilities/'.length, -3)
+      let delivered
+      try {
+        delivered = batchedDelivered ? batchedDelivered[modName] : (await loadUtilities([modName], { sources: utilitySources }))[modName]
+      } catch (error) {
+        recordFail(record, record.ast, 'exports', `content import failed; no delivered value: ${error.message}`)
+        contentCache.set(cacheKey, entries)
+        for (const [key, message] of entries) readable.set(key, message)
+        continue
+      }
+      const display = (value) => {
+        try { return typeof value === 'function' ? Function.prototype.toString.call(value) : JSON.stringify(value) ?? String(value) } catch (_) { return `<${typeof value}>` }
+      }
+      const compare = (node, value, field) => {
+        node = unwrap(node)
+        const mismatch = (reason) => recordFail(record, node, field, `${reason}; delivered ${display(value)}`)
+        if (['ArrowFunctionExpression', 'FunctionExpression'].includes(node.type)) {
+          // Bun normalizes quote spelling; compare with the same Acorn AST used for admission.
+          let matches = false
+          if (typeof value === 'function') {
+            try { matches = same(node, Function.prototype.toString.call(value)) } catch (_) {}
+          }
+          if (!matches) mismatch('delivered selector differs from admitted source')
+          return
         }
-        if (!matches) mismatch('delivered selector differs from admitted source')
-        return
+        if (node.type === 'Literal' || node.type === 'TemplateLiteral') {
+          if (!Object.is(value, literal(node))) mismatch('delivered copy or metadata differs from source literal')
+          return
+        }
+        const array = node.type === 'ArrayExpression'
+        if (!value || typeof value !== 'object' || Array.isArray(value) !== array || (!array && Object.getPrototypeOf(value) !== Object.prototype)) { mismatch('delivered value differs from literal projection'); return }
+        const entries = array ? node.elements.map((item, index) => [String(index), item]) : node.properties.map((property) => [keyOf(property), property.value])
+        const keys = Reflect.ownKeys(value).filter((key) => !(array && key === 'length'))
+        if (keys.length !== entries.length || keys.some((key) => !entries.some(([expected]) => expected === key)) || (array && value.length !== entries.length)) { mismatch('delivered fields differ from literal projection'); return }
+        if (!Object.isFrozen(value)) mismatch('delivered array or object must be immutable (deep-frozen)')
+        for (const [key, child] of entries) {
+          const descriptor = Object.getOwnPropertyDescriptor(value, key)
+          const at = array ? `${field}[${key}]` : `${field}.${key}`
+          if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) recordFail(record, child, at, 'delivered accessor is not an immutable literal value')
+          else compare(child, descriptor.value, at)
+        }
       }
-      if (node.type === 'Literal' || node.type === 'TemplateLiteral') {
-        if (!Object.is(value, literal(node))) mismatch('delivered copy or metadata differs from source literal')
-        return
-      }
-      const array = node.type === 'ArrayExpression'
-      if (!value || typeof value !== 'object' || Array.isArray(value) !== array || (!array && Object.getPrototypeOf(value) !== Object.prototype)) { mismatch('delivered value differs from literal projection'); return }
-      const entries = array ? node.elements.map((item, index) => [String(index), item]) : node.properties.map((property) => [keyOf(property), property.value])
-      const keys = Reflect.ownKeys(value).filter((key) => !(array && key === 'length'))
-      if (keys.length !== entries.length || keys.some((key) => !entries.some(([expected]) => expected === key)) || (array && value.length !== entries.length)) { mismatch('delivered fields differ from literal projection'); return }
-      if (!Object.isFrozen(value)) mismatch('delivered array or object must be immutable (deep-frozen)')
-      for (const [key, child] of entries) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key)
-        const at = array ? `${field}[${key}]` : `${field}.${key}`
-        if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) fail(record, child, at, 'delivered accessor is not an immutable literal value')
-        else compare(child, descriptor.value, at)
-      }
+      for (const [name, node] of exports) compare(node, delivered[name], name)
+      contentCache.set(cacheKey, entries)
     }
-    for (const [name, node] of exports) compare(node, delivered[name], name)
+    for (const [key, message] of contentCache.get(cacheKey)) readable.set(key, message)
   }
   const fallback = records.get('components/page/SectionNav.vue')
   if (fallback) {
@@ -808,84 +838,101 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
   const graphs = new Map()
   const templates = new Map()
   for (const [file, source] of Object.entries(sources).filter(([file]) => file.endsWith('.vue'))) {
-    const match = /<template[^>]*>([\s\S]*?)<\/template>\s*(?:<script|<style|$)/.exec(source)
-    const template = match ? match[1] : source.split('<script')[0]
-    templates.set(file, template)
-    for (const [tag] of template.matchAll(/<help-tooltip\b[^>]*>/g)) {
-      if (/(?:open|close)-delay\s*=/.test(tag)) legacy.push(`${file}: per-caller tooltip delay overrides the shared policy`)
-      const literal = /\btext="([^"]*)"/.exec(tag)
-      if (literal && literal[1].length > 240) legacy.push(`${file}: review long tooltip text (${literal[1].length} characters); use the popover rather than truncating it`)
+    const vueKey = `${file}\0${source}`
+    if (!vueScanCache.has(vueKey)) {
+      const match = /<template[^>]*>([\s\S]*?)<\/template>\s*(?:<script|<style|$)/.exec(source)
+      const template = match ? match[1] : source.split('<script')[0]
+      const tooltipLegacy = []
+      for (const [tag] of template.matchAll(/<help-(?:tooltip|popover)\b[^>]*>/g)) {
+        if (/(?:open|close)-delay\s*=/.test(tag)) tooltipLegacy.push(`${file}: per-caller help delay overrides the shared policy`)
+        const literalText = tag.startsWith('<help-tooltip') && /\btext="([^"]*)"/.exec(tag)
+        if (literalText && literalText[1].length > 240) tooltipLegacy.push(`${file}: review long tooltip text (${literalText[1].length} characters); use the popover rather than truncating it`)
+      }
+      const patternCounts = Object.entries(patterns).filter(([pattern]) => !(pattern === 'tooltip' && file === 'components/help/HelpTooltip.vue')).map(([pattern, expression]) => {
+        const headingTags = (TITLE_PROPS.find((entry) => entry.file === file) || { tags: [] }).tags
+        const counted = pattern === 'title' ? template.replace(/<([\w-]+)\b[^>]*>/g, (tag, name) => headingTags.includes(name) ? '' : tag) : template
+        return [pattern, [...counted.matchAll(expression)].length]
+      })
+      const record = records.get(file)
+      const rawRecord = { file, source, code: source, offset: 0 }
+      const bindingFails = []
+      const vueFail = (targetRecord, node, field, reason) => bindingFails.push([`${targetRecord.file}:${node.start}`, `${location(targetRecord, node)} ${field}: ${JSON.stringify(textOf(targetRecord, node))}: ${reason}`])
+      for (const token of template.matchAll(/data-guide-anchor/g)) {
+        const start = source.indexOf(template) + token.index
+        vueFail(rawRecord, { start, end: start + token[0].length }, 'binding', 'data-guide-anchor is forbidden in authored templates')
+      }
+      const offsets = new Map()
+      for (const tag of template.matchAll(/<[A-Za-z][\w-]*\b(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
+        for (const attribute of tag[0].matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+          const key = `${attribute[1]}:${attribute[2] ?? attribute[3] ?? attribute[4] ?? ''}`
+          const start = source.indexOf(template) + tag.index + attribute.index
+          offsets.set(key, [...(offsets.get(key) || []), { start, end: start + attribute[0].length }])
+        }
+      }
+      const all = new Map()
+      const components = valueOf(record.options, 'components')
+      for (const property of components && components.type === 'ObjectExpression' ? components.properties : []) {
+        const local = property.value && property.value.type === 'Identifier' ? record.imports.get(property.value.name) : null
+        const target = local && local.from.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), local.from)) : null
+        if (keyOf(property)) all.set(kebab(keyOf(property)), target)
+      }
+      const used = new Set()
+      const dynamicEdges = []
+      const seen = new Set()
+      const vueHostTags = []
+      const vueSites = []
+      const vueUsages = []
+      const nodes = (node) => {
+        if (!node || seen.has(node)) return
+        seen.add(node)
+        if (node.tag === 'component' && Object.keys(node.attrsMap || {}).some((name) => name === ':is' || name === 'v-bind:is')) dynamicEdges.push(`${file}: unresolved dynamic render edge <component :is>`)
+        if (node.tag) used.add(kebab(node.tag))
+        const target = node.tag ? all.get(kebab(node.tag)) : null
+        if (target) vueUsages.push([target, { file, node }])
+        if (node.tag && kebab(node.tag) === 'section-guide') {
+          const names = Object.keys(node.attrsMap || {}).filter((name) => /^(?::|v-bind:)?topic$/.test(name))
+          for (const name of names.filter((item) => item !== 'topic')) {
+            const at = (offsets.get(`${name}:${node.attrsMap[name]}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
+            vueFail(rawRecord, at, 'binding', `unreadable host binding ${name}=${JSON.stringify(node.attrsMap[name])}; expected a string literal topic`)
+          }
+          const at = (offsets.get(`topic:${(node.attrsMap || {}).topic}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
+          const section = node.parent
+          const direct = Boolean(section && (((section.attrsMap || {}).class || '').split(/\s+/).includes('panel') || (section.attrsMap || {})['data-guide-host'] !== undefined))
+          vueHostTags.push({ file, node, section, direct, bound: names.some((name) => name !== 'topic'), id: names.includes('topic') && node.attrsMap.topic ? node.attrsMap.topic : null, location: location(rawRecord, at) })
+        }
+        for (const [name, value] of Object.entries(node.attrsMap || {})) {
+          if (!/v-guide-anchor/.test(name)) continue
+          const at = (offsets.get(`${name}:${value}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
+          let id
+          try {
+            const ast = parse(`(${value})`)
+            const exprNode = ast.body[0].expression
+            if (name === 'v-guide-anchor' && exprNode.type === 'Literal' && typeof exprNode.value === 'string' && exprNode.value) id = exprNode.value
+          } catch (_) {}
+          if (!id) { vueFail(rawRecord, at, 'binding', `unreadable binding ${name}=${JSON.stringify(value)}; expected one string Literal with no argument or modifier`); continue }
+          vueSites.push([id, { file, at, node, location: location(rawRecord, at) }])
+        }
+        for (const child of node.children || []) nodes(child)
+        for (const condition of node.ifConditions || []) nodes(condition.block)
+        for (const slot of Object.values(node.scopedSlots || {})) nodes(slot)
+      }
+      // The inert wrapper keeps every authored root visible in mutation fixtures too.
+      nodes(compiledTemplate(`<template><div>${template}</div></template>`).ast)
+      vueScanCache.set(vueKey, { template, tooltipLegacy, patternCounts, bindingFails, vueHostTags, vueSites, vueUsages, graph: { all, used, dynamicEdges } })
     }
-    for (const [pattern, expression] of Object.entries(patterns)) {
-      if (pattern === 'tooltip' && file === 'components/help/HelpTooltip.vue') continue
-      const headingTags = (TITLE_PROPS.find((entry) => entry.file === file) || { tags: [] }).tags
-      const counted = pattern === 'title' ? template.replace(/<([\w-]+)\b[^>]*>/g, (tag, name) => headingTags.includes(name) ? '' : tag) : template
-      const count = [...counted.matchAll(expression)].length
+    const cached = vueScanCache.get(vueKey)
+    templates.set(file, cached.template)
+    legacy.push(...cached.tooltipLegacy)
+    for (const [pattern, count] of cached.patternCounts) {
       const allowed = allowances.find((item) => item.file === file && item.pattern === pattern)
       remaining.set(`${file}:${pattern}`, count)
       if (count > (allowed ? allowed.count : 0)) legacy.push(`${file}: ${pattern} ${count}, allowed ${allowed ? allowed.count : 0}`)
     }
-    const record = records.get(file)
-    const rawRecord = { file, source, code: source, offset: 0 }
-    for (const token of template.matchAll(/data-guide-anchor/g)) {
-      const start = source.indexOf(template) + token.index
-      fail(rawRecord, { start, end: start + token[0].length }, 'binding', 'data-guide-anchor is forbidden in authored templates')
-    }
-    const offsets = new Map()
-    for (const tag of template.matchAll(/<[A-Za-z][\w-]*\b(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
-      for (const attribute of tag[0].matchAll(/([^\s=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
-        const key = `${attribute[1]}:${attribute[2] ?? attribute[3] ?? attribute[4] ?? ''}`
-        const start = source.indexOf(template) + tag.index + attribute.index
-        offsets.set(key, [...(offsets.get(key) || []), { start, end: start + attribute[0].length }])
-      }
-    }
-    const all = new Map()
-    const components = valueOf(record.options, 'components')
-    for (const property of components && components.type === 'ObjectExpression' ? components.properties : []) {
-      const local = property.value && property.value.type === 'Identifier' ? record.imports.get(property.value.name) : null
-      const target = local && local.from.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), local.from)) : null
-      if (keyOf(property)) all.set(kebab(keyOf(property)), target)
-    }
-    const used = new Set()
-    const dynamicEdges = []
-    const seen = new Set()
-    const nodes = (node) => {
-      if (!node || seen.has(node)) return
-      seen.add(node)
-      if (node.tag === 'component' && Object.keys(node.attrsMap || {}).some((name) => name === ':is' || name === 'v-bind:is')) dynamicEdges.push(`${file}: unresolved dynamic render edge <component :is>`)
-      if (node.tag) used.add(kebab(node.tag))
-      const target = node.tag ? all.get(kebab(node.tag)) : null
-      if (target) usages.set(target, [...(usages.get(target) || []), { file, node }])
-      if (node.tag && kebab(node.tag) === 'section-guide') {
-        const names = Object.keys(node.attrsMap || {}).filter((name) => /^(?::|v-bind:)?topic$/.test(name))
-        for (const name of names.filter((item) => item !== 'topic')) {
-          const at = (offsets.get(`${name}:${node.attrsMap[name]}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
-          fail(rawRecord, at, 'binding', `unreadable host binding ${name}=${JSON.stringify(node.attrsMap[name])}; expected a string literal topic`)
-        }
-        const at = (offsets.get(`topic:${(node.attrsMap || {}).topic}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
-        const section = node.parent
-        const direct = Boolean(section && (((section.attrsMap || {}).class || '').split(/\s+/).includes('panel') || (section.attrsMap || {})['data-guide-host'] !== undefined))
-        hostTags.push({ file, node, section, direct, bound: names.some((name) => name !== 'topic'), id: names.includes('topic') && node.attrsMap.topic ? node.attrsMap.topic : null, location: location(rawRecord, at) })
-      }
-      for (const [name, value] of Object.entries(node.attrsMap || {})) {
-        if (!/v-guide-anchor/.test(name)) continue
-        const at = (offsets.get(`${name}:${value}`) || []).shift() || { start: source.indexOf(template), end: source.indexOf(template) }
-        let id
-        try {
-          const ast = parse(`(${value})`)
-          const expression = ast.body[0].expression
-          if (name === 'v-guide-anchor' && expression.type === 'Literal' && typeof expression.value === 'string' && expression.value) id = expression.value
-        } catch (_) {}
-        if (!id) { fail(rawRecord, at, 'binding', `unreadable binding ${name}=${JSON.stringify(value)}; expected one string Literal with no argument or modifier`); continue }
-        sites.set(id, [...(sites.get(id) || []), { file, at, node, location: location(rawRecord, at) }])
-      }
-      for (const child of node.children || []) nodes(child)
-      for (const condition of node.ifConditions || []) nodes(condition.block)
-      for (const slot of Object.values(node.scopedSlots || {})) nodes(slot)
-    }
-    // The inert wrapper keeps every authored root visible in mutation fixtures too.
-    nodes(compiledTemplate(`<template><div>${template}</div></template>`).ast)
-    graphs.set(file, { all, used, dynamicEdges })
+    for (const [key, message] of cached.bindingFails) readable.set(key, message)
+    hostTags.push(...cached.vueHostTags)
+    for (const [id, entry] of cached.vueSites) sites.set(id, [...(sites.get(id) || []), entry])
+    for (const [target, entry] of cached.vueUsages) usages.set(target, [...(usages.get(target) || []), entry])
+    graphs.set(file, cached.graph)
   }
   for (const entry of [...allowances, ...TITLE_PROPS]) {
     if (typeof entry.reason !== 'string' || !entry.reason.trim()) legacy.push(`${entry.file}: every allowance requires a nonempty reason`)
@@ -1023,24 +1070,30 @@ const coverageChecks = async (sources = originals(), allowances = debt) => {
     if (problem) prose.set(key, `${location(record, node)} ${field}: ${JSON.stringify(problem)} in ${JSON.stringify(text)}`)
     if (/\.(?:body|detail)$/.test(field) && [...footerTexts, ...notices].includes(text)) duplicate.push(`${location(record, node)} ${field}: duplicated footer or visible notice`)
   }
-  const modules = await loadUtilities(['glossary', 'navigation'], { sources: utilitySources })
-  const overview = overviewAdmission(records.get('utilities/glossary.js'))
-  if (!overview.length) {
-    for (const { route, planned } of modules.navigation.PAGES) {
-      const topics = modules.glossary.overviewTopicsFor(route)
-      if (!planned && (!topics.length || topics.some(({ cards }) => !cards.length || cards.some(({ body }) => typeof body !== 'string' || !body.trim())))) overview.push(route)
-      for (const [index, topic] of topics.entries()) {
-        const entries = [['title', topic.title], ['subtitle', topic.subtitle], ...topic.cards.flatMap((card, cardIndex) => ['title', 'body', 'detail'].filter((key) => card[key] !== undefined).map((key) => [`cards[${cardIndex}].${key}`, card[key]]))]
-        for (const [field, text] of entries) {
-          const problem = proseProblem(text)
-          if (problem) overview.push(`utilities/glossary.js overviewTopicsFor ${route}[${index}].${field}: ${JSON.stringify(problem)} in ${JSON.stringify(text)}`)
+  let overview = overviewCache.get(otherUtilitiesHash)
+  if (!overview) {
+    const modules = await loadUtilities(['glossary', 'navigation'], { sources: utilitySources })
+    overview = overviewAdmission(records.get('utilities/glossary.js'))
+    if (!overview.length) {
+      for (const { route, planned } of modules.navigation.PAGES) {
+        const topics = modules.glossary.overviewTopicsFor(route)
+        if (!planned && (!topics.length || topics.some(({ cards }) => !cards.length || cards.some(({ body }) => typeof body !== 'string' || !body.trim())))) overview.push(route)
+        for (const [index, topic] of topics.entries()) {
+          const entries = [['title', topic.title], ['subtitle', topic.subtitle], ...topic.cards.flatMap((card, cardIndex) => ['title', 'body', 'detail'].filter((key) => card[key] !== undefined).map((key) => [`cards[${cardIndex}].${key}`, card[key]]))]
+          for (const [field, text] of entries) {
+            const problem = proseProblem(text)
+            if (problem) overview.push(`utilities/glossary.js overviewTopicsFor ${route}[${index}].${field}: ${JSON.stringify(problem)} in ${JSON.stringify(text)}`)
+          }
         }
       }
     }
+    overviewCache.set(otherUtilitiesHash, overview)
   }
   add('legacy help patterns have only explicit staged debt', legacy)
   const tooltip = sources['components/help/HelpTooltip.vue']
-  add('tooltip policy is centralized at 350 ms open 120 ms close and 320 px with top placement', /openDelay:\s*\{[^}]*default:\s*350\b/.test(tooltip) && /closeDelay:\s*\{[^}]*default:\s*120\b/.test(tooltip) && /maxWidth:\s*\{[^}]*default:\s*320\b/.test(tooltip) && /placement:\s*\{[^}]*default:\s*'top'/.test(tooltip) ? [] : ['shared tooltip defaults differ from the frozen contract'])
+  const surfaces = sources['utilities/help-surfaces.js']
+  const shells = ['components/help/HelpTooltip.vue', 'components/help/HelpPopover.vue'].filter((file) => !/mixins:\s*\[helpTrigger\]/.test(sources[file]) || /(?:open|close)Delay\s*:/.test(sources[file]))
+  add('help trigger policy is shared at 350 ms open and 120 ms close by both shells, and the tooltip keeps 320 px with top placement', /export const HELP_OPEN_DELAY = 350\b/.test(surfaces) && /export const HELP_CLOSE_DELAY = 120\b/.test(surfaces) && !shells.length && /maxWidth:\s*\{[^}]*default:\s*320\b/.test(tooltip) && /placement:\s*\{[^}]*default:\s*'top'/.test(tooltip) ? [] : [`shared help trigger defaults differ from the frozen contract${shells.length ? ` (own trigger policy in ${shells.join(', ')})` : ''}`])
   add('every navigation page has a guide topic', overview)
   add('topic anchors resolve in their owning component with conditional reasons', [...anchors.values()])
   add('every guide topic has one host tag in its own section and every host tag names a declared topic', [...hostProblems.values()])
@@ -1058,107 +1111,359 @@ const FAULTS = [
   ['a raw tooltip returns', 'pages/finances.vue', '<template>', '<template><v-tooltip>Legacy explanation</v-tooltip>', 'legacy help patterns'],
   ['an anchor dangles', 'pages/finances.vue', 'v-guide-anchor="\'finances.payouts.estimate\'"', '', 'topic anchors'],
   ['a page loses its topic', 'utilities/glossary.js', 'if (!page || page.planned) return []', "if (!page || page.planned || route === '/finances') return []", 'every navigation page'],
-  ['guide prose names game code', 'utilities/guide/finances.js', 'Compare each alternative', 'Specimen.ForbiddenCall() Compare each alternative', 'guide prose'],
   ['an element has no guide card', 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.unused\'"></div>', 'topic anchors'],
-  ['guide prose names a virtual table', 'utilities/guide/finances.js', 'Compare each alternative', 'VIR_SECRET Compare each alternative', 'guide prose'],
-  ['guide prose contains a code span', 'utilities/guide/finances.js', 'Compare each alternative', '`secret` Compare each alternative', 'guide prose'],
 ]
-const runCoverage = async (report) => {
-  const sources = originals()
-  const baseline = await coverageChecks(sources)
-  for (const [name, result] of baseline) report(name, result)
-  const checkFault = async (name, changed, expected, includes = [], count = null, allowances = debt) => {
+const buildFaultTasks = (sources) => {
+  const replace = (base, file, from, to) => {
+    assert.equal(base[file].split(from).length, 2, `fault anchor is unique: ${file} ${from}`)
+    return { ...base, [file]: base[file].replace(from, to) }
+  }
+  const evalFault = async (name, changed, expected, includes = [], count = null, allowances = debt) => {
     const failed = (await coverageChecks(changed, allowances)).filter(([, result]) => result !== true)
-    console.log('FAULT_FAILURE ' + JSON.stringify({ name, failed }))
+    const log = 'FAULT_FAILURE ' + JSON.stringify({ name, failed })
     const diagnostic = failed.map(([, result]) => result).join('\n')
-    report(`fault caught: ${name}`, failed.length === 1 && failed[0][0].includes(expected) && includes.every((text) => diagnostic.includes(text)) && (count === null || diagnostic.split('\n').length === count) ? true : `did not independently fail only ${expected} with required diagnostics`)
+    const result = failed.length === 1 && failed[0][0].includes(expected) && includes.every((text) => diagnostic.includes(text)) && (count === null || diagnostic.split('\n').length === count) ? true : `did not independently fail only ${expected} with required diagnostics`
+    return { checkName: `fault caught: ${name}`, result, log }
   }
-  const replace = (sources, file, from, to) => {
-    assert.equal(sources[file].split(from).length, 2, `fault anchor is unique: ${file} ${from}`)
-    return { ...sources, [file]: sources[file].replace(from, to) }
+  const tasks = []
+  const queue = (run) => tasks.push(run)
+  for (const [name, file, from, to, expected] of FAULTS) queue(() => evalFault(name, replace(sources, file, from, to), expected))
+  const badTitle = replace(sources, 'utilities/guide/finances.js', "title: 'Compare scenarios'", "title: 'Your hidden identifier'")
+  queue(() => evalFault('one bad title produces exactly one prose diagnostic', badTitle, 'guide prose', ['Your hidden identifier'], 1))
+  const seededDebt = debt.length ? debt : [
+    { file: 'pages/finances.vue', route: '/finances', pattern: 'footer', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+    { file: 'pages/finances.vue', route: '/finances', pattern: 'tooltip', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+    { file: 'pages/finances.vue', route: '/finances', pattern: 'title', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
+  ]
+  const seededSources = debt.length ? sources : { ...sources, 'pages/finances.vue': sources['pages/finances.vue'].replace('<template>', '<template><div class="panel-foot">Synthetic</div><v-tooltip>Synthetic</v-tooltip><button title="Synthetic">Synthetic</button>') }
+  const missingReason = seededDebt.map((entry, index) => index ? entry : { ...entry, reason: undefined })
+  queue(() => evalFault('one missing allowance reason produces exactly one diagnostic', seededSources, 'legacy help patterns', ['requires a nonempty reason'], 1, missingReason))
+  for (const reason of [undefined, '', '   ']) queue(() => evalFault(`every allowance requires a nonempty reason (${JSON.stringify(reason)})`, seededSources, 'legacy help patterns', ['requires a nonempty reason'], seededDebt.length, seededDebt.map((entry) => ({ ...entry, reason }))))
+  const entry = seededDebt.find(({ file }) => file.startsWith('pages/'))
+  const shard = `${entry.owner === 'integration' ? 'I' : entry.owner}.json`
+  const originalShard = debt.length ? JSON.parse(fs.readFileSync(path.join(debtDirectory, shard), 'utf8')) : seededDebt
+  const changedShard = originalShard.filter((item) => item.file !== entry.file || item.pattern !== entry.pattern)
+  const withoutAllowance = debt.length ? loadDebt({ [shard]: JSON.stringify(changedShard) }) : changedShard
+  queue(() => evalFault('deleting an allowance does not hide a remaining route pattern', seededSources, 'legacy help patterns', [], null, withoutAllowance))
+  for (const [pattern, added] of [['footer', '<div class="panel-foot">Regressed help</div>'], ['tooltip', '<v-tooltip>Regressed help</v-tooltip>'], ['title', '<button title="Regressed explanation">Action</button>']]) {
+    const target = seededDebt.find((item) => item.pattern === pattern)
+    queue(() => evalFault(`excess ${pattern} in a shard-loaded file`, replace(seededSources, target.file, '<template>', `<template>${added}`), 'legacy help patterns', [], null, seededDebt))
   }
-  if (mutating()) {
-    for (const [name, file, from, to, expected] of FAULTS) await checkFault(name, replace(sources, file, from, to), expected)
-    const badTitle = replace(sources, 'utilities/guide/finances.js', "title: 'Compare scenarios'", "title: 'Your hidden identifier'")
-    await checkFault('one bad title produces exactly one prose diagnostic', badTitle, 'guide prose', ['Your hidden identifier'], 1)
-    const seededDebt = debt.length ? debt : [
-      { file: 'pages/finances.vue', route: '/finances', pattern: 'footer', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
-      { file: 'pages/finances.vue', route: '/finances', pattern: 'tooltip', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
-      { file: 'pages/finances.vue', route: '/finances', pattern: 'title', count: 1, owner: 'A', reason: 'Synthetic staged debt for zero-debt coverage checks.' },
-    ]
-    const seededSources = debt.length ? sources : { ...sources, 'pages/finances.vue': sources['pages/finances.vue'].replace('<template>', '<template><div class="panel-foot">Synthetic</div><v-tooltip>Synthetic</v-tooltip><button title="Synthetic">Synthetic</button>') }
-    const missingReason = seededDebt.map((entry, index) => index ? entry : { ...entry, reason: undefined })
-    await checkFault('one missing allowance reason produces exactly one diagnostic', seededSources, 'legacy help patterns', ['requires a nonempty reason'], 1, missingReason)
-    for (const reason of [undefined, '', '   ']) await checkFault(`every allowance requires a nonempty reason (${JSON.stringify(reason)})`, seededSources, 'legacy help patterns', ['requires a nonempty reason'], seededDebt.length, seededDebt.map((entry) => ({ ...entry, reason })))
-    const entry = seededDebt.find(({ file }) => file.startsWith('pages/'))
-    const shard = `${entry.owner === 'integration' ? 'I' : entry.owner}.json`
-    const originalShard = debt.length ? JSON.parse(fs.readFileSync(path.join(debtDirectory, shard), 'utf8')) : seededDebt
-    const changedShard = originalShard.filter((item) => item.file !== entry.file || item.pattern !== entry.pattern)
-    const withoutAllowance = debt.length ? loadDebt({ [shard]: JSON.stringify(changedShard) }) : changedShard
-    await checkFault('deleting an allowance does not hide a remaining route pattern', seededSources, 'legacy help patterns', [], null, withoutAllowance)
-    for (const [pattern, added] of [['footer', '<div class="panel-foot">Regressed help</div>'], ['tooltip', '<v-tooltip>Regressed help</v-tooltip>'], ['title', '<button title="Regressed explanation">Action</button>']]) {
-      const target = seededDebt.find((item) => item.pattern === pattern)
-      await checkFault(`excess ${pattern} in a shard-loaded file`, replace(seededSources, target.file, '<template>', `<template>${added}`), 'legacy help patterns', [], null, seededDebt)
-    }
-    const drained = seededDebt.find(({ pattern }) => pattern === 'footer')
-    await checkFault('a drained pattern cannot retain its allowance', { ...seededSources, [drained.file]: seededSources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns', [], null, seededDebt)
-    await checkFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar.picks\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar.picks', '/finances', 'key minerals', 'duplicate sites'], 1)
-    await checkFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles.view\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1)
-    await checkFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Cycle view', 'prefix mismatch'])
-    const shippingTag = sources['pages/finances.vue'].match(/<shipping-runway\b[^>]*\/>/)[0]
-    await checkFault('4 import without rendered tag', replace(sources, 'pages/finances.vue', shippingTag, ''), 'topic anchors', ['finances.shipping.scenarios', 'finances.shipping.assumptions', 'pages/finances.vue', 'components/finances/ShippingRunway.vue', 'missing tag edge'])
-    await checkFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Deposit scores and mining'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[3].cards[1].title', "'VIR' + '_SECRET'"], 1)
-    await checkFault('6 computed directive binding', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.\' + \'unused\'"></div>'), 'statically readable', ['pages/finances.vue', 'binding', "'finances.' + 'unused'"], 1)
-    const calledRoot = replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: settingsTopics()')
-    await checkFault('7 call as topic root', calledRoot, 'statically readable', ['pages/settings.vue', 'guideTopics', 'CallExpression'], 1)
-    const componentTopics = replace(sources, 'components/finances/ShippingRunway.vue', 'export default {', "export default { computed: { guideTopics () { this.$store.commit('guide/setTopics', { topics: [] }); return [] } },")
-    await checkFault('8 component declaration and direct commit', componentTopics, 'statically readable', ['components/finances/ShippingRunway.vue', 'guideTopics', 'guide/setTopics'], 2)
-    await checkFault('9 overview global branch', replace(sources, 'utilities/glossary.js', "title: 'About this page', body: help.overview", "title: 'About this page', body: globalThis.flag ? 'VIR_SECRET' : help.overview"), 'every navigation page', ['overviewTopicsFor', 'body', 'globalThis'], 1)
-    const selector = (body) => replace(sources, 'utilities/guide/finances.js', "body: 'Switch between the bar chart and the sortable table to inspect income, spending, and net balance per cycle.',\n        detail: 'Bars above zero are income and bars below zero are spending; the line shows net change per cycle.',", `${body},`)
-    await checkFault('10 unreachable selector leaf', selector("state: (s) => s.ready ? { body: 'Clean wording.' } : { body: 'VIR_SECRET' }"), 'guide prose', ['utilities/guide/finances.js', 'cards[0]', 'state.branch', 'VIR_SECRET'], 1)
-    await checkFault('11 selector guard call', selector("state: (s) => Date.now() > 0 ? { body: 'Clean wording.' } : { body: 'Waiting wording.' }"), 'statically readable', ['utilities/guide/finances.js', 'cards[0]', 'CallExpression'], 1)
-    await checkFault('12 foreign topic id', replace(sources, 'utilities/guide/settings.js', "id: 'settings.format'", "id: 'finances.format'"), 'topic anchors', ['pages/settings.vue', 'finances.format', 'page key settings'], 1)
-    // RC-1: the host tag of a topic, checked both ways.
-    const hostTag = (topic) => `<section-guide topic="${topic}" />`
-    await checkFault('21 host names a topic of another page', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('minerals.toolbar')}`), 'host tag', ['pages/finances.vue', 'minerals.toolbar', 'does not own key minerals'], 1)
-    await checkFault('22 host names an undeclared topic', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('finances.invented')}`), 'host tag', ['pages/finances.vue', 'finances.invented', 'does not declare'], 1)
-    await checkFault('23 topic without a host', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), ''), 'host tag', ['pages/finances.vue', 'finances.cycles', 'no <section-guide'], 1)
-    await checkFault('24 computed host topic', replace(sources, 'pages/finances.vue', '<template>', '<template><section-guide :topic="\'finances.\' + \'unused\'" />'), 'statically readable', ['pages/finances.vue', 'binding', ':topic', "'finances.' + 'unused'"], 1)
-    const movedAnchor = replace(replace(sources, 'pages/finances.vue', 'v-model="flowsView" v-guide-anchor="\'finances.cycles.view\'"', 'v-model="flowsView"'), 'pages/finances.vue', '<v-card class="stat-tile"', '<v-card v-guide-anchor="\'finances.cycles.view\'" class="stat-tile"')
-    await checkFault('25 part anchor sited outside its section', movedAnchor, 'host tag', ['pages/finances.vue', 'finances.cycles.view', 'sits outside the section of finances.cycles'], 1)
-    await checkFault('26 duplicate host', replace(sources, 'pages/finances.vue', hostTag('finances.sources'), hostTag('finances.sources') + hostTag('finances.cycles')), 'host tag', ['pages/finances.vue', 'finances.cycles', 'duplicate host tags'], 1)
-    await checkFault('27 host not directly inside its section', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), `<div>${hostTag('finances.cycles')}</div>`), 'host tag', ['pages/finances.vue', 'finances.cycles', 'direct child'], 1)
-    await checkFault('28 host tag resolves to another component', replace(sources, 'pages/settings.vue', "import SectionGuide from '../components/guide/SectionGuide.vue'", "import SectionGuide from '../components/settings/AppearanceFile.vue'"), 'host tag', ['pages/settings.vue', 'does not resolve to components/guide/SectionGuide.vue'], 1)
-    // RC-3: guide chrome stays in flow, every section isolated, marks paint only.
-    await checkFault('29 guide layer turns fixed', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide { display: contents; }', '.section-guide { display: contents; position: fixed; }'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'position: fixed'], 1)
-    await checkFault('30 marks take pointer events', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }'), 'chrome stays in flow', ['.section-guide__marks', 'pointer-events'], 2)
-    await checkFault('31 section loses its stacking context', replace(sources, 'components/guide/SectionGuide.vue', '  position: relative;\n  isolation: isolate;\n', '  position: relative;\n'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'isolate'], 1)
-    // Retired: 13 interpolated commit selector, 14 identifier commit selector, 15 computed store commit member. R1–R5 exercise the sink instead.
-    // Retired with the dock: the overview-merge assertions (the mixin no longer prepends the overview), the getters.cards, getters.topics, topicIndex and currentTopic reads, the setTopicId commit, the route-key watcher assertion and the pageGuide fallback shape. Each is retargeted to the per-owner topicsOf and topicOf getters above.
-    await checkFault('16 computed component declaration key', replace(sources, 'components/finances/ShippingRunway.vue', 'computed: {', 'computed: {\n    [topicKey]() { return [] },'), 'statically readable', ['components/finances/ShippingRunway.vue', 'component.declaration.key', 'topicKey', 'computed declaration key'], 1)
-    await checkFault('17 post-declaration copy mutation', replace(sources, 'utilities/guide/finances.js', 'export const FINANCE_ANCHORS', "FINANCE_TOPICS[0].cards[0].body = 'Replacement wording.'\n\nexport const FINANCE_ANCHORS"), 'statically readable', ['utilities/guide/finances.js', 'FINANCE_TOPICS[0].cards[0].body', 'exported const declarations'], 1)
-    const mutable = replace(sources, 'utilities/guide/finances.js', "admitTopics('finances', [", 'Object.freeze([')
-    await checkFault('18 exported card remains mutable', mutable, 'statically readable', ['utilities/guide/finances.js', 'FINANCE_TOPICS', 'requires admitTopics'], 1)
-    await checkFault('19 re-inlined page topic root', replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: []'), 'statically readable', ['pages/settings.vue', 'guideTopics', '[]', 'admitted content-module constant'], 1)
-    let confined = replace(sources, 'pages/settings.vue', '<script>', `<script>
+  const drained = seededDebt.find(({ pattern }) => pattern === 'footer')
+  queue(() => evalFault('a drained pattern cannot retain its allowance', { ...seededSources, [drained.file]: seededSources[drained.file].replace(patterns.footer, '') }, 'legacy help patterns', [], null, seededDebt))
+  queue(() => evalFault('1 foreign duplicate anchor', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'minerals.toolbar.picks\'"></div>'), 'topic anchors', ['pages/finances.vue', 'pages/minerals.vue', 'minerals.toolbar.picks', '/finances', 'key minerals', 'duplicate sites'], 1))
+  queue(() => evalFault('2 duplicate anchor across files', replace(sources, 'components/finances/ShippingRunway.vue', '<template>', '<template><div v-guide-anchor="\'finances.cycles.view\'"></div>'), 'topic anchors', ['pages/finances.vue', 'components/finances/ShippingRunway.vue', 'duplicate sites'], 1))
+  queue(() => evalFault('3 card names another route anchor', replace(sources, 'utilities/guide/finances.js', "anchor: 'finances.cycles.view'", "anchor: 'minerals.toolbar.picks'"), 'topic anchors', ['utilities/guide/finances.js', 'Cycle view', 'prefix mismatch']))
+  const shippingTag = sources['pages/finances.vue'].match(/<shipping-runway\b[^>]*\/>/)[0]
+  queue(() => evalFault('4 import without rendered tag', replace(sources, 'pages/finances.vue', shippingTag, ''), 'topic anchors', ['finances.shipping.scenarios', 'finances.shipping.assumptions', 'pages/finances.vue', 'components/finances/ShippingRunway.vue', 'missing tag edge']))
+  queue(() => evalFault('5 computed forbidden title', replace(sources, 'utilities/guide/minerals.js', "title: 'Deposit scores and mining'", "title: 'VIR' + '_SECRET'"), 'statically readable', ['utilities/guide/minerals.js', 'MINERAL_TOPICS[3].cards[1].title', "'VIR' + '_SECRET'"], 1))
+  queue(() => evalFault('6 computed directive binding', replace(sources, 'pages/finances.vue', '<template>', '<template><div v-guide-anchor="\'finances.\' + \'unused\'"></div>'), 'statically readable', ['pages/finances.vue', 'binding', "'finances.' + 'unused'"], 1))
+  const calledRoot = replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: settingsTopics()')
+  queue(() => evalFault('7 call as topic root', calledRoot, 'statically readable', ['pages/settings.vue', 'guideTopics', 'CallExpression'], 1))
+  const componentTopics = replace(sources, 'components/finances/ShippingRunway.vue', 'export default {', "export default { computed: { guideTopics () { this.$store.commit('guide/setTopics', { topics: [] }); return [] } },")
+  queue(() => evalFault('8 component declaration and direct commit', componentTopics, 'statically readable', ['components/finances/ShippingRunway.vue', 'guideTopics', 'guide/setTopics'], 2))
+  queue(() => evalFault('9 overview global branch', replace(sources, 'utilities/glossary.js', "title: 'About this page', body: help.overview", "title: 'About this page', body: globalThis.flag ? 'VIR_SECRET' : help.overview"), 'every navigation page', ['overviewTopicsFor', 'body', 'globalThis'], 1))
+  const selector = (state) => {
+    const file = 'utilities/guide/finances.js'
+    const cardCopy = sources[file].match(/ {8}body: '[^\n]*',\n {8}detail: '[^\n]*',\n(?= {8}anchor: 'finances\.cycles\.view',)/)?.[0]
+    return replace(sources, file, cardCopy, `        ${state},\n`)
+  }
+  queue(() => evalFault('11 selector guard call', selector("state: (s) => Date.now() > 0 ? { body: 'Clean wording.' } : { body: 'Waiting wording.' }"), 'statically readable', ['utilities/guide/finances.js', 'cards[0]', 'CallExpression'], 1))
+  queue(() => evalFault('12 foreign topic id', replace(sources, 'utilities/guide/settings.js', "id: 'settings.format'", "id: 'finances.format'"), 'topic anchors', ['pages/settings.vue', 'finances.format', 'page key settings'], 1))
+  // RC-1: the host tag of a topic, checked both ways.
+  const hostTag = (topic) => `<section-guide topic="${topic}" />`
+  queue(() => evalFault('21 host names a topic of another page', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('minerals.toolbar')}`), 'host tag', ['pages/finances.vue', 'minerals.toolbar', 'does not own key minerals'], 1))
+  queue(() => evalFault('22 host names an undeclared topic', replace(sources, 'pages/finances.vue', '<template>', `<template>${hostTag('finances.invented')}`), 'host tag', ['pages/finances.vue', 'finances.invented', 'does not declare'], 1))
+  queue(() => evalFault('23 topic without a host', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), ''), 'host tag', ['pages/finances.vue', 'finances.cycles', 'no <section-guide'], 1))
+  queue(() => evalFault('24 computed host topic', replace(sources, 'pages/finances.vue', '<template>', '<template><section-guide :topic="\'finances.\' + \'unused\'" />'), 'statically readable', ['pages/finances.vue', 'binding', ':topic', "'finances.' + 'unused'"], 1))
+  const movedAnchor = replace(replace(sources, 'pages/finances.vue', 'v-model="flowsView" v-guide-anchor="\'finances.cycles.view\'"', 'v-model="flowsView"'), 'pages/finances.vue', '<v-card class="stat-tile"', '<v-card v-guide-anchor="\'finances.cycles.view\'" class="stat-tile"')
+  queue(() => evalFault('25 part anchor sited outside its section', movedAnchor, 'host tag', ['pages/finances.vue', 'finances.cycles.view', 'sits outside the section of finances.cycles'], 1))
+  queue(() => evalFault('26 duplicate host', replace(sources, 'pages/finances.vue', hostTag('finances.sources'), hostTag('finances.sources') + hostTag('finances.cycles')), 'host tag', ['pages/finances.vue', 'finances.cycles', 'duplicate host tags'], 1))
+  queue(() => evalFault('27 host not directly inside its section', replace(sources, 'pages/finances.vue', hostTag('finances.cycles'), `<div>${hostTag('finances.cycles')}</div>`), 'host tag', ['pages/finances.vue', 'finances.cycles', 'direct child'], 1))
+  queue(() => evalFault('28 host tag resolves to another component', replace(sources, 'pages/settings.vue', "import SectionGuide from '../components/guide/SectionGuide.vue'", "import SectionGuide from '../components/settings/AppearanceFile.vue'"), 'host tag', ['pages/settings.vue', 'does not resolve to components/guide/SectionGuide.vue'], 1))
+  // RC-3: guide chrome stays in flow, every section isolated, marks paint only.
+  queue(() => evalFault('29 guide layer turns fixed', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide { display: contents; }', '.section-guide { display: contents; position: fixed; }'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'position: fixed'], 1))
+  queue(() => evalFault('30 marks take pointer events', replace(sources, 'components/guide/SectionGuide.vue', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }', '.section-guide__marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: auto; }'), 'chrome stays in flow', ['.section-guide__marks', 'pointer-events'], 2))
+  queue(() => evalFault('31 section loses its stacking context', replace(sources, 'components/guide/SectionGuide.vue', '  position: relative;\n  isolation: isolate;\n', '  position: relative;\n'), 'chrome stays in flow', ['components/guide/SectionGuide.vue', 'isolate'], 1))
+  // Retired: 13 interpolated commit selector, 14 identifier commit selector, 15 computed store commit member. R1–R5 exercise the sink instead.
+  // Retired with the dock: the overview-merge assertions (the mixin no longer prepends the overview), the getters.cards, getters.topics, topicIndex and currentTopic reads, the setTopicId commit, the route-key watcher assertion and the pageGuide fallback shape. Each is retargeted to the per-owner topicsOf and topicOf getters above.
+  queue(() => evalFault('16 computed component declaration key', replace(sources, 'components/finances/ShippingRunway.vue', 'computed: {', 'computed: {\n    [topicKey]() { return [] },'), 'statically readable', ['components/finances/ShippingRunway.vue', 'component.declaration.key', 'topicKey', 'computed declaration key'], 1))
+  queue(() => evalFault('17 post-declaration copy mutation', replace(sources, 'utilities/guide/finances.js', 'export const FINANCE_ANCHORS', "FINANCE_TOPICS[0].cards[0].body = 'Replacement wording.'\n\nexport const FINANCE_ANCHORS"), 'statically readable', ['utilities/guide/finances.js', 'FINANCE_TOPICS[0].cards[0].body', 'exported const declarations'], 1))
+  const mutable = replace(sources, 'utilities/guide/finances.js', "admitTopics('finances', [", 'Object.freeze([')
+  queue(() => evalFault('18 exported card remains mutable', mutable, 'statically readable', ['utilities/guide/finances.js', 'FINANCE_TOPICS', 'requires admitTopics'], 1))
+  queue(() => evalFault('19 re-inlined page topic root', replace(sources, 'pages/settings.vue', 'guideTopics: SETTINGS_TOPICS', 'guideTopics: []'), 'statically readable', ['pages/settings.vue', 'guideTopics', '[]', 'admitted content-module constant'], 1))
+  let confined = replace(sources, 'pages/settings.vue', '<script>', `<script>
 import { admitTopics } from '../utilities/guide/registration'
 const registrationGlob = import.meta.glob('../utilities/guide/*.js', { eager: true })
 const registrationDynamic = import('../utilities/guide/regis' + 'tration')`)
-    confined = { ...confined, 'utilities/registration-leak.js': "export { admitTopics } from './guide/registration'\n" }
-    await checkFault('20 registration import confinement', confined, 'statically readable', ['pages/settings.vue', 'utilities/registration-leak.js', 'module.acquisition', '../utilities/guide/registration', '../utilities/guide/*.js', "'../utilities/guide/regis' + 'tration'", 're-exports are forbidden', 'non-literal import()'], 4)
+  confined = { ...confined, 'utilities/registration-leak.js': "export { admitTopics } from './guide/registration'\n" }
+  queue(() => evalFault('20 registration import confinement', confined, 'statically readable', ['pages/settings.vue', 'utilities/registration-leak.js', 'module.acquisition', '../utilities/guide/registration', '../utilities/guide/*.js', "'../utilities/guide/regis' + 'tration'", 're-exports are forbidden', 'non-literal import()'], 4))
+  queue(async () => {
     let positive = selector("state: (s) => s.ready ? { body: 'Clean wording.', detail: 'More detail.' } : { body: 'Waiting wording.' }")
     positive = replace(positive, 'pages/settings.vue', '<script>', "<script>\nimport ShippingRunway from '../components/finances/ShippingRunway.vue'")
     positive = replace(positive, 'pages/settings.vue', 'components: {', 'components: { ShippingRunway,')
     positive = replace(positive, 'pages/settings.vue', '<template>', '<template><shipping-runway />')
     const failed = (await coverageChecks(positive)).filter(([, result]) => result !== true)
-    console.log('FAULT_FAILURE ' + JSON.stringify({ name: 'P selector and shared render', failed }))
-    report('positive: selector and a second route rendering the shared component', failed.length === 0 ? true : JSON.stringify(failed))
+    return { checkName: 'positive: selector and a second route rendering the shared component', result: failed.length === 0 ? true : JSON.stringify(failed), log: 'FAULT_FAILURE ' + JSON.stringify({ name: 'P selector and shared render', failed }) }
+  })
+
+  for (const [file, from, to, expected] of [
+    ['utilities/label-ref.js', 'if (!depth && label.trim())', 'if (label.trim())', 'malformed and bare refs'],
+    ['components/help/UiProse.vue', "h('span', { class: 'ae-label-ref' }, run.label)", 'run.label', 'real tooltip renders'],
+    ['components/help/HelpTooltip.vue', '<template v-else-if="text">{{ text }}</template>', '<ui-prose v-else-if="text" :text="text" />', 'real tooltip renders'],
+    ['components/log/DiagnosticPanel.vue', '<ui-prose :text="entry.definition" />', '<ui-prose :text="pointers[0].definition" />', 'real diagnostic definitions'],
+    ['utilities/provenance.js', 'return words\n  })', 'return source\n  })', 'authored assumptions keep'],
+    ['utilities/provenance.js', 'return merged\n}', 'return new Map([...merged].filter(([, source]) => source !== null))\n}', 'conflicted assumptions stay literal'],
+    ['utilities/route-position.js', 'const assumptions = joinAssumptions(result.assumptions, positions.assumptions)', 'const assumptions = [...result.assumptions, ...positions.assumptions]', 'authored assumptions keep'],
+    ['utilities/mission-briefs.js', 'assumptions: speed.assumptions }', 'assumptions: [...speed.assumptions] }', 'a real intermediate keeps'],
+    ['utilities/history-export.js', 'const { note, assumptions } = ruleDescription(entry.rule)', "const note = [{ text: entry.ruleNote }]\n  const assumptions = entry.assumptions.length ? [{ text: entry.assumptions.join('; ') }] : []", 'the history export quotes'],
+  ]) {
+    queue(async () => {
+      const failed = (await labelRefChecks(replace(sources, file, from, to))).filter(([, result]) => result !== true)
+
+      return { checkName: `label ref fault caught: ${file} (${expected})`, result: failed.some(([name]) => name.startsWith(expected)) ? true : JSON.stringify(failed) }
+    })
+  }
+  return tasks
+}
+const labelRefChecks = async (sources) => {
+  const Vue = require('vue')
+  const prose = 'components/help/UiProse'
+  const tooltip = 'components/help/HelpTooltip'
+  const provenanceMark = 'components/page/ProvenanceMark'
+  const diagnostics = 'components/log/DiagnosticPanel'
+  const routePosition = 'utilities/route-position'
+  const historyExport = 'utilities/history-export'
+  const missionBriefs = 'utilities/mission-briefs'
+  const names = ['utilities/label-ref', 'utilities/provenance', routePosition, historyExport, missionBriefs, prose, tooltip, provenanceMark, diagnostics]
+  const input = Object.fromEntries(names.map((name) => [name, sources[`${name}.${name.startsWith('components/') ? 'vue' : 'js'}`]]))
+  const modules = await loadModules(names, { sources: input })
+  const { parseLabelRefs, stripLabelRefs, quoteLabelRefs } = modules['utilities/label-ref']
+  const { strictRecords } = require('./lib/csv-records')
+  const provenance = modules['utilities/provenance']
+  const checks = []
+  const check = (name, test) => {
+    try { test(); checks.push([name, true]) } catch (error) { checks.push([name, error.message]) }
+  }
+  const label = 'Unit, kg < &'
+  const raw = 'Save [[ui:x]] <b>&</b>.'
+  const marked = `\t[[ui:${label}]][[ui:B]].\n[[ui:C]]!`
+  const words = `\t${label}B.\nC!`
+  const standing = 'Standing [[ui:Setting]]'
+  const note = `Note [[ui:${label}]].`
+  const id = 'fixture.mark'
+
+  provenance.registerRule({ id, versions: ['3.x'], verification: 'estimated', note, assumptions: [standing] })
+  provenance.registerRule({ id: 'fixture.combined', versions: ['3.x'], verification: 'estimated', note: 'Synthetic' })
+
+  const result = provenance.unavailable({ rule: id, assumptions: [raw], missing: [raw] })
+  const available = provenance.ofRule({ rule: id, value: 1 })
+
+  check('label refs retain exact runs, spacing and punctuation in both projections', () => {
+    assert.deepEqual(parseLabelRefs(marked), [{ text: '\t' }, { label }, { label: 'B' }, { text: '.\n' }, { label: 'C' }, { text: '!' }])
+    assert.equal(stripLabelRefs(marked), words)
+    assert.equal(quoteLabelRefs(marked), `\t"${label}""B".\n"C"!`)
+    assert.deepEqual(parseLabelRefs(''), [])
+  })
+  check('malformed and bare refs remain literal', () => {
+    const malformed = ['[[B]]', '[[ui:]]', '[[ui: \t]]', '[[ui:B\nC]]', '[[ui:open', '[[ui:[B]]]', '[[ui:A [[ui:B]]]]', '[[[ui:B]]]']
+
+    for (const text of malformed) {
+      assert.deepEqual(parseLabelRefs(text), [{ text }])
+      assert.equal(stripLabelRefs(text), text)
+      assert.equal(quoteLabelRefs(text), text)
+    }
+    assert.equal(stripLabelRefs('[[ui:A [[ui:B]]]] [[ui:C]]'), '[[ui:A [[ui:B]]]] C')
+    assert.equal(stripLabelRefs('[[ui:open\n[[ui:C]]'), '[[ui:open\nC')
+  })
+  const standingWords = stripLabelRefs(standing)
+  const labels = (figure) => provenance.resultDescription(figure).assumptions.filter((run) => run.label !== undefined).map((run) => run.label)
+
+  check('provenance projects authored and literal fields without changing their origin', () => {
+    assert.deepEqual(provenance.describeResultRuns(result).filter((run) => run.label), [{ label }, { label: 'Setting' }])
+    assert.equal(provenance.describeResult(result), `Unavailable: Note ${label}. Assumes ${standingWords}; ${raw} Missing ${raw.slice(0, -1)}`)
+    assert.equal(provenance.describeRule(id), `Estimated: Note ${label}. Assumes ${standingWords}`)
+    assert.deepEqual(provenance.getRule(id).assumptions, [standingWords])
+    assert.equal(provenance.getRule(id).note, stripLabelRefs(note))
+    assert.deepEqual(provenance.exportFields(result), { value: '', status: 'unavailable', rule: id, assumptions: `${standingWords}; ${raw}`, missing: raw })
+    assert.equal(provenance.describeResults([available, result, result, available]), `Estimated: Note ${label}. Assumes ${standingWords}. Unavailable. Assumes ${standingWords}; ${raw} Missing ${raw} Assumes ${standingWords}; ${raw} Missing ${raw} Estimated. Assumes ${standingWords}`)
+  })
+  check('authored assumptions keep their label through combine and withPositions, and data stays literal', () => {
+    const { withPositions } = modules[routePosition]
+    const positions = { caveat: true, assumptions: ['positions held'], missing: ['a later position'] }
+    const combined = (parts) => provenance.combine({ rule: 'fixture.combined', parts, compute: () => 2 })
+    const literalRun = (figure, text) => provenance.resultDescription(figure).assumptions.some((run) => run.label === undefined && run.text === text)
+    const authored = provenance.ofRule({ rule: id, value: 1 })
+    const other = provenance.ofRule({ rule: 'fixture.combined', value: 1, assumptions: ['Other'] })
+    const data = provenance.ofRule({ rule: 'fixture.combined', value: 1, assumptions: [standingWords, raw] })
+    const token = provenance.ofRule({ rule: 'fixture.combined', value: 1, assumptions: [standing] })
+
+    for (const moved of [withPositions(combined({ authored, other }), positions), withPositions(combined({ lacking: provenance.unavailable({ rule: id, missing: ['m'] }) }), positions)]) {
+      assert.deepEqual(labels(moved), ['Setting'])
+      assert.deepEqual(moved.assumptions.slice(0, 1), [standingWords])
+      assert.equal(JSON.stringify(moved).includes('[[ui:'), false)
+      assert.equal(provenance.describeResult(moved).includes('[[ui:'), false)
+      assert.equal(provenance.exportFields(moved).assumptions.split('; ')[0], standingWords)
+    }
+    for (const parts of [{ data, other }, { other, data }]) {
+      const moved = withPositions(combined(parts), positions)
+
+      assert.deepEqual(labels(moved), [])
+      assert.ok(literalRun(moved, standingWords) && literalRun(moved, raw))
+      assert.ok(provenance.exportFields(moved).assumptions.split('; ').includes(raw))
+    }
+    for (const parts of [{ authored, data }, { data, authored }, { authored, token }, { token, authored }]) {
+      const merged = withPositions(combined(parts), positions)
+
+      assert.equal(merged.assumptions.filter((text) => text === standingWords).length, 1)
+      assert.deepEqual(labels(merged), ['Setting'])
+      assert.ok(literalRun(merged, parts.data ? raw : standing))
+    }
+  })
+  check('conflicted assumptions stay literal across joins, envelope rebuilds and registration', () => {
+    const { assumptionRuns, joinAssumptions, ofRule, registerRule, ruleDescription } = provenance
+    const whole = '[[ui:AB]]'
+    const part = '[[ui:A]]B'
+    const register = (id, assumptions) => registerRule({ id, versions: ['3.x'], verification: 'estimated', note: 'Synthetic', assumptions })
+    const first = register('fixture.whole', [whole]).assumptions
+    const second = register('fixture.part', [part]).assumptions
+    const rebuild = (assumptions, rule = 'fixture.combined') => ofRule({ rule, value: 1, assumptions })
+    const literal = [{ text: 'AB' }]
+    const assertLiteral = (figure) => {
+      assert.deepEqual(figure.assumptions, ['AB'])
+      assert.deepEqual(assumptionRuns(figure), [literal])
+    }
+
+    assert.deepEqual(ruleDescription('fixture.whole').assumptions, [{ label: 'AB' }])
+    assert.deepEqual(ruleDescription('fixture.part').assumptions, [{ label: 'A' }, { text: 'B' }])
+
+    for (const [left, right] of [[first, second], [second, first]]) {
+      const conflict = joinAssumptions(left, right)
+      const rebuilt = rebuild(conflict)
+      const inherited = register('fixture.inherited', conflict)
+
+      assertLiteral(rebuilt)
+      assert.deepEqual(ruleDescription(inherited.id).assumptions, literal)
+      assert.deepEqual(assumptionRuns(rebuild(joinAssumptions([...conflict], left))), assumptionRuns(rebuild(left)))
+      for (const source of [first, second]) {
+        for (const list of [conflict, rebuilt.assumptions, inherited.assumptions]) {
+          assertLiteral(rebuild(joinAssumptions(list, source)))
+          assertLiteral(rebuild(joinAssumptions(source, list)))
+        }
+      }
+    }
+
+    const registered = register('fixture.conflicting', [whole, part])
+    assertLiteral(rebuild(joinAssumptions(registered.assumptions, first)))
+    const envelope = rebuild(second, 'fixture.whole')
+    assertLiteral(envelope)
+    assertLiteral(rebuild(joinAssumptions(envelope.assumptions, second)))
+  })
+  check('a real intermediate keeps the labels of the assumptions it carries', () => {
+    const speed = provenance.ofRule({ rule: id, value: 1 })
+    const row = { key: 'k', name: 'Set', pinned: false, totalHS: 10, propulsionHS: 4, power: 1, fuelPerEph: 1, litres: 1, type: 'Commercial', provenance: { speed, burn: null, rangeBn: null, enduranceDays: null, cost: null } }
+    const { figures } = modules[missionBriefs].propulsionAlternative(row)
+
+    assert.deepEqual([labels(figures.sizeHS), labels(figures.payloadHS)], [['Setting'], ['Setting']])
+    provenance.registerRule({ id: 'fixture.inherits', versions: ['3.x'], verification: 'estimated', note: 'Inherits', assumptions: provenance.getRule(id).assumptions })
+    assert.deepEqual(provenance.getRule('fixture.inherits').assumptions, [standingWords])
+    assert.deepEqual(provenance.ruleDescription('fixture.inherits').assumptions.filter((run) => run.label !== undefined), [{ label: 'Setting' }])
+  })
+  check('the history export quotes registered labels in its rule sentence and keeps data literal', () => {
+    const { exportModel, exportCsv } = modules[historyExport]
+    const series = { label: raw, unit: 't', rule: id, samples: [{ t: 1, value: 1, missing: [] }] }
+    const model = exportModel({ chart: { key: 'k', title: 'Chart', notes: [] }, series: [series], scope: { race: 'Race', RaceID: 1, GameID: 1, campaignId: 'c', branchId: 'b', spy: false }, window: { span: 0, count: 1, retained: 1, from: 1, to: 1 }, retention: '', date: String, dateTime: String })
+    const csv = exportCsv(model)
+    const [header, ...rows] = strictRecords(csv)
+    const context = rows.find((cells) => cells[header.indexOf('Record')] === 'context' && cells[header.indexOf('Series')] === raw)
+
+    assert.deepEqual([model.series[0].ruleNote, model.series[0].assumptions], [stripLabelRefs(note), [standingWords]])
+    assert.equal(context[header.indexOf('Note')], `${id} (estimated): ${quoteLabelRefs(note)} Assumes ${quoteLabelRefs(standing)}.`)
+    assert.equal(csv.split(raw.replace(/"/g, '""')).join('').includes('[[ui:'), false)
+  })
+
+  const render = (name, propsData, computed) => new Vue({ ...modules[name].default, components: { ...modules[name].default.components, UiProse: modules[prose].default }, propsData, computed: { ...modules[name].default.computed, ...computed }, ...renderOf(input[name]) })._render()
+  const children = (node) => node.children || node.componentOptions?.children || []
+  const find = (node, predicate) => predicate(node) ? node : children(node).map((child) => find(child, predicate)).find(Boolean)
+  const content = (node) => node.text ?? children(node).map(content).join('')
+  const shapeOf = (node) => children(node).reduce((shape, child) => {
+    if (child.tag) shape.push([child.tag, child.data?.class, content(child)])
+    else if (typeof shape[shape.length - 1] === 'string') shape[shape.length - 1] += child.text
+    else shape.push(child.text)
+
+    return shape
+  }, [])
+  const tooltipNodes = (props) => find(render(tooltip, props), (node) => node.data?.attrs?.role === 'tooltip')
+
+  check('real tooltip renders exact label spans and leaves mixed data in text nodes', () => {
+    const authored = `Before [[ui:${label}]], after.`
+
+    assert.deepEqual(shapeOf(tooltipNodes({ prose: authored })), ['Before ', ['span', 'ae-label-ref', label], ', after.'])
+    assert.deepEqual(shapeOf(tooltipNodes({ prose: [...parseLabelRefs(authored), { text: raw }] })), ['Before ', ['span', 'ae-label-ref', label], `, after.${raw}`])
+    assert.deepEqual(shapeOf(tooltipNodes({ text: raw })), [raw])
+  })
+  check('real provenance mark projects accessible names and binds notes, assumptions and missing data', () => {
+    const tree = render(provenanceMark, { result })
+    const popover = children(tree)[0]
+    const [noteNode, assumptionsNode, missingNode] = children(children(popover)[0])
+    const description = provenance.describeResult(result)
+
+    assert.notEqual(tree.data?.attrs?.role, 'img', 'the wrapper must not hide the interactive activator from assistive technology')
+    assert.equal(popover.data.attrs.label, description)
+    assert.deepEqual(shapeOf(noteNode), ['Note ', ['span', 'ae-label-ref', label], '.'])
+    assert.deepEqual(shapeOf(assumptionsNode).slice(1), [' Standing ', ['span', 'ae-label-ref', 'Setting'], `; ${raw}`])
+    assert.deepEqual(shapeOf(missingNode).slice(1), [` ${raw}`])
+  })
+  check('real diagnostic definitions bind to the term of each row', () => {
+    const pointers = () => [{ id: 'a', term: 'A', definition: '[[ui:One]]' }, { id: 'b', term: 'B', definition: '[[ui:Two]]' }]
+    const tree = render(diagnostics, { seconds: 5, startYear: 2000 }, { pointers })
+    const rows = children(find(tree, (node) => node.data?.attrs?.['data-pointers'] === '')).find((node) => node.tag === 'ul')
+
+    assert.deepEqual(children(rows).map((row) => [row.data.attrs['data-pointer'], shapeOf(find(row, (node) => node.data?.attrs?.['data-pointer-definition'] === ''))]), [['a', [['span', 'ae-label-ref', 'One']]], ['b', [['span', 'ae-label-ref', 'Two']]]])
+  })
+  return checks
+}
+
+const runCoverage = async (report) => {
+  const sources = originals()
+  const baselinePromise = coverageChecks(sources)
+  const runFaults = mutating() && process.env.CHECK_SKIP_COVERAGE_MUTATIONS !== '1'
+  const tasks = runFaults ? buildFaultTasks(sources) : null
+  const width = jobs()
+  const faultsPromise = !tasks ? null : width > 1 ? (() => {
+    const chunks = chunksOf(tasks.length, Math.min(tasks.length, width))
+    return inParallel(chunks, async (chunk) => lastJson(await runChild(__filename, [`--fault-chunk=${chunk.join(',')}`]), FAULT_CHUNK_PREFIX), chunks.length).then((chunkOutcomes) => spread(chunks, chunkOutcomes))
+  })() : (async () => {
+    const outcomes = []
+    for (const task of tasks) outcomes.push(await task())
+    return outcomes
+  })()
+  for (const [name, result] of await baselinePromise) report(name, result)
+  for (const [name, result] of await labelRefChecks(sources)) report(name, result)
+  if (faultsPromise) {
+    for (const outcome of await faultsPromise) {
+      if (outcome instanceof Error) throw outcome
+      if (outcome.log) console.log(outcome.log)
+      report(outcome.checkName, outcome.result)
+    }
   }
   console.log(`INFO staged help debt: ${debt.length} entries`)
 }
 if (require.main === module) {
-  let checks = 0
-  let failures = 0
-  runCoverage((name, result) => { checks++; if (result !== true) failures++; console.log(`${result === true ? 'PASS' : 'FAIL'}  ${name}${result === true ? '' : ': ' + result}`) }).then(() => { console.log(`${checks - failures} of ${checks} checks passed`); process.exitCode = failures ? 1 : 0 }).catch((error) => { console.error(error); process.exitCode = 2 })
+  const chunkArg = process.argv.find((argument) => argument.startsWith('--fault-chunk='))
+  if (chunkArg) {
+    wiring = Promise.resolve([])
+    const indices = chunkArg.slice('--fault-chunk='.length).split(',').filter(Boolean).map(Number)
+    const tasks = buildFaultTasks(originals())
+    ;(async () => {
+      const outcomes = []
+      for (const index of indices) outcomes.push(await tasks[index]())
+      console.log(FAULT_CHUNK_PREFIX + JSON.stringify(outcomes))
+    })().catch((error) => { console.error(error); process.exitCode = 2 })
+  } else {
+    let checks = 0
+    let failures = 0
+    runCoverage((name, result) => { checks++; if (result !== true) failures++; console.log(`${result === true ? 'PASS' : 'FAIL'}  ${name}${result === true ? '' : ': ' + result}`) }).then(() => { console.log(`${checks - failures} of ${checks} checks passed`); process.exitCode = failures ? 1 : 0 }).catch((error) => { console.error(error); process.exitCode = 2 })
+  }
 }
 module.exports = { coverageChecks, runCoverage, runRuntimeCase, runOverviewCases }

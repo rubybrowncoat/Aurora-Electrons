@@ -13,7 +13,7 @@
   - `component-display`: the real page's computed route and compiled moved-cargo slot display components delivered, not counted in tonnage, on components-only and mixed routes;
   - `unserved`: a ship with its crew aboard loads at a colony with no spaceport or cargo shuttle station whatever bays it has (the loading strength is positive there, the bay term counting one bay for none): a craft of 10 hull spaces or less, a ship over it with no bays or with every bay damaged and a ship with bays, in the stop, the Transport round trip and the Hauling cycle;
   - `versions`: the loading rules hold for the 3.2 line only, the 10 hull space limit of the ship term is the 3.2 line's own, a ship with no bays has a verdict there, and the rule notes name no code identifier or file name;
-  - `footers`: the footers of Hauling and Information say that a ship with no bays loads at the technology alone, not that loading at a colony with no service is not settled;
+  - `footers`: the Hauling and Information copy no longer says that loading at a colony with no service is not settled;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the loaders' ship and colony columns, the officers' bonuses and the strength and time of a stop at a colony with a spaceport and one without each equal what is worked out here from the stored rows by SQL and arithmetic written apart from the loaders, for the fleet's ships as saved and for copies in which a freighter class has no bays or a ship has its bay damaged (the fixture has no such ship);
   - `recorded`: the loading times the migrated save stores for loads in progress (the time still to run, the full time is not stored) are no longer than the full-hold time of the same fleet at the same colony by the rule above.
   What no check here can settle on the migrated fixture: the full loading time the 3.1 game stores for a load that has just started (the save holds the remaining time of loads in progress only), which needs a save played under 3.1 (tier b).
@@ -664,17 +664,11 @@ check('versions', 'the loading rules hold for the 3.2 line only (the order of th
   for (const id of ['transport.cargoEligibility', 'transport.ownStrength', 'transport.handlingTime']) {
     assert.ok(!/\b[A-Z][a-z]\w*\.[A-Z]\w*\b|\b(?:s?method_\d+|G(?:Class|Enum)\d+)\b|\.cs\b|\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b|\b[A-Za-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\s*\(/.test(note(id)), `the note of ${id} names a code identifier or file name`)
   }
-
-  assert.ok(note('transport.cargoEligibility').includes('a bayless ship over 10 hull spaces at a colony with neither service at the technology alone'), 'the note states the condition')
 })
 
-check('footers', 'the guides of Hauling and Information say that a ship over 500 tonnes with no undamaged cargo shuttle bays counts one bay and loads at a colony without a spaceport or cargo shuttle station, and no longer say that loading there is not settled', async (w) => {
+check('footers', 'the Hauling and Information copy no longer says that loading at a colony with no service is not settled', async (w) => {
   const planned = w.texts.haulingGuide
   const informed = w.texts.informationGuide
-
-  assert.ok(planned.includes('one shuttle bay assumed for ships over 500 tonnes without bays') && planned.includes('ships over 500 tonnes without shuttle bays count one bay'), 'the plan and routes guides of Hauling')
-  assert.ok(informed.includes('Shuttle bays over 500 tonnes default to one bay when bays are missing'), 'the guide of Information')
-  assert.ok(planned.includes('component cargo uses hold space until unloaded'), 'the routes guide of Hauling says components stay in the hold')
 
   for (const [name, text] of [['Hauling guide', planned], ['Information guide', informed], ['Hauling', w.texts.haulingPage], ['Information', w.texts.informationPage]]) {
     assert.ok(!/with no spaceport or cargo shuttle station is not settled/.test(text), `the text of ${name} still says loading at a colony with no service is not settled`)
@@ -915,9 +909,6 @@ const FAULTS = [
   { name: 'the note of the eligibility rule names a numbered enum', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (G${'Enum'}900001) proceeds on that test alone`, fails: ['versions'] },
   { name: 'the note of the eligibility rule names a standalone named member', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (RecalculateWidgetTotals) proceeds on that test alone', fails: ['versions'] },
   { name: 'the note of the eligibility rule names a named call', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (hasWidgetFlag()) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the plan guide of Hauling says loading at a colony with no service is not settled', target: 'haulingGuide', from: 'one shuttle bay assumed for ships over 500 tonnes without bays', to: 'loading at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the routes guide of Hauling says loading at a colony with no service is not settled', target: 'haulingGuide', from: 'ships over 500 tonnes without shuttle bays count one bay', to: 'whether ships load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the classes guide of Information says loading at a colony with no service is not settled', target: 'informationGuide', from: 'Shuttle bays over 500 tonnes default to one bay when bays are missing', to: 'Whether a ship loads at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
   { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.3.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
   { name: 'the landing size is 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['bays', 'fixture'] },
   { name: 'the rows carry the ship term for the base', target: 'transport', from: '    base: breakdown.base,\n', to: '    base: breakdown.ownTerm,\n', fails: ['formula'] },

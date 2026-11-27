@@ -4,18 +4,18 @@ export const MAP_TOPICS = admitTopics('map', [
   {
     id: 'map.toolbar',
     title: 'Map layers, layout, and actions',
-    subtitle: 'Find systems, switch colours and borders, arrange positions, tag bodies, or save map coordinates.',
+    subtitle: 'Find systems, switch colours and borders, arrange positions, filter by body tag, or save map coordinates.',
     cards: [
       {
         title: 'Find, Colour by, Borders, and Tag',
-        body: 'Find centres on a known system, Colour by shades systems by survey progress, colonies, habitability, stars, sectors, alien control, clusters, distance, or discovery era, Borders outlines regions or networks, and Tag marks bodies.',
-        detail: 'Discovery era shows the year slider when systems were discovered after game start. Tag highlights systems holding a tagged planet, moon, asteroid, or comet; ruins and ancient constructs also require a completed body survey.',
+        body: 'The map can be centred on a known system with [[ui:Find]]. [[ui:Colour by]] shades the systems by survey progress, [[ui:Colonies]], [[ui:Habitability]], [[ui:Star type]], [[ui:Sectors]], [[ui:Alien control]], [[ui:Clusters]], distance or [[ui:Discovery era]], and [[ui:Borders]] outlines groups such as [[ui:Sectors]] and [[ui:Stabilised networks]]. [[ui:Tag]] picks out the systems that hold a body with the chosen tag.',
+        detail: '[[ui:Discovery era]] shows the year slider when systems were discovered after game start. [[ui:Tag]] highlights systems holding a tagged planet, moon, asteroid, or comet; ruins and ancient constructs also require a completed body survey.',
         anchor: 'map.toolbar.layers',
       },
       {
         title: 'Arrange, Free layout, Revert, Recovery, and Save positions',
-        body: 'Rebuild or tidy positions with Arrange, drag or scramble nodes with Free layout, restore saved game coordinates with Revert, open the Recovery ledger, or write adjusted coordinates back to the save.',
-        detail: 'Pin in place locks individual systems before arranging. Clustering keeps multi-selected systems together when arranging, and Save positions is the only action that modifies the save file.',
+        body: '[[ui:Rebuild]] or [[ui:Tidy]] positions with [[ui:Arrange]], apply [[ui:Forces]] or [[ui:Scramble]] from [[ui:Free layout]], restore saved game coordinates with [[ui:Revert]], open the [[ui:Recovery ledger]], or write adjusted coordinates back to the save.',
+        detail: '[[ui:Pin in place]] locks individual systems before arranging. Clustering keeps multi-selected systems together when arranging, and [[ui:Save positions]] is the only action that modifies the save file.',
         anchor: 'map.toolbar.actions',
       },
     ],
@@ -28,26 +28,26 @@ export const MAP_TOPICS = admitTopics('map', [
     cards: [
       {
         title: 'Map legend and era filter',
-        body: 'Read active layer shades, colony rings, and link types from the legend; bracketed counts count systems for most entries, links for stabilised endpoints, jumps or distance on Far, and years on Found first or last.',
-        detail: 'System marker size blends colony count and stored population, falling back to colony count alone when population is missing. Discovery era adds the year slider when systems were found after the start year.',
+        body: 'Read active layer shades, colony rings, and link types from the legend; a number in brackets counts systems for most entries, links for stabilised endpoints, jumps or distance on [[ui:Far]], and years on [[ui:Found first]] or [[ui:Found last]].',
+        detail: 'System marker size blends colony count and stored population, falling back to colony count alone when population is missing. [[ui:Discovery era]] adds the year slider when systems were found after the start year.',
         anchor: 'map.galaxy.legend',
       },
       {
-        title: 'Galactic canvas and view controls',
-        body: 'Systems start at their saved galactic map positions until Arrange, Free layout, or dragging moves them locally; Shift-click or Shift-drag selects multiple systems, right-click opens quick actions, and Shift-wheel zooms faster.',
-        detail: 'Quick actions jump to Minerals, Colonization Planner, Pin, or System view. Centre, Fit, Lock, and Export as PNG adjust or save the viewport image, while Revert discards unsaved moves.',
+        title: 'The map and its view controls',
+        body: 'Systems start at their saved galactic map positions until [[ui:Arrange]], [[ui:Free layout]], or dragging moves them locally; Shift-click or Shift-drag selects multiple systems, right-click opens quick actions, and Shift-wheel zooms faster.',
+        detail: 'The quick actions open [[ui:Minerals]] or [[ui:Colonization Planner]] for the selection, pin or unpin it, or open [[ui:System view]] for a single system. The buttons at the top right of the map centre on the capital or selected system, [[ui:Fit the map]], lock dragging, or [[ui:Export as PNG]]; [[ui:Revert]] discards unsaved moves.',
         anchor: 'map.galaxy.canvas',
       },
       {
         title: 'System and multi-select side panel',
-        body: 'Review survey shares, colonies, stars, ruins, wrecks, formations, and links for the selected system, or use Pin in place and Make a cluster separately when multiple systems are selected.',
-        detail: 'A system joins at most one cluster at a time, and clusters drop when reduced to a single member. Remote ground formations count units stationed at no colony of the race, and body tags stay tied to one specific body id.',
+        body: 'Review survey shares, colonies, stars, ruins, wrecks, formations, and links for the selected system, or use [[ui:Pin in place]] and [[ui:Make a cluster]] when multiple systems are selected.',
+        detail: 'A system belongs to one cluster at a time, and a cluster left with one system ends. Remote ground formations are those stationed at no colony of the race, and a body tag stays with its body.',
         anchor: 'map.galaxy.side',
       },
       {
         title: 'Show markers and name hierarchy',
-        body: 'Open Show on the map to add indicators for habitable worlds, ruins, constructs, rifts, wrecks, ships, shipyards, waypoints, remote formations, contacts, flags, tagged bodies, danger, or discovery dates.',
-        detail: 'Dim systems with none fades unmarked systems to highlight tracked features, and Hierarchy switches system label emphasis between Restrained and Emphasised.',
+        body: 'Open the binoculars button under the map to add indicators for [[ui:Habitable worlds]], [[ui:Ruins]], [[ui:Ancient constructs]], [[ui:Aether rifts]], [[ui:Wrecks]], [[ui:Ships]], [[ui:Shipyards]], [[ui:Waypoints]], [[ui:Remote ground formations]], [[ui:Alien contacts now]], [[ui:System flags]], [[ui:Tagged bodies]], [[ui:Danger and protection]], or [[ui:Discovery date]].',
+        detail: '[[ui:Dim systems with none of these]] fades the systems that have none of the chosen markers. Under [[ui:Hierarchy]], [[ui:Restrained]] lets links, grid dots and the names of systems with nothing to report recede, and [[ui:Emphasised]] draws them at full contrast.',
         anchor: 'map.galaxy.tracker',
       },
     ],
@@ -56,12 +56,12 @@ export const MAP_TOPICS = admitTopics('map', [
   {
     id: 'map.system-view',
     title: 'System view',
-    subtitle: 'Inspect a single system starfield, planetary orbits, and charted jump points.',
+    subtitle: 'Inspect one system: its stars, the orbits of its planets and its charted jump points.',
     cards: [
       {
         title: 'Orbits, jump markers, and navigation',
-        body: 'Wheel zoom and drag pan the system map, left-click snaps to a body or marker, and right-click on a named explored jump point switches directly to the destination system.',
-        detail: 'Orange markers are explored jump points, red markers are unexplored jump points, and a square outline indicates a stabilised jump gate. The Hierarchy setting from the galaxy map controls orbit line weight and label scale.',
+        body: 'The wheel zooms the system map and a drag pans it. A left-click centres the view on a body or marker, and a right-click on an explored jump point opens the system it leads to.',
+        detail: 'Explored and unexplored jump points are drawn in two colours, orange and red in most appearances, and a square outline marks a stabilised jump point. The [[ui:Hierarchy]] setting from the galaxy map controls orbit line weight and label scale.',
         anchor: 'map.system-view.canvas',
       },
     ],
@@ -70,18 +70,18 @@ export const MAP_TOPICS = admitTopics('map', [
   {
     id: 'map.recovery',
     title: 'Recovery ledger',
-    subtitle: 'Track local review statuses for life pods and wrecks across known systems.',
+    subtitle: 'Keep a status for each life pod and wreck in the known systems.',
     cards: [
       {
         title: 'Observation toggle and filters',
-        body: 'Filter pods and wrecks by kind, ownership, or kept status, or enable Observe life pods and wrecks to record which captures first saw each object at its present anchor and details.',
-        detail: 'Statuses and observation records are stored locally in the app branch record and issue no orders to the save. Observed since marks the earliest capture in the current branch span; a branch fork begins a new span.',
+        body: 'The list can be filtered by kind, by owner and by status. With [[ui:Observe life pods and wrecks]] on, the pods and wrecks are recorded at each capture, so a row can say since when it has been seen where it is and as it is.',
+        detail: 'Statuses and observation records are stored locally on the active branch without modifying the save. Observed since marks the earliest capture in the current branch span; a branch fork begins a new span.',
         anchor: 'map.recovery.controls',
       },
       {
         title: 'Ledger status tracking and object identity',
-        body: 'Assign Pending, Acknowledged, or Personal status per row; items missing from later saves remain listed as no longer observed with their kept status intact.',
-        detail: 'Wreck cargo contents and pod life-support durations are not read, partial wrecks after incomplete collection remain listed, and pods with only officers aboard read as no crew with officer count. Objects anchored to a body or Lagrange point track by anchor.',
+        body: 'Assign [[ui:Pending]], [[ui:Acknowledged]], or [[ui:Personal recovery]] status per row; items missing from later saves remain listed as no longer observed with their kept status intact.',
+        detail: 'What a wreck holds and how long a pod\'s life support lasts are not read. A wreck that a salvage left partly emptied stays listed, and a pod with only officers aboard is shown as no crew, with its number of officers. A pod or wreck tied to a body or a Lagrange point is identified by that point, not by where it is now.',
         anchor: 'map.recovery.table',
       },
     ],

@@ -19,7 +19,7 @@ registerRule({
   units: '×',
   verification: 'estimated',
   structure: ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_DamagedComponent', 'FCT_CommanderBonuses.BonusValue'],
-  note: 'A ship with an undamaged jump point stabilisation module takes 2 minus its captain\'s Production bonus times as long, and Class Crew / Current Crew times as long again while short of crew. Uncrewed ships are skipped and contribute nothing to the time; the captain bonus scaling is estimated.',
+  note: 'A ship with an undamaged jump point stabilisation module has its time multiplied by 2 minus its captain\'s Production bonus, and again by Class Crew / Current Crew while it is short of crew. Uncrewed ships are skipped and contribute nothing to the time; the captain bonus scaling is estimated.',
 })
 
 registerRule({
@@ -28,7 +28,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Mass', 'lagrange.stabilisationMultiplier'],
-  note: '60 / the square root of the body\'s mass in Earth masses months of 30 days, times the quickest usable ship\'s multiplier, and capped at 2,147,483,647 seconds (24,855.13 days), the largest duration the game\'s 32-bit integer time can hold. The trip to the body is left out.',
+  note: '60 months of 30 days divided by the square root of the body\'s mass in Earth masses, times the quickest usable ship\'s multiplier, and capped at 2,147,483,647 seconds (24,855.13 days), the largest duration the game\'s 32-bit integer time can hold. The trip to the body is left out.',
   assumptions: ['the quickest usable ship does the work', 'the trip to the body takes no time'],
 })
 
@@ -119,7 +119,7 @@ export const bestStabilisation = (rows) => {
     return { ship: best, result: best.result }
   }
 
-  return { ship: best, result: combine({ rule, parts: { ship: best.result }, compute: ({ ship }) => ship, assumptions: [`${unknown === 1 ? 'a ship' : `${unknown} ships`} whose crew is not in the save ${unknown === 1 ? 'is' : 'are'} left out, though quicker`] }) }
+  return { ship: best, result: combine({ rule, parts: { ship: best.result }, compute: ({ ship }) => ship, assumptions: [`${unknown === 1 ? 'a ship' : `${unknown} ships`} whose crew is not in the save ${unknown === 1 ? 'is' : 'are'} left out and may be quicker`] }) }
 }
 
 // Days to stabilise a body of `mass` Earth masses with the quickest ship's multiplier (`bestStabilisation`'s result), capped at the game's 2,147,483,647 seconds (3.1) so that a very short crew or a tiny body gives the cap and never a figure that overflows. A mass that is missing or not above 0 gives no time, and so does a multiplier that is unavailable; the result then lists every missing input.

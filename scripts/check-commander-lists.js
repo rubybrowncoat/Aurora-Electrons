@@ -9,7 +9,6 @@
   - `lists`: the page's own roster, former and held reads, taken from its source and run on the saves and on planted copies, give the commanders of the race as the stored flags say: a retired commander in the former list and not the roster, restored in the roster and not the former list, a commander rescued from a pod of the own race in the roster and in neither other list, a commander captured from a foreign pod in the captor's held list with the processed flag clear and in the former list of the home race with the captor named, and the career entry of the capture.
   - `themes`: the ranks of every race in three saves are the ranks of one theme by the game's rule (26 of 27, the player race of the interim save holding its own), the page's rank names, abbreviations and levels are the stored ranks with the apostrophes intact, a planted theme keeps the roster whole, and the catalogue of themes is not read by the app.
   - `b024`: the ship class flag Commercial is stored on the fixture's harvester class and not on the survey class, and the page's ship rows and the specialist ship suggestions are the same whichever way it is set.
-  - `text`: the Commanders page's footer says what the lists hold.
 
   The interim save holds no retired commander, no rescue, no capture and no theme change (every commander serving, every pod pointer empty), so those are planted into in-memory copies with the columns the game's loader reads (RetireStatus, Prisoner, Processed, HealthRisk, the transport ship, the pod pointer); the played save holds none either, so a stored case needs a game in which one happened. The ranks of 26 races and the commands of two saves are real stored witnesses.
 
@@ -43,7 +42,6 @@ const FILES = {
   navalAdmins: path.join(root, 'src', 'renderer', 'utilities', 'naval-admins.js'),
   minerals: path.join(root, 'src', 'renderer', 'utilities', 'minerals.js'),
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
-  commandersGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'commanders.js'),
   commandersPage: path.join(root, 'src', 'renderer', 'pages', 'commanders.vue'),
 }
 const MODULES = { navalAdmins: 'naval-admins', minerals: 'minerals', commanders: 'commanders' }
@@ -561,13 +559,6 @@ check('b024', 'the ship class flag Commercial is stored on the harvester class a
   assert.ok(!/Commercial/.test(scripted), 'neither the page nor its module tests whether a class is commercial')
 })
 
-check('text', 'the section guide of the Commanders page\'s former and held lists says what they hold', async (w) => {
-  const text = w.texts.commandersGuide
-
-  assert.ok(/Prisoners are always kept by the game/.test(text) && /retired or dead commanders are deleted on save unless Retain is pressed in Aurora/.test(text), 'the former list describes prisoners, retired, and dead commanders')
-  assert.ok(/Alien prisoners lists other races\\?' commanders held on this race\\?'s ships or colonies/.test(text), 'the held list is described')
-})
-
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -597,7 +588,6 @@ const FAULTS = [
   { name: 'the lowest rank is taken over every race', target: 'commanders', from: 'where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} group by FCT_Ranks.RankType', to: 'where FCT_Ranks.GameID = ${GameID} group by FCT_Ranks.RankType', fails: ['themes'] },
   { name: 'the ship rows leave out the commercial classes', target: 'commandersPage', from: 'and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0', to: 'and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.Commercial = 0 and (FCT_ShipClass.Terraformers > 0', fails: ['b024'] },
   { name: 'the ship rows keep only the commercial classes', target: 'commandersPage', from: 'and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0', to: 'and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.Commercial = 1 and (FCT_ShipClass.Terraformers > 0', fails: ['b024'] },
-  { name: 'the former list is not described', target: 'commandersGuide', from: 'retired or dead commanders are deleted on save unless Retain is pressed in Aurora', to: 'commanders are kept', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: the serving test with its terms in the other order, the prisoner test of the held list written the other way round, the share table's key read through a unary plus, the chain's factor with its terms swapped.

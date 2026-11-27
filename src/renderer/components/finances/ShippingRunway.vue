@@ -129,7 +129,7 @@
           </tr>
         </tbody>
       </v-simple-table>
-      <div class="caption text--secondary mt-1">{{ financeNotices.cap }} {{ financeNotices.spread }}</div>
+      <div class="caption text--secondary mt-1" data-guide-notice>{{ financeNotices.cap }} {{ financeNotices.spread }}</div>
       <div v-for="row in rows.filter((item) => item.exhaustion.value === null)" :key="row.id" class="caption warning--text" data-scenario-gap>{{ row.label }}: {{ limitationText(row.exhaustion) }}</div>
 
       <div class="mt-3">Break-even running cost of government transports: <span class="font-weight-medium">{{ money(model.breakEven.value) }}</span> a year<provenance-mark :result="model.breakEven" label /></div>

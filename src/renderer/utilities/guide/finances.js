@@ -12,11 +12,11 @@ export const FINANCE_TOPICS = admitTopics('finances', [
   {
     id: 'finances.cycles',
     title: 'Income and spending',
-    subtitle: 'Track net income and spending across individual production cycles.',
+    subtitle: 'Track income, spending and the net change in each production cycle.',
     cards: [
       {
         title: 'Cycle view',
-        body: 'Switch between the bar chart and the sortable table to inspect income, spending, and net balance per cycle.',
+        body: 'Switch between the bar chart and the sortable table to inspect income, spending, and net change per cycle.',
         detail: 'Bars above zero are income and bars below zero are spending; the line shows net change per cycle.',
         anchor: 'finances.cycles.view',
       },
@@ -30,8 +30,8 @@ export const FINANCE_TOPICS = admitTopics('finances', [
     cards: [
       {
         title: 'Annual rates and shares',
-        body: 'Compare each category within its own side (income or spending); percentage shares are relative to that side\'s total.',
-        detail: 'Categories follow the game\'s own income and spending classification, with engineering, ordnance, ground unit projects, and Lost to Independence counted as spending. Shorter logs than a year scale up to a 365-day rate.',
+        body: 'Compare each category within its own side ([[ui:Income]] or [[ui:Spending]]); percentage shares are relative to that side\'s total.',
+        detail: 'Categories follow the game\'s own income and spending classification, with engineering, ordnance, ground unit projects, and Lost to Independence counted as spending. A log shorter than a year is scaled up to a 365-day rate.',
       },
     ],
     terms: ['wealth'],
@@ -44,7 +44,7 @@ export const FINANCE_TOPICS = admitTopics('finances', [
       {
         title: 'Reconstructed balance',
         body: 'Trace earlier balances worked backward from the current treasury using each logged cycle\'s net change.',
-        detail: 'Because Aurora does not store past treasury totals, this series reflects logged flows only. Unlogged transfers or treasury caps are captured in Treasury against the log.',
+        detail: 'Because Aurora does not store past treasury totals, this series reflects logged flows only. Unlogged transfers or treasury caps are captured in [[ui:Treasury against the log]].',
       },
     ],
     terms: ['wealth'],
@@ -57,19 +57,19 @@ export const FINANCE_TOPICS = admitTopics('finances', [
       {
         title: 'Spotting unlogged movements',
         body: 'Subtracting logged net change from the change between two snapshots leaves any unlogged residual.',
-        detail: 'A residual of 0 means the wealth log accounts for the full treasury change across that span, while a dash marks a snapshot missing verified branch history. Differences come from off-log events such as treasury caps or manual transfers without attributing a cause.',
+        detail: 'A residual of 0 means the wealth log accounts for the full treasury change across that span, while a dash marks a span that cannot be compared, for the reason given under [[ui:What the log holds]]. A residual comes from something the log does not hold, such as a treasury cap or a manual transfer, and the table does not say which.',
       },
     ],
     terms: ['snapshot', 'wealth'],
   },
   {
     id: 'finances.payouts',
-    title: 'Civilian payouts',
+    title: 'Civilian shipping-line payouts',
     subtitle: 'Published shipping-line payout rates alongside logged civilian wealth flows.',
     cards: [
       {
         title: 'Worked estimate',
-        body: 'Enter a cargo category, units carried, and loaded distance to preview the gross fare and what the line receives after tax, separate from logged spending totals.',
+        body: 'Enter a [[ui:Category]], [[ui:Units carried]], and [[ui:One-way loaded distance, billion km]] to preview the gross fare and what the line receives after tax, separate from logged spending totals.',
         detail: 'Shipping-line tax comes out of the gross fare before payout, and computer-run empires pay lines half of the remainder. The table below lists logged civilian flows separately without assuming which category carries payouts.',
         anchor: 'finances.payouts.estimate',
       },
@@ -83,13 +83,13 @@ export const FINANCE_TOPICS = admitTopics('finances', [
     cards: [
       {
         title: 'Scenario assumptions',
-        body: 'Adjust contract pause length, future tax rate, government running costs, and new contracts to build what-if alternatives without modifying the save.',
+        body: 'Adjust [[ui:Contracts paused, years]], [[ui:Future shipping tax, %]], [[ui:Government transports, running cost per year]], and new contracts to set up the scenarios.',
         anchor: 'finances.shipping.assumptions',
       },
       {
         title: 'Compare scenarios',
-        body: 'Compare each alternative against the baseline No change runway and non-shipping obligations.',
-        detail: 'Calculations assume the current saved shipping-line tax rate held across the window. No change matches the Finances tiles runway; Net now and Net later cover the first lasting stretch and final stretch. Break-even running cost equals logged contracts minus paired tax, balances below zero are past exhaustion, and civilian harvester fuel sales stay separate from shipping taxes.',
+        body: 'Compare each scenario with the [[ui:No change]] row and with the budget obligations that are not shipping.',
+        detail: 'Calculations assume the current saved shipping-line tax rate held across the window. [[ui:No change]] is the runway shown in the tiles at the top of the page. [[ui:Net now per year]] is the yearly net straight away, and [[ui:Net later per year]] is the yearly net once paused contracts resume or new contracts start. The break-even running cost is the logged contracts less the tax paired with them. A balance below zero is past the point where the treasury runs out. Income from civilian fuel sales is not a shipping tax and is listed apart.',
         anchor: 'finances.shipping.scenarios',
       },
     ],

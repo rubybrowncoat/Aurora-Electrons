@@ -16,12 +16,12 @@
     <ol v-else v-guide-anchor="'routes.stops.items'" class="stop-list__items">
       <li v-for="row in rows" :key="`${row.index}:${row.key}`" class="stop" :class="{ 'stop--over': overIndex === row.index && dragIndex !== row.index, 'stop--dragging': dragIndex === row.index }" draggable="true" @dragstart="dragStart($event, row.index)" @dragover.prevent="overIndex = row.index" @drop.prevent="drop(row.index)" @dragend="dragEnd">
         <div class="stop__main">
-          <help-tooltip text="Drag to reorder"><template #activator="{ on, attrs }"><v-icon small class="stop__handle" v-bind="attrs" v-on="on">mdi-drag-vertical</v-icon></template></help-tooltip>
+          <help-tooltip prose="Drag to reorder" dedicated><template #activator="{ on, attrs }"><v-icon small class="stop__handle" v-bind="attrs" v-on="on">mdi-drag-vertical</v-icon></template></help-tooltip>
           <span class="stop__number">{{ row.index + 1 }}</span>
           <v-icon small class="stop__icon">{{ row.place ? row.place.icon : 'mdi-help-circle-outline' }}</v-icon>
           <place-picker :label="`Change stop ${row.index + 1}`" :groups="groups" @need="(id) => $emit('need', id)" @pick="(place) => $emit('replace', row.index, place)">
             <template #activator="{ on: pickOn, attrs: pickAttrs }">
-              <help-tooltip text="Change this stop">
+              <help-tooltip prose="Change this stop">
                 <template #activator="{ on: tipOn, attrs: tipAttrs }">
                   <button type="button" class="stop__name" :aria-label="`Change stop ${row.index + 1}, ${titleOf(row)}`" v-bind="{ ...pickAttrs, ...tipAttrs }" v-on="mergeListeners(pickOn, tipOn)">
                     <span class="stop__title" :class="{ 'warning--text': row.status === 'missing' }">{{ titleOf(row) }}</span>
@@ -32,14 +32,14 @@
             </template>
           </place-picker>
           <span class="stop__actions">
-            <help-tooltip text="Move up" :disabled="row.index === 0"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === 0" :aria-label="`Move ${titleOf(row)} up`" data-action="up" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn></template></help-tooltip>
-            <help-tooltip text="Move down" :disabled="row.index === rows.length - 1"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === rows.length - 1" :aria-label="`Move ${titleOf(row)} down`" data-action="down" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn></template></help-tooltip>
+            <help-tooltip prose="Move up" :disabled="row.index === 0"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === 0" :aria-label="`Move ${titleOf(row)} up`" data-action="up" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn></template></help-tooltip>
+            <help-tooltip prose="Move down" :disabled="row.index === rows.length - 1"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === rows.length - 1" :aria-label="`Move ${titleOf(row)} down`" data-action="down" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn></template></help-tooltip>
             <place-picker :label="`Add a stop after ${titleOf(row)}`" :groups="groups" @need="(id) => $emit('need', id)" @pick="(place) => $emit('insert', row.index + 1, place)">
               <template #activator="{ on: pickOn, attrs: pickAttrs }">
-                <help-tooltip text="Add a stop after this one"><template #activator="{ on: tipOn, attrs: tipAttrs }"><v-btn icon x-small :aria-label="`Add a stop after ${titleOf(row)}`" v-bind="{ ...pickAttrs, ...tipAttrs }" v-on="mergeListeners(pickOn, tipOn)"><v-icon small>mdi-plus-circle-outline</v-icon></v-btn></template></help-tooltip>
+                <help-tooltip prose="Add a stop after this one"><template #activator="{ on: tipOn, attrs: tipAttrs }"><v-btn icon x-small :aria-label="`Add a stop after ${titleOf(row)}`" v-bind="{ ...pickAttrs, ...tipAttrs }" v-on="mergeListeners(pickOn, tipOn)"><v-icon small>mdi-plus-circle-outline</v-icon></v-btn></template></help-tooltip>
               </template>
             </place-picker>
-            <help-tooltip text="Remove"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Remove ${titleOf(row)}`" v-bind="attrs" v-on="on" @click="$emit('remove', row.index)"><v-icon small>mdi-close</v-icon></v-btn></template></help-tooltip>
+            <help-tooltip prose="Remove"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Remove ${titleOf(row)}`" v-bind="attrs" v-on="on" @click="$emit('remove', row.index)"><v-icon small>mdi-close</v-icon></v-btn></template></help-tooltip>
           </span>
         </div>
         <div v-if="row.leg" class="stop__leg caption">

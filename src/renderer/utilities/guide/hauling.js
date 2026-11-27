@@ -8,14 +8,14 @@ export const HAULING_TOPICS = admitTopics('hauling', [
     cards: [
       {
         title: 'Avoid and Fill reserves switches',
-        body: 'Toggle Fill reserves to count colony mineral shortages below saved reserves alongside queue shortfalls, or set Avoid options to route planned hauls around hazardous systems.',
-        detail: 'Avoid supports three settings: dangerous systems, alien-held systems, and no auto-route systems. Systems cut off by Avoid are listed under unmet shortages; repeating routes below follow saved fleet orders and ignore Avoid settings.',
+        body: 'Switch on [[ui:Fill reserves]] to count what a colony lacks of its reserve as well as what its queue needs, or set [[ui:Avoid]] to route planned hauls around hazardous systems.',
+        detail: '[[ui:Avoid]] supports three settings: [[ui:Avoid danger]], [[ui:Avoid alien systems]], and [[ui:Skip "no auto-route" systems]]. Colonies cut off by [[ui:Avoid]] are listed under unmet shortages; repeating routes below follow saved fleet orders and ignore [[ui:Avoid]] settings.',
         anchor: 'hauling.plan.controls',
       },
       {
         title: 'Planned hauls, class timing, and mineral ledger',
-        body: 'Sort planned colony-to-colony hauls by tonnes, jump distance, or best single freighter time, expand a row to compare every freighter class and saved versus moving-body trip times, and track planned arrivals in the embedded mineral reserves ledger below.',
-        detail: 'Colonies are short when industrial and shipyard build, repair, or refit queues need more than current stock plus in-flight packets (and reserve when Fill reserves is on); donors supply stock above reserves and own queues without counting cargo still in holds. Class times assume full holds, top speed, full crew, no damage, logistics bonuses set to 1, two cargo spaces per tonne of mineral, one shuttle bay assumed for ships over 500 tonnes without bays, and jump-capable escorts for non-stabilised gates. Propagated round trips advance circular bodies, moons, and trojans to each arrival across one year, while eccentric bodies (and moons or trojans orbiting an eccentric parent) propagate within one orbit of their last update; the embedded reserves ledger tracks mineral stock day by day and optionally counts planned hauls.',
+        body: 'Sort the planned hauls by [[ui:Tonnes]], by [[ui:Route]] or by [[ui:Best freighter]]. Expand a haul to compare every freighter class, with the round trip on [[ui:Saved positions]] beside the one where the bodies have moved on. Use the ledger under the table to follow the colonies\' minerals day by day, with the planned hauls counted if wanted.',
+        detail: 'A colony is short of a mineral when its industrial projects and its shipyard builds, repairs and refits need more than it holds plus the packets on their way; with [[ui:Fill reserves]] on, it is also short when it holds less than its reserve. A colony gives what it holds above both its reserve and its own queue, and minerals still in a freighter\'s hold are not counted. A class is timed with full holds at top speed, fully crewed and undamaged, with its Logistics bonuses counted as 1. A tonne of mineral takes two tonnes of cargo space, and a ship over 500 tonnes with no shuttle bay counts as having one. At a jump point not stabilised on both sides, a freighter is assumed to have a jump-capable ship with it. The moving-body round trip is worked out over a year, with bodies on circular orbits, moons and trojans placed where they will be at each arrival; a body on an eccentric orbit, or a moon or trojan of one, is moved only within one orbit of its last update. The ledger under the table follows mineral stock day by day and can count the planned hauls.',
         anchor: 'hauling.plan.table',
       },
     ],
@@ -29,7 +29,7 @@ export const HAULING_TOPICS = admitTopics('hauling', [
       {
         title: 'Fleet cycle walk and exclusions',
         body: 'Inspect each repeating fleet route, cycle duration, yearly trips, yearly tonnage or colonists, and fuel use; expand any row for leg distances, slowest-stop loading breakdown, and ship participation.',
-        detail: 'Orders are walked sequentially from each arrival or transit exit, applying minimum-distance destination offsets and separating coincident points by 100 km on both axes, which can differ from Route Finder paths. Loading assumes full loads or order quantities where every ship works together and the slowest ship sets stop time (ships over 500 tonnes without shuttle bays count one bay; component cargo uses hold space until unloaded without counting as freight tonnage). Fleet speed equals the slowest ship under its own power while hangar or towed craft burn zero fuel and contribute no holds. Each jump adds a crew jump-shock draw range with up to 12 hours subpulse retry margin on the upper bound, and propagated timings advance non-offset moving targets over a simulated year (eccentric orbits within one update period) with saved-position cycle times shown beside them.',
+        detail: 'The orders are followed one after another, each leg starting where the last arrival or transit left the fleet. An order with a minimum distance stops that far short of its destination, and a destination at the fleet\'s own position is first moved 100 km on both axes, so the distance can differ from the [[ui:Route Finder & Distances]]\'s path. Loading assumes full loads, or the amounts set on the orders. Every ship works at once and the slowest sets the time of the stop; a ship over 500 tonnes with no shuttle bay counts as having one. Ship components take hold space until they are unloaded but are not counted as freight. The fleet sails at the speed of its slowest ship under its own power, and a ship in a hangar or under tow burns no fuel and adds no holds. After each jump the fleet waits out the jump shock its crews draw; the wait is a range, and the cycle is timed at its longest, up to 12 hours past the moment the shock clears. Where no order has a minimum distance, moving bodies are placed where they will be at each arrival over a year (eccentric orbits within one update period), and the cycle time on the saved positions is shown beside it.',
         anchor: 'hauling.routes.table',
       },
     ],
@@ -42,18 +42,18 @@ export const HAULING_TOPICS = admitTopics('hauling', [
     cards: [
       {
         title: 'Only flagged routes filter',
-        body: 'Switch on Only flagged routes to narrow the table to duplicated, problematic, or low-capacity route groups.',
+        body: 'Switch on [[ui:Only flagged routes]] to narrow the table to the routes that have a flag or are not [[ui:Served]].',
         anchor: 'hauling.coverage.filter',
       },
       {
         title: 'Grouped routes and fleet pacing',
-        body: 'Compare grouped route capacities once per route regardless of fleet count and expand any group to review member fleets, pacing delays, conditional orders, and links.',
-        detail: 'Fleets group by exact saved order path, service, and cargo limits; different order delays form pacing sub-groups within the same route while conditional orders split into separate groups. Template names match by order content because saves store no fleet-to-template link.',
+        body: 'Compare the yearly capacity of each route, which adds up its capable fleets, and expand a route to see its fleets, their pacing, their conditional orders and the related routes.',
+        detail: 'Fleets are on the same route when their saved orders follow the same path with the same service and cargo limits. A different delay on the orders only makes a pacing sub-group within the route, while different conditional orders make a separate route. A route takes the name of an order template when its orders match the template\'s content, because the save does not link a fleet to its template.',
         anchor: 'hauling.coverage.table',
       },
       {
         title: 'Closed non-repeating queues',
-        body: 'Check queues that loop back onto themselves once or for a fixed repeat count below the main table without counting as continuous yearly service.',
+        body: 'Below the main table, check the queues that close on themselves but run once or a fixed number of times; they are never counted as yearly service.',
         anchor: 'hauling.coverage.closed',
       },
     ],
@@ -62,17 +62,17 @@ export const HAULING_TOPICS = admitTopics('hauling', [
   {
     id: 'hauling.desired',
     title: 'Desired routes',
-    subtitle: 'Keep player-defined colony route targets and compare them against observed route capacity.',
+    subtitle: 'Keep a record of the routes wanted between colonies and compare each with what the repeating fleets deliver.',
     cards: [
       {
         title: 'Add desired route records',
-        body: 'Click New desired route to record a source colony, destination colony, cargo type, optional annual tonnage demand, and note inside scenario records.',
+        body: 'Click [[ui:New desired route]] to record the colony the cargo comes from, the colony it goes to, the kind of cargo, an optional yearly demand and a note. The route is kept as a scenario record.',
         anchor: 'hauling.desired.actions',
       },
       {
         title: 'Coverage status against observed routes',
-        body: 'Track whether observed repeating fleets cover each wanted route, how many tonnes per year arrive, and any remaining annual shortfall.',
-        detail: 'Desired routes are local app records and issue no game orders, nor are they derived from stocks or reserves. Unknown repeating cycle times remain unknown rather than uncovered.',
+        body: 'Track whether observed repeating fleets cover each wanted route, how much arrives a year, and any remaining annual shortfall.',
+        detail: 'Desired routes are stored locally without issuing game orders and are independent of colony stocks or reserves. A route whose only matching cycle cannot be worked out is shown as [[ui:Not known]], never as uncovered.',
         anchor: 'hauling.desired.table',
       },
     ],
@@ -85,7 +85,7 @@ export const HAULING_TOPICS = admitTopics('hauling', [
     cards: [
       {
         title: 'Colony unload credits',
-        body: 'Identify which colonies rely most on repeating freight; each unload order credits the colony with whatever cargo the fleet carries upon arrival across every unload stop.',
+        body: 'Identify which colonies rely most on repeating freight; each unload order credits the colony with whatever cargo the fleet carries upon arrival.',
       },
     ],
     terms: ['ton', 'estimated-output'],
@@ -93,7 +93,7 @@ export const HAULING_TOPICS = admitTopics('hauling', [
   {
     id: 'hauling.classes',
     title: 'Freighter classes',
-    subtitle: 'Compare single-ship hauling benchmarks across designed freighter classes.',
+    subtitle: 'Compare what one ship of each freighter class carries, how far it goes in a year and the fuel it burns.',
     cards: [
       {
         title: 'Per-ship yearly benchmarks',

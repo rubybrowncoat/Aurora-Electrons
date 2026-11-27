@@ -56,7 +56,7 @@
         </template>
         <template #[`item.status`]="{ item }">
           <v-btn-toggle :value="item.status" mandatory dense :data-recovery-status="item.key" :data-recovery-status-value="item.status" @change="(value) => choose(item, value)">
-            <help-tooltip v-for="option in kept" :key="option.value" :text="option.hint"><template #activator="{ on, attrs }"><v-btn :value="option.value" x-small :disabled="busy" :data-status-option="option.value" v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
+            <help-tooltip v-for="option in kept" :key="option.value" :prose="option.hint"><template #activator="{ on, attrs }"><v-btn :value="option.value" x-small :disabled="busy" :data-status-option="option.value" v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
           </v-btn-toggle>
         </template>
         <template #[`item.observed`]="{ item }">
@@ -74,14 +74,14 @@
         <div v-for="item in group.items" :key="item.key" class="recovery-ledger__entry py-1" :data-recovery-entry="item.key" :data-recovery-state="item.state" :data-recovery-entry-status="item.status">
           <div class="font-weight-medium" data-recovery-headline>{{ item.headline }}</div>
           <div class="caption" data-recovery-entry-label>{{ item.label }} in {{ item.systemName || 'a system' }}. Status: {{ statusText[item.status] }}.</div>
-          <div class="caption text--secondary" data-recovery-entry-detail>{{ item.detail }}</div>
+          <div class="caption text--secondary" data-recovery-entry-detail><ui-prose v-if="Array.isArray(item.detail)" :text="item.detail" /><template v-else>{{ item.detail }}</template></div>
           <div v-if="item.holder" class="caption text--secondary" data-recovery-holder>The id now names: {{ item.holder }}.</div>
           <v-btn x-small text color="primary" :disabled="busy" data-recovery-remove @click="remove(item)">Remove the status</v-btn>
         </div>
       </div>
       <div v-if="view.notes.length" class="px-4 caption text--secondary" data-recovery-notes>{{ view.notes.length }} {{ view.notes.length === 1 ? 'status' : 'statuses' }} written by another version of the app or not valid {{ view.notes.length === 1 ? 'is' : 'are' }} not listed.</div>
 
-      <div class="px-4 pb-3 pt-2 caption text--secondary">A field the race cannot see is shown as Unknown.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose text="A field the race cannot see is shown as [[ui:Unknown]]." /></div>
     </template>
   </v-card>
 </template>
@@ -90,6 +90,7 @@
 import countFormat from '../../mixins/count-format'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import { linkTo } from '../../utilities/deep-links'
@@ -97,6 +98,7 @@ import { bytesText, durationText } from '../../utilities/history'
 import { gameDateText } from '../../utilities/history-milestones'
 import { observationEstimate } from '../../utilities/observations'
 import { lastCaptureLine, observationText } from '../../utilities/observation-view'
+import { parseLabelRefs } from '../../utilities/label-ref'
 import { roundToDecimal } from '../../utilities/math'
 import { ageOf, classTextOf, GROUP_TEXT, GROUPS, IDENTITY_TEXT, labelOf, placeKeyOf, removeStatus, setStatus, STATE_TEXT, STATUS_HINT, STATUS_ORDER, STATUS_TEXT, survivorsText } from '../../utilities/recovery-ledger'
 
@@ -109,7 +111,7 @@ const messageOf = (error) => (error && error.message ? error.message : String(er
 // The life pods and the wrecks of the systems the race knows with the status the player keeps for each (utilities/recovery-ledger.js). `view` is what the host's `recoveryView` gives; the read behind it is the host's, with its own loading, failure and Retry. The statuses are written here, to the host's repository, and the host is told by `changed`.
 export default {
   name: 'RecoveryLedger',
-  components: { HelpTooltip, LoadState, PageLink, SectionGuide },
+  components: { HelpTooltip, LoadState, PageLink, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     // The read's state `{ loading, failed, error }`, and what it gave once in (null until then).
@@ -300,6 +302,7 @@ export default {
       const entry = row.entry
       const stamp = entry.observed ? `When the status was kept, the app had observed it up to ${this.observedDate(entry.observed.last)}.` : 'The app had not observed it when the status was kept.'
       const headline = group === GROUPS.GONE ? 'No longer observed' : group === GROUPS.REVIEW ? 'Needs review' : group === GROUPS.UNREAD ? 'Not checked' : 'Kept at a later game time'
+      const detail = group === GROUPS.GONE ? `${STATE_TEXT.gone} ${stamp}` : group === GROUPS.AHEAD ? STATE_TEXT.ahead : STATE_TEXT[entry.state] || STATE_TEXT.unverified
 
       return {
         key: row.key,
@@ -308,7 +311,7 @@ export default {
         headline,
         label: entry.ref.label,
         systemName: entry.ref.systemName,
-        detail: `${group === GROUPS.GONE ? STATE_TEXT.gone : group === GROUPS.AHEAD ? STATE_TEXT.ahead : STATE_TEXT[entry.state] || STATE_TEXT.unverified} ${group === GROUPS.GONE ? stamp : ''}`.trim(),
+        detail: detail === STATE_TEXT.reused ? parseLabelRefs(STATE_TEXT.reused) : detail,
         holder: row.current ? labelOf(row.current, this.count) : '',
         entry,
       }

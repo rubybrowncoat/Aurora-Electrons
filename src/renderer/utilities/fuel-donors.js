@@ -47,7 +47,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_Ship.Fuel', 'FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
   note: 'Whole litres aboard above the larger of the class minimum and local reserve when all donor checks pass, zero when blocked, or unavailable when a check cannot be decided.',
-  assumptions: ['the throughput is the class nominal rate regardless of undamaged component count', 'the ship refuel setting is not read because its mode values are not mapped in the save'],
+  assumptions: ['the rate is the class\'s nominal rate, however many transfer systems are undamaged', 'the ship refuel setting is not read because its mode values are not mapped in the save'],
 })
 
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
-  note: 'Determines whether a ship may serve fuel to a recipient (allowed, blocked, or unknown). A failing check blocks the ship regardless of undecidable later checks.',
+  note: 'Determines whether a ship may serve fuel to a recipient (allowed, blocked, or unknown). A failing check blocks the ship even when another check cannot be decided.',
   assumptions: ['the class rate is the nominal rate of one undamaged system, not scaled by remaining undamaged systems'],
 })
 
@@ -172,7 +172,7 @@ export const tankerReport = (ships, { version = null, reserveOf = () => null, re
     return { ...ship, donor, eligibleSurplus: donor.eligibleSurplus, role: roleText(ship), counted: countsAsTanker(ship), listed: isServiceShip(ship), site: ship.EnginePower === 0 }
   })
   const counted = rows.filter((row) => row.counted)
-  const stored = columnTotal('logistics.fuelStock', counted, 'Fuel', 'the fuel aboard', 'tankers')
+  const stored = columnTotal('logistics.fuelStock', counted, 'Fuel', 'the fuel aboard', ['tanker', 'tankers'])
   const known = counted.filter((row) => row.donor.eligibleSurplus !== null)
   const permissions = { allowed: 0, blocked: 0, unknown: 0 }
 

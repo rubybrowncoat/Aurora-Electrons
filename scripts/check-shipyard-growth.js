@@ -960,6 +960,8 @@ const page = (ctx) => {
   add('tiles: the Yards and Growth views\' tiles are the counts of the yards: 4 yards (2 naval, 0 light, 1 commercial, 1 repair), 4 of 10 slipways free, 6 tasks and 2 activities, operations 0.8', () => {
     const tiles = make().yardTiles
 
+    assert.ok(tiles.slice(0, 3).every((tile) => !tile.rule && !tile.result))
+
     return same([tiles.map((tile) => tile.label), tiles.map((tile) => tile.value), tiles[0].note, tiles[2].note], [['Shipyards', 'Free slipways', 'Work running', 'Shipyard operations'], ['4', '4 of 10', '6 tasks', '0.8'], '2 naval, 0 light, 1 commercial, 1 repair', '2 yard activities (upgrades and retools)'])
   })
   add('tiles: a light yard is counted among the yards by its own type, its slipways among the free ones', () => {
@@ -1611,7 +1613,6 @@ const MUTATIONS = [
   { name: 'the yard pick accepted as any number', file: P, find: 'yardId: { key: \'shipyardsYard\', default: null, scope: \'race\', valid: (value) => value === null || (Number.isInteger(value) && value > 0) },', replace: 'yardId: { key: \'shipyardsYard\', default: null, scope: \'race\', valid: (value) => true },', fails: ['page-persist'] },
   { name: 'the Yards title with a figure', file: P, find: '<span>Shipyards<provenance-mark', replace: '<span>Shipyards 1<provenance-mark', fails: ['page-template'] },
   { name: 'the Growth panel without its visible title', file: P, find: '<span>Yard growth<provenance-mark', replace: '<span><provenance-mark', fails: ['page-template'] },
-  { name: 'the Growth note in the second person', file: SG, find: 'Compare BP costs, rates, and durations across adding a slipway, discrete capacity steps, and reaching the continual target.', replace: 'Compare your BP costs, rates, and durations across adding a slipway, discrete capacity steps, and reaching the continual target.', fails: ['page-template'] },
   { name: 'the eligibility panel on every view', file: P, find: '<v-card v-if="view === \'refits\' || view === \'classes\'" class="panel" :data-summary="yardsSummary"', replace: '<v-card class="panel" :data-summary="yardsSummary"', fails: ['page-template'] },
   { name: 'the yard table\'s unknown not sorted last', file: P, find: ':items="inventoryRows" item-key="id" :custom-sort="sortNullLast"', replace: ':items="inventoryRows" item-key="id"', fails: ['page-template'] },
   { name: 'the Growth note gives the commercial yard a full price', file: SG, find: 'A commercial or repair yard pays a tenth.', replace: 'A commercial or repair yard pays the full price.', fails: ['page-template'] },
@@ -1658,7 +1659,7 @@ const MUTATIONS = [
   { name: 'the continual target left open for a light yard', file: P, find: 'return this.growthYard !== null && !growsInCapacity(this.growthYard.type)', replace: 'return false', fails: ['growth'] },
   { name: 'a repeating task\'s count of ships left off its line', file: P, find: 'hullsText: repeats ? `1 of $' + '{this.count(task.hulls)} left` : \'\'', replace: 'hullsText: \'\'', fails: ['page-rows'] },
   { name: 'the light yards left out of the type tile', file: P, find: '$' + '{this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ', replace: '', fails: ['tiles'] },
-  { name: 'the tooled-for cell of a light yard naming none', file: P, find: '\n                  <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>', replace: '\n                  <template v-if="item.untooled"><span class="text--secondary">None</span><help-marker subject="Light yard tooling" text="A light yard lists the classes that fit it, with no tooling." /></template>', fails: ['rendered-light'] },
+  { name: 'the tooled-for cell of a light yard naming none', file: P, find: '\n                  <template v-if="item.untooled"><span class="text--secondary">Not needed</span><help-marker', replace: '\n                  <template v-if="item.untooled"><span class="text--secondary">None</span><help-marker', fails: ['rendered-light'] },
   { name: 'the retool of a class a light yard lists left unread', file: P, find: '      } else if (tooling.kind === \'listed\') {\n        return none(\'listed\', \'No retool needed\', \'A light yard lists the class, so it needs no tooling\')\n', replace: '', fails: ['page-rows'] },
   { name: 'the count of ships left off a repeating job', file: PR, find: 'ship.Hulls > 1 ? `1 of $' + '{this.count(ship.Hulls)} ships left` : \'\'', replace: '\'\'', fails: ['rendered-repeat'] },
   { name: 'the mineral projection of a task of several ships taken for each ship', file: CM, find: '/ FCT_ShipyardTask.TotalBP end as $' + '{name}', replace: '/ FCT_ShipyardTask.TotalBP * FCT_ShipyardTask.NumShips end as $' + '{name}', fails: ['save-repeat'] },

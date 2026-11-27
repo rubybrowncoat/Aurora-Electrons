@@ -21,7 +21,7 @@ registerRule({
   units: 't, MSP',
   verification: 'estimated',
   structure: ['FCT_Population.MaintenanceFacilities and its body\'s FCT_SystemBody.Xcor, Ycor', 'FCT_Ship, FCT_Fleet.Xcor, Ycor, SystemID, AssignedPopulationID', 'FCT_ClassComponent and FCT_DamagedComponent (the undamaged maintenance modules and cargo shuttle bays)', 'FCT_ShipClass.Commercial, Size, Cost, SupplyShip, MinimumSupplies, MaintPriority', 'FCT_Ship.CurrentMaintSupplies, MaintenanceState, LastOverhaul'],
-  note: 'Groups maintenance capacity sources, assigned ships, and stock providers within one unit on both axes per system. Follows game grouping, whole-ton truncations, draw order, and cargo shuttle bay requirements; locations near the one-unit boundary depend on source ordering.',
+  note: 'The first colony with maintenance facilities or ship with a maintenance module anchors a location, and a later one joins it when it is less than one unit away on both axes, whatever its system. A location maintains the ships, and draws on the supply ships, that are less than one unit from it in its own system. The grouping, the cut of each source\'s capacity to whole tons, the draw order and the cargo shuttle bay rule are the game\'s; locations near the one-unit boundary depend on source ordering.',
   assumptions: ['Sources are met colonies first, then ships, each by ID', 'Positions are the saved ones: moving bodies and ships shift the groups'],
 })
 
@@ -31,7 +31,7 @@ registerRule({
   units: 'MSP',
   verification: 'estimated',
   structure: ['logistics.maintenancePool', 'FCT_ShipClass.Cost, MaintPriority', 'FCT_Ship.MaintenanceState, LastOverhaul, CurrentMaintSupplies'],
-  note: 'Simulates daily maintenance supply draw over the horizon ordered by class priority, overhaul status, and maintenance clock. Each ship draws from fullest colony stocks first, then fullest supply ship (when either ship has an undamaged cargo shuttle bay), then own stock, omitting production, deliveries, and completed overhauls.',
+  note: 'Simulates, day by day over the chosen period, the maintenance supplies the ships draw. Ships are served by class priority, then overhaul before ordinary upkeep, then the oldest maintenance clock. Each ship draws from fullest colony stocks first, then fullest supply ship (when either ship has an undamaged cargo shuttle bay), then own stock.',
   assumptions: ['No colony makes or receives supplies over the period', 'A ship stays in its state, at its place and in its class order', 'Steps use whole days while the game advances in variable increments'],
 })
 

@@ -5,6 +5,9 @@
 // - `rule`: `id` is `<area>.<name>`, `versions` the game versions the rule is known to hold for ('3.3.x' matches every 3.2 release), `note` a neutral verification note or public source.
 // - `inputs`: names of the inputs the calculation read that the save had (`present`) and had not (`missing`).
 // Three things stay apart: structural support (`structure` on the rule: the tables and columns it reads), formula verification (`verification` on the rule) and scenario assumptions (`assumptions`, on the rule as its standing ones and on the result for the ones this run made).
+// A registered note or standing assumption may name a visible label as `[[ui:…]]`. The registry and every result hold its plain words, so a field read directly never shows the markup; only the projections at the end of this file render the label. An assumption list carries its labels by identity: a list made by registerRule, envelope or joinAssumptions from registered text, or from lists that carry labels, keeps them, while a spread or filtered copy and any string passed loose are data.
+
+import { labelRefWords, parseLabelRefs, stripLabelRefs } from './label-ref'
 
 export const STATUS = Object.freeze({
   CONFIRMED: 'confirmed',
@@ -29,8 +32,41 @@ const WEAKNESS = Object.freeze({ confirmed: 0, assumed: 1, estimated: 2, unavail
 const VERIFICATIONS = Object.freeze([STATUS.CONFIRMED, STATUS.ESTIMATED, STATUS.ASSUMED])
 
 const registry = new Map()
+// The note of each rule as registered, label references included.
+const noteSources = new Map()
+// A list's registered sources by entry words, with null for a conflict that must survive later joins.
+const origins = new WeakMap()
 
 const listOf = (value) => Object.freeze(Array.isArray(value) ? value.map(String) : [])
+
+// Adds a label source for `words`; words given two different sources stay plain.
+const lend = (merged, words, source) => {
+  merged.set(words, merged.has(words) && merged.get(words) !== source ? null : source)
+}
+
+// The labels `lists` lend to the list made from them.
+const originsOf = (lists) => {
+  const merged = new Map()
+
+  for (const list of lists) {
+    const lent = Array.isArray(list) ? origins.get(list) : null
+
+    if (lent) lent.forEach((source, words) => lend(merged, words, source))
+  }
+
+  return merged
+}
+
+const withOrigins = (list, lent) => {
+  const frozen = Object.freeze(list)
+
+  if (lent.size) origins.set(frozen, Object.freeze(lent))
+
+  return frozen
+}
+
+// One assumption list from several (lists or single strings), deduped in order, keeping the labels of the lists that carry them. The list is frozen: join again to add to it.
+export const joinAssumptions = (...lists) => withOrigins([...new Set(lists.flatMap((list) => (Array.isArray(list) ? list : [list]).map(String)))], originsOf(lists))
 
 const requireText = (value, name) => {
   if (typeof value !== 'string' || !value.trim()) {
@@ -55,9 +91,31 @@ export const registerRule = ({ id, versions, note, units = '', verification, str
     throw new Error(`Rule ${id} needs a verification of ${VERIFICATIONS.join(', ')}`)
   }
 
-  const rule = Object.freeze({ id, versions: listOf(versions), note, units, verification, structure: listOf(structure), assumptions: listOf(assumptions) })
+  // An origin-bearing list lends its labels and conflicts; other entries are this rule's own text.
+  const lent = Array.isArray(assumptions) ? origins.get(assumptions) : null
+  const entries = Array.isArray(assumptions) ? assumptions : []
+  const own = new Map()
+  const wordsList = entries.map((entry) => {
+    const text = String(entry)
+    const origin = lent?.get(text)
+
+    if (origin === null) {
+      own.set(text, null)
+      return text
+    }
+
+    const source = origin ?? text
+    const words = stripLabelRefs(source)
+
+    if (words !== source) lend(own, words, source)
+
+    return words
+  })
+
+  const rule = Object.freeze({ id, versions: listOf(versions), note: stripLabelRefs(note), units, verification, structure: listOf(structure), assumptions: withOrigins(wordsList, own) })
 
   registry.set(id, rule)
+  noteSources.set(id, note)
 
   return rule
 }
@@ -117,7 +175,7 @@ export const envelope = ({ value = null, status, rule, inputs, units, assumption
     rule: Object.freeze({ id: registered.id, versions: registered.versions, note: registered.note }),
     inputs: kept,
     units: units === undefined ? registered.units : units,
-    assumptions: Object.freeze([...new Set([...registered.assumptions, ...listOf(assumptions)])]),
+    assumptions: withOrigins([...new Set([...registered.assumptions, ...listOf(assumptions)])], originsOf([registered.assumptions, assumptions])),
   })
 }
 
@@ -143,7 +201,7 @@ export const combine = ({ rule, parts, compute, units, inputs: own = {}, assumpt
   const unavailableNames = names.filter((name) => !isAvailable(parts[name]))
   const availableNames = names.filter((name) => isAvailable(parts[name]))
   const inputsOfPart = (name, key) => (parts[name] && parts[name].inputs ? parts[name].inputs[key] : [])
-  const carried = unique([...names.map((name) => (parts[name] ? parts[name].assumptions : [])), assumptions])
+  const carried = joinAssumptions(...names.map((name) => (parts[name] ? parts[name].assumptions : [])), assumptions)
   const present = unique([...availableNames.map((name) => (inputsOfPart(name, 'present').length ? inputsOfPart(name, 'present') : [name])), own.present || []])
   const missing = unique([...unavailableNames.map((name) => (inputsOfPart(name, 'missing').length ? inputsOfPart(name, 'missing') : [name])), ...availableNames.map((name) => inputsOfPart(name, 'missing')), own.missing || []])
 
@@ -259,44 +317,103 @@ export const failureWords = (error) => {
 // The assumption of a figure whose rule cannot be matched to the save: a save normally states the game rules it was played under, but a damaged one can lack the columns that tell.
 export const UNVERIFIED_SAVE = 'The save does not state which game rules it was played under, so the rule is not checked against the save'
 
-const joined = (list, separator = '; ') => list.join(separator)
+// One entry of an assumption list or a list of missing inputs as runs: from its registered text when the list lends it a label, otherwise as literal text.
+const entryRuns = (text, lent) => {
+  const source = lent && lent.get(text)
 
-// A result in words for a tooltip or a screen reader: its status and the rule's note (what the figure is read from, or why it is estimated), then the assumptions and the missing inputs. Neither the rule's id nor its game versions are shown: the id is a code name, and every save is of one line.
-export const describeResult = (result) => {
-  if (!result) {
-    return ''
-  }
-
-  const parts = [`${STATUS_MARKS[result.status].label}: ${result.rule.note}`]
-
-  if (result.assumptions.length) {
-    parts.push(`Assumes ${joined(result.assumptions)}`)
-  }
-
-  if (result.inputs.missing.length) {
-    parts.push(`Missing ${joined(result.inputs.missing, ', ')}`)
-  }
-
-  return joined(parts.map((part) => part.replace(/\.$/, '')), '. ')
+  return source ? parseLabelRefs(source) : [{ text }]
 }
+
+const listRuns = (list, separator) => {
+  const lent = origins.get(list)
+
+  return list.flatMap((text, index) => [...(index ? [{ text: separator }] : []), ...entryRuns(text, lent)])
+}
+
+// The runs of a rule's note: from its registered text while the rule is still registered with that note, otherwise the plain note a result holds, as literal text.
+const noteRuns = (rule) => {
+  const registered = registry.get(rule.id)
+
+  if (registered && registered.note === rule.note) return parseLabelRefs(noteSources.get(rule.id))
+
+  return rule.note ? [{ text: rule.note }] : []
+}
+
+// A result or a rule as runs for a rich surface: { status, note, assumptions, missing }, each list joined.
+// resultDescription(null) returns null; ruleDescription requires a registered id, and assumptionRuns requires a non-null result.
+export const resultDescription = (result) => result && {
+  status: STATUS_MARKS[result.status].label,
+  note: noteRuns(result.rule),
+  assumptions: listRuns(result.assumptions, '; '),
+  missing: listRuns(result.inputs.missing, ', '),
+}
+
+export const ruleDescription = (id) => {
+  const rule = requireRule(id)
+
+  return {
+    status: STATUS_MARKS[rule.verification].label,
+    note: noteRuns(rule),
+    assumptions: listRuns(rule.assumptions, '; '),
+    missing: [],
+  }
+}
+
+// Each assumption of a result as runs, for a sink that lists them one by one.
+export const assumptionRuns = (result) => result.assumptions.map((text) => entryRuns(text, origins.get(result.assumptions)))
+
+// The parts of a description in a sentence: the status and note, or the status alone, then the assumptions and the missing inputs.
+const partsOf = (description, showNote, showStatusLabel = false) => {
+  if (!description) return []
+
+  const parts = showNote ? [[{ text: `${description.status}: ` }, ...description.note]] : showStatusLabel ? [[{ text: description.status }]] : []
+
+  if (description.assumptions.length) parts.push([{ text: 'Assumes ' }, ...description.assumptions])
+  if (description.missing.length) parts.push([{ text: 'Missing ' }, ...description.missing])
+
+  return parts
+}
+
+// Parts joined as sentences, each without the full stop its text ends with; a label keeps its own.
+const sentenceRuns = (parts) => parts.flatMap((part, index) => {
+  const last = part[part.length - 1]
+  const stopped = last.label === undefined && last.text.endsWith('.')
+
+  return [...(index ? [{ text: '. ' }] : []), ...(stopped ? [...part.slice(0, -1), { text: last.text.slice(0, -1) }] : part)]
+})
+
+export const describeResultRuns = (result) => sentenceRuns(partsOf(resultDescription(result), true))
+
+// A result in words for a tooltip or a screen reader: its status and rule note, then the assumptions and missing inputs. Neither rule ids nor game versions are shown.
+export const describeResult = (result) => labelRefWords(describeResultRuns(result))
+
+// Results shown together need each figure's assumptions and missing inputs, but the note for a shared rule only once. A later result of that rule whose status differs from the one shown just before it for that rule keeps its status label, so a change of status is not lost; a later result with the same status as that one keeps no label.
+export const describeResultsRuns = (results) => {
+  const lastStatus = new Map()
+
+  return sentenceRuns(results.filter(Boolean).flatMap((result) => {
+    const ruleId = result.rule.id
+    const noteShown = lastStatus.has(ruleId)
+    const parts = partsOf(resultDescription(result), !noteShown, noteShown && result.status !== lastStatus.get(ruleId))
+
+    lastStatus.set(ruleId, result.status)
+
+    return parts
+  }))
+}
+
+export const describeResults = (results) => labelRefWords(describeResultsRuns(results))
 
 // The fields an export carries beside a figure, so a copy keeps what a screen showed: status, rule id, assumptions and missing inputs, as plain text. An unavailable result exports an empty value, never 0.
 export const exportFields = (result) => ({
   value: isAvailable(result) ? result.value : '',
   status: result ? result.status : '',
   rule: result ? result.rule.id : '',
-  assumptions: result ? joined(result.assumptions) : '',
-  missing: result ? joined(result.inputs.missing, ', ') : '',
+  assumptions: result ? result.assumptions.join('; ') : '',
+  missing: result ? result.inputs.missing.join(', ') : '',
 })
 
 // A registered rule in words, for a mark that stands for the rule rather than one result: its verification and note, then its standing assumptions.
-export const describeRule = (id) => {
-  const rule = requireRule(id)
-  const parts = [`${STATUS_MARKS[rule.verification].label}: ${rule.note}`]
+export const describeRuleRuns = (id) => sentenceRuns(partsOf(ruleDescription(id), true))
 
-  if (rule.assumptions.length) {
-    parts.push(`Assumes ${joined(rule.assumptions)}`)
-  }
-
-  return joined(parts.map((part) => part.replace(/\.$/, '')), '. ')
-}
+export const describeRule = (id) => labelRefWords(describeRuleRuns(id))

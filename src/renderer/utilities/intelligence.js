@@ -20,7 +20,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienRace.DiplomaticPoints'],
-  note: 'The bands of a race\'s diplomatic points as Aurora intelligence reports word them: below -100 at war, below 0 negative, below 200 neutral, below 800 positive, below 4000 friendly, allied above. A missing point total has no standing; a saved 0 is neutral.',
+  note: 'The bands of a race\'s diplomatic points as Aurora intelligence reports word them: below -100 [[ui:At war]], below 0 [[ui:Negative]], below 200 [[ui:Neutral]], below 800 [[ui:Positive]], below 4000 [[ui:Friendly]], [[ui:Allied]] above. A missing point total has no standing; a saved 0 is neutral.',
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: 'years',
   verification: 'confirmed',
   structure: ['FCT_Game.StartYear', 'FCT_Game.GameTime'],
-  note: 'The game year of a time in seconds: the game\'s start year plus the seconds over 31,536,000 (365 days). It does not follow leap years, so it places points on a chart and is not a calendar date. Without the start year there is no year.',
+  note: 'The game year of a time in seconds: the game\'s start year plus the seconds divided by 31,536,000 (the seconds in 365 days). It does not follow leap years, so it places points on a chart and is not a calendar date. Without the start year there is no year.',
 })
 
 registerRule({
@@ -134,7 +134,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRace.CommModifier, CommStatus'],
-  note: 'The stored progress of an attempt at communication: the cumulative sum of changes from attempts so far. An attempt adds its change to it and the total is added to the next roll, so a run of bad rolls pulls it down; a roll reaching 100 completes communication.',
+  note: 'The stored progress of an attempt at communication: the sum of changes from attempts so far. An attempt adds its change to it and the total is added to the next roll, so a run of bad rolls pulls it down; a roll reaching 100 completes communication.',
 })
 
 registerRule({
@@ -152,7 +152,7 @@ registerRule({
   versions: LINE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRace.AlienRaceColour'],
-  note: 'The colour picked for an alien race in the Diplomacy window, saved as the colour\'s 32-bit ARGB number: alpha in the top byte, then red, green and blue, as a signed integer, so a solid colour is negative. A saved 0, or any colour with an alpha of 0, is no colour set, which the game draws as white. A missing or non-integer value has no colour.',
+  note: 'The colour picked for an alien race in the Diplomacy window, saved as the colour\'s 32-bit ARGB number: alpha in the top byte, then red, green and blue, as a signed integer, so a solid colour is negative. A saved 0, or any colour with an alpha of 0, is no colour set; the game then writes the race\'s name in white on its 3D galactic map. A missing or non-integer value has no colour.',
 })
 
 registerRule({
@@ -168,7 +168,7 @@ registerRule({
   versions: LINE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienClass.TCS, EngineType, AlienClassType'],
-  note: 'The branch Aurora\'s Intelligence window draws an observed class under: Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen. Because Aurora saves that type and only recomputes it when the Intelligence window is drawn, the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden. A class with no saved size, or with no saved engine where size does not decide, sits under Unknown.',
+  note: 'The branch Aurora\'s Intelligence window draws an observed class under: Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen. Because Aurora saves that type and only recomputes it when the Intelligence window is drawn, the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden. A class with no saved size, or with no saved engine where size does not decide, sits under [[ui:Ship Classes - Unknown]].',
 })
 
 registerRule({
@@ -187,7 +187,7 @@ registerRule({
   units: 'rating',
   verification: 'estimated',
   structure: ['FCT_Ship.ShipID', 'FCT_ClassComponent.ComponentID, NumComponent', 'FCT_DamagedComponent.Number', 'FCT_Commander.CommandType, CommandID', 'FCT_CommanderBonuses.BonusID, BonusValue (Communications)'],
-  note: 'The contact rating an attempt at communication runs at: 0 while the two races do not detect each other in a system in common, otherwise 0.5, or the Communications bonus of the best captain among the race\'s ships there with a working Diplomacy Module (a captain with no stored Communications row counts as 1, and a ship without a captain as 0.5). Mutual detection is evaluated live per increment rather than saved, so only sources are listed. A rating below 1 rests on what the prisoners add, so where a group\'s processed count is not saved such a rating is unavailable and names it; a rating of 1 or more does not rest on the prisoners and stays as it is. A captain whose Communications row is stored without a value leaves dependent rating and roll columns unavailable and names it, while a captain with no row at all counts 1. A module whose damage count is not saved leaves its ship out and is named.',
+  note: 'The contact rating an attempt at communication runs at: 0 while the two races do not detect each other in a system in common, otherwise 0.5, or the Communications bonus of the best captain among the race\'s ships there with a working Diplomacy Module (a captain with no stored Communications row counts as 1, and a ship without a captain as 0.5). The game checks at each increment whether the two races detect each other and does not save the answer, so the page lists the rating for each case. A rating below 1 rests on what the prisoners add, so where a group\'s processed count is not saved such a rating is unavailable and names it; a rating of 1 or more does not rest on the prisoners and stays as it is. A captain whose Communications row is stored without a value leaves that captain\'s rating and the roll column that depends on it unavailable and names it. A module whose damage count is not saved leaves its ship out and is named.',
   assumptions: ['a captain with no stored Communications row has the bonus 1'],
 })
 
@@ -198,7 +198,7 @@ registerRule({
   units: 'progress',
   verification: 'estimated',
   structure: ['FCT_AlienRace.CommModifier, CommStatus'],
-  note: 'What one attempt at communication does. The game runs an attempt only for a race whose communication status is Attempting communication; with any other status (none, impossible, established) no attempt runs and none of what follows applies. A roll of a d100 plus the progress so far, plus the average translation trait of the two races, plus 20 for the same primary species and minus 50 against a special NPR, of 100 or more establishes communication. Below that the roll sets the change to the progress as a multiple of the contact rating: ten times above 90, five above 80, three above 70, twice above 50, once above 25, minus once above 0, minus twice above -25, minus three times above -50, and minus 500 at -50 or less. The change is worded significant (10 or more), moderate (5), minor (3), limited (2), minimal (1) or glacial (0) progress, then no progress with the team struggling (-1 or more), beginning to consider it impossible (-2) or advising it may prove impossible (-3). A change below -3 ends the attempts: communication is impossible, the progress falls by 500 and a race without a fixed relationship loses 100 diplomatic points. Each change is also added to the diplomatic points of a race that is not fixed, and communication adds 10. Translation traits and species adjustments are omitted from the displayed roll when unavailable.',
+  note: 'What one attempt at communication does. The game runs an attempt only for a race whose communication status is [[ui:Attempting communication]]; with any other status ([[ui:No communication]], [[ui:Communication impossible]], [[ui:Communication established]]) no attempt runs and none of what follows applies. A roll of a d100 plus the progress so far, plus the average translation trait of the two races, plus 20 for the same primary species and minus 50 against a special NPR, of 100 or more establishes communication. Below that the roll sets the change to the progress as a multiple of the contact rating: ten times above 90, five above 80, three above 70, twice above 50, once above 25, minus once above 0, minus twice above -25, minus three times above -50, and minus 500 at -50 or less. The change is worded significant (10 or more), moderate (5), minor (3), limited (2), minimal (1) or glacial (0) progress, then no progress with the team struggling (-1 or more), beginning to consider it impossible (-2) or advising it may prove impossible (-3). A change below -3 ends the attempts: communication is impossible, the progress falls by 500 and a race without a fixed relationship loses 100 diplomatic points. Each change is also added to the diplomatic points of a race that is not fixed, and communication adds 10. The page reads neither the translation traits nor the species adjustments: its table gives the outcome for each band of the final roll.',
 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)

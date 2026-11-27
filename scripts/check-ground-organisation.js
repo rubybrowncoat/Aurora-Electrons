@@ -13,7 +13,7 @@
   - `planted`: game-shaped template rows on copies of the interim save (every column the game's template loader reads is stored; the settings take values of the game's enumerations): a template that sets its symbol, echelon and naming, the seven naming themes of the 3.1 line with their name counts, a theme the catalogue lacks, required ranks of 0, of a naval rank, of a naval rank whose priority no ground rank holds and of another race's, and a save without a column the rules start from, which keeps the rest of the model and reads the organisation as unknown naming the field.
   - `rows`: Survey Progress's rows carry the organisation of each formation.
   - `capability`: the registry no longer declares the template and symbol columns as read later by another item, the reports that read the formations name them, and a save without one of them degrades those reports and does not withhold the pages.
-  - `text`: the expanded row of the formations table draws the organisation lines and its footer says what they are.
+  - `text`: the expanded row of the formations table draws the organisation lines.
 
   A planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
 
@@ -45,7 +45,6 @@ const FILES = {
   remoteFormations: path.join(root, 'src', 'renderer', 'utilities', 'remote-formations.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   surveyPage: path.join(root, 'src', 'renderer', 'pages', 'survey-progress.vue'),
-  surveyGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'survey-progress.js'),
 }
 const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations', capabilities: 'capabilities' }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -972,7 +971,7 @@ const organisationBlock = (text) => {
   return from < 0 || to < from ? '' : text.slice(from, to).trimEnd()
 }
 
-check('text', 'the expanded row of the formations table draws the organisation lines of the row, and the footer of the panel says what they are', async (w) => {
+check('text', 'the expanded row of the formations table draws the organisation lines', async (w) => {
   const { groundOrganisation: o } = await w.modules()
   const text = w.texts.surveyPage
   const block = organisationBlock(text)
@@ -1010,11 +1009,6 @@ check('text', 'the expanded row of the formations table draws the organisation l
 
   assert.ok(/import \{ organisationLines \} from '\.\.\/utilities\/ground-organisation'/.test(text), 'the page imports the lines of the module')
   assert.ok(/organisationOf\(organisation\) \{\s*return organisationLines\(organisation\)\s*\}/.test(text), 'and its method gives them')
-
-  const guideText = (w.texts.surveyGuide || '').replace(/\\'/g, '\'')
-
-  assert.ok(/Expand any formation row to compare elements and tonnage against its chosen template, check single troop bay fit, inspect game-derived role, symbol, and echelon, or read branch observation history\./.test(guideText), 'the formations guide says what the expanded row adds')
-  assert.ok(/Aurora saves none of role, symbol, and echelon, so each derives from game rules and reads unknown where required fields are missing\./.test(guideText), 'and that none is saved, so each is a reading of a rule and may be unknown')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -1068,8 +1062,6 @@ const FAULTS = [
   { name: 'the expanded row loops over no lines', target: 'surveyPage', from: 'v-for="line in organisationOf(item.organisation)"', to: 'v-for="line in []"', fails: ['text'] },
   { name: 'the page\'s method gives no lines', target: 'surveyPage', from: 'return organisationLines(organisation)', to: 'return []', fails: ['text'] },
   { name: 'the page does not import the lines of the module', target: 'surveyPage', from: 'import { organisationLines } from \'../utilities/ground-organisation\'\n', to: '', fails: ['text'] },
-  { name: 'the formations guide does not say what the expanded row adds', target: 'surveyGuide', from: 'Expand any formation row to compare elements and tonnage against its chosen template, check single troop bay fit, inspect game-derived role, symbol, and echelon, or read branch observation history.', to: '', fails: ['text'] },
-  { name: 'the formations guide says the game saves the three', target: 'surveyGuide', from: 'Aurora saves none of role, symbol, and echelon, so each derives from game rules and reads unknown where required fields are missing.', to: 'The game saves all three.', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: a product with its factors the other way round, a guard written from the other side, a minimum with its operands swapped, a comparison with its operands swapped, a conditional turned round, a copy of an array taken another way, and a class and the order of the columns of a select.

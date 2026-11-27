@@ -38,11 +38,11 @@
             <div class="caption text--secondary text-no-wrap">ID {{ item.componentId }} · {{ routeText(item) }}</div>
           </template>
           <template #[`item.needed`]="{ item }">{{ figure(item.needed) }}</template>
-          <template #[`item.local`]="{ item }">{{ figure(item.stock.local) }}<help-tooltip v-if="item.stock.local === null" text="A stock row with no amount: the units in the other rows are known, the total is not"><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.local) }} known)</span></template></help-tooltip></template>
-          <template #[`item.remote`]="{ item }">{{ figure(item.stock.remote) }}<help-tooltip v-if="item.stock.remote === null" text="A stock row with no amount: the units in the other rows are known, the total is not"><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.remote) }} known)</span></template></help-tooltip></template>
+          <template #[`item.local`]="{ item }">{{ figure(item.stock.local) }}<help-tooltip v-if="item.stock.local === null" prose="The save has no amount for some of this stock, so the total is not known; the figure in brackets is the part with an amount." dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.local) }} known)</span></template></help-tooltip></template>
+          <template #[`item.remote`]="{ item }">{{ figure(item.stock.remote) }}<help-tooltip v-if="item.stock.remote === null" prose="The save has no amount for some of this stock, so the total is not known; the figure in brackets is the part with an amount." dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.remote) }} known)</span></template></help-tooltip></template>
           <template #[`item.reserved`]="{ item }">
             <span>{{ figure(item.reserved.proven) }}</span>
-            <help-tooltip v-if="item.reserved.unknown > 0" text="Held back by a claim whose size is not known: the stock there beyond the proven reservations"><template #activator="{ on, attrs }"><span class="warning--text" v-bind="attrs" v-on="on"> + {{ figure(item.reserved.unknown) }} held</span></template></help-tooltip>
+            <help-tooltip v-if="item.reserved.unknown > 0" prose="Held back by a claim whose size is not known: the stock there beyond the proven reservations" dedicated><template #activator="{ on, attrs }"><span class="warning--text" v-bind="attrs" v-on="on"> + {{ figure(item.reserved.unknown) }} held</span></template></help-tooltip>
           </template>
           <template #[`item.available`]="{ item }">{{ figure(item.available.local) }} here, {{ figure(item.available.remote) }} elsewhere</template>
           <template #[`item.queued`]="{ item }">
@@ -263,7 +263,7 @@ export default {
         { label: 'Components short', value: `${short.length} of ${rows.length}`, note: `Needed at ${target.name}`, rule: 'production.procurementManifest' },
         { label: 'Net shortage', value: this.figure(totals.net), note: totals.net === null ? `${this.figure(totals.netKnown)} short among the components whose need is known` : this.shortageNote(totals), rule: 'production.procurementManifest' },
         { label: 'To move', value: totals.units === null ? 'Not known' : `${this.figure(totals.units)} units`, note: totals.units === null ? `${this.figure(totals.unitsKnown)} units, ${this.figure(totals.tonsKnown)} t for the components whose need is known` : totals.tons === null ? 'Tons not known' : `${this.figure(totals.tons)} t`, rule: 'production.procurementManifest' },
-        { label: 'Not fully known', value: String(totals.unknownRows), note: totals.unknownRows ? 'Components whose shortage is an upper bound or not known' : 'Every shortage is exact', rule: 'production.procurementReservations' },
+        { label: 'Not fully known', value: String(totals.unknownRows), note: totals.unknownRows ? 'Components whose shortage is an upper bound or not known' : 'Every shortage is exact', rule: 'production.procurementManifest' },
       ]
     },
 

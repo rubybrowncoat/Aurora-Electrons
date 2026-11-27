@@ -11,7 +11,7 @@ registerRule({
   units: 'share of the construction capacity',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.Cost and the mineral columns', 'FCT_PopComponent.Amount', 'FCT_IndustrialProjects.Queue, Percentage, ProductionType', 'production.populationCapacity', 'the production cycle forecast'],
-  note: 'The share of a colony\'s construction capacity a batch of component projects needs to finish by a deadline, and the share the colony can still give: what its projects out of the queue (running or paused) do not hold, which is the rule the game queues a new project by. The components in stock at the colony are used once, each against its own count; the rest is built by one project for each component, the share split by build points (a divisor method, so a larger share never gives a project less) so they finish together. A class mounts armour and missile engines that no component project builds, parts of a civilian line, prototypes and components the race has not researched or has set obsolete; those are built with the hull by the shipyard and are not in the share. The date comes from the cycle forecast with the batch added. A share above the one free is run with the colony\'s other projects releasing the difference, paused ones first and then the others, the newest first. The least share is established only where the colony\'s stock covers all that its projects and the batch could take; where minerals are contested a larger share can miss a deadline a smaller one meets, so the share is found by a search of the grid and a smaller one may exist.',
+  note: 'The share of a colony\'s construction capacity a batch of component projects needs to finish by a deadline, and the share the colony can still give: what its projects out of the queue (running or paused) do not hold, which is the rule the game queues a new project by. The components in stock at the colony are used once, each against its own count; the rest is built by one project for each component, the share split by build points (a divisor method, so a larger share never gives a project less) so they finish together. No component project builds armour, a civilian line\'s parts, prototypes, or components the race has not researched or has set obsolete; the shipyard builds those with the hull and they are not in the share. The date comes from the cycle forecast with the batch added. A share above the one free is run with the colony\'s other projects releasing the difference, paused ones first and then the others, the newest first. Where the colony\'s stock covers all that its projects and the batch could take, the least share is established. Where minerals are contested a larger share can miss a deadline a smaller one meets: the least share is still established when the range is narrow enough to try every share in it, and over a wider range the share is found by sampling, so a smaller one may exist.',
   assumptions: ['The batch starts at once, each project at its own share, and the shares do not change while it builds', 'The components are built where they are used; stock at other colonies is not counted'],
 })
 
@@ -55,7 +55,7 @@ export const buildableOf = (part) => {
   }
 
   if (part.prototype === 1) {
-    return { buildable: false, why: 'a prototype is built with its hull' }
+    return { buildable: false, why: 'a prototype cannot be built, and neither can a ship that mounts one' }
   }
 
   if (part.researched === 0) {

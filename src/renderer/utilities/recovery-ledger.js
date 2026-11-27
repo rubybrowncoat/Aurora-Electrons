@@ -55,7 +55,7 @@ export const GROUP_TEXT = Object.freeze({
 export const STATE_TEXT = Object.freeze({
   held: 'The object under this id is the one the status was kept for.',
   gone: 'The open save holds no object under this id, and nothing says why it is gone, so the status stays as it was kept.',
-  reused: 'Another object now holds this id, so the status is not applied to it. Remove the status to give that object one of its own.',
+  reused: 'Another object now holds this id, so the status is not applied to it. [[ui:Remove the status]] to give that object one of its own.',
   unverified: 'An object with the kept details holds this id, but nothing shows it is the one the status was kept for, so the status is not applied to it.',
   unread: 'The objects of this kind could not be read from the open save, so the status is not compared with it.',
   ahead: 'The status was kept at a later game time than the open save, so it is not applied to it.',

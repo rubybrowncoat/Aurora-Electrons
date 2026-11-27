@@ -24,7 +24,7 @@
       <tbody>
         <tr v-for="row in participants" :key="row.key" :data-participant="row.key" :data-role="row.role" :data-limiting="row.limiting ? 'true' : 'false'">
           <td class="caption">
-            <div>{{ row.ship }}<help-tooltip v-if="row.limiting" text="Sets the speed of the fleet"><template #activator="{ on, attrs }"><v-icon x-small class="ml-1" data-limiting-ship v-bind="attrs" v-on="on">mdi-speedometer-slow</v-icon></template></help-tooltip></div>
+            <div>{{ row.ship }}<help-tooltip v-if="row.limiting" prose="Sets the speed of the fleet" dedicated><template #activator="{ on, attrs }"><v-icon x-small class="ml-1" data-limiting-ship v-bind="attrs" v-on="on">mdi-speedometer-slow</v-icon></template></help-tooltip></div>
             <div class="text--secondary">{{ row.className }}</div>
           </td>
           <td class="caption">{{ row.roleText }}</td>

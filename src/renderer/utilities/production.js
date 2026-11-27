@@ -34,7 +34,7 @@ registerRule({
   units: 'jobs',
   verification: 'confirmed',
   structure: ['FCT_ResearchProject', 'FCT_IndustrialProjects.Queue, Pause', 'FCT_ShipyardTask', 'FCT_Shipyard.TaskType, PauseActivity', 'FCT_GroundUnitTraining', 'FCT_Population.TerraformingGasID, MaxAtm'],
-  note: 'A count of the save\'s research projects, industrial projects, shipyard tasks and activities, ground training tasks and terraforming colonies. Queued jobs are counted apart from the running ones; an adding target of 0 atm means unlimited addition, so it still counts as a job.',
+  note: 'A count of the save\'s research projects, industrial projects, shipyard tasks and activities, ground training tasks and terraforming colonies. Queued jobs are counted apart from the others; an adding target of 0 atm means unlimited addition, so it still counts as a job.',
 })
 
 registerRule({
@@ -52,7 +52,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Race.GroundFormationConstructionRate, EconomicProdModifier', 'FCT_Species.ProductionRateModifier', 'FCT_Population.Efficiency, UnrestPoints', 'FCT_SystemBody.RadiationLevel', 'FCT_Commander, FCT_CommanderBonuses', 'FCT_PopulationInstallations.PlanetaryInstallationID, Amount'],
-  note: 'The race\'s ground formation construction rate with the colony\'s modifiers (governor and sector Ground Unit bonus, species rate, economy, efficiency, radiation, stability and political status) times the whole ground force construction complex count (installation type 17, with its amount floored before rate modifiers). The modifier is not compared with a saved build rate of a training task.',
+  note: 'The race\'s ground formation construction rate with the colony\'s modifiers (governor and sector Ground Unit bonus, species rate, economy, efficiency, radiation, stability and political status) times the number of ground force construction complexes (installation type 17), rounded down to a whole number before the modifiers apply. The modifier is not compared with a saved build rate of a training task.',
 })
 
 registerRule({
@@ -61,7 +61,7 @@ registerRule({
   units: 'labs',
   verification: 'confirmed',
   structure: ['DIM_PlanetaryInstallation.ResearchValue', 'FCT_PopulationInstallations.Amount', 'FCT_ResearchProject.Facilities'],
-  note: 'The research facilities installed at a colony (amount times the installation\'s research value) and the facilities its projects hold; idle is the difference. A colony whose projects hold more than are installed has 0 idle and says so.',
+  note: 'The research facilities installed at a colony (amount times the installation\'s research value) and the facilities its projects hold; idle is the difference. A colony whose projects hold more than are installed has 0 idle, and the Assumes line below gives both counts.',
 })
 
 registerRule({
@@ -79,7 +79,7 @@ registerRule({
   units: 'RP/yr',
   verification: 'estimated',
   structure: ['FCT_ResearchProject.Facilities, ResSpecID', 'FCT_Commander.ResSpecID', 'FCT_CommanderBonuses (Research)', 'FCT_AncientConstruct.Active, ResearchField, ResearchBonus', 'FCT_Population.Population and eligible orbital colonists', 'FCT_Race.Research', 'FCT_Species.ResearchRateModifier', 'FCT_Game.ResearchSpeed'],
-  note: `The project's facilities times the colony's research output per lab, the scientist's Research bonus (four times the bonus less 3 in the scientist's own field), the local construct's bonus in its field whether active or dormant, and the racial field factor. Each active construct adds a tenth of its bonus above 1 to its racial field factor for every colony with at least a million surface and eligible orbital people. Radiation production is at least 0. ${ESTIMATE}`,
+  note: `The project's facilities times the colony's research output per lab, the scientist's Research bonus (four times the bonus less 3 in the scientist's own field), the local construct's bonus in its field whether active or dormant, and the racial field factor. Each active construct adds a tenth of its bonus above 1 to its racial field factor for every colony with at least a million surface and eligible orbital people. The radiation factor in the output per lab never goes below 0. ${ESTIMATE}`,
   assumptions: ['A project with no scientist, or a scientist without the Research bonus, takes no bonus (×1)'],
 })
 
@@ -98,7 +98,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Population (shipbuilding modifiers)', 'FCT_ShipClass.Size, Commercial', 'FCT_ShipyardTask.TaskTypeID, RefitID'],
-  note: `The colony's shipyard build rate times a factor for the class's size: half of one plus the size in hull spaces over 100, the size counted at a quarter for a commercial class and in full for any other, whatever the yard's type: the quarter is the class's own commercial flag. A refit task counts its target class's size and flag, as the game dates one. ${ESTIMATE}`,
+  note: `The colony's shipyard build rate times a factor for the class's size: the average of 1 and the size in hull spaces over 100. A commercial class counts a quarter of its size and any other class its full size, at any type of yard. A refit task uses the size and the commercial flag of its target class, as the game does. ${ESTIMATE}`,
 })
 
 registerRule({
@@ -107,7 +107,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Population (shipbuilding modifiers)', 'FCT_Shipyard.Capacity, SYType'],
-  note: `The colony's shipyard build rate times a factor for the yard's capacity: half of one plus the capacity over 5,000 tons (a tenth of it at a commercial or repair yard). ${ESTIMATE}`,
+  note: `The colony's shipyard build rate times a factor for the yard's capacity: the average of 1 and the capacity over 5,000 tons, with the capacity counted at a tenth at a commercial or repair yard. ${ESTIMATE}`,
 })
 
 registerRule({
@@ -125,7 +125,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Shipyard.Capacity, CapacityTarget, Slipways, SYType', 'FCT_Race.ShipyardOperations', 'FCT_Game.MinConstructionPeriod'],
-  note: 'The days a continual capacity upgrade takes to reach its target capacity: each construction period the yard adds the capacity its upgrade rate buys, until the target is reached. The step is the game\'s order of work approximated, so the date is approximate and is marked with a ~.',
+  note: 'The days a continual capacity upgrade takes to reach its target capacity: each construction period the yard adds the capacity its upgrade rate buys, until the target is reached. The date is approximate and is marked with a ~.',
   assumptions: ['The date is approximate: the game\'s own steps are not reproduced exactly'],
 })
 
@@ -136,13 +136,13 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['production.industryRate'],
-  note: `The colony's industrial projects run cycle by cycle, each building its share of capacity capped by the amount left and by the minerals remaining after earlier projects. That request is floored to four decimals before separate fuel and conversion limits. The finish is the end of the completing cycle. Each mineral debit leaves no balance below 0. A queued project starts when a project of its kind finishes and its whole share fits, and builds from the next cycle. The order of projects is not saved: where stock is contested the forecast reports the earliest and range over the orders tried. For colonies with missing inputs, the fallback is remaining points over rate without mineral simulation, with continuous queue starts. ${ESTIMATE}`,
+  note: `The colony's industrial projects run cycle by cycle, each building its share of capacity capped by the amount left and by the minerals remaining after earlier projects. That amount is rounded down to four decimals, and the fuel in stock and the installations left to convert can then cut it further. The finish is the end of the completing cycle. Each mineral debit leaves no balance below 0. A queued project starts when a project of its kind finishes and its whole share fits, and builds from the next cycle. The order of projects is not saved: where stock is contested the forecast gives the earliest finish and the range of finishes over the orders tried. Where the save lacks an input of a colony, the finish is the remaining build points over the rate: minerals are not simulated, and a queued project starts at the moment a project of its kind finishes and its share fits, not at the end of a cycle. ${ESTIMATE}`,
 })
 
 ;[
-  { key: 'research', versions: PRODUCTION_VERSIONS, note: 'The remaining research points over the project\'s effective rate, in days; for a queued tech the stored development cost less the points saved on it. The development cost is the stored one: the game floors it at the build cost when it sets it, so the figure is never recomputed here. A queued tech starts when the one ahead finishes, with the same labs and scientist but its own field bonuses. The game carries unused time into that tech; the date is continuous time and the game completes it at the end of the first increment at or after it.', assumptions: ['The current labs, scientist, colony output and racial field bonuses stay fixed throughout the queue'] },
-  { key: 'ship', versions: ['3.3.x'], structure: ['production.shipRate', 'FCT_ShipyardTask.TotalBP, CompletedBP, NumShips'], note: 'The task\'s remaining build points over the yard\'s rate, in days; a task that repeats (a count of ships above 1) adds the whole cost of each later hull to the current hull\'s balance, as the game\'s own date does, whatever credit the later hulls will take. Minerals are not simulated.' },
-  { key: 'shipyardUpgrade', note: 'The activity\'s remaining build points over the yard\'s rate, in days, shared among the slipways of a retool.' },
+  { key: 'research', versions: PRODUCTION_VERSIONS, note: 'The remaining research points over the project\'s rate, in days; for a queued tech the stored development cost less the points saved on it. A queued tech starts when the one ahead finishes, with the same labs and scientist but its own field bonuses. The game carries unused time into that tech; the date takes no account of increments, so the game finishes the tech at the end of the first increment at or after it.', assumptions: ['The current labs, scientist, colony output and racial field bonuses stay fixed throughout the queue'] },
+  { key: 'ship', versions: ['3.3.x'], structure: ['production.shipRate', 'FCT_ShipyardTask.TotalBP, CompletedBP, NumShips'], note: 'The task\'s remaining build points over the yard\'s rate, in days; a task that repeats (a count of ships above 1) adds the whole cost of each later hull to the current hull\'s balance, as the game\'s own date does, even where components in stock will make a later hull cheaper. Minerals are not simulated.' },
+  { key: 'shipyardUpgrade', note: 'The activity\'s remaining build points over the yard\'s rate, in days; a retool takes that time divided by the yard\'s slipways.' },
   { key: 'training', versions: ['3.3.x'], note: 'The absolute difference between total and completed build points over the task\'s rate, in days.' },
 ].forEach(({ key, note, versions = PRODUCTION_VERSIONS, structure = [`production.${key}Rate`], assumptions = [] }) => registerRule({ id: `production.${key}Finish`, versions, units: 'days', verification: 'estimated', structure, note: `${note} ${ESTIMATE}`, assumptions }))
 
@@ -153,7 +153,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['production.terraformRate', 'FCT_Game.MinConstructionPeriod', 'FCT_Population.TerraformStatus, MaxAtm', 'FCT_SystemBody.Gravity, BodyTypeID, BodyClass, SurfaceTemp, HydroID, HydroExt, AtmosPress, Albedo, DustLevel, DistanceToParent, OrbitalDistance, Eccentricity, Year', 'FCT_Star.Luminosity', 'FCT_AtmosphericGas.GasAtm, FrozenOut', 'DIM_Gases.FreezingPoint, GHGas, AntiGHGas'],
-  note: 'Below 0.1 g, no terraforming progress or order clearing occurs, so there is no completion while that gravity holds. At or above that minimum, addition stops only above a positive target. Removal stops at a positive pressure no higher than a positive target; it also stops when the gas is gone, except that water vapour removal keeps running while surface water remains. An eligible selected removal of absent or zero-pressure gas clears on the next increment. Zero is an unlimited adding target. A missing gas is created in the first increment and its adding target is checked from the next. Ordinary gas pressure is updated increment by increment, with no date if it does not finish within 100,000 increments. Water condenses only at or below 369 K, then surface water evaporates, before terraforming. After each water increment, temperature, water phase, albedo and gas freezing are recalculated. Thaw replenishes atmospheric humidity before the remaining surface water raises albedo. Gas giants and superjovians keep their base temperature regardless of the atmosphere. The finish is the end of that increment; water without a finish within 200 years has no date.',
+  note: 'Below 0.1 g the game neither changes the gas nor clears the order, so the job cannot complete while the gravity stays that low. At or above that minimum, addition stops only above a positive target. Removal stops at a positive pressure no higher than a positive target; it also stops when the gas is gone, except that water vapour removal keeps running while surface water remains. An order to remove a gas that the body does not have, or has at 0 atm, is cleared on the next increment, with the same exception for water vapour. Zero is an unlimited adding target. A missing gas is created in the first increment and its adding target is checked from the next. Ordinary gas pressure is updated increment by increment, with no date if it does not finish within 100,000 increments. Water condenses only at or below 369 K, then surface water evaporates, before terraforming. After each water increment, temperature, water phase, albedo and gas freezing are recalculated. Thaw replenishes atmospheric humidity before the remaining surface water raises albedo. Gas giants and superjovians keep their base temperature regardless of the atmosphere. The finish is the end of the increment in which the job stops; water without a finish within 200 years has no date.',
   assumptions: ['The gravity and rate hold and each future increment lasts the minimum construction period', 'The ordinary-gas forecast looks ahead at most 100,000 increments', 'For the water forecast, the present orbital distance, dust and other gas amounts hold while temperature, gas freezing and water phase evolve each increment', 'The water forecast looks ahead at most 200 years'],
 })
 
@@ -163,7 +163,7 @@ registerRule({
   units: 'jobs',
   verification: 'estimated',
   structure: ['production.researchFinish, industryFinish, shipFinish, shipyardUpgradeFinish, trainingFinish, terraformFinish'],
-  note: 'The jobs shown, binned by the day they finish: the day count over the bin length, floored. Jobs that are paused, never start or have no finish time known are left out and counted apart; a job past the last bin counts as later. The finish days are estimated.',
+  note: 'The jobs shown, binned by the day they finish: the day count over the bin length, floored. Jobs that are paused, never start or have no finish time known are left out, and the page counts only those with no finish time known; a job past the last bin counts as later. The finish days are estimated.',
 })
 
 registerRule({
@@ -181,7 +181,7 @@ registerRule({
   units: 'units',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.Amount, PartialCompletion, FuelRequired and the mineral columns', 'FCT_Population mineral stockpiles and FuelStockpile', 'production.industryFinish'],
-  note: 'The units of a project the colony\'s stock lets it build before a mineral or the fuel runs out, the stock being shared with the colony\'s other projects and no arrival entered brings more. Where the order the game takes the projects in is not saved the figure is the fewest the orders tried give, and the most is shown beside it.',
+  note: 'The units of a project the colony\'s stock lets it build before a mineral or the fuel runs out. The stock is shared with the colony\'s other projects, and the arrivals entered on the page are counted. The order the game takes the projects in is not saved, so where the order changes the result the figure is the fewest units the orders tried give, and the most is shown beside it.',
   assumptions: ['The order the game takes a colony\'s projects in each cycle is not saved'],
 })
 
@@ -192,7 +192,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProductionType, ProductionID, Amount, ProdPerUnit and the mineral columns', 'FCT_ShipClass.Cost', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.Cost and the mineral columns', 'FCT_RaceTech.TechID'],
-  note: 'What the components in a colony\'s stock took off a Light Naval or Space Station project when it was made: the class\'s cost less the cost a unit the project stores, which already counts the credit, so the finish date does too. Making the project takes each component the class mounts from the colony\'s stock for the whole batch, and only where the stock holds that much of it: a component of technology the race has not researched must be there, or the project is refused, and one of researched technology is taken only when Use Components is ticked. Each component taken lowers the cost and the minerals a unit by its own, and a unit never costs less than 1 BP. The box is not stored with an industrial project and the credit does not tell it: the research read is the race\'s current research, so a component that was alien and taken when the project was made and has been researched since gives the credit a ticked box would have given, and a credit beyond what the components alien as the race now stands give shows only that components of researched technology were taken. A stored cost a unit within one part in a million of the class\'s cost, either side, counts as the class\'s cost and credits 0, never a negative figure: a stored cost summed from the components\' own costs may sit a rounding off the class\'s. A stored cost a unit beyond that band above the class\'s cost is no credit of the class\'s components, which only ever lower a unit\'s cost, so both costs are given and the credit is not known. The class is read as it now stands.',
+  note: 'What the components in a colony\'s stock took off a Light Naval or Space Station project when it was made: the class\'s cost less the cost per unit that the project stores, which already counts the credit, so the finish date does too. Making the project takes each component the class mounts from the colony\'s stock for the whole batch, and only where the stock holds that much of it: a component of technology the race has not researched must be there, or the project is refused, and one of researched technology is taken only when Use Components is ticked. Each component taken lowers the cost and the minerals a unit by its own, and a unit never costs less than 1 BP. The box is not stored with an industrial project and the credit does not show whether it was ticked: the research read is the race\'s current research, so a component that was alien and taken when the project was made and has been researched since gives the credit a ticked box would have given, and a credit larger than the components still alien to the race could give shows only that components of researched technology were taken. A stored cost a unit within one part in a million of the class\'s cost, either side, counts as the class\'s cost and credits 0, never a negative figure: a stored cost summed from the components\' own costs may differ from the class\'s by a rounding error. A stored cost per unit that is above the class\'s cost by more than that cannot come from the class\'s components, which only ever lower a unit\'s cost. Both costs are then shown and the credit is not known. The class is read as it now stands.',
   assumptions: ['The class\'s cost, components and minerals are the ones the project was made from', 'A component with no research row of the race is not researched', 'The research is the race\'s current research, not the one it held when the project was made'],
 })
 
@@ -203,7 +203,7 @@ registerRule({
   units: 'flag',
   verification: 'confirmed',
   structure: ['FCT_ShipyardTask.UseComponents, TaskTypeID'],
-  note: 'The Use Components box of a construction, refit or automatic refit task as the save stores it: 1 when it was ticked and 0 when it was not, never taken as ticked. A save without the column, or with a value that is no flag, gives no figure. Whether the box was ticked decides which components of researched technology the task credited and what the tasks that follow it credit. An industrial project stores no box, so its result is unavailable: the stored cost shows that components of researched technology were taken, which a ticked box allows and which a component researched since the project was made explains just as well, and never whether the box was ticked. A stored cost a unit above the class\'s cost is no cost the class\'s components give, so neither the credit nor the box is told from it.',
+  note: 'The Use Components box of a construction, refit or automatic refit task as the save stores it: 1 when it was ticked and 0 when it was not, never taken as ticked. A save without the column, or with a value that is no flag, gives no figure. Whether the box was ticked decides which components of researched technology the task credited and what the tasks that follow it credit. An industrial project stores no box, so its result is unavailable: the stored cost can show that components of researched technology were taken, which a ticked box allows and which a component researched since the project was made explains just as well, and never whether the box was ticked. A stored cost per unit above the class\'s cost cannot come from the class\'s components, so it shows neither the credit nor the box.',
 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -563,16 +563,16 @@ export const idleFacilities = (colony, kind) => {
   return { total, free: combine({ rule, parts: { total, used }, compute: (values) => Math.max(0, values.total - values.used), assumptions: over ? [`${used.value} ${kind === 'research' ? 'facilities are held' : 'slipways have a task'} against ${total.value} installed, so none are idle`] : [] }) }
 }
 
-// The sum of the available results of one rule, with how many were left out: { result, unknown }. A group with none is a known 0; one that has results only unavailable is unavailable. The result says how many it did not count.
-export const totalOf = (rule, results, noun) => {
+// The sum of the available results of one rule, with how many were left out: { result, unknown }. A group with none is a known 0; one that has results only unavailable is unavailable. Pass the singular and plural nouns as [one, many] for the count left out.
+export const totalOf = (rule, results, [one, many]) => {
   const known = results.filter(isAvailable)
   const unknown = results.length - known.length
 
   if (!known.length && unknown) {
-    return { result: unavailable({ rule, missing: [`the figure of each of the ${unknown} ${noun}`] }), unknown }
+    return { result: unavailable({ rule, missing: [unknown === 1 ? `the figure of the ${one}` : `the figure of each of the ${unknown} ${many}`] }), unknown }
   }
 
-  return { result: sumResults({ rule, results: known, assumptions: unknown ? [`${unknown} ${noun} have no figure and are not counted`] : [] }), unknown }
+  return { result: sumResults({ rule, results: known, assumptions: unknown ? [unknown === 1 ? `1 ${one} has no figure and is not counted` : `${unknown} ${many} have no figure and are not counted`] : [] }), unknown }
 }
 
 // A flag-aware reason a job is not making progress, for a finish that is not a date.

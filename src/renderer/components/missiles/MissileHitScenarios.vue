@@ -46,14 +46,14 @@
           </div>
         </div>
       </div>
-      <div class="missile-hit__assumption caption text--secondary">{{ assumptionText }}</div>
-      <div class="caption text--secondary mt-1">Roll is an estimate (the game's rounding is not settled)<provenance-mark :rule="rules.roll" />. Expected hits are a planner figure without point defence or fuel limits. Staged missiles and ship decoys have no hit chance; an unstored stage count is not assumed single-stage.</div>
+      <div class="missile-hit__assumption caption text--secondary" data-guide-notice>{{ assumptionText }}</div>
+      <div class="caption text--secondary mt-1" data-guide-notice><ui-prose text="[[ui:Roll]] is an estimate (the game's rounding is not settled)" /><provenance-mark :rule="rules.roll" />. Expected hits are a planner figure without point defence or fuel limits. Staged missiles and ship decoys have no hit chance; an unstored stage count is not assumed single-stage.</div>
     </div>
 
     <v-data-table v-guide-anchor="'designed-tech.hit-chance.table'" class="missile-hit__table" :headers="headers" :items="rows" item-key="key" :item-class="rowClass" :custom-sort="sortRows" :sort-by.sync="hitTable.sortBy" :sort-desc.sync="hitTable.sortDesc" :items-per-page.sync="hitTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No missile matches the filters and search, and no proposed missile is entered." @click:row="onRowClick">
       <template v-for="column in markedColumns" #[`header.${column.value}`]="{ header }">
         <span :key="column.value">
-          {{ header.text }}<help-marker :subject="header.text" :text="column.hint" /><provenance-mark v-if="column.rule" :rule="column.rule" />
+          {{ header.text }}<help-marker :subject="header.text" :prose="column.hint" /><provenance-mark v-if="column.rule" :rule="column.rule" />
         </span>
       </template>
       <template #[`item.name`]="{ item }">
@@ -67,7 +67,7 @@
       <template #[`item.eccm`]="{ item }">{{ count(item.eccm) }}</template>
       <template #[`item.warheads`]="{ item }">{{ count(item.warheads) }}</template>
       <template #[`item.effectValue`]="{ item }">
-        <help-tooltip v-if="item.stationary" text="A stationary target is hit at 100 before any jammer counts"><template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">n/a</span></template></help-tooltip>
+        <help-tooltip v-if="item.stationary" prose="A stationary target is hit at 100%, whatever the jammer" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" v-bind="attrs" v-on="on">n/a</span></template></help-tooltip>
         <span v-else-if="item.effectValue === null" class="text--disabled">—<provenance-mark :result="item.effect" /></span>
         <span v-else class="text-no-wrap">{{ effectText(item.effectValue) }}<provenance-mark :result="item.effect" /></span>
       </template>
@@ -156,10 +156,11 @@ import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { sortRows } from '../../utilities/designed-tech'
 import { HIT_RULES, entered, jammerCurve, proposedMissile, savedMissile, scenarioRows, speedCurve, targetSpeedForChance, versionLimit } from '../../utilities/missile-hit'
-import { describeResult, isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
+import { isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpMarker from '../help/HelpMarker.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 
@@ -177,9 +178,9 @@ const COLUMNS = [
   { text: 'ATG', value: 'atg', align: 'end', hint: 'Active terminal guidance, the multiplier the design stores. A value under 1 counts as 1.' },
   { text: 'ECCM', value: 'eccm', align: 'end', hint: 'The target\'s missile jammer counts only when its strength is above this.' },
   { text: 'Warheads', value: 'warheads', align: 'end' },
-  { text: 'Jammer', value: 'effectValue', align: 'end', rule: HIT_RULES.jammer, hint: 'The multiplier the target\'s missile jammer puts on the chance: none at or below the missile\'s ECCM, 0.75 to the whole jammer strength whenever it exceeds ECCM.' },
+  { text: 'Jammer', value: 'effectValue', align: 'end', rule: HIT_RULES.jammer, hint: 'The multiplier the target\'s missile jammer puts on the chance: none at or below the missile\'s ECCM, 0.75 to the power of the whole jammer strength whenever it exceeds ECCM.' },
   { text: 'Raw chance', value: 'rawValue', align: 'end', rule: HIT_RULES.raw, hint: 'The continuous chance the speeds, guidance, modifier and jammer give. It is not limited to 100.' },
-  { text: 'Capped chance', value: 'cappedValue', align: 'end', rule: HIT_RULES.capped, hint: 'The raw chance limited to 100. Under it, Roll is the chance of one warhead on a whole-number roll, an estimate.' },
+  { text: 'Capped chance', value: 'cappedValue', align: 'end', rule: HIT_RULES.capped, hint: 'The [[ui:Raw chance]] limited to 100. Under it, [[ui:Roll]] is the chance of one warhead on a whole-number roll, an estimate.' },
   { text: 'Hits', value: 'hitsValue', align: 'end', rule: HIT_RULES.hits, hint: 'Expected warhead hits per missile: the warheads times the chance of one warhead hitting, each rolling independently. Not penetrating damage and not point-defence survival.' },
 ]
 
@@ -192,7 +193,7 @@ const need = (value, test, message) => {
 // The hit chance panel of the Designed page's missile category: the missiles of `missiles` (the page's shown designs) and one proposed missile, each against a target speed, missile jammer and tactical modifier entered here, with the curves of one missile. The figures come from utilities/missile-hit.js; `version` is the save's formula version.
 export default {
   name: 'MissileHitScenarios',
-  components: { HelpMarker, HelpTooltip, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpMarker, HelpTooltip, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     persistedView({
@@ -295,7 +296,7 @@ export default {
       const speedTile = (label, chance, note) => {
         const result = targetSpeedForChance({ missile: focus, chance, jammer: this.hitJammer, modifier: this.hitModifier, version: this.version })
 
-        return { label, value: isAvailable(result) ? `${this.count(result.value)} km/s` : '—', note, title: describeResult(result), result }
+        return { label, value: isAvailable(result) ? `${this.count(result.value)} km/s` : '—', note, result }
       }
 
       const eccm = entered(focus.eccm)
@@ -304,7 +305,7 @@ export default {
       return [
         speedTile('Capped chance of 100 up to', 100, 'The fastest target hit at the cap, under the jammer and modifier entered'),
         speedTile('Chance of 50% at', 50, 'The target speed that halves the raw chance, under the jammer and modifier entered'),
-        { label: 'Jammer counts when', ...threshold, note: 'A jammer at or below the ECCM has no effect; above ECCM the chance is multiplied by 0.75 to the whole jammer strength' },
+        { label: 'Jammer counts when', ...threshold, note: 'A jammer at or below the ECCM has no effect; above ECCM the chance is multiplied by 0.75 to the power of the whole jammer strength' },
       ]
     },
   },

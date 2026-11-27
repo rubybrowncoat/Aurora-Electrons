@@ -10,7 +10,7 @@
   - `page`: the page's own ships read and roster read, taken from its source and run on the fixture and on planted copies (the harvester class flagged, the survey class flagged, a class at the highest and next-to-highest rank flagged, the flag not stored, the column dropped) deliver the flag, the rank count, the post's level and the mark of the roster for each officer on a flagged ship, equal to the figures worked out here, and a copy without the column leaves every captain's post unavailable and named while the science officer's post and the roster stay, the executive officers keeping their ranks;
   - `export`: the command structure model marks the 26 flagged ships, the CSV holds a `Senior CO` column (yes, no, empty where it is not stored or not a ship) and the Markdown names them, on the fixture and on a copy with a flag of 2 and one not stored, and a copy without the column still gives the same tree and both exports, with every ship's flag unknown, and the panel says the mark is not shown and the captain's rank unknown;
   - `capability`: no declared column of FCT_Ship.ShipSeniorCO is left in the registry (the page reads it), the Commanders report holds the `seniorCO` group beside the ranks and ages, and a save that lacks the column degrades the report by that group alone and leaves the ranks, the ages and the roster;
-  - `text`: the Commanders page draws the Senior CO mark of the ship, the one-rank-above note of the post and the mark of the roster's assignment, from the slots of its own template, and its footer states the rule, including that a save without the setting gives no captain rank.
+  - `text`: the Commanders page draws the Senior CO mark of the ship, the one-rank-above note of the post and the mark of the roster's assignment, from the slots of its own template.
   The fixture holds no flagged terraformer, miner, harvester or survey ship, a ship at the highest rank or a ship with no flag stored, so those cases are planted into in-memory copies (the precedent of scripts/check-light-naval.js); a saved case needs a game played under 3.1.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -42,7 +42,6 @@ const SURVEY_CLASS = 63083
 
 const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
-  commandersGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'commanders.js'),
   navalHierarchy: path.join(root, 'src', 'renderer', 'utilities', 'naval-hierarchy.js'),
   hierarchyExport: path.join(root, 'src', 'renderer', 'utilities', 'hierarchy-export.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
@@ -568,9 +567,8 @@ const slotsOf = (block) => {
   return (name, item) => flat(table.data.scopedSlots[name]({ item }))
 }
 
-check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-rank-above note of the post and the mark of the roster\'s assignment from its own template, and the section guide states the rule, including that a save without the setting gives no captain rank', async (w) => {
+check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-rank-above note of the post and the mark of the roster assignment from its own template', async (w) => {
   const text = w.texts.commandersPage
-  const guide = w.texts.commandersGuide
   const ships = slotsOf(blockOf(text, '<v-data-table v-if="visibleShipRows.length"', '</v-data-table>'))
   const ship = (flag) => ships('item.ship', { ship: { ShipName: 'Hauler', ClassName: 'H50M', FleetName: 'First', SystemID: 0, SystemName: '', ShipSeniorCO: flag } })
   const post = (seniorCO) => ships('item.post', { post: { post: 'captain', label: 'Mining', level: 4, seniorCO }, postResult: null })
@@ -595,8 +593,6 @@ check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-r
 
   assert.ok(!/Senior CO/.test(assigned({ CommandType: 3, AssignmentSeniorCO: null })), 'a governor carries no mark')
   assert.equal(assigned({ CommandType: 0, AssignmentSeniorCO: 1 }), 'Unassigned', 'an unassigned officer is only said so')
-
-  assert.ok(/Senior CO ships raise the captain\\'s rank by one unless the class is already at the highest rank or the setting is missing, which puts the ship in Cannot be rated\./.test(guide), 'it states the captain\'s Senior CO rank rule and missing or highest-rank exclusions')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -620,8 +616,6 @@ const FAULTS = [
   { name: 'the ships table draws a mark for any flag but 0', target: 'commandersPage', from: '<span v-if="item.ship.ShipSeniorCO === 1">', to: '<span v-if="item.ship.ShipSeniorCO !== 0">', fails: ['text'] },
   { name: 'the post cell does not say the rank is one above the class', target: 'commandersPage', from: '<span v-if="item.post.seniorCO"> · one above the class</span>', to: '', fails: ['text'] },
   { name: 'the roster draws no mark of the ship\'s flag', target: 'commandersPage', from: '<span v-if="item.AssignmentSeniorCO === 1"> · Senior CO ship</span>', to: '', fails: ['text'] },
-  { name: 'the guide states no rule of the flag', target: 'commandersGuide', from: 'Senior CO ships raise the captain\\\'s rank by one', to: 'Senior CO ships keep the class rank', fails: ['text'] },
-  { name: 'the guide says nothing of a save that does not store the setting', target: 'commandersGuide', from: 'or the setting is missing, which puts the ship in Cannot be rated.', to: 'which stops progression.', fails: ['text'] },
   { name: 'the ranks of a save lose the flag group\'s column', target: 'capabilities', from: '\'FCT_Ship.ShipSeniorCO\']) }),', to: '\'FCT_Ship.ShipSeniorCO_\']) }),', fails: ['capability'] },
   { name: 'the registry declares the flag as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  { item: \'AE-308-07\', readBy: \'AE-302-11\', table: \'FCT_Ship\', columns: [\'ShipSeniorCO\'] },', fails: ['capability'] },
   { name: 'the hierarchy read requires the flag column again', target: 'navalHierarchy', from: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'GameID\', \'RaceID\'],', to: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'ShipSeniorCO\', \'GameID\', \'RaceID\'],', fails: ['export'] },

@@ -17,7 +17,7 @@
         </v-btn-toggle>
       </div>
 
-      <div v-if="unavailableText" class="caption text--secondary mt-3" data-rates-unavailable>{{ unavailableText }}</div>
+      <div v-if="unavailableText" class="caption text--secondary mt-3" data-rates-unavailable><ui-prose v-if="Array.isArray(unavailableText)" :text="unavailableText" /><template v-else>{{ unavailableText }}</template></div>
       <template v-else>
         <v-alert :type="verdict.type" outlined dense class="mt-3 mb-2" data-rates-verdict><strong>{{ kindText }}.</strong> {{ analysis.reason }}</v-alert>
 
@@ -35,7 +35,7 @@
           <chart-canvas type="line" :data="chart.data" :options="chart.options" :height="220" :label="chartLabel" data-chart="stock-rates" />
         </div>
 
-        <div v-for="note in analysis.notes" :key="note" class="caption text--secondary mt-1" data-rates-note>{{ note }}</div>
+        <div v-for="note in analysis.notes" :key="note" class="caption text--secondary mt-1" data-guide-notice data-rates-note>{{ note }}</div>
 
         <details class="mt-3" data-rates-table-details>
           <summary class="caption">Observations as a table</summary>
@@ -58,13 +58,13 @@
         </details>
 
         <div v-guide-anchor="'history.stock-rates.export'" class="history-rates__export mt-2">
-          <help-tooltip text="Download the figures, the window, the first and last observation, the sampling gaps, the assumptions and every observation of the window as a CSV, with the rule and status of each figure"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="!analysis.rows.length" data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
-          <help-tooltip text="Copy the same facts as plain text"><template #activator="{ on, attrs }"><v-btn x-small text data-rates-copy v-bind="attrs" v-on="on" @click="copyText"><v-icon x-small left>mdi-content-copy</v-icon>Copy text</v-btn></template></help-tooltip>
+          <help-tooltip prose="Download the figures, the window, the first and last observation, the sampling gaps, the assumptions and every observation of the window as a CSV, with the rule and status of each figure"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="!analysis.rows.length" data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"><v-icon x-small left>mdi-download</v-icon>Shown CSV</v-btn></template></help-tooltip>
+          <help-tooltip prose="Copy the same facts as plain text"><template #activator="{ on, attrs }"><v-btn x-small text data-rates-copy v-bind="attrs" v-on="on" @click="copyText"><v-icon x-small left>mdi-content-copy</v-icon>Copy text</v-btn></template></help-tooltip>
           <span v-if="message" class="caption ml-2" data-rates-message>{{ message }}</span>
         </div>
       </template>
 
-      <div class="caption text--secondary mt-3" data-rates-notice>Rates follow recorded snapshots over the chosen window rather than save intervals; unrecorded or missing colonies are omitted (never zero), and depletion dates require {{ minSamples }}+ steady decline readings and estimate the selected window only.</div>
+      <div class="caption text--secondary mt-3" data-guide-notice data-rates-notice>Rates follow recorded snapshots over the chosen window rather than save intervals; unrecorded or missing colonies are omitted (never zero), and a depletion date needs at least {{ minSamples }} readings of steady decline and is an estimate from the selected window only.</div>
     </div>
   </v-card>
 </template>
@@ -80,6 +80,7 @@ import ChartCanvas from '../charts/ChartCanvas.vue'
 import SeriesKey from '../charts/SeriesKey.vue'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
 const COMPACT = (value) => {
@@ -97,7 +98,7 @@ const KIND_ALERT = { declining: 'warning', spike: 'info', volatile: 'info', nond
 // The panel of the History page that gives the observed rate of one stock of the race or of a followed colony over a window of the recorded snapshots, with the observations behind it and a cautious depletion estimate where they support one. `empireRecord` is the race's history record (its snapshots), `colonyRecord` the shown branch's colony file as the page reads it ({ file, error }), `colonies` the colonies the Colony series panel follows (the settings' entries), `chartOptions` the page's chart options and `year` and `date` its time axis and dates. Everything calculated is in utilities/stock-rates.js; this only chooses, draws and saves.
 export default {
   name: 'StockRates',
-  components: { ChartCanvas, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey },
+  components: { ChartCanvas, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, UiProse },
   mixins: [
     persistedView({
       rateScope: { key: 'historyRateScope', default: SCOPES.EMPIRE, valid: oneOf(Object.values(SCOPES)) },
@@ -234,7 +235,7 @@ export default {
         }
 
         if (!this.colonyOptions.length) {
-          return 'No colony is followed. Follow one in the Colony series panel; each save read after that adds an observation, and nothing is recorded for a colony before it is followed.'
+          return [{ text: 'No colony is followed. ' }, { label: 'Follow' }, { text: ' one in the ' }, { label: 'Colony series' }, { text: ' panel; each save read after that adds an observation, and nothing is recorded for a colony before it is followed.' }]
         }
 
         if (!this.colonySeries) {

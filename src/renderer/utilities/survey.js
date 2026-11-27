@@ -49,7 +49,7 @@ registerRule({
   units: 'points/day',
   verification: 'estimated',
   structure: ['FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.CurrentCrew, CrewMorale', 'FCT_ShipClass.Crew', 'FCT_Commander', 'FCT_CommanderBonuses', 'FCT_Game.SurveySpeed', 'FCT_NavalAdminCommand'],
-  note: 'Points a day of the fleet\'s gravitational sensors, following the same rule as the geological rate. Aurora caches a fleet\'s gravitational rate in memory until the save reloads rather than storing it, so changes to crew, officers or ships since the last tick may not appear in-game yet.',
+  note: 'Points a day of the fleet\'s gravitational sensors, following the same rule as the geological rate. Aurora caches a fleet\'s gravitational rate in memory until the save reloads rather than storing it, so the game may still be using a rate from before a change of crew, officers or ships.',
   assumptions: ['the naval admin command is effective when its commander\'s rank is high enough'],
 })
 
@@ -59,7 +59,7 @@ registerRule({
   units: 'points',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius, BodyTypeID'],
-  note: 'A body takes its radius in km divided by 10 points of geological survey, or divided by 100 for a gas giant or superjovian, and at least 1 point per body; a system\'s points are the sum of its floored bodies.',
+  note: 'A body takes as many geological survey points as its radius in km divided by 10, or divided by 100 for a gas giant or superjovian, and never fewer than 1. A system\'s points are the sum of its bodies\' points.',
 })
 
 registerRule({
@@ -68,7 +68,7 @@ registerRule({
   units: 'points/day',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormationElement.Units', 'DIM_GroundComponentType.Geosurvey', 'FCT_CommanderBonuses.BonusValue', 'FCT_GroundUnitFormation.ParentFormationID, PopulationID', 'FCT_GroundUnitClass.Size, HQCapacity', 'FCT_Game.SurveySpeed'],
-  note: 'Points a day of a colony\'s geosurvey units: the rating of each formation (its units\' equipment rating) times the square of its commander\'s effective Survey multiplier, added over the formations at the colony, times the game\'s survey speed. Aurora scales the rating by the multiplier when reading it and again when adding the day\'s points. The multiplier is the commander\'s Survey bonus, scaled to 1 + (bonus - 1) × share when the formation and its subordinates exceed its largest headquarters capacity (whole-number share 1 up to capacity and 0 beyond it), times 1 + (superior\'s bonus - 1) × 0.25 × its share for each commanding superior formation at the same colony. Estimated pending direct separation of the second multiplier application.',
+  note: 'Points a day of a colony\'s geosurvey units: the rating of each formation (its units\' equipment rating) times the square of its commander\'s effective Survey multiplier, added over the formations at the colony, times the game\'s survey speed. Aurora scales the rating by the multiplier when reading it and again when adding the day\'s points. The multiplier is the commander\'s Survey bonus while the formation and its subordinates fit within its largest headquarters capacity, and 1 once they exceed it. Each superior formation up the chain multiplies it by 1 + (the superior\'s bonus - 1) × 0.25, or by 1 when that superior is over its own capacity. The chain stops at a superior that has no commander or is at another colony. It is an estimate: no save checked separates the second use of the multiplier from the first.',
 })
 
 // The points one body takes for a geological or ground survey, as an SQL expression over `alias`, a table with Radius and BodyTypeID. The floor is per body.

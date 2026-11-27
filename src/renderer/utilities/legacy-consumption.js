@@ -5,7 +5,7 @@ import { MINERALS, wholeCapacity } from './minerals'
 import { capacityTerms } from './mining-data'
 import { shipRate, shipyardUpgradeRate } from './production'
 import { capacityKind } from './production-types'
-import { combine, envelope, isAvailable, ofRule, registerRule, sumResults, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, sumResults, unavailable, weakestStatus } from './provenance'
 
 const VERSIONS = ['3.3.x']
 // The shipbuilding forecast follows the game's task and yard activity rates.
@@ -30,7 +30,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelProdStatus, Sorium', 'FCT_Race.FuelProduction', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.RefineryProductionValue', 'the colony\'s production modifier'],
-  note: 'Estimated annual Sorium consumed by active fuel refineries at current colony capacity (2,000 L fuel per tonne), assuming sufficient Sorium remains.',
+  note: 'Annual Sorium consumed by active fuel refineries at current colony capacity (2,000 L fuel per tonne).',
   assumptions: ['the colony keeps the Sorium its refineries use for the year'],
 })
 
@@ -40,7 +40,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population.MaintProdStatus, Duranium, Uridium, Gallicite, SystemBodyID', 'FCT_MineralDeposit.MaterialID, Amount', 'FCT_Race.MSPProduction', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MaintenanceValue, MiningProductionValue', 'the colony\'s production modifier'],
-  note: 'Estimated annual Duranium, Uridium, and Gallicite used by active maintenance facilities, capped by local colony stockpiles when no active mine supplements a short mineral.',
+  note: 'Estimated annual Duranium, Uridium, and Gallicite used by active maintenance facilities, capped by local colony stockpiles when no active mine supplements a short mineral; where one does, the figure is unavailable, because what the mine adds is not worked out.',
   assumptions: ['the facilities\' output is not held back by anything but the minerals at the colony', 'the Duranium, Uridium and Gallicite the facilities use are not brought in over the year'],
 })
 
@@ -50,7 +50,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_ShipyardTask.TaskTypeID, TotalBP, CompletedBP, Paused, <mineral>, ClassID, RefitID', 'FCT_ShipClass.Size, Commercial', 'FCT_Shipyard.TaskType, SYType, Slipways, Capacity, RequiredBP, CompletedBP, PauseActivity', 'production.shipRate, production.shipyardUpgradeRate'],
-  note: 'Forecast annual mineral demand from running shipyard tasks and yard upgrades at current build rates, assuming minerals reach the yard as needed; paused and scrap tasks consume nothing.',
+  note: 'Forecast annual mineral demand from running shipyard tasks and yard retools and upgrades at current build rates; paused and scrap tasks consume nothing.',
   assumptions: ['the tasks and yard activities running now go on at today\'s rates until they finish, and none is added', 'the minerals reach the yard as fast as the tasks take them'],
 })
 
@@ -88,7 +88,7 @@ export const shipyardTasksQuery = ({ GameID, RaceID }) => `select FCT_ShipyardTa
 export const shipyardActivitiesQuery = ({ GameID, RaceID }) => `select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.TaskType, FCT_Shipyard.RequiredBP, FCT_Shipyard.CompletedBP, FCT_Shipyard.PauseActivity from FCT_Shipyard where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID} and FCT_Shipyard.TaskType <> 0`
 
 // `result` held to at most an estimate, with `assumption` added; an unavailable one stays as it is.
-const estimated = (result, assumption) => (isAvailable(result) ? envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: [...result.assumptions, assumption] }) : result)
+const estimated = (result, assumption) => (isAvailable(result) ? envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: joinAssumptions(result.assumptions, assumption) }) : result)
 
 const zero = (rule, reason, units) => ofRule({ rule, value: 0, inputs: { present: [reason] }, units })
 

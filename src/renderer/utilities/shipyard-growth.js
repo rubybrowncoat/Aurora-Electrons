@@ -63,7 +63,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID, AdditionalInfo'],
-  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels the race holds, 1 for the base level and lower for further research. It multiplies the build points required for every shipyard upgrade and retool, while a race holding no Shipyard Operations tech assumes no factor.',
+  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels the race holds, 1 for the base level and lower for further research. It multiplies the build points required for every shipyard upgrade and retool. When the race holds no Shipyard Operations level, the factor is unknown and none is assumed.',
 })
 
 registerRule({
@@ -90,7 +90,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: STRUCTURE,
-  note: 'The build points to add 500 or 2,000 tons of capacity: the same formula as the other steps, with the multiple 1 or 4. No save checked holds an activity of either step, so the price rests on the pattern of the steps that are stored.',
+  note: 'The build points to add 500 or 2,000 tons of capacity: the same formula as the other steps, with the multiple 1 or 4.',
   assumptions: [UNVERIFIED_STEPS],
 })
 
@@ -100,7 +100,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: STRUCTURE,
-  note: 'The build points of a continual upgrade to a target capacity: the tons added over 500 times the slipways times 120 times the race\'s shipyard operations, a tenth of it at a commercial or repair yard, which is the price per ton of the fixed steps. The game adds capacity each construction period until the target is passed, so the last period may overshoot. A stored continual activity carries no price to compare with. A light yard is offered no continual upgrade.',
+  note: 'The build points of a continual upgrade to a target capacity: the tons added over 500 times the slipways times 120 times the race\'s shipyard operations, a tenth of it at a commercial or repair yard, which is the price per ton of the fixed steps. The game adds capacity each construction period until the target is reached and then sets it to the target, so the build points spent can end above this price. A stored continual activity has no price to compare with. A light yard is offered no continual upgrade.',
   assumptions: ['The price per ton is the fixed steps\'; the game\'s own continual activity stores none.'],
 })
 

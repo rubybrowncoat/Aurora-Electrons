@@ -661,10 +661,12 @@ const pageStatements = async (mutate, m, result) => {
     }],
     ['page: the trade-off rows and the cheapest set\'s tile are marked hypothetical too', () => {
       const vm = page({ ...held, result })
+      // The tile's help is runs of text and labels; its words are what the read needs.
+      const words = (shown) => (shown.titleProse ? shown.titleProse.map((run) => run.text ?? run.label).join('') : shown.title || '')
       const tile = vm.tiles[2]
       const plain = page({ result })
 
-      return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && tile.title.includes(m.ts.HYPOTHETICAL_PREFIX) && plain.tradeRows.every((row) => clean(row.provenance)) && !plain.tiles[2].title.includes(m.ts.HYPOTHETICAL_PREFIX) && vm.tiles[3].note.includes('hypothetical') ? true : short([vm.tradeRows.length, tile.title])
+      return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && words(tile).includes(m.ts.HYPOTHETICAL_PREFIX) && plain.tradeRows.every((row) => clean(row.provenance)) && !words(plain.tiles[2]).includes(m.ts.HYPOTHETICAL_PREFIX) && vm.tiles[3].note.includes('hypothetical') ? true : short([vm.tradeRows.length, words(tile)])
     }],
     ['page: the burn and endurance levels of a hypothetical set stay hypothetical at full power, half power and the cruise share, and those of a researched set are confirmed at full power', () => {
       const marked = page({ ...held, result }).burnLevels
@@ -826,7 +828,7 @@ const MUTATIONS = [
   { name: 'a changed or missing link not stopping the choice', file: 'tech-scenarios.js', find: 'if (choice.link && choice.link.status !== \'linked\') {', replace: 'if (false) {', fails: ['choice: a link that is missing or changed', 'record: an ID the save reuses for another tech'] },
   { name: 'a hypothetical result not marked', file: 'tech-scenarios.js', find: 'if (!result || !assumptions.length) {', replace: 'if (true) {', fails: ['marking: a result built on a hypothetical level', 'marking: every figure of a set'] },
   { name: 'a hypothetical result keeping its status', file: 'tech-scenarios.js', find: 'weakestStatus([result.status, STATUS.ASSUMED])', replace: 'result.status', fails: ['marking: a result built on a hypothetical level carries the assumption and is never confirmed'] },
-  { name: 'the hypothetical marker left off the assumptions', file: 'tech-scenarios.js', find: 'assumptions: [...result.assumptions, ...assumptions] })', replace: 'assumptions: result.assumptions })', fails: ['marking: a result built on a hypothetical level'] },
+  { name: 'the hypothetical marker left off the assumptions', file: 'tech-scenarios.js', find: 'assumptions: joinAssumptions(result.assumptions, assumptions) })', replace: 'assumptions: result.assumptions })', fails: ['marking: a result built on a hypothetical level'] },
   { name: 'the link fingerprint ignoring the tech', file: 'tech-scenarios.js', find: 'fingerprint: (type, row) => [type, row.typeId, row.name, row.info, row.info2, row.cost].join(\'|\'),', replace: 'fingerprint: (type) => type,', fails: ['record: an ID the save reuses for another tech', 'record: a choice is kept as a typed record of the branch', 'record: choosing the tech again after its ID changed'] },
   { name: 'the file\'s grant not waited for', file: 'tech-scenarios.js', find: 'if (!(await repository.writable(scope.campaignId))) {', replace: 'if (!repository.writable(scope.campaignId)) {', fails: ['record: a tab that does not hold the file writes nothing'] },
   { name: 'a record made at a later game time applied', file: 'tech-scenarios.js', find: 'const applied = entry && entry.status === \'current\' ? entry : null', replace: 'const applied = entry', fails: ['record: a save rewound before the record does not apply it'] },

@@ -1,7 +1,7 @@
 <template>
   <v-menu offset-y left :close-on-content-click="false" max-width="560" max-height="640">
     <template #activator="{ on: menuOn, attrs: menuAttrs }">
-      <help-tooltip text="A hypothetical level is in use" :disabled="!hypothetical">
+      <help-tooltip prose="A hypothetical level is in use" :disabled="!hypothetical">
         <template #activator="{ on: tipOn, attrs: tipAttrs }">
           <v-btn outlined aria-label="Tech levels" data-sensors="tech-button" v-bind="{ ...menuAttrs, ...tipAttrs }" v-on="{ ...menuOn, ...tipOn }"><v-icon small left>mdi-flask-outline</v-icon>Tech<span v-if="changed">&nbsp;({{ changed }})</span><v-icon v-if="hypothetical" small right color="warning">mdi-flask-empty-outline</v-icon></v-btn>
         </template>

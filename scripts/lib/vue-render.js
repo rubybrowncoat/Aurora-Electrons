@@ -8,7 +8,10 @@
 // const rows = table.data.scopedSlots['item.name']({ item: row })
 
 const nodeVm = require('vm')
+const path = require('path')
 const compiler = require('vue/compiler-sfc')
+// The app's own label parser. A private copy of this file (check-vue-render's faults) names the repository in VUE_RENDER_ROOT.
+const { parseLabelRefs } = require(path.join(process.env.VUE_RENDER_ROOT || path.resolve(__dirname, '..', '..'), 'src', 'renderer', 'utilities', 'label-ref.js'))
 
 const compiled = new Map()
 const renderers = new Map()
@@ -39,6 +42,13 @@ const renderOf = (componentText) => {
   return renderers.get(code)
 }
 
+// The nodes `<ui-prose>` draws for its `text`, read by the app's own parser: a string through `parseLabelRefs`, an array taken as runs of `{ text }` and `{ label }`, a label drawn as a span of class `ae-label-ref`.
+const proseNodes = (text) => {
+  const runs = Array.isArray(text) ? text : parseLabelRefs(String(text ?? ''))
+
+  return runs.map((run) => ('label' in run ? { tag: 'span', data: { staticClass: 'ae-label-ref' }, children: [run.label] } : run.text))
+}
+
 // What the template renders for that instance: the elements in the order they are made, every interpolated text, and the tree they form. `overrides` answers a name before the instance does, for a state the instance cannot be set to.
 const renderTree = (componentText, instance, overrides = {}) => {
   const { errors } = compiledTemplate(componentText)
@@ -50,7 +60,12 @@ const renderTree = (componentText, instance, overrides = {}) => {
 
     tags.push(tag)
 
-    return { tag, data: (hasData ? data : null) || {}, children: (hasData ? children : data) || [] }
+    const record = { tag, data: (hasData ? data : null) || {}, children: (hasData ? children : data) || [] }
+
+    // `<ui-prose>` draws its text as UiProse does: text nodes, and a span of class `ae-label-ref` for each label. A check then reads the words a page shows, not an empty element.
+    if (tag === 'ui-prose' && !record.children.length) record.children = proseNodes(record.data.attrs && record.data.attrs.text)
+
+    return record
   }
   let scope = null
   // `_m` draws a hoisted static tree. Each call makes its own records, so a caller that mutates one never changes what the next render sees.

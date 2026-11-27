@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel archive" data-summary="Review the game-log events recorded on this branch." elevation="1">
+  <v-card class="panel archive" data-summary="Review how many events the archive has kept on this branch and which spans of game time it observed." elevation="1">
     <div class="panel-head">
       <div class="subtitle-2">Event archive</div>
       <div v-guide-anchor="'log.archive.source'" class="list-source">

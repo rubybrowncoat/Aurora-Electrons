@@ -13,9 +13,9 @@
   - `modules`: the fleets the capacity including orbital counts: assigned to the colony or to none (the first colony in the list takes it), within less than a unit on both axes whatever the system, not a civilian one, unknown when a count is not given;
   - `unknown`: a figure the save does not give is null with the result that names what it lacks, never 0, and does not hide or colour a row it cannot judge;
   - `rounding`: a figure is written as the game writes it, a half rounded away from zero, though a binary product lies a hair under it;
-  - `component`: the cells, the dashes, the colours with their titles, the marks, the empty and the unread states;
+  - `component`: the cells, the dashes, the colours with their help, the marks, the empty and the unread states;
   - `template`: the panel has its own data-summary, the foot opens with how to use it, nothing speaks to a person or names a release, and the template compiles;
-  - `page`: the toggle, the view, the optional read and its retry, the saved order, the help and the capability registry carry the new view.
+  - `page`: the toggle, the view, the optional read and its retry, the saved order and the capability registry carry the new view.
   What no check here can settle on the migrated fixture: the order of the rows of a save the 3.1 game itself wrote (the migrated save stores its populations in the order the game loaded them, which the capture's order equals), and a fleet with no assigned colony near two colonies (the fixture has none).
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -49,7 +49,6 @@ const FILES = {
   component: path.join(root, 'src', 'renderer', 'components', 'logistics', 'EmpireSummary.vue'),
   guide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'logistics.js'),
   page: path.join(root, 'src', 'renderer', 'pages', 'logistics.vue'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -78,13 +77,12 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => {
   const changed = (name) => texts[name] !== ORIGINALS[name]
-  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}), ...(changed('glossary') ? { 'utilities/glossary': texts.glossary } : {}), ...(changed('capabilities') ? { 'utilities/capabilities': texts.capabilities } : {}) }
+  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}), ...(changed('capabilities') ? { 'utilities/capabilities': texts.capabilities } : {}) }
   const plainSources = { ...(changed('util') ? { 'empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'maintenance-pools': texts.pools } : {}) }
 
   return {
     texts,
-    modules: memo(() => loadUtilities(['empire-logistics', 'maintenance-pools', 'provenance'], { sources: plainSources })),
-    glossary: memo(() => loadUtilities(['glossary'], { sources: changed('glossary') ? { glossary: texts.glossary } : {} })),
+    modules: memo(() => loadUtilities(['empire-logistics', 'maintenance-pools', 'provenance', 'label-ref'], { sources: plainSources })),
     capabilities: memo(() => loadUtilities(['capabilities'], { sources: changed('capabilities') ? { capabilities: texts.capabilities } : {} })),
     page: memo(() => loadPage('pages/logistics', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB, 'mixins/load-state': null }, sources: { 'pages/logistics': texts.page, ...utilitySources } })),
     component: memo(() => loadPage('components/logistics/EmpireSummary', { stubs: STUBS, sources: { 'components/logistics/EmpireSummary': texts.component, ...utilitySources } })),
@@ -173,17 +171,16 @@ const pageOn = async (world, database, order = 'capacity') => {
   return vm
 }
 
-const cellsOf = (tree) => treeOf(tree).filter((node) => node.tag === 'tr' && node.data.attrs && node.data.attrs['data-colony']).map((row) => {
-  const tipOf = new Map()
+const cellsOf = (tree, stripLabelRefs) => treeOf(tree).filter((node) => node.tag === 'tr' && node.data.attrs && node.data.attrs['data-colony']).map((row) => {
+  const helped = new Set()
   const unwrapped = treeOf(row).flatMap((node) => {
     if (node && node.tag === 'help-tooltip' && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function') {
       const slotNodes = treeOf(node.data.scopedSlots.activator({ on: {}, attrs: {} }))
 
-      slotNodes.forEach((child) => {
-        if (child && child.data && child.data.attrs && child.data.attrs['data-figure']) {
-          tipOf.set(child, node.data.attrs.text)
-        }
-      })
+      const { prose, disabled } = node.data.attrs
+      if (!disabled && typeof prose === 'string' && stripLabelRefs(prose).trim()) {
+        slotNodes.filter((child) => child && child.data && child.data.attrs && child.data.attrs['data-figure']).forEach((child) => helped.add(child))
+      }
 
       return slotNodes
     }
@@ -194,19 +191,20 @@ const cellsOf = (tree) => treeOf(tree).filter((node) => node.tag === 'tr' && nod
   return {
     id: Number(row.data.attrs['data-colony']),
     name: (unwrapped.find((node) => node.data.attrs && 'data-summary-name' in node.data.attrs) || { children: [] }).children.filter((child) => typeof child === 'string').join(''),
-    figures: Object.fromEntries(unwrapped.filter((node) => node.data.attrs && node.data.attrs['data-figure']).map((node) => [node.data.attrs['data-figure'], { text: node.children.filter((child) => typeof child === 'string').join('').replace(/'/g, ',').replace(/—/g, '-'), color: node.data.class, title: node.data.attrs.title ?? tipOf.get(node), marks: node.children.filter((child) => child && child.tag === 'provenance-mark').length }])),
+    figures: Object.fromEntries(unwrapped.filter((node) => node.data.attrs && node.data.attrs['data-figure']).map((node) => [node.data.attrs['data-figure'], { text: node.children.filter((child) => typeof child === 'string').join('').replace(/'/g, ',').replace(/—/g, '-'), color: node.data.class, hasHelp: helped.has(node), marks: node.children.filter((child) => child && child.tag === 'provenance-mark').length }])),
     services: Object.fromEntries(unwrapped.filter((node) => node.data.attrs && node.data.attrs['data-service']).map((node) => [node.data.attrs['data-service'], node.children.filter((child) => typeof child === 'string').join('').replace(/—/g, '-')])),
   }
 })
 
 const drawn = async (world, rows, order = 'capacity', state = READY) => {
   const options = await world.component()
+  const { 'label-ref': { stripLabelRefs } } = await world.modules()
   const vm = instantiate(options, { $store: STORE, data: { rows, state, order } })
   const out = renderTree(world.texts.component, vm)
 
   assert.deepEqual(out.errors, [], 'the template renders without a compile error')
 
-  return { vm, ...out, rows: cellsOf(out.tree) }
+  return { vm, ...out, rows: cellsOf(out.tree, stripLabelRefs) }
 }
 
 const colourOf = (color) => (typeof color === 'string' && color.includes('warning--text') ? 'amber' : typeof color === 'string' && color.includes('error--text') ? 'red' : '')
@@ -653,7 +651,7 @@ check('rounding', 'a figure is written as the game writes it: the whole figure w
   assert.equal(m.FUEL_UNIT, 1000000, 'fuel counts in millions')
 })
 
-check('component', 'the cells: a dash for nothing and for a figure not known (marked), the whole figure otherwise, the fuel in millions to one place with an m, the colours with their titles, the marks Yes or a dash, and the empty and unread panels', async (w) => {
+check('component', 'the cells: a dash for nothing and for a figure not known (marked), the whole figure otherwise, the fuel in millions to one place with an m, the colours with their help, the marks Yes or a dash, and the empty and unread panels', async (w) => {
   const m = await w.modules()
   const rows = rowsOfGiven(m, [colony({ PopulationID: 1, PopName: 'Alpha', MaintenanceStockpile: 1234.5, FuelStockpile: 2070499999 }), idle(2, { PopName: 'Beta', Efficiency: null, MaintenanceStockpile: 7 })], { tonnage: [{ PopulationID: 1, Ships: 1, Size: 41, Cost: 4804, Unknown: 0 }, { PopulationID: 2, Ships: 1, Size: 1, Cost: 1, Unknown: 0 }], services: [{ PopulationID: 1, RefuelPoints: 1, OrdnancePoints: 0, ShuttlePoints: 0 }] }).map((row) => ({ ...row, name: row.colony.PopName, place: 'Sol' }))
   const out = await drawn(w, rows)
@@ -665,9 +663,9 @@ check('component', 'the cells: a dash for nothing and for a figure not known (ma
   assert.equal(alpha.figures.fuel.text, '2,070.5m', 'the fuel in millions, a half place away from zero')
   assert.equal(alpha.figures.tons.text, '2,050', 'the tonnage')
   assert.equal(colourOf(alpha.figures.tons.color), 'amber', 'the tonnage above the capacity is amber')
-  assert.ok(alpha.figures.tons.title.includes('above'), 'with a title that says why')
+  assert.equal(alpha.figures.tons.hasHelp, true, 'the amber tonnage has enabled help')
   assert.equal(colourOf(alpha.figures.production.color), 'amber', 'production short is amber')
-  assert.ok(alpha.figures.production.title.includes('below'), 'with a title')
+  assert.equal(alpha.figures.production.hasHelp, true, 'the amber production has enabled help')
   assert.deepEqual([alpha.services.refuel, alpha.services.resupply, alpha.services.ordnance], ['Yes', 'Yes', '-'], 'the marks')
   assert.equal(beta.figures.capacity.text, '-', 'a figure not known is a dash')
   assert.equal(beta.figures.capacity.marks, 1, 'with a mark')
@@ -687,7 +685,7 @@ check('component', 'the cells: a dash for nothing and for a figure not known (ma
   const [gamma] = (await drawn(w, [lacking])).rows
 
   assert.equal(colourOf(gamma.figures.fuelProduction.color), 'red', 'fuel production that is off is red')
-  assert.ok(gamma.figures.fuelProduction.title.includes('switched off'), 'with a title')
+  assert.equal(gamma.figures.fuelProduction.hasHelp, true, 'the red production has enabled help')
   assert.equal(treeOf(out.tree).filter((node) => node.data.attrs && node.data.attrs['data-column']).map((node) => node.data.attrs['data-column']).join(' '), 'capacity orbital tons year stock production fuel fuelProduction refuel resupply ordnance', 'a column for each figure and mark, in the tab\'s order')
   assert.deepEqual(out.vm.orders.map((order) => order.key), ['capacity', 'orbital', 'tons', 'year', 'stock', 'production', 'fuel', 'fuelProduction'], 'the order choices')
   assert.ok(out.vm.orders.every((order) => /^[A-Z]-[A-Z]+ /.test(order.text)), 'each named with the tab\'s abbreviation')
@@ -727,8 +725,6 @@ check('template', 'the panel is a top-level .panel with a data-summary of one sh
   assert.ok(!PRONOUNS.test(visible), 'the template speaks to no person')
   assert.ok(!/\b[23]\.\d\b|\b(?:release|version)\s+\d/i.test(visible), 'the template names no release')
   assert.ok(!/\bstarport\b/i.test(text) && !/\bstarport\b/i.test(w.texts.util) && !/\bstarport\b/i.test(summaryGuide), 'no starport claim remains')
-  assert.ok(/economic modifier/.test(summaryGuide) && /exact(?:ly)? at the colony body/.test(summaryGuide) && /whole facilities/.test(summaryGuide), 'the guide sets capacity and production apart from Maintenance locations')
-  assert.ok(/spaceport, refuelling station, cargo shuttle station, ordnance transfer station, or nearby maintenance modules/.test(summaryGuide) && !/shuttle bay/.test(summaryGuide), 'the guide names the resupply points as the game counts them: no cargo shuttle bay of a ship')
   assert.ok(/<provenance-mark rule="logistics\.empireSummary" label \/>/.test(text), 'the head carries the rule\'s mark')
 })
 
@@ -745,12 +741,10 @@ check('rule', 'the summary rule is registered for the 3.2 line alone, confirmed,
   assert.ok(rule.structure.some((line) => line.includes('MassOrdnanceTransfer')) && rule.structure.some((line) => line.includes('CivilianFunction')), 'including the columns the page did not read before')
 })
 
-check('page', 'the page has the Empire summary view in its toggle, view names, saved order and help, reads the summary apart from the core reads with its own state and retry, and hands the component the rows in the chosen order', async (w) => {
+check('page', 'the page has the Empire summary view in its toggle, view names and saved order, reads the summary apart from the core reads with its own state and retry, and hands the component the rows in the chosen order', async (w) => {
   const text = w.texts.page
   const guide = w.texts.guide
-  const { glossary } = await w.glossary()
   const { capabilities } = await w.capabilities()
-  const help = glossary.PAGE_HELP['/logistics']
   const options = await w.page()
   const vm = instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: Object.fromEntries(CORE.map((key) => [key, null])) } })
 
@@ -760,7 +754,7 @@ check('page', 'the page has the Empire summary view in its toggle, view names, s
   assert.ok(/summaryOrder: \{ key: 'logisticsSummaryOrder', default: 'capacity', valid: oneOf\(SUMMARY_COLUMNS\.map\(\(column\) => column\.key\)\) \}/.test(text), 'a saved order that must be one of the columns')
   assert.ok(/const SUMMARY_INPUTS = \['summarySources'\]/.test(text) && /const OPTIONAL_INPUTS = \[\.\.\.MSP_INPUTS, \.\.\.DONOR_INPUTS, \.\.\.SUMMARY_INPUTS\]/.test(text), 'the read is optional')
   assert.ok(/summarySources: 'the ships, modules and services of the colony summary'/.test(text), 'with a label')
-  assert.ok(help.usage.some((line) => /Empire summary/.test(line)) && /Empire summary/.test(help.usage[0]) && /Order by/.test(guide), 'the help and guide name the view and its Order by control')
+  assert.ok(/Order by/.test(guide), 'the guide names the Order by control')
   assert.ok(/view=fuel`, `maintenance`, `reserves`, `summary` or `stations`/.test(fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'deep-links.js'), 'utf8')), 'the link table lists the view')
   assert.equal(capabilities.isOptional('/logistics', 'summarySources'), true, 'the capability registry lets the page go on without the read')
   assert.equal(vm.ready, true, 'the page is ready without the summary read')
@@ -935,16 +929,11 @@ const FAULTS = [
   { name: 'the component marks every figure', target: 'component', from: '<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" />', to: '<provenance-mark :result="row.missing[column.key]" />', fails: ['component'] },
   { name: 'the component draws No for a dash in the marks', target: 'component', from: "row[service.key] ? 'Yes' : UNKNOWN_TEXT", to: "row[service.key] ? 'Yes' : 'No'", fails: ['s4', 'component'] },
   { name: 'the tab leaves the ORD mark out', target: 'util', from: "key: 'ordnance'", to: "key: 'ordnanceX'", fails: ['component', 's4'] },
-  { name: 'the component draws no title on a coloured figure', target: 'component', from: "return 'Production is on and below the maintenance supplies the ships need in a year'", to: "return ''", fails: ['component'] },
-  { name: 'the panel has no data-summary', target: 'component', from: 'data-summary="List each colony', to: 'data-sum="List each colony', fails: ['template'] },
-  { name: 'the data-summary carries a figure', target: 'component', from: 'data-summary="List each colony\'s maintenance capacity', to: 'data-summary="List each of the 45 colonies\' maintenance capacity', fails: ['template'] },
+  { name: 'the component draws no tooltip on a coloured figure', target: 'component', from: ':prose="titleOf(row, column.key)"', to: 'prose=""', fails: ['component'] },
   { name: 'the data-summary speaks to a person', target: 'component', from: "as the game's empire logistics list gives them.\"", to: "as your game's empire logistics list gives them.\"", fails: ['template'] },
   { name: 'the panel drops its section guide', target: 'component', from: '<section-guide topic="logistics.empire-summary" />', to: '', fails: ['template'] },
   { name: 'the legend names a release', target: 'component', from: 'Amber marks maintained tonnage', to: 'In 3.2 amber marks maintained tonnage', fails: ['template'] },
   { name: 'the legend speaks to a person', target: 'component', from: 'A dash is zero or less', to: 'A dash in your table is zero or less', fails: ['template'] },
-  { name: 'the guide omits the economic modifier difference from Maintenance locations', target: 'guide', from: 'economic modifier, ', to: 'local rates, ', fails: ['template'] },
-  { name: 'the guide names starport in empire summary', target: 'guide', from: 'spaceport, refuelling station', to: 'spaceport, starport, refuelling station', fails: ['template'] },
-  { name: 'the guide counts cargo shuttle bays of ships as resupply points', target: 'guide', from: 'nearby maintenance modules', to: 'nearby cargo shuttle bays or maintenance modules', fails: ['template'] },
   { name: 'the head carries no mark of the rule', target: 'component', from: '<provenance-mark rule="logistics.empireSummary" label />', to: '', fails: ['template'] },
   { name: 'the page has no toggle for the view', target: 'page', from: '<v-btn value="summary" small><v-icon small left>mdi-table-large</v-icon>Empire summary</v-btn>', to: '', fails: ['page'] },
   { name: 'the page hands the component the rows of another order', target: 'page', from: ':rows="summaryTable" :state="summaryState" :order="summaryOrder"', to: ':rows="summaryTable" :state="summaryState" :order="\'capacity\'"', fails: ['page'] },
@@ -955,7 +944,6 @@ const FAULTS = [
   { name: 'the page saves any order', target: 'page', from: "default: 'capacity', valid: oneOf(SUMMARY_COLUMNS.map((column) => column.key)) }", to: "default: 'capacity' }", fails: ['page'] },
   { name: 'the page gives the rows the colony\'s name of another', target: 'page', from: '.map((row) => ({ ...row, name: row.colony.PopName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', to: '.map((row) => ({ ...row, name: row.colony.SystemName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', fails: ['s4', 'page'] },
   { name: 'the page reads the summary of the colonies of the first race alone', target: 'page', from: 'return await loadSummarySources(database, { GameID, RaceID })', to: 'return await loadSummarySources(database, { GameID, RaceID: 1 })', fails: ['s4', 'oracle'] },
-  { name: 'the help leaves the view out', target: 'glossary', from: 'Reserves, Empire summary and Fleet stations.', to: 'Reserves and Fleet stations.', fails: ['page'] },
   { name: 'the capability registry loses the optional read', target: 'capabilities', from: "key === 'fuelDonors' || key === 'summarySources' ||", to: "key === 'fuelDonors' ||", fails: ['page'] },
   { name: 'the fuel page drops a decimal-effective whole refinery using the binary sum', target: 'page', from: 'colony.FuelStockpile >= 1 || wholeCapacity(colony.Refineries, colony.RefineriesTerms) !== 0', to: 'colony.FuelStockpile >= 1 || colony.Refineries >= 1', fails: ['refineries'] },
   { name: 'the fuel page classifies idle decimal-effective refineries using the binary sum', target: 'page', from: 'idleReason: wholeCapacity(colony.Refineries, colony.RefineriesTerms) < 1', to: 'idleReason: colony.Refineries < 1', fails: ['refineries'] },

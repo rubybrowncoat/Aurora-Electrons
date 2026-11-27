@@ -1,7 +1,7 @@
 // The race's ship classes and the parts the propulsion planner starts from: the classes with the engines, fuel tanks and jump drives they mount, the stock fuel tanks the race may fit, and the race's own engine designs; then the shared component contract every planner builds on (a component record with its quantities, flags and provenance, the loaders that read the race's own components, and additive totals that refuse to mix saves or races). Sizes are in hull spaces (HS), power in engine power (EP), fuel in litres, as in design-rules.js.
 
 import { MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
-import { STATUS, combine, envelope, fieldList, getRule, inputWords, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
+import { STATUS, combine, envelope, fieldList, getRule, inputWords, joinAssumptions, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
 import { loadFormulaVersion } from './capabilities'
 
 const ENGINE_TECH_TYPE = 40
@@ -134,7 +134,7 @@ registerRule({
   versions: ['3.3.x'],
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents', 'FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID'],
-  note: 'Component specifications read directly as stored in the save for designs known by the race.',
+  note: 'Component specifications read as stored in the save for designs known by the race.',
 })
 
 registerRule({
@@ -220,21 +220,21 @@ const stated = (component, label, value, units, assumptions = []) => {
     return unavailable({ rule, missing: [input], units })
   }
 
-  const notes = [...assumptions]
+  const extra = []
   let status = STATUS.ASSUMED
 
   if (source.origin === COMPONENT_ORIGIN.RECOMPUTED) {
     status = getRule(source.rule).verification
-    notes.push('Worked out by a design rule, not read from the save')
+    extra.push('Worked out by a design rule, not read from the save')
   } else if (source.origin === COMPONENT_ORIGIN.IMPORTED) {
     status = ruleSupports(rule, source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
 
     if (status === STATUS.ESTIMATED) {
-      notes.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
+      extra.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
     }
   }
 
-  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: notes })
+  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: joinAssumptions(assumptions, extra) })
 }
 
 const unsupported = (component, label, reason) => unavailable({ rule: ruleOf(component), missing: [`${label} of ${component.name} (${reason})`] })

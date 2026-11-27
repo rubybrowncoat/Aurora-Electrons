@@ -36,7 +36,7 @@ registerRule({
   units: 'litres, supplies or tonnes',
   verification: 'confirmed',
   structure: ['the scenario records of kind resource.reserve'],
-  note: 'Local player reserve kept at a colony without modifying the game save. Withdrawals planned in the ledger leave this level intact without stopping in-game mass drivers or ships from drawing stock.',
+  note: 'Local player reserve kept at a colony without modifying the game save. Withdrawals planned in the ledger never take the stock below this level, but in the game mass drivers and ships can still draw on it.',
 })
 
 registerRule({
@@ -45,7 +45,7 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_Population.Reserve<mineral>'],
-  note: 'Stored mineral reserve held back from colony mass-driver exports and hauling donors. Fuel and maintenance supplies carry no saved game reserve (their stored warning levels alert without blocking draws).',
+  note: 'The mineral reserve the save stores for a colony. The game\'s mass driver sends only the stock above it, and the Hauling plan takes only the stock above it from a colony that gives minerals. Fuel and maintenance supplies carry no saved game reserve (their stored warning levels alert without blocking draws).',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   units: 'litres or supplies',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.MinimumFuel, MinimumSupplies of the classes that have ships'],
-  note: 'Maximum fuel or supplies a tanker or supply class retains when transferring stock to recipients; used as a reference figure against colony stocks.',
+  note: 'The largest minimum of fuel or supplies among the ship classes that have ships: what a ship of that class keeps for itself when it gives fuel or supplies to others; used as a reference figure against colony stocks.',
 })
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)

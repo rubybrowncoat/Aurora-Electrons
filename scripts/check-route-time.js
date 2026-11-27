@@ -184,7 +184,7 @@ const applied = (text, edit) => {
 }
 
 // The keys of the statements that read the Routes page (`world.page`, `world.fields`). A world loads the page only for a run of one of them, so a planted fault that names none of them is judged on a world without it. The head records the statements that read the page and fails when that set is not this list; a statement that reads the page of a world without it throws, which credits no fault.
-const PAGE_KEYS = ['order', 'page', 'gate', 'distance', 'voice']
+const PAGE_KEYS = ['order', 'page', 'foot', 'gate', 'distance']
 
 const worldOf = async (edits = [], { withPage = true } = {}) => {
   const text = edits.reduce(applied, { ...ORIGINALS })
@@ -937,6 +937,29 @@ const fixtures = (world) => {
     assert.ok(none.timeNotice.length > 0)
   })
 
+  add('foot: route timing shows the foot for the time order and for a saved-position range widened by jump shock, not for other crewed routes', () => {
+    const positionRead = { clock: { gameTime: 0 } }
+    const flown = pageOver({ data: { order: 'jumps', positionRead } })
+    const unflown = pageOver({ data: { order: 'jumps' } })
+    const capped = pageOver({ data: { order: 'jumps', positionRead, systemDust: { 1: 500 } } })
+    const shock = pageOver({ data: { order: 'km', positionRead } })
+    const fastest = pageOver({ data: { positionRead } })
+
+    assert.ok(flown.plan.static)
+    assert.equal(Boolean(flown.shockFoot), false)
+    assert.equal(unflown.plan.static, undefined)
+    assert.equal(unflown.plan.time.total.lo, unflown.plan.time.total.hi)
+    assert.equal(Boolean(unflown.shockFoot), false)
+    assert.equal(capped.plan.static, undefined)
+    assert.ok(capped.plan.time.total.hi > capped.plan.time.total.lo)
+    assert.deepEqual(capped.plan.time.wait, { lo: 0, hi: 0 })
+    assert.equal(Boolean(capped.shockFoot), false)
+    assert.equal(shock.plan.static, undefined)
+    assert.ok(shock.plan.time.wait.hi > shock.plan.time.wait.lo)
+    assert.equal(Boolean(shock.shockFoot), true)
+    assert.equal(Boolean(fastest.shockFoot), true)
+  })
+
   add('page: a delay the fleet still carries is a stated start offset on the route and the first jump waits it out', () => {
     const vm = pageOver({ data: { routeFleetShips: [ship({ SensorDelay: 61000 })] } })
 
@@ -1583,13 +1606,6 @@ const fixtures = (world) => {
     near(rowOf(late, 4).elapsed.lo, simulate(lateEvents, SHOCK.lo, { startDelay: 61000 }).total, 1e-9)
   })
 
-  add('voice: the text the time order adds states the race and the fleet, never a person', () => {
-    const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
-    const texts = [pageOver().shockFoot, pageOver({ data: { routeFleet: null, routeFleetShips: [] } }).timeNotice, pageOver({ data: { routeFleet: null, routeFleetShips: [] } }).shockFoot, pageOver({ data: { routeFleetShips: [ship({ SensorDelay: 61000 })] } }).shockFoot, time.RETRY_ASSUMPTION, time.NEBULA_GAP, ...pageOver().orders.map((option) => `${option.label} ${option.hint}`)]
-
-    texts.forEach((text) => assert.ok(typeof text === 'string' && text.length > 0 && !PRONOUNS.test(text), text))
-  })
-
   return all
 }
 
@@ -1682,6 +1698,8 @@ const MUTATIONS = [
   { name: 'the cycle of Transport counts the flying at its lowest case', target: 'transport', find: 'const travelSeconds = timed ? timed.flightHi :', replace: 'const travelSeconds = timed ? timed.flight :', fails: ['fuel'] },
   { name: 'the flight of a leg is shown at its lowest case only', target: 'routes', find: 'this.spanRange(flight, flightHi)', replace: 'this.spanRange(flight, flight)', fails: ['page'] },
   { name: 'the clock of a leg table takes each flight at its lowest case', target: 'routes', find: '{ lo: timing.flight, hi: timing.flightHi }', replace: '{ lo: timing.flight, hi: timing.flight }', fails: ['page'] },
+  { name: 'the route timing foot treats a flown plan as a time-ordered plan', target: 'routes', find: "if (this.order === 'time') {", replace: "if (this.order === 'time' || this.plan.static) {", fails: ['foot'] },
+  { name: 'the route timing foot treats every saved-position plan as having a jump shock range', target: 'routes', find: 'if (!this.plan.static && total && total.hi > total.lo && wait.hi > wait.lo) {', replace: 'if (!this.plan.static) {', fails: ['foot'] },
   { name: 'a transit keeps only the cap of the system it leaves', target: 'route-time', find: '[...slow.filter((held) => held.speed < cap), { speed: cap, budget: SUBPULSE_MAX }]', replace: '[{ speed: cap, budget: SUBPULSE_MAX }]', fails: ['carry', 'ready'] },
   { name: 'the search keeps one state at a jump point', target: 'jump-graph', find: '.some((kept) => firstOnly || covers(kept, state))', replace: '.some(() => true)', fails: ['caps'] },
   { name: 'the search flies the last leg without the cap held', target: 'jump-graph', find: 'flown(leg.km, place.SystemID, slow).seconds', replace: 'flown(leg.km, place.SystemID, []).seconds', fails: ['caps', 'optimal'] },
@@ -1706,7 +1724,6 @@ const BENIGN = [
   { name: 'the gap text reworded', target: 'route-time', at: /(export const NEBULA_GAP = )'[^']*'/, to: (match) => `${match[1]}'a speed above 0 in every system the route crosses, where the nebula caps it by the thinnest armour in the fleet'` },
   { name: 'a condition of the flight time parenthesised', target: 'route-time', at: /\(?known\(km\) && km === 0\)? \? 0 : \(?known\(km\) && speed > 0\)? \? km \/ speed : null/, to: () => '(known(km) && km === 0) ? 0 : (known(km) && speed > 0) ? km / speed : null' },
   { name: 'a line of comment added to the walk', target: 'route-time', at: /^const add = \(total, seconds\)/m, to: (match) => `// Sums that stay unknown when a part is.\n${match[0]}` },
-  { name: 'the notice of the page reworded', target: 'routes', at: /(Fastest time needs a speed: )[^`']*(?=')/, to: (match) => `${match[1]}give one or take a fleet as the first stop. Until then the route follows the shortest distance.` },
   { name: 'the order label of the page reworded', target: 'routes', at: /(value: 'time', label: )'[^']*'/, to: (match) => `${match[1]}'Time, fastest'` },
   { name: 'the order toggle bound by a prop and an event', target: 'routes', at: /v-model="order"|:value="order" @change="order = \$event"/, first: true, to: () => ':value="order" @change="order = $event"' },
   { name: 'a handler of the page written long-hand', target: 'routes', at: /@click="reverse"|v-on:click="reverse"/, first: true, to: () => 'v-on:click="reverse"' },

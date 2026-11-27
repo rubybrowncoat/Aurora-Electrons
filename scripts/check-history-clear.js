@@ -571,6 +571,9 @@ const observeCase = (browser, server, plan) => observe(browser, async ({ page, s
     window.$app.$store.commit('history/recorded')
   }, put)
   await settle()
+  const retentionGuide = page.locator('[data-guide-topic="history.retention"]')
+  if (!(await retentionGuide.locator('.section-guide__region').count())) await retentionGuide.locator('.section-guide__activator').click()
+  await retentionGuide.locator('.section-guide__region').waitFor()
   seen.files = { latest, times: files.times, key: found.key, RaceID }
   seen.storage = await page.evaluate(readStorage)
   seen.retention = await page.evaluate(readRetention)

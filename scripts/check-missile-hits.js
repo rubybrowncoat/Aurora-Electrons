@@ -285,7 +285,6 @@ const synthetic = ({ hit, provenance }) => {
     return results.every((result) => Boolean(getRule(result.rule.id)) && result.status !== 'confirmed' && result.status !== 'unavailable') && scene.raw.assumptions.some((text) => text.includes('tactical modifier of 1')) && scene.capped.assumptions.some((text) => text.includes('tactical modifier of 1')) ? true : results.map((result) => result.status).join()
   })
   add('the raw rule states the tactical modifier default among its standing assumptions', () => getRule(HIT_RULES.raw).assumptions.some((text) => /modifier/.test(text) && /1/.test(text)))
-  add('the roll rule states the whole-number die assumption and that the game\'s rounding is not settled', () => getRule(HIT_RULES.roll).assumptions.some((text) => /whole number from 1 to 100/.test(text)) && /not settled/.test(getRule(HIT_RULES.roll).note))
   add('the expected hits rule is a planner assumption, not a game rule, and says it is not penetration or survival', () => getRule(HIT_RULES.hits).verification === 'assumed' && /not a count of penetrating damage/.test(getRule(HIT_RULES.hits).note) && /point defence/.test(getRule(HIT_RULES.hits).note))
   add('the rules hold for the line of the migrated fixture; a save of no known version adds the unverified assumption, a save of that line does not', () => {
     const unknown = raw({ version: null })

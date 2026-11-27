@@ -30,7 +30,7 @@
         <tr class="missile-compare__section"><th :colspan="comparison.columns.length + 1">Inputs</th></tr>
         <tr v-for="row in inputRows" :key="`input-${row.id}`" :data-row="row.id">
           <th class="missile-compare__label" scope="row">
-            <span>{{ row.label }}</span><help-marker :subject="row.label" :text="row.hint" />
+            <span>{{ row.label }}</span><help-marker :subject="row.label" :prose="row.hint" />
             <span v-if="row.unit" class="caption text--secondary"> {{ row.unit }}</span>
           </th>
           <td v-for="column in comparison.columns" :key="column.key" class="missile-compare__cell">
@@ -49,7 +49,7 @@
         <tr class="missile-compare__section"><th :colspan="comparison.columns.length + 1">Figures</th></tr>
         <tr v-for="row in figureRows" :key="`figure-${row.id}`" :data-row="row.id" :class="{ 'missile-compare__planner': row.id === 'planner' }">
           <th class="missile-compare__label" scope="row">
-            <span>{{ row.label }}</span><help-marker :subject="row.label" :text="row.hint" />
+            <span>{{ row.label }}</span><help-marker :subject="row.label" :prose="row.hint" />
             <span v-if="row.unit" class="caption text--secondary"> {{ row.unit }}</span>
             <div class="caption text--disabled">{{ row.precision }}</div>
           </th>

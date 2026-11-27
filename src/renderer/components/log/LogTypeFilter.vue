@@ -24,17 +24,19 @@
             </v-list-item>
           </template>
         </v-list>
-        <div class="caption text--secondary px-4 py-2">Choose or clear a whole category with its box. Types the app does not know are listed under Other.</div>
+        <div class="caption text--secondary px-4 py-2"><ui-prose text="Choose or clear a whole category with its box. Types the app does not know are listed under [[ui:Other]]." /></div>
       </v-card>
     </v-menu>
   </div>
 </template>
 
 <script>
+import UiProse from '../help/UiProse.vue'
 import { toggledGroup } from '../../utilities/event-triage'
 
 // The Game Log's event type selector: the types the log holds, grouped by category (utilities/event-triage.js), each category chosen or cleared as a whole. `groups` is `groupTypes`'s result, `selected` the ids chosen (every type when `all`), and `change` gives the new selection, null for every type.
 export default {
+  components: { UiProse },
   props: {
     groups: { type: Array, required: true },
     selected: { type: Array, required: true },

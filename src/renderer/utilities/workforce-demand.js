@@ -22,7 +22,7 @@ registerRule({
   units: 'M workers',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProductionID, ProductionType, Amount, PartialCompletion', 'DIM_PlanetaryInstallation.Workers, ConversionFrom', 'FCT_Shipyard.TaskType, SYType, Capacity, Slipways, CapacityTarget, RequiredBP, CompletedBP, PauseActivity, ParentShipID', 'FCT_Population.Duranium, Neutronium', 'the production cycle forecast rules', 'the worker and population projection rules'],
-  note: 'Monthly worker demand across the horizon including queued installations and shipyard upgrades: the baseline figure counts jobs with supported completion dates, while At worst counts every completion that could happen.',
+  note: 'Monthly worker demand across the horizon including queued installations and shipyard upgrades: the first figure counts jobs with supported completion dates, while [[ui:At worst]] counts every completion that could happen.',
   assumptions: ['no new project, upgrade or colonist is added beyond what the save holds', 'the colony\'s capacity stays what it is today, so a new factory does not speed the queue up', 'a unit adds its workers when it is delivered', 'a yard upgrade\'s minerals are checked against the colony\'s stock today, not against what other work uses first'],
 })
 

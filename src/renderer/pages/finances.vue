@@ -49,7 +49,7 @@
               </template>
               <v-data-table v-else :headers="stepHeaders" :items="stepRows" item-key="time" :custom-sort="sortSteps" :sort-by.sync="stepsTable.sortBy" :sort-desc.sync="stepsTable.sortDesc" :items-per-page.sync="stepsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: stepPageSizes }" dense>
                 <template v-for="header in amountHeaders" #[header.slot]="{ item }">{{ money(item[header.value]) }}</template>
-                <template #[`header.net`]="{ header }">{{ header.text }}<help-marker :subject="header.text" :text="header.hint || header.tooltip" /></template>
+                <template #[`header.net`]="{ header }">{{ header.text }}<help-marker :subject="header.text" :prose="header.hint || header.tooltip" /></template>
                 <template #[`item.net`]="{ item }">{{ signed(item.net) }}</template>
               </v-data-table>
             </div>
@@ -64,7 +64,7 @@
                 </div>
                 <section-guide topic="finances.sources" />
                 <div class="panel-body">
-                  <p class="caption text--secondary">{{ financeNotices.retention }}</p>
+                  <p class="caption text--secondary" data-guide-notice>{{ financeNotices.retention }}</p>
                   <div v-for="group in categoryGroups" :key="group.label" class="category-group">
                     <div class="category-group-head">
                       <span>{{ group.label }}</span>
@@ -164,7 +164,7 @@
                 </v-row>
                 <div class="mt-3">Fare at the published rates, before the race's shipping-line tax: <span class="font-weight-medium">{{ amountText(fare.value) }}</span><provenance-mark :result="fare" label /></div>
                 <div class="mt-1">Paid to the line: <span class="font-weight-medium">{{ amountText(estimate.value) }}</span><provenance-mark :result="estimate" label /></div>
-                <div class="caption text--secondary">{{ estimate.value === null ? estimateLimitation : estimateBasis }}</div>
+                <div class="caption text--secondary" :data-guide-notice="estimate.value !== null ? '' : null">{{ estimate.value === null ? estimateLimitation : estimateBasis }}</div>
               </v-col>
             </v-row>
 
@@ -190,7 +190,7 @@
             <div v-else class="caption text--secondary">{{ steps.length ? 'None of the civilian uses logged an amount in this window.' : 'No wealth history in this window, so no civilian use is listed.' }}</div>
             <div class="mt-3">Logged spending of the race, every use: {{ money(spendingPerYear) }} a year, of which the civilian spending uses above are {{ money(civilianSpending) }}<provenance-mark :result="ledger.spending" /></div>
             <div class="mt-1">Net cost of shipping-line payouts to the treasury: <span class="font-weight-medium">{{ netCost.value === null ? '—' : signed(netCost.value) }}</span><provenance-mark :result="netCost" label /></div>
-            <div class="caption text--secondary">{{ netCost.value === null ? financeNotices.mapping : 'The window\'s logged payout uses less the logged taxes on them.' }}</div>
+            <div class="caption text--secondary" :data-guide-notice="netCost.value !== null ? '' : null">{{ netCost.value === null ? financeNotices.mapping : 'The window\'s logged payout uses less the logged taxes on them.' }}</div>
           </div>
         </v-card>
 

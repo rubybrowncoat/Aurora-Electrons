@@ -42,8 +42,8 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Population stockpiles of fuel, maintenance supplies and the minerals', 'FCT_MassDriverPackets.Speed, Xcor, Ycor', 'the Hauling Planner\'s plan', 'the player\'s own reserve records'],
-  note: 'Finds the first day a planned withdrawal cannot be filled above the local reserve. Daily ticks apply incoming deliveries first, then ordered withdrawals drawing down to the reserve, then daily colony production.',
-  assumptions: ['The source keeps making what it makes now for the whole period', 'A haul or a packet delivers when its time is over, whole', 'A withdrawal that cannot be filled on its day is not tried again', 'The order of the withdrawals on one day is the ledger choice, not a game rule', 'Nothing here issues a game order'],
+  note: 'A shortfall is a planned withdrawal that the stock above the player reserve cannot fill on its day. Each day the deliveries due are added first. The withdrawals are then taken in turn, down to the reserve, and the day\'s production is added last.',
+  assumptions: ['The source keeps making what it makes now for the whole period', 'A haul or a packet delivers all at once when its time is over', 'A withdrawal that cannot be filled on its day is not tried again', 'The order of the withdrawals on one day is the ledger\'s choice, not a game rule', 'Nothing here issues a game order'],
 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)

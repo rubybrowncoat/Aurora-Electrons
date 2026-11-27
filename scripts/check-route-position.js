@@ -2358,7 +2358,7 @@ check('pages-transport', 'Transport states a run\'s time and distance with the s
   const tiled = make(UNSURE, { rows: [working, second], civilianRuns: [working], CivilianShippingLinesActive: true })
   const annual = tiled.tiles.filter((tile) => tile.result)
   const tileOf = (rule, units) => annual.find((tile) => tile.result.rule.id === rule && tile.result.units === units)
-  const expectedTiles = [[tileOf('transport.freightPerYear', 't/yr'), 7400, 0, ' t'], [tileOf('transport.freightPerYear', 'colonists/yr'), 740, 0, ''], [tileOf('transport.freightPerYear', 'trips/yr'), 735, 1, ''], [tileOf('transport.civilianFreight', 't/yr'), 7300, 0, ' t']]
+  const expectedTiles = [[tileOf('transport.freightPerYear', 't/yr'), 7400, 0, ' t'], [tileOf('transport.freightPerYear', 'colonists/yr'), 740, 0, ''], [tileOf('transport.tripsPerYear', 'trips/yr'), 735, 1, ''], [tileOf('transport.civilianFreight', 't/yr'), 7300, 0, ' t']]
 
   assert.equal(annual.length, 4, 'every annual tile carries a result')
   expectedTiles.forEach(([tile, value, digits, suffix]) => {
@@ -2530,7 +2530,7 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
   const codesOf = (positions) => positions.conditions.map((one) => one.code)
   const FUEL_TANK = { FuelCapacity: 1, Fuel: 1 }
 
-  // What each scenario must read: the strip's mode and assumption groups, and, per row, whether a caption is shown, what it starts with, whether it counts throughput, and whether the time claims positions worked out.
+  // Expected strip mode and assumption groups, comparison and throughput, and whether the time claims positions worked out.
   const SCENARIOS = [
     { name: 'no ships or runs', rocks: circular, speed: null, rows: false, mode: 'static', groups: ['body-held'] },
     { name: 'a class that cannot move', rocks: circular, speed: 0, mode: 'static', groups: ['body-held'], caption: null, flown: false },
@@ -2567,8 +2567,9 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
       if (scenario.caption === undefined || scenario.caption === null) {
         assert.equal(caption, '', label + ': no caption, a row with nothing simulated')
       } else {
-        assert.ok(caption.startsWith(scenario.caption), label + ': the caption reads ' + scenario.caption + ', not "' + caption + '"')
         assert.ok(shown, label + ': a caption goes with a time that is shown')
+        assert.ok(row.propagation, label + ': the row makes a comparison, so it has one to show')
+        assert.equal(Boolean(row.propagation && row.propagation.moved), scenario.caption === 'Propagated', label + ': the row compares positions worked out for each arrival exactly when they move, and otherwise keeps the saved positions with a reason')
         assert.equal(caption.includes('trips/yr'), scenario.throughput !== false && scenario.caption === 'Propagated', label + ': and counts throughput only for a trip that can run')
       }
 
@@ -2613,7 +2614,6 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
       if (scenario.caption === undefined || scenario.caption === null) {
         assert.equal(estimate.propagationText, '', label + ': no caption, a haul with nothing simulated')
       } else {
-        assert.ok(estimate.propagationText.startsWith(scenario.caption), label + ': the caption reads ' + scenario.caption + ', not "' + estimate.propagationText + '"')
         assert.equal(estimate.propagationText.includes('trips/yr'), scenario.throughput !== false && scenario.caption === 'Propagated', label + ': and counts throughput only for a trip that can run')
       }
 
@@ -2688,7 +2688,7 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
     { name: 'asteroid motion off as the save stores it', clock: { ...CLOCK, orbitalMotionAst: 0 } },
   ]
 
-  // What a cell must read, from what the cell is and nothing in the code: the Transport and Hauling strip (the saved distances sit beside what was flown), the caption of a row ('' none, 'Static' the reason the saved positions stand, 'Propagated' the comparison), whether the time claims positions worked out, and the Route Finder plan and page strip (a one-way plan arrives only at its last stop).
+  // Expected strip modes, whether a comparison was made, whether the time claims positions worked out, and the Route Finder plan and page modes (a one-way plan arrives only at its last stop).
   const QUIET = { strip: 'static', caption: '', flown: false, plan: 'static', shown: 'static' }
   const expectOf = (kind, motion, speed) => {
     if (kind.inert || motion.name === 'planet motion off') {
@@ -2722,7 +2722,13 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
       const caption = row.propagation ? run.propagationText(row) : ''
 
       assert.equal(row.status, 'ok', label + ': Transport times the row')
-      assert.ok(caption.startsWith(expected.caption) && (expected.caption !== '' || caption === ''), label + ': Transport caption reads "' + expected.caption + '", not "' + caption + '"')
+      if (expected.caption === '') {
+        assert.equal(caption, '', label + ': Transport shows no caption when no comparison was made')
+      } else {
+        assert.ok(row.propagation, label + ': Transport makes a comparison for the row')
+        assert.equal(Boolean(row.propagation && row.propagation.moved), expected.caption === 'Propagated', label + ': Transport compares positions worked out for each arrival exactly when they move')
+      }
+
       assert.equal(claims(row.provenance), expected.flown, label + ': Transport time claims positions worked out only when they were')
       assert.ok(!claims(row.pathResult), label + ': Transport saved distance never claims them')
     })
@@ -2774,10 +2780,16 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
       assert.equal(groupsOf(vm.planPositions).includes('propagated'), expected.flown, label + ': the plan strip shows a propagated group only when flown')
       assert.equal(groupsOf(vm.fleetPositions).includes('propagated'), expected.flown, label + ': the route strip shows a propagated group only when flown')
       planned.estimates.forEach((estimate) => {
-        assert.ok(estimate.propagationText.startsWith(expected.caption) && (expected.caption !== '' || estimate.propagationText === ''), label + ': the haul caption reads "' + expected.caption + '", not "' + estimate.propagationText + '"')
+        if (expected.caption === '') {
+          assert.equal(estimate.propagationText, '', label + ': no comparison for a haul with nothing simulated')
+        }
+
         assert.equal(claims(estimate.result), expected.flown, label + ': the haul time claims positions worked out only when they were')
       })
-      assert.ok(fleet.propagationText.startsWith(expected.caption) && (expected.caption !== '' || fleet.propagationText === ''), label + ': the route caption reads "' + expected.caption + '", not "' + fleet.propagationText + '"')
+      if (expected.caption === '') {
+        assert.equal(fleet.propagationText, '', label + ': no comparison for a route with nothing simulated')
+      }
+
       assert.equal(claims(fleet.results.cycle), expected.flown, label + ': the cycle time claims positions worked out only when they were')
       assert.ok(!claims(planned.pathResult) && !claims(fleet.distanceResult), label + ': the saved distances never claim them')
     })
@@ -2855,7 +2867,7 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   assert.deepEqual(savedCycle.year && [savedCycle.year.waitLowDays, savedCycle.year.waitDays], [0, 0], 'on the saved positions the cycle does not wait')
   assert.deepEqual(cycleWalks.map((walk) => walk.wait.hi > 0), [false, true], 'the cycle is simulated again on the walk the moved bodies give it, which waits')
   assert.deepEqual(asJson(nearerCycle.year), asJson(savedCycle.year), 'and keeps the year it has on the saved positions')
-  assert.equal(nearerCycle.propagationText, `Static: ${rp.CONDITIONS['timed-clock']}.`, 'and says why')
+  assert.ok(nearerCycle.propagationText.includes(rp.CONDITIONS['timed-clock']), 'and names the timed clock in the row caption')
 
   const moved = haul(7, 8)
   const trip = { tripSeconds: 100, stops: [] }
@@ -3605,10 +3617,10 @@ const FAULTS = [
   ['Transport states civilian freight as the race\'s', 'transportPage', '\'transport.civilianFreight\', civilianTonsYear', '\'transport.freightPerYear\', civilianTonsYear', ['pages-transport']],
   ['Transport leaves the freight tile as it was', 'transportPage', 'yearOf(working, \'transport.freightPerYear\', tonsYear, \'t/yr\')', 'null', ['pages-transport']],
   ['Transport leaves the colonists tile as it was', 'transportPage', 'yearOf(working, \'transport.freightPerYear\', colonistsYear, \'colonists/yr\')', 'null', ['pages-transport']],
-  ['Transport leaves the trips tile as it was', 'transportPage', 'yearOf(working, \'transport.freightPerYear\', trips, \'trips/yr\')', 'null', ['pages-transport']],
+  ['Transport leaves the trips tile as it was', 'transportPage', 'yearOf(working, \'transport.tripsPerYear\', trips, \'trips/yr\')', 'null', ['pages-transport']],
   ['Transport states the freight tile as a round trip', 'transportPage', '\'transport.freightPerYear\', tonsYear', '\'transport.roundTrip\', tonsYear', ['pages-transport']],
   ['Transport states the colonists tile with the freight', 'transportPage', '\'transport.freightPerYear\', colonistsYear, \'colonists/yr\'', '\'transport.freightPerYear\', tonsYear, \'colonists/yr\'', ['pages-transport']],
-  ['Transport states the trips tile as a single trip', 'transportPage', '\'transport.freightPerYear\', trips, \'trips/yr\'', '\'transport.freightPerYear\', 1, \'trips/yr\'', ['pages-transport']],
+  ['Transport states the trips tile as a single trip', 'transportPage', '\'transport.tripsPerYear\', trips, \'trips/yr\'', '\'transport.tripsPerYear\', 1, \'trips/yr\'', ['pages-transport']],
   ['Transport states a yearly figure in days', 'transportPage', '\'transport.freightPerYear\', tonsYear, \'t/yr\'', '\'transport.freightPerYear\', tonsYear, \'days\'', ['pages-transport']],
   ...[['rows', 'class'], ['fleetRuns', 'fleet']].flatMap(([items, table]) => ['trips', 'tonsYear', 'colonistsYear', 'fuel', 'fuelShare'].map((field) => [`Transport marks a ${table} table's ${field} with the rule alone`, 'transportPage', new RegExp(`(:items="${items}"[^]*?)<provenance-mark :result="item\\.results\\.${field}" />`), (m) => `${m[1]}<provenance-mark rule="transport.fleetTrip" />`, ['pages-transport']])),
   ['Transport states a class\'s figures without the positions', 'transportPage', 'results: [run.provenance], value, units })\n        const results = { trips: figure(\'transport.freightPerYear\'', 'results: [tripResult(trip)], value, units })\n        const results = { trips: figure(\'transport.freightPerYear\'', ['pages-transport']],

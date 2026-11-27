@@ -29,7 +29,7 @@ registerRule({
   units: 'state',
   verification: 'confirmed',
   structure: ['FCT_SystemBody.AbandonedFactories, RuinRaceID', 'FCT_KnownRuinRace'],
-  note: 'The state of a ruin as the stored values give it: no abandoned installations left is used, a builder race the race has identified is identified, else found. A ruin with no stored count of installations has no state. What each state means for play is read from the stored values, not checked in the game.',
+  note: 'The state of a ruin as the stored values give it: "used" when no abandoned installations are left, "identified" when the race has identified the builders, otherwise "found". A ruin with no stored count of installations has no state. What each state means for play is read from the stored values, not checked in the game.',
 })
 
 registerRule({
@@ -47,7 +47,7 @@ registerRule({
   units: 'flag',
   verification: 'confirmed',
   structure: ['FCT_RaceSysSurvey.DangerRating', 'FCT_ShipClass.ProtectionValue, MaxSpeed', 'FCT_Ship', 'FCT_Fleet.SystemID'],
-  note: 'Whether the protection of the race\'s ships in a system falls short of its danger rating, the protection added as the game\'s decimal and compared without rounding. This is the danger the map shows, not the auto-route avoidance test. A system with no ships of the race has a protection of 0; a ship class with no stored protection or speed leaves the protection unknown.',
+  note: 'Whether the protection of the race\'s ships in a system falls short of its danger rating, the protection added as the game\'s decimal and compared without rounding. This is the danger the map shows, not the auto-route avoidance test. A ship that cannot move adds nothing. A system with no ships of the race has a protection of 0; a ship class with no stored protection or speed leaves the protection unknown.',
 })
 
 // A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'), unavailable when its installations left are not stored. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
@@ -311,7 +311,7 @@ registerRule({
   units: 'band',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Gravity, SurfaceTemp, AtmosPress, HydroExt, HydroID, TidalLock, BodyClass', 'FCT_AtmosphericGas', 'FCT_Species', 'FCT_Population.SpeciesID, Capital', 'FCT_Race.chkHabRangeWorlds, chkHabRangeWorldsLowG, chkLowCCNormalG, chkLowCCLowG, chkMediumCCNormalG, chkMediumCCLowG'],
-  note: 'The lowest colony-cost band (under 2, 3 or 5) a system has a body in, for the species the race lives as, before colonisation technology. The cost is the planner\'s colony cost for the species\' breathing gas, which matches the infrastructure stored for populated colonies of every breathing gas the saves hold; the band counts themselves are not compared with the game\'s own. A band counts the bodies the Galaxy Map\'s options for it choose: those at or above the species\' minimum gravity when only the normal-gravity option is on, every body when the low-gravity option is on or neither is. The cost is the cost now; the game\'s option to count by the worst cost over the orbit is not followed. The species falls back to the race\'s largest when its capital has none. Without the cost run, or without a species, the band is unknown, which is not the same as no body under 5.',
+  note: 'The lowest colony-cost band (under 2, 3 or 5) a system has a body in, for the species the race lives as, before colonisation technology. The cost is the planner\'s colony cost for the species\' breathing gas, which matches the infrastructure stored for populated colonies of every breathing gas the saves hold; the band counts themselves are not compared with the game\'s own. A band counts the bodies chosen by the options the game\'s Galactic Map has for that band: those at or above the species\' minimum gravity when only the normal-gravity option is on, every body when the low-gravity option is on or neither is. The cost is the cost now; the game\'s option to count by the worst cost over the orbit is not followed. The species falls back to the race\'s largest when its capital has none. While the colony costs are not read, or without a species, the band is unknown, which is not the same as no body under 5.',
 })
 
 registerRule({
@@ -320,7 +320,7 @@ registerRule({
   units: 'bodies',
   verification: 'estimated',
   structure: ['FCT_SystemBody', 'FCT_AtmosphericGas', 'FCT_Species', 'FCT_Race.chkHabRangeWorlds, chkHabRangeWorldsLowG, chkLowCCNormalG, chkLowCCLowG, chkMediumCCNormalG, chkMediumCCLowG'],
-  note: 'How many bodies of a system fall in each colony-cost band, each counted in the lowest band it fits. The cost and the Galaxy Map\'s options for each band are as for the best band; where a band counts every body and fewer are at normal gravity, the count at normal gravity follows in brackets.',
+  note: 'How many bodies of a system fall in each colony-cost band, each counted in the lowest band it fits. The cost and the game\'s Galactic Map options for each band are as for the best band; where a band counts every body and fewer are at normal gravity, the count at normal gravity follows in brackets.',
 })
 
 registerRule({
@@ -329,7 +329,7 @@ registerRule({
   units: 'systems',
   verification: 'estimated',
   structure: ['FCT_SystemBody', 'FCT_AtmosphericGas', 'FCT_Species', 'FCT_Race.chkHabRangeWorlds, chkHabRangeWorldsLowG, chkLowCCNormalG, chkLowCCLowG, chkMediumCCNormalG, chkMediumCCLowG'],
-  note: 'How many systems have each colony-cost band as their best, and how many have no body under the last band. The cost and the Galaxy Map\'s options for each band are as for the best band.',
+  note: 'How many systems have each colony-cost band as their best, and how many have no body under the last band. The cost and the game\'s Galactic Map options for each band are as for the best band.',
 })
 
 // A system's count per band of COLONY_COST_BANDS as the Galaxy Map's options for each band choose it (`bandBasis`), null for a system with no body in a band: `habitability` is `loadHabitability`'s answer.

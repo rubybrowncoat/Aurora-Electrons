@@ -27,7 +27,7 @@ registerRule({
   units: 'jumps',
   verification: 'confirmed',
   structure: ['FCT_JumpPoint.WPLink', 'FCT_RaceJumpPointSurvey.Explored', 'FCT_RaceJumpPointSurvey.Charted'],
-  note: 'Fewest transits over jump points explored by the race, breaking ties by shorter distance. Unexplored links or links without stored coordinates are never crossed.',
+  note: 'The transits a route makes over jump points the race has explored. Under Fewest jumps the route is the one with the fewest transits, and ties go to the shorter distance. Unexplored links or links without stored coordinates are never crossed.',
 })
 
 registerRule({
@@ -36,7 +36,7 @@ registerRule({
   units: 'km',
   verification: 'confirmed',
   structure: ['FCT_JumpPoint.Xcor, Ycor', 'FCT_LagrangePoint.Xcor, Ycor', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'Sum of straight-line intra-system distances between route stops (transits add zero distance, and system stops originate from system coordinates). Locations missing coordinates produce no distance.',
+  note: 'Sum of straight-line intra-system distances between route stops (transits add zero distance, and a stop that is a whole system is measured from the system\'s centre). Locations missing coordinates produce no distance.',
 })
 
 const ROUTE_INPUTS = ['the explored jump points', 'their positions']

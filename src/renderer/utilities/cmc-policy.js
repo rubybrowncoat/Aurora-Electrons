@@ -23,7 +23,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.CivilianInstallation, MiningProductionValue', 'FCT_Race.MineProduction', 'FCT_SystemBody.RadiationLevel', 'FCT_MineralDeposit.Amount'],
-  note: 'Complexes produce (and incur charges or tax) when at least 1 whole mining-capacity unit, positive race mining tech, survivable radiation, and remaining deposits exist.',
+  note: 'Complexes produce (and incur charges or tax) when their mining capacity comes to at least 1 whole unit, the race\'s mine production is above 0, the body\'s radiation is below 10,000 and a deposit is left.',
 })
 
 registerRule({
@@ -32,7 +32,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue', 'FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility', 'FCT_SystemBody.RadiationLevel', 'FCT_CommanderBonuses.BonusValue'],
-  note: 'Annual complex output from mining capacity, race mining tech, deposit accessibility, governor and sector bonuses, and radiation modifier (colony efficiency and stability do not apply).',
+  note: 'Annual complex output from mining capacity, the race\'s mine production, deposit accessibility, governor and sector bonuses, and radiation modifier (colony efficiency and stability do not apply).',
 })
 
 registerRule({
@@ -50,7 +50,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, RaceID, SystemID'],
-  note: 'Bought output routes to a valid same-system colony with mass drivers; a missing or invalid destination leaves stock at the source or delivers to the wrong race.',
+  note: 'Bought output routes to a valid same-system colony with mass drivers. With no destination, or one that is gone, the output stays at the source. A destination of another race, in another system or the colony itself is marked invalid.',
 })
 
 registerRule({
@@ -59,7 +59,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'Packet transfers require operational mass drivers at both source and same-system destination colonies.',
+  note: 'Packet transfers require mass drivers at both source and same-system destination colonies.',
 })
 
 registerRule({
@@ -68,7 +68,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population mineral stocks and reserves', 'surface and orbital mining rates', 'DIM_PlanetaryInstallation.MassDriverValue, MiningProductionValue'],
-  note: 'Bought civilian output tops up each local mineral reserve after other mining; only the remainder ships in its own packet, without the stock drivers\' capacity limit. The comparison uses a one-year estimate at held mining rates, not a known future update schedule or packet arrival.',
+  note: 'Bought civilian output tops up each local mineral reserve after other mining; only the remainder ships in its own packet, and the mass drivers\' capacity does not limit it. The comparison uses a one-year estimate at today\'s mining rates; when the game will run its updates and when the packets arrive are not known.',
   assumptions: ['Current accessibility and mining rates are held for one year. No other stock flows or reserve changes are modelled; actual updates can change the retained share.'],
 })
 
@@ -78,7 +78,7 @@ registerRule({
   units: 'per year',
   verification: 'estimated',
   structure: ['the cmcPolicy.rates constants', 'the cmcPolicy.output estimate'],
-  note: 'Hypothetical: what the other choice would change a year, the output gained or given up against the purchase cost and the lost tax together (375 wealth a complex). It needs the rates for the save\'s version and a known output. Nothing here changes the save: the choice is made in the game.',
+  note: 'Hypothetical: what the other choice would change a year, the output gained or given up against the purchase cost and the tax together (375 wealth a complex). It needs the rates for the save\'s version and a known output. Nothing here changes the save: the choice is made in the game.',
 })
 
 // Wealth a year per complex: what buying its output costs and what taxing it brings in, for the versions `cmcPolicy.rates` holds for.

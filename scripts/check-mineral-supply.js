@@ -801,7 +801,7 @@ const panel = (ctx) => {
   add('panel: the tiles give the race\'s extraction, packet output, stock added, stock, in flight and held, each with its result', () => {
     const vm = mount({ supply: result() })
 
-    return same(vm.tiles.map((tile) => [tile.label, tile.value]), [['Extracted a year', '400 t'], ['Straight into packets a year', '200 t'], ['Added to own stock a year', '200 t'], ['In stock', '100 t'], ['In flight', '20 t'], ['Aboard ships', '0 t'], ['Held in all', '120 t']]) === true && vm.tiles.every((tile) => tile.result && tile.result.rule) ? true : short(vm.tiles.map((tile) => [tile.label, tile.value]))
+    return same(vm.tiles.map((tile) => [tile.label, tile.value]), [['Extracted a year', '400 t'], ['Straight into packets a year', '200 t'], ['Added to own stock a year', '200 t'], ['In stock', '100 t'], ['In flight', '20 t'], ['Aboard ships', '0 t'], ['Held in all', '120 t']]) === true && vm.tiles.every((tile) => tile.result && tile.result.rule) && vm.tiles[6].result.rule.id === 'mineralSupply.held' ? true : short(vm.tiles.map((tile) => [tile.label, tile.value, tile.result?.rule.id]))
   })
   add('panel: the packet and stock tiles say that the civilian output fills a reserve first, and a site whose output is bought is shown as a possible packet route', () => {
     const vm = mount({ supply: result() })
@@ -976,9 +976,7 @@ const page = (ctx) => {
   })
   add('page: the colonies a delivery can go to are the race\'s, by name', () => same(mount(ready({ siteRoutes: [mine, home] })).supplyColonies, [{ id: 1, name: 'Home' }, { id: 2, name: 'Mine' }]))
   add('page: the race\'s totals are still built from the holdings and the flows of the ledger, with no transfer added', () => {
-    const guide = fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'guide', 'mineral-outlook.js'), 'utf8')
-
-    return pageText.includes('const holdings = holdingsResult({ stockpile, cargo, packets, mineral })') && pageText.includes('flowResults({ hasLedger, coverageDays, ledger: this.ledgerFlows[mineral.id]') && guide.includes('excluding freighter and mass-driver transfers between colonies') ? true : 'the totals changed'
+    return pageText.includes('const holdings = holdingsResult({ stockpile, cargo, packets, mineral })') && pageText.includes('flowResults({ hasLedger, coverageDays, ledger: this.ledgerFlows[mineral.id]') ? true : 'the totals changed'
   })
 
   return statements
@@ -1761,7 +1759,6 @@ const MUTATIONS = [
   { name: 'the route note with the condition reversed', file: U, find: ', so a colony at or above its reserve sends all of it.', replace: ', so a colony below its reserve sends all of it.', fails: ['reserve-note'] },
   { name: 'the packet output note without its reserve top-up', file: U, find: ", less what fills the colony\\'s own stock up to its reserve first.", replace: '.', fails: ['reserve-note'] },
   { name: 'the stock added note without the civilian output that fills the reserve', file: U, find: "to the site\\'s own stockpile, with the civilian output that fills the stockpile up to its reserve before a packet is made: the extraction", replace: "to the site\\'s own stockpile: the extraction", fails: ['reserve-note'] },
-  { name: 'the supply note without what the reserve leaves', file: U, find: 'what the colony\\\'s reserve leaves of bought civilian output', replace: 'bought civilian output', fails: ['reserve-note'] },
   { name: 'the route state of bought output labelled as a shipment', file: U, find: "packets: 'Civilian output can ship by packet',", replace: "packets: 'Civilian output ships by packet',", fails: ['panel'] },
   { name: 'the route rule listed on another line as well', file: U, find: "id: 'mineralSupply.route',\n  versions: SUPPLY_VERSIONS,", replace: "id: 'mineralSupply.route',\n  versions: ['3.0.x', '3.3.x'],", fails: ['versions'] },
   { name: 'the panel drops its sites guide anchor', file: V, find: '<div v-guide-anchor="\'mineral-outlook.supply.sites\'">', replace: '<div>', fails: ['panel-template'] },
@@ -1810,7 +1807,7 @@ const MUTATIONS = [
   { name: 'the lost tonnes not named', file: V, find: 'return lost > 0 ?', replace: 'return lost > 1e12 ?', fails: ['panel'] },
   { name: 'the panel not mounted', file: P, find: '<mineral-supply :mineral="focusMineral"', replace: '<mineral-supplyx :mineral="focusMineral"', fails: ['page'] },
   { name: 'the panel mounted outside the forecast gate', file: P, find: '<mineral-supply :mineral="focusMineral" :supply="supply" :colonies="supplyColonies" :scenario="focusScenario" @update:scenario="enterSupplyScenario" />', replace: '', fails: ['page'] },
-  { name: 'the panel not registered', file: P, find: 'components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', replace: 'components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles },', fails: ['page'] },
+  { name: 'the panel not registered', file: P, find: 'LoadState, MineralSupply, ProvenanceMark,', replace: 'LoadState, ProvenanceMark,', fails: ['page'] },
   { name: 'the deliveries not passed on', file: P, find: ' :scenario="focusScenario" @update:scenario="enterSupplyScenario"', replace: '', fails: ['page'] },
   { name: 'a read\'s label under another name', file: P, find: 'siteRoutes: \'the colonies\\\' mass drivers and destinations\'', replace: 'siteRoute: \'the colonies\\\' mass drivers and destinations\'', fails: ['page'] },
   { name: 'a read tracked under another name', file: P, find: 'tracked(\'packetsByDestination\'', replace: 'tracked(\'packetsByDestinations\'', fails: ['page'] },

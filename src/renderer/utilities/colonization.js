@@ -56,7 +56,7 @@ registerRule({
   units: 'atm of an Earth-sized body a year',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Game.TerraformingSpeed'],
-  note: 'Annual atmospheric change using the race\'s base terraforming rate, game speed, and entered terraformer count, without governor or colony modifiers. Plans draining surface water report minimum duration only, since evaporation slows the finish.',
+  note: 'Annual atmospheric change using the race\'s base terraforming rate, the game\'s terraforming speed, and entered terraformer count, without governor or colony modifiers. Plans draining surface water report minimum duration only, since the evaporation of that water is not modelled and can make the drain take longer.',
   assumptions: ['no output modifier on the terraformers entered'],
 })
 
@@ -66,7 +66,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius, HydroExt, TidalLock, BodyClass', 'FCT_Species.PopulationDensityModifier'],
-  note: 'Estimated maximum population supported by surface area and species density, reduced when water exceeds 75% or on tidally locked bodies.',
+  note: 'Estimated maximum population supported by surface area and species density, reduced when water exceeds 75% or on tidally locked bodies other than moons.',
 })
 
 registerRule({
@@ -75,8 +75,8 @@ registerRule({
   units: 'deposit value',
   verification: 'assumed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_SystemBodySurveys', 'FCT_RaceMineralData'],
-  note: 'Total mineral score across surveyed deposits on the body, weighting deposit value by the Ranking mineral weights and empire mineral scarcity. Deposits below the minimum tonnage count as 0.',
-  assumptions: ['mineral weights as set in Ranking'],
+  note: 'Total mineral score across surveyed deposits on the body, weighting deposit value by the [[ui:Ranking]] mineral weights and empire mineral scarcity. Deposits below the minimum tonnage count as 0.',
+  assumptions: ['mineral weights as set in [[ui:Ranking]]'],
 })
 
 registerRule({
@@ -85,7 +85,7 @@ registerRule({
   units: 'km, jumps',
   verification: 'estimated',
   structure: ['FCT_RaceJumpPointSurvey.Charted, Explored, IgnoreForDistance', 'FCT_JumpPoint', 'FCT_Population.Capital, Population', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'Shortest distance and jump count over the race\'s charted and explored jump network from the nearest populated colony.',
+  note: 'Shortest distance and jump count over the race\'s charted and explored jump network from the nearest of the capital and the colonies with at least 1 M people.',
 })
 
 registerRule({
@@ -94,8 +94,8 @@ registerRule({
   units: '% of the best target',
   verification: 'assumed',
   structure: ['FCT_SystemBody', 'FCT_Species', 'FCT_MineralDeposit', 'FCT_Population', 'FCT_RaceJumpPointSurvey'],
-  note: 'Planner ranking comparing bodies by potential population capacity and surveyed mineral value, discounted by pre-skill colony cost, terraforming duration, and distance from the nearest colony. Each body uses its highest-scoring species and best timing (immediate settlement or post-terraforming), scaled as a percentage of the top target.',
-  assumptions: ['mineral weights, discount scales and thresholds as set in Ranking'],
+  note: 'Planner ranking comparing bodies by potential population capacity and surveyed mineral value, discounted by colony cost before the colonisation tech, terraforming duration, and distance from the nearest colony. Each body takes its highest-scoring species and the better of settling now and settling after terraforming. The score is its worth as a percentage of the top target\'s.',
+  assumptions: ['mineral weights, discount scales and thresholds as set in [[ui:Ranking]]'],
 })
 
 registerRule({
@@ -104,7 +104,7 @@ registerRule({
   units: 'bodies',
   verification: 'confirmed',
   structure: ['FCT_SystemBody', 'FCT_Population'],
-  note: 'Count of loaded bodies matching each view, plan state, class, system, and active filter.',
+  note: 'The number of loaded bodies in each view and in each plan state, among the chosen systems and body classes. The [[ui:Filters]] menu does not change the counts.',
 })
 
 // The colonisation skill an assessment uses when the race row has none. A figure worked out with it says so.

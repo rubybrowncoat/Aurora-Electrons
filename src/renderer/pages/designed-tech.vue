@@ -4,9 +4,8 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div data-guide-host>
-          <section-guide topic="designed-tech.toolbar" />
-          <div v-guide-anchor="'designed-tech.toolbar.controls'" class="px-1">
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'designed-tech.toolbar.controls'">
             <div class="toolbar">
               <div class="tool tool--category">
                 <div class="tool__label caption text--secondary">Category</div>
@@ -44,6 +43,7 @@
               </div>
             </div>
           </div>
+          <section-guide topic="designed-tech.toolbar" />
         </div>
 
         <v-alert v-if="focusNotice" type="warning" outlined dense dismissible class="mt-2" data-planner-link="design" @input="dismissFocusNotice">{{ focusNotice }}</v-alert>
@@ -67,7 +67,7 @@
             </template>
             <template v-for="column in markedColumns" #[`header.${column.value}`]="{ header }">
               <span :key="column.value">
-                {{ header.text }}<help-marker v-if="column.hint" :subject="header.text" :text="column.hint" /><provenance-mark v-if="ruleOf(column)" :rule="ruleOf(column)" />
+                {{ header.text }}<help-marker v-if="column.hint" :subject="header.text" :prose="column.hint" /><provenance-mark v-if="ruleOf(column)" :rule="ruleOf(column)" />
               </span>
             </template>
             <template #[`item.Name`]="{ item }">
@@ -80,7 +80,7 @@
               </div>
             </template>
             <template v-for="column in cellColumns" #[`item.${column.value}`]="{ item }">
-              <help-tooltip v-for="(cell, at) in [cellOf(column, item)]" :key="at" :text="cell.title" :disabled="!cell.title">
+              <help-tooltip v-for="(cell, at) in [cellOf(column, item)]" :key="at" :text="cell.title" :disabled="!cell.title" dedicated>
                 <template #activator="{ on, attrs }">
                   <div class="py-2" :class="{ 'text-right': column.numeric }" v-bind="attrs" v-on="on">
                     <div v-if="cell.none" class="text--disabled">—<provenance-mark v-if="cell.unknown" :result="cell.result" /></div>
@@ -127,7 +127,7 @@
               </td>
             </template>
           </v-data-table>
-          <div v-if="categoryNoteText" class="px-4 py-2 caption text--secondary">{{ categoryNoteText }}</div>
+          <div v-if="categoryNoteText" class="px-4 py-2 caption text--secondary" data-guide-notice><ui-prose :text="categoryNoteText" /></div>
         </v-card>
 
         <v-card v-if="selected.length > 1" class="panel" data-summary="Compare selected designs side by side, with differences tinted and the best and worst values marked." elevation="1">
@@ -160,11 +160,11 @@
             <tbody>
               <tr v-for="attribute in compareAttributes" :key="attribute.key" :class="attribute.differs ? 'compare-differs' : 'compare-same'">
                 <td>
-                  <span class="text-no-wrap">{{ attribute.label }}</span><help-marker v-if="attribute.title" :subject="attribute.label" :text="attribute.title" /><provenance-mark v-if="attribute.rule" :rule="attribute.rule" /><provenance-mark v-if="attribute.ranking" :result="attribute.ranking" />
+                  <span class="text-no-wrap">{{ attribute.label }}</span><help-marker v-if="attribute.title" :subject="attribute.label" :prose="attribute.title" /><provenance-mark v-if="attribute.rule" :rule="attribute.rule" /><provenance-mark v-if="attribute.ranking" :result="attribute.ranking" />
                   <div v-if="attribute.rankingNote" class="caption text--secondary">{{ attribute.rankingNote }}</div>
                 </td>
                 <td v-for="(cell, index) in attribute.cells" :key="index" class="text-right">
-                  <help-tooltip :text="cell.markTitle" :disabled="!cell.markTitle">
+                  <help-tooltip :text="cell.markTitle" :disabled="!cell.markTitle" dedicated>
                     <template #activator="{ on, attrs }">
                       <div class="text-no-wrap" v-bind="attrs" v-on="on">
                         <v-icon v-if="cell.mark" x-small class="mr-1" :class="verdictClass(cell.verdict)">{{ cell.mark === 'high' ? 'mdi-arrow-up' : 'mdi-arrow-down' }}</v-icon>
@@ -192,6 +192,7 @@ import { mapGetters } from 'vuex'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import MissileHitScenarios from '../components/missiles/MissileHitScenarios.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -211,7 +212,7 @@ import { HIGH, LOW, MISSILE_CATEGORY_ID, SPECIES_CATEGORY_ID, USAGE_COLUMNS, aug
 import { tracked } from '../utilities/load-tracking'
 import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
-import { describeResult, isAvailable } from '../utilities/provenance'
+import { isAvailable } from '../utilities/provenance'
 import { sensorModeOf } from '../utilities/sensor-view'
 
 const INPUT_LABELS = {
@@ -249,7 +250,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 
 export default {
   name: 'DesignedTechPage',
-  components: { HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -369,7 +370,7 @@ export default {
     },
 
     tiles() {
-      const tile = ({ label, result, results = [result], note }) => ({ label, value: isAvailable(result) ? this.count(result.value) : '—', note, title: results.map(describeResult).join('. '), result })
+      const tile = ({ label, result, note }) => ({ label, value: isAvailable(result) ? this.count(result.value) : '—', note, result })
 
       return designTiles({ rows: this.categoryRows, shown: this.rows.length, mountable: this.mountable, f: this.fmt }).map(tile)
     },
@@ -426,7 +427,7 @@ export default {
           key: column.value,
           label: column.text,
           rule: this.ruleOf(column),
-          title: [column.hint, this.sideOf(column)].filter(Boolean).join(' '),
+          title: [column.compareHint || column.hint, this.sideOf(column)].filter(Boolean).join(' '),
           differs,
           ranking: ranked.verdict,
           rankingNote: ranked.note,

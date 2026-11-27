@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel empire-summary" data-summary="List each colony's maintenance capacity, supplies, fuel and services as the game's empire logistics list gives them." elevation="1">
+  <v-card class="panel empire-summary" data-summary="Review each colony's maintenance capacity, supplies, fuel and services as the game's empire logistics list gives them." elevation="1">
     <div class="panel-head">
       <span class="text-no-wrap">Empire summary<provenance-mark rule="logistics.empireSummary" label /></span>
       <v-select v-guide-anchor="'logistics.empire-summary.order'" :value="order" :items="orders" item-text="text" item-value="key" label="Order by" dense outlined hide-details class="summary-order" data-summary-order @change="$emit('order', $event)" />
@@ -13,8 +13,8 @@
         <thead>
           <tr>
             <th class="text-left">Colony</th>
-            <th v-for="column in columns" :key="column.key" class="text-right" :data-column="column.key">{{ column.abbreviation }}<help-marker :subject="column.name" :text="column.hint" /></th>
-            <th v-for="service in services" :key="service.key" class="text-center" :data-column="service.key">{{ service.abbreviation }}<help-marker :subject="service.abbreviation" :text="service.hint" /></th>
+            <th v-for="column in columns" :key="column.key" class="text-right" :data-column="column.key">{{ column.abbreviation }}<help-marker :subject="column.name" :prose="column.hint" /></th>
+            <th v-for="service in services" :key="service.key" class="text-center" :data-column="service.key">{{ service.abbreviation }}<help-marker :subject="service.abbreviation" :prose="service.hint" /></th>
           </tr>
         </thead>
         <tbody>
@@ -24,7 +24,7 @@
               <div v-if="row.place" class="caption text--secondary text-no-wrap">{{ row.place }}</div>
             </td>
             <td v-for="column in columns" :key="column.key" class="text-right">
-              <help-tooltip :text="titleOf(row, column.key)" :disabled="!titleOf(row, column.key)"><template #activator="{ on, attrs }"><span class="text-no-wrap" :class="classOf(row, column.key)" :data-figure="column.key" v-bind="attrs" v-on="on">{{ figureText(row, column.key) }}<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" /></span></template></help-tooltip>
+              <help-tooltip :prose="titleOf(row, column.key)" :disabled="!titleOf(row, column.key)" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" :class="classOf(row, column.key)" :data-figure="column.key" v-bind="attrs" v-on="on">{{ figureText(row, column.key) }}<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" /></span></template></help-tooltip>
             </td>
             <td v-for="service in services" :key="service.key" class="text-center">
               <span class="text-no-wrap" :class="{ 'text--secondary': !row[service.key] }" :data-service="service.key">{{ row[service.key] ? 'Yes' : UNKNOWN_TEXT }}</span>
@@ -33,7 +33,7 @@
         </tbody>
       </v-simple-table>
       <div v-else class="px-4 py-3 caption text--secondary" data-summary-empty>No colony has a figure or a service to show.</div>
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-summary-legend>Amber marks maintained tonnage above capacity including orbital or active supply production below annual need; red marks maintenance supply or fuel production switched off despite capacity. A dash is zero or less; a dash with a mark is unknown.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-summary-legend>Amber marks maintained tonnage above capacity including orbital or active supply production below annual need; red marks maintenance supply or fuel production switched off despite capacity. A dash is zero or less; a dash with a mark is unknown.</div>
     </template>
   </v-card>
 </template>

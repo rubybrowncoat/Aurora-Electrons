@@ -19,7 +19,7 @@ registerRule({
   units: 'fleets',
   verification: 'estimated',
   structure: ['FCT_MoveOrders', 'DIM_MoveAction.DestinationItemType, SpecifyQuanitity, MinQuantity, TransitOrder', 'FCT_FleetConditionalOrder', 'FCT_OrderTemplate', 'FCT_MoveOrderTemplate'],
-  note: 'Groups repeating fleets by saved order path, service, cargo limits, and conditional orders; order templates match by content because saves store no explicit fleet-to-template link.',
+  note: 'Fleets whose saved orders repeat the same route are grouped together: the same path, the same action on the same cargo with the same limits at each stop, and the same conditional orders; order templates match by content because saves store no explicit fleet-to-template link.',
   assumptions: ['routes are told apart by the stored orders, not by what the fleets were meant to do'],
 })
 
@@ -29,7 +29,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['hauling.freightMoved', 'hauling.colonistsMoved'],
-  note: 'The yearly moves of each capable fleet of the group, each fleet counted once. A fleet that cannot be timed (not traced, cannot load, cannot move) adds nothing and is named, not guessed.',
+  note: 'The yearly moves of each capable fleet of the group whose conditional orders are settled, each fleet counted once. A fleet that cannot be timed (not traced, cannot load, cannot move) adds nothing and is named, not guessed.',
   assumptions: ['every cycle delivers the same load', ORDER_OFFSET_ASSUMPTION, CYCLE_START_ASSUMPTION],
 })
 

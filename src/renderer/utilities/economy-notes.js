@@ -237,7 +237,9 @@ export const noteAdapter = Object.freeze({
     const objects = context && context.objects ? context.objects[link.type] : null
 
     if (!(objects instanceof Map)) {
-      throw new TypeError(`the ${link.type} objects of the save were not read`)
+      const kind = { body: 'bodies', colony: 'colonies', fleet: 'fleets', tech: 'technologies', design: 'component designs' }[link.type]
+
+      throw new TypeError(`the save's ${targetOf(link.type) ? kind : 'objects'} could not be read`)
     }
 
     return objects.get(link.id) || null

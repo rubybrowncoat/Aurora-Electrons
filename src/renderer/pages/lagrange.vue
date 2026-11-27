@@ -49,7 +49,7 @@
             <template #[`item.systemPoints`]="{ item }">
               <span class="text-no-wrap">
                 {{ item.systemPoints }}
-                <help-tooltip v-if="item.systemPoints >= 2" text="Ships can jump between this system's Lagrange points"><template #activator="{ on, attrs }"><v-icon small :color="colors.many" v-bind="attrs" v-on="on">mdi-swap-horizontal</v-icon></template></help-tooltip>
+                <help-tooltip v-if="item.systemPoints >= 2" prose="Ships can jump between this system's Lagrange points" dedicated><template #activator="{ on, attrs }"><v-icon small :color="colors.many" v-bind="attrs" v-on="on">mdi-swap-horizontal</v-icon></template></help-tooltip>
               </span>
             </template>
             <template #[`item.daysSort`]="{ item }">
@@ -68,7 +68,7 @@
               <span :class="{ 'text--secondary': !item.Colonies }">{{ item.Colonies }}</span>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary">{{ timesNote }}<provenance-mark :result="best.result" /></div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ timesNote }}<provenance-mark :result="best.result" /></div>
         </v-card>
 
         <v-card v-if="shipRows.length" class="panel" data-summary="Review ships with jump point stabilisation modules, their captains, crews and current activity." elevation="1">
@@ -140,7 +140,7 @@
             </template>
             <template #[`footer.page-text`]="{ pageStart, pageStop, itemsLength }">{{ pageStart }}-{{ pageStop }} of <span data-jump-total>{{ itemsLength }}</span></template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary">None detected is not none there. {{ unknownText }} is never 0.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>None detected is not none there. {{ unknownText }} is never 0.</div>
         </v-card>
       </template>
     </v-container>
@@ -174,7 +174,7 @@ import { bestStabilisation, stabilisationDays, stabilisationMultiplier, timeLeft
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { jumpPointLabel } from '../utilities/places'
-import { describeResult, describeRule, fieldWords, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, fieldWords, unavailable, valueOrNull } from '../utilities/provenance'
 import { gateGaps, loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
@@ -339,7 +339,7 @@ export default {
 
     // Why the stabilisation ships and every figure built on them are left out: the unconfirmed lookup rows and the missing columns of the ships' read.
     withheld() {
-      return [...this.unverified, ...this.missingShipFields.map((field) => `the save lacks ${fieldWords(field)}`)]
+      return [...this.unverified, ...this.missingShipFields.map(fieldWords)]
     },
 
     // The quickest usable ship (`ship`, a ship row) and the multiplier the times use (`result`, unavailable when no ship can time a stabilisation).
@@ -444,32 +444,32 @@ export default {
       const untimed = candidates.length - timed.length
       const usable = this.shipRows.filter((ship) => ship.multiplier !== null)
       const unknownCrews = this.shipRows.filter((ship) => ship.state === 'unknown').length
-      const countsTitle = describeRule('lagrange.pointCounts')
+      const countsProse = describeRuleRuns('lagrange.pointCounts')
       const needs = this.best.result.inputs.missing.join(', ')
 
       return [
         {
           label: 'Stable Lagrange points',
           value: this.count(stable.length),
-          title: countsTitle,
+          titleProse: countsProse,
           note: `In ${systems} ${systems === 1 ? 'system' : 'systems'}; ${jumpSystems} with two or more, where ships can jump between them`,
         },
         {
           label: 'Planets and moons to stabilise',
           value: this.count(candidates.length),
-          title: countsTitle,
+          titleProse: countsProse,
           note: `${this.count(candidates.filter((body) => body.Colonies > 0).length)} in systems with colonies`,
         },
         {
           label: 'Quickest to stabilise',
           value: quickest ? this.duration(quickest.days) : '—',
-          title: quickest ? describeResult(quickest.daysResult) : candidates.length ? describeResult(candidates[0].daysResult) : describeRule('lagrange.stabilisationDays'),
+          titleProse: quickest ? describeResultRuns(quickest.daysResult) : candidates.length ? describeResultRuns(candidates[0].daysResult) : describeRuleRuns('lagrange.stabilisationDays'),
           note: quickest ? `${quickest.name}, ${this.mass(quickest.Mass)} Earth masses${untimed ? `; ${untimed} with no time given` : ''}` : candidates.length ? `No time is given: needs ${needs}` : 'Nothing left to stabilise',
         },
         {
           label: 'Stabilisation ships',
           value: this.withheld.length ? '—' : usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
-          title: describeResult(this.best.result),
+          titleProse: describeResultRuns(this.best.result),
           note: this.withheld.length ? `Not given: ${this.withheld.join('; ')}` : this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
         },
       ]

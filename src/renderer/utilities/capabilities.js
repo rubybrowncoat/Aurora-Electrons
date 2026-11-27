@@ -30,7 +30,7 @@ registerRule({
   versions: [STATED_FORMULA_VERSION],
   verification: 'assumed',
   structure: FORMULA_COLUMNS,
-  note: 'A save carries no explicit game version stamp. Presence of all expected schema signature fields treats the save as using the supported rule set; any missing signature field leaves the rule set unconfirmed.',
+  note: 'A save carries no explicit game version stamp. A save that has all seven signature fields is taken to use the supported rule set; any missing signature field leaves the rule set unconfirmed.',
 })
 
 registerRule({
@@ -38,7 +38,7 @@ registerRule({
   versions: [STATED_FORMULA_VERSION],
   verification: 'confirmed',
   structure: ['DIM_CommanderBonusType.BonusID', 'DIM_CommanderBonusType.Description', 'DIM_CommanderBonusType.Percentage'],
-  note: 'Checks that commander bonus lookup rows in the save carry their expected names and units, including Light Tactical for light naval captains and Communications for diplomacy ships. Any mismatched row leaves dependent calculations unmapped.',
+  note: 'Checks that commander bonus lookup rows in the save carry their expected names and kind (a multiplier or a rating), including Light Tactical for light naval captains and Communications for diplomacy ships. The figures that depend on a row that differs are left out.',
 })
 
 registerRule({
@@ -46,7 +46,7 @@ registerRule({
   versions: [STATED_FORMULA_VERSION],
   verification: 'confirmed',
   structure: ['DIM_ComponentType.ComponentTypeID', 'DIM_ComponentType.TypeDescription'],
-  note: 'Checks that component type lookup rows in the save match expected categories such as Jump Point Stabilisation; mismatched rows leave dependent calculations unmapped.',
+  note: 'Checks that the component type for Jump Point Stabilisation still has that name in the save; if it does not, the figures that depend on it are left out.',
 })
 
 // The inputs a page really goes on without, which only degrade its report when a table or column is missing: the checks of the Warnings page and its other reads (each check shows its own failure in place, the idle fleets check among them, whose key the scan cannot read, and a snooze stamp that cannot be read is left as no stamp), the ships, the jump point infrastructure and the gate builders of the Lagrange page (its map and saved points do not read them, and the infrastructure table marks the figures it cannot give as unknown), the mine bootstrap and colonist source reads of the Colony Outlook page (each panel names what it could not read; the outlook itself does not rest on them), the surveyed deposits and the routes for new sites of the Mineral Outlook (the sites panel names what it could not read; the runway and the supply do not rest on them), the shipping-line tax rate and race kind of the Finances page (the shipping scenarios name what they could not read; the treasury runway does not rest on them), the incoming minerals, the fleet stations' fleets, bodies and orders and the panel's own picker of bodies on the Logistics page (each panel names what it could not read, with its own Retry; the fuel and stock-only maintenance figures do not rest on them), the ships' fuel service of the Logistics page (the tanker panel and the harvesters' fuel service column name what they could not read, with a Retry; the stock figures do not rest on it), the resource reserves panel of Logistics and Hauling (every read of it names its failure in the panel, with its own Retry, and the rest of the page does not rest on it), the danger and control of the known systems on Transport and Hauling (read only for the avoid settings, which plan nothing while it is not in; the baseline routes do not rest on it), the officers' Logistics bonuses there (the handling times count an unread officer as unknown and say so), the ships of the participating fleets on Transport (the fleet profile names what it could not read; the class figures do not rest on them), the position facts and the orbit facts of Route Finder, Transport and Hauling (the position strip names what it could not read, and every route figure stays an estimate with its age unknown until it is in, and a save that lacks an orbit column keeps the saved positions with the reason stated), the colony costs of the Galaxy Map (the habitability layer and the habitable mark say that the costs could not be worked out; no other layer or figure of the map rests on them), the bodies the notes of the Notebook page link to (a failed read is kept as an error that the form names, and a link to a body then reads as not checked, never as gone; the notes do not rest on it), the ground formations of the Galaxy Map and Survey Progress (the loader checks its own columns and the remote formations mark and the formations table say what could not be read; the rest of either page does not rest on them, and the template Obsolete column is one the loader goes without) and the ruins, the ancient constructs and the troop ships of Survey Progress (a formation whose work cannot be told because its ruins or constructs are unread shows "Activity not known", and an unread troop ship read leaves the lifts unknown; the surveys do not rest on any of them). Every other input is required, as the page holds its content back while one fails.

@@ -3,9 +3,9 @@
     <canvas ref="canvas" class="system-map__canvas" :class="{ 'system-map__canvas--dragging': dragging, 'system-map__canvas--over': hoverId !== null }" role="img" :aria-label="ariaLabel" @wheel="wheel" @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="cancel" @pointerleave="leave" />
     <div v-if="hoverTip" class="system-map__tip caption" aria-hidden="true" :style="hoverTipStyle">{{ hoverTip.text }}</div>
     <div class="system-map__controls">
-      <help-tooltip text="Zoom in"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom in" v-bind="attrs" v-on="on" @click="zoomBy(zoomStep)"><v-icon small>mdi-plus</v-icon></v-btn></template></help-tooltip>
-      <help-tooltip text="Zoom out"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom out" v-bind="attrs" v-on="on" @click="zoomBy(1 / zoomStep)"><v-icon small>mdi-minus</v-icon></v-btn></template></help-tooltip>
-      <help-tooltip text="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" v-bind="attrs" v-on="on" @click="fit"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
+      <help-tooltip prose="Zoom in"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom in" v-bind="attrs" v-on="on" @click="zoomBy(zoomStep)"><v-icon small>mdi-plus</v-icon></v-btn></template></help-tooltip>
+      <help-tooltip prose="Zoom out"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom out" v-bind="attrs" v-on="on" @click="zoomBy(1 / zoomStep)"><v-icon small>mdi-minus</v-icon></v-btn></template></help-tooltip>
+      <help-tooltip prose="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" v-bind="attrs" v-on="on" @click="fit"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
     </div>
   </div>
 </template>

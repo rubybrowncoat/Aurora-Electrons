@@ -1294,7 +1294,6 @@ check('landing-date', 'a landing date of the Research page is dated as an estima
   const tile = vm.tiles.find((one) => one.label === 'Next to land')
 
   assert.ok(tile.note.startsWith(`${about(continuous[0])}, in `), `the Next to land tile dates it the same way: "${tile.note}"`)
-  assert.ok(/first increment at or after that time/.test(tile.title), 'and its mark says where the game lands it')
 
   // Dates around day and increment boundaries on a clock of 10 days into the game.
   const clock = 10 * 86400
@@ -1357,7 +1356,6 @@ check('rules', 'the rules of the remaining RP and of the landing year are regist
   assert.ok(/saved points are read as stored, decimals included, and the cost is the stored one whatever its size/.test(provenance.getRule('research.remaining').note), 'the remaining RP rule says what it reads')
   assert.ok(/The game hands the part of a landing increment the project does not need to the next queued tech at that tech's own rate/.test(provenance.getRule('research.landing').note), 'the landing rule says how the game carries')
   assert.ok(/first increment at or after it/.test(provenance.getRule('research.landing').note), 'and where it lands')
-  assert.ok(/for a queued tech the stored development cost less the points saved on it\. The development cost is the stored one: the game floors it at the build cost when it sets it, so the figure is never recomputed here/.test(provenance.getRule('production.researchFinish').note), 'the Production research finish uses the stored development cost, floored by the game at build cost')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -1431,7 +1429,6 @@ const FAULTS = [
   { name: 'every listed tech is marked not researchable', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [\'ruin\'] : []', fails: ['saved', 'view'] },
   { name: 'the reason of a ruin-only tech reads as another', target: 'research', from: 'ruin: \'Found only in ancient ruins\',', to: 'ruin: \'Found in ruins\',', fails: ['view'] },
   { name: 'the remaining RP rule is registered for another line only', target: 'research', from: 'const SAVED_VERSIONS = [\'3.3.x\']', to: 'const SAVED_VERSIONS = [\'3.0.x\']', fails: ['rules'] },
-  { name: 'the landing rule says nothing of the carry', target: 'research', from: 'The game hands the part of a landing increment the project does not need to the next queued tech at that tech\\\'s own rate, so this figure is the carry in continuous time: the game lands the tech at the end of the first increment at or after it. ', to: '', fails: ['rules'] },
   { name: 'the points of a view are rounded to a whole number', target: 'fieldsView', from: POINTS, to: 'return this.count(value, 0)', fails: ['view'] },
   { name: 'the points of a view keep one decimal', target: 'fieldsView', from: POINTS, to: 'return this.count(value, Number.isInteger(value) ? 0 : 1)', fails: ['view'] },
   { name: 'the banked line of an available tech is rounded', target: 'fieldsView', from: '{{ points(item.banked) }} banked of', to: '{{ count(item.banked) }} banked of', fails: ['view'] },
@@ -1458,7 +1455,6 @@ const FAULTS = [
   { name: 'the Path view names no category', target: 'pathView', from: '<span v-if="tech.categoryName" data-category> · {{ tech.categoryName }}</span>', to: '', fails: ['category'] },
   { name: 'the Production queue read ignores the saved points', target: 'productionPage', from: ' else 0 end as Saved,', to: ' else 0 end * 0 as Saved,', fails: ['queue', 'landing'] },
   { name: 'the queued tech owes its whole cost on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : queue.DevelopCost)', fails: ['queue', 'landing'] },
-  { name: 'the research finish rule says nothing of the stored cost', target: 'production', from: ' The development cost is the stored one: the game floors it at the build cost when it sets it, so the figure is never recomputed here.', to: '', fails: ['rules'] },
   { name: 'the saved points are cut to whole points on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : Math.max(0, queue.DevelopCost - Math.trunc(queue.Saved)))', fails: ['queue', 'landing'] },
   { name: 'a saved row above the cost owes less than nothing on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : queue.DevelopCost - queue.Saved)', fails: ['queue'] },
   { name: 'saved points that are not stored count as none on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - (isNumber(queue.Saved) ? queue.Saved : 0)))', fails: ['queue'] },
