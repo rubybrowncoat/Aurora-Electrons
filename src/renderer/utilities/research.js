@@ -552,9 +552,6 @@ export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
   return ofRule({ rule: RATE_RULE, value: researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: researchMultiplier(project.ResearchBonus, project.ScientistField === fieldId), local, racial: fieldBonus }), inputs: { present: ['the project\'s scientist', 'the colony\'s research output per lab', ...needed.map(([name]) => name)] } })
 }
 
-// RP a year, or null when the project has no rate (see `annualResearchPointsResult` for why).
-export const annualResearchPoints = (project, fieldId, bonuses = {}) => valueOrNull(annualResearchPointsResult(project, fieldId, bonuses))
-
 const projectName = (project) => project.Name || 'a project'
 
 // The RP of a tech still to pay, as a result of `research.remaining`, naming the stored values an unknown one lacks.

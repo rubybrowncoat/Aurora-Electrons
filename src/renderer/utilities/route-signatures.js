@@ -365,7 +365,7 @@ const CONDITION_RANK = ['true-now', 'unresolvable', 'armed']
 const UNDETERMINED = new Set(['true-now', 'unresolvable'])
 
 // The conditional rows of a fleet and what they make of it: `key` (the ordered rows, empty for a fleet that ignores them), `rows` each with its status, and `status` (the worst of them: a condition true now, then one that cannot be read, then armed).
-export const conditionalOf = (rows, { ignored = false, ships = [] } = {}) => {
+const conditionalOf = (rows, { ignored = false, ships = [] } = {}) => {
   const sorted = [...rows].sort((a, b) => a.Priority - b.Priority || a.ConditionID - b.ConditionID)
   const described = sorted.map((row) => ({ priority: row.Priority, conditionId: row.ConditionID, name: row.ConditionName || '', orderId: row.ConditionalOrderID, createFWP: row.CreateFWP, status: conditionStatus(row.ConditionID, ships) }))
   const key = ignored ? '' : sorted.map((row) => `${row.Priority}:${row.ConditionID}:${row.ConditionalOrderID}:${row.CreateFWP}`).join(';')

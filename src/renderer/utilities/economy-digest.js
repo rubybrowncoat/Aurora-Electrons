@@ -307,7 +307,7 @@ export const pickSnapshot = (snapshot) => JSON.parse(JSON.stringify(Object.fromE
 export const snapshotAt = (snapshots, t) => snapshots.find((snapshot) => snapshot.t === t) || null
 
 // The followed colonies' rows `{ [PopulationID]: [state, ...values] }` of the colony series at game time `t`, or null when the series holds no snapshot then or holds one of another ledger (`n`, the increments of the empire snapshot's ledger witness, null when it has none).
-export const colonyRowsAt = (colonyRecord, t, n) => {
+const colonyRowsAt = (colonyRecord, t, n) => {
   const snapshot = colonyRecord && Array.isArray(colonyRecord.snapshots) ? colonyRecord.snapshots.find((candidate) => candidate.t === t) : null
 
   if (!snapshot || !Array.isArray(snapshot.colonies) || (n !== null && snapshot.n !== n)) {
@@ -571,7 +571,7 @@ const TYPE_ORDER = Object.freeze({ empire: 0, colony: 1, body: 2, fleet: 3, tech
 const FIELD_ORDER = Object.freeze(['title', 'status', 'next', 'link'])
 
 // The groups of a digest's items: a followed colony's group takes the notes about it and about its body (`colonies`, `[{ id, name, bodyId }]`, the colonies the History page follows), but only a note whose link the Notebook finds intact; a note whose link is stale or not checked, or that was removed, is about an object the ID may no longer name, so it has a group of its own marked `stale`. Any other note is grouped by the object it is about, and what is summed over the race has a group of its own. Items of a group are in the order production, bottleneck, colony and note.
-export const groupItems = (items, colonies) => {
+const groupItems = (items, colonies) => {
   const byBody = new Map(colonies.filter((colony) => isKnownNumber(colony.bodyId)).map((colony) => [Number(colony.bodyId), colony]))
   const groups = new Map()
 
@@ -592,9 +592,9 @@ export const groupItems = (items, colonies) => {
   return [...groups.values()].map((group) => ({ ...group, items: group.items.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label) || (a.key < b.key ? -1 : 1)) })).sort((a, b) => (TYPE_ORDER[a.type] === undefined ? 9 : TYPE_ORDER[a.type]) - (TYPE_ORDER[b.type] === undefined ? 9 : TYPE_ORDER[b.type]) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1))
 }
 
-export const noteFieldOrder = (changes) => [...changes].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field))
+const noteFieldOrder = (changes) => [...changes].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field))
 
-export const fieldLabel = (field) => FIELD_LABELS[field] || field
+const fieldLabel = (field) => FIELD_LABELS[field] || field
 
 // ---- The digest --------------------------------------------------------------------------------------------------------
 

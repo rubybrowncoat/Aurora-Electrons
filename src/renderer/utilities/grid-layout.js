@@ -528,13 +528,9 @@ function clearingCost(state, v) {
   return depth * state.weights.clearing
 }
 
-// Every cost that involves a system in `set`, each counted once.
-function localCost(state, set) {
-  const { n, ea, eb, incident, placed, neighbours, mark, edgeMark, angleMark, buckets, edgeSeen, weights } = state
-  for (const v of set) {
-    mark[v] = 1
-  }
-
+// The links of `set` with both ends placed, each once, marked in `edgeMark` until `localCost` clears them.
+function localEdges(state, set) {
+  const { ea, eb, incident, placed, edgeMark } = state
   const local = []
   for (const v of set) {
     for (const e of incident[v]) {
@@ -545,62 +541,84 @@ function localCost(state, set) {
     }
   }
 
-  let cost = 0
-  for (const e of local) {
-    cost += edgeCost(state, e)
+  return local
+}
 
-    state.edgeStamp += 1
-    const stamp = state.edgeStamp
-    edgeSeen[e] = stamp
-    for (const key of state.edgeBuckets[e]) {
-      for (const f of buckets.get(key)) {
-        if (edgeSeen[f] === stamp) {
-          continue
-        }
-
-        edgeSeen[f] = stamp
-        if ((!edgeMark[f] || f > e) && edgesCross(state, e, f)) {
-          cost += weights.crossing
-        }
+// `cost` plus a crossing for each link that shares a bucket with `e` and crosses it; two links of the set are counted once, from the lower-numbered.
+function addCrossings(state, e, cost) {
+  const { buckets, edgeSeen, edgeMark, weights } = state
+  state.edgeStamp += 1
+  const stamp = state.edgeStamp
+  edgeSeen[e] = stamp
+  for (const key of state.edgeBuckets[e]) {
+    for (const f of buckets.get(key)) {
+      if (edgeSeen[f] === stamp) {
+        continue
       }
-    }
 
-    // Systems inside the link's bounding box.
-    const a = ea[e]
-    const b = eb[e]
-    const fromX = Math.min(state.x[a], state.x[b])
-    const toX = Math.max(state.x[a], state.x[b])
-    const fromY = Math.min(state.y[a], state.y[b])
-    const toY = Math.max(state.y[a], state.y[b])
-    if ((toX - fromX + 1) * (toY - fromY + 1) <= n) {
-      for (let cx = fromX; cx <= toX; cx += 1) {
-        for (let cy = fromY; cy <= toY; cy += 1) {
-          const w = state.occupied.get(cellKey(cx, cy))
-          if (w !== undefined) {
-            cost += occlusionCost(state, e, w)
-          }
-        }
-      }
-    } else {
-      for (let w = 0; w < n; w += 1) {
-        if (placed[w]) {
-          cost += occlusionCost(state, e, w)
-        }
+      edgeSeen[f] = stamp
+      if ((!edgeMark[f] || f > e) && edgesCross(state, e, f)) {
+        cost += weights.crossing
       }
     }
   }
 
+  return cost
+}
+
+// `cost` plus the occlusion of each system inside the bounding box of link `e`: cell by cell when the box has no more cells than the map has systems, system by system otherwise.
+function addBoxOcclusions(state, e, cost) {
+  const { n, x, y, ea, eb, placed, occupied } = state
+  const a = ea[e]
+  const b = eb[e]
+  const fromX = Math.min(x[a], x[b])
+  const toX = Math.max(x[a], x[b])
+  const fromY = Math.min(y[a], y[b])
+  const toY = Math.max(y[a], y[b])
+  if ((toX - fromX + 1) * (toY - fromY + 1) > n) {
+    for (let w = 0; w < n; w += 1) {
+      if (placed[w]) {
+        cost += occlusionCost(state, e, w)
+      }
+    }
+
+    return cost
+  }
+
+  for (let cx = fromX; cx <= toX; cx += 1) {
+    for (let cy = fromY; cy <= toY; cy += 1) {
+      const w = occupied.get(cellKey(cx, cy))
+      if (w !== undefined) {
+        cost += occlusionCost(state, e, w)
+      }
+    }
+  }
+
+  return cost
+}
+
+// `cost` plus each link outside the set that runs over a system of the set, found through the bucket of the system's cell.
+function addSetOcclusions(state, set, cost) {
+  const { x, y, buckets, edgeMark } = state
   for (const v of set) {
-    const bucket = buckets.get(bucketKey(Math.floor(state.x[v] / BUCKET), Math.floor(state.y[v] / BUCKET)))
-    if (bucket) {
-      for (const f of bucket) {
-        if (!edgeMark[f]) {
-          cost += occlusionCost(state, f, v)
-        }
+    const bucket = buckets.get(bucketKey(Math.floor(x[v] / BUCKET), Math.floor(y[v] / BUCKET)))
+    if (!bucket) {
+      continue
+    }
+
+    for (const f of bucket) {
+      if (!edgeMark[f]) {
+        cost += occlusionCost(state, f, v)
       }
     }
   }
 
+  return cost
+}
+
+// The systems whose angles a move of `set` changes: the set and the placed systems it links to, each once, marked in `angleMark` until `localCost` prices them.
+function angledSystems(state, set) {
+  const { placed, neighbours, angleMark } = state
   const angled = []
   for (const v of set) {
     if (!angleMark[v]) {
@@ -616,7 +634,27 @@ function localCost(state, set) {
     }
   }
 
-  for (const v of angled) {
+  return angled
+}
+
+// Every cost that involves a system in `set`, each counted once. The `add…` helpers take the running sum and return it, so the floating-point sum keeps the order of its additions.
+function localCost(state, set) {
+  const { mark, edgeMark, angleMark } = state
+  for (const v of set) {
+    mark[v] = 1
+  }
+
+  const local = localEdges(state, set)
+  let cost = 0
+  for (const e of local) {
+    cost += edgeCost(state, e)
+    cost = addCrossings(state, e, cost)
+    cost = addBoxOcclusions(state, e, cost)
+  }
+
+  cost = addSetOcclusions(state, set, cost)
+
+  for (const v of angledSystems(state, set)) {
     cost += angleCost(state, v)
     angleMark[v] = 0
   }
@@ -748,35 +786,43 @@ const SLICE_STEPS = 150000
 // How many rows of an n-wide matrix make a slice when each cell costs `cost` steps.
 const rowsPerSlice = (n, cost = 1) => Math.max(1, Math.floor(SLICE_STEPS / (n * cost)))
 
+// Fills the row of `source` in `distances` with its shortest paths over links of whole lengths, taking the systems a distance at a time, and returns the longest.
+function hopsFrom(state, distances, source) {
+  const { n, neighbours, ring } = state
+  const row = source * n
+  let longest = 1
+  distances[row + source] = 0
+
+  const reached = [[source]]
+  for (let d = 0; d < reached.length; d += 1) {
+    for (const v of reached[d] || []) {
+      if (distances[row + v] !== d) {
+        continue
+      }
+
+      for (const w of neighbours[v]) {
+        const through = d + Math.max(1, ring[v], ring[w])
+        if (distances[row + w] < 0 || through < distances[row + w]) {
+          distances[row + w] = through
+          longest = Math.max(longest, through)
+          reached[through] = reached[through] || []
+          reached[through].push(w)
+        }
+      }
+    }
+  }
+
+  return longest
+}
+
 // Hops between every pair of systems, a link to a nexus counting as far as its ring so the systems round it start out there. Pairs in different pieces of the map get one more than the longest path; systems of one group sit a little closer and of two groups a little further, so groups start out together.
 function* hopDistances(state) {
-  const { n, neighbours, group, ring } = state
+  const { n, group } = state
   const distances = new Float64Array(n * n).fill(-1)
   const searches = rowsPerSlice(n, 10)
   let longest = 1
   for (let source = 0; source < n; source += 1) {
-    const row = source * n
-    distances[row + source] = 0
-
-    // Shortest paths over links of whole lengths, taking the systems a distance at a time.
-    const reached = [[source]]
-    for (let d = 0; d < reached.length; d += 1) {
-      for (const v of reached[d] || []) {
-        if (distances[row + v] !== d) {
-          continue
-        }
-
-        for (const w of neighbours[v]) {
-          const through = d + Math.max(1, ring[v], ring[w])
-          if (distances[row + w] < 0 || through < distances[row + w]) {
-            distances[row + w] = through
-            longest = Math.max(longest, through)
-            reached[through] = reached[through] || []
-            reached[through].push(w)
-          }
-        }
-      }
-    }
+    longest = Math.max(longest, hopsFrom(state, distances, source))
 
     if ((source + 1) % searches === 0) {
       yield { phase: 'stress', progress: (0.03 * (source + 1)) / n }
@@ -965,21 +1011,18 @@ function alignToCurrent(state, sx, sy, current) {
   }
 }
 
-// Puts systems down one at a time, outward from the capital, each on the cheapest free cell near where `targetX`/`targetY` (in cells) would have it. Pinned systems go first, on their own cells, then nexuses, widest ring first, so the rest keep out of their rings.
-function* placeNear(state, targetX, targetY, rng) {
-  const { n, neighbours, capital } = state
-  state.guided = true
-  state.room = true
-  state.guideX.set(targetX)
-  state.guideY.set(targetY)
-
-  for (let v = 0; v < n; v += 1) {
+// Puts each pinned system that has a home on that cell, unless another system already holds it.
+function placePinned(state) {
+  for (let v = 0; v < state.n; v += 1) {
     if (state.pinned[v] && state.hasHome[v] && !state.occupied.has(cellKey(state.homeX[v], state.homeY[v]))) {
       place(state, v, state.homeX[v], state.homeY[v])
     }
   }
+}
 
-  // Breadth first from the capital, then from each loose piece's best connected system.
+// The systems breadth first from the capital, then from each loose piece's best connected system, the better connected first among those a system reaches.
+function breadthFirst(state) {
+  const { n, neighbours, capital } = state
   const order = []
   const queued = new Uint8Array(n)
   const starts = [capital, ...[...Array(n).keys()].sort((p, q) => neighbours[q].length - neighbours[p].length)]
@@ -999,6 +1042,47 @@ function* placeNear(state, targetX, targetY, rng) {
     }
   }
 
+  return order
+}
+
+// The cheapest free cell for `v` outside every nexus's ring, square ring by square ring out from (cx, cy): the first three rings, and on until one has a free cell. Each try adds a random millionth to break ties, in this order of cells, and yields `step`.
+function* cheapestCell(state, v, cx, cy, rng, step) {
+  let bestCost = Infinity
+  let bestX = cx
+  let bestY = cy
+  for (let radius = 0; radius <= 2 || bestCost === Infinity; radius += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius || state.occupied.has(cellKey(cx + dx, cy + dy)) || inRing(state, v, cx + dx, cy + dy)) {
+          continue
+        }
+
+        place(state, v, cx + dx, cy + dy)
+        const cost = localCost(state, [v]) + rng() * 1e-6
+        unplace(state, v)
+        yield step
+        if (cost < bestCost) {
+          bestCost = cost
+          bestX = cx + dx
+          bestY = cy + dy
+        }
+      }
+    }
+  }
+
+  return [bestX, bestY]
+}
+
+// Puts systems down one at a time, outward from the capital, each on the cheapest free cell near where `targetX`/`targetY` (in cells) would have it. Pinned systems go first, on their own cells, then nexuses, widest ring first, so the rest keep out of their rings.
+function* placeNear(state, targetX, targetY, rng) {
+  const { n } = state
+  state.guided = true
+  state.room = true
+  state.guideX.set(targetX)
+  state.guideY.set(targetY)
+  placePinned(state)
+
+  const order = breadthFirst(state)
   const nexusesFirst = [...state.nexuses].sort((p, q) => state.ring[q] - state.ring[p])
 
   let done = 0
@@ -1009,32 +1093,8 @@ function* placeNear(state, targetX, targetY, rng) {
     }
 
     const step = { phase: 'place', progress: done / n }
-    const cx = Math.round(targetX[v])
-    const cy = Math.round(targetY[v])
-    let bestCost = Infinity
-    let bestX = cx
-    let bestY = cy
-    for (let radius = 0; radius <= 2 || bestCost === Infinity; radius += 1) {
-      for (let dx = -radius; dx <= radius; dx += 1) {
-        for (let dy = -radius; dy <= radius; dy += 1) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius || state.occupied.has(cellKey(cx + dx, cy + dy)) || inRing(state, v, cx + dx, cy + dy)) {
-            continue
-          }
-
-          place(state, v, cx + dx, cy + dy)
-          const cost = localCost(state, [v]) + rng() * 1e-6
-          unplace(state, v)
-          yield step
-          if (cost < bestCost) {
-            bestCost = cost
-            bestX = cx + dx
-            bestY = cy + dy
-          }
-        }
-      }
-    }
-
-    place(state, v, bestX, bestY)
+    const [x, y] = yield * cheapestCell(state, v, Math.round(targetX[v]), Math.round(targetY[v]), rng, step)
+    place(state, v, x, y)
     yield step
   }
 
@@ -1260,8 +1320,139 @@ function fanLayouts(state, v, carry) {
   return { set, candidates }
 }
 
+// The cells `v` can move to, in the order they are tried: those within `radius` of it, then those beside each system it links to (round the ring of one that is a nexus).
+function nearbyCells(state, v, radius) {
+  const cells = []
+  for (let dx = -radius; dx <= radius; dx += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      if (dx || dy) {
+        cells.push([state.x[v] + dx, state.y[v] + dy])
+      }
+    }
+  }
+
+  for (const w of state.neighbours[v]) {
+    for (const [dx, dy] of state.ring[w] ? ringCells(state.ring[w]) : NEIGHBOUR_CELLS) {
+      cells.push([state.x[w] + dx, state.y[w] + dy])
+    }
+  }
+
+  return cells
+}
+
+// Trades places between `v` and each system on one of `cells` that is not pinned, once each, where the trade pays. Returns the gain.
+function* trades(state, v, cells, { rng, temperature }) {
+  const traded = new Set()
+  let gain = 0
+  for (const [x, y] of cells) {
+    const w = state.occupied.get(cellKey(x, y))
+    if (w === undefined || w === v || state.pinned[w] || traded.has(w)) {
+      continue
+    }
+
+    traded.add(w)
+    gain += yield * tryCandidates(state, [v, w], [Int32Array.of(state.x[w], state.y[w], state.x[v], state.y[v])], rng, temperature)
+  }
+
+  return gain
+}
+
+// One pass over the systems in a shuffled order: each tries the cells near it, alone and then with the pieces that hang from it, then trades places with a system that sits where it would rather be. Returns the gain.
+function* moveSystems(state, pass) {
+  const { n } = state
+  const { rng, round, rounds, temperature, radius, carried, carryLimit } = pass
+  const order = shuffled(n, rng)
+  let gain = 0
+  for (let k = 0; k < n; k += 1) {
+    const v = order[k]
+    const step = { phase: 'improve', progress: (round + (0.8 * k) / n) / rounds }
+    if (state.pinned[v]) {
+      continue
+    }
+
+    const cells = nearbyCells(state, v, radius)
+    gain += yield * tryCandidates(state, [v], translations(state, [v], cells), rng, temperature)
+
+    if (carried[v].length && carried[v].length < carryLimit) {
+      const set = [v, ...carried[v]]
+      gain += yield * tryCandidates(state, set, translations(state, set, cells), rng, temperature, step)
+    }
+
+    gain += yield * trades(state, v, cells, pass)
+    yield step
+  }
+
+  return gain
+}
+
+// A piece shifted a cell each way, then turned or mirrored about the system it hangs from (its first system when it hangs from none).
+function pieceLayouts(state, { anchor, members }) {
+  const pivot = anchor >= 0 ? anchor : members[0]
+  const ax = state.x[pivot]
+  const ay = state.y[pivot]
+  const candidates = translations(state, members, NEIGHBOUR_CELLS.map(([dx, dy]) => [state.x[members[0]] + dx, state.y[members[0]] + dy]))
+  for (const [xx, xy, yx, yy] of SYMMETRIES) {
+    const targets = new Int32Array(members.length * 2)
+    members.forEach((v, i) => {
+      const rx = state.x[v] - ax
+      const ry = state.y[v] - ay
+      targets[i * 2] = ax + xx * rx + xy * ry
+      targets[i * 2 + 1] = ay + yx * rx + yy * ry
+    })
+
+    candidates.push(targets)
+  }
+
+  return candidates
+}
+
+// Each piece that hangs from one system moved as a whole (`pieceLayouts`). Returns the gain.
+function* movePieces(state, pieces, { rng, round, rounds, temperature }) {
+  let gain = 0
+  for (let p = 0; p < pieces.length; p += 1) {
+    const step = { phase: 'improve', progress: (round + 0.8 + (0.1 * p) / pieces.length) / rounds }
+    gain += yield * tryCandidates(state, pieces[p].members, pieceLayouts(state, pieces[p]), rng, temperature, step)
+    yield step
+  }
+
+  return gain
+}
+
+// Each run of two-link systems in the loops shifted one or two cells each way, with what hangs off it. Returns the gain.
+function* moveRuns(state, runs, { rng, round, rounds, temperature }) {
+  let gain = 0
+  for (let r = 0; r < runs.length; r += 1) {
+    const members = runs[r]
+    const cells = []
+    for (const [dx, dy] of NEIGHBOUR_CELLS) {
+      cells.push([state.x[members[0]] + dx, state.y[members[0]] + dy], [state.x[members[0]] + dx * 2, state.y[members[0]] + dy * 2])
+    }
+
+    const step = { phase: 'improve', progress: (round + 0.9 + (0.05 * r) / runs.length) / rounds }
+    gain += yield * tryCandidates(state, members, translations(state, members, cells), rng, temperature, step)
+    yield step
+  }
+
+  return gain
+}
+
+// Each nexus's links fanned out round it, alone and then with what hangs off them (but not the nexus itself, where it hangs off one of them). Returns the gain.
+function* fanNexuses(state, { rng, round, rounds, temperature, hanging, carryLimit }) {
+  let gain = 0
+  for (const v of state.nexuses) {
+    for (const carry of [() => [], (w) => hanging[w].filter((members) => members.length < carryLimit && !members.includes(v)).flat()]) {
+      const fan = fanLayouts(state, v, carry)
+      if (fan) {
+        gain += yield * tryCandidates(state, fan.set, fan.candidates, rng, temperature, { phase: 'improve', progress: (round + 0.95) / rounds })
+      }
+    }
+  }
+
+  return gain
+}
+
 function* improve(state, rng, { heated, settle, warmth }) {
-  const { n, neighbours } = state
+  const { n } = state
   const pieces = yield * pendantPieces(state)
   const runs = yield * loopRuns(state, pieces)
 
@@ -1273,108 +1464,17 @@ function* improve(state, rng, { heated, settle, warmth }) {
     }
   }
 
-  const carried = hanging.map((list) => list.flat())
-
-  const carryLimit = Math.max(24, n / 8)
   const rounds = heated + settle
+  const moves = { rng, rounds, hanging, carried: hanging.map((list) => list.flat()), carryLimit: Math.max(24, n / 8) }
   const all = [...Array(n).keys()]
   let best = { cost: totalCost(state), cells: snapshot(state, all) }
 
   for (let round = 0; round < rounds; round += 1) {
-    const temperature = round < heated ? warmth * (1 - round / heated) : 0
-    const radius = round < rounds / 4 ? 3 : round < rounds / 2 ? 2 : 1
-    let gain = 0
-
-    const order = shuffled(n, rng)
-    for (let k = 0; k < n; k += 1) {
-      const v = order[k]
-      const step = { phase: 'improve', progress: (round + (0.8 * k) / n) / rounds }
-      if (state.pinned[v]) {
-        continue
-      }
-
-      const cells = []
-      for (let dx = -radius; dx <= radius; dx += 1) {
-        for (let dy = -radius; dy <= radius; dy += 1) {
-          if (dx || dy) {
-            cells.push([state.x[v] + dx, state.y[v] + dy])
-          }
-        }
-      }
-
-      // Beside each system it links to, wherever that is, or on its ring if it's a nexus.
-      for (const w of neighbours[v]) {
-        for (const [dx, dy] of state.ring[w] ? ringCells(state.ring[w]) : NEIGHBOUR_CELLS) {
-          cells.push([state.x[w] + dx, state.y[w] + dy])
-        }
-      }
-
-      gain += yield * tryCandidates(state, [v], translations(state, [v], cells), rng, temperature)
-
-      if (carried[v].length && carried[v].length < carryLimit) {
-        const set = [v, ...carried[v]]
-        gain += yield * tryCandidates(state, set, translations(state, set, cells), rng, temperature, step)
-      }
-
-      // Trade places with a system that sits where this one would rather be.
-      const traded = new Set()
-      for (const [x, y] of cells) {
-        const w = state.occupied.get(cellKey(x, y))
-        if (w !== undefined && w !== v && !state.pinned[w] && !traded.has(w)) {
-          traded.add(w)
-          gain += yield * tryCandidates(state, [v, w], [Int32Array.of(state.x[w], state.y[w], state.x[v], state.y[v])], rng, temperature)
-        }
-      }
-
-      yield step
-    }
-
-    for (let p = 0; p < pieces.length; p += 1) {
-      const { anchor, members } = pieces[p]
-      const pivot = anchor >= 0 ? anchor : members[0]
-      const ax = state.x[pivot]
-      const ay = state.y[pivot]
-      const candidates = translations(state, members, NEIGHBOUR_CELLS.map(([dx, dy]) => [state.x[members[0]] + dx, state.y[members[0]] + dy]))
-
-      // Turned or mirrored about the system it hangs from.
-      for (const [xx, xy, yx, yy] of SYMMETRIES) {
-        const targets = new Int32Array(members.length * 2)
-        members.forEach((v, i) => {
-          const rx = state.x[v] - ax
-          const ry = state.y[v] - ay
-          targets[i * 2] = ax + xx * rx + xy * ry
-          targets[i * 2 + 1] = ay + yx * rx + yy * ry
-        })
-
-        candidates.push(targets)
-      }
-
-      const step = { phase: 'improve', progress: (round + 0.8 + (0.1 * p) / pieces.length) / rounds }
-      gain += yield * tryCandidates(state, members, candidates, rng, temperature, step)
-      yield step
-    }
-
-    for (let r = 0; r < runs.length; r += 1) {
-      const members = runs[r]
-      const cells = []
-      for (const [dx, dy] of NEIGHBOUR_CELLS) {
-        cells.push([state.x[members[0]] + dx, state.y[members[0]] + dy], [state.x[members[0]] + dx * 2, state.y[members[0]] + dy * 2])
-      }
-
-      const step = { phase: 'improve', progress: (round + 0.9 + (0.05 * r) / runs.length) / rounds }
-      gain += yield * tryCandidates(state, members, translations(state, members, cells), rng, temperature, step)
-      yield step
-    }
-
-    // Each nexus's links fanned out round it, alone and then with what hangs off them (but not the nexus itself, where it hangs off one of them).
-    for (const v of state.nexuses) {
-      for (const carry of [() => [], (w) => hanging[w].filter((members) => members.length < carryLimit && !members.includes(v)).flat()]) {
-        const fan = fanLayouts(state, v, carry)
-        if (fan) {
-          gain += yield * tryCandidates(state, fan.set, fan.candidates, rng, temperature, { phase: 'improve', progress: (round + 0.95) / rounds })
-        }
-      }
-    }
+    const pass = { ...moves, round, temperature: round < heated ? warmth * (1 - round / heated) : 0, radius: round < rounds / 4 ? 3 : round < rounds / 2 ? 2 : 1 }
+    let gain = yield * moveSystems(state, pass)
+    gain += yield * movePieces(state, pieces, pass)
+    gain += yield * moveRuns(state, runs, pass)
+    gain += yield * fanNexuses(state, pass)
 
     const cost = totalCost(state)
     yield { phase: 'improve', progress: (round + 0.98) / rounds }
@@ -1385,6 +1485,7 @@ function* improve(state, rng, { heated, settle, warmth }) {
 
     yield { phase: 'improve', progress: (round + 1) / rounds }
 
+    // Each gain tryCandidates reports is 0 or more than 1e-6 (a worse move kept while heated reports 0), so however the passes' gains are grouped, the sum is below 1e-6 only when no move gained.
     if (round >= heated && gain < 1e-6) {
       break
     }

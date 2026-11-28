@@ -6,7 +6,7 @@ export const SECONDS_PER_DAY = 86400
 // The save keeps a wealth row only while it is younger than a year (the game's save drops a row of 31,536,000 s or more, 365 days): the longest history a window can hold and the span a yearly figure is scaled to.
 export const HISTORY_DAYS = 365
 // The cycle length taken when the history holds a single cycle end, so no length can be measured.
-export const DEFAULT_STEP_DAYS = 5
+const DEFAULT_STEP_DAYS = 5
 const VERSIONS = ['3.3.x']
 
 // The rules of the wealth ledger that check-treasury-categories exercises on copies of the fixture with logged amounts planted from the game's rules: the stored amounts added up by cycle and by use, the cycle length, the span of a window, the yearly scaling and the shares of a side.
@@ -116,7 +116,7 @@ const resultOf = ({ rule, value, inputs, assumptions = [] }) => (assumptions.len
 const sortedUnique = (values) => [...new Set(values)].sort((a, b) => a - b)
 
 // The treasury as a result; unavailable when the race has no stored treasury.
-export const treasuryResult = (row) => (row && finite(row.WealthPoints) ? ofRule({ rule: 'finances.treasury', value: row.WealthPoints, inputs: { present: ['treasury'] } }) : absent('finances.treasury', 'treasury'))
+const treasuryResult = (row) => (row && finite(row.WealthPoints) ? ofRule({ rule: 'finances.treasury', value: row.WealthPoints, inputs: { present: ['treasury'] } }) : absent('finances.treasury', 'treasury'))
 
 // What a treasury `balance` does under a constant yearly net `rate`: covered while the net is not a loss (even in debt), depleted when the treasury is empty or negative under a loss, else it lasts the balance over the loss. The one rule the Finances runway and every scenario built on it use.
 export const runwayOf = (balance, rate) => (rate >= 0 ? { state: 'covered', years: null } : balance > 0 ? { state: 'lasts', years: balance / -rate } : { state: 'depleted', years: 0 })

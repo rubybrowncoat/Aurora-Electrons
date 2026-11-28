@@ -160,7 +160,7 @@ export const loadTerraformSources = async (database, { GameID, RaceID, blocked =
 const factor = (key, label, value) => ({ key, label, value: isNumber(value) ? value : null })
 
 // The colony's modifier on its installations' output, as its factors and their product (null while one is unknown, with `missing` naming them): governor bonus, a quarter of the sector commander's, efficiency, the radiation factor (1 − radiation/10000, at least 0), the stability factor (1 − unrest/100, unrest held to 0–99) and the political status's production modifier.
-export const colonyModifier = (modifier) => {
+const colonyModifier = (modifier) => {
   const unrest = isNumber(modifier.unrest) ? Math.min(99, Math.max(0, modifier.unrest)) : null
   const factors = [
     factor('governor', 'Governor\'s Terraforming bonus', modifier.governor),

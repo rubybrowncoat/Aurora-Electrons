@@ -82,7 +82,7 @@ const depositCell = (mineral, deposits) => {
 }
 
 // All eleven minerals of a body, in the minerals' own order. A body the race has not surveyed shows nothing of its deposits, however many rows the save holds for it.
-export const mineralCells = (row) => MINERALS.map((mineral) => (row.minerals.surveyed ? depositCell(mineral, row.body.Minerals.filter((deposit) => deposit.MaterialID === mineral.id)) : unsurveyedCell(mineral)))
+const mineralCells = (row) => MINERALS.map((mineral) => (row.minerals.surveyed ? depositCell(mineral, row.body.Minerals.filter((deposit) => deposit.MaterialID === mineral.id)) : unsurveyedCell(mineral)))
 
 const bodyName = (body) => `${body.SystemName} ${systemBodyName(body)}`
 

@@ -15,7 +15,7 @@ const POINTS = ['current', 'periapsis', 'apoapsis']
 // The factors no gas operation changes: the body's gravity against the species' range.
 const FIXED_FACTORS = new Set(['gravity'])
 
-export const STAGE_ASSUMPTIONS = Object.freeze([
+const STAGE_ASSUMPTIONS = Object.freeze([
   'each gas operation is carried out in full, in the plan\'s order, before the next one',
   'the shares of the gases are recomputed from their pressures after each operation',
   'only gases that are not frozen out add to the pressure, the greenhouse warming and the anti-greenhouse cooling; breathing gas that is frozen out still counts for breathing',

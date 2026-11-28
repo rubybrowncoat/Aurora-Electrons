@@ -381,7 +381,15 @@ export default {
     snoozeRecords() {
       const records = this.branchId ? forBranch(this.snoozes.store, this.branchId) : []
 
-      return records.reduce((byCheck, record) => ({ ...byCheck, [record.check]: [...(byCheck[record.check] || []), record] }), {})
+      const byCheck = {}
+      for (const record of records) {
+        if (byCheck[record.check]) {
+          byCheck[record.check].push(record)
+        } else {
+          byCheck[record.check] = [record]
+        }
+      }
+      return byCheck
     },
 
     snoozeTotal() {

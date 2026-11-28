@@ -33,7 +33,7 @@ export const linear = (channel) => {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
 }
 
-export const luminance = ({ r, g, b }) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+const luminance = ({ r, g, b }) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 
 export const ratio = (foreground, background) => {
   const first = luminance(foreground)
@@ -65,7 +65,7 @@ export const LIST_VEIL = { light: VUETIFY_LIST_STATES.light.hover, dark: VUETIFY
 export const LIST_VEIL_LAYER = 'veil.list'
 
 // The washes a section accent is drawn over, each `[state, layers, surfaces]`: the layers bottom to top over each surface, a `washes.` path being the accent at that alpha, `veil.list` the overlay of a list entry (`LIST_VEIL`) and any other path a colour of the appearance, and the accent drawn as an icon, a bar or a dot on the result. The active wash is the rail's active pill, the current step of the trail, the flyout's active entry and a picked research row; the hover wash is the rail's hovered pill and the icon plate of a plain row of the flyout or the palette. The icon plate of a row that has a wash of its own is drawn over it: over the active entry of the flyout, which takes the active wash, and over a hovered row of the flyout or a selected row of the palette, which take the hover colour, on the chrome the flyout is drawn on and the card the palette is. A hovered table row is the hover colour over the card (the planner's score meters are drawn in it), and a list entry is the card under the overlay Vuetify draws over it (the history menu's icons).
-export const SECTION_WASHES = [
+const SECTION_WASHES = [
   ['active wash', ['washes.sectionSoft'], SURFACES],
   ['hover wash', ['washes.sectionTint'], SURFACES],
   ['plate over the active entry', ['washes.sectionSoft', 'washes.sectionTint'], ['surfaces.chrome']],
@@ -90,7 +90,7 @@ export const SECTION_WASH_TEXTS = [
 ]
 
 // The text of a list entry under the overlay Vuetify draws over it in the colour of the entry's own text (`.v-list-item::before` in `currentColor`): each `[state, overlay colour, state of the overlay, inks]`, the overlay at `hover` (the opacity of a hovered entry, which the stylesheet leaves as it is) or `held` (what the stylesheet holds every other state to, `LIST_VEIL`, or the strongest of Vuetify's own when it declares none), on the card the list is drawn on (styles/appearance.scss). A plain entry is drawn in `inks.text`, with `inks.textMuted` for a subtitle; an entry that is active (the chosen one of a dropdown) is drawn in the focus colour, under an overlay in that colour, and takes the held overlay hovered, focused and highlighted alike, with a subtitle in `inks.textMuted`.
-export const LIST_TEXTS = [
+const LIST_TEXTS = [
   ['entry under the pointer', 'inks.text', 'hover', ['inks.text', 'inks.textMuted']],
   ['entry focused or highlighted', 'inks.text', 'held', ['inks.text', 'inks.textMuted']],
   ['active entry', 'focus.primary', 'held', ['focus.primary', 'inks.textMuted']],
@@ -100,12 +100,12 @@ export const LIST_TEXTS = [
 export const LIST_BAR_OVERLAYS = [['text ink', 'inks.text'], ['focus colour', 'focus.primary']]
 
 // The planner's tones: each is drawn as text (an outlined chip, a label) and as the fill of a chip, so each is measured on both. `selected` is a button colour only, measured as a graphic.
-export const PLAN_TONES = ['mining', 'terraformFree', 'terraformPartial', 'terraformCheaper', 'cheap', 'moderate', 'costly', 'severe', 'insufficient', 'rich', 'cmc', 'unsurveyed']
+const PLAN_TONES = ['mining', 'terraformFree', 'terraformPartial', 'terraformCheaper', 'cheap', 'moderate', 'costly', 'severe', 'insufficient', 'rich', 'cmc', 'unsurveyed']
 
 // Colours that fill a chip or a control with text on it, which `inks.onFill` draws (styles/appearance.scss).
-export const FILL_TONES = ['focus.primary', 'severity.action', 'severity.attention', 'severity.info', 'severity.success', 'status.inactive', ...PLAN_TONES.map((tone) => `plan.${tone}`)]
+const FILL_TONES = ['focus.primary', 'severity.action', 'severity.attention', 'severity.info', 'severity.success', 'status.inactive', ...PLAN_TONES.map((tone) => `plan.${tone}`)]
 
-export const TEXT_CHECKS = [
+const TEXT_CHECKS = [
   ['Body text', 'inks.body', SURFACES],
   ['Vuetify text (fields, lists, cards, tables, buttons)', 'inks.text', SURFACES],
   ['Vuetify secondary text (.text--secondary, labels, table heads)', 'inks.textMuted', SURFACES],
@@ -144,7 +144,7 @@ export const GRAPHIC_CHECKS = [
 ]
 
 // The washes a table row takes over the card (styles/appearance.scss: the hover wash; a row that carries a wash of its own keeps it, or none, under the pointer; the picked and compared rows' washes are the pages'), and the text drawn in a row: the inks, the links and the tones a figure is coloured with.
-export const ROW_STATES = [
+const ROW_STATES = [
   ['hovered row', ['focus.hover']],
   ['selected row', ['rows.selected']],
   ['compared row that differs', ['rows.differs']],
@@ -152,7 +152,7 @@ export const ROW_STATES = [
   ['focused row, light band of the hatching', ['rows.stripeSoft']],
 ]
 
-export const ROW_TEXT = [
+const ROW_TEXT = [
   ['body text', 'inks.body'],
   ['secondary text', 'inks.muted'],
   ['Vuetify text', 'inks.text'],
@@ -169,7 +169,7 @@ export const ROW_TEXT = [
 export const HOVERED_ENTRY_TEXT = ['inks.body', 'inks.muted', 'inks.text', 'inks.textMuted', 'focus.primary']
 
 // What an ink path of the tables above is called in a finding: the role of the token (`ROW_TEXT`), with its opacity when it has one, or the count of the available technologies.
-export const washInkLabel = (path) => {
+const washInkLabel = (path) => {
   const [token, opacity] = path.split('@')
   const role = token === STATUS_TEXT ? 'count of available technologies' : ROW_TEXT.find(([, tokenPath]) => tokenPath === token)[0]
 
@@ -177,10 +177,10 @@ export const washInkLabel = (path) => {
 }
 
 // Vuetify's fill of a pressed button of a toggle group, which the selected-row wash is drawn over (the bar is drawn on top).
-export const PRESSED_BUTTON = { light: '#f5f5f5', dark: '#272727' }
+const PRESSED_BUTTON = { light: '#f5f5f5', dark: '#272727' }
 
 // Vuetify's own ink of disabled text (a disabled field's value and label, a disabled list item), drawn over the surface by its theme; the preset does not set it. WCAG exempts inactive components, so this is not a conformance floor but the Electrons one: the text stays readable (2.5:1 or more) on every surface of every preset, Light's own 2.7 being the lowest of the baseline presets.
-export const DISABLED_INK = { light: 'rgba(0, 0, 0, 0.38)', dark: 'rgba(255, 255, 255, 0.5)' }
+const DISABLED_INK = { light: 'rgba(0, 0, 0, 0.38)', dark: 'rgba(255, 255, 255, 0.5)' }
 
 // How the nine section accents are drawn: `on` each section in its own accent (`sections.accents`), `restrained` each accent mixed halfway toward the neutral one, `off` every section in the neutral accent, so that a section is told by its label, icon and place alone.
 export const ACCENT_MODES = ['on', 'restrained', 'off']
@@ -259,7 +259,7 @@ const eachBackdrop = ({ rows, surfaces, hexes }, text, visit) => {
 }
 
 // What a section colour drawn as text sits on, each as { state, surfacePath, background } composited into one opaque colour: the page, the card and the chrome (the tab strip and the breadcrumb, the flyout, the palette, the planner), each plain, under the hover wash (the palette's selected row), under Vuetify's overlay of an active tab in the text colour itself at the opacity of a hovered tab and of a focused one (`VUETIFY_TAB_STATES` of the appearance's mode), and the card under each wash of a table row (the planner's figures sit in tables). Backgrounds that come out the same are listed once.
-export const sectionBackdrops = (appearance, color) => {
+const sectionBackdrops = (appearance, color) => {
   const { text, base } = backdropsOf(appearance, color)
   const listed = []
 
@@ -567,16 +567,16 @@ export const VUETIFY_ON_COLOR = { onColor: '#ffffff', onSnackbar: 'rgba(255, 255
 export const COLOUR_FILLS = [['primary', 'focus.primary'], ['success', 'severity.success'], ['error', 'severity.action'], ['warning', 'severity.attention'], ['info', 'severity.info']]
 
 // What is drawn on such a fill and its minimum: the toolbar's title and text button (4.5:1) and icons (3:1), the snackbar's message and text button (4.5:1).
-export const NAMED_USES = [['toolbar title', 'title', TEXT], ['toolbar text button', 'textButton', TEXT], ['toolbar icon', 'icon', GRAPHIC], ['toolbar icon button', 'buttonIcon', GRAPHIC], ['snackbar message', 'message', TEXT], ['snackbar text button', 'snackbarButton', TEXT]]
+const NAMED_USES = [['toolbar title', 'title', TEXT], ['toolbar text button', 'textButton', TEXT], ['toolbar icon', 'icon', GRAPHIC], ['toolbar icon button', 'buttonIcon', GRAPHIC], ['snackbar message', 'message', TEXT], ['snackbar text button', 'snackbarButton', TEXT]]
 
 // The words that name each fill after the use drawn on it in the label of a measurement ('toolbar title on the primary fill').
-export const FILL_LABELS = Object.freeze(Object.fromEntries(COLOUR_FILLS.map(([name]) => [name, `on the ${name} fill`])))
+const FILL_LABELS = Object.freeze(Object.fromEntries(COLOUR_FILLS.map(([name]) => [name, `on the ${name} fill`])))
 
 // The words of the confirmation Apply asks for when a file has contrast findings: the words before the number of findings, and the noun after it for one finding and for more.
 export const ACKNOWLEDGEMENT_WORDS = Object.freeze({ before: 'Apply despite', one: 'contrast finding', many: 'contrast findings' })
 
 // The ink of each use on a fill from the tokens alone, as the stylesheet draws it: `inks.onColor` for the toolbar's title, buttons and icons and for the snackbar's text button, `inks.onSnackbar` for the snackbar's message alone.
-export const tokenInks = (appearance) => ({ title: appearance.inks.onColor, textButton: appearance.inks.onColor, icon: appearance.inks.onColor, buttonIcon: appearance.inks.onColor, message: appearance.inks.onSnackbar, snackbarButton: appearance.inks.onColor })
+const tokenInks = (appearance) => ({ title: appearance.inks.onColor, textButton: appearance.inks.onColor, icon: appearance.inks.onColor, buttonIcon: appearance.inks.onColor, message: appearance.inks.onSnackbar, snackbarButton: appearance.inks.onColor })
 
 // Text and icons on the surfaces of Vuetify's named colours, each as `{ label, foreground, surface, ratio, minimum, pass }`. `inksOf(name)` gives the ink drawn for each use on the fill of that name (`tokenInks`, or what a stylesheet finally declares for it, as scripts/check-contrast.js reads it) and `resolveInk` turns a drawn value into a colour (a `var()` the stylesheet leaves). A colour that cannot be read is a row that fails with ratio 0.
 export const measureNamedFills = (appearance, inksOf, resolveInk = (value) => value) => {

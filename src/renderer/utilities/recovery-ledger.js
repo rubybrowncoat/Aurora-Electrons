@@ -17,12 +17,12 @@ import { failureWords } from './provenance'
 export { scopeOf }
 
 export const RECOVERY_KIND = 'recovery.status'
-export const RECOVERY_SCHEMA = 1
+const RECOVERY_SCHEMA = 1
 
 export const STATUSES = Object.freeze({ PENDING: 'pending', ACKNOWLEDGED: 'acknowledged', PERSONAL: 'personal' })
 
 // The statuses a record can hold: pending is no record.
-export const KEPT_STATUSES = Object.freeze([STATUSES.ACKNOWLEDGED, STATUSES.PERSONAL])
+const KEPT_STATUSES = Object.freeze([STATUSES.ACKNOWLEDGED, STATUSES.PERSONAL])
 
 export const STATUS_ORDER = Object.freeze([STATUSES.PENDING, STATUSES.ACKNOWLEDGED, STATUSES.PERSONAL])
 

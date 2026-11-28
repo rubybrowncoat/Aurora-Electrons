@@ -6,8 +6,8 @@ let listening = false
 let routed = false
 
 // The delays both help shells share: the pointer or keyboard focus waits this long before a surface opens, and a surface outlasts the pointer and focus by this grace period, so the pointer can cross the gap between the activator and the surface.
-export const HELP_OPEN_DELAY = 350
-export const HELP_CLOSE_DELAY = 120
+const HELP_OPEN_DELAY = 350
+const HELP_CLOSE_DELAY = 120
 
 const onEscape = (event) => {
   if (event.key !== 'Escape' || event.defaultPrevented) return
@@ -70,8 +70,6 @@ export const removeHelpSurface = (surface) => {
   const index = stack.indexOf(surface)
   if (index !== -1) stack.splice(index, 1)
 }
-
-export const isTopHelpSurface = (surface) => stack.length === 0 || stack[stack.length - 1] === surface
 
 // The trigger policy of both help shells (HelpTooltip passive, HelpPopover structured). A shell keeps `open` as the v-model of its Vuetify surface, refers to that surface as `surface`, binds `helpListeners()` on its activator and opens nothing on its own: Vuetify's own open-on-hover, open-on-focus and open-on-click stay off.
 // A mouse over the activator, or keyboard focus on it, opens the surface after the shared delay; the pointer on the content, focus inside it and an open surface opened from inside it hold it; once nothing holds it, it closes after the grace period. A mouse click neither opens nor closes one, and focus that a press gave the activator neither opens nor holds it. A tap (touch or pen) on a dedicated help hit toggles the surface and keeps it open until it is dismissed; an action's tooltip does not open on tap. An explicit open from the keyboard also keeps the surface open. A dismissal (Escape, a press outside, a second tap, a new route) closes it at once, and a channel still on the surface when it was dismissed opens it again only after the pointer has left the activator, or focus has left the activator and the content.

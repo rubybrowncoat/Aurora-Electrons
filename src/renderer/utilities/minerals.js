@@ -150,7 +150,7 @@ export const DEPOSIT_MINIMUM_AMOUNT = 2000
 export const RICH_DEPOSIT_VALUE = 6
 export const WORTH_MINING_VALUE = 4
 
-export const depositValue = (deposit, minimumAmount = DEPOSIT_MINIMUM_AMOUNT) => {
+const depositValue = (deposit, minimumAmount = DEPOSIT_MINIMUM_AMOUNT) => {
   if (deposit.Amount < minimumAmount) {
     return 0
   }
@@ -164,14 +164,12 @@ export const depositValue = (deposit, minimumAmount = DEPOSIT_MINIMUM_AMOUNT) =>
 // How short a mineral is for the race, from the runway the Mineral Outlook page shows (its stock and in-transit cargo over its net loss a year). The game's AI scales a deposit the same way by how little its capital holds (x3 under 1,000 t, x2 under 3,000, x1.5 under 5,000); here the runway decides. A mineral that holds or grows counts once, and so does one that lasts a century or more. `years` is the runway a tier covers, up to and excluding it.
 export const CRITICAL_RUNWAY_YEARS = 5
 export const WARNING_RUNWAY_YEARS = 25
-export const SCARCITY = [
+const SCARCITY = [
   { id: 'critical', label: 'Critical', years: CRITICAL_RUNWAY_YEARS, factor: 3 },
   { id: 'short', label: 'Short', years: WARNING_RUNWAY_YEARS, factor: 2 },
   { id: 'falling', label: 'Running down', years: 100, factor: 1.5 },
 ]
-export const NOT_SCARCE = { id: 'ok', label: 'Holding', years: null, factor: 1 }
-
-export const scarcityOf = (runway) => (Number.isFinite(runway) && SCARCITY.find((tier) => runway < tier.years)) || NOT_SCARCE
+const NOT_SCARCE = { id: 'ok', label: 'Holding', years: null, factor: 1 }
 
 // A recorded figure: a finite number, not negative. Null, undefined and NaN are unknown, and unknown is never read as 0.
 const known = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0
@@ -207,7 +205,7 @@ export const depositValueResult = (deposit, minimumAmount = DEPOSIT_MINIMUM_AMOU
 
 const tierOf = (runway) => SCARCITY.find((tier) => runway < tier.years) || NOT_SCARCE
 
-// `scarcityOf` as a provenance result whose value is the tier ({ id, label, years, factor }). `runway` is the years the stock lasts, as a number or a provenance result of one; Infinity is a mineral that holds, grows or has no net loss. Null, undefined, NaN and an unavailable result are an unknown runway, which has no tier: it is not the same as holding.
+// The scarcity tier of a runway (`tierOf`) as a provenance result whose value is the tier ({ id, label, years, factor }). `runway` is the years the stock lasts, as a number or a provenance result of one; Infinity is a mineral that holds, grows or has no net loss. Null, undefined, NaN and an unavailable result are an unknown runway, which has no tier: it is not the same as holding.
 export const scarcityResult = (runway) => {
   if (runway && typeof runway === 'object') {
     return combine({ rule: 'minerals.scarcity', parts: { runway }, compute: (values) => tierOf(values.runway) })

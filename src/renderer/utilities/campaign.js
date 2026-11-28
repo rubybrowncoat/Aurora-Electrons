@@ -4,10 +4,10 @@
 
 export const STEP = 64
 export const EARLY_COUNTS = [8, 16, 32]
-export const ANCHOR_LIMIT = 16
+const ANCHOR_LIMIT = 16
 export const MIN_ANCHOR = 8
 export const REGISTRY_VERSION = 1
-export const FIRST_BRANCH = 'b1'
+const FIRST_BRANCH = 'b1'
 export const MIGRATION_NAME = 'campaigns-v1'
 
 const ANCHOR_COLUMNS = ['SystemID', 'SystemNumber', 'Age', 'AbundanceModifier', 'Stars', 'DustDensity', 'SystemTypeID']
@@ -45,7 +45,7 @@ const wholeNumber = (value) => {
   return number
 }
 
-export const anchorSql = (GameID) => `select FCT_System.SystemID, FCT_System.SystemNumber, round(FCT_System.Age, 4) as Age, FCT_System.AbundanceModifier, FCT_System.Stars, FCT_System.DustDensity, FCT_System.SystemTypeID from FCT_System where FCT_System.GameID = ${wholeNumber(GameID)} and FCT_System.SolSystem = 0 order by FCT_System.SystemID limit ${ANCHOR_LIMIT}`
+const anchorSql = (GameID) => `select FCT_System.SystemID, FCT_System.SystemNumber, round(FCT_System.Age, 4) as Age, FCT_System.AbundanceModifier, FCT_System.Stars, FCT_System.DustDensity, FCT_System.SystemTypeID from FCT_System where FCT_System.GameID = ${wholeNumber(GameID)} and FCT_System.SolSystem = 0 order by FCT_System.SystemID limit ${ANCHOR_LIMIT}`
 
 export const ledgerSql = (GameID) => `select FCT_Increments.IncrementID, FCT_Increments.GameTime, FCT_Increments.Length from FCT_Increments where FCT_Increments.GameID = ${wholeNumber(GameID)} order by FCT_Increments.IncrementID`
 
@@ -488,7 +488,7 @@ export const campaignSettingsOf = (legacy) => {
 }
 
 // What the app has stored under the legacy keys of a game: { history, settings }, each null when it holds nothing.
-export const legacyOf = (io, GameID) => {
+const legacyOf = (io, GameID) => {
   const history = clone(io.file(legacyFileName(GameID)).store)
   const settings = clone(legacyGameSettings(io.settings.store, GameID))
 
@@ -496,7 +496,7 @@ export const legacyOf = (io, GameID) => {
 }
 
 // The verdict for a legacy record of a game, before anything is written: { verdict: 'single' | 'ambiguous', reason }.
-export const legacyVerdict = (legacy, opened, registry) => {
+const legacyVerdict = (legacy, opened, registry) => {
   if (campaignsOfGame(registry, opened.GameID).length) {
     return { verdict: 'ambiguous', reason: 'another campaign of this app already has this game id' }
   }
@@ -622,7 +622,7 @@ export const rollbackUnit = (io, GameID, { keep = false, guard = () => {} } = {}
 }
 
 // Rolls back every unit that was started and not finished (a pass superseded or a write failed part way), so no campaign is left half built. Run at the start of a pass, before anything reads the registry.
-export const recoverMigrations = (io, { guard = () => {} } = {}) => Object.entries(readUnits(io)).filter(([, unit]) => unit.state === 'staged').map(([GameID]) => Number(GameID)).filter((GameID) => rollbackUnit(io, GameID, { guard }))
+const recoverMigrations = (io, { guard = () => {} } = {}) => Object.entries(readUnits(io)).filter(([, unit]) => unit.state === 'staged').map(([GameID]) => Number(GameID)).filter((GameID) => rollbackUnit(io, GameID, { guard }))
 
 // The campaign whose settings hold what the legacy game `GameID` had under `game.<GameID>` (its migration made a campaign of them, or the player attached them to one; a campaign merged into another counts as that one), or null when none does yet: nothing reads those legacy settings any more, so a record that names them can only be moved to this campaign. Throws when the registry or the migration record is damaged.
 export const legacyCampaignOf = (io, GameID) => {

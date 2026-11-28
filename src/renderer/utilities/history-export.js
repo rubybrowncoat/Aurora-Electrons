@@ -38,7 +38,7 @@ export const CSV_COLUMNS = [
 ]
 
 export const RECORDED = 'recorded'
-export const NOT_RECORDED = 'not recorded'
+const NOT_RECORDED = 'not recorded'
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 

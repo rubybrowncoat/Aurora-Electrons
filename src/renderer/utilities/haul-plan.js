@@ -29,7 +29,7 @@ export const shortfallOf = (mineral, reserves = true) => {
 }
 
 // What a colony can give of one mineral: its stock above both its reserve and what its own queue needs.
-export const spareOf = (mineral) => {
+const spareOf = (mineral) => {
   const spare = mineral.stock - Math.max(mineral.reserve, mineral.needs)
 
   return spare >= TONNE ? spare : 0

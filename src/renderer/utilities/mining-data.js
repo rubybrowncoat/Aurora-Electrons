@@ -46,7 +46,7 @@ const positionAxis = (fleet, body, axis, coordinates, possible) => {
   return possible ? `(${a} is null or ${b} is null or ${close})` : close
 }
 
-export const miningColonyPosition = (colony, body, fleet = 'FCT_Fleet', coordinates = null, possible = false) => `${colony}.GameID = ${fleet}.GameID and ${colony}.RaceID = ${fleet}.RaceID and ${body}.GameID = ${fleet}.GameID and ${body}.SystemBodyID = ${colony}.SystemBodyID and ${['Xcor', 'Ycor'].map((axis) => positionAxis(fleet, body, axis, coordinates, possible)).join(' and ')}`
+const miningColonyPosition = (colony, body, fleet = 'FCT_Fleet', coordinates = null, possible = false) => `${colony}.GameID = ${fleet}.GameID and ${colony}.RaceID = ${fleet}.RaceID and ${body}.GameID = ${fleet}.GameID and ${body}.SystemBodyID = ${colony}.SystemBodyID and ${['Xcor', 'Ycor'].map((axis) => positionAxis(fleet, body, axis, coordinates, possible)).join(' and ')}`
 
 export const loadMiningCoordinates = async (database) => {
   const [[fleet], [body]] = await Promise.all([database.query("select name from pragma_table_info('FCT_Fleet')"), database.query("select name from pragma_table_info('FCT_SystemBody')")])

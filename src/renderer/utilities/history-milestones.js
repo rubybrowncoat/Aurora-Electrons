@@ -13,9 +13,9 @@
 import { failureWords } from './provenance'
 
 export const MILESTONE_KIND = 'history.milestone'
-export const MILESTONE_SCHEMA = 1
+const MILESTONE_SCHEMA = 1
 export const TEXT_LENGTH = 200
-export const RECENT_INCREMENTS = 60
+const RECENT_INCREMENTS = 60
 export const INCREMENTS_PER_READ = 400
 
 export const MILESTONE_TYPES = Object.freeze([

@@ -43,9 +43,9 @@ export const toggledGroup = (selected, ids, on) => {
 // ---- Presets -------------------------------------------------------------------------------------------------------
 
 // The most presets kept, and the longest name and keyword.
-export const MAX_PRESETS = 50
-export const MAX_NAME = 60
-export const MAX_KEYWORD = 80
+const MAX_PRESETS = 50
+const MAX_NAME = 60
+const MAX_KEYWORD = 80
 
 const isId = (value) => Number.isInteger(value) && value >= 0
 

@@ -13,7 +13,7 @@ import { KM_PER_AU } from './jump-graph'
 import { CMC_MINERAL_IDS, DEPOSIT_MINIMUM_AMOUNT, MINERALS, RICH_DEPOSIT_VALUE, WORTH_MINING_VALUE, depositValueResult, qualifiesForCmc, scarcityResult } from './minerals'
 import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { assessTerraforming, planYears, terraformCapacity, TIME_BASIS } from './terraforming'
-import { infrastructurePerMillion, infrastructurePerMillionResult, limitingFactor, missingBodyInputs, missingSpeciesInputs, speciesLimits } from './habitability'
+import { infrastructurePerMillion, infrastructurePerMillionResult, missingBodyInputs, missingSpeciesInputs, speciesLimits } from './habitability'
 
 export const GOALS = [
   { id: 'people', label: 'People', icon: 'mdi-account-group-outline', hint: 'Rank by how many people the body holds' },
@@ -22,13 +22,13 @@ export const GOALS = [
 ]
 
 // What a point of a mineral's deposit value is worth before the race's scarcity of it. The game's own AI weighs every mineral alike, and so does the Planner: scarcity, not a fixed table, says which are wanted.
-export const DEFAULT_MINERAL_WEIGHTS = Object.fromEntries(MINERALS.map((mineral) => [mineral.id, 1]))
+const DEFAULT_MINERAL_WEIGHTS = Object.fromEntries(MINERALS.map((mineral) => [mineral.id, 1]))
 
 // The knobs of the ranking. A deposit counts from `minimumDeposit` tonnes. `cmcBonus` is the deposit value a civilian mining complex site adds. `minimumPeople` is the smallest colony (millions) worth planning for; a smaller body is only a target for its deposits. Each scale is where its factor halves: a colony cost (before the colonisation tech), the years of terraforming, the AU from the nearest colony.
 export const DEFAULT_RANKING = { minimumDeposit: DEPOSIT_MINIMUM_AMOUNT, cmcBonus: 2, minimumPeople: 50, costScale: 3, yearsScale: 25, distanceScale: 60, weights: DEFAULT_MINERAL_WEIGHTS }
 
 // Saved knobs from before this version (a different cost scale, workbook weights, a mineral score) are dropped rather than carried over: they meant other things.
-export const RANKING_VERSION = 2
+const RANKING_VERSION = 2
 
 // A good colony: 1,000 M people, a deposit value at the game's mining-colony threshold. Each is worth half a prize at that size. A body with no charted route from any colony keeps this share of its worth.
 const PEOPLE_REFERENCE = 1000
@@ -36,7 +36,7 @@ const MINERAL_REFERENCE = RICH_DEPOSIT_VALUE
 const NO_ROUTE_FACTOR = 0.3
 
 // A target is ranked from this share of the best one's worth. From `BEST_TARGET_SCORE` it is a best target.
-export const MINIMUM_TARGET_SCORE = 10
+const MINIMUM_TARGET_SCORE = 10
 export const BEST_TARGET_SCORE = 25
 const CMC_REACH_AU = 80
 const CMC_MIN_COLONY_POPULATION = 10
@@ -146,7 +146,7 @@ export const terraformCapacityResult = (rules, terraformers) => {
 }
 
 // Where the places travel is measured from, when the race has none.
-export const NO_ORIGINS = Object.freeze({ colonies: 0, capital: false })
+const NO_ORIGINS = Object.freeze({ colonies: 0, capital: false })
 
 const positive = (value, fallback) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : fallback)
 const atLeastZero = (value, fallback) => (value !== null && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : fallback)
@@ -174,7 +174,7 @@ export const normaliseRanking = (stored) => {
 
 // What a body's deposits are worth to this race: each deposit by the game's own value (accessibility, raised for a big easy one, halved for a small one), times the mineral's weight and the race's scarcity of it (`outlook`, from minerals.js `mineralOutlook`). Civilian mining complex candidates per the game's deposit rule (minerals.js `qualifiesForCmc`).
 // A deposit with no recorded amount or accessibility, or of a mineral whose runway is unknown, has no value (`value` null on its line); a body with any such line has `value` null and `missing` naming what is lacking, never a sum that counts the line as 0. A mineral weighted 0 counts for nothing whatever its deposit. A line keeps the results it was worked out from (`baseResult`, `scarcityResult`) for `rowProvenance`.
-export const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
+const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
   const lines = body.Minerals.map((deposit) => {
     const mineral = MINERALS.find((candidate) => candidate.id === deposit.MaterialID)
     const weight = ranking.weights[mineral.id] || 0
@@ -485,9 +485,6 @@ export const rankBodies = async (assessed, { speciesId, goal, ranking, rules, te
 
   return rows
 }
-
-// The factor that sets a cost, as a label for the list ("Water 1.4"), or null.
-export const costDriver = (assessmentCost) => (assessmentCost.colonisable ? limitingFactor(assessmentCost.factors) : null)
 
 const COST_INPUTS = ['body environment', 'species ranges', 'colonisation skill']
 const CAPACITY_INPUTS = ['body size and water', 'species density']

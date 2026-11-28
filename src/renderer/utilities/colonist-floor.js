@@ -19,8 +19,8 @@ const BISECTIONS = 60
 // The population where the services share reaches its 70% cap. Above it the workers rise (or stay flat) as the population does; below it they follow a concave curve (people minus a services share that grows faster than they do), so the populations that keep a fixed need staffed form one stretch.
 const SERVICE_CAP_POPULATION = 1000 * 0.7 ** 4
 
-export const COLONIST_ROLES = Object.freeze({ 0: 'destination', 1: 'source', 2: 'stable' })
-export const IMPERIAL_STATUS = 1
+const COLONIST_ROLES = Object.freeze({ 0: 'destination', 1: 'source', 2: 'stable' })
+const IMPERIAL_STATUS = 1
 
 export const NO_COLONIST_SOURCES = Object.freeze({ rows: Object.freeze([]), problems: Object.freeze([]) })
 
@@ -160,7 +160,7 @@ export const staffingMinimum = ({ population, orbitalPopulation = 0, cost, requi
 }
 
 // The two limits on a removal and which one binds: `floor` is the number the player entered (null for none) and `minimum` the staffing minimum (null for a colony short today, which can give nothing). `binding` is 'floor', 'staffing', 'both' or 'none' (nothing binds: the whole population could go).
-export const removalLimit = ({ population, floor, minimum }) => {
+const removalLimit = ({ population, floor, minimum }) => {
   const floorLimit = floor === null ? null : Math.max(0, population - floor)
   const staffingLimit = minimum === null ? 0 : Math.max(0, population - minimum)
   const limit = floorLimit === null ? staffingLimit : Math.min(floorLimit, staffingLimit)

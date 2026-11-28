@@ -40,7 +40,7 @@ export const clearAnchors = (owner) => {
 const inDocumentOrder = (a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & 4 ? -1 : 1)
 
 // The elements registered for an id under one owner, in document order. With a host, only those inside the host: a part of a section resolves inside the section's own element, any other anchor under the same owner.
-export const anchorElements = ({ id, owner = null, host = null }) => (anchors[id] || []).filter((entry) => entry.owner === owner && (!host || host.contains(entry.el))).map(({ el }) => el).sort(inDocumentOrder)
+const anchorElements = ({ id, owner = null, host = null }) => (anchors[id] || []).filter((entry) => entry.owner === owner && (!host || host.contains(entry.el))).map(({ el }) => el).sort(inDocumentOrder)
 
 // What a guide item points at: the first drawn element, and whether any element is registered at all (a registered target that is not drawn is folded away or hosted elsewhere, an unregistered one is simply absent).
 export const resolveAnchor = (query) => {

@@ -5,7 +5,7 @@ import { gameTime } from './aurora'
 import { DatabaseRetired, isRetired } from './retired'
 
 // A statement that outlives this has stopped being a read and become a stall: every page waits behind it.
-export const QUERY_TIMEOUT_MS = 60000
+const QUERY_TIMEOUT_MS = 60000
 
 // How long retiring a database waits for the statement running on it to settle before closing it anyway.
 const RETIRE_SETTLE_MS = 5000

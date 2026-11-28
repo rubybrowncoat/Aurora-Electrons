@@ -517,7 +517,7 @@ export const governorReview = (colonies, administrators, names = {}) => {
 const SPECIALIST_COLUMNS = ['Terraformers', 'MiningModules', 'Harvesters', 'GeoSurvey', 'GravSurvey']
 
 // Whether a ship's class is a specialist one: true when a module count is above 0, false when every one is stored as 0, null when none is above 0 and one is not stored.
-export const isSpecialist = (ship) => (SPECIALIST_COLUMNS.some((column) => ship[column] > 0) ? true : SPECIALIST_COLUMNS.every((column) => isKnownNumber(ship[column])) ? false : null)
+const isSpecialist = (ship) => (SPECIALIST_COLUMNS.some((column) => ship[column] > 0) ? true : SPECIALIST_COLUMNS.every((column) => isKnownNumber(ship[column])) ? false : null)
 
 // Specialist ships with no captain, as { value, unknown, result }: `result` is of 'commanders.captainless' and `unknown` the ships without a captain whose class modules are not stored, which are not counted.
 export const captainlessShips = (ships) => {

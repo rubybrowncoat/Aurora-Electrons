@@ -22,7 +22,7 @@ import { failureWords } from './provenance'
 export { scopeOf } from './history-milestones'
 
 export const NOTE_KIND = 'economy.note'
-export const NOTE_SCHEMA = 1
+const NOTE_SCHEMA = 1
 export const TITLE_LENGTH = 120
 export const NEXT_LENGTH = 200
 export const BODIES_PER_READ = 400

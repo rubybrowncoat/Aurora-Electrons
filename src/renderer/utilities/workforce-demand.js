@@ -240,7 +240,7 @@ const recoveryAfter = (free, first) => {
 const recoveryOf = (free) => recoveryAfter(free, firstShort(free))
 
 // Every event of a colony, as the forecast and the yard rows give them: { kind, id, name, delta, units, status, earliest, latest, approximate, limits, low, high }, `low` and `high` the change in the workers needed month by month (the lowest and highest the dates allow).
-export const workforceEvents = ({ needs, forecast, modifiers, months }) => [
+const workforceEvents = ({ needs, forecast, modifiers, months }) => [
   ...needs.installation.map(({ index, project, delta }) => installationEvent({ project, figure: { ...forecast.figures[index].forecast, cycleDays: forecast.cycleDays }, delta, months, exhaustive: forecast.orders.exhaustive })),
   ...needs.yards.map(({ yard, delta }) => yardEvent({ yard, delta, modifiers, months })),
 ]

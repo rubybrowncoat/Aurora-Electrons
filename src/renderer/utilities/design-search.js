@@ -9,8 +9,8 @@ import { combinationCount, describeSweep, readValue, SWEEP_KINDS, sweepDomain } 
 import { meetsRequest, PACKAGE_STATUS, packerFor } from './tank-packing'
 
 export const THRUST_STEP = 0.05
-export const MIN_ENGINE_SIZE_HS = 1
-export const KEPT_SETS = 50
+const MIN_ENGINE_SIZE_HS = 1
+const KEPT_SETS = 50
 export const SLICE_CANDIDATES = 2000
 
 // What a run of the search may spend: the most candidates it evaluates (the search stops itself there) and the most milliseconds it runs for (the run stops it). Past either the run ends truncated, and says how much of its domain was explored. The default engine search is a small part of the first: it evaluates about 170,000 candidates on the repository's modded save, in under a second.
@@ -33,7 +33,7 @@ const UNKNOWN_COST = Object.freeze({ costKnown: false })
 const NO_TANKS = Object.freeze({ status: null, reason: null, complete: true, feasible: true, requestedLitres: 0, litres: 0, excessLitres: 0, count: 0, sizeHS: 0, cost: 0, crew: 0, picks: Object.freeze([]) })
 
 // The engine sizes the search tries: from 1 HS up to the largest the race may design, every 0.1 HS to 10, every 0.25 HS above that to 20, then every whole HS. Each stretch steps from the end of the one before, and the steps are multiples of the step from 0 HS.
-export const ENGINE_SIZE_BANDS = Object.freeze([{ step: 0.1, to: 10 }, { step: 0.25, to: 20 }, { step: 1 }])
+const ENGINE_SIZE_BANDS = Object.freeze([{ step: 0.1, to: 10 }, { step: 0.25, to: 20 }, { step: 1 }])
 
 // What a bound of the grid that falls between two steps does: 'grid' leaves it out (the last size is the largest step not above the largest researched, the last thrust likewise), 'limits' tries it too, once, as the last (or first) value.
 export const ENDPOINT_POLICIES = Object.freeze(['grid', 'limits'])
@@ -102,7 +102,7 @@ export const normaliseEngineOptions = (stored) => {
 export const candidateId = ({ engine, count }) => (engine.id === undefined ? `grid:${Math.round(engine.sizeHS * SWEEP_KINDS.sizeHS.scale)}:${Math.round(engine.thrust * SWEEP_KINDS.thrust.scale)}:${count}` : `engine:${engine.id}:${count}`)
 
 // What a run of the engine search explores, from the sweep it was given: `total` the candidates of the grid and the counts (before the search drops those that cannot reach the speed or fit the share; null past a safe integer), `order` how they are visited, `axes` each swept value as the preview states it, and `signature`, which is the same for the same domain (the sweep, the kind of engine wanted, the policy at its limits and the race's own engine, if one).
-export const engineDomain = (plan, { kind = 'either', engine = null } = {}) => {
+const engineDomain = (plan, { kind = 'either', engine = null } = {}) => {
   const axis = (domain, unit) => (domain ? { unit, count: domain.count, first: domain.first, last: domain.last, ranges: describeSweep(domain).ranges } : null)
 
   if (!plan.ok) {
@@ -220,6 +220,27 @@ function* gridDesigns({ sizes, thrusts, tech, kind }) {
   }
 }
 
+// The first count worth testing for bare-hull speed; the exact speed is checked on each candidate.
+const firstSpeedCount = (design, counts, hullHS, floorKm, floorFraction) => {
+  if (!(floorKm > 0)) {
+    return counts.first
+  }
+
+  const room = design.power - floorFraction * design.sizeHS
+
+  return room > 0 ? Math.max(counts.first, Math.floor(floorFraction * hullHS / room)) : counts.last + 1
+}
+
+// Leave one extra count at the share bound for the exact comparison in the loop.
+const lastShareCount = (design, last, hullHS, share) => (share < 1 ? Math.min(last, Math.floor(share * hullHS / (design.sizeHS * (1 - share))) + 1) : last)
+
+// The full-power fuel request at a particular speed.
+const rangeFuel = (rangeKm, burnFull, speed) => rangeKm * burnFull / (speed * 3600)
+
+// Fastest and cheapest use the ranked-list order only to break ties.
+const isFaster = (propulsionHS, cost, speed, best) => !best || speed > best.speed || (speed === best.speed && ranksAheadOf(propulsionHS, cost, speed, best))
+const isCheaper = (propulsionHS, cost, speed, best) => !best || cost < best.cost - EPSILON || (Math.abs(cost - best.cost) <= EPSILON && ranksAheadOf(propulsionHS, cost, speed, best))
+
 // Ranks propulsion sets. Input:
 // - `hullHS`: the hull without engines or fuel tanks, `speed` the least speed in km/s, `fraction` the share of the engines' power the ship cruises at.
 // - `goal`: `{ mode: 'range', value }` (km at full power) or `{ mode: 'endurance', value }` (hours at `fraction` of the power), or null for none, which fits no tanks.
@@ -328,20 +349,152 @@ export function* searchPropulsion({ hullHS, speed, fraction = 1, goal = null, ki
     return pace.expired()
   }
 
-  // The package for a request. The table it needs and the walk back from it yield while the pace is up, and the step then ends with the candidate it is for not yet evaluated.
-  const packNow = function* (litres) {
-    const packing = packer.packing(litres, 'lightest', pace)
-    let step = packing.next()
+  // A null initial request means one endurance pack. Range may need more passes as the added mass reduces speed. All yields here leave the candidate pending.
+  let packedSpeed
+  const fitTanks = function* (power, bareHS, burnFull, burnCruise, rangeLitres = null) {
+    const range = rangeLitres !== null
+    let litres = rangeLitres
+    let pass = 0
 
-    while (!step.done) {
-      work = 0
+    do {
+      if (range && due()) {
+        work = 0
 
-      yield stepOf(1)
+        yield stepOf(1)
+      }
 
-      step = packing.next()
+      work += TANK_WORK
+
+      if (!range) {
+        litres = goal.value * burnCruise
+      }
+
+      const packing = packer.packing(litres, 'lightest', pace)
+      let step = packing.next()
+
+      while (!step.done) {
+        work = 0
+
+        yield stepOf(1)
+
+        step = packing.next()
+      }
+
+      const pack = step.value
+      work += pack.count * TANK_COUNT_WORK
+
+      if (!pack.feasible) {
+        packages.infeasible++
+
+        return null
+      }
+
+      packedSpeed = classSpeed({ enginePower: power, sizeHS: bareHS + pack.sizeHS })
+
+      if (!range) {
+        return packedSpeed < floorKm || !meetsRequest(pack.litres, goal.value * burnCruise) ? null : pack
+      }
+
+      if (!(packedSpeed >= floorKm && packedSpeed > 0)) {
+        return null
+      }
+
+      const needed = rangeFuel(goal.value, burnFull, packedSpeed)
+
+      if (meetsRequest(pack.litres, needed)) {
+        return pack
+      }
+
+      litres = needed
+    } while (++pass < MAX_TANK_PASSES && Number.isFinite(litres))
+
+    return null
+  }
+
+  // Record a fitted candidate, building a set only if a result needs it. A false return ends this design's counts at the share bound.
+  const offerCandidate = (design, count, costKnown, power, engineHS, pack, finalSpeed, burnFull, burnCruise) => {
+    const propulsionHS = engineHS + pack.sizeHS
+    const totalHS = hullHS + propulsionHS
+    const propulsionShare = totalHS > 0 ? propulsionHS / totalHS : 1
+
+    if (propulsionShare > share + EPSILON) {
+      return false
     }
 
-    return step.value
+    matched++
+
+    if (pack.status === PACKAGE_STATUS.OPTIMAL) {
+      packages.optimal++
+    } else if (pack.status === PACKAGE_STATUS.BOUND_EXHAUSTED) {
+      packages.boundExhausted++
+    }
+
+    const cost = count * design.cost + pack.cost
+    const rangeKm = burnFull > 0 ? fullPowerRangeKm({ fuel: pack.litres, enginePower: power, fuelPerEph: design.fuelPerEph, speed: finalSpeed }) : 0
+    const wantsRank = sets.length < keep || ranksAheadOf(propulsionHS, cost, finalSpeed, sets[sets.length - 1])
+    const wantsFastest = isFaster(propulsionHS, cost, finalSpeed, best.fastest)
+    const wantsCheapest = isCheaper(propulsionHS, cost, finalSpeed, best.cheapest)
+    const wantsSpeedFrontier = frontierWants(frontiers.speed, 'speed', propulsionShare, finalSpeed)
+    const wantsRangeFrontier = frontierWants(frontiers.rangeKm, 'rangeKm', propulsionShare, rangeKm)
+
+    if (!(wantsRank || wantsFastest || wantsCheapest || wantsSpeedFrontier || wantsRangeFrontier || front)) {
+      return true
+    }
+
+    const set = {
+      engine: design,
+      count,
+      power,
+      engineHS,
+      tankHS: pack.sizeHS,
+      propulsionHS,
+      tons: propulsionHS * TONS_PER_HS,
+      hullHS,
+      totalHS,
+      share: propulsionShare,
+      speed: finalSpeed,
+      litres: pack.litres,
+      tanks: pack.picks,
+      tankPackage: pack.status ? { status: pack.status, reason: pack.reason, requestedLitres: pack.requestedLitres, excessLitres: pack.excessLitres } : null,
+      burnFull,
+      burnCruise,
+      rangeKm,
+      enduranceHours: burnCruise > 0 ? pack.litres / burnCruise : 0,
+      cost,
+      ...(costKnown ? null : UNKNOWN_COST),
+      crew: pack.crew === null ? null : count * design.crew + pack.crew,
+      commercial: design.commercial,
+      thermal: thermalSignature({ enginePower: power, stealthRating: design.thermalRating, fraction, hasMoveOrders: fraction > 0, hasEngine: count > 0, mountedPower: power, sizeHS: totalHS }),
+    }
+
+    heldCount = -1
+
+    if (front) {
+      front.offer(set)
+      work += front.scanned * FRONT_WORK
+    }
+
+    if (wantsRank) {
+      insertRanked(sets, set, keep)
+    }
+
+    if (wantsFastest) {
+      best.fastest = set
+    }
+
+    if (wantsCheapest) {
+      best.cheapest = set
+    }
+
+    if (wantsSpeedFrontier) {
+      frontierAdd(frontiers.speed, 'speed', set)
+    }
+
+    if (wantsRangeFrontier) {
+      frontierAdd(frontiers.rangeKm, 'rangeKm', set)
+    }
+
+    return true
   }
 
   if (floorKm > MAX_SPEED || !(hullHS >= 0)) {
@@ -371,14 +524,7 @@ export function* searchPropulsion({ hullHS, speed, fraction = 1, goal = null, ki
       // An engine the save stores without a cost is priced at nothing by `cost` below (the ranking has always read it so); the set says it is not known, which the efficient front takes as no figure.
       const costKnown = Number.isFinite(design.cost)
 
-      // The engines this design needs to reach the speed on the bare hull, and the most that fit the share: the counts in between are tried.
-      const room = design.power - floorFraction * design.sizeHS
-      let first = plan.counts.first
-      let last = plan.counts.last
-
-      if (floorKm > 0) {
-        first = room > 0 ? Math.max(first, Math.floor(floorFraction * hullHS / room)) : last + 1
-      }
+      const first = firstSpeedCount(design, plan.counts, hullHS, floorKm, floorFraction)
 
       // The counts below the first can't reach the speed; those the loop does not reach above the last are ruled out by the share.
       const below = Math.min(perDesign, Math.max(0, first - plan.counts.first))
@@ -386,9 +532,7 @@ export function* searchPropulsion({ hullHS, speed, fraction = 1, goal = null, ki
 
       pruned.speed += below
 
-      if (share < 1) {
-        last = Math.min(last, Math.floor(share * hullHS / (design.sizeHS * (1 - share))) + 1)
-      }
+      const last = lastShareCount(design, plan.counts.last, hullHS, share)
 
       for (let count = first; count <= last; count++) {
         if (maxCandidates !== null && evaluated >= maxCandidates) {
@@ -421,143 +565,25 @@ export function* searchPropulsion({ hullHS, speed, fraction = 1, goal = null, ki
         const burnFull = power * design.fuelPerEph
         const burnCruise = burnFull * fraction
         let pack = NO_TANKS
-        let finalSpeed = bareSpeed
 
         if (goal && goal.value > 0 && goal.mode === 'endurance') {
-          work += TANK_WORK
-          pack = yield * packNow(goal.value * burnCruise)
-          work += pack.count * TANK_COUNT_WORK
-
-          if (!pack.feasible) {
-            packages.infeasible++
-
-            continue
-          }
-
-          finalSpeed = classSpeed({ enginePower: power, sizeHS: bareHS + pack.sizeHS })
-
-          if (finalSpeed < floorKm || !meetsRequest(pack.litres, goal.value * burnCruise)) {
-            continue
-          }
+          pack = yield * fitTanks(power, bareHS, burnFull, burnCruise)
         } else if (goal && goal.value > 0 && goal.mode === 'range') {
-          let litres = bareSpeed > 0 ? goal.value * burnFull / (bareSpeed * 3600) : Infinity
-          let settled = false
+          const litres = bareSpeed > 0 ? rangeFuel(goal.value, burnFull, bareSpeed) : Infinity
 
-          for (let pass = 0; pass < MAX_TANK_PASSES && Number.isFinite(litres); pass++) {
-            if (due()) {
-              work = 0
-
-              yield stepOf(1)
-            }
-
-            work += TANK_WORK
-            pack = yield * packNow(litres)
-            work += pack.count * TANK_COUNT_WORK
-
-            if (!pack.feasible) {
-              packages.infeasible++
-
-              break
-            }
-
-            finalSpeed = classSpeed({ enginePower: power, sizeHS: bareHS + pack.sizeHS })
-
-            if (!(finalSpeed >= floorKm && finalSpeed > 0)) {
-              break
-            }
-
-            const needed = goal.value * burnFull / (finalSpeed * 3600)
-
-            if (meetsRequest(pack.litres, needed)) {
-              settled = true
-              break
-            }
-
-            litres = needed
-          }
-
-          if (!settled) {
+          if (!Number.isFinite(litres)) {
             continue
           }
+
+          pack = yield * fitTanks(power, bareHS, burnFull, burnCruise, litres)
         }
 
-        const propulsionHS = engineHS + pack.sizeHS
-        const totalHS = hullHS + propulsionHS
-        const propulsionShare = totalHS > 0 ? propulsionHS / totalHS : 1
+        if (pack === null) {
+          continue
+        }
 
-        if (propulsionShare > share + EPSILON) {
+        if (!offerCandidate(design, count, costKnown, power, engineHS, pack, pack === NO_TANKS ? bareSpeed : packedSpeed, burnFull, burnCruise)) {
           break
-        }
-
-        matched++
-
-        if (pack.status === PACKAGE_STATUS.OPTIMAL) {
-          packages.optimal++
-        } else if (pack.status === PACKAGE_STATUS.BOUND_EXHAUSTED) {
-          packages.boundExhausted++
-        }
-
-        const cost = count * design.cost + pack.cost
-        const rangeKm = burnFull > 0 ? fullPowerRangeKm({ fuel: pack.litres, enginePower: power, fuelPerEph: design.fuelPerEph, speed: finalSpeed }) : 0
-        const wantsRank = sets.length < keep || ranksAheadOf(propulsionHS, cost, finalSpeed, sets[sets.length - 1])
-        const wantsFastest = !best.fastest || finalSpeed > best.fastest.speed || (finalSpeed === best.fastest.speed && ranksAheadOf(propulsionHS, cost, finalSpeed, best.fastest))
-        const wantsCheapest = !best.cheapest || cost < best.cheapest.cost - EPSILON || (Math.abs(cost - best.cheapest.cost) <= EPSILON && ranksAheadOf(propulsionHS, cost, finalSpeed, best.cheapest))
-        const wantsSpeedFrontier = frontierWants(frontiers.speed, 'speed', propulsionShare, finalSpeed)
-        const wantsRangeFrontier = frontierWants(frontiers.rangeKm, 'rangeKm', propulsionShare, rangeKm)
-
-        if (wantsRank || wantsFastest || wantsCheapest || wantsSpeedFrontier || wantsRangeFrontier || front) {
-          const set = {
-            engine: design,
-            count,
-            power,
-            engineHS,
-            tankHS: pack.sizeHS,
-            propulsionHS,
-            tons: propulsionHS * TONS_PER_HS,
-            hullHS,
-            totalHS,
-            share: propulsionShare,
-            speed: finalSpeed,
-            litres: pack.litres,
-            tanks: pack.picks,
-            tankPackage: pack.status ? { status: pack.status, reason: pack.reason, requestedLitres: pack.requestedLitres, excessLitres: pack.excessLitres } : null,
-            burnFull,
-            burnCruise,
-            rangeKm,
-            enduranceHours: burnCruise > 0 ? pack.litres / burnCruise : 0,
-            cost,
-            ...(costKnown ? null : UNKNOWN_COST),
-            crew: pack.crew === null ? null : count * design.crew + pack.crew,
-            commercial: design.commercial,
-            thermal: thermalSignature({ enginePower: power, stealthRating: design.thermalRating, fraction, hasMoveOrders: fraction > 0, hasEngine: count > 0, mountedPower: power, sizeHS: totalHS }),
-          }
-
-          heldCount = -1
-
-          if (front) {
-            front.offer(set)
-            work += front.scanned * FRONT_WORK
-          }
-
-          if (wantsRank) {
-            insertRanked(sets, set, keep)
-          }
-
-          if (wantsFastest) {
-            best.fastest = set
-          }
-
-          if (wantsCheapest) {
-            best.cheapest = set
-          }
-
-          if (wantsSpeedFrontier) {
-            frontierAdd(frontiers.speed, 'speed', set)
-          }
-
-          if (wantsRangeFrontier) {
-            frontierAdd(frontiers.rangeKm, 'rangeKm', set)
-          }
         }
       }
 

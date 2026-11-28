@@ -28,7 +28,7 @@ export const KIND_NAMES = Object.freeze(Object.keys(OBSERVED_KINDS))
 export const CAPTURES_KEPT = 500
 
 // The most objects of one kind a record can hold: a stored record above it was not written by this version.
-export const MAX_OBJECTS = 100000
+const MAX_OBJECTS = 100000
 
 // What one object costs as stored, in bytes of compact JSON: 56 B, a ceiling over the 49.7 B measured for the 3,288 formations of the largest race read (163,565 B for one capture: the id, the two game times and the 16-digit digest), which leaves room for longer ids and the moved mark. What one capture costs: 18 B.
 export const OBJECT_BYTES = 56
@@ -156,7 +156,7 @@ export const readOpenSave = async (database, { GameID }) => {
 
 const emptyRecord = () => ({ captures: [], objects: {} })
 
-export const recordObjects = (record) => Object.keys(record.objects).length
+const recordObjects = (record) => Object.keys(record.objects).length
 
 // The objects a race's record holds, over every kind.
 export const raceObservations = (race) => Object.values(race && race.kinds ? race.kinds : {}).reduce((sum, record) => sum + recordObjects(record), 0)

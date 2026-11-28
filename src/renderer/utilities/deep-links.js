@@ -77,7 +77,7 @@ const TECH_KIND_CODES = Object.freeze({ r: 'researched', h: 'hypothetical' })
 const figureText = (value) => (typeof value === 'number' && Number.isFinite(value) ? String(Number(value.toPrecision(12))) : null)
 
 // The query values of a missile target, `{ missile, name, msp, range, signature, resolution, jammer, source, tech: [{ type, id, kind }] }` with null for a part it does not have; for `linkTo.sensors({ target })`.
-export const missileTargetValues = (target) => {
+const missileTargetValues = (target) => {
   if (!target) {
     return {}
   }

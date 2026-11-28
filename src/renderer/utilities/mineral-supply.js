@@ -377,7 +377,7 @@ const receivesIn = (flows, populationId, materialId) => {
 }
 
 // The colonies a mineral reaches: those a site's route names, those with packets in flight to them and those with an observed receipt or an entered delivery. One entry per colony: `stock` (what it holds), `inbound` (in flight to it, each packet in exactly one entry), `afterArrival` (stock and inbound), `fromSites` (what the sites that name it send it by their routes, `sites` their ids), `received` and `unloaded` (observed, from the ledger), `scenario` (the deliveries entered for it, null with none) and `withScenario` (`fromSites` and the scenario together, null with no scenario). `packets` are the rows of `loadPacketsInFlight`, keyed as they were read, and `lost` the tonnes in packets bound for no colony of the race (a colony it does not have, or a destination the save does not store), which count in transit and supply none.
-export const destinationSupply = ({ routes, sites, packets, flows, materialId, entries = [] }) => {
+const destinationSupply = ({ routes, sites, packets, flows, materialId, entries = [] }) => {
   const routeBy = Object.fromEntries(routes.map((colony) => [colony.PopulationID, colony]))
   const mineral = MINERALS.find((item) => item.id === materialId)
   const applied = entries.filter((entry) => entry.state === 'applied')
@@ -420,7 +420,7 @@ export const destinationSupply = ({ routes, sites, packets, flows, materialId, e
 }
 
 // The race's own position of one mineral across its colonies, its packets and its freighters: `extraction`, `packetOutput` and `local` summed over `sites` (extraction is always the packet output and the local addition, counted once), `stock` over every colony in `routes`, `inFlight` over every packet (`destinations` and `lost`, so a packet is in one of them and no more), `cargo` (aboard ships, assigned to no destination: where a freighter goes is not recorded), `held` (stock, in flight and cargo) and `landed` (every colony's stock after the packets bound for it have landed, plus any packet that lands nowhere and the cargo), which is `held` again: moves between the race's own colonies change no total.
-export const empireSupply = ({ routes, sites, destinations, lost, packets, cargo, materialId }) => {
+const empireSupply = ({ routes, sites, destinations, lost, packets, cargo, materialId }) => {
   const stocks = routes.map((colony) => resultsAt(colony, packets, materialId))
   const stock = sumResults({ rule: 'minerals.colonyStock', results: stocks.map((item) => item.stock) })
   const inFlightByColony = stocks.map((item) => item.inbound)

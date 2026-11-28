@@ -41,11 +41,11 @@ export const withAtmosphereShares = (rows) => {
 }
 
 // A gas above this share of the atmosphere is too much of a good thing.
-export const MAX_BREATHABLE_PERCENT = 30
+const MAX_BREATHABLE_PERCENT = 30
 // Terraforming and atmosphere retention need at least this gravity.
 export const MINIMUM_TERRAFORMING_GRAVITY = 0.1
 // Infrastructure a low-gravity colony needs per unit of colony cost.
-export const LOW_GRAVITY_INFRASTRUCTURE = 2
+const LOW_GRAVITY_INFRASTRUCTURE = 2
 
 // The suffix the game gives a colony cost by the body's gravity against the species' range: LG below the species' minimum and below the retention gravity, LGR below the minimum and at least the retention gravity, N above the minimum for a species whose own maximum is under the retention gravity (the tested figure is the species' maximum, as the game reads it, not the body's gravity); none otherwise.
 export const GRAVITY_CLASSES = Object.freeze({

@@ -10,7 +10,7 @@ export const SECONDS_PER_YEAR = 31536000
 // A class's size is stored in size units; one unit is this many tons.
 export const TONS_PER_SIZE = 50
 // A colony's population is shown above this much intelligence; a sensor's range and resolution above this many points; a ground unit's counters at this many.
-export const POPULATION_SIZE_THRESHOLD = 100
+const POPULATION_SIZE_THRESHOLD = 100
 export const SENSOR_THRESHOLD = 100
 export const GROUND_THRESHOLD = 20
 
@@ -484,7 +484,7 @@ export const hostileSummary = (settings) => {
 }
 
 // FCT_AlienRace.ContactStatus. `color` is a tone (see `toneColor` in appearance.js).
-export const CONTACT_STATUS = {
+const CONTACT_STATUS = {
   0: { label: 'Hostile', color: 'error', icon: 'mdi-sword-cross' },
   1: { label: 'Neutral', color: 'inactive', icon: 'mdi-minus-circle-outline' },
   2: { label: 'Friendly', color: 'success', icon: 'mdi-handshake-outline' },
@@ -497,7 +497,7 @@ export const CONTACT_STATUS = {
 export const contactStatus = (code) => CONTACT_STATUS[code] || { label: isNumber(code) ? `Status ${code}` : 'Unknown', color: 'inactive', icon: 'mdi-help-circle-outline' }
 
 // FCT_AlienRace.CommStatus
-export const COMM_STATUS = {
+const COMM_STATUS = {
   0: 'No communication',
   1: 'Attempting communication',
   2: 'Communication established',

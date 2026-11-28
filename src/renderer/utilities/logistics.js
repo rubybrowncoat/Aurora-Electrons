@@ -11,10 +11,10 @@ import { UNVERIFIED_SAVE, combine, envelope, getRule, isAvailable, ofRule, regis
 import { totalOf } from './production'
 
 // The racial "Maintenance Production Rate" is BP per facility per year; 1 MSP is 0.25 BP.
-export const MSP_PER_BP = 4
+const MSP_PER_BP = 4
 // A refinery turns 1 t of Sorium into 2,000 L of fuel.
 export const LITRES_PER_TON = 2000
-export const HOURS_PER_YEAR = 8760
+const HOURS_PER_YEAR = 8760
 // Minerals behind 1 MSP (docs `maintenance`, confirmed by the mineral ledger). `name` is also the colony's stock column; `Deposit<name>` says whether its body holds that mineral.
 export const MSP_MINERALS = [
   { name: 'Duranium', perMsp: 0.1 },
@@ -383,7 +383,7 @@ export const harvesterAdminGap = (admins, ship) => harvesterChain(admins, ship).
 // Reasons a harvester gives no fuel now, in the order the game tests them: no undamaged module, no room in the undamaged tanks (any room at all is filled), not at a gas giant or super-Jovian (found by the fleet's coordinates), no Sorium in the deposit. Null when it harvests.
 // Three reasons mean an input is not known, and then the output is unknown rather than 0: modules or tanks the class rows do not give, and a body the race has not surveyed (the game harvests there; the deposit is not visible).
 // `ship`: { Harvesters (undamaged modules, null when unknown), FuelCapacity (undamaged tanks, null when unknown), Fuel, SystemBodyID, Surveyed, SoriumAmount }.
-export const harvesterIdleReason = (ship) => {
+const harvesterIdleReason = (ship) => {
   if (!Number.isFinite(ship.Harvesters)) {
     return 'Modules unknown'
   }
@@ -414,7 +414,7 @@ export const harvesterIdleReason = (ship) => {
 const UNKNOWN_REASONS = ['Modules unknown', 'Tanks unknown', 'Not surveyed']
 
 // Whether an idle reason stands for a missing input (the output is then unknown, not 0).
-export const harvesterReasonIsUnknown = (reason) => UNKNOWN_REASONS.includes(reason)
+const harvesterReasonIsUnknown = (reason) => UNKNOWN_REASONS.includes(reason)
 
 // A rule's status for a save: the rule's own verification where it holds for the save's formula version (`loadFormulaVersion`, null when the save lacks the formula columns), otherwise an estimate.
 const statusFor = (rule, version) => (ruleSupports(rule, version) === true ? getRule(rule).verification : 'estimated')

@@ -213,7 +213,7 @@ const withPopulation = (colony) => (colony.ReqInf > 0 && !(colony.Population > 0
 export const infrastructureRateResult = (colony) => derive({ rule: 'colonies.infrastructureRate', source: withPopulation(colony), required: ['ReqInf', ...(colony.ReqInf > 0 ? ['Population'] : [])], compute: () => (colony.ReqInf > 0 ? colony.ReqInf / colony.Population : 0) })
 
 // The game ceilings the maximum cost requirement in its infrastructure recalculation, independently of the truncated saved total.
-export const infrastructureSupportRateResult = (colony) => derive({
+const infrastructureSupportRateResult = (colony) => derive({
   rule: 'colonies.infrastructureCap',
   source: colony,
   required: ['MaximumColonyCost', 'PopulationDensityModifier', 'LowGravity'],
@@ -237,7 +237,7 @@ export const infrastructureOf = (colony, arriving) => {
 export const infrastructureCapResult = (infrastructure, rate) => derive({ rule: 'colonies.infrastructureCap', source: { Infrastructure: infrastructure }, required: ['Infrastructure'], parts: { rate }, compute: ({ rate: perMillion }) => (perMillion ? infrastructure / perMillion : Infinity) })
 
 // Infrastructure to build to keep growing to the horizon, from the population unconstrained by infrastructure. A colony that needs none needs 0, whatever its projection.
-export const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
+const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
   if (isAvailable(rate) && rate.value === 0) {
     return combine({ rule: 'colonies.infrastructureNeeded', parts: { rate }, compute: () => 0 })
   }
@@ -246,7 +246,7 @@ export const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
 }
 
 // What that infrastructure costs, in BP. Nothing to build costs nothing, whatever the installation's price.
-export const infrastructureCostResult = (colony, needed) => {
+const infrastructureCostResult = (colony, needed) => {
   if (isAvailable(needed) && needed.value === 0) {
     return combine({ rule: 'colonies.infrastructureNeeded', parts: { needed }, compute: () => 0, units: 'BP' })
   }

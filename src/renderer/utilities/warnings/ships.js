@@ -137,7 +137,14 @@ export const checks = checksOf([
         loadOrbitalCensus(ctx.database, { GameID, RaceID }),
       ])
 
-      const linesByShip = lines.reduce((byShip, line) => ({ ...byShip, [line.ShipID]: [...(byShip[line.ShipID] || []), line] }), {})
+      const linesByShip = {}
+      for (const line of lines) {
+        if (linesByShip[line.ShipID]) {
+          linesByShip[line.ShipID].push(line)
+        } else {
+          linesByShip[line.ShipID] = [line]
+        }
+      }
       const replacements = colonies.map((colony) => {
         const population = census.get(colony.PopulationID)
         const total = population && population.totalPopulation

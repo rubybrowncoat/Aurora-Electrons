@@ -20,7 +20,7 @@ export const DEFAULT_HORIZON = 25
 // How each civilian wealth use of the log (utilities/civilian-tariff.js `CIVILIAN_USES`) enters the treasury: 'contract' is what the race pays a shipping line for an installation delivery, 'tax' what the race takes of a delivery's fare, 'fuel' the race's share of a civilian harvester's fuel sale (income from the fuel, not a tax on a shipping fare), 'legacy' a use no current rule is found to book. The fuel sale is booked as one fifth of the sale value when the harvester's tanks cannot hold the fuel it drew, so it is counted apart from the shipping taxes and still in the civilian net.
 export const ROLES = Object.freeze({ 29: 'legacy', 32: 'tax', 34: 'tax', 42: 'legacy', 43: 'tax', 44: 'contract', 46: 'legacy', 47: 'fuel' })
 export const CONTRACT_USE = 44
-export const CONTRACT_TAX_USE = 32
+const CONTRACT_TAX_USE = 32
 
 const usesOf = (role) => Object.keys(ROLES).filter((id) => ROLES[id] === role).map(Number)
 const TAX_USES = usesOf('tax')

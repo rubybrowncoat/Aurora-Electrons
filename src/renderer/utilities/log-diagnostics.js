@@ -119,7 +119,7 @@ export const readHiddenTypes = async (database, GameID, RaceID) => {
 }
 
 // The watched types the save's event table lists, as a Set, or null when the table could not be read.
-export const readListedTypes = async (database) => {
+const readListedTypes = async (database) => {
   try {
     const [rows] = await database.query(`select DIM_EventType.EventTypeID from DIM_EventType where DIM_EventType.EventTypeID in (${WATCHED.map((entry) => entry.type).join(', ')})`)
 

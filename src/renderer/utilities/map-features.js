@@ -64,7 +64,7 @@ export const dangerFlag = (danger, protection) => {
 }
 
 // The protection the ships of one system add up to, as the game adds it: the stored protection of every ship that is above 0 and can move, added as the game's own decimal rather than a floating-point number, so ten ships at 0.1 protect exactly 1. `unknown` counts the ships whose class stores no protection value, or protection above 0 and no speed; when any ship is unknown the protection is null, because the system's protection cannot be told.
-export const protectionOf = (ships) => {
+const protectionOf = (ships) => {
   let total = ZERO
   let unknown = 0
 
@@ -198,7 +198,7 @@ const flagOf = (value) => Number.isFinite(value) && value !== 0
 const bandOptions = (row) => Object.freeze(BAND_OPTION_COLUMNS.map(([normalOnly, lowToo]) => Object.freeze({ normalGravityOnly: Boolean(row) && flagOf(row[normalOnly]), includeLowGravity: Boolean(row) && flagOf(row[lowToo]) })))
 
 // Which of a band's two counts the game shows: the bodies at normal gravity (at or above the species' minimum) when that is the only option on, every body when the low-gravity option is on. With neither on the game draws no badge for the band; the layer then counts every body, so the band stays on the map.
-export const bandBasis = ({ normalGravityOnly, includeLowGravity }) => (normalGravityOnly && !includeLowGravity ? 'normal' : 'all')
+const bandBasis = ({ normalGravityOnly, includeLowGravity }) => (normalGravityOnly && !includeLowGravity ? 'normal' : 'all')
 
 const BASIS_WORDS = Object.freeze({ normal: 'normal gravity only', all: 'all gravities' })
 
@@ -333,7 +333,7 @@ registerRule({
 })
 
 // A system's count per band of COLONY_COST_BANDS as the Galaxy Map's options for each band choose it (`bandBasis`), null for a system with no body in a band: `habitability` is `loadHabitability`'s answer.
-export const bandCounts = (habitability, systemId) => {
+const bandCounts = (habitability, systemId) => {
   const counts = habitability.systems[systemId]
 
   return counts ? COLONY_COST_BANDS.map((_limit, band) => counts[bandBasis(habitability.options.bands[band])][band]) : null

@@ -5,7 +5,7 @@ import { registerRule, unavailable } from './provenance'
 import { wholeCapacity } from './minerals'
 
 const SUMMARY_VERSIONS = ['3.3.x']
-export const SUMMARY_RULE = 'logistics.empireSummary'
+const SUMMARY_RULE = 'logistics.empireSummary'
 // Tons of ship in a hull space, and the litres the fuel columns count in.
 export const TONS_PER_HULL_SPACE = 50
 export const FUEL_UNIT = 1e6

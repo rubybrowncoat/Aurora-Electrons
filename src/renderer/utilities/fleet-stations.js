@@ -20,7 +20,7 @@ export { scopeOf } from './history-milestones'
 export { withBodies }
 
 export const STATION_KIND = 'fleet.station'
-export const STATION_SCHEMA = 1
+const STATION_SCHEMA = 1
 export const NOTE_LENGTH = 200
 export const BODIES_PER_READ = 400
 
@@ -32,7 +32,7 @@ const WAYPOINT_SAME_SPOT = 1
 
 export const ROLES = Object.freeze(['fleet', 'station', 'base'])
 
-export const ROLE_TYPES = Object.freeze({
+const ROLE_TYPES = Object.freeze({
   fleet: Object.freeze(['fleet']),
   station: Object.freeze(['body', 'waypoint']),
   base: Object.freeze(['colony']),

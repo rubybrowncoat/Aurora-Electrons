@@ -6,8 +6,8 @@ import { ofRule, registerRule, unavailable } from './provenance'
 const VERSIONS = ['3.3.x']
 
 // DIM_MoveAction 'Stabilise Jump Point'; a destination of type 1 is the jump point of the order.
-export const STABILISE_JUMP_POINT = 64
-export const JUMP_POINT_DESTINATION = 1
+const STABILISE_JUMP_POINT = 64
+const JUMP_POINT_DESTINATION = 1
 
 // An object sits at a jump point when it is in the same system within this many km of it on each axis (the stored coordinates are kilometres).
 export const NEAR_KM = 1

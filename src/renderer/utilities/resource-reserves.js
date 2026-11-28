@@ -16,12 +16,12 @@ export { scopeOf } from './history-milestones'
 export { PLAN_SCENARIO, noteChoices }
 
 export const RESERVE_KIND = 'resource.reserve'
-export const RESERVE_SCHEMA = 1
+const RESERVE_SCHEMA = 1
 export const SCENARIO_LENGTH = 60
 export const LABEL_LENGTH = 80
 export const NOTE_LENGTH = 200
 export const PLANS_PER_RECORD = 40
-export const MAX_DAY = 3650
+const MAX_DAY = 3650
 export const FUEL_RESOURCE = 'fuel'
 
 export const PLAN_KINDS = Object.freeze({ withdraw: 'Withdrawal', refill: 'Refill' })
@@ -425,7 +425,7 @@ const refOfView = (view) => ({ type: view.type, id: view.id, name: view.name, sy
 const entryPayload = (entry) => ({ source: refOfView(entry.source), scenario: entry.scenario, reserves: copyOf(entry.reserves), plans: copyOf(entry.plans), note: entry.note })
 
 // The next free plan id of a list of plans: p1, p2, and so on.
-export const nextPlanId = (plans) => {
+const nextPlanId = (plans) => {
   let number = 1
 
   while (plans.some((plan) => plan.id === `p${number}`)) {

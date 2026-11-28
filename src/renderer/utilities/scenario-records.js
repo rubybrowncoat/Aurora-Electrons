@@ -381,7 +381,7 @@ const v0Problems = (old) => {
 }
 
 // The migrations of the file, each from its version to the next. Version 0: `{ version: 0, records: [{ uuid, kind, schema, payload, campaignId, RaceID, branchId, gameTime, createdAt, updatedAt, provenance }] }`. A version-0 record was made on a branch and is kept there (policy 'branch'), so the migration never widens where it shows; its payload and provenance are carried over as they are.
-export const MIGRATIONS = {
+const MIGRATIONS = {
   0: (file, campaignId) => {
     if (!Array.isArray(file.records)) {
       throw damaged(campaignId, 'the records of version 0 are not a list')

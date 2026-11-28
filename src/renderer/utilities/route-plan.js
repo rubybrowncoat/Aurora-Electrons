@@ -106,6 +106,55 @@ export const reachPoint = (flight, point, from, time) => {
 // The `motion` of a flight started at `start` (game seconds), or null for the static plan. Without a speed a flight takes no time, and the adapters then decline each arrival.
 export const motionOf = (flight, start) => (flight ? { speed: flight.speed || Infinity, start, reach: (point, from, time) => reachPoint(flight, point, from, time) } : null)
 
+// A gap restarts at the next available stop without advancing the flight clock.
+const restartDeparture = (departure, to, facts, flight, time) => {
+  departure.start = to.unavailable ? null : positionOf(to)
+  departure.origin = to.unavailable ? null : placeEndpoint(to)
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
+}
+
+// A system arrival keeps the current departure unless the route comes in through a jump point.
+const advanceDeparture = (departure, to, route, facts, flight) => {
+  if (to.kind === 'system' && route) {
+    const arrival = route.end && route.end.at
+
+    if (!arrival) {
+      return
+    }
+
+    departure.start = { SystemID: to.SystemID, Xcor: arrival.Xcor, Ycor: arrival.Ycor }
+    departure.origin = jumpEndpoint(arrival)
+    departure.originRecord = flight ? positionRecord(departure.origin, { facts }) : null
+    return
+  }
+
+  const reached = route && route.arrival && route.arrival.record ? route.arrival : null
+  const met = reached && reached.record.basis === POSITION_BASIS.PROPAGATED ? reached : null
+
+  departure.start = met ? { SystemID: to.SystemID, Xcor: met.Xcor, Ycor: met.Ycor } : positionOf(to)
+  departure.origin = placeEndpoint(to)
+  departure.originRecord = flight ? (reached ? reached.record : positionRecord(departure.origin, { facts })) : null
+}
+
+// Keep a flown arrival ahead of the saved-position placeholder for the same destination.
+const flownLegPositions = (originRecord, to, route, facts) => {
+  const flown = summarisePositions([originRecord, ...routeRecords(route)].filter(Boolean), { merge: true })
+
+  return summarisePositions([...flown.records, positionRecord(placeEndpoint(to), { facts })])
+}
+
+// A leg without steps contributes its departure system instead of a visited system.
+const appendLegSystems = (systems, steps, start) => {
+  if (!steps.length) {
+    systems.push(start.SystemID)
+    return
+  }
+
+  for (const step of steps) {
+    systems.push(step.kind === 'jump' ? step.to.SystemID : step.SystemID)
+  }
+}
+
 const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) => {
   const targets = stops.slice(1)
 
@@ -130,11 +179,14 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   const legs = []
   const systems = []
   const first = stops[0]
-  const recordOf = (endpoint, at) => positionRecord(endpoint, { facts, adapters: flight.adapters, at })
   let time = flight ? flight.gameTime : 0
-  let start = first && !first.unavailable ? positionOf(first) : null
-  let origin = first && !first.unavailable ? placeEndpoint(first) : null
-  let originRecord = flight && origin ? recordOf(origin, time) : null
+  const departure = {
+    start: first && !first.unavailable ? positionOf(first) : null,
+    origin: first && !first.unavailable ? placeEndpoint(first) : null,
+    originRecord: null,
+  }
+
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
   let jumps = 0
   let km = 0
   let missing = 0
@@ -143,6 +195,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   const timeLegs = []
 
   targets.forEach((to, index) => {
+    const { start, origin, originRecord } = departure
     const closing = Boolean(cycle) && index === targets.length - 1
 
     if (!start || to.unavailable) {
@@ -153,9 +206,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
         systems.push(start.SystemID)
       }
 
-      start = to.unavailable ? null : positionOf(to)
-      origin = to.unavailable ? null : placeEndpoint(to)
-      originRecord = flight && origin ? recordOf(origin, time) : null
+      restartDeparture(departure, to, facts, flight, time)
       delay = null
       slow = []
 
@@ -173,8 +224,8 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
     if (walk) {
       timeLegs.push(walk)
     }
-    const flown = flight ? summarisePositions([originRecord, ...routeRecords(route)].filter(Boolean), { merge: true }) : null
-    const positions = flight ? summarisePositions([...flown.records, positionRecord(placeEndpoint(to), { facts })]) : routePositions([origin, placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
+
+    const positions = flight ? flownLegPositions(originRecord, to, route, facts) : routePositions([origin, placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
 
     legs.push({ index, from: stops[index], to, start, route, steps, unavailable: false, closing, positions, ...(flight && route ? { seconds: flight.speed ? route.km / flight.speed : null, departs: time } : {}), ...(timing ? { time: walk } : {}) })
 
@@ -182,38 +233,17 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       jumps += route.jumps
       km += route.km
       time = flight && flight.speed ? time + route.km / flight.speed : time
-      steps.forEach((step) => systems.push(step.kind === 'jump' ? step.to.SystemID : step.SystemID))
-
-      if (!steps.length) {
-        systems.push(start.SystemID)
-      }
     } else {
       missing += 1
-      systems.push(start.SystemID)
     }
 
-    // A system is reached at the jump point a route comes in through, or is where the fleet already is.
-    const arrival = route && route.end && to.kind === 'system' ? route.end.at : null
-
-    if (to.kind === 'system' && route) {
-      if (arrival) {
-        start = { SystemID: to.SystemID, Xcor: arrival.Xcor, Ycor: arrival.Ycor }
-        origin = jumpEndpoint(arrival)
-        originRecord = flight ? positionRecord(origin, { facts }) : null
-      }
-    } else {
-      const reached = route && route.arrival && route.arrival.record ? route.arrival : null
-      const met = reached && reached.record.basis === POSITION_BASIS.PROPAGATED ? reached : null
-
-      start = met ? { SystemID: to.SystemID, Xcor: met.Xcor, Ycor: met.Ycor } : positionOf(to)
-      origin = placeEndpoint(to)
-      originRecord = flight ? (reached ? reached.record : positionRecord(origin, { facts })) : null
-    }
+    appendLegSystems(systems, steps, start)
+    advanceDeparture(departure, to, route, facts, flight)
   })
 
   if (targets.length) {
-    if (start) {
-      systems.push(start.SystemID)
+    if (departure.start) {
+      systems.push(departure.start.SystemID)
     }
   } else if (first && !first.unavailable) {
     systems.push(first.SystemID)
@@ -491,7 +521,7 @@ export const transitOptions = (options, jumpPoints) => {
 const flagOf = (value) => (value === null || value === undefined ? null : Boolean(value))
 
 // The protection value of the race's ships in a system, or null when it is not known: 0 for a system with none of the race's ships, the sum when every ship's class has a value, null when some do not. `system`: { Protection, ProtectionShips, ProtectionKnown }, the sum and the counts of the race's ships there and of those whose class has a protection value.
-export const systemProtection = (system) => {
+const systemProtection = (system) => {
   if (!Number.isFinite(system.ProtectionShips)) {
     return null
   } else if (!system.ProtectionShips) {

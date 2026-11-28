@@ -15,7 +15,7 @@ export const TECH_SCENARIO_KIND = 'planner.techChoice'
 export const TECH_LINK_TYPE = 'tech'
 export const HYPOTHETICAL_PREFIX = 'Hypothetical tech: '
 // The only way a choice enters a record: a level of the race's next research.
-export const NEXT_TECH = 'next-tech'
+const NEXT_TECH = 'next-tech'
 
 const SCENARIO_VERSIONS = ['3.3.x']
 

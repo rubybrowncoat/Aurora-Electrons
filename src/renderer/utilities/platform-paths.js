@@ -404,7 +404,7 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
 }
 
 // One colony's industry as a path for `quantity` platforms, a Space station project: { path: 'industry', state ('capable', 'busy' when the colony's projects hold the whole capacity, 'ineligible' or 'unknown'), reasons, missing, notes, bp (the platforms' build points after the stored components), minerals, short, credit ({ bp, minerals } the whole batch's stored components are worth, before the 1 BP a platform floor, null while unknown), days, firstDays, share (the share taken, %), capacity (BP a year at the whole share), labour, timeResult }. `colony`: { populationId, name, capacity (a 'production.populationCapacity' result), projects, stock, spaceports (a number, null when not read), factories ({ workers } in millions, null when not read), minerals }.
-export const industryPath = ({ shipClass, components, researched = null, recipe, quantity, colony, station }) => {
+const industryPath = ({ shipClass, components, researched = null, recipe, quantity, colony, station }) => {
   const rule = 'platformPaths.industry'
   const labour = labourOf(colony.factories && isNumber(colony.factories.workers) ? colony.factories.workers : null, 'the colony\'s construction factories and their workers')
   const base = { path: 'industry', key: `industry-${colony.populationId}`, yardId: null, where: 'Construction factories', populationId: colony.populationId, colony: colony.name, reasons: [], missing: [], notes: ['Takes no shipyard slipway.'], labour, credit: null, share: null, capacity: null, timeResult: unavailable({ rule, missing: ['a colony that can make the class'], units: 'days' }) }

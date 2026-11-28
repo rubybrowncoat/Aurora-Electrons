@@ -46,7 +46,7 @@ export const projectUnits = (project) => (isNumber(project.amount) && isNumber(p
 // The production types whose completed units go into a colony's component stock: a component project and an Engineering Project, which adds the component it develops and researches its tech. An Ordnance Project adds ordnance and researches the missile, a Ground Unit Project only researches the class: neither adds a component, so neither is supply. A project with no production type stated (rows made before the type was read) is a component project.
 const SUPPLY_TYPES = Object.freeze([PRODUCTION_TYPE.COMPONENTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS])
 
-export const suppliesComponents = (project) => project.productionType === undefined || SUPPLY_TYPES.includes(project.productionType)
+const suppliesComponents = (project) => project.productionType === undefined || SUPPLY_TYPES.includes(project.productionType)
 
 // How many of the race's queued projects of each kind the read holds, whether they are running, queued or paused: { components, engineering, ordnance, groundUnit }. The Engineering Projects supply components; the Ordnance and Ground Unit Projects are listed so that they are seen to be read and left out of the supply.
 export const projectKinds = (projects) => ({
@@ -65,7 +65,7 @@ export const developmentNote = (kinds) => {
 }
 
 // The queued component projects (shipyard-less manufacture by a colony) of each component: { [componentId]: { active: { [populationId]: units }, paused: { [populationId]: units }, uncertain: [{ populationId, state, units }], unknown: [reason] } }. A project counts toward `active` when it is not paused (running or waiting in the queue); one whose pause flag or units are not known is counted in neither, is listed in `unknown` with the reason, and is kept in `uncertain` with its colony, its state ('queued', 'paused' or 'not known' for a pause flag that is not stored) and its units (null when not known), so that its location is not lost.
-export const queuedOf = (projects) => {
+const queuedOf = (projects) => {
   const byComponent = {}
 
   projects.filter(suppliesComponents).forEach((project) => {

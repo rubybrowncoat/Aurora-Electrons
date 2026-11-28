@@ -84,7 +84,7 @@ export const supplyFeeds = ({ colonies, modifierOf, place = () => '', classes = 
 })
 
 // The mineral each packet in flight carries to the colony it is bound for, as the deliveries of the ledger: `Map` of `${PopulationID}:${mineral}` to the arrivals, each on the day its distance over its speed gives, or with no day (and the reason) where the packet cannot be timed. A mineral the packet does not carry, or leaves blank, is no delivery.
-export const packetDeliveries = (rows) => {
+const packetDeliveries = (rows) => {
   const deliveries = new Map()
 
   rows.forEach((row) => {
@@ -107,7 +107,7 @@ export const packetDeliveries = (rows) => {
 }
 
 // The Hauling plan's own draws and deliveries by colony and mineral: a haul the freighters carry (`timed[index].days`, the entry of `timeHauls` for the haul) takes its tonnes of each mineral from the colony it starts at on the first day and gives them to the colony it ends at when its freighters have made every trip, the two sharing one id so the ledger credits the delivery with what the draw was served. A haul no freighter carries (no class, or every ship given to another haul) moves nothing, as in utilities/msp-supply.js: its draw and its delivery are both untimed, with the reason, and neither is counted. `plan`: `planHauls`' result.
-export const haulFlows = ({ plan, timed = null }) => {
+const haulFlows = ({ plan, timed = null }) => {
   const withdrawals = new Map()
   const deliveries = new Map()
   const push = (map, key, item) => {

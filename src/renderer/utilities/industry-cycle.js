@@ -11,13 +11,13 @@ import { UNPACED } from './search-run'
 import { ZERO, add, addMultiple, additions, sumsExactly, subtract, multiply, divide, equal, less, greater, positive, negative, floor, minimum, negate, fromDouble, fromString, toDouble, toNumber, toInteger, ceilRatio, floorRatio } from './decimal'
 
 export const FUEL = 'fuel'
-export const BUILD_DECIMALS = 4
+const BUILD_DECIMALS = 4
 // The most projects whose every order is tried; with more, only the orders that put each first and last.
-export const MAX_EXHAUSTIVE = 5
+const MAX_EXHAUSTIVE = 5
 // How far ahead a run looks, in days.
 export const HORIZON_DAYS = 36500
 // Below this cycle build, losing less than one four-decimal step can still move the date by a large share of itself.
-export const UNBOUNDED_BELOW = 0.0005
+const UNBOUNDED_BELOW = 0.0005
 
 const SCALE = 10 ** BUILD_DECIMALS
 // An arrival that falls on the end of a cycle by this many days of float noise is in that cycle.

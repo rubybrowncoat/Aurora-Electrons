@@ -21,7 +21,7 @@ export const transitModeOf = (actionId) => TRANSIT_MODES[actionId] || 'unsupport
 // The dust cap: the thinnest armour in the fleet times 2500 over the system's dust density.
 export const DUST_FACTOR = 2500
 // A transit relocates the fleet at no time and no distance of its own.
-export const TRANSIT_SECONDS = 0
+const TRANSIT_SECONDS = 0
 
 // The longest subpulse the game runs: its automatic choice for an increment over 5 days, which no increment lengthens. A retried transit waits for the next subpulse, and the saved subpulse length is only the one running when the save was written, so a plan cannot take it as the length of the subpulses ahead.
 export const SUBPULSE_MAX = 21600
@@ -138,7 +138,7 @@ export const fleetShock = (participants, mode = 'standard') => {
 }
 
 // The delay a fleet still carries at the start, in seconds: the largest `SensorDelay` of the ships that hold it back (the shock timer the game counts down), 0 when none has any, null while one is not in the save. `participants` as `fleetShock` takes them.
-export const startDelayOf = (participants) => {
+const startDelayOf = (participants) => {
   const holders = participants.filter((participant) => participant.role !== 'hangared')
 
   if (!holders.length || holders.some((participant) => !known(participant.ship.SensorDelay))) {
@@ -182,7 +182,7 @@ export const heldSpeedIn = ({ speed, dust = {}, armour = null, systems }) => {
 }
 
 // The seconds to fly `km` in a system at the speed `timing` gives there: null when no speed is known, 0 for no distance.
-export const flightSeconds = (km, systemId, timing) => {
+const flightSeconds = (km, systemId, timing) => {
   const speed = timing.speedIn ? timing.speedIn(systemId) : timing.speed
 
   return known(km) && km === 0 ? 0 : known(km) && speed > 0 ? km / speed : null

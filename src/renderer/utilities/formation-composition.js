@@ -22,7 +22,7 @@ const BASIS_KEYS = BASES.map((basis) => basis.value)
 export const basisView = Object.freeze({ key: 'groundCompareBasis', scope: 'race', default: 'replacement', normalise: (stored) => (BASIS_KEYS.includes(stored) ? stored : undefined) })
 
 // Why a template cannot be compared with, by the state the model gives it (`empty` is a template that lists no elements).
-export const NO_TEMPLATE = Object.freeze({
+const NO_TEMPLATE = Object.freeze({
   none: 'No template is recorded',
   unknown: 'The template is not stored as a template id',
   missing: 'The template is not in the save',
@@ -171,12 +171,12 @@ export const GAP_TEXT = Object.freeze({
   complete: Object.freeze(['Complete']),
   'no-elements': Object.freeze(['No elements stored']),
 })
-export const GAP_JOIN = ', '
-export const NOT_COMPARED_TEXT = Object.freeze({
+const GAP_JOIN = ', '
+const NOT_COMPARED_TEXT = Object.freeze({
   'no-elements': 'The save holds no element rows for the formation, so its composition is not known and nothing is compared.',
   ...Object.fromEntries(Object.entries(NO_TEMPLATE).map(([reason, words]) => [reason, `${words}, so nothing is compared.`])),
 })
-export const OBSOLESCENCE_TEXT = Object.freeze({
+const OBSOLESCENCE_TEXT = Object.freeze({
   unknown: 'Whether the template is obsolete is not stored.',
   current: 'The template is not marked obsolete.',
   obsolete: 'The template is marked obsolete.',
@@ -195,7 +195,7 @@ export const CARRY_TEXT = Object.freeze({
   unsized: 'The mass is not known',
   unknown: 'The troop ships are not known',
 })
-export const TEMPLATE_TEXT = Object.freeze({
+const TEMPLATE_TEXT = Object.freeze({
   none: 'No template',
   unnamed: 'Template {id}',
 })

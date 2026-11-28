@@ -46,7 +46,7 @@ export const CARGO_UNSETTLED = 'The cargo of this cycle does not settle within t
 // What the page says of a cycle with an order that loads a set number of ship components: the tonnes that put in the hold, and so the free space the next load finds, are not known.
 export const CARGO_COUNTED = 'The cargo of this cycle is not worked out: an order loads a set number of ship components and carries no size for the component, so what it puts in the hold is not known, and with it what a trip carries and the time its stops take to load and unload.'
 // The game times a component unload or transfer by the named component alone, and a bulk load does not record its composition in an order.
-export const CARGO_COMPOSITION = 'The cargo of this cycle is not worked out: a typed unload can remove some or none of the components loaded in bulk. Their composition is not known, so the hold has an unknown remainder and the next load has no known free space or handling time.'
+const CARGO_COMPOSITION = 'The cargo of this cycle is not worked out: a typed unload can remove some or none of the components loaded in bulk. Their composition is not known, so the hold has an unknown remainder and the next load has no known free space or handling time.'
 // The game sends both component unloads to the colony unload even without a population; that is not evidence of a successful transfer to a fleet. Do not free the hold on the strength of the timer.
 export const CARGO_TRANSFER = 'The cargo of this cycle is not worked out: the component unload to another fleet has a handling timer, but its transfer outcome is not established. The hold has an unknown remainder, not a guaranteed empty hold.'
 

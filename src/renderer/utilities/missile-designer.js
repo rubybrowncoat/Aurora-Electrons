@@ -24,9 +24,9 @@ export const SOURCES = Object.freeze({ SAVED: 'saved', RESEARCHED: 'researched',
 
 export const SOURCE_LABELS = Object.freeze({ saved: 'Saved design', researched: 'Researched tech', hypothetical: 'Hypothetical tech', manual: 'Manual figures' })
 
-export const PLANNER_FIGURE = 'Planner figure'
-export const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
-export const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed). PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength is that of all the missile\'s warheads together and the hit chance is that of one warhead; the figure is not multiplied by the number of warheads.'
+const PLANNER_FIGURE = 'Planner figure'
+const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
+const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed). PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength is that of all the missile\'s warheads together and the hit chance is that of one warhead; the figure is not multiplied by the number of warheads.'
 
 const VERSIONS = ['3.3.x']
 
@@ -147,7 +147,7 @@ export const plannerFigure = ({ warhead, hitChance, speed, pd }) => {
 // ---- Overboost and the saved engine --------------------------------------------------------------------------------
 
 // The overboost of a missile engine: `thrust` against `maxThrust` (the race's greatest thrust modifier) through the missile engine rule, never through a ship's limits. { over, excess, factor }: the factor is the fuel use at the thrust over the fuel use with no overboost, 1 when the thrust is not over. Null while a figure is not known.
-export const overboostOf = ({ sizeMsp, thrust, engineTech, fuelTech, maxThrust }) => {
+const overboostOf = ({ sizeMsp, thrust, engineTech, fuelTech, maxThrust }) => {
   const known = [sizeMsp, thrust, engineTech, fuelTech, maxThrust].every((value) => typeof value === 'number' && Number.isFinite(value) && value > 0)
 
   if (!known) {
@@ -295,7 +295,7 @@ export const savedAlternative = (savedId, name = '') => ({ kind: 'saved', key: '
 const copyOf = (value) => JSON.parse(JSON.stringify(value))
 
 // The draft a saved design seeds: its own sizes, counts and options as text, designed with the page's tech lines. What it keeps that the designer cannot change (a second stage, a decoy warhead, an enhanced radiation warhead) is carried. A ground pod a stored row records is not: the game's own previous-design selection has no pod to copy, so the draft is the missile without it. Nothing the save did not store is invented: a thrust the design does not store and its engine does not imply is left blank.
-export const seedDraft = (saved, name = '') => {
+const seedDraft = (saved, name = '') => {
   const { row, engine } = saved
   const draft = emptyDraft(name || `${row.Name} (reoptimised)`)
   const thrust = engine && engine.thrust ? engine.thrust : null
@@ -322,7 +322,7 @@ export const seedDraft = (saved, name = '') => {
 const FIELD_LABELS = Object.freeze({ engines: 'Engines', engineMsp: 'Engine size', thrust: 'Thrust modifier', fuelMsp: 'Fuel', warheadMsp: 'Warhead', warheads: 'Warheads', decoys: 'ECM decoys', activeMsp: 'Active sensor', thermalMsp: 'Thermal sensor', emMsp: 'EM sensor', geoMsp: 'Geo sensor', resolution: 'Sensor resolution', sizeLimit: 'Size limit' })
 
 // A draft as numbers, or the field errors that stop it: `values` is every field read (null where blank and allowed to be), `errors` { field: message } for a field that is not a figure it can be. A figure is never filled in: a blank thrust of an engine that is counted is an error, not a thrust of 1.
-export const readDraft = (draft) => {
+const readDraft = (draft) => {
   const errors = {}
   const values = {}
   const number = (field, { min = 0, above = false, whole = false, blank = false, label = FIELD_LABELS[field] } = {}, source = draft, target = values) => {
@@ -486,7 +486,7 @@ const NO_FIGURE = (rule, missing, units) => unavailable({ rule, missing: [missin
 // ---- Saved designs -------------------------------------------------------------------------------------------------
 
 // What the rules rebuild a saved design from: its levels (resolved from the levels the race holds), its engine and its stage, and the size limit the design was made under when the stored size shows one. `limited` is true when the contributions add up to more than the stored size by exactly the rounding of the engine's size and the design's speed is reproduced at the stored size: the game allots the fuel as the remainder of the size and caps the size there.
-export const savedDesign = (fixture, design) => {
+const savedDesign = (fixture, design) => {
   const row = design.row
   const { lines, tech } = resolveMissileLevels(row, heldMissileLevels(fixture, design.race))
   const engine = missileEngineOf(fixture, row)
@@ -995,7 +995,7 @@ export const problemsOf = (payload) => {
 }
 
 // The designs a record names, as the rows its links are fingerprinted from and resolved against: `known` by id.
-export const knownDesigns = (designs) => Object.fromEntries((designs.fixture ? designs.fixture.designs.filter((design) => !design.stageOnly) : []).map((design) => [design.id, { id: design.id, name: design.row.Name, size: design.row.Size, speed: design.row.Speed, cost: design.row.Cost, warhead: design.row.WarheadStrength }]))
+const knownDesigns = (designs) => Object.fromEntries((designs.fixture ? designs.fixture.designs.filter((design) => !design.stageOnly) : []).map((design) => [design.id, { id: design.id, name: design.row.Name, size: design.row.Size, speed: design.row.Speed, cost: design.row.Cost, warhead: design.row.WarheadStrength }]))
 
 const idsOf = (payload) => [...new Set([payload.baselineId, ...payload.alternatives.filter((entry) => entry.kind === 'saved').map((entry) => entry.savedId), ...payload.alternatives.filter((entry) => entry.kind === 'designed' && entry.seededFrom).map((entry) => entry.seededFrom)].filter(savedIdOk))]
 

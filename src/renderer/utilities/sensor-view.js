@@ -37,7 +37,7 @@ export const part = (result, select, { units, missing = 'the figure' } = {}) => 
 const total = (search, fireControl, units) => combine({ rule: SENSOR_RULES.active, parts: { search, fireControl }, compute: (values) => values.search + values.fireControl, units })
 
 // What a row of the sizing table says about itself: the verdict in words, never a figure.
-export const rowVerdict = (row) => {
+const rowVerdict = (row) => {
   if (!isAvailable(row.search.sizing) && !isAvailable(row.fireControl.sizing)) {
     return UNKNOWN
   }
@@ -119,7 +119,7 @@ export const sizingTiles = (sizing, format) => {
 }
 
 // A beam fire control axis in words: whether a multiplier reaches what is wanted, and the cap. `format(value, decimals)` writes a number.
-export const axisVerdict = (axis, noun, format) => {
+const axisVerdict = (axis, noun, format) => {
   if (axis.status === 'unavailable') {
     return `Unknown: the ${noun} wanted is not typed`
   }

@@ -14,9 +14,9 @@ import { TONS_PER_HS, enduranceHours } from './design-rules'
 import { STATUS, combine, envelope, isAvailable, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 
 export const BRIEF_KIND = 'planner.missionBrief'
-export const BRIEF_SCHEMA = 1
+const BRIEF_SCHEMA = 1
 export const NAME_LENGTH = 80
-export const MAX_AXES = 3
+const MAX_AXES = 3
 export const KM_PER_BN = 1e9
 export const CARGO_POINTS_PER_HS = 50
 
@@ -96,7 +96,7 @@ export const AXES = Object.freeze([
 
 export const axisOf = (figure) => AXES.find((axis) => axis.figure === figure) || null
 
-export const DIRECTIONS = Object.freeze(['min', 'max'])
+const DIRECTIONS = Object.freeze(['min', 'max'])
 
 const isText = (value) => typeof value === 'string' && value.trim() !== ''
 
@@ -564,7 +564,7 @@ const evaluateAlternative = (brief, alternative, context, index) => {
 const GROUP = { meets: 0, none: 0, open: 1, fails: 2 }
 
 // Orders the evaluations: the meeting ones first, then the open ones, then the failing ones, each group by the preferences in their order (a figure that is unknown sorts after every known one, a tie falls to the next preference, then to the order the alternatives came in).
-export const rankEvaluations = (evaluations) => {
+const rankEvaluations = (evaluations) => {
   const compare = (a, b) => {
     if (GROUP[a.verdict] !== GROUP[b.verdict]) {
       return GROUP[a.verdict] - GROUP[b.verdict]

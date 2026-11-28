@@ -183,7 +183,7 @@ export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jam
 export const cappedHitChance = (raw) => combine({ rule: HIT_RULES.capped, parts: { raw }, compute: ({ raw: percent }) => Math.min(percent, HIT_CAP) })
 
 // The chance one warhead has on a whole-number roll, in percent, from a capped chance result: rounded down, with a tolerance for the last binary digit of a product such as 50 x 1.4.
-export const rollHitChance = (capped) => combine({ rule: HIT_RULES.roll, parts: { capped }, compute: ({ capped: percent }) => Math.floor(percent + ROLL_TOLERANCE) })
+const rollHitChance = (capped) => combine({ rule: HIT_RULES.roll, parts: { capped }, compute: ({ capped: percent }) => Math.floor(percent + ROLL_TOLERANCE) })
 
 // The expected warhead hits of one missile from a chance result in percent (capped or whole-number): the warheads times the chance, each warhead rolling alone. Nothing for the missile being shot down is applied.
 export const expectedWarheadHits = ({ chance, warheads }) => {
@@ -266,9 +266,9 @@ export const targetSpeedForChance = ({ missile, chance, jammer = 0, modifier = 1
   return combine({ rule, parts: { effect }, compute: ({ effect: multiplier }) => (speed * SPEED_SCALE * tactical * Math.max(guidance, 1) * multiplier) / percent, inputs: { present: [MISSILE_SPEED, GUIDANCE, MODIFIER] }, assumptions: [`a tactical modifier of ${tactical}`, `a hit chance of ${percent}%`] })
 }
 
-export const TARGET_SPEEDS = Object.freeze([0, 1000, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000])
+const TARGET_SPEEDS = Object.freeze([0, 1000, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000])
 
-export const JAMMER_STRENGTHS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15])
+const JAMMER_STRENGTHS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15])
 
 // The steps of a curve with the entered value among them, in order, each once; a value that is not a number it leaves out.
 const withEntered = (steps, value, minimum) => {

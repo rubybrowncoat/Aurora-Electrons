@@ -6,7 +6,7 @@ import { STATUS, envelope, getRule, isAvailable, ofRule, registerRule, unavailab
 // The Designed page's component tables: which columns each research category shows, the figures derived from a component's stored values, and the tags a name carries. Columns are { text, value, numeric, format(item, f), note?(item, f), title?(item, f), none?(item), hint?, perHS?, compareOnly?, better?, skipZero?, showZero?, needs?, rule? }: `value` is the item key the table sorts by, `format` the cell's text and `note` a second line under it, `title` a tooltip, `none` marks a cell that reads "—" because the design has no such figure, `perHS` a column the table shows only when the page's per-hull-space toggle is on (Compare always has it), `compareOnly` a figure only Compare shows, `better` the side of the figure that is the better one (`'high'` or `'low'`, left out when neither is), `skipZero` that a zero is no value, so it takes no part in best and worst, `showZero` that a zero is a figure and reads 0, `needs` the other item keys the cell's text reads (a missing one makes the cell unknown), and `rule` the registered rule of a conversion the whole column makes, which its header marks. A cell whose figure or input is not stored reads "—" with an unavailable mark, which tells it from a design that has none. `f` is `{ count }`, the page's number formatter.
 
 export const TONS_PER_HULL_SPACE = 50
-export const TONS_PER_MSP = 2.5
+const TONS_PER_MSP = 2.5
 const KELVIN_TO_CELSIUS = 273
 
 export const HIGH = 'high'
@@ -608,7 +608,7 @@ const GAUSS_NOTE = 'A gauss cannon fires its shots every 5 seconds. Its range is
 
 export const categoryNote = (categoryId) => (categoryId === 39 ? GAUSS_NOTE : BEAM_CATEGORY_IDS.includes(categoryId) ? BEAM_NOTE : CATEGORY_NOTES[categoryId] || '')
 
-export const isCommercial = (item) => (item.ComponentTypeID === JUMP_DRIVE_TYPE_ID ? item.SpecialFunction === COMMERCIAL_JUMP_FUNCTION : !item.MilitarySystem)
+const isCommercial = (item) => (item.ComponentTypeID === JUMP_DRIVE_TYPE_ID ? item.SpecialFunction === COMMERCIAL_JUMP_FUNCTION : !item.MilitarySystem)
 
 // Every component read from the save, with the figures its category derives from the stored values.
 export const augmentComponent = (component) => {
@@ -689,7 +689,7 @@ export const augmentSpecies = (species) => {
 }
 
 // Whether a component can be mounted on a class, which a missile type or a species cannot.
-export const isMountable = (item) => item.CategoryID !== MISSILE_CATEGORY_ID && item.CategoryID !== SPECIES_CATEGORY_ID
+const isMountable = (item) => item.CategoryID !== MISSILE_CATEGORY_ID && item.CategoryID !== SPECIES_CATEGORY_ID
 
 // What marks a design beyond its kind. Every ship component is military or commercial: the name's second line names only a commercial one, as the row's icon tells them apart, and `role` names a military one too.
 export const tagsOf = (item, { role = false } = {}) => {

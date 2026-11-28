@@ -15,10 +15,10 @@ const isCount = (value) => isNumber(value) && value >= 0
 const SLOTS = ['ComponentA', 'ComponentB', 'ComponentC', 'ComponentD']
 
 // The symbol types a template can set, by the value the save stores (the game's own order); 0 is Auto.
-export const SYMBOL_TYPES = Object.freeze(['Auto', 'Headquarters', 'Infantry', 'Armour', 'Mechanised Infantry', 'Artillery', 'Air Defence', 'Supply', 'Engineer', 'Geosurvey', 'Xenoarchaeology', 'Decontamination', 'Surface to Orbit', 'Static Defence', 'Generic', 'Motorised Infantry', 'Airborne Infantry', 'Air Assault Infantry', 'Marine Infantry', 'Mountain Infantry', 'Special Forces', 'Security', 'Armoured Cavalry', 'Reconnaissance', 'Anti-Armour', 'Self-Propelled Artillery', 'Rocket Artillery', 'Forward Observer', 'Military Police'])
+const SYMBOL_TYPES = Object.freeze(['Auto', 'Headquarters', 'Infantry', 'Armour', 'Mechanised Infantry', 'Artillery', 'Air Defence', 'Supply', 'Engineer', 'Geosurvey', 'Xenoarchaeology', 'Decontamination', 'Surface to Orbit', 'Static Defence', 'Generic', 'Motorised Infantry', 'Airborne Infantry', 'Air Assault Infantry', 'Marine Infantry', 'Mountain Infantry', 'Special Forces', 'Security', 'Armoured Cavalry', 'Reconnaissance', 'Anti-Armour', 'Self-Propelled Artillery', 'Rocket Artillery', 'Forward Observer', 'Military Police'])
 
 // The echelons a template can set, by the value the save stores; 0 is Auto, 1 no echelon.
-export const ECHELONS = Object.freeze(['Auto', 'None', 'Team', 'Squad', 'Section', 'Platoon', 'Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army'])
+const ECHELONS = Object.freeze(['Auto', 'None', 'Team', 'Squad', 'Section', 'Platoon', 'Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army'])
 
 // The roles of a formation, by the value of the game's role enumeration.
 export const ROLES = Object.freeze(['Generic (tentative)', 'Ground attack', 'Ground artillery', 'Ground anti-aircraft', 'Ground defence', 'Engineering', 'Survey', 'Planetary defence', 'Xenoarchaeology', 'Ground logistics', 'Decontamination'])
@@ -77,7 +77,7 @@ registerRule({
 const enumSetting = (stored, labels) => (isNumber(stored) ? { value: stored, label: Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null, auto: stored === 0 } : null)
 
 // The naming a template stores, as { themeId, theme: { id, name, listed } | null, random, mode, names }: `themeId` is the stored theme (null when not stored), `theme` the catalogue row the game uses for it (the stored theme, or the name-plus-number theme when the catalogue has no row of that id: `listed` is then false), `random` whether names are drawn at random (null when not stored), `mode` 'numbered' or 'themed' by the theme the game uses and `names` how many names that theme lists (null when the names are not read). `themes` is the catalogue by theme id, `counts` the names of each theme.
-export const namingOf = (row, themes, counts) => {
+const namingOf = (row, themes, counts) => {
   const themeId = isNumber(row.NameThemeID) ? row.NameThemeID : null
   const random = isNumber(row.RandomFormationNameFromTheme) ? row.RandomFormationNameFromTheme === 1 : null
 
@@ -274,7 +274,7 @@ export const roleOf = (parts) => {
 }
 
 // The symbol id the elements give a formation whose template leaves it on Auto (`partsOf` with the symbol's needs): nothing is generic, headquarters units above half of the total headquarters, then the kinds in the game's order.
-export const autoSymbolOf = (parts) => {
+const autoSymbolOf = (parts) => {
   const sums = tonnage(parts, (part) => part.stoClass === true)
 
   if (sums.total === 0) {
@@ -589,7 +589,7 @@ const echelonText = (result) => {
 }
 
 // How a template's naming reads: the theme and how its names are chosen.
-export const namingText = (template) => {
+const namingText = (template) => {
   if (template.state === 'none') {
     return 'Naming: no original template, so none'
   } else if (template.state === 'missing') {

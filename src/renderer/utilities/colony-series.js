@@ -132,7 +132,7 @@ export const saveEntries = (settings, campaignId, RaceID, change) => {
 // ---- Reading a save ------------------------------------------------------------------------------------------------
 
 // The statement that reads the chosen colonies of a game: the row of each, if the save has one, with its owner and body to tell whether it is still the colony that was chosen.
-export const colonySql = (GameID, ids) => `select FCT_Population.PopulationID, FCT_Population.RaceID, FCT_Population.SystemBodyID, ${FIGURES.map(([, column]) => `FCT_Population.${column}`).join(', ')} from FCT_Population where FCT_Population.GameID = ${Number(GameID)} and FCT_Population.PopulationID in (${ids.map(Number).join(', ')})`
+const colonySql = (GameID, ids) => `select FCT_Population.PopulationID, FCT_Population.RaceID, FCT_Population.SystemBodyID, ${FIGURES.map(([, column]) => `FCT_Population.${column}`).join(', ')} from FCT_Population where FCT_Population.GameID = ${Number(GameID)} and FCT_Population.PopulationID in (${ids.map(Number).join(', ')})`
 
 // What one pass takes of the colonies of a race: { ids, rows } or, when the read failed, { ids, failed: error }. The failure is kept, not thrown, so the empire snapshot of the pass does not fail with it.
 export const readColonies = async (database, { GameID, ids }, options = {}) => {
