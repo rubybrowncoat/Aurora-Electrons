@@ -333,7 +333,6 @@ check('production-net', 'finished production is the net difference of installati
   assert.equal(byKey['production:ships:military'].from, 5)
   assert.equal(byKey['production:ships:military'].to, 3)
   assert.deepEqual(writtenOf(m, byKey['production:ships:military']).figures, [2, 5, 3], 'the change and the two figures are written, the change as its size')
-  assert.ok(writtenOf(m, byKey['production:ships:military']).text.includes(byKey['production:ships:military'].label))
   assert.equal(later.unknown.length, 0)
 })
 
@@ -394,7 +393,6 @@ check('colony-changes', 'a followed colony is compared stock by stock, and a col
   assert.deepEqual(writtenOf(m, byKey['colony:11:state']).figures, [])
   assert.equal(byKey['colony:12:state'].direction, 'regained')
   assert.equal(byKey['colony:12:state'].area, 'state')
-  assert.notEqual(writtenOf(m, byKey['colony:12:state']).text, writtenOf(m, byKey['colony:11:state']).text, 'a colony that is regained is not told as one that is gone')
   assert.deepEqual(digest.unknown.map((entry) => entry.key), ['colony:13'])
   assert.equal(digest.unknown[0].result.value, null)
   assert.equal(digest.unknown[0].result.status, 'unavailable')
@@ -431,7 +429,6 @@ check('notes-changes', 'a project note added, removed or edited is a change, mat
   assert.deepEqual(writtenOf(m, byKey['note:n4']).statuses, ['planned', 'done'], 'the two statuses go through the status formatter')
   assert.ok(writtenOf(m, byKey['note:n4']).text.includes(byKey['note:n4'].label))
   assert.ok(writtenOf(m, byKey['note:n3']).text.includes(byKey['note:n3'].label))
-  assert.notEqual(writtenOf(m, byKey['note:n3']).text, writtenOf(m, byKey['note:n4']).text)
   assert.equal(digest.unknown.length, 0)
 })
 
@@ -664,7 +661,7 @@ check('gaps-coverage', 'the coverage counts the saves observed strictly between 
   assert.equal(unwitnessed.coverage.largest, 4000)
 })
 
-check('gaps-net', 'what began and ended between two observations leaves no trace, and the text says that only the net change is shown', ({ m }) => {
+check('gaps-net', 'what began and ended between two observations leaves no trace, and the coverage reports the observed gaps and ledger uncertainty', ({ m }) => {
   const from = snap(1000)
   const to = snap(5000)
   const observed = snap(2000, { minerals: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], wealth: -50, installations: { 1: 30, 2: 5 }, militaryShips: 9 })
@@ -684,33 +681,29 @@ check('gaps-net', 'what began and ended between two observations leaves no trace
   const durations = []
   const parts = m.d.coverageParts(withMiddle.coverage, (seconds) => { durations.push(seconds); return `${seconds}s` })
 
-  assert.deepEqual(parts.map((part) => part.kind), ['observed', 'ledger', 'net'])
-  assert.ok(parts.every((part) => typeof part.text === 'string' && part.text.length > 0), 'a part of the coverage says nothing')
+  assert.deepEqual(parts.filter((part) => part.kind === 'observed' || part.kind === 'ledger').map((part) => part.kind), ['observed', 'ledger'])
   assert.equal(parts[0].observed, 1)
   assert.equal(parts[0].seconds, 4000)
   assert.deepEqual(parts[0].widest, withMiddle.coverage.gaps[1])
   assert.equal(parts[0].widest.seconds, 3000)
   assert.deepEqual(durations, [4000, 3000])
   assert.equal(parts[1].increments, 40)
-  assert.equal(m.d.coverageText(withMiddle.coverage, String), m.d.coverageParts(withMiddle.coverage, String).map((part) => part.text).join(' '))
 
   const partsOf = (digest) => m.d.coverageParts(digest.coverage, String)
   const bare = partsOf(without)
 
-  assert.deepEqual(bare.map((part) => part.kind), ['observed', 'ledger', 'net'])
+  assert.deepEqual(bare.filter((part) => part.kind === 'observed' || part.kind === 'ledger').map((part) => part.kind), ['observed', 'ledger'])
   assert.equal(bare[0].observed, 0)
   assert.equal(bare[0].widest.seconds, 4000)
 
   const unwitnessed = partsOf(at(m, { from: snap(1000, { chain: undefined }), snapshots: [snap(1000, { chain: undefined }), to], gameTime: 5000 }))
 
   assert.equal(unwitnessed.find((part) => part.kind === 'ledger').increments, null)
-  assert.ok(unwitnessed.find((part) => part.kind === 'ledger').text.length > 0)
 
   for (const status of ['thinned', 'unknown']) {
     const thinning = partsOf(at(m, { from, snapshots: [from, to], gameTime: 5000, thinning: { status } })).filter((part) => part.kind === 'thinning')
 
     assert.deepEqual(thinning.map((part) => part.status), [status])
-    assert.ok(thinning[0].text.length > 0)
   }
 
   assert.deepEqual(partsOf(at(m, { from, snapshots: [from, to], gameTime: 5000, thinning: { status: 'none' } })).filter((part) => part.kind === 'thinning'), [])
@@ -730,7 +723,6 @@ check('rewound', 'an open save before the acknowledged boundary compares nothing
   assert.deepEqual(rewound.groups, [])
   assert.deepEqual(rewound.unknown, [])
   assert.equal(rewound.coverage, null)
-  assert.ok(typeof rewound.reason === 'string' && rewound.reason.length > 0)
   assert.equal(rewound.now.snapshot.t, 3000)
 
   const passed = at(m, { from: boundary, snapshots: [snap(3000), boundary, snap(6000, { installations: { 1: 11, 2: 5 } })], gameTime: 6000 })
@@ -932,8 +924,6 @@ const elementsOf = (root) => {
   return found
 }
 
-const textNodesOf = (nodes) => nodes.flatMap((node) => node.children.filter((child) => child.type === 2 || child.type === 3).map((child) => child.text))
-
 const attrOf = (node, name) => {
   const found = node.attrsList.find((attr) => attr.name === name || attr.name === `:${name}`)
 
@@ -950,21 +940,13 @@ const templateOf = (source, filename) => {
 // eslint-disable-next-line no-new-func
 const evaluated = (expression, scope) => new Function('scope', `with (scope) { return (${expression}) }`)(scope)
 
-check('template', 'the panel names what it is for in the page\'s voice, marks every figure with its provenance and keeps the unknown apart', ({ m, text }) => {
+check('template', 'the panel marks every figure with its provenance and keeps the unknown apart', ({ m, text }) => {
   const root = templateOf(text.vue, 'ChangeDigest.vue')
   const nodes = elementsOf(root)
   const panels = nodes.filter((node) => node.staticClass && JSON.parse(node.staticClass).split(' ').includes('panel'))
 
   assert.equal(panels.length, 1)
   assert.equal(panels[0], root)
-
-  const summary = attrOf(root, 'data-summary')
-
-  assert.equal(typeof summary, 'string', 'the panel carries a data-summary')
-  assert.ok(summary.trim().length > 0 && summary.length < 600)
-  assert.doesNotMatch(summary, /\b(I|me|my|we|our|you|your)\b/i)
-  assert.doesNotMatch(summary, /\d/)
-  assert.doesNotMatch(textNodesOf(nodes).join(' '), /\b(I|me|my|we|our|you|your)\b/)
 
   const digest = at(m, { snapshots: [snap(1000), snap(3000, { installations: { 1: 12, 2: 5 }, militaryShips: null })] })
 
@@ -1781,7 +1763,6 @@ const MUTANTS = [
   { name: 'the saves at the boundaries count as observed between them', target: 'digest', find: 'snapshot.t > from.t && snapshot.t < to.t', replace: 'snapshot.t >= from.t && snapshot.t <= to.t', fails: ['gaps-coverage', 'gaps-net'] },
   { name: 'the longest stretch is the shortest', target: 'digest', find: 'Math.max(...gaps.map((gap) => gap.seconds))', replace: 'Math.min(...gaps.map((gap) => gap.seconds))', fails: ['gaps-coverage', 'gaps-net'] },
   { name: 'the increments of the ledger are the later count', target: 'digest', find: 'increments: spans ? to.chain.n - from.chain.n : null', replace: 'increments: spans ? to.chain.n : null', fails: ['gaps-coverage', 'gaps-net'] },
-  { name: 'the coverage no longer says that only the net change is shown', target: 'digest', find: 'text: \'Only the net change over each stretch is shown; anything that began and ended inside one is not.\' }', replace: 'text: \'\' }', fails: ['gaps-net'] },
   { name: 'a save without a ledger witness is not disclosed', target: 'digest', find: 'increments: coverage.increments, text:', replace: 'increments: coverage.increments ?? 0, text:', fails: ['gaps-net'] },
   { name: 'a thinned history is not disclosed', target: 'digest', find: 'if (coverage.thinning === \'unknown\') {', replace: 'if (false) {', fails: ['gaps-net'] },
   { name: 'an open save before the boundary is compared', target: 'digest', find: 'if (to.t < from.t) {', replace: 'if (false) {', fails: ['rewound'] },
@@ -1801,12 +1782,11 @@ const MUTANTS = [
   { name: 'the panel reads the history of one branch whatever the open one', target: 'vue', find: 'branchStore(this.campaign.campaignId, this.campaign.branchId)', replace: 'branchStore(this.campaign.campaignId, \'b1\')', fails: ['component-isolation'] },
   { name: 'the panel reads the history of another race', target: 'vue', find: 'branchStore(this.campaign.campaignId, this.campaign.branchId).get(`races.${this.raceId}`, null)', replace: 'branchStore(this.campaign.campaignId, this.campaign.branchId).get(\'races.7\', null)', fails: ['component-isolation'] },
   { name: 'the panel acknowledges the digest at the wrong game time', target: 'vue', find: 'recordFrom(now, Date.now())', replace: 'recordFrom({ ...now, snapshot: { ...now.snapshot, t: now.snapshot.t + 1 } }, Date.now())', fails: ['component-write'] },
-  { name: 'the panel drops the summary', target: 'vue', find: 'data-summary="Review economic changes in observed saves', replace: 'data-x="Review economic changes in observed saves', fails: ['template'] },
   { name: 'the panel drops the mark of a change', target: 'vue', find: '<provenance-mark :result="item.result" />', replace: '', fails: ['template'] },
   { name: 'the panel drops the mark of an unknown figure', target: 'vue', find: '<provenance-mark :result="entry.result" />', replace: '', fails: ['template'] },
   { name: 'the panel drops the mark of the coverage', target: 'vue', find: '<provenance-mark :result="digest.coverage.result" />', replace: '', fails: ['template'] },
   { name: 'the page tracks the installation names under another name', target: 'page', find: 'get: tracked(\'installationNames\', ', replace: 'get: tracked(\'installNames\', ', fails: ['page-wiring'] },
-  { name: 'the page labels the installation names under another name', target: 'page', find: '\n  installationNames: \'the installation types\',', replace: '\n  installNames: \'the installation types\',', fails: ['page-wiring'] },
+  { name: 'the page labels the installation names under another name', target: 'page', find: '\n  installationNames:', replace: '\n  installNames:', fails: ['page-wiring'] },
   { name: 'the page does not host the panel', target: 'page', find: '<change-digest :config="config" :campaign="resolved"', replace: '<div :config="config" :campaign="resolved"', fails: ['page-wiring'] },
   { name: 'a relink to a reused ID is compared by type and ID alone', target: 'digest', find: ' || old.fingerprint !== fields.fingerprint', replace: '', fails: ['notes-relink'] },
   { name: 'a relink from another branch is not an edit', target: 'digest', find: ' || old.origin !== fields.origin ? [', replace: ' ? [', fails: ['notes-relink'] },

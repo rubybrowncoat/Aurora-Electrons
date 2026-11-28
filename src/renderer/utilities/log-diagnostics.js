@@ -8,7 +8,7 @@ import { categoryOfType } from './event-triage'
 import { isKnownNumber } from './math'
 import { envelope, failureWords, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The event types the checklist watches, all of the Combat category of utilities/event-triage.js (scripts/check-event-triage.js holds each to the export of DIM_EventType), with the icon the log shows for the type. `group` is 'fire' or 'boarding'. None of them says why an interval stalls.
 export const WATCHED = Object.freeze([
@@ -93,7 +93,7 @@ registerRule({
   units: 'event types',
   verification: 'confirmed',
   structure: ['DIM_EventType.EventTypeID'],
-  note: 'Whether the open save\'s event table lists a watched type. A type the table lacks may not exist in the save\'s game version, so no row of it is not an observation of anything.',
+  note: 'Whether the open save\'s event table lists a watched type. A type the table lacks may not exist in the save\'s game version, so finding no row of that type means nothing.',
 })
 
 registerRule({
@@ -102,7 +102,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: [],
-  note: 'The checklist reads no ship, fleet or boarding-party state. The sample save has no table of boarding parties, and the fire-control tables are not read for this checklist.',
+  note: 'The checklist does not read ships, fleets, boarding parties, or fire-control tables.',
 })
 
 // ---- Reading --------------------------------------------------------------------------------------------------------
@@ -119,7 +119,7 @@ export const readHiddenTypes = async (database, GameID, RaceID) => {
 }
 
 // The watched types the save's event table lists, as a Set, or null when the table could not be read.
-export const readListedTypes = async (database) => {
+const readListedTypes = async (database) => {
   try {
     const [rows] = await database.query(`select DIM_EventType.EventTypeID from DIM_EventType where DIM_EventType.EventTypeID in (${WATCHED.map((entry) => entry.type).join(', ')})`)
 

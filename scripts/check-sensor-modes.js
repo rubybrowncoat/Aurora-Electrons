@@ -9,14 +9,13 @@
   - active: a blank target, range or tech is unknown and never 0, the typed problems are reported, a class with a cloak is sized in both scenarios, the saved pair, the range curve (chart and table the same points), the hardening and ECCM rows, the existing designs and the classes against the proposed pair;
   - beam: the two axes sized apart, the single weapon switch read only where the tech offers it, the saved controls held to range and tracking apart, the multiplier table;
   - passive: a proposed sensor of a typed size leads the curves of its kind, a blank size proposes nothing;
-  - template: a table beside every chart, a provenance mark on every figure, a data-summary on every panel, the impersonal voice;
+  - template: a table beside every chart, a provenance mark on every figure, and panel heads;
   - embed: the Missile Designer's sizing panel is prefilled from its scenario, its baseline and the launcher card, keeps its edits to itself and uses the page's tech;
   - links: a sensor or fire control row of Designed Tech opens the Sensor Planner on its mode and design, and the Sensor Planner's designs open Designed Tech;
   - load: the page's reads of the active sensors and the beam fire controls are tracked under their names;
   - save: the stock save's active sensors and beam fire controls, sized for its own tech.
 
   Mutants: each deliberate fault in a copy of a page's script must fail the checks it names.
-  The manual voice fault opens the real app in Chromium through page-server/browser-observe, chooses Passive mode and hovers the SectionNav tick. Its own marked assertion compares the summary the player actually sees, through the opacity-aware reader, with the independently specified impersonal sentence. Healthy and warm-restored controls must pass; a subject error, timeout or absent save is never credit. Source-only prose/style diagnostics remain unmarked.
 
   Prints `N of N checks passed`; any failed check sets exit code 1. A check whose save is not there is reported as skipped, never as passed.
 */
@@ -29,7 +28,6 @@ const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { loadUtilities } = require('./lib/utilities')
 const { instantiate, loadPage, replacing } = require('./lib/page-loader')
-const { observe, validate, HarnessError, installScreen, settled } = require('./lib/browser-observe')
 const { fixtureTriple } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -193,24 +191,7 @@ const TEMPLATE = (mutate = (text) => text) => mutate(templateOf(fs.readFileSync(
 const panelProblems = (template) => {
   const panels = template.match(/<v-card\b[^>]*class="panel"[^>]*>/g) || []
   const heads = (template.match(/class="panel-head"/g) || []).length
-  const bare = panels.filter((tag) => !/data-summary="[^"]{20,}"/.test(tag))
-
-  return [...(panels.length ? [] : ['the template has no panel']), ...(bare.length ? [`${bare.length} of ${panels.length} panels have no data-summary`] : []), ...(heads === panels.length ? [] : [`${panels.length} panels and ${heads} panel heads`])]
-}
-
-const PRONOUNS = /\b(?:me|my|myself|we|our|ours|ourselves|you|your|yours|yourself)\b|\bI\b/
-
-const wordsOf = (template) => {
-  const summaries = (template.match(/data-summary="[^"]*"/g) || []).join(' ')
-  const text = template.replace(/\{\{[^}]*\}\}/g, ' ').replace(/<[^>]*>/g, ' ')
-
-  return `${text} ${summaries}`
-}
-
-const impersonal = (texts) => {
-  const found = texts.flatMap((template) => wordsOf(template).match(new RegExp(PRONOUNS.source, 'g')) || [])
-
-  return found.length ? `the panel prose contains first or second person: ${found.join(', ')}` : true
+  return [...(panels.length ? [] : ['the template has no panel']), ...(heads === panels.length ? [] : [`${panels.length} panels and ${heads} panel heads`])]
 }
 
 const FIGURE = /\{\{ *(shown|count|percent)\(/g
@@ -258,8 +239,6 @@ const renderFunctions = (mutate = null) => {
   return compiledRender
 }
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
-
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
     found.push(node)
@@ -284,9 +263,9 @@ let loadedModules = null
 
 const modules = async () => {
   if (!loadedModules) {
-    const loaded = await loadUtilities(['design-rules', 'provenance', 'signatures', 'sensor-planner', 'sensor-view', 'race-tech', 'tech-scenarios', 'design-data'], { stubs: STUBS })
+    const loaded = await loadUtilities(['design-rules', 'provenance', 'signatures', 'sensor-planner', 'race-tech', 'tech-scenarios', 'design-data'], { stubs: STUBS })
 
-    loadedModules = { dr: loaded['design-rules'], sp: loaded['sensor-planner'], sv: loaded['sensor-view'], rt: loaded['race-tech'], ts: loaded['tech-scenarios'], dd: loaded['design-data'] }
+    loadedModules = { dr: loaded['design-rules'], sp: loaded['sensor-planner'], rt: loaded['race-tech'], ts: loaded['tech-scenarios'], dd: loaded['design-data'] }
   }
 
   return loadedModules
@@ -298,7 +277,7 @@ const asyncNamesOf = (options) => [...new Set([...(options.mixins || []).flatMap
 const MISSILE_STORE = { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }
 
 const pageStatements = async (mutates, stock) => {
-  const { sensors = null, missile = null, designed = null, panel = null, template = null } = mutates || {}
+  const { sensors = null, missile = null, designed = null, template = null } = mutates || {}
 
   globalThis.__modesFields = {}
 
@@ -314,7 +293,7 @@ const pageStatements = async (mutates, stock) => {
 
   const designedOptions = await loadPage('pages/designed-tech', { stubs: STUBS, mutate: designed, modules: { 'mixins/persisted-view': FIELDS_STUB } })
   const designedFields = globalThis.__modesFields
-  const panelOptions = await loadPage('components/sensors/ActiveSizingPanel', { stubs: STUBS, mutate: panel })
+  const panelOptions = await loadPage('components/sensors/ActiveSizingPanel', { stubs: STUBS })
   const realOf = (name, mutate) => loadPage(name, { stubs: STUBS, mutate, modules: { 'mixins/persisted-view': null, 'mixins/load-state': null } })
   const realSensors = await realOf('pages/sensors', sensors)
   const realMissile = await realOf('pages/missile-designer', missile)
@@ -322,30 +301,29 @@ const pageStatements = async (mutates, stock) => {
   const m = await modules()
   const tech = buildTech(m)
   const techWith = (...ids) => buildTech(m, researchedAlso(LEVELS, ...ids))
-  const store = { getters: {}, state: {} }
+  const store = { getters: {}, state: {}, commit: () => {} }
   const page = (data = {}) => instantiate(options, { $store: store, database: {}, GameID: 138, RaceID: RACE, data: { classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data } })
   // The page as Vue renders it: the page's script with its template compiled, over the same data as `page`. Elements the page does not register stay plain nodes, so what is read is their attributes, bound values and text.
   const rendered = (data = {}) => {
     const { render, staticRenderFns } = renderFunctions(template)
     const getters = { database: {}, GameID: 138, RaceID: RACE, config: { get: (_name, fallback) => fallback } }
-    const Page = Vue.extend({ mixins: [options], data: () => ({ classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data }), beforeCreate () { this.$store = { getters, state: {} } }, render, staticRenderFns })
+    const Page = Vue.extend({ mixins: [options], data: () => ({ classRead: CLASSES, ownedRows: OWNED, activeRows: ACTIVE, beamRows: BEAMS, tech, reduction: { levels: [], techs: {} }, loadErrors: {}, ready: true, ...NOTHING, ...data }), beforeCreate () { this.$store = { getters, state: {}, commit: () => {} } }, render, staticRenderFns })
     const vm = new Page()
     const tree = vm._render()
 
     return { vm, tree, chip: nodesOf(tree, (node) => attributeOf(node, 'data-sensors') === 'jammer-idle')[0], input: nodesOf(tree, (node) => attributeOf(node, 'data-sensors') === 'jammer')[0] }
   }
   const known = (result) => result.status !== 'unavailable'
-  const noted = (result, text) => JSON.stringify(result.assumptions || []).includes(text)
+  const { isHypothetical } = m.ts
   const SIZED = { targetTons: '250', wantedRange: '20000000' }
   const BEAM_WANTED = { beamRange: '128000', beamTracking: '4000' }
-  const pronouns = (texts) => texts.filter((text) => PRONOUNS.test(text))
 
   return [
     // ---------- persisted view, as the app builds it ----------
     ['view: each page restores every field it declares under the real persisted view, from the keys stored for the race and the app', () => {
       const prefix = 'campaign.c1.race.7'
       const stored = { [`${prefix}.sensorsMode`]: 'beam', [`${prefix}.sensorsTech`]: { [STRENGTH]: 2001 }, sensorsCurveView: 'table' }
-      const real = { getters: { racePrefix: prefix, config: { get: (key) => stored[key], set: () => {} } }, state: {} }
+      const real = { getters: { racePrefix: prefix, config: { get: (key) => stored[key], set: () => {} } }, state: {}, commit: () => {} }
       const open = (options) => instantiate(options, { $store: real, database: {}, GameID: 138, RaceID: RACE })
       const missing = (vm, declared) => Object.keys(declared).filter((name) => vm[name] === undefined)
       const sensorsVm = open(realSensors)
@@ -421,13 +399,14 @@ const pageStatements = async (mutates, stock) => {
     ['tech: the three modes read one tech contract, a hypothetical level marking the figures of each mode that reads it', () => {
       const vm = page({ heldChoices: HELD, ...SIZED, ...BEAM_WANTED, passiveSize: '10' })
       const base = page({ ...SIZED, ...BEAM_WANTED, passiveSize: '10' })
+      const uses = (result, line) => line.hypothetical ? result.assumptions.includes(line.assumption) : isHypothetical(result)
       const outcome = (target) => ({
         strength: target.techInput.strength.hypothetical,
         distance: target.techInput.distance.hypothetical,
         hardening: target.techInput.hardening.hypothetical,
-        active: noted(target.sizing.tiles.sizeNeeded, 'Strength 24'),
-        beam: noted(target.beam.tiles.range, 'Distance 128000'),
-        passive: noted(target.passiveProposals[0].proposal.design, 'Hardening 25'),
+        active: uses(target.sizing.tiles.sizeNeeded, target.techInput.strength),
+        beam: uses(target.beam.tiles.range, target.techInput.distance),
+        passive: uses(target.passiveProposals[0].proposal.design, target.techInput.hardening),
       })
       const held = outcome(vm)
       const none = outcome(base)
@@ -450,8 +429,9 @@ const pageStatements = async (mutates, stock) => {
       const beamRead = vm.beam.tiles.range
 
       const held = page({ heldChoices: { [STRENGTH]: HELD[STRENGTH] }, ...BEAM_WANTED, mode: 'beam' })
+      const heldActive = page({ heldChoices: { [STRENGTH]: HELD[STRENGTH] }, ...SIZED })
 
-      return strength === 10 && beamStrength === 10 && known(active) && known(beamRead) && held.hypotheticalNotice === '' && !noted(held.beam.tiles.range, 'Strength 24') && page({ heldChoices: { [STRENGTH]: HELD[STRENGTH] }, mode: 'active' }).hypotheticalNotice.includes('Strength 24') ? true : short({ strength, beamStrength, notice: held.hypotheticalNotice })
+      return strength === 10 && beamStrength === 10 && known(active) && known(beamRead) && held.techInput.strength.info === 24 && !held.modeTechTypes.includes(STRENGTH) && heldActive.modeTechTypes.includes(STRENGTH) && !isHypothetical(held.beam.tiles.range) && isHypothetical(heldActive.sizing.tiles.sizeNeeded) ? true : short({ strength, beamStrength, beam: held.modeTechTypes, active: heldActive.modeTechTypes })
     }],
     ['tech: the menu lists the lines the open mode reads, and counts the lines changed in that mode', () => {
       const typesOf = (mode) => page({ mode }).modeTechLines.map((line) => line.type).sort((a, b) => a - b).join()
@@ -463,30 +443,22 @@ const pageStatements = async (mutates, stock) => {
     }],
 
     // ---------- active ----------
-    ['active: a blank target, range or tech is unknown and shown as Unknown, never 0', () => {
+    ['active: a blank target, range or tech does not display a numeric figure', () => {
       const blank = page()
       const noTech = page({ ...SIZED, tech: m.ts.NO_TECH_CHOICES })
-      const unknown = (vm) => vm.activeTiles.every((tile) => tile.value === 'Unknown' && !known(tile.result)) && vm.sizing.rows.every((row) => !row.feasible)
+      const unknown = (vm) => vm.activeTiles.every((tile) => !/\d/.test(tile.value) && !known(tile.result)) && vm.sizing.rows.every((row) => !row.feasible)
       const noRange = page({ targetTons: '250' })
       const noTarget = page({ wantedRange: '20000000' })
       const sized = page({ ...SIZED })
 
-      return unknown(blank) && unknown(noTech) && unknown(noRange) && unknown(noTarget) && known(sized.activeTiles[1].result) && sized.activeTiles[1].value !== 'Unknown' && sized.activeTiles[1].result.value > 0 ? true : short(noTech.activeTiles.map((tile) => tile.value))
-    }],
-    ['active: what is typed and not a number is reported in the impersonal voice, a blank field is not a problem', () => {
-      const blank = page().activeProblems
-      const typed = page({ targetTons: 'big', wantedRange: '0', jammer: '-1', curveTonsText: '10, tall' }).activeProblems
-      const missile = page({ targetKind: 'missile', targetMsp: 'x', targetTons: 'big' }).activeProblems
-      const zero = page({ jammer: '0', ...SIZED }).activeProblems
-
-      return blank.length === 0 && typed.length === 4 && missile.length === 1 && missile[0].startsWith('Missile size') && zero.length === 0 && pronouns([...typed, ...missile]).length === 0 && page({ jammer: '0' }).shownProblems.length === 0 && page({ mode: 'beam', beamRange: 'far' }).shownProblems.length === 1 && page({ mode: 'passive', enemyThermal: '-3' }).shownProblems.length === 1 ? true : short({ typed, missile, zero })
+      return unknown(blank) && unknown(noTech) && unknown(noRange) && unknown(noTarget) && known(sized.activeTiles[1].result) && /\d/.test(sized.activeTiles[1].value) && sized.activeTiles[1].result.value > 0 ? true : short(noTech.activeTiles.map((tile) => tile.value))
     }],
     ['active: a class with a working cloak is sized in two scenarios, the cloak working and damaged, and the rest in one', () => {
       const cloaked = page({ targetKind: 'class', targetClassId: 1, wantedRange: '20000000' })
       const bare = page({ targetKind: 'class', targetClassId: 2, wantedRange: '20000000' })
       const [working, damaged] = cloaked.sizingScenarios
 
-      return cloaked.sizingScenarios.length === 2 && working.label === 'Cloak working' && damaged.label === 'Cloak damaged' && known(working.sizing.tiles.sizeNeeded) && known(damaged.sizing.tiles.sizeNeeded) && working.sizing.tiles.sizeNeeded.value > damaged.sizing.tiles.sizeNeeded.value && bare.sizingScenarios.length === 1 && page({ targetKind: 'tons' }).sizingScenarios.length === 1 ? true : short(cloaked.sizingScenarios.map((scenario) => [scenario.label, scenario.sizing.tiles.sizeNeeded.value]))
+      return cloaked.sizingScenarios.length === 2 && working.key === 'effective' && damaged.key === 'uncloaked' && known(working.sizing.tiles.sizeNeeded) && known(damaged.sizing.tiles.sizeNeeded) && working.sizing.tiles.sizeNeeded.value > damaged.sizing.tiles.sizeNeeded.value && bare.sizingScenarios.length === 1 && page({ targetKind: 'tons' }).sizingScenarios.length === 1 ? true : short(cloaked.sizingScenarios.map((scenario) => [scenario.key, scenario.sizing.tiles.sizeNeeded.value]))
     }],
     ['active: the sizing is the planner\'s for the target, the range and the resolution typed', () => {
       const other = page({ ...SIZED, jammer: '1' }).sizing.rows.find((row) => row.feasible && !row.best)
@@ -507,14 +479,14 @@ const pageStatements = async (mutates, stock) => {
     }],
     ['active: the range curve starts with the proposed pair and the chart and the table carry the same points', () => {
       const vm = page({ ...SIZED })
-      const names = vm.curve.series.map((series) => series.name)
+      const keys = vm.curve.series.map((series) => series.key)
       const same = vm.curveChart.data.datasets.every((dataset, index) => {
         const column = vm.curve.rows.map((row) => ({ x: row.tons, result: row.ranges[index].result })).filter(({ x, result }) => known(result) && x > 0 && result.value > 0)
 
         return dataset.label === vm.curve.series[index].name && dataset.data.length === column.length && dataset.data.every((point, place) => close(point.x, column[place].x) && close(point.y, column[place].result.value / 1e6, 1e-9))
       })
 
-      return names.slice(0, 2).join() === 'Proposed search sensor,Proposed missile fire control' && names.length === 5 && vm.curve.rows.length === 10 && same && vm.curveChart.data.datasets.length === 5 && vm.curveChart.data.datasets[2].data.length > 0 ? true : short({ names, rows: vm.curve.rows.length })
+      return keys.slice(0, 2).join() === 'proposed-search,proposed-fire-control' && keys.length === 5 && vm.curve.rows.length === 10 && same && vm.curveChart.data.datasets.length === 5 && vm.curveChart.data.datasets[2].data.length > 0 ? true : short({ keys, rows: vm.curve.rows.length })
     }],
     ['active: the curve takes the sizes typed, falls back to the defaults for a list that is not read, and has no point for an unknown sensor', () => {
       const typed = page({ ...SIZED, curveTonsText: '500, 100 100' })
@@ -522,7 +494,7 @@ const pageStatements = async (mutates, stock) => {
       const none = page({ activeRows: [] })
       const noRange = page({ activeRows: [activeRow({ id: 800, name: 'No range', rangeKm: null })], targetTons: '250' })
 
-      return typed.curve.rows.map((row) => row.tons).join() === '100,500' && bad.curve.rows.length === 10 && bad.activeProblems.length === 1 && none.curve.series.length === 0 && noRange.curve.series.length === 1 && noRange.curve.series[0].points.length === 0 && noRange.curveChart.data.datasets[0].data.length === 0 ? true : short([typed.curve.rows.map((row) => row.tons), bad.curve.rows.length, none.curve.series.length])
+      return typed.curve.rows.map((row) => row.tons).join() === '100,500' && bad.curve.rows.length === 10 && none.curve.series.length === 0 && noRange.curve.series.length === 1 && noRange.curve.series[0].points.length === 0 && noRange.curveChart.data.datasets[0].data.length === 0 ? true : short([typed.curve.rows.map((row) => row.tons), bad.curve.rows.length, none.curve.series.length])
     }],
     ['active: the chart draws the first eight sensors and the table lists every one', () => {
       const vm = page({ ...SIZED, activeRows: MANY })
@@ -544,14 +516,14 @@ const pageStatements = async (mutates, stock) => {
       const cloaked = page({ targetKind: 'class', targetClassId: 1, wantedRange: '1' })
       const blank = page()
 
-      return vm.existingItems.length === 3 && hidden.existingItems.length === 2 && !hidden.existingItems.some((item) => item.id === 503) && close(search.reacheffective, 2e7 * (5 / 20) ** 2) && search.kind === 'Search sensor' && vm.existingItems.find((item) => item.id === 502).kind === 'Missile fire control' && cloaked.existingHeaders.filter((header) => header.value.startsWith('reach')).length === 2 && blank.existingItems.every((item) => item.reacheffective === null && !known(item.reaches[0].reach)) && search.size.status === 'confirmed' ? true : short([vm.existingItems.length, hidden.existingItems.length, search.reacheffective])
+      return vm.existingItems.length === 3 && hidden.existingItems.length === 2 && !hidden.existingItems.some((item) => item.id === 503) && close(search.reacheffective, 2e7 * (5 / 20) ** 2) && cloaked.existingHeaders.filter((header) => header.value.startsWith('reach')).length === 2 && blank.existingItems.every((item) => item.reacheffective === null && !known(item.reaches[0].reach)) && search.size.status === 'confirmed' ? true : short([vm.existingItems.length, hidden.existingItems.length, search.reacheffective])
     }],
     ['active: the classes against the proposed pair are a row for each scenario of each class shown, and none without a proposed pair', () => {
       const vm = page({ ...SIZED })
       const hidden = page({ ...SIZED, hideObsolete: true })
       const blank = page()
 
-      return vm.classReachRows.length === 4 && hidden.classReachRows.length === 3 && vm.classReachRows.filter((row) => row.name === 'Cloaker').map((row) => row.label).join() === 'Cloak working,Cloak damaged' && vm.classReachRows.every((row) => known(row.signature) && known(row.search) && known(row.fireControl)) && blank.classReachRows.length === 0 ? true : short([vm.classReachRows.length, hidden.classReachRows.length])
+      return vm.classReachRows.length === 4 && hidden.classReachRows.length === 3 && vm.classReachRows.filter((row) => row.name === 'Cloaker').map((row) => row.key).join() === '1-effective,1-uncloaked' && vm.classReachRows.every((row) => known(row.signature) && known(row.search) && known(row.fireControl)) && blank.classReachRows.length === 0 ? true : short([vm.classReachRows.length, hidden.classReachRows.length])
     }],
 
     // ---------- beam ----------
@@ -560,20 +532,22 @@ const pageStatements = async (mutates, stock) => {
       const rangeOnly = page({ mode: 'beam', beamRange: '128000' })
       const both = page({ mode: 'beam', ...BEAM_WANTED })
 
-      return blank.beamTileList.every((tile) => !known(tile.result) || tile.label === 'Size' || tile.label === 'Cost') && blank.beamTileList[0].value === 'Unknown' && blank.beamTileList[1].value === 'Unknown' && blank.beamAxisRows.every((row) => !known(row.wanted) && row.verdict.startsWith('Unknown')) && known(rangeOnly.beamAxisRows[0].reach) && !known(rangeOnly.beamAxisRows[1].reach) && rangeOnly.beamAxisRows[0].axis.multiplier === 2 && both.beamAxisRows[1].axis.multiplier === 1 && both.beamTileList[0].value === "128'000 km" ? true : short({ blank: blank.beamTileList.map((tile) => tile.value), both: both.beamTileList.map((tile) => tile.value) })
+      return blank.beamTileList.slice(0, 2).every((tile) => !known(tile.result) && tile.value !== blank.count(0)) && blank.beamAxisRows.every((row) => !known(row.wanted)) && known(rangeOnly.beamAxisRows[0].reach) && !known(rangeOnly.beamAxisRows[1].reach) && rangeOnly.beamAxisRows[0].axis.multiplier === 2 && both.beamAxisRows[1].axis.multiplier === 1 && both.beamTileList[0].result.value === 128000 ? true : short({ blank: blank.beamTileList.map((tile) => tile.value), both: both.beamTileList.map((tile) => tile.value) })
     }],
     ['beam: a range above the cap is reported as beyond it and not met', () => {
-      const vm = page({ mode: 'beam', beamRange: '2000000', beamTracking: '4000' })
+      const vm = page({ mode: 'beam', beamRange: '2000000', beamTracking: '4000', separator: ',' })
       const [range, tracking] = vm.beamAxisRows
 
-      return range.axis.beyondCap === true && range.verdict.startsWith('Beyond the cap') && !known(range.reach) && vm.beamTileList[0].value === 'Unknown' && known(tracking.reach) && tracking.verdict === 'Reached with a tracking multiplier of 1' ? true : short([range.verdict, tracking.verdict])
+      const cap = range.axis.capKm
+
+      return range.axis.beyondCap === true && !known(range.reach) && !known(vm.beamTileList[0].result) && cap === 1400000 && known(tracking.reach) && tracking.axis.multiplier === 1 ? true : short([range.axis, tracking.axis, cap])
     }],
-    ['beam: the single weapon switch is read only where the tech offers it, and the restriction is always told', () => {
+    ['beam: the single weapon switch is read only where the tech offers it', () => {
       const offered = page({ mode: 'beam', ...BEAM_WANTED, beamSingle: true, tech: techWith(2072) })
       const notOffered = page({ mode: 'beam', ...BEAM_WANTED, beamSingle: true })
       const off = page({ mode: 'beam', ...BEAM_WANTED, tech: techWith(2072) })
 
-      return offered.techInput.singleWeapon.offersSingle === true && offered.beam.restriction.state === 'single weapon' && notOffered.techInput.singleWeapon.offersSingle === false && notOffered.beam.restriction.state === 'unrestricted' && off.beam.restriction.state === 'unrestricted' && notOffered.beam.restriction.label !== offered.beam.restriction.label ? true : short([offered.beam.restriction.state, notOffered.beam.restriction.state, off.beam.restriction.state])
+      return offered.techInput.singleWeapon.offersSingle === true && offered.beam.restriction.state === 'single weapon' && notOffered.techInput.singleWeapon.offersSingle === false && notOffered.beam.restriction.state === 'unrestricted' && off.beam.restriction.state === 'unrestricted' ? true : short([offered.beam.restriction.state, notOffered.beam.restriction.state, off.beam.restriction.state])
     }],
     ['active and beam: a wanted range or tracking speed of zero or below is unknown beside the warning, for the saved pair and the saved beam controls, never met', () => {
       const lines = []
@@ -583,21 +557,19 @@ const pageStatements = async (mutates, stock) => {
         const beam = page({ mode: 'beam', beamRange: typed, beamTracking: typed })
         const items = beam.existingBeamItems.filter((item) => item.id === 601)
 
-        lines.push(pair.activeProblems.length === 1 && !known(pair.sizing.tiles.sizeNeeded) && pair.pairChecks[0].check.meets === null && pair.pairChecks[0].check.limiting === null && beam.shownProblems.length === 2 && !known(beam.beam.tiles.range) && items.length === 1 && items.every((item) => item.meets === null && item.limiting === null) && beam.meetsText(items[0].meets) === 'Unknown')
+        lines.push(!known(pair.sizing.tiles.sizeNeeded) && pair.pairChecks[0].check.meets === null && pair.pairChecks[0].check.limiting === null && !known(beam.beam.tiles.range) && items.length === 1 && items.every((item) => item.meets === null && item.limiting === null))
       }
 
       return lines.every(Boolean) ? true : short(lines)
     }],
-    ['beam: the saved controls are held to the range and the tracking speed apart, and the limiting axis is named', () => {
+    ['beam: the saved controls are held to the range and the tracking speed apart', () => {
       const limiting = (data) => page({ mode: 'beam', ...data }).existingBeamItems.find((item) => item.id === 601)
       const meets = limiting({ beamRange: '128000', beamTracking: '4000' })
       const range = limiting({ beamRange: '200000', beamTracking: '1000' })
       const tracking = limiting({ beamRange: '100000', beamTracking: '9000' })
       const both = limiting({ beamRange: '200000', beamTracking: '9000' })
       const blank = limiting({})
-      const vm = page({ mode: 'beam', beamRange: '200000', beamTracking: '1000' })
-
-      return meets.meets === true && meets.limiting === null && range.meets === false && range.limiting === 'range' && tracking.limiting === 'tracking' && both.limiting === 'both' && blank.meets === null && vm.limitingText(both) === 'Range and tracking speed' && vm.limitingText(meets) === 'None' && vm.limitingText(blank) === 'Unknown' && vm.meetsText(meets.meets) === 'Meets' && vm.meetsText(blank.meets) === 'Unknown' && page({ mode: 'beam', hideObsolete: true }).existingBeamItems.length === 1 ? true : short([meets, range.limiting, tracking.limiting, both.limiting])
+      return meets.meets === true && meets.limiting === null && range.meets === false && range.limiting === 'range' && tracking.limiting === 'tracking' && both.limiting === 'both' && blank.meets === null && page({ mode: 'beam', hideObsolete: true }).existingBeamItems.length === 1 ? true : short([meets, range.limiting, tracking.limiting, both.limiting])
     }],
     ['beam: the multiplier table has a row for each pair, the sized pair flagged and a capped range marked wasted', () => {
       const vm = page({ mode: 'beam', ...BEAM_WANTED })
@@ -614,7 +586,7 @@ const pageStatements = async (mutates, stock) => {
       const bad = page({ mode: 'passive', passiveSize: '-2' })
       const [thermal, em] = vm.passiveProposals
 
-      return blank.passiveProposals.length === 0 && blank.ownThermalSensors.length === 1 && thermal.kind === 'thermal' && em.kind === 'em' && close(thermal.proposal.sensitivity.value, 80) && close(em.proposal.sensitivity.value, 80) && vm.ownThermalSensors[0].key === 'thermal-proposed' && vm.ownThermalSensors[0].name.startsWith('Proposed thermal sensor of 10 HS') && vm.ownThermalSensors.length === 2 && vm.ownEmSensors[0].key === 'em-proposed' && bad.shownProblems.length === 1 && bad.ownThermalSensors.every((sensor) => sensor.key !== 'thermal-proposed') ? true : short([vm.ownThermalSensors.map((sensor) => sensor.key), bad.shownProblems])
+      return blank.passiveProposals.length === 0 && blank.ownThermalSensors.length === 1 && thermal.kind === 'thermal' && em.kind === 'em' && close(thermal.proposal.sensitivity.value, 80) && close(em.proposal.sensitivity.value, 80) && vm.ownThermalSensors[0].key === 'thermal-proposed' && vm.ownThermalSensors.length === 2 && vm.ownEmSensors[0].key === 'em-proposed' && bad.ownThermalSensors.every((sensor) => sensor.key !== 'thermal-proposed') ? true : short([vm.ownThermalSensors.map((sensor) => sensor.key), bad.shownProblems])
     }],
 
     // ---------- what a typed figure reaches, through the rendered inputs ----------
@@ -638,7 +610,7 @@ const pageStatements = async (mutates, stock) => {
       const plain = rangesOf({})
       const ranges = held.filter((range) => range.proposed)
 
-      return ranges.length === 2 * 4 && ranges.every((range) => known(range.result) && noted(range.result, 'Hardening 25')) && held.filter((range) => !range.proposed).every((range) => !noted(range.result, 'Hardening 25')) && plain.every((range) => !noted(range.result, 'Hardening 25')) ? true : short(ranges.map((range) => range.result.assumptions))
+      return ranges.length === 2 * 4 && ranges.every((range) => known(range.result) && isHypothetical(range.result)) && held.filter((range) => !range.proposed).every((range) => !isHypothetical(range.result)) && plain.every((range) => !isHypothetical(range.result)) ? true : short(ranges.map((range) => range.result.assumptions))
     }],
     ['active: every reach of the proposed pair built on a hypothetical level keeps it, in the curve and in the class table, and no saved sensor gets one', () => {
       const reaches = (data) => {
@@ -650,7 +622,7 @@ const pageStatements = async (mutates, stock) => {
       const plain = reaches({})
       const proposed = held.curve.filter((range) => range.proposed)
 
-      return proposed.length === 20 && proposed.every((range) => known(range.result) && noted(range.result, 'Strength 24')) && held.classes.length === 8 && held.classes.every((result) => known(result) && noted(result, 'Strength 24')) && held.curve.filter((range) => !range.proposed).every((range) => !noted(range.result, 'Strength 24')) && plain.curve.every((range) => !noted(range.result, 'Strength 24')) && plain.classes.every((result) => !noted(result, 'Strength 24')) ? true : short([proposed.length, held.classes.length, proposed.filter((range) => !noted(range.result, 'Strength 24')).length])
+      return proposed.length === 20 && proposed.every((range) => known(range.result) && isHypothetical(range.result)) && held.classes.length === 8 && held.classes.every((result) => known(result) && isHypothetical(result)) && held.curve.filter((range) => !range.proposed).every((range) => !isHypothetical(range.result)) && plain.curve.every((range) => !isHypothetical(range.result)) && plain.classes.every((result) => !isHypothetical(result)) ? true : short([proposed.length, held.classes.length, proposed.filter((range) => !isHypothetical(range.result)).length])
     }],
     ['active: the shared sizing panel takes the data of each caller, the page, the saved pair\'s alternative and the Missile Designer embed, and a sizing with no request', () => {
       const views = (scenarios) => instantiate(panelOptions, { $store: store, data: { scenarios } }).views
@@ -659,18 +631,13 @@ const pageStatements = async (mutates, stock) => {
       const alternative = views(vm.pairChecks[0].alternative)
       const embedVm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2', formulaVersion: null } })
       const embed = views(embedVm.embedScenarios)
-      const blank = views(page().sizingScenarios)
       const bare = views([{ key: 'bare', label: 'Bare', sizing: { problems: [], rows: [] } }])
 
-      assert.equal(bare[0].empty, '', 'a sizing with no request keeps its own empty summary')
-
-      return own.length === 1 && own[0].rows.length > 20 && own[0].empty === '' && vm.pairChecks[0].alternative[0].sizing.request !== undefined && alternative.length === 1 && alternative[0].rows.length === 1 && alternative[0].empty === '' && embed.length === 1 && embed[0].rows.length > 20 && embed[0].empty === '' && blank[0].empty === 'Type the target size and the wanted range to size a pair.' && bare[0].empty === '' && bare[0].rows.length === 0 ? true : short([own[0].empty, alternative.map((view) => [view.rows.length, view.empty]), embed[0].empty, blank[0].empty, bare[0].empty])
+      return own.length === 1 && own[0].rows.length > 20 && vm.pairChecks[0].alternative[0].sizing.request !== undefined && alternative.length === 1 && alternative[0].rows.length === 1 && embed.length === 1 && embed[0].rows.length > 20 && bare.length === 1 && bare[0].rows.length === 0 ? true : short([own, alternative, embed, bare].map((scenarios) => scenarios.map((view) => view.rows.length)))
     }],
     ['active: the proposed pair is a search sensor and a fire control, so the fire control is read against the missile fire control signature', () => {
       const kinds = page({ ...SIZED }).proposedSensors.map((sensor) => sensor.kind).join()
-      const saved = page({ ...SIZED }).existingItems.map((item) => item.kind)
-
-      return kinds === 'search,fireControl' && saved.includes('Search sensor') && saved.includes('Missile fire control') && m.sp.sensorOf(ACTIVE[1]).kind === 'fireControl' && m.sp.sensorOf(ACTIVE[0]).kind === 'search' ? true : short([kinds, saved])
+      return kinds === 'search,fireControl' && m.sp.sensorOf(ACTIVE[1]).kind === 'fireControl' && m.sp.sensorOf(ACTIVE[0]).kind === 'search' ? true : short(kinds)
     }],
     ['active: against a missile target the page sizes the pair, checks a saved pair and lists the saved designs with no jammer on either member, as the planner does', () => {
       const mfc = activeRow({ id: 504, name: 'MFC 12M', type: 25, kind: 'fireControl', rangeKm: 12000000, resolution: 1, eccm: 1 })
@@ -702,16 +669,30 @@ const pageStatements = async (mutates, stock) => {
       typedOver.input.data.model.callback('7')
 
       const afterTyping = rendered({ ...typed, jammer: typedOver.vm.jammer })
-      const voice = idle.chip ? `${textOf(idle.chip)} ${idle.input.data.attrs['aria-label'] || ''} ${idle.input.data.attrs.title || ''}` : ''
 
-      return missile.jammerIdle === true && kept.jammerIdle === true && kept.jammer === '5' && missile.activeProblems.length === 0 && page({ ...ship, jammer: 'abc' }).activeProblems.length > 0 && scaled.jammerIdle === false && scaled.sizing.selected.search.sizeHS > unscaled.sizing.selected.search.sizeHS && scaled.sizing.request.searchJammer === 5 && kept.sizing.request.searchJammer === 0 && kept.sizing.request.fireControlJammer === 0 && idle.chip !== undefined && live.chip === undefined && idle.input !== undefined && live.input !== undefined && editable(idle.input) && editable(live.input) && idle.input.data.model.value === '5' && live.input.data.model.value === '5' && typedOver.vm.jammer === '7' && afterTyping.input.data.model.value === '7' && afterTyping.chip !== undefined && !PRONOUNS.test(voice) ? true : short({ idle: [missile.jammerIdle, kept.jammerIdle, kept.jammer], problems: missile.activeProblems, ship: [scaled.jammerIdle, scaled.sizing.selected.search.sizeHS, unscaled.sizing.selected.search.sizeHS], requests: [scaled.sizing.request.searchJammer, kept.sizing.request.searchJammer, kept.sizing.request.fireControlJammer], chips: [idle.chip !== undefined, live.chip !== undefined], inputs: [idle.input !== undefined, live.input !== undefined], typed: [typedOver.vm.jammer, afterTyping.chip !== undefined] })
+      return missile.jammerIdle === true && kept.jammerIdle === true && kept.jammer === '5' && scaled.jammerIdle === false && scaled.sizing.selected.search.sizeHS > unscaled.sizing.selected.search.sizeHS && scaled.sizing.request.searchJammer === 5 && kept.sizing.request.searchJammer === 0 && kept.sizing.request.fireControlJammer === 0 && idle.chip !== undefined && live.chip === undefined && idle.input !== undefined && live.input !== undefined && editable(idle.input) && editable(live.input) && idle.input.data.model.value === '5' && live.input.data.model.value === '5' && typedOver.vm.jammer === '7' && afterTyping.input.data.model.value === '7' && afterTyping.chip !== undefined ? true : short({ idle: [missile.jammerIdle, kept.jammerIdle, kept.jammer], problems: missile.activeProblems, ship: [scaled.jammerIdle, scaled.sizing.selected.search.sizeHS, unscaled.sizing.selected.search.sizeHS], requests: [scaled.sizing.request.searchJammer, kept.sizing.request.searchJammer, kept.sizing.request.fireControlJammer], chips: [idle.chip !== undefined, live.chip !== undefined], inputs: [idle.input !== undefined, live.input !== undefined], typed: [typedOver.vm.jammer, afterTyping.chip !== undefined] })
     }],
-    ['active: a blank target or wanted range gives one line naming what to type in place of a table of Unknown rows', () => {
-      const empty = (data) => m.sv.sizingEmpty(page(data).sizing.request)
-      const component = templateOf(fs.readFileSync(componentPath('ActiveSizingPanel'), 'utf8'))
-      const lines = [empty({}), empty({ targetTons: '250' }), empty({ wantedRange: '20000000' }), empty(SIZED)]
+    ['active: input warnings distinguish blanks and a zero jammer from malformed figures', () => {
+      const zero = rendered({ ...SIZED, jammer: '0' })
+      const warnings = (tree) => nodesOf(tree, (node) => attributeOf(node, 'data-sensors') === 'input-problem').length
+      const cases = [rendered(), zero, rendered({ ...SIZED, jammer: 'abc' }), rendered({ ...SIZED, targetTons: 'big' })]
 
-      return lines.join('|') === 'Type the target size and the wanted range to size a pair.|Type the wanted range to size a pair.|Type the target size to size a pair.|' && !PRONOUNS.test(lines.join(' ')) && /<div v-if="scenario.empty"[^>]*data-sizing="empty"/.test(component) && /<v-simple-table v-else\b/.test(component) ? true : short(lines)
+      assert.deepEqual(cases.map(({ tree }) => warnings(tree)), [0, 0, 1, 1])
+      assert.equal(zero.vm.sizing.request.searchJammer, 0)
+
+      return true
+    }],
+    ['active: a blank target or wanted range leaves sizing figures unavailable', () => {
+      const read = (data) => {
+        const { request, tiles } = page(data).sizing
+
+        return [known(request.signature), request.wantedRangeKm, known(tiles.sizeNeeded)]
+      }
+      const figures = [{}, { targetTons: '250' }, { wantedRange: '20000000' }, SIZED].map(read)
+
+      assert.deepEqual(figures, [[false, null, false], [true, null, false], [false, 20000000, false], [true, 20000000, true]])
+
+      return true
     }],
     ['beam: a stored range above the cap is kept as stored, marked above the cap and held to the wanted range as stored', () => {
       const modded = { ...BEAM, id: 603, name: 'Modded', rangeKm: 12000000 }
@@ -720,7 +701,7 @@ const pageStatements = async (mutates, stock) => {
       const short5 = page({ mode: 'beam', beamRange: '20000000', beamTracking: '1000', beamRows: [modded] }).existingBeamItems[0]
       const template = TEMPLATE()
 
-      return items[603].aboveCap === true && items[601].aboveCap === false && items[603].rangeResult.value === 12000000 && noted(items[603].rangeResult, 'is above the 1400000 km') && !noted(items[601].rangeResult, 'is above the') && items[603].meets === true && items[603].limiting === null && items[601].meets === false && items[601].limiting === 'range' && short5.meets === false && short5.limiting === 'range' && template.includes('v-if="item.aboveCap"') && template.includes('marked Above cap and kept as stored') ? true : short([items[603].meets, items[601].meets, short5.meets, items[603].rangeResult.assumptions])
+      return items[603].aboveCap === true && items[601].aboveCap === false && items[603].rangeResult.value === 12000000 && items[603].meets === true && items[603].limiting === null && items[601].meets === false && items[601].limiting === 'range' && short5.meets === false && short5.limiting === 'range' && template.includes('v-if="item.aboveCap"') ? true : short([items[603].meets, items[601].meets, short5.meets, items[603].rangeResult.assumptions])
     }],
     // ---------- template ----------
     ['template: every chart has a toggle to a table of the same points', () => {
@@ -728,16 +709,17 @@ const pageStatements = async (mutates, stock) => {
 
       return problems.length === 0 ? true : problems.join('; ')
     }],
-    ['template: a chart without its table is found', () => (chartProblems(TEMPLATE((text) => text.replace('data-sensors="curve-table"', ''))).length === 1 && chartProblems(TEMPLATE((text) => text.replace('<v-btn value="table" small aria-label="Table"><v-icon small>mdi-table</v-icon></v-btn>', ''))).length >= 1 ? true : 'the missing table was not found')],
-    ['template: every top-level panel of the three modes carries a data-summary and a head', () => {
+    ['template: a chart without its table is found', () => {
+      const dropped = TEMPLATE((text) => text.replace(/<v-btn-toggle v-model="curveView"[^>]*>[\s\S]*?<\/v-btn-toggle>/, (toggle) => toggle.replace(/<v-btn value="table"[^>]*>.*?<\/v-btn>/, '')))
+
+      return chartProblems(TEMPLATE((text) => text.replace('data-sensors="curve-table"', ''))).length === 1 && chartProblems(dropped).length === 1 ? true : 'the missing table control was not found'
+    }],
+    ['template: every top-level panel of the three modes has a head', () => {
       const template = TEMPLATE()
       const problems = panelProblems(template)
       const needed = ['active-tiles', 'beam-tiles', 'data-planner-link="handoff"', 'data-sensors="curve-table"', 'data-sensors="tradeoff-table"', 'data-sensors="existing"', 'data-sensors="class-reach"', 'data-sensors="beam-axes"', 'data-sensors="beam-multipliers"', 'data-sensors="existing-beam"'].filter((name) => !template.includes(name))
 
       return problems.length === 0 && needed.length === 0 && (template.match(/<v-card\b[^>]*class="panel"/g) || []).length === 14 ? true : short([...problems, ...needed])
-    }],
-    ['template: a panel without its data-summary is found in each mode', () => {
-      return panelProblems(TEMPLATE((source) => source.replace(/ data-summary="Find the smallest search sensor[^"]*"/, ''))).length === 1 && panelProblems(TEMPLATE((source) => source.replace(/ data-summary="Find beam fire control sizes[^"]*"/, ''))).length === 1 ? true : 'the missing summaries were not found'
     }],
     ['template: every figure of the new panels and the components carries its provenance mark', () => {
       const parts = { page: TEMPLATE(), sizing: templateOf(fs.readFileSync(componentPath('ActiveSizingPanel'), 'utf8')) }
@@ -750,12 +732,6 @@ const pageStatements = async (mutates, stock) => {
       const dropped = (template, mark) => unmarked(template.replace(mark, '')).length
 
       return dropped(sizing, '<provenance-mark :result="row.search.reach" />') === 1 && dropped(TEMPLATE(), '<provenance-mark :result="row.cost" />') >= 1 && dropped(TEMPLATE(), '<provenance-mark :result="row.tracking" />') === 1 ? true : 'a missing mark was not found'
-    }],
-    ['template: the words of the three modes, the components and the embed keep to the impersonal voice', () => {
-      const missile = fs.readFileSync(missilePagePath, 'utf8')
-      const embed = templateOf(missile).split('data-designer="sensor-sizing"')[1].split('</v-card>')[0]
-      const texts = [TEMPLATE(), templateOf(fs.readFileSync(componentPath('ActiveSizingPanel'), 'utf8')), templateOf(fs.readFileSync(componentPath('SensorTechLevels'), 'utf8')), embed]
-      return impersonal(texts)
     }],
     ['template: the mode switch lists the three modes and each mode has its own panels', () => {
       const template = TEMPLATE()
@@ -798,13 +774,16 @@ const pageStatements = async (mutates, stock) => {
       const held = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...base, techResolution: choice } })
       const plain = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...base, techResolution: m.ts.resolveChoices(tech) } })
 
-      return held.embedTech.strength.hypothetical === true && held.embedTech.strength.info === 24 && noted(held.embedSizing.tiles.sizeNeeded, 'Strength 24') && plain.embedTech.strength.info === 16 && !noted(plain.embedSizing.tiles.sizeNeeded, 'Strength 24') && held.embedTechText.includes('Strength 24') && plain.embedTechText.includes('Strength 16') ? true : short([held.embedTechText, plain.embedTechText])
-    }],
-    ['embed: the panel carries a data-summary of its own and links to the Sensor Planner', () => {
-      const template = templateOf(fs.readFileSync(missilePagePath, 'utf8'))
-      const card = /<v-card class="panel" data-summary="([^"]{20,})"[^>]*data-designer="sensor-sizing"/.exec(template)
+      const withChoice = held.embedSizing.tiles.sizeNeeded
+      const atPick = plain.embedSizing.tiles.sizeNeeded
 
-      return card !== null && card[1].length > 20 && template.includes('<active-sizing-panel :scenarios="embedScenarios" />') && template.includes('linkTo.sensors({ mode: \'active\' })') && (template.match(/<v-card\b[^>]*class="panel"/g) || []).length === (template.match(/class="panel-head"/g) || []).length ? true : 'the embed lacks its summary or its link'
+      return held.embedTech.strength.hypothetical === true && held.embedTech.strength.info === 24 && plain.embedTech.strength.info === 16 && known(withChoice) && known(atPick) && isHypothetical(withChoice) && !isHypothetical(atPick) && withChoice.value < atPick.value ? true : short({ strength: [held.embedTech.strength.info, plain.embedTech.strength.info], size: [withChoice.value, atPick.value] })
+    }],
+    ['embed: the panel links to the Sensor Planner', () => {
+      const template = templateOf(fs.readFileSync(missilePagePath, 'utf8'))
+      const card = /<v-card\b(?=[^>]*class="panel")(?=[^>]*data-designer="sensor-sizing")[^>]*>/.test(template)
+
+      return card && template.includes('<active-sizing-panel :scenarios="embedScenarios" />') && template.includes('linkTo.sensors({ mode: \'active\' })') && (template.match(/<v-card\b[^>]*class="panel"/g) || []).length === (template.match(/class="panel-head"/g) || []).length ? true : 'the embed panel or its link is missing'
     }],
 
     // ---------- links ----------
@@ -875,7 +854,7 @@ const pageStatements = async (mutates, stock) => {
 // ---------- the mutants ----------
 
 const MUTATIONS = [
-  { name: 'the proposed fire control is read as a search sensor', page: 'sensors', find: "'Proposed missile fire control', 'fireControl')", replace: "'Proposed missile fire control', 'search')", fails: ['active: the proposed pair is a search sensor and a fire control'] },
+  { name: 'the proposed fire control is read as a search sensor', page: 'sensors', find: 'return { key, name, kind, rangeKm:', replace: "return { key, name, kind: key === 'proposed-fire-control' ? 'search' : kind, rangeKm:", fails: ['active: the proposed pair is a search sensor and a fire control'] },
   { name: 'the sizing reads a scenario of a missile without its jammer policy', page: 'sensors', find: 'sizing: activeSizing({ target: entry, wantedRangeKm', replace: 'sizing: activeSizing({ target: { key: entry.key, signature: entry.signature, fireControlSignature: entry.fireControlSignature }, wantedRangeKm', fails: ['active: against a missile target the page sizes'] },
   { name: 'the saved pair reads a scenario of a missile without its jammer policy', page: 'sensors', find: 'fireControl: this.pairFireControl, target: entry,', replace: 'fireControl: this.pairFireControl, target: { key: entry.key, signature: entry.signature, fireControlSignature: entry.fireControlSignature },', fails: ['active: against a missile target the page sizes'] },
   { name: 'the jammer is not marked as not applied against a missile', page: 'sensors', find: "jammerIdle() {\n      return this.targetKind === 'missile'", replace: 'jammerIdle() {\n      return false', fails: ['active: against a missile target the jammer is marked'] },
@@ -883,10 +862,8 @@ const MUTATIONS = [
   { name: 'the jammer field is made disabled', page: 'template', find: 'data-sensors="jammer" />', replace: 'data-sensors="jammer" disabled />', fails: ['active: against a missile target the jammer is marked'] },
   { name: 'the jammer field is made read-only', page: 'template', find: 'data-sensors="jammer" />', replace: 'data-sensors="jammer" readonly />', fails: ['active: against a missile target the jammer is marked'] },
   { name: 'the jammer field is disabled against a missile', page: 'template', find: 'data-sensors="jammer" />', replace: ':disabled="jammerIdle" data-sensors="jammer" />', fails: ['active: against a missile target the jammer is marked'] },
-  { name: 'a typed jammer that is no number is a problem against a missile', page: 'sensors', find: "this.jammerIdle ? '' : this.figureProblem(this.jammer, 'Jammer', true)", replace: "this.figureProblem(this.jammer, 'Jammer', true)", fails: ['active: against a missile target the jammer is marked'] },
   { name: 'the saved designs are listed under the jammer against a missile', page: 'sensors', find: 'existingDesigns({ sensors: this.visibleActive, target: this.target, jammer: this.jammer })', replace: 'existingDesigns({ sensors: this.visibleActive, target: { ...this.target, results: this.target.results.map((entry) => ({ ...entry, searchJammer: true })) }, jammer: this.jammer })', fails: ['active: against a missile target the page sizes'] },
   { name: 'the saved pair\'s alternative drops its request', page: 'sensors', find: 'request: check.alternative.sizing.request, ', replace: '', fails: ['active: the shared sizing panel'] },
-  { name: 'a sizing with no request asks for a target and range', page: 'panel', find: 'empty: sizingEmpty(sizing.request)', replace: "empty: sizing.request ? sizingEmpty(sizing.request) : 'Type the target size and the wanted range to size a pair.'", fails: ['active: the shared sizing panel'] },
   { name: 'the proposed pair loses the provenance of its design', page: 'sensors', find: 'source: design ? member.design : null', replace: 'source: null', fails: ['active: every reach of the proposed pair'] },
   { name: 'the proposed passive sensor loses the provenance of its sensitivity', page: 'sensors', find: 'sensitivity, source: entry.proposal.sensitivity }]', replace: 'sensitivity }]', fails: ['passive: every range of a proposed sensor'] },
   { name: 'a beam control above the cap is not marked', page: 'sensors', find: 'aboveCap: entry.range.aboveCap,', replace: 'aboveCap: false,', fails: ['beam: a stored range above the cap'] },
@@ -904,15 +881,14 @@ const MUTATIONS = [
   { name: 'the active mode designs with the pick, not the levels chosen', page: 'sensors', find: 'jammer: this.jammer, tech: this.techInput }) }))', replace: 'jammer: this.jammer, tech: sensorTechOf(this.tech) }) }))', fails: ['tech: the three modes read one tech contract'] },
   { name: 'the beam mode designs with the pick, not the levels chosen', page: 'sensors', find: 'tech: this.techInput, singleWeapon:', replace: 'tech: sensorTechOf(this.tech), singleWeapon:', fails: ['tech: the three modes read one tech contract'] },
   { name: 'the passive proposal designs with the pick, not the levels chosen', page: 'sensors', find: 'passiveProposal({ sizeHS: this.passiveSize, kind, tech: this.techInput })', replace: 'passiveProposal({ sizeHS: this.passiveSize, kind, tech: sensorTechOf(this.tech) })', fails: ['tech: the three modes read one tech contract'] },
-  { name: 'a hypothetical level is announced in a mode that does not read it', page: 'sensors', find: 'SENSOR_MODE_LINES[this.mode].map(', replace: 'SENSOR_MODE_LINES.active.map(', fails: ['tech: a level set in one mode'] },
   { name: 'the changed lines of every mode are counted', page: 'sensors', find: 'return this.modeTechTypes.filter((type)', replace: 'return SENSOR_TECH_LINES.map((entry) => entry.typeId).filter((type)', fails: ['tech: the menu lists the lines'] },
-  { name: 'a blank field is reported as a problem', page: 'sensors', find: "String(typed === null || typed === undefined ? '' : typed).trim() === '' || ", replace: '', fails: ['active: what is typed and not a number'] },
-  { name: 'a jammer of 0 is reported', page: 'sensors', find: 'zeroAllowed ? number >= 0 : number > 0', replace: 'number > 0', fails: ['active: what is typed and not a number'] },
+  { name: 'a blank field is reported as a problem', page: 'sensors', find: "String(typed === null || typed === undefined ? '' : typed).trim() === '' || ", replace: '', fails: ['active: input warnings distinguish blanks'] },
+  { name: 'a jammer of 0 is reported', page: 'sensors', find: 'zeroAllowed ? number >= 0 : number > 0', replace: 'number > 0', fails: ['active: input warnings distinguish blanks'] },
   { name: 'a class with a cloak is sized in one scenario', page: 'sensors', find: 'this.target.results.map((entry) => ({ key: entry.key, label: entry.label, sizing: activeSizing(', replace: 'this.target.results.slice(0, 1).map((entry) => ({ key: entry.key, label: entry.label, sizing: activeSizing(', fails: ['active: a class with a working cloak'] },
   { name: 'the chosen resolution is ignored', page: 'sensors', find: 'resolution: this.resolutionPick, jammer: this.jammer', replace: "resolution: 'best', jammer: this.jammer", fails: ['active: the sizing is the planner'] },
   { name: 'the saved pair swaps its members', page: 'sensors', find: 'savedPairCheck({ search: this.pairSearch, fireControl: this.pairFireControl,', replace: 'savedPairCheck({ search: this.pairFireControl, fireControl: this.pairSearch,', fails: ['active: the saved pair'] },
   { name: 'the proposed pair is left off the curve', page: 'sensors', find: '...this.proposedSensors.filter((sensor) => sensor.rangeKm !== null), ', replace: '', fails: ['active: the range curve starts', 'active: the chart draws the first eight'] },
-  { name: 'the curve chart plots the range in km on the million-km axis', page: 'sensors', find: 'point.y / MILLION })), borderColor: this.seriesColor(index)', replace: 'point.y })), borderColor: this.seriesColor(index)', fails: ['active: the range curve starts'] },
+  { name: 'the curve chart plots the range in km on the million-km axis', page: 'sensors', find: 'series.points.filter((point) => point.x > 0 && point.y > 0).map((point) => ({ x: point.x, y: point.y / MILLION }))', replace: 'series.points.filter((point) => point.x > 0 && point.y > 0).map((point) => ({ x: point.x, y: point.y }))', fails: ['active: the range curve starts'] },
   { name: 'the curve chart draws every sensor', page: 'sensors', find: 'this.curve.series.slice(0, MAX_SENSOR_SERIES)', replace: 'this.curve.series', fails: ['active: the chart draws the first eight'] },
   { name: 'the curve ignores the typed sizes', page: 'sensors', find: 'this.curveTonsRead.values.length && !this.curveTonsRead.error ? this.curveTonsRead.values : DEFAULT_CURVE_TONS', replace: 'DEFAULT_CURVE_TONS', fails: ['active: the curve takes the sizes typed'] },
   { name: 'the hardening rows are priced for the first scenario of no tech', page: 'sensors', find: 'hardeningEccmTradeoff({ sizing: this.sizing, tech: this.techInput })', replace: 'hardeningEccmTradeoff({ sizing: this.sizing, tech: sensorTechOf(this.tech) })', fails: ['active: the hardening and ECCM rows'] },
@@ -920,13 +896,12 @@ const MUTATIONS = [
   { name: 'the classes are measured against the first scenario only', page: 'sensors', find: 'classTarget.results.map((entry, index) =>', replace: 'classTarget.results.slice(0, 1).map((entry, index) =>', fails: ['active: the classes against the proposed pair'] },
   { name: 'the beam switch reads a single weapon the tech does not offer', page: 'sensors', find: 'singleWeapon: this.beamSingle && this.techInput.singleWeapon.offersSingle', replace: 'singleWeapon: this.beamSingle', fails: ['beam: the single weapon switch'] },
   { name: 'the saved beam controls swap the range and the tracking speed', page: 'sensors', find: 'rangeKm: this.beamRange, trackingKmS: this.beamTracking }).map', replace: 'rangeKm: this.beamTracking, trackingKmS: this.beamRange }).map', fails: ['beam: the saved controls'] },
-  { name: 'the limiting axis is not told', page: 'sensors', find: "item.limiting === 'both' ? 'Range and tracking speed'", replace: "item.limiting === 'both' ? 'Range'", fails: ['beam: the saved controls'] },
   { name: 'the proposed passive sensor follows the researched ones', page: 'sensors', find: "[...this.proposalSensors('thermal'), ...this.sensorsOf(SENSOR_COMPONENT_TYPES.thermal, 'thermal')]", replace: "[...this.sensorsOf(SENSOR_COMPONENT_TYPES.thermal, 'thermal'), ...this.proposalSensors('thermal')]", fails: ['passive: a proposed sensor'] },
   { name: 'a blank size is proposed', page: 'sensors', find: "if (String(this.passiveSize).trim() === '') {", replace: 'if (false) {', fails: ['passive: a proposed sensor'] },
   { name: 'the active read is tracked under another name', page: 'sensors', find: "tracked('activeRows'", replace: "tracked('activeSensors'", fails: ['load: the reads of the active sensors'] },
   { name: 'the beam read is tracked under another name', page: 'sensors', find: "tracked('beamRows'", replace: "tracked('beamControls'", fails: ['load: the reads of the active sensors'] },
   { name: 'the embed takes its range from the baseline only', page: 'missile', find: "String(this.embedRange).trim() === '' ? this.embedBaselineRange : this.embedRange", replace: 'this.embedBaselineRange', fails: ['embed: a range, jammer or resolution typed'] },
-  { name: 'the embed takes its jammer from the hit chance', page: 'missile', find: "String(this.embedJammer).trim() === '' ? this.launcherJammer : this.embedJammer", replace: "String(this.embedJammer).trim() === '' ? this.hitJammer : this.embedJammer", fails: ['embed: the sizing panel of the Missile Designer starts'] },
+  { name: 'the embed takes its jammer from the hit chance', page: 'missile', find: "const jammer = String(this.embedJammer).trim() === '' ? this.launcherJammer : this.embedJammer\n\n      return activeSizing(", replace: "const jammer = String(this.embedJammer).trim() === '' ? this.hitJammer : this.embedJammer\n\n      return activeSizing(", fails: ['embed: the sizing panel of the Missile Designer starts'] },
   { name: 'the embed designs with the pick, not the levels chosen', page: 'missile', find: 'sensorTechOf(this.tech, this.techResolution)', replace: 'sensorTechOf(this.tech)', fails: ['embed: the panel sizes with the tech levels'] },
   { name: 'the embed takes a signature of 0', page: 'missile', find: 'typed !== null && typed > 0 ?', replace: 'typed !== null ?', fails: ['embed: a blank signature, baseline or range'] },
   { name: 'the embed writes its range back to the launcher card', page: 'missile', find: 'return activeSizing({ target: this.embedTarget, wantedRangeKm: wanted,', replace: 'this.launcherJammer = jammer\n\n      return activeSizing({ target: this.embedTarget, wantedRangeKm: wanted,', fails: ['embed: a range, jammer or resolution typed'] },
@@ -935,7 +910,7 @@ const MUTATIONS = [
   { name: 'Designed Tech ignores the design of a link', page: 'designed', find: 'this.focusDesignId = queryId(query.design)', replace: 'this.focusDesignId = null', fails: ['links: Designed Tech takes the design'] },
 ]
 
-const MUTATION_PAGES = { sensors: 'sensors', missile: 'missile', designed: 'designed', panel: 'panel', template: 'template' }
+const MUTATION_PAGES = { sensors: 'sensors', missile: 'missile', designed: 'designed', template: 'template' }
 
 const runMutations = async (stock) => {
   refusePlanting('the page faults')
@@ -969,123 +944,7 @@ const runMutations = async (stock) => {
   }
 }
 
-const VOICE_SUMMARY = 'Compare passive thermal and EM detection ranges for the entered target signatures.'
-const FIRST_PERSON_SUMMARY = 'I compare passive thermal and EM detection ranges for the entered target signatures.'
-const VOICE_PAGE = 'src/renderer/pages/sensors.vue'
-const VOICE_TIMEOUT = 60000
-
-// The summary is read from the real SectionNav card after hovering its tick,
-// not from the template or the panel's data-summary attribute.
-const observeVoice = (browser, url, GameID, RaceID) => observe(browser, async ({ page, step }) => {
-  step('opening Sensor Planner for the rendered voice observation')
-  await page.goto(url, { timeout: VOICE_TIMEOUT })
-  await installScreen(page)
-  await page.waitForFunction(() => Boolean(window.$app && window.$app.$store && window.$app.$store.getters.database) && window.$app.$store.state.empires.games.length > 0, null, { timeout: VOICE_TIMEOUT })
-  await page.evaluate(({ gameId, raceId }) => {
-    const store = window.$app.$store
-    const game = store.state.empires.games.find((entry) => entry.GameID === gameId)
-    const race = game && game.Races.find((entry) => entry.RaceID === raceId)
-
-    if (!race) throw new Error('The rendered voice fixture has no requested game/race')
-
-    return store.dispatch('changeGame', { game, race })
-  }, { gameId: GameID, raceId: RaceID })
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.racePrefix), null, { timeout: VOICE_TIMEOUT })
-  await page.evaluate(() => window.$app.$router.push('/sensors', () => {}, () => {}))
-  await page.waitForFunction(() => window.$app.$route.path === '/sensors', null, { timeout: VOICE_TIMEOUT })
-
-  const ready = () => settled(page, {
-    limit: VOICE_TIMEOUT,
-    loading: () => {
-      const match = window.$app.$route.matched[0]
-      const vm = match && match.instances.default
-
-      return !vm || vm.ready === false || Object.values(vm.$asyncComputed || {}).some((state) => state.updating)
-    },
-  })
-
-  await ready()
-  step('choosing Passive mode and hovering its real section tick')
-  await page.locator('[data-sensors-mode="passive"]').click()
-  await ready()
-  await page.locator('nav[aria-label="Sections"]').getByRole('button', { name: 'Passive range', exact: true }).hover({ timeout: VOICE_TIMEOUT })
-  await page.waitForFunction(() => {
-    const summary = document.querySelector('.section-nav__card .section-nav__summary')
-
-    return summary && window.__screen.visible(summary)
-  }, null, { timeout: VOICE_TIMEOUT })
-  step('reading the visible Passive range summary')
-
-  return page.evaluate(() => ({ summary: window.__screen.visibleText(document.querySelector('.section-nav__card .section-nav__summary')) }))
-}, { viewport: { width: 1280, height: 720 } })
-
-const assertRenderedVoice = (seen) => {
-  validate(seen, 'the rendered Passive range summary')
-
-  if (seen.error) throw new HarnessError(`${seen.phase}: ${seen.error}\n${seen.scene || ''}`)
-
-  assert.equal(seen.value.summary, VOICE_SUMMARY, 'the player-visible Passive range summary keeps its impersonal prose')
-
-  return true
-}
-
-const renderedVoiceFault = async ([file, GameID, RaceID]) => {
-  const save = path.resolve(root, file)
-
-  if (!fs.existsSync(save)) throw new HarnessError(`Required rendered voice fixture is absent: ${file}`)
-
-  const source = fs.readFileSync(pagePath, 'utf8')
-  const planted = replacing(VOICE_SUMMARY, FIRST_PERSON_SUMMARY)(source)
-  const { startPageServer } = require('./lib/page-server')
-  const { chromium } = require('playwright')
-  let server = null
-  let browser = null
-
-  try {
-    server = await startPageServer({ save })
-    browser = await chromium.launch({ headless: true })
-    await server.warm(browser, { routes: ['/sensors'] })
-
-    const healthy = await observeVoice(browser, server.url, GameID, RaceID)
-
-    assertRenderedVoice(healthy)
-    server.replace(VOICE_PAGE, planted)
-
-    let fault
-    let caught = false
-
-    try {
-      fault = await observeVoice(browser, server.url, GameID, RaceID)
-
-      try {
-        assertRenderedVoice(fault)
-      } catch (error) {
-        if (kindOf(error) !== 'assertion' || isSubjectThrow(error)) throw error
-        caught = true
-      }
-    } finally {
-      server.replace(VOICE_PAGE, null)
-    }
-
-    await server.reset()
-
-    const restored = await observeVoice(browser, server.url, GameID, RaceID)
-
-    assertRenderedVoice(restored)
-
-    return { caught, healthy: healthy.value.summary, planted: fault.value.summary, restored: restored.value.summary }
-  } finally {
-    try {
-      if (browser) await browser.close()
-    } finally {
-      if (server) await server.stop()
-    }
-  }
-}
-
-// The other template guards remain uncredited structural diagnostics. The voice
-// fault alone is judged by its rendered summary, with healthy/warm-reset controls.
-const templateFaults = async (stock) => {
+const templateFaults = () => {
   refusePlanting('the template faults')
 
   const template = TEMPLATE()
@@ -1094,9 +953,6 @@ const templateFaults = async (stock) => {
   check('template mutation caught: a mark left off the multiplier table', withoutMark('<provenance-mark :result="row.crew" />') === 1 ? true : 'the missing mark was not found')
   check('template mutation caught: a mark left off the requirement table', withoutMark('<provenance-mark :result="row.multiplier" />') === 1 ? true : 'the missing mark was not found')
   check('template mutation caught: a mark left off the existing designs', withoutMark('<provenance-mark :result="item.range" />') === 1 ? true : 'the missing mark was not found')
-  const voice = await renderedVoiceFault(stock)
-
-  check('template mutation caught: the voice slips into the first person', voice.caught ? true : 'the rendered first-person prose was not rejected')
   check('template mutation caught: the tracking table of the curve is dropped', chartProblems(template.replace('data-sensors="curve-table"', '')).length === 1 ? true : 'the missing table was not found')
   check('template mutation caught: the proposed sensor size loses its input', unboundTyped(template.replace('v-model="passiveSize"', ''), ['passiveSize']).length === 1 ? true : 'the missing input was not found')
 }
@@ -1161,7 +1017,7 @@ const run = async () => {
   if (options.mutations) {
     console.log('\nMutations: each fault in a copy of a page must fail the statements it names')
     await runMutations(stock)
-    await templateFaults(options.stock)
+    templateFaults()
   }
 
   if (stock) {

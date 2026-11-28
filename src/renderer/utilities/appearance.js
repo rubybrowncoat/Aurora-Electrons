@@ -398,7 +398,7 @@ export { ACCENT_MODES, DEFAULT_ACCENT_MODE }
 export const APPEARANCE_SETTINGS = [APPEARANCE_KEY, CUSTOM_KEY, FONT_KEY, POLICY_KEY, ACCENTS_KEY]
 
 // Categorical slots of the colours that carry a meaning, by role; `muted` is the preset's muted ink.
-export const CONTACT_SLOTS = { hostile: 7, unknown: 7, neutral: 3, friendly: 2, allied: 0, civilian: 'muted' }
+const CONTACT_SLOTS = { hostile: 7, unknown: 7, neutral: 3, friendly: 2, allied: 0, civilian: 'muted' }
 
 // The Galaxy Map's right-click menu: its wedges are the primary colour at `fillAlpha` over the page background, the wedge under the pointer a categorical slot at `activeAlpha` over that wedge, and its icons `inks.onColor`, which scripts/check-contrast.js measures against both (3:1).
 export const MAP_MENU = { fillAlpha: 0.88, activeSlot: 2, activeAlpha: 0.9 }

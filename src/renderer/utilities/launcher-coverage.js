@@ -7,7 +7,7 @@ import { isAvailable, unavailable, valueOrNull } from './provenance'
 
 export const LAUNCH_ROLES = Object.freeze({ missileFireControl: 'missileFireControl', search: 'search' })
 
-export const LAUNCH_ROLE_LABELS = Object.freeze({ missileFireControl: 'Missile fire control', search: 'Search sensor' })
+const LAUNCH_ROLE_LABELS = Object.freeze({ missileFireControl: 'Missile fire control', search: 'Search sensor' })
 
 // How closely a coverage reaches a distance: to the last binary digits of the float, as the sensor model compares ranges.
 const REACH_TOLERANCE = 1e-9
@@ -26,7 +26,7 @@ const typedFigure = (value, label) => {
 }
 
 // A sensor with no figure at all: what a role has before a component is chosen or a figure is typed.
-export const noLaunchSensor = (role) => Object.freeze({ source: 'none', role, id: null, name: '', rangeKm: null, resolution: null, eccm: null, problems: Object.freeze({}) })
+const noLaunchSensor = (role) => Object.freeze({ source: 'none', role, id: null, name: '', rangeKm: null, resolution: null, eccm: null, problems: Object.freeze({}) })
 
 // A saved sensor the selection names that is not among the sensors of the race in this save: unknown, with the reason, and never replaced by figures typed beside it.
 export const launchSensorMissing = (role, id) => Object.freeze({ source: 'missing', role, id, name: '', rangeKm: null, resolution: null, eccm: null, problems: Object.freeze({}), reason: `the saved sensor ${id} is not in this save` })
@@ -103,7 +103,7 @@ export const launcherCoverage = ({ mfc = null, search = null, target, missile = 
 const LINK_WORDS = Object.freeze({ covers: 'reaches that far', short: 'falls short of it' })
 
 // A comparison in words: 'the fire control reaches that far (…)', or why it is unknown.
-export const describeLink = (link, format = String) => (link.verdict === 'unknown' ? `unknown: ${link.reason}` : `${LINK_WORDS[link.verdict]} (${format(link.coverageKm)} km against ${format(link.distanceKm)} km)`)
+const describeLink = (link, format = String) => (link.verdict === 'unknown' ? `unknown: ${link.reason}` : `${LINK_WORDS[link.verdict]} (${format(link.coverageKm)} km against ${format(link.distanceKm)} km)`)
 
 const SOURCE_WORDS = Object.freeze({ none: 'none chosen', component: 'saved sensor of the race', typed: 'typed figures', missing: 'saved sensor not in this save' })
 

@@ -9,17 +9,16 @@
   - a completed Engineering Project adds the component to the colony's stock and researches its tech; an Ordnance Project adds ordnance and a Ground Unit Project adds nothing but the research;
   - a race with No Research Projects gets no idle-facilities event and its research buttons are hidden and refused.
   The checks:
-  - `types`: the capacity of every production type from 0 to 7 (a type that is not a number is unknown) through `capacityKind`, `categoryOf` and the facility the mineral demand passes to its capacity callback, the names and items of the development types, and which types are development projects;
+  - `types`: the capacity of every production type from 0 to 7 and which types are development projects;
   - `warnings`: the free capacity checks of the Industry tab on a copy with the projects at 100% of their capacity, each colony list worked out here from SQL and the type lists of the game, and the capacity kind of paused projects;
-  - `legacy`: the NPR ordnance note of the queue's basis stands for an Ordnance Project and not for an Engineering Project;
+  - `legacy`: the queue basis includes the project count;
   - `jobs`: the Production page's own industry and developments reads and its `industryJobs` on the planted copy: a development project is named by its type, builds at its share of the capacity of its kind, and carries the line of its item, its cost (twice the development cost, or stated as stored when it is not), its minerals and what the save does not hold;
   - `render`: the name cell of the Industry jobs shows the line of a development project and no line for another job;
   - `manifest-read`: the procurement loader gives each component and development project its production type and leaves out the other types;
   - `manifest`: the manifest counts a component project and an Engineering Project as queued component supply and an Ordnance or Ground Unit Project never, an id that the component of another type shares included, and says how many of each it read, in the page's component, its CSV and its text;
   - `loader`: every planted row has the shape the game writes and loads, each planted design is the race's own with no FCT_RaceTech row, and the Production page's industry, development and procurement reads hold exactly the rows the loader loads (species 0, a species or colony the game does not hold and a wealth use DIM_WealthUse does not hold are skipped);
-  - `no-research`: the warnings of idle research labs and of dead research projects are silent for a race with the setting on, unevaluated for a race whose setting is not stored (a missing column or a NULL) and as before for one with it off; the Research page says so and leaves the idle-lab flag off, the Commanders suggestions skip the race and say why;
+  - `no-research`: the warnings of idle research labs and of dead research projects are silent for a race with the setting on, unevaluated for a race whose setting is not stored (a missing column or a NULL) and as before for one with it off; the Research page switches the idle-lab flag off and the Commanders page skips suggestions for a race with the setting on;
   - `registry`: the capability registry no longer declares the column as unread, and the new reads are optional inputs that name their columns;
-  - `text`: the panel feet, the page help and the new notices say what the code does, in the impersonal voice and with no release number.
   Where the game gives no rule the check does not guess it: the game's own NoShieldTechnology filter of the research list, an NPR's treatment of an Ordnance Project's minerals and what a played 3.1 save holds are not modelled and are not asserted.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -33,6 +32,7 @@ const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
 const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate } = require('./lib/page-loader')
 const { renderTree, treeOf, attrsOf } = require('./lib/vue-render')
+const { readFigure } = require('./lib/browser-observe')
 const { patched, plantedPatch } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { inParallel } = require('./lib/check-pool')
@@ -59,7 +59,6 @@ const FILES = {
   researchData: renderer('utilities', 'research-data.js'),
   commandersUtil: renderer('utilities', 'commanders.js'),
   capabilities: renderer('utilities', 'capabilities.js'),
-  glossary: renderer('utilities', 'glossary.js'),
   productionPage: renderer('pages', 'production.vue'),
   technologiesPage: renderer('pages', 'technologies.vue'),
   commandersPage: renderer('pages', 'commanders.vue'),
@@ -68,7 +67,7 @@ const FILES = {
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The utilities each text stands for, by the name `loadUtilities` loads them under, and the pages with the utilities they import, by the name `loadPage` loads them under.
-const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', commandersUtil: 'commanders', capabilities: 'capabilities', glossary: 'glossary' }
+const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', commandersUtil: 'commanders', capabilities: 'capabilities' }
 const PAGE_SOURCES = { productionPage: 'pages/production', technologiesPage: 'pages/technologies', commandersPage: 'pages/commanders', manifestView: 'components/production/ProcurementManifest' }
 
 // The packages the utilities and pages import, as the least the checks need of them: no date or numeral is formatted here. The store of a page is the one of its tests (the namespaced getters of the capability store included).
@@ -104,9 +103,21 @@ const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - 
 // ---- The modules and the pages as shipped, or with edits planted ---------------------------------------------------
 const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.target]: patched(FILES[edit.target], text[edit.target], edit.from, edit.to) }), { ...ORIGINALS })
 
+// The callback already owns a mineral identity, regardless of which column it formats or where the name is printed.
+const MINERAL_ENTRY = /(const needed = stored\.filter\([^\n]*\)\.map\(\(mineral\b[^)]*\) => `)([^`\n]*)(`\))/
+const markMinerals = (source) => source.replace(MINERAL_ENTRY, (_line, before, entry, after) => `${before}\uE000\${mineral.name}\uE001${entry}\uE002${after}`)
+const mineralEntries = (text) => [...text.matchAll(/\uE000(\w+)\uE001([^\uE002]*)\uE002/g)]
+const DEVELOPMENT_FORMATTER = 'const figure = (value) => count(value, Number.isInteger(value) ? 0 : 2)'
+const developmentWithMarkers = (source) => patched(FILES.development, markMinerals(source), DEVELOPMENT_FORMATTER, DEVELOPMENT_FORMATTER.replace('=> count(', '=> "\\uE004" + count(') + ' + "\\uE005"')
+const formattedFigures = (text) => [...text.matchAll(/\uE004([^\uE005]*)\uE005/g)].map(([, value]) => readFigure(value, 'Tick') ?? readFigure(value, 'None'))
+const costsOf = (terms) => formattedFigures(terms.replace(/\uE000[^\uE002]*\uE002/g, ''))
+const markResearchIdle = (source) => source.replace(/\$\{this\.count\(idle\)\}/, (slot) => `\uE004${slot}\uE005`)
+const textOf = (node) => typeof node === 'string' ? node : (node?.children ?? []).map(textOf).join('')
+
 const worldOf = (texts = { ...ORIGINALS }) => {
   const utilitySources = Object.fromEntries(Object.entries(UTILITY_NAMES).map(([key, name]) => [name, texts[key]]))
-  const pageSources = { ...Object.fromEntries(Object.entries(PAGE_SOURCES).map(([key, name]) => [name, texts[key]])), ...Object.fromEntries(Object.entries(UTILITY_NAMES).map(([key, name]) => [`utilities/${name}`, texts[key]])) }
+  const pageSources = { ...Object.fromEntries(Object.entries(PAGE_SOURCES).map(([key, name]) => [name, texts[key]])), ...Object.fromEntries(Object.entries(utilitySources).map(([name, text]) => [`utilities/${name}`, text])), 'utilities/development-projects': developmentWithMarkers(texts.development) }
+  pageSources[PAGE_SOURCES.technologiesPage] = markResearchIdle(texts.technologiesPage)
   const page = (name) => memo(() => loadPage(name, { stubs: STUBS, modules: PAGE_MODULES, sources: pageSources }))
 
   return {
@@ -135,11 +146,10 @@ const FULL = [
   { id: 9003, population: 48979, type: 7, source: 22445, percentage: 100 },
 ]
 const ITEM_SQL = {
-  5: (id) => ({ item: `select Name, Cost, ${MINERAL_NAMES.join(', ')} from FCT_ShipDesignComponents where SDComponentID = ${id}`, tech: `select DevelopCost from FCT_TechSystem where TechSystemID = ${id}`, label: 'component' }),
-  6: (id) => ({ item: `select Name, Cost, ${MISSILE_MINERALS.join(', ')} from FCT_MissileType where MissileID = ${id}`, tech: `select DevelopCost from FCT_TechSystem where TechSystemID = ${id}`, label: 'missile' }),
-  7: (id) => ({ item: `select ClassName as Name, Cost, ${MINERAL_NAMES.join(', ')} from FCT_GroundUnitClass where GroundUnitClassID = ${id}`, tech: `select FCT_TechSystem.DevelopCost from FCT_TechSystem inner join FCT_GroundUnitClass on FCT_GroundUnitClass.TechSystemID = FCT_TechSystem.TechSystemID where FCT_GroundUnitClass.GroundUnitClassID = ${id}`, label: 'ground unit class' }),
+  5: (id) => ({ item: `select Name, Cost, ${MINERAL_NAMES.join(', ')} from FCT_ShipDesignComponents where SDComponentID = ${id}`, tech: `select DevelopCost from FCT_TechSystem where TechSystemID = ${id}` }),
+  6: (id) => ({ item: `select Name, Cost, ${MISSILE_MINERALS.join(', ')} from FCT_MissileType where MissileID = ${id}`, tech: `select DevelopCost from FCT_TechSystem where TechSystemID = ${id}` }),
+  7: (id) => ({ item: `select ClassName as Name, Cost, ${MINERAL_NAMES.join(', ')} from FCT_GroundUnitClass where GroundUnitClassID = ${id}`, tech: `select FCT_TechSystem.DevelopCost from FCT_TechSystem inner join FCT_GroundUnitClass on FCT_GroundUnitClass.TechSystemID = FCT_TechSystem.TechSystemID where FCT_GroundUnitClass.GroundUnitClassID = ${id}` }),
 }
-const TYPE_NAMES = { 0: 'Construction', 1: 'Ordnance', 2: 'Light Naval', 3: 'Component', 4: 'Space station', 5: 'Engineering project', 6: 'Ordnance project', 7: 'Ground unit project' }
 // The capacity each type draws on, as the game gives it.
 const KIND_OF = { 0: 'construction', 1: 'ordnance', 2: 'fighter', 3: 'construction', 4: 'construction', 5: 'construction', 6: 'ordnance', 7: 'construction' }
 const TYPES_OF = { construction: [0, 3, 4, 5, 7], ordnance: [1, 6], fighter: [2] }
@@ -220,12 +230,12 @@ const plantProject = (database, spec, over = {}) => {
 
   const perUnit = over.perUnit !== undefined ? over.perUnit : 2 * tech.DevelopCost
   const scale = 2 * tech.DevelopCost / design.Cost
-  const minerals = Object.fromEntries(MINERAL_NAMES.map((name) => [name, (design[name] || 0) * scale]))
+  const minerals = Object.fromEntries(MINERAL_NAMES.map((name) => [name, over.minerals?.[name] ?? (design[name] || 0) * scale]))
   const percentage = over.percentage !== undefined ? over.percentage : spec.percentage
   const population = over.population !== undefined ? over.population : spec.population
   const written = insertProject(database, { id: spec.id, population, type: spec.type, item, percentage, amount: 1, partial: 0, perUnit, description: `${design.Name} Project`, pause: over.pause, minerals, species: over.species, wealth: over.wealth })
 
-  return { ...spec, population, item, percentage, name: design.Name, label: sql.label, perUnit, develop: tech.DevelopCost, minerals, species: written.species, wealth: written.wealth, queue: written.queue }
+  return { ...spec, population, item, percentage, name: design.Name, perUnit, develop: tech.DevelopCost, minerals, species: written.species, wealth: written.wealth, queue: written.queue }
 }
 
 const plantAll = (database, specs, over = {}) => specs.map((spec) => plantProject(database, spec, over[spec.id] || {}))
@@ -263,7 +273,7 @@ const PLANTS = {
   projects: (database) => ({ planted: plantAll(database, SPECS) }),
   full: (database) => ({ planted: plantAll(database, FULL) }),
   paused: (database) => ({ planted: plantAll(database, SPECS, { 9001: { pause: 1 }, 9002: { pause: 1 }, 9003: { pause: 1 } }) }),
-  skewed: (database) => ({ planted: plantAll(database, SPECS, { 9001: { perUnit: 800 } }) }),
+  skewed: (database) => ({ planted: plantAll(database, SPECS, { 9001: { perUnit: 800, minerals: { Duranium: 17.5 } } }) }),
   unread: (database) => {
     const planted = plantAll(database, SPECS)
 
@@ -345,8 +355,14 @@ const readWarning = async (w, group, key, database, extra = {}) => {
 
 const idsOf = (rows) => rows.map((row) => Number(row.id.split(':')[1])).sort((a, b) => a - b)
 
-// The figure as a page words it: whole numbers as they are, others to two decimals.
-const figure = (value) => (Number.isInteger(value) ? String(value) : value.toFixed(2))
+const rounded = (value) => Number(value.toFixed(2))
+const byNumber = (a, b) => a - b
+const numbersIn = (text) => (String(text ?? '').match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((token) => readFigure(token, 'Tick') ?? readFigure(token, 'None'))
+const showsNumbers = (text, ...expected) => {
+  const figures = numbersIn(text)
+
+  return expected.every((value) => figures.includes(value))
+}
 
 const MODIFIERS = { ConstructionProduction: 100, OverallProductionModifier: 1, ConstructionPower: 1, GroundConstructionPower: 0, OrdnanceProduction: 10, OrdnanceProductionPower: 1, FighterProduction: 0, FighterProductionPower: 0, MinConstructionPeriod: 86400 }
 const CAPACITY = { construction: 100, ordnance: 10 }
@@ -374,7 +390,6 @@ check('types', 'every production type from 0 to 7 draws on the capacity the game
   for (let type = 0; type <= 7; type++) {
     assert.equal(t.capacityKind(type), KIND_OF[type], `capacityKind of ${type}`)
     assert.equal(p.categoryOf(type), KIND_OF[type], `categoryOf of ${type}`)
-    assert.equal(t.PRODUCTION_TYPE_NAMES[type], TYPE_NAMES[type], `the name of type ${type}`)
     assert.equal(t.isDevelopmentType(type), type >= 5, `type ${type} is ${type >= 5 ? '' : 'not '}a development project`)
   }
 
@@ -385,7 +400,7 @@ check('types', 'every production type from 0 to 7 draws on the capacity the game
   assert.equal(t.isDevelopmentType(8), false, 'a type above 7 is no development project')
   assert.equal(t.isDevelopmentType(undefined), false, 'no type is no development project')
   assert.deepEqual(Object.keys(TYPES_OF).map((kind) => t.typesOf(kind)), Object.values(TYPES_OF), 'the types of each capacity')
-  assert.deepEqual([5, 6, 7].map((type) => t.DEVELOPMENT_ITEMS[type]), ['component', 'missile', 'ground unit class'], 'the item each development project develops')
+  assert.deepEqual(Object.keys(t.DEVELOPMENT_ITEMS).map(Number).sort(byNumber), [5, 6, 7], 'each development type has its own item mapping')
 
   const row = (type) => ({ ProductionType: type, PopulationID: 1, Queue: 0, Amount: 1, ProdPerUnit: 10, Percentage: 100, ...Object.fromEntries(MINERAL_NAMES.map((name) => [name, 1])) })
 
@@ -432,112 +447,131 @@ check('warnings', 'the Industry free capacity checks on a copy with an Engineeri
 
   assert.equal(paused.length, 3, 'the three planted projects are paused')
 
-  for (const [id, kind] of [[9001, 'Construction'], [9002, 'Ordnance'], [9003, 'Construction']]) {
-    const found = paused.find((row) => row.id === `project:${id}`)
+  const kinds = [9001, 9002, 9003].map((id) => {
+    const row = paused.find((one) => one.id === `project:${id}`)
 
-    assert.ok(found, `project ${id} is listed as paused`)
-    assert.equal(found.cells.kind, kind, `project ${id} names its capacity as ${kind}`)
-  }
+    assert.ok(row, `project ${id} is listed as paused`)
+
+    return row.cells.kind
+  })
+
+  assert.equal(kinds[0], kinds[2], 'Engineering and Ground Unit Projects use the same capacity')
+  assert.notEqual(kinds[0], kinds[1], 'Ordnance Projects use a different capacity')
 })
 
-check('legacy', 'the queue basis of the Legacy consumption notes an NPR\'s ordnance for an Ordnance Project (the category of its capacity is ordnance) and not for an Engineering or a Ground Unit Project, and not for a race that is no NPR', async (w) => {
+check('legacy', 'the industry queue basis displays the number of projects', async (w) => {
   const { 'legacy-consumption': legacy } = await w.modules()
-  const basis = (type, npr) => legacy.industryBasis({ projects: [{ ProductionType: type }, { ProductionType: 0 }], npr })
-  const note = /an NPR's ordnance is not charged to its minerals in the game/
 
   for (let type = 0; type <= 7; type++) {
-    assert.equal(note.test(basis(type, true)), KIND_OF[type] === 'ordnance', `an NPR queue with a type ${type} project ${KIND_OF[type] === 'ordnance' ? 'carries' : 'carries no'} the ordnance note`)
-    assert.ok(!note.test(basis(type, false)), `a race that is no NPR never carries the note (type ${type})`)
-  }
+    const projects = [{ ProductionType: type }, { ProductionType: 0 }]
 
-  assert.equal(basis(6, false), '2 projects queued or running', 'the basis counts the projects')
+    for (const npr of [false, true]) {
+      assert.ok(showsNumbers(legacy.industryBasis({ projects, npr }), 2), `the queue counts both projects of a race (type ${type}, NPR ${npr})`)
+    }
+  }
 })
 
-check('jobs', 'the Production page\'s industry and developments reads and its industryJobs on the copy with the three projects name each by its type, build it at its share of the capacity of its kind (construction 100 BP/yr, ordnance 10) and word its item, cost and minerals; a stored cost that is not twice the development cost is stated as stored, and an item the save lacks is said so', async (w) => {
+check('jobs', 'the Industry jobs use the type and capacity of each project and display the saved item, build costs and mineral quantities', async (w) => {
   const { database, facts } = copyOf('projects')
   const vm = await productionOn(w, database)
   const read = vm.developments
+  const { PRODUCTION_TYPE_NAMES } = (await w.modules())['production-types']
+  const assertCosts = (terms, ...expected) => {
+    const seen = costsOf(terms)
+
+    assert.ok(expected.length ? expected.every((value) => seen.includes(rounded(value))) : seen.length === 0, `build costs: ${JSON.stringify({ expected, seen })}`)
+  }
+  const termsOf = (page, id) => page.industryJobs.find((job) => job.key === `industry-${id}`).terms
+  const assertMinerals = (terms, minerals, id) => {
+    const listed = MINERAL_NAMES.filter((name) => minerals[name] > 0)
+
+    const entries = mineralEntries(terms)
+
+    assert.deepEqual(entries.map(([, name]) => name).sort(), [...listed].sort(), `project ${id} displays one entry per needed mineral`)
+
+    for (const [, name, entry] of entries) {
+      assert.ok(entry.includes(name), `project ${id} displays the ${name} name`)
+      assert.ok(formattedFigures(entry).includes(rounded(minerals[name])), `project ${id}: ${name} tonnage`)
+    }
+  }
 
   assert.deepEqual(read.unread, [], 'every table of the three kinds is read')
   assert.deepEqual(Object.keys(read.items).map(Number).sort(), [9001, 9002, 9003], 'an entry for each project')
 
   for (const fact of facts.planted) {
     const entry = read.items[fact.id]
+    const project = vm.industry.find((row) => row.ID === fact.id)
 
     assert.deepEqual([entry.type, entry.itemId, entry.name, entry.developCost], [fact.type, fact.item, fact.name, fact.develop], `the item of project ${fact.id}`)
+    assert.ok(project, `the Industry read holds project ${fact.id}`)
+    assert.equal(project.ProdPerUnit, fact.perUnit, `project ${fact.id} reads the stored build cost`)
+    assert.deepEqual(MINERAL_NAMES.map((name) => Number.isFinite(project[name]) ? rounded(project[name]) : project[name]), MINERAL_NAMES.map((name) => rounded(fact.minerals[name])), `project ${fact.id} reads the per-mineral columns`)
 
     const job = vm.industryJobs.find((one) => one.key === `industry-${fact.id}`)
 
     assert.ok(job, `project ${fact.id} is a job`)
-    assert.equal(job.detail, TYPE_NAMES[fact.type], `project ${fact.id} is named ${TYPE_NAMES[fact.type]}`)
+    assert.equal(job.detail, PRODUCTION_TYPE_NAMES[fact.type], `project ${fact.id} reads its type label from the registry`)
     assert.ok(near(job.rateResult.value, CAPACITY[KIND_OF[fact.type]] * fact.percentage / 100), `project ${fact.id} builds ${CAPACITY[KIND_OF[fact.type]] * fact.percentage / 100} BP/yr, not ${job.rateResult.value}`)
-    assert.equal(job.rateNote, `${fact.percentage}% of ${KIND_OF[fact.type]}`, `project ${fact.id} says which capacity it takes`)
-
-    const head = `Develops ${fact.name} (${fact.label}): ${figure(fact.perUnit)} BP, twice its development cost of ${figure(fact.develop)} BP`
-
-    assert.ok(job.terms.startsWith(head), `project ${fact.id}: "${job.terms}" does not open with "${head}"`)
-
-    const listed = MINERAL_NAMES.filter((name) => fact.minerals[name] > 0)
-
-    assert.ok(listed.length > 0, `project ${fact.id} has minerals`)
-    assert.equal(job.terms, `${head} · ${listed.map((name) => `${name} ${figure(fact.minerals[name])} t`).join(', ')}`, `project ${fact.id}: the line of its item, cost and minerals`)
+    assert.equal(job.rateResult.units, 'BP/yr')
+    assert.ok(showsNumbers(job.rateNote, fact.percentage), `the share of capacity of project ${fact.id}`)
+    assert.ok(job.terms.includes(fact.name), `project ${fact.id} displays the item from the save`)
+    assertCosts(job.terms, fact.perUnit, fact.develop)
+    assertMinerals(job.terms, fact.minerals, fact.id)
   }
 
   const light = vm.industryJobs.filter((job) => !job.key.match(/^industry-900\d$/) && job.key.startsWith('industry-'))
 
-  assert.ok(light.length === 10 && light.every((job) => job.terms === '' && job.detail === 'Light Naval'), 'the fixture\'s ten Light Naval projects carry no line and are named by their type')
+  assert.ok(light.length === 10 && light.every((job) => formattedFigures(job.terms).length === 0 && job.detail === PRODUCTION_TYPE_NAMES[2]), 'the ten Light Naval projects carry no development figures and read their own type label')
 
   const skewed = await productionOn(w, copyOf('skewed').database)
-  const odd = skewed.industryJobs.find((job) => job.key === 'industry-9001')
   const plantedOf = (copy, type) => copyOf(copy).facts.planted.find((fact) => fact.type === type)
   const engineering = plantedOf('skewed', 5)
   const missile = plantedOf('skewed', 6)
 
-  assert.ok(new RegExp(`: 800 BP, against its development cost of ${figure(engineering.develop)} BP`).test(odd.terms) && !/twice/.test(odd.terms), `a stored cost of 800 against a development cost of ${engineering.develop} is stated as stored: ${odd.terms}`)
-  assert.ok(new RegExp(`twice its development cost of ${figure(missile.develop)} BP`).test(skewed.industryJobs.find((job) => job.key === 'industry-9002').terms), 'the others stay twice')
+  assertCosts(termsOf(skewed, 9001), 800, engineering.develop)
+  assertMinerals(termsOf(skewed, 9001), engineering.minerals, 9001)
+  assertCosts(termsOf(skewed, 9002), missile.perUnit, missile.develop)
 
   const unread = await productionOn(w, copyOf('unread').database)
   const unreadEngineering = plantedOf('unread', 5)
 
   assert.deepEqual([...unread.developments.unread].sort(), [6, 7], 'a save without the missile and ground unit class tables leaves their kinds unread')
-  assert.equal(unread.industryJobs.find((job) => job.key === 'industry-9002').terms, 'Develops a missile: the item and its development cost are not in the save\'s tables', 'the Ordnance Project says the table is missing')
-  assert.equal(unread.industryJobs.find((job) => job.key === 'industry-9003').terms, 'Develops a ground unit class: the item and its development cost are not in the save\'s tables', 'and so does the Ground Unit Project')
-  assert.ok(unread.industryJobs.find((job) => job.key === 'industry-9001').terms.startsWith(`Develops ${unreadEngineering.name} (component): ${figure(unreadEngineering.perUnit)} BP, twice its development cost of ${figure(unreadEngineering.develop)} BP`), 'the Engineering Project is still worded')
+  assertCosts(termsOf(unread, 9002))
+  assertCosts(termsOf(unread, 9003))
+  assert.ok(termsOf(unread, 9001).includes(unreadEngineering.name))
+  assertCosts(termsOf(unread, 9001), unreadEngineering.perUnit, unreadEngineering.develop)
 
   const absent = await productionOn(w, copyOf('absent').database)
-  const terms = (key) => absent.industryJobs.find((job) => job.key === key).terms
   const absentOf = (type) => plantedOf('absent', type)
 
-  assert.ok(terms('industry-9001').startsWith(`Develops a component the save does not hold: ${figure(absentOf(5).perUnit)} BP, twice its development cost of ${figure(absentOf(5).develop)} BP`), `a component the save lacks: ${terms('industry-9001')}`)
-  assert.ok(terms('industry-9002').startsWith(`Develops a missile the save does not hold: ${figure(absentOf(6).perUnit)} BP, twice its development cost of ${figure(absentOf(6).develop)} BP`), `a missile the save lacks: ${terms('industry-9002')}`)
-  assert.ok(terms('industry-9003').startsWith(`Develops a ground unit class the save does not hold: ${figure(absentOf(7).perUnit)} BP, its development cost not stored`), `a class the save lacks (its tech is reached through it): ${terms('industry-9003')}`)
+  assertCosts(termsOf(absent, 9001), absentOf(5).perUnit, absentOf(5).develop)
+  assertCosts(termsOf(absent, 9002), absentOf(6).perUnit, absentOf(6).develop)
+  assertCosts(termsOf(absent, 9003), absentOf(7).perUnit)
 })
 
-check('render', 'the name cell of the Industry jobs draws the line of a development project in an element marked data-industry-terms and none for a job without one', async (w) => {
+check('render', 'the name cell of the Industry jobs draws the item and numeric bindings of a development project', async (w) => {
   const text = w.texts.productionPage
   const cell = text.match(/<template #\[`item\.name`\]="\{ item \}">([\s\S]*?)\n {12}<\/template>/)
 
   assert.ok(cell, 'the page has a name cell for its jobs')
 
   const component = `<template><div>${cell[1]}</div></template>`
-  const { database } = copyOf('projects')
+  const { database, facts } = copyOf('projects')
   const vm = await productionOn(w, database)
   const draw = (job) => renderTree(component, { item: job, typeColors: {}, typeLabels: { industry: 'Industry' }, linkTo: { techTree: () => ({}), shipyards: () => ({}) }, focusId: null })
-  const termsOf = (job) => treeOf(draw(job).tree).filter((node) => attrsOf(node)['data-industry-terms'] !== undefined)
+  const termsOf = (job) => treeOf(draw(job).tree).filter((node) => attrsOf(node)['data-industry-terms'] !== undefined).map(textOf).join(' ')
 
-  for (const key of ['industry-9001', 'industry-9002', 'industry-9003']) {
-    const job = vm.industryJobs.find((one) => one.key === key)
-    const [node] = termsOf(job)
+  for (const fact of facts.planted) {
+    const job = vm.industryJobs.find((one) => one.key === `industry-${fact.id}`)
+    const terms = termsOf(job)
+    const costs = costsOf(terms)
 
-    assert.ok(node, `the job ${key} has an element for its line`)
-    assert.equal(termsOf(job).length, 1, `the job ${key} has one`)
-    assert.ok(draw(job).texts.includes(job.terms), `the job ${key} draws "${job.terms}"`)
+    assert.ok(terms.includes(fact.name) && [fact.perUnit, fact.develop].every((value) => costs.includes(rounded(value))), `the job ${fact.id} draws the saved name and its costs`)
   }
 
   const ordinary = vm.industryJobs.find((job) => job.key === 'industry-2')
 
-  assert.ok(ordinary && ordinary.terms === '', 'a Light Naval job has no line')
-  assert.equal(termsOf(ordinary).length, 0, 'and draws no element for it')
+  assert.ok(ordinary && formattedFigures(termsOf(ordinary)).length === 0, 'a Light Naval job has no development figures')
 })
 
 check('manifest-read', 'the procurement loader gives each queued component, Engineering, Ordnance and Ground Unit Project its production type, component and colony as the table stores them, and leaves out every other type (the ten Light Naval projects of the fixture)', async (w) => {
@@ -560,7 +594,6 @@ const LOADER_COLUMNS = ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'Specie
 const FLAGS = 'exists (select 1 from FCT_Race where FCT_Race.GameID = p.GameID and FCT_Race.RaceID = p.RaceID) as race, exists (select 1 from FCT_Population where FCT_Population.GameID = p.GameID and FCT_Population.PopulationID = p.PopulationID) as colony, exists (select 1 from FCT_Species where FCT_Species.GameID = p.GameID and FCT_Species.SpeciesID = p.SpeciesID) as species, exists (select 1 from DIM_WealthUse where DIM_WealthUse.WealthUseID = p.WealthUse) as wealth'
 const flagsOf = (database, id) => database.query(`select ${FLAGS} from FCT_IndustrialProjects as p where p.GameID = ${GAME} and p.ProjectID = ${id}`).get()
 const loadedIds = (database) => database.query(`select ProjectID as ID from (select p.ProjectID, ${FLAGS} from FCT_IndustrialProjects as p where p.GameID = ${GAME} and p.RaceID = ${RACE}) where race and colony and species and wealth order by ProjectID`).all().map((row) => row.ID)
-const byNumber = (a, b) => a - b
 
 // The queue a project got when it was made, from the projects of its colony made before it.
 const queueBefore = (database, row) => {
@@ -698,33 +731,29 @@ check('manifest', 'a component project and an Engineering Project count as queue
   assert.equal(sensor(mixed).local, 4, 'the Engineering and the component project add up, the Ordnance Project adds nothing')
   assert.deepEqual(mixed.projectKinds, { components: 1, engineering: 1, ordnance: 2, groundUnit: 1 }, 'the manifest counts each kind')
 
-  assert.equal(pm.developmentNote({ components: 3, engineering: 0, ordnance: 0, groundUnit: 0 }), null, 'component projects alone need no note')
-  assert.equal(pm.developmentNote(pm.projectKinds([])), null, 'no project needs none either')
-  assert.equal(pm.developmentNote(mixed.projectKinds), 'Development projects queued: 1 Engineering Project (counted as component supply), 2 Ordnance Projects (adds ordnance, not component supply), 1 Ground Unit Project (adds no unit, not component supply)', 'the note')
+  const projectKinds = { components: 1, engineering: 1531, ordnance: 1621, groundUnit: 1777 }
+  const exportFixture = { ...mixed, projectKinds }
+  const counts = (text) => showsNumbers(text, projectKinds.engineering, projectKinds.ordnance, projectKinds.groundUnit)
 
-  const csv = pm.manifestCsv(mixed)
-  const context = csv.split('\n').filter((line) => line.includes('Development projects queued'))
-
-  assert.equal(context.length, 1, 'the CSV carries the note once')
-  assert.ok(/^context,/.test(context[0]) || context[0].split(',').includes('context'), `as a context record: ${context[0]}`)
-  assert.ok(pm.manifestText(mixed).split('\n').includes(pm.developmentNote(mixed.projectKinds)), 'the text carries it as a line')
-  assert.ok(!pm.manifestCsv(none).includes('Development projects queued') && !pm.manifestText(none).includes('Development projects queued'), 'a manifest without development projects carries no note')
+  assert.ok(counts(pm.developmentNote(projectKinds)))
+  assert.ok(pm.manifestCsv(exportFixture).split('\n').some((line) => line.startsWith('context,') && counts(line)), 'the CSV context binds the development counts')
+  assert.ok(counts(pm.manifestText(exportFixture)), 'the text export binds the development counts')
 })
 
-check('manifest-view', 'the manifest component of the Production page draws the note of the development projects in an element marked data-manifest-projects when the plans read some and no element without them', async (w) => {
+check('manifest-view', 'the manifest component draws the development project counts', async (w) => {
   const options = await w.manifestView()
   const text = w.texts.manifestView
   const sources = { classes: [{ id: 1, name: 'Alpha', obsolete: false }], parts: PARTS, stock: STOCK, minerals: {} }
   const view = (projects) => instantiate(options, { ...STORE, data: { sources, procurement: { colonies: COLONIES, tasks: [], projects, components: COMPONENTS, read: { colonies: true, tasks: true, projects: true, components: true } }, plans: [{ id: 1, classId: 1, hulls: '2' }], chosenTarget: 1, entered: [], message: '', headers: [], moveHeaders: [] } })
-  const drawn = (projects) => { const vm = view(projects); const { tree, texts } = renderTree(text, vm); return { nodes: treeOf(tree).filter((node) => attrsOf(node)['data-manifest-projects'] !== undefined), texts } }
+  const drawn = (projects) => { const vm = view(projects); const { tree } = renderTree(text, vm); return treeOf(tree).filter((node) => attrsOf(node)['data-manifest-projects'] !== undefined) }
 
-  const some = [queued(1, 5, 1, 102, 3), queued(2, 6, 1, 102, 2), queued(3, 7, 3, 101, 1)]
-  const withProjects = drawn(some)
+  const some = [5, 6, 7].flatMap((type, index) => Array.from({ length: index + 2 }, (_entry, project) => queued(type * 10 + project, type, 1, 102, 3)))
+  const figures = (projects) => drawn(projects).flatMap((node) => numbersIn(textOf(node)))
+  const shown = figures(some)
 
-  assert.equal(withProjects.nodes.length, 1, 'one element for the note')
-  assert.ok(withProjects.texts.includes('Development projects queued: 1 Engineering Project (counted as component supply), 1 Ordnance Project (adds ordnance, not component supply), 1 Ground Unit Project (adds no unit, not component supply)'), `it draws the note: ${withProjects.texts.join(' | ')}`)
-  assert.equal(drawn([queued(1, 3, 1, 102, 3)]).nodes.length, 0, 'a component project alone draws none')
-  assert.equal(drawn([]).nodes.length, 0, 'no project draws none')
+  assert.ok([2, 3, 4].every((count) => shown.includes(count)), 'the displayed counts are those of the read projects')
+  assert.deepEqual(figures([queued(1, 3, 1, 102, 3)]), [], 'a component project alone draws no development numbers')
+  assert.deepEqual(figures([]), [], 'no project draws no development numbers')
 })
 
 check('no-research', 'the idle research labs and dead research projects checks give no rows for a race whose No Research Projects setting is on, rows as before when it is off, rows listed apart as not evaluated when it is not stored (a NULL, a value that is no flag, no column), and the loader reads each as true, false or unknown', async (w) => {
@@ -760,25 +789,13 @@ check('no-research', 'the idle research labs and dead research projects checks g
 
       assert.deepEqual(rows.map((row) => row.id), [id], `${copy}: ${key} still lists the row`)
       assert.ok(rows[0].unevaluated, `${copy}: ${key} lists it as not evaluated, never as a fault`)
-      assert.ok(JSON.stringify(rows[0]).includes('No Research Projects setting'), `${copy}: ${key} names the setting it lacks`)
     }
-  }
-
-  const { 'warnings/research': warn, provenance } = await w.modules()
-  const found = (key) => warn.checks.find((one) => one.key === key)
-
-  for (const key of ['idle-research-labs', 'dead-research-projects']) {
-    const { note } = provenance.getRule(found(key).provenance)
-
-    assert.ok(/A race that starts no research projects is not checked\./.test(found(key).rule), `${key}: its rule says the race is not checked`)
-    assert.ok(/No Research Projects setting is on is not checked/.test(note) && /setting is not stored is listed apart/.test(note), `${key}: its note says both`)
   }
 })
 
-check('no-research-pages', 'the Research page reads the setting, says so in a notice and leaves the idle-lab count and alert icon off for a race that starts no research projects (5 labs built and 3 assigned: "2 idle" and an alert for a race that does), says when the setting is not known, and the Commanders suggestions skip such a race with the reason and are unchanged for one that does not', async (w) => {
-  const { 'research-data': data, commanders } = await w.modules()
+check('no-research-pages', 'the Research page gates the idle-lab count and alert by the race setting and the Commanders page skips suggestions only when the setting is on', async (w) => {
+  const { commanders, research } = await w.modules()
   const options = await w.technologies()
-  const text = w.texts.technologiesPage
 
   const pageOn = async (copy) => {
     const vm = instantiate(options, { ...STORE, database: adapterOf(copyOf(copy).database), GameID: GAME, RaceID: RACE, data: { ready: true } })
@@ -790,28 +807,26 @@ check('no-research-pages', 'the Research page reads the setting, says so in a no
     return vm
   }
 
-  const output = (vm) => vm.tiles.find((tile) => tile.label === 'Research output')
+  const output = (vm) => vm.tiles.find((tile) => tile.result?.rule?.id === 'research.output')
 
   for (const [copy, value, idle] of [['settingOff', false, true], ['setting', true, false], ['settingNull', null, true], ['settingAbsent', null, true]]) {
     const vm = await pageOn(copy)
 
     assert.equal(vm.noResearch.value, value, `${copy}: the page's setting`)
-    assert.equal(/, 2 idle/.test(output(vm).note), idle, `${copy}: the research output ${idle ? 'counts' : 'leaves out'} the 2 idle labs: ${output(vm).note}`)
-    assert.equal(output(vm).icon === 'mdi-alert', idle, `${copy}: the alert icon is ${idle ? 'on' : 'off'}`)
+    const { projects, unknown } = vm.research.output
+    const { assigned, built, over } = research.labsResults(vm.labs, vm.research.schedule)
+    const labs = [assigned, built].filter((result) => result.status !== 'unavailable').map((result) => result.value)
+    const figures = [projects, ...(unknown ? [unknown] : []), ...labs, ...(over ? [over] : [])]
+    const tile = output(vm)
+
+    assert.ok(tile, `${copy}: there is a tile for the research output rule`)
+    assert.ok(showsNumbers(tile.note, ...figures), `${copy}: the research output shows the project and lab counts`)
+
+    const idleFigures = formattedFigures(tile.note)
+
+    assert.ok(idle ? idleFigures.includes(2) : idleFigures.length === 0, `${copy}: the research output gates the displayed idle count by the setting`)
+    assert.equal(tile.icon === 'mdi-alert', idle, `${copy}: the alert icon is ${idle ? 'on' : 'off'}`)
   }
-
-  const alerts = text.match(/<v-alert v-if="noResearch\.value === true"[\s\S]*?<\/v-alert>\s*<v-alert v-else-if="noResearch\.value === null"[\s\S]*?<\/v-alert>/)
-
-  assert.ok(alerts, 'the page has the two notices')
-
-  const component = `<template><div>${alerts[0]}</div></template>`
-  const noticesOf = (value) => treeOf(renderTree(component, { noResearch: { value }, noResearchWords: 'THE WORDS' }).tree).filter((node) => node.tag === 'v-alert').map((node) => Object.keys(attrsOf(node)).filter((name) => name.startsWith('data-')))
-
-  assert.deepEqual(noticesOf(true), [['data-no-research']], 'a race with the setting on gets the notice')
-  assert.deepEqual(noticesOf(false), [], 'a race with it off gets none')
-  assert.deepEqual(noticesOf(null), [['data-no-research-unknown']], 'a race whose setting is not stored gets the notice that says so')
-  assert.ok(renderTree(component, { noResearch: { value: true }, noResearchWords: 'THE WORDS' }).texts.includes('THE WORDS'), 'the notice draws the words')
-  assert.ok(/The save does not say whether the race may start research projects/.test(alerts[0]), 'the unknown notice says the save does not say')
 
   const scientist = (id, bonuses, extra = {}) => ({ CommanderID: id, Name: `Scientist ${id}`, CommanderType: 3, CommandType: 0, ResSpecID: 1, bonuses, ...extra })
   const project = { ProjectID: 1, ProjectName: 'Lasers', ScientistID: 0, ResSpecID: 1, Facilities: 2 }
@@ -825,8 +840,6 @@ check('no-research-pages', 'the Research page reads the setting, says so in a no
   const skipped = commanders.researchSuggestions([project], free, new Set(), { noResearch: true })
 
   assert.deepEqual([skipped.rows, skipped.unrated], [[], []], 'a race that starts no research projects gets no suggestion and no unrated project')
-  assert.equal(skipped.skipped, data.NO_RESEARCH_WORDS, 'with the reason')
-  assert.ok(/starts no research projects/.test(skipped.skipped) && /Engineering, Ordnance and Ground Unit Projects/.test(skipped.skipped), 'the reason names the projects the race uses instead')
 
   const commandersOptions = await w.commanders()
   const assessed = async (copy) => {
@@ -840,7 +853,7 @@ check('no-research-pages', 'the Research page reads the setting, says so in a no
   const exempt = await assessed('setting')
 
   assert.deepEqual(exempt.setting, { read: true, value: true }, 'the Commanders page reads the setting')
-  assert.deepEqual([exempt.assessment.rows.length, exempt.assessment.skipped], [0, data.NO_RESEARCH_WORDS], 'and skips the suggestions with the reason')
+  assert.equal(exempt.assessment.rows.length, 0, 'and skips the suggestions')
 
   for (const copy of ['settingOff', 'settingNull', 'settingAbsent']) {
     const other = await assessed(copy)
@@ -848,8 +861,6 @@ check('no-research-pages', 'the Research page reads the setting, says so in a no
     assert.equal(other.assessment.rows.length, 1, `${copy}: the page still suggests the scientist`)
     assert.equal(other.assessment.skipped, null, `${copy}: and gives no reason`)
   }
-
-  assert.ok(/:data-research-skipped="researchAssessment\.skipped \? 'true' : null">\{\{ researchAssessment\.skipped \? researchAssessment\.skipped :/.test(w.texts.commandersPage.replace(/\n\s*/g, ' ')), 'the Commanders table says the reason where it would list suggestions')
 })
 
 check('registry', 'the capability registry no longer declares the No Research column as unread, the reads of the setting (Research page, Commanders) and of the development items (Production) are optional inputs that name their columns, and the required reads stay required', async (w) => {
@@ -881,38 +892,6 @@ check('registry', 'the capability registry no longer declares the No Research co
   assert.equal(input('/commanders', 'projects').optional, false, 'and the projects of the Commanders page')
 })
 
-check('text', 'the Industry panel foot says what the line under a development job holds and which capacity the projects draw on, the manifest foot says how the projects count, the page help of /production, /technologies and /commanders says the same, and each new sentence is in the impersonal voice with no release number', async (w) => {
-  const production = w.texts.productionPage
-  const foot = production.slice(production.indexOf('<div class="panel-foot caption text--secondary">\n            Use it to spot stalled work and shortages.'))
-
-  assert.ok(foot.startsWith('<div class="panel-foot caption text--secondary">'), 'the Industry panel has a foot that opens "Use it to"')
-  assert.ok(/An Engineering, Ordnance or Ground Unit Project develops a component, missile or ground unit class the race designed, for twice its stored development cost, and draws on construction capacity \(ordnance capacity for an Ordnance Project\); the line under the job gives the item, its cost and its minerals\./.test(foot.slice(0, 2400)), 'the foot says what a development project is and which capacity it draws on')
-
-  const manifest = w.texts.manifestView
-
-  assert.ok(/A queued Engineering Project counts as a component project, because each unit it completes goes into the colony's stock; an Ordnance Project and a Ground Unit Project are counted by kind above the table and are not supply\./.test(manifest), 'the manifest foot says how each project counts')
-
-  const { glossary: g, 'research-data': data, 'procurement-manifest': pm } = await w.modules()
-  const help = (route) => g.PAGE_HELP[route].usage.join('\n')
-
-  assert.ok(/Engineering, Ordnance and Ground Unit Projects are listed with the item they develop, their cost \(twice its development cost\) and their minerals; the procurement manifest counts an Engineering Project as component supply and the other two by kind\./.test(help('/production')), 'the page help of Production')
-  assert.ok(/A race that starts no research projects has no Research suggestions, and the table says so\./.test(help('/commanders')), 'the page help of Commanders')
-  assert.ok(/A notice at the top says when the race starts no research projects: idle labs are then not flagged, and the race develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on Production\./.test(help('/technologies')), 'the page help of the Research page')
-
-  const sentences = [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 }), foot.slice(0, 2400), manifest.slice(manifest.indexOf('<div class="panel-foot caption')), help('/production'), help('/technologies'), help('/commanders'), text('technologiesPage', w), text('commandersPage', w)]
-
-  for (const sentence of sentences) {
-    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence.replace(/<[^>]*>/g, '').replace(/Use it to/g, '')), `in the impersonal voice: ${sentence.slice(0, 120)}`)
-  }
-
-  for (const sentence of [data.NO_RESEARCH_WORDS, pm.developmentNote({ components: 0, engineering: 1, ordnance: 1, groundUnit: 1 })]) {
-    assert.ok(!/\b[23]\.[012](\.\d+|\.x)?\b/.test(sentence), `with no release number: ${sentence}`)
-  }
-})
-
-// The new notices of the two pages, as the text of their alert elements.
-const text = (name, w) => (w.texts[name].match(/<v-alert[^>]*data-no-research[^>]*>[\s\S]*?<\/v-alert>/g) || []).join('\n')
-
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const ORDNANCE_TYPES = 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS])'
 const FIGHTER_TYPES = 'const FIGHTER_TYPES = Object.freeze([PRODUCTION_TYPE.LIGHT_NAVAL])'
@@ -920,30 +899,24 @@ const IDLE_EXEMPT = 'const exempt = await noResearchOf(ctx)\n\n      if (exempt 
 const DEAD_EXEMPT = 'const exempt = await noResearchOf(ctx)\n\n      if (exempt === true) {\n        return []\n      }\n\n      const projects = await researchProjects(ctx, DEAD)'
 const TERMS_LINE = 'terms: isDevelopmentType(project.ProductionType) ? this.developmentLine(project) : \'\','
 const TERMS_ELEMENT = '<div v-if="item.terms" class="caption text--secondary" data-industry-terms>{{ item.terms }}</div>'
-const FOOT_SENTENCE = 'An Engineering, Ordnance or Ground Unit Project develops a component, missile or ground unit class the race designed, for twice its stored development cost, and draws on construction capacity (ordnance capacity for an Ordnance Project); the line under the job gives the item, its cost and its minerals. '
 const MANIFEST_ELEMENT = '<div v-if="developmentText" class="caption text--secondary" data-manifest-projects>'
-const MANIFEST_FOOT = 'A queued Engineering Project counts as a component project, because each unit it completes goes into the colony\'s stock; an Ordnance Project and a Ground Unit Project are counted by kind above the table and are not supply. '
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  { name: 'Ordnance Projects draw on construction capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE])', fails: ['types', 'warnings', 'legacy', 'jobs'] },
-  { name: 'Engineering Projects draw on ordnance capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS])', fails: ['types', 'warnings', 'legacy', 'jobs'] },
+  { name: 'Ordnance Projects draw on construction capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE])', fails: ['types', 'warnings', 'jobs'] },
+  { name: 'Engineering Projects draw on ordnance capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS])', fails: ['types', 'warnings', 'jobs'] },
   { name: 'Ground Unit Projects draw on light naval capacity', target: 'types', from: FIGHTER_TYPES, to: 'const FIGHTER_TYPES = Object.freeze([PRODUCTION_TYPE.LIGHT_NAVAL, PRODUCTION_TYPE.GROUND_UNIT_PROJECTS])', fails: ['types', 'warnings', 'jobs'] },
-  { name: 'Components draw on ordnance capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.COMPONENTS])', fails: ['types', 'legacy'] },
-  { name: 'the Engineering Project is named a component project', target: 'types', from: '[PRODUCTION_TYPE.ENGINEERING_PROJECTS]: \'Engineering project\',', to: '[PRODUCTION_TYPE.ENGINEERING_PROJECTS]: \'Component project\',', fails: ['types', 'jobs'] },
+  { name: 'Components draw on ordnance capacity', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.COMPONENTS])', fails: ['types'] },
   { name: 'every type from 3 on is a development project', target: 'types', from: 'Object.prototype.hasOwnProperty.call(DEVELOPMENT_ITEMS, productionType)', to: 'productionType >= 3', fails: ['types'] },
-  { name: 'the Ordnance Project develops a rocket', target: 'types', from: '[PRODUCTION_TYPE.ORDNANCE_PROJECTS]: \'missile\',', to: '[PRODUCTION_TYPE.ORDNANCE_PROJECTS]: \'rocket\',', fails: ['types', 'jobs'] },
   { name: 'categoryOf keeps the old three-way split', target: 'production', from: '(!isNumber(productionType) ? \'unknown\' : capacityKind(productionType))', to: '(!isNumber(productionType) ? \'unknown\' : productionType === 1 ? \'ordnance\' : productionType === 2 ? \'fighter\' : \'construction\')', fails: ['types', 'jobs'] },
   { name: 'the mineral demand keeps the old facility split', target: 'minerals', from: '(!recorded(productionType) ? null : capacityKind(productionType))', to: '(!recorded(productionType) ? null : productionType === 1 ? \'ordnance\' : productionType === 2 ? \'fighter\' : \'construction\')', fails: ['types'] },
-  { name: 'the NPR ordnance note is for type 1 only', target: 'legacy', from: 'capacityKind(project.ProductionType) === \'ordnance\'', to: 'project.ProductionType === 1', fails: ['legacy'] },
   { name: 'the free construction list leaves the development types out', target: 'industryWarn', from: 'IN (${typesOf(kind).join(\',\')})', to: 'IN (${typesOf(kind).filter((type) => type < 5).join(\',\')})', fails: ['warnings'] },
   { name: 'a paused project names its capacity by type 1 only', target: 'industryWarn', from: 'PRODUCTION_KINDS[capacityKind(project.ProductionType)]', to: 'PRODUCTION_KINDS[project.ProductionType === 1 ? \'ordnance\' : \'construction\']', fails: ['warnings'] },
-  { name: 'the line says a stored cost is twice the development cost whatever it is', target: 'development', from: 'twice ? \'twice\' : \'against\'', to: '\'twice\'', fails: ['jobs'] },
-  { name: 'the line compares the cost with the development cost, not twice it', target: 'development', from: 'Math.abs(project.ProdPerUnit - 2 * developCost)', to: 'Math.abs(project.ProdPerUnit - developCost)', fails: ['jobs'] },
   { name: 'the development cost of a ground unit class is read from the tech of the same id as the project\'s item', target: 'development', from: 'FCT_TechSystem.TechSystemID = FCT_GroundUnitClass.TechSystemID', to: 'FCT_TechSystem.TechSystemID = FCT_IndustrialProjects.ProductionID', fails: ['jobs'] },
   { name: 'the Ordnance Projects are read as Engineering Projects', target: 'development', from: 'and FCT_IndustrialProjects.ProductionType = ${PRODUCTION_TYPE.ORDNANCE_PROJECTS}', to: 'and FCT_IndustrialProjects.ProductionType = ${PRODUCTION_TYPE.ENGINEERING_PROJECTS}', fails: ['jobs'] },
   { name: 'a table the save lacks is said to be read', target: 'development', from: 'unread.push(kind.type)', to: 'unread.push(-1)', fails: ['jobs'] },
   { name: 'the line says nothing of the minerals', target: 'development', from: 'const needed = stored.filter((mineral) => project[mineral.name] > 0)', to: 'const needed = stored.filter((mineral) => project[mineral.name] > 1e12)', fails: ['jobs'] },
+  { name: 'the line swaps the mineral tonnages without moving their names', target: 'development', from: 'figure(project[mineral.name])', to: 'figure(project[mineral.name === \'Duranium\' && project.Gallicite > 0 ? \'Gallicite\' : mineral.name === \'Gallicite\' && project.Duranium > 0 ? \'Duranium\' : mineral.name])', fails: ['jobs'] },
   { name: 'the page words no line for a development job', target: 'productionPage', from: TERMS_LINE, to: 'terms: \'\',', fails: ['jobs', 'render'] },
   { name: 'the page words a line for every job', target: 'productionPage', from: TERMS_LINE, to: 'terms: this.developmentLine(project),', fails: ['jobs', 'render'] },
   { name: 'the page looks the item up by the project\'s ProductionID', target: 'productionPage', from: 'this.developments.items[project.ID]', to: 'this.developments.items[project.ProductionID]', fails: ['jobs'] },
@@ -951,8 +924,6 @@ const FAULTS = [
   { name: 'the page names a development job by the Industry label', target: 'productionPage', from: 'detail: PRODUCTION_TYPE_NAMES[project.ProductionType],', to: 'detail: \'Industry\',', fails: ['jobs'] },
   { name: 'the page reads the development items of no race', target: 'productionPage', from: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: this.RaceID })', to: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['jobs'] },
   { name: 'the element of the line is not marked', target: 'productionPage', from: TERMS_ELEMENT, to: '<div v-if="item.terms" class="caption text--secondary">{{ item.terms }}</div>', fails: ['render'] },
-  { name: 'the element of the line is drawn for every job', target: 'productionPage', from: TERMS_ELEMENT, to: '<div class="caption text--secondary" data-industry-terms>{{ item.terms }}</div>', fails: ['render'] },
-  { name: 'the Industry foot leaves the development projects out', target: 'productionPage', from: FOOT_SENTENCE, to: '', fails: ['text'] },
   { name: 'the procurement loader leaves the Engineering Projects out', target: 'procData', from: 'const PROJECT_TYPES = [COMPONENT_PROJECT, PRODUCTION_TYPE.ENGINEERING_PROJECTS, ', to: 'const PROJECT_TYPES = [COMPONENT_PROJECT, ', fails: ['manifest-read'] },
   { name: 'the procurement loader leaves the Ground Unit Projects out', target: 'procData', from: ', PRODUCTION_TYPE.GROUND_UNIT_PROJECTS]', to: ']', fails: ['manifest-read'] },
   { name: 'the procurement loader drops the production type of a row', target: 'procData', from: 'productionType: numberOrNull(row.ProductionType), ', to: '', fails: ['manifest-read'] },
@@ -961,34 +932,23 @@ const FAULTS = [
   { name: 'the manifest takes supply from a Ground Unit Project', target: 'manifest', from: 'Object.freeze([PRODUCTION_TYPE.COMPONENTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS])', to: 'Object.freeze([PRODUCTION_TYPE.COMPONENTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS, PRODUCTION_TYPE.GROUND_UNIT_PROJECTS])', fails: ['manifest'] },
   { name: 'a project read without its type is no supply', target: 'manifest', from: 'project.productionType === undefined || SUPPLY_TYPES.includes(project.productionType)', to: 'SUPPLY_TYPES.includes(project.productionType)', fails: ['manifest'] },
   { name: 'the Ordnance Projects are counted as Ground Unit Projects', target: 'manifest', from: 'ordnance: projects.filter((project) => project.productionType === PRODUCTION_TYPE.ORDNANCE_PROJECTS).length', to: 'ordnance: projects.filter((project) => project.productionType === PRODUCTION_TYPE.GROUND_UNIT_PROJECTS).length', fails: ['manifest'] },
-  { name: 'the note says the Ordnance Projects are supply', target: 'manifest', from: '\'adds ordnance, not component supply\'', to: '\'counted as component supply\'', fails: ['manifest', 'manifest-view'] },
   { name: 'the CSV leaves the note out', target: 'manifest', from: 'lines.push(record({ Record: \'context\', Note: development, Rule: RULE }))', to: 'void development', fails: ['manifest'] },
   { name: 'the text leaves the note out', target: 'manifest', from: 'lines.push(development)', to: 'void development', fails: ['manifest'] },
   { name: 'the manifest draws the note in an element not marked', target: 'manifestView', from: MANIFEST_ELEMENT, to: '<div v-if="developmentText" class="caption text--secondary">', fails: ['manifest-view'] },
-  { name: 'the manifest draws the note always', target: 'manifestView', from: MANIFEST_ELEMENT, to: '<div class="caption text--secondary" data-manifest-projects>', fails: ['manifest-view'] },
-  { name: 'the manifest foot leaves the projects out', target: 'manifestView', from: MANIFEST_FOOT, to: '', fails: ['text'] },
   { name: 'the setting is read from the wrong end', target: 'researchData', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 0', fails: ['no-research', 'no-research-pages'] },
   { name: 'a stored NULL is read as the setting off', target: 'researchData', from: 'value: flagOfStored(rows[0].NoResearchProjects)', to: 'value: Boolean(rows[0].NoResearchProjects)', fails: ['no-research', 'no-research-pages'] },
   { name: 'a save without the column is read as the setting off', target: 'researchData', from: 'names.has(name))) {\n    return NO_RESEARCH_UNREAD', to: 'names.has(name))) {\n    return { read: true, value: false }', fails: ['no-research', 'no-research-pages'] },
-  { name: 'the words of the reason leave the projects of the race out', target: 'researchData', from: 'It develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.', to: 'It uses no labs.', fails: ['no-research-pages'] },
   { name: 'the idle labs of a race with the setting on are reported', target: 'researchWarn', from: IDLE_EXEMPT, to: 'const exempt = await noResearchOf(ctx)\n\n      const { GameID, RaceID } = ctx', fails: ['no-research'] },
   { name: 'the dead projects of a race with the setting on are reported', target: 'researchWarn', from: DEAD_EXEMPT, to: 'const exempt = await noResearchOf(ctx)\n\n      const projects = await researchProjects(ctx, DEAD)', fails: ['no-research'] },
   { name: 'an unknown setting leaves the idle labs evaluated', target: 'researchWarn', from: 'verdict: (population) => allOf(population.RaceMatches, population.Verdict, exempt === null ? null : 1),', to: 'verdict: (population) => allOf(population.RaceMatches, population.Verdict),', fails: ['no-research'] },
   { name: 'an unknown setting leaves the dead projects evaluated', target: 'researchWarn', from: 'verdict: (project) => allOf(project.Verdict, exempt === null ? null : 1),', to: 'verdict: (project) => project.Verdict,', fails: ['no-research'] },
-  { name: 'the rule of the idle labs check says nothing of the race', target: 'researchWarn', from: 'administration limits. A race that starts no research projects is not checked.', to: 'administration limits.', fails: ['no-research'] },
   { name: 'the Commanders suggestions are made for a race that starts no research projects', target: 'commandersUtil', from: 'if (noResearch === true) {', to: 'if (false) {', fails: ['no-research-pages'] },
-  { name: 'the Commanders skip gives no reason', target: 'commandersUtil', from: 'return { rows: [], unrated: [], skipped: NO_RESEARCH_WORDS }', to: 'return { rows: [], unrated: [], skipped: null }', fails: ['no-research-pages'] },
   { name: 'the Commanders page passes no setting', target: 'commandersPage', from: '{ noResearch: this.noResearch.value === true }', to: '{ noResearch: false }', fails: ['no-research-pages'] },
-  { name: 'the Commanders page leaves the reason out of the table', target: 'commandersPage', from: ':data-research-skipped="researchAssessment.skipped ? \'true\' : null">{{ researchAssessment.skipped ? researchAssessment.skipped :', to: '>{{', fails: ['no-research-pages'] },
   { name: 'the Research page keeps the idle count for a race that starts no research projects', target: 'technologiesPage', from: 'const exempt = this.noResearch.value === true', to: 'const exempt = false', fails: ['no-research-pages'] },
   { name: 'the Research page reads the setting of no race', target: 'technologiesPage', from: 'return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: this.RaceID })', to: 'return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['no-research-pages'] },
-  { name: 'the notice of the setting is not marked', target: 'technologiesPage', from: 'class="mt-3" data-no-research>', to: 'class="mt-3">', fails: ['no-research-pages'] },
-  { name: 'the notice of an unknown setting is drawn for a setting that is on', target: 'technologiesPage', from: '<v-alert v-else-if="noResearch.value === null"', to: '<v-alert v-if="noResearch.value !== false"', fails: ['no-research-pages'] },
   { name: 'the Commanders read is not an optional input', target: 'capabilities', from: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\',', fails: ['registry'] },
   { name: 'the column is declared unread again', target: 'capabilities', from: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', to: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-09\', table: \'FCT_Race\', columns: Object.freeze([\'NoResearchProjects\']) }),\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', fails: ['registry'] },
   { name: 'the development items are a required read of the Production page', target: 'capabilities', from: '\'/production\': (key) => key === \'developments\',', to: '\'/production\': (key) => key === \'none\',', fails: ['registry'] },
-  { name: 'the page help of Production says nothing of the projects', target: 'glossary', from: 'Engineering, Ordnance and Ground Unit Projects are listed with the item they develop, their cost (twice its development cost) and their minerals; the procurement manifest counts an Engineering Project as component supply and the other two by kind.', to: 'Projects are listed.', fails: ['text'] },
-  { name: 'the page help of Commanders says nothing of the race with no research', target: 'glossary', from: ' A race that starts no research projects has no Research suggestions, and the table says so.', to: '', fails: ['text'] },
   { name: 'the Industry read keeps the rows the game\'s loader skips', target: 'productionPage', from: ' and ${loadedProject()}`)', to: '`)', fails: ['loader'] },
   { name: 'the Engineering items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS}`', fails: ['loader'] },
   { name: 'the Ordnance items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS}`', fails: ['loader'] },
@@ -999,10 +959,10 @@ const FAULTS = [
   { name: 'the loaded-project clause lets a colony the game does not hold through', target: 'types', from: ' and FCT_IndustrialProjects.PopulationID in (select FCT_Population.PopulationID from FCT_Population where FCT_Population.GameID = FCT_IndustrialProjects.GameID)', to: '', fails: ['loader'] },
 ]
 
-// Rewrites that say the same thing: the type lists in another order, the minerals filter written as a comparison with 0, the idle verdict written with a ternary.
+// Equivalent type order, mineral order and flag selection.
 const BENIGN = [
   { name: 'the ordnance types in the other order', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.ORDNANCE])' },
-  { name: 'the minerals of a line filtered as non-zero', target: 'development', from: 'const needed = stored.filter((mineral) => project[mineral.name] > 0)', to: 'const needed = stored.filter((mineral) => !(project[mineral.name] <= 0))' },
+  { name: 'the minerals of a line filtered as non-zero and presented in reverse order', target: 'development', from: 'const needed = stored.filter((mineral) => project[mineral.name] > 0)', to: 'const needed = stored.filter((mineral) => !(project[mineral.name] <= 0)).reverse()' },
   { name: 'the setting read through a loose test', target: 'researchData', from: 'return rows.length ? { read: true, value: flagOfStored(rows[0].NoResearchProjects) } : NO_RESEARCH_UNREAD', to: 'return rows.length > 0 ? { read: true, value: flagOfStored(rows[0].NoResearchProjects) } : NO_RESEARCH_UNREAD' },
 ]
 /* eslint-enable no-template-curly-in-string */

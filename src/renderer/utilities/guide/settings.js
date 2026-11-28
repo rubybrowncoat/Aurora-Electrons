@@ -1,0 +1,62 @@
+import { admitTopics } from './registration'
+
+export const SETTINGS_TOPICS = admitTopics('settings', [
+  {
+    id: 'settings.format',
+    title: 'Number format and Computer-run empires',
+    subtitle: 'Set how large numbers appear and whether computer-run empires can be inspected.',
+    cards: [
+      {
+        title: 'Formatting and empire visibility',
+        body: 'Choose the [[ui:Thousands separator]] used across every page, and decide whether computer-run empires are listed on the [[ui:Empires]] page and the [[ui:Rivals]] chart is added to [[ui:Empire History]].',
+        detail: 'Both changes apply immediately and are written to the settings file (see [[ui:About]] for the file path).',
+      },
+    ],
+  },
+  {
+    id: 'settings.views',
+    title: 'Remembered views',
+    subtitle: 'Restore saved page filters, searches and table layouts to their defaults.',
+    cards: [
+      {
+        title: 'Reset scope',
+        body: 'Reset either what pages remember for the selected empire alone (chosen systems, colonies, fleets and searches) or every remembered view across the app.',
+        detail: 'Defaults take effect the next time each page opens. [[ui:Display]] settings, number formatting, computer-run empire visibility, [[ui:Warnings]] mutes, [[ui:Galaxy Map]] pins and clusters, last-visit markers, [[ui:Game Log]] presets, archived events and [[ui:Empire History]] data are left untouched.',
+      },
+    ],
+  },
+  {
+    id: 'settings.display',
+    title: 'Display',
+    subtitle: 'Preview themes, accents, colour presets, typefaces and text scaling before keeping them.',
+    cards: [
+      {
+        title: 'Themes and presets',
+        body: '[[ui:Light]], [[ui:Dark]] and [[ui:System]] apply immediately, as do [[ui:Section accents]]; [[ui:System]] follows the operating system. Selecting a [[ui:Colour preset]] previews it live across the app until [[ui:Apply]] saves it; [[ui:Cancel]], or leaving [[ui:Settings]], restores the previous look.',
+        detail: 'The app-bar theme toggle switches directly between light and dark mode, ending [[ui:System]] or any named preset. Typefaces and text sizes preview the same way and save under their own [[ui:Apply]] button; an uninstalled typeface falls back to the bundled font.',
+      },
+      {
+        title: 'Appearance files',
+        body: 'Export the appearance shown, or import one, as a JSON file in the app\'s own format.',
+        detail: 'Imported files are validated as a whole and opened as a preview draft showing any omitted colour roles and measured contrast checks. [[ui:Apply]] saves the draft; an invalid file changes nothing.',
+      },
+    ],
+  },
+  {
+    id: 'settings.transfer',
+    title: 'Export and import preferences',
+    subtitle: 'Move selected preferences to another copy of the app or another empire, with preview and undo.',
+    cards: [
+      {
+        title: 'Portable preference bundles',
+        body: 'Export chosen preference categories as a JSON file, or preview an imported file change by change before applying anything.',
+        detail: 'An exported bundle stores only the selected preference categories; the views of an empire are imported into the empire selected now, whichever empire they came from. One invalid field rejects the whole file.',
+      },
+      {
+        title: 'Excluded data and undo',
+        body: '[[ui:Empire History]], [[ui:Warnings]] mutes and exclusions, last-visit markers, local scenarios and save paths are never exported or imported.',
+        detail: 'Each import keeps one undo snapshot in a separate file beside settings; running another import replaces the previous undo.',
+      },
+    ],
+  },
+])

@@ -4,64 +4,67 @@
       <span>Extraction, export and delivered supply<provenance-mark rule="mineralSupply.supply" label /></span>
       <v-chip small>{{ mineralName }}</v-chip>
     </div>
+    <section-guide topic="mineral-outlook.supply" />
     <div v-if="!supply" class="panel-body caption text--secondary">No mineral is selected.</div>
     <template v-else>
       <div class="px-4">
         <stat-tiles :tiles="tiles" compact />
       </div>
       <div v-if="lostText" class="px-4 pb-2 caption warning--text"><v-icon small color="warning" class="mr-1">mdi-alert-circle-outline</v-icon>{{ lostText }}<provenance-mark :result="supply.lost" /></div>
-      <div class="px-4 pt-2 caption font-weight-medium">Sites<provenance-mark rule="mineralSupply.localStock" /></div>
-      <v-data-table :headers="siteHeaders" :items="siteRows" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" dense disable-pagination hide-default-footer no-data-text="No site mines the mineral.">
-        <template #[`item.name`]="{ item }">
-          <div class="py-1">
-            <div class="font-weight-medium">{{ item.name }}</div>
-            <div v-if="item.system" class="caption text--secondary">{{ item.system }}</div>
-          </div>
-        </template>
-        <template #[`item.connectionRank`]="{ item }">
-          <div class="py-1">
-            <v-chip x-small label :color="item.view.color || undefined" class="text-no-wrap"><v-icon x-small left>{{ item.view.icon }}</v-icon>{{ item.view.label }}<provenance-mark :result="item.route" /></v-chip>
-            <div v-if="item.reason" class="caption text--secondary">{{ item.reason }}</div>
-            <div v-for="text in item.gaps" :key="text" class="caption warning--text">Not known: {{ text }}</div>
-          </div>
-        </template>
-        <template v-for="column in figureColumns" #[`item.${column}`]="{ item }">
-          <span v-if="item[column] !== null" :key="column" class="text-no-wrap">{{ count(item[column], 0) }}<provenance-mark :result="item[`${column}Result`]" /></span>
-          <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>
-        </template>
-        <template #[`item.destinationName`]="{ item }">
-          <span v-if="item.destinationName" class="text-no-wrap">{{ item.destinationName }}</span>
-          <span v-else class="text--secondary">None</span>
-        </template>
-        <template #[`item.scenario`]="{ item }">
-          <div class="scenario-cell py-1">
-            <v-text-field :value="inputOf(item.populationId).tonnes" type="number" min="0" label="Delivery, t/yr" dense outlined hide-details clearable class="scenario-tonnes" @input="change(item.populationId, { tonnes: $event })" />
-            <v-autocomplete :value="inputOf(item.populationId).destinationId" :items="colonies" item-text="name" item-value="id" label="To colony" dense outlined hide-details clearable class="scenario-destination" @input="change(item.populationId, { destinationId: $event === undefined ? null : $event })" />
-            <div v-if="item.scenarioText" class="caption" :class="item.scenarioTone ? `${item.scenarioTone}--text` : 'text--secondary'">{{ item.scenarioText }}<provenance-mark v-if="item.scenarioResult" :result="item.scenarioResult" /></div>
-          </div>
-        </template>
-      </v-data-table>
-      <div class="px-4 pt-3 caption font-weight-medium">Destinations<provenance-mark rule="mineralSupply.afterArrival" /></div>
-      <v-data-table :headers="destinationHeaders" :items="destinationRows" item-key="populationId" :custom-sort="sortNullLast" :sort-by.sync="destinationsTable.sortBy" :sort-desc.sync="destinationsTable.sortDesc" dense disable-pagination hide-default-footer no-data-text="No packet is bound for a colony, and no route or delivery names one.">
-        <template #[`item.name`]="{ item }">
-          <div class="py-1">
-            <div class="font-weight-medium">{{ item.name }}</div>
-            <div v-if="item.sitesText" class="caption text--secondary">{{ item.sitesText }}</div>
-          </div>
-        </template>
-        <template v-for="column in destinationColumns" #[`item.${column}`]="{ item }">
-          <span v-if="item[column] !== null" :key="column" class="text-no-wrap">{{ count(item[column], 0) }}<provenance-mark :result="item[`${column}Result`]" /></span>
-          <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark v-if="item[`${column}Result`]" :result="item[`${column}Result`]" /></span>
-        </template>
-      </v-data-table>
+      <div v-guide-anchor="'mineral-outlook.supply.sites'">
+        <div class="px-4 pt-2 caption font-weight-medium">Sites<provenance-mark rule="mineralSupply.localStock" /></div>
+        <v-data-table :headers="siteHeaders" :items="siteRows" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" dense disable-pagination hide-default-footer no-data-text="No site mines the mineral.">
+          <template #[`item.name`]="{ item }">
+            <div class="py-1">
+              <div class="font-weight-medium">{{ item.name }}</div>
+              <div v-if="item.system" class="caption text--secondary">{{ item.system }}</div>
+            </div>
+          </template>
+          <template #[`item.connectionRank`]="{ item }">
+            <div class="py-1">
+              <v-chip x-small label :color="item.view.color || undefined" class="text-no-wrap"><v-icon x-small left>{{ item.view.icon }}</v-icon>{{ item.view.label }}<provenance-mark :result="item.route" /></v-chip>
+              <div v-if="item.reason" class="caption text--secondary">{{ item.reason }}</div>
+              <div v-for="text in item.gaps" :key="text" class="caption warning--text">Not known: {{ text }}</div>
+            </div>
+          </template>
+          <template v-for="column in figureColumns" #[`item.${column}`]="{ item }">
+            <span v-if="item[column] !== null" :key="column" class="text-no-wrap">{{ count(item[column], 0) }}<provenance-mark :result="item[`${column}Result`]" /></span>
+            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>
+          </template>
+          <template #[`item.destinationName`]="{ item }">
+            <span v-if="item.destinationName" class="text-no-wrap">{{ item.destinationName }}</span>
+            <span v-else class="text--secondary">None</span>
+          </template>
+          <template #[`item.scenario`]="{ item }">
+            <div class="scenario-cell py-1">
+              <v-text-field :value="inputOf(item.populationId).tonnes" type="number" min="0" label="Delivery, t/yr" dense outlined hide-details clearable class="scenario-tonnes" @input="change(item.populationId, { tonnes: $event })" />
+              <v-autocomplete :value="inputOf(item.populationId).destinationId" :items="colonies" item-text="name" item-value="id" label="To colony" dense outlined hide-details clearable class="scenario-destination" @input="change(item.populationId, { destinationId: $event === undefined ? null : $event })" />
+              <div v-if="item.scenarioText" class="caption" :class="item.scenarioTone ? `${item.scenarioTone}--text` : 'text--secondary'">{{ item.scenarioText }}<provenance-mark v-if="item.scenarioResult" :result="item.scenarioResult" /></div>
+            </div>
+          </template>
+        </v-data-table>
+      </div>
+      <div v-guide-anchor="'mineral-outlook.supply.destinations'">
+        <div class="px-4 pt-3 caption font-weight-medium">Destinations<provenance-mark rule="mineralSupply.afterArrival" /></div>
+        <v-data-table :headers="destinationHeaders" :items="destinationRows" item-key="populationId" :custom-sort="sortNullLast" :sort-by.sync="destinationsTable.sortBy" :sort-desc.sync="destinationsTable.sortDesc" dense disable-pagination hide-default-footer no-data-text="No packet is bound for a colony, and no route or delivery names one.">
+          <template #[`item.name`]="{ item }">
+            <div class="py-1">
+              <div class="font-weight-medium">{{ item.name }}</div>
+              <div v-if="item.sitesText" class="caption text--secondary">{{ item.sitesText }}</div>
+            </div>
+          </template>
+          <template v-for="column in destinationColumns" #[`item.${column}`]="{ item }">
+            <span v-if="item[column] !== null" :key="column" class="text-no-wrap">{{ count(item[column], 0) }}<provenance-mark :result="item[`${column}Result`]" /></span>
+            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark v-if="item[`${column}Result`]" :result="item[`${column}Result`]" /></span>
+          </template>
+        </v-data-table>
+      </div>
     </template>
-    <div class="panel-foot caption text--secondary">
-      Distinguish stock at an extraction site from supply at a colony that uses it, or test a hypothetical delivery without assuming one. A site's retained output enters that colony's own stock. A mineral reaches industry elsewhere only through mass-driver packets, which the totals do not count as income. Output the race buys for a destination first fills the colony's own stock up to its reserve, after what the site's other mines add, and only the rest goes into a packet; stock above the reserve ships only through the site's own drivers. The save records no packet origin, so each packet counts once for the colony it is bound for: in flight until it lands there, in that colony's stock after. Observed figures are the ledger's sums over its window, annualised. Without a ledger they are unknown, not 0. The ledger records a packet when drivers send stock, not when civilian output goes into one, so sent and received tonnes need not match. If the civilian purchase choice is not stored, packet output, stock added and supply remain unknown for a site with a destination, and so they do for a site whose bought output goes by packet when the colony's stock or reserve of the mineral is not stored. Freighter orders are not read. A hypothetical delivery is an input entered here for one site and one colony. It is never stored and never counted anywhere else.
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import countFormat from '../../mixins/count-format'
@@ -115,7 +118,7 @@ const figure = (row, column) => ({ [column]: numberOf(row[column]), [`${column}R
 
 export default {
   name: 'MineralSupply',
-  components: { ProvenanceMark, StatTiles },
+  components: { ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     persistedView({

@@ -49,7 +49,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_NavalAdminCommand', 'FCT_Commander.CommandID', 'FCT_Commander.CommandType'],
-      note: 'A presence check on stored rows: a naval administration that no commander row of command type 12 is assigned to. A commander of another command type whose command id equals the administration\'s, such as a ground formation\'s commander, does not count.',
+      note: 'A naval administration with no assigned naval administration commander. Commanders assigned to other command types whose target matches this administration, such as ground formation commanders, do not count.',
     },
     columns: [
       { key: 'administration', text: 'Administration' },
@@ -79,7 +79,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_SectorCommand', 'FCT_Commander.CommandID', 'FCT_Commander.CommandType'],
-      note: 'A presence check on stored rows: a sector that no commander row of command type 4 is assigned to. A commander of another command type whose command id equals the sector\'s, such as a ground formation\'s commander, does not count.',
+      note: 'A sector with no assigned sector commander. Commanders assigned to other command types whose target matches this sector, such as ground formation commanders, do not count.',
     },
     columns: [
       { key: 'sector', text: 'Sector' },

@@ -2,7 +2,7 @@
 
 import { flyRoute, routeLegs, routeRecords, routeResults, searchRoutes } from './jump-graph'
 import { REASONS } from './orbit-propagation'
-import { combine, envelope, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
 import { NEBULA_GAP, carriedDelay, elapsedResult, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
 
@@ -106,6 +106,55 @@ export const reachPoint = (flight, point, from, time) => {
 // The `motion` of a flight started at `start` (game seconds), or null for the static plan. Without a speed a flight takes no time, and the adapters then decline each arrival.
 export const motionOf = (flight, start) => (flight ? { speed: flight.speed || Infinity, start, reach: (point, from, time) => reachPoint(flight, point, from, time) } : null)
 
+// A gap restarts at the next available stop without advancing the flight clock.
+const restartDeparture = (departure, to, facts, flight, time) => {
+  departure.start = to.unavailable ? null : positionOf(to)
+  departure.origin = to.unavailable ? null : placeEndpoint(to)
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
+}
+
+// A system arrival keeps the current departure unless the route comes in through a jump point.
+const advanceDeparture = (departure, to, route, facts, flight) => {
+  if (to.kind === 'system' && route) {
+    const arrival = route.end && route.end.at
+
+    if (!arrival) {
+      return
+    }
+
+    departure.start = { SystemID: to.SystemID, Xcor: arrival.Xcor, Ycor: arrival.Ycor }
+    departure.origin = jumpEndpoint(arrival)
+    departure.originRecord = flight ? positionRecord(departure.origin, { facts }) : null
+    return
+  }
+
+  const reached = route && route.arrival && route.arrival.record ? route.arrival : null
+  const met = reached && reached.record.basis === POSITION_BASIS.PROPAGATED ? reached : null
+
+  departure.start = met ? { SystemID: to.SystemID, Xcor: met.Xcor, Ycor: met.Ycor } : positionOf(to)
+  departure.origin = placeEndpoint(to)
+  departure.originRecord = flight ? (reached ? reached.record : positionRecord(departure.origin, { facts })) : null
+}
+
+// Keep a flown arrival ahead of the saved-position placeholder for the same destination.
+const flownLegPositions = (originRecord, to, route, facts) => {
+  const flown = summarisePositions([originRecord, ...routeRecords(route)].filter(Boolean), { merge: true })
+
+  return summarisePositions([...flown.records, positionRecord(placeEndpoint(to), { facts })])
+}
+
+// A leg without steps contributes its departure system instead of a visited system.
+const appendLegSystems = (systems, steps, start) => {
+  if (!steps.length) {
+    systems.push(start.SystemID)
+    return
+  }
+
+  for (const step of steps) {
+    systems.push(step.kind === 'jump' ? step.to.SystemID : step.SystemID)
+  }
+}
+
 const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) => {
   const targets = stops.slice(1)
 
@@ -130,11 +179,14 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   const legs = []
   const systems = []
   const first = stops[0]
-  const recordOf = (endpoint, at) => positionRecord(endpoint, { facts, adapters: flight.adapters, at })
   let time = flight ? flight.gameTime : 0
-  let start = first && !first.unavailable ? positionOf(first) : null
-  let origin = first && !first.unavailable ? placeEndpoint(first) : null
-  let originRecord = flight && origin ? recordOf(origin, time) : null
+  const departure = {
+    start: first && !first.unavailable ? positionOf(first) : null,
+    origin: first && !first.unavailable ? placeEndpoint(first) : null,
+    originRecord: null,
+  }
+
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
   let jumps = 0
   let km = 0
   let missing = 0
@@ -143,6 +195,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   const timeLegs = []
 
   targets.forEach((to, index) => {
+    const { start, origin, originRecord } = departure
     const closing = Boolean(cycle) && index === targets.length - 1
 
     if (!start || to.unavailable) {
@@ -153,9 +206,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
         systems.push(start.SystemID)
       }
 
-      start = to.unavailable ? null : positionOf(to)
-      origin = to.unavailable ? null : placeEndpoint(to)
-      originRecord = flight && origin ? recordOf(origin, time) : null
+      restartDeparture(departure, to, facts, flight, time)
       delay = null
       slow = []
 
@@ -173,8 +224,8 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
     if (walk) {
       timeLegs.push(walk)
     }
-    const flown = flight ? summarisePositions([originRecord, ...routeRecords(route)].filter(Boolean), { merge: true }) : null
-    const positions = flight ? summarisePositions([...flown.records, positionRecord(placeEndpoint(to), { facts })]) : routePositions([origin, placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
+
+    const positions = flight ? flownLegPositions(originRecord, to, route, facts) : routePositions([origin, placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
 
     legs.push({ index, from: stops[index], to, start, route, steps, unavailable: false, closing, positions, ...(flight && route ? { seconds: flight.speed ? route.km / flight.speed : null, departs: time } : {}), ...(timing ? { time: walk } : {}) })
 
@@ -182,38 +233,17 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       jumps += route.jumps
       km += route.km
       time = flight && flight.speed ? time + route.km / flight.speed : time
-      steps.forEach((step) => systems.push(step.kind === 'jump' ? step.to.SystemID : step.SystemID))
-
-      if (!steps.length) {
-        systems.push(start.SystemID)
-      }
     } else {
       missing += 1
-      systems.push(start.SystemID)
     }
 
-    // A system is reached at the jump point a route comes in through, or is where the fleet already is.
-    const arrival = route && route.end && to.kind === 'system' ? route.end.at : null
-
-    if (to.kind === 'system' && route) {
-      if (arrival) {
-        start = { SystemID: to.SystemID, Xcor: arrival.Xcor, Ycor: arrival.Ycor }
-        origin = jumpEndpoint(arrival)
-        originRecord = flight ? positionRecord(origin, { facts }) : null
-      }
-    } else {
-      const reached = route && route.arrival && route.arrival.record ? route.arrival : null
-      const met = reached && reached.record.basis === POSITION_BASIS.PROPAGATED ? reached : null
-
-      start = met ? { SystemID: to.SystemID, Xcor: met.Xcor, Ycor: met.Ycor } : positionOf(to)
-      origin = placeEndpoint(to)
-      originRecord = flight ? (reached ? reached.record : positionRecord(origin, { facts })) : null
-    }
+    appendLegSystems(systems, steps, start)
+    advanceDeparture(departure, to, route, facts, flight)
   })
 
   if (targets.length) {
-    if (start) {
-      systems.push(start.SystemID)
+    if (departure.start) {
+      systems.push(departure.start.SystemID)
     }
   } else if (first && !first.unavailable) {
     systems.push(first.SystemID)
@@ -375,7 +405,7 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
 }
 
 // The rules of a planned route: its totals, the speed and time it is flown at, the stops' options and the figures drawn from them. The rules of one route's jumps and distance are in utilities/jump-graph.js.
-const PLAN_VERSIONS = ['3.2.x']
+const PLAN_VERSIONS = ['3.3.x']
 const SECONDS_PER_DAY = 86400
 const ROUTE_INPUTS = ['the explored jump points', 'their positions']
 
@@ -385,7 +415,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['route.distanceKm', 'route.effectiveSpeed'],
-  note: 'The route\'s distance divided by one speed, in the unit that reads best. A transit takes no time, and the jump shock a fleet waits out after each and the nebula speed caps are not in this figure: the jump wait and the elapsed time count them where the fleet\'s crew is read. Acceleration and refuelling are left out, so the figure is not compared with times the game stores.',
+  note: 'The route\'s distance divided by one speed, in the unit that reads best. A transit takes no time, and the jump shock a fleet waits out after each and the nebula speed caps are not in this figure: the jump wait and the elapsed time count them where the fleet\'s crew is read. Refuelling is left out, so the figure is not compared with times the game stores.',
   assumptions: ['one speed all the way', 'no nebula limits or refuelling stops'],
 })
 
@@ -395,8 +425,8 @@ registerRule({
   units: 'km/s',
   verification: 'assumed',
   structure: ['FCT_ShipClass.MaxSpeed', 'FCT_Fleet.Speed'],
-  note: 'The speed a route is flown at: the one entered here or taken from a fleet, otherwise the median top speed of the ship classes the race has ships of that move. With neither there is no speed and no travel time.',
-  assumptions: ['the speed entered here, or the median top speed of the classes in service'],
+  note: 'The speed a route is flown at: the one entered here or taken from a fleet, otherwise the middle top speed of the ship classes in service that can move, or the slower of the middle two when there is an even number of classes. With neither there is no speed and no travel time.',
+  assumptions: ['the speed entered here, or the middle top speed of the classes in service that can move, or the slower of the middle two when there is an even number of classes'],
 })
 
 registerRule({
@@ -414,7 +444,7 @@ registerRule({
   units: 'systems',
   verification: 'confirmed',
   structure: ['FCT_RaceSysSurvey', 'FCT_JumpPoint', 'FCT_RaceJumpPointSurvey.Explored'],
-  note: 'Counts of the known systems by how an explored route from the first stop meets them: reached, avoided by an option, cut off by an option or out of reach. Which systems an option avoids is its own rule .',
+  note: 'Counts of the known systems by how an explored route from the first stop meets them: reached, avoided by an option, cut off by an option or out of reach. Which systems an option avoids is its own rule.',
   assumptions: ['the avoid and transit options chosen here'],
 })
 
@@ -424,7 +454,7 @@ registerRule({
   units: 'systems',
   verification: 'assumed',
   structure: ['FCT_RaceSysSurvey.DangerRating, NoAutoRoute, MilitaryRestrictedSystem, ControlRaceID', 'FCT_ShipClass.ProtectionValue', 'FCT_AlienRace.TradeTreaty', 'FCT_RaceJumpPointSurvey.MilitaryRestricted', 'FCT_JumpPoint.JumpGateStrength'],
-  note: 'The movement settings of a fleet applied to a route: a system is avoided for a danger rating its own ships\' protection value does not outweigh, for an alien owner without a trade treaty, for the no auto-route flag or, for civilian shipping, for military restriction; a jump point is left out unless stabilised or unrestricted when those options are on. The settings are the player\'s choice, and the danger rule itself is not checked against saved routes.',
+  note: 'The movement settings of a fleet applied to a route: a system is avoided for a danger rating the protection value of the race\'s ships there does not outweigh, for an alien owner without a trade treaty, for the no auto-route flag or, for civilian shipping, for military restriction; a jump point is left out unless stabilised or unrestricted when those options are on. The settings are the player\'s choice, and the danger rule itself is not checked against saved routes.',
   assumptions: ['a system or jump point whose flag or rating the save does not hold is avoided, since a fleet entering it unchecked could be unsafe', 'a system with no ships of the race has a protection value of 0'],
 })
 
@@ -491,7 +521,7 @@ export const transitOptions = (options, jumpPoints) => {
 const flagOf = (value) => (value === null || value === undefined ? null : Boolean(value))
 
 // The protection value of the race's ships in a system, or null when it is not known: 0 for a system with none of the race's ships, the sum when every ship's class has a value, null when some do not. `system`: { Protection, ProtectionShips, ProtectionKnown }, the sum and the counts of the race's ships there and of those whose class has a protection value.
-export const systemProtection = (system) => {
+const systemProtection = (system) => {
   if (!Number.isFinite(system.ProtectionShips)) {
     return null
   } else if (!system.ProtectionShips) {
@@ -576,12 +606,12 @@ export const planResults = (plan, assumptions = []) => {
 }
 
 // A flight time that a wait for the jump shock was meant to join but could not (the crew is not known): the figure stays, as an estimate that names what it lacks and says the waits are not counted. An unavailable result stays so.
-export const withoutWaits = (result, missing) => (!result || result.status === 'unavailable' ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: [...result.assumptions, 'the waits for the jump shock are not counted'] }))
+export const withoutWaits = (result, missing) => (!result || result.status === 'unavailable' ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'the waits for the jump shock are not counted') }))
 
 // The waits and the elapsed time of a timed plan as results, each on the plan's positions (the timed order is on the saved ones): { wait (the longest, seconds), elapsed (days at the upper case) }. A plan with a leg that has no route counts only the legs that have one, as an estimate that says so.
 const timeResults = (plan) => {
   const { time } = plan
-  const partial = (result) => (plan.missing && result.status !== 'unavailable' ? envelope({ value: result.value, status: 'estimated', rule: result.rule.id, inputs: { present: result.inputs.present, missing: [`an explored route for ${plan.missing} of ${plan.legs.length} legs`] }, units: result.units, assumptions: [...result.assumptions, 'only the legs with a route are counted'] }) : result)
+  const partial = (result) => (plan.missing && result.status !== 'unavailable' ? envelope({ value: result.value, status: 'estimated', rule: result.rule.id, inputs: { present: result.inputs.present, missing: [`an explored route for ${plan.missing} of ${plan.legs.length} legs`] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'only the legs with a route are counted') }) : result)
   const made = (result) => withPositions(partial(result), plan.positions)
 
   return { wait: made(waitResult(time.wait, time.missing)), elapsed: made(elapsedResult(time.total, time.missing)) }

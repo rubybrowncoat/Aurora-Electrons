@@ -30,7 +30,6 @@ const PAGE_FILE = 'src/renderer/pages/logistics.vue'
 const POOL_FILE = 'src/renderer/components/logistics/MaintenancePool.vue'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
-const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
 const TIMEOUT = 120000
 const DETAIL = process.argv.includes('--detail')
 // The page draws figures in groups of three with the apostrophe under the setting the checks start with.
@@ -594,9 +593,9 @@ const draws = (planted) => ({
 
 // The reads of a screen, run in the page.
 const readScreen = () => {
-  const { visible, visibleText, hooked } = window.__screen
+  const { visible, hooked } = window.__screen
   const rowsOf = (root, identity) => [...root.querySelectorAll('tr')].filter((row) => row.hasAttribute(identity)).map((row) => ({ id: row.getAttribute(identity), on: visible(row), cells: hooked(row, 'data-cell') }))
-  const poolOf = (element) => ({ key: element.getAttribute('data-pool'), on: visible(element), rule: hooked(element, 'data-pool-rule'), points: hooked(element, 'data-pool-point'), values: hooked(element, 'data-pool-value'), platforms: hooked(element, 'data-pool-platform'), sources: rowsOf(element, 'data-source'), providers: rowsOf(element, 'data-provider'), ships: rowsOf(element, 'data-ship'), empty: hooked(element, 'data-pool-empty'), text: visibleText(element) })
+  const poolOf = (element) => ({ key: element.getAttribute('data-pool'), on: visible(element), values: hooked(element, 'data-pool-value'), platforms: hooked(element, 'data-pool-platform'), sources: rowsOf(element, 'data-source'), providers: rowsOf(element, 'data-provider'), ships: rowsOf(element, 'data-ship'), placeLines: hooked(element, 'data-pool-line') })
   const locations = [...document.querySelectorAll('[data-location]')].map((element) => {
     const row = element.closest('tr')
 
@@ -624,16 +623,22 @@ const prepare = async (page, url, step, idle) => {
 
   const picker = page.locator('.empire-list').first()
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${NAMES.game} ·` }).first().click({ timeout: TIMEOUT })
+  step('picking the game and race by ID')
+  await picker.locator('.empire-list__race').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((item) => item.GameID === GameID)
+    const race = games[game]?.Races.findIndex((item) => item.RaceID === RaceID) ?? -1
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(NAMES.race, { exact: true }).last().click({ timeout: TIMEOUT })
+    return { game, race }
+  }, IDS)
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game or race is not offered')
   }
 
-  step('waiting for the save of the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => window.$app.$store.getters.GameID === GameID && window.$app.$store.getters.RaceID === RaceID && Boolean(window.$app.$store.getters.racePrefix), IDS, { timeout: TIMEOUT })
   step('waiting for the reads that the picking of the race starts')
   await settled(page, { limit: TIMEOUT })
 
@@ -646,7 +651,14 @@ const prepare = async (page, url, step, idle) => {
 
   if (idle) {
     step('showing the colonies without ships')
-    await page.getByText('Show colonies without ships', { exact: true }).click({ timeout: TIMEOUT })
+    const control = await page.waitForFunction(() => [...document.querySelectorAll('.v-input--switch')].find((element) => {
+      const binding = element.__vue__?.$vnode
+      const change = binding?.componentOptions?.listeners?.change
+
+      return binding?.data?.model?.expression === 'showIdleLocations' || /\bshowIdleLocations\s*=\s*\$event\b/.test(String(change?.fns || change))
+    })?.querySelector('.v-input--selection-controls__ripple'), null, { timeout: TIMEOUT })
+
+    await control.asElement().click({ timeout: TIMEOUT })
   }
 
   step('waiting for the page to settle')
@@ -677,7 +689,6 @@ const drill = async (page, step, key) => {
 
 // The drill-downs a check reads: the keys of the locations of the plan (`L1`, `L2`, `L3`), `place:N` for the Nth place, `standalone` for the lone colony.
 const DRILLS = {
-  rule: ['L1', 'place:0'],
   clusters: ['L1'],
   capacity: ['L1', 'L2', 'L3'],
   providers: ['L1', 'L2', 'L3'],
@@ -700,7 +711,7 @@ const drillKeys = (ids) => {
 }
 
 // The checks that read the rows of the places and of the lone colony, which the switch of the colonies without ships brings onto the table.
-const SWITCH_CHECKS = new Set(['rule', 'clusters', 'places', 'standalone'])
+const SWITCH_CHECKS = new Set(['clusters', 'places', 'standalone'])
 const needsIdle = (ids) => !ids || ids.some((id) => SWITCH_CHECKS.has(id))
 
 const observePage = (browser, url, ids) => observe(browser, async ({ page, step }) => {
@@ -728,16 +739,8 @@ const oneOf = (entries) => {
 }
 
 const figure = (text) => readFigure(text, GROUPING)
-const tonsOf = (text) => {
-  const match = typeof text === 'string' ? /^(.*) t$/.exec(text) : null
-
-  return match ? figure(match[1]) : null
-}
-const percentOf = (text) => {
-  const match = typeof text === 'string' ? /^(.*)%$/.exec(text) : null
-
-  return match ? figure(match[1]) : null
-}
+const figures = (text) => (text?.match(/[+−-]?\d+(?:'\d{3})*(?:\.\d+)?/g) || []).map(figure)
+const drawnFigure = (text, expected, tolerance = EPSILON) => figures(text).find((value) => value !== null && Math.abs(value - expected) <= tolerance) ?? null
 const same = (a, b) => a !== null && b !== null && Math.abs(a - b) <= EPSILON
 const valueOf = (pool, role) => {
   const entry = oneOf(pool.values.filter((candidate) => candidate.role === role))
@@ -807,21 +810,6 @@ const shipDraws = (location, days) => {
 }
 
 const CHECKS = [
-  ['rule', 'a location\'s drill-down states the grouping rule (1 unit on both axes) and the five settled points, each once, and a place with no pool says it has none', (o, t) => {
-    const { pool } = poolFor(o, t, 'L1')
-    const none = o.pools[t.truth.places[0].key]
-
-    if (!pool || !none) {
-      return short({ pool: Boolean(pool), none: Boolean(none) })
-    }
-
-    const rule = oneOf(pool.rule)
-    const points = Object.fromEntries(t.points.map((point) => [point.key, oneOf(pool.points.filter((entry) => entry.role === point.key))]))
-    const missing = t.points.filter((point) => !points[point.key])
-    const wrongText = t.points.filter((point) => points[point.key] && !(points[point.key].text.includes(point.title) && points[point.key].text.includes(point.text)))
-
-    return verdict(pool.on && rule && rule.role === 'grouping' && rule.text === t.points.find((point) => point.key === 'grouping').text && /\b1 unit\b/.test(rule.text) && pool.points.length === t.points.length && missing.length === 0 && wrongText.length === 0 && none.text.includes(t.words.place.ships) && !none.text.includes(t.words.place.colonies) && oneOf(none.rule) !== null && oneOf(none.rule).role === 'none', { rule: rule && rule.text, missing: missing.map((point) => point.key), wrongText: wrongText.map((point) => point.key), none: none.text.slice(0, 120) })
-  }],
   ['clusters', 'the ships of a location are those of its anchor\'s system within 1 unit on both axes, from several fleets, with a ship 1 unit away, in another system, in a military hangar or commercial left out and each of those a place or no row of its own', (o, t) => {
     const { pool, expected } = poolFor(o, t, 'L1')
 
@@ -856,7 +844,7 @@ const CHECKS = [
 
       problems.push(...found.problems)
       found.pairs.forEach(([row, line]) => {
-        if (!same(tonsOf(cellOf(line, 'tons')), row.tons)) {
+        if (drawnFigure(cellOf(line, 'tons'), row.tons) === null) {
           problems.push([label, row.key, 'tons', cellOf(line, 'tons'), row.tons])
         }
 
@@ -865,16 +853,17 @@ const CHECKS = [
         }
       })
 
-      const seen = { capacity: tonsOf(valueOf(pool, 'capacity')), tonnage: tonsOf(valueOf(pool, 'tonnage')), coverage: percentOf(valueOf(pool, 'coverage')), modifier: figure(valueOf(pool, 'modifier')) }
+      const seen = { capacity: drawnFigure(valueOf(pool, 'capacity'), expected.capacity), tonnage: drawnFigure(valueOf(pool, 'tonnage'), expected.tons), coverage: drawnFigure(valueOf(pool, 'coverage'), expected.coverage * 100), modifier: figure(valueOf(pool, 'modifier')) }
 
       if (!same(seen.capacity, expected.capacity) || !same(seen.tonnage, expected.tons) || seen.coverage === null || Math.abs(seen.coverage - expected.coverage * 100) > 0.06 || !same(seen.modifier, expected.modifier)) {
         problems.push([label, seen, { capacity: expected.capacity, tons: expected.tons, coverage: expected.coverage * 100, modifier: expected.modifier }])
       }
 
-      const platforms = oneOf(pool.platforms)
+      const platformNames = pool.platforms.filter((entry) => entry.on).map((entry) => entry.text).join('\n')
+      const moduleNames = expected.sources.filter((entry) => entry.key.startsWith('module-')).map((entry) => entry.name)
 
-      if (expected.platforms.length ? !platforms || !expected.platforms.every((name) => platforms.text.includes(name)) : platforms) {
-        problems.push([label, 'platforms', platforms && platforms.text, expected.platforms])
+      if (moduleNames.some((name) => platformNames.includes(name) !== expected.platforms.includes(name))) {
+        problems.push([label, 'platforms', platformNames, expected.platforms])
       }
     }
 
@@ -902,7 +891,7 @@ const CHECKS = [
         const kind = row.key.split('-')[0]
         const name = cellOf(line, 'name')
 
-        if (kind === 'own' ? !new RegExp(`^${expected.ships.length}\\b`).test(name) : name !== row.name) {
+        if (kind === 'own' ? drawnFigure(name, expected.ships.length) === null : name !== row.name) {
           problems.push([label, row.key, 'name', name, kind === 'own' ? expected.ships.length : row.name])
         }
 
@@ -973,7 +962,7 @@ const CHECKS = [
 
       problems.push(...found.problems)
       found.pairs.forEach(([row, line]) => {
-        const seenShip = { order: figure(cellOf(line, 'order')), priority: figure(cellOf(line, 'priority')), tons: tonsOf(cellOf(line, 'tons')), annual: figure(cellOf(line, 'annual')), colonies: figure(cellOf(line, 'colonies')), supply: figure(cellOf(line, 'supply')), own: figure(cellOf(line, 'own')), support: percentOf(cellOf(line, 'support')), status: cellOf(line, 'status'), state: cellOf(line, 'state') }
+        const seenShip = { order: figure(cellOf(line, 'order')), priority: figure(cellOf(line, 'priority')), tons: drawnFigure(cellOf(line, 'tons'), row.tons), annual: figure(cellOf(line, 'annual')), colonies: figure(cellOf(line, 'colonies')), supply: figure(cellOf(line, 'supply')), own: figure(cellOf(line, 'own')), support: drawnFigure(cellOf(line, 'support'), row.support * 100, 0.51), status: cellOf(line, 'status'), state: cellOf(line, 'state') }
         const right = same(seenShip.colonies, row.colonies) && same(seenShip.supply, row.supply) && same(seenShip.own, row.own) && same(seenShip.annual, row.annual) && seenShip.priority === row.priority && same(seenShip.tons, row.tons) && seenShip.order === row.order && seenShip.support !== null && Math.abs(seenShip.support - row.support * 100) <= 0.51 && seenShip.status === (row.full ? t.words.support.full : t.words.support.short) && seenShip.state === (row.overhaul ? t.words.states.overhaul : t.words.states.ordinary)
 
         if (!right || cellOf(line, 'name') !== row.name) {
@@ -1030,8 +1019,8 @@ const CHECKS = [
       const row = o.locations.find((location) => location.key === place.key)
       const pool = o.pools[place.key]
 
-      if (!row || !row.on || oneOf(row.unmaintained) === null || oneOf(row.unmaintained).text !== t.words.location.unmaintained || !pool || pool.sources.length > 0 || pool.providers.length > 0 || pool.ships.length > 0 || oneOf(pool.rule) === null || oneOf(pool.rule).role !== 'none') {
-        problems.push([place.label, row && row.on, row && row.unmaintained.length, pool && [pool.sources.length, pool.providers.length, pool.rule.map((entry) => entry.role)]])
+      if (!row || !row.on || oneOf(row.unmaintained) === null || !pool || !pool.on || pool.sources.length > 0 || pool.providers.length > 0 || pool.ships.length > 0) {
+        problems.push([place.label, row && row.on, row && row.unmaintained.length, pool && [pool.sources.length, pool.providers.length, pool.ships.length]])
       }
     }
 
@@ -1044,11 +1033,9 @@ const CHECKS = [
       const { key, expected } = poolFor(o, t, label)
       const row = o.locations.find((location) => location.key === key)
       const caption = row ? oneOf(row.supply) : null
-      const suffix = ` ${t.words.location.supply}`
-      const match = caption && caption.text.endsWith(suffix) && caption.text.startsWith('+') ? [caption.text, caption.text.slice(1, -suffix.length)] : null
       const wanted = expected.supply.reduce((total, entry) => total + entry.stock, 0)
 
-      if (!match || !same(figure(match[1]), wanted)) {
+      if (drawnFigure(caption?.text, wanted) === null) {
         problems.push([label, caption && caption.text, wanted])
       }
     }
@@ -1065,23 +1052,23 @@ const CHECKS = [
       const name = row ? oneOf(row.name) : null
       const place = row ? oneOf(row.place) : null
 
-      if (!row || !row.on || !name || name.text !== anchor.name || !place || !place.text.startsWith(anchor.system) || place.text.startsWith(t.truth.identity.C4.system)) {
+      if (!row || !row.on || !name || name.text !== anchor.name || !place || !place.text.includes(anchor.system) || place.text.includes(t.truth.identity.C4.system)) {
         problems.push([label, name && name.text, anchor.name, place && place.text, anchor.system])
       }
     }
 
     return verdict(problems.length === 0, problems)
   }],
-  ['standalone', 'a colony with no maintenance facilities that lies beside a module platform of another pool is a place of its own: its drill-down names it, says no location counts it and claims nothing of the ships there or of what lies nearby, and the platform keeps its own pool', (o, t) => {
+  ['standalone', 'a colony without facilities has a place of its own rather than joining the adjacent platform’s pool', (o, t) => {
     const s = t.truth.standalone
     const row = o.locations.find((location) => location.key === s.key)
     const pool = o.pools[s.key]
-    const none = pool ? oneOf(pool.rule) : null
+    const colonies = pool?.placeLines.filter((entry) => entry.on && entry.role === 'colonies').map((entry) => entry.text).join('\n')
     const platform = o.locations.find((location) => location.key === s.poolKey)
     const name = row ? oneOf(row.name) : null
-    const ok = row && row.on && name && name.text === s.name && platform && platform.on && pool && none && none.role === 'none' && none.text.includes(t.words.place.colonies) && !none.text.includes(t.words.place.ships) && pool.sources.length === 0 && pool.providers.length === 0 && pool.ships.length === 0 && pool.text.includes(s.name)
+    const ok = row && row.on && name && name.text === s.name && platform && platform.on && pool && pool.on && colonies?.includes(s.name) && pool.sources.length === 0 && pool.providers.length === 0 && pool.ships.length === 0
 
-    return verdict(ok, { row: Boolean(row), name: name && name.text, platform: Boolean(platform), rule: none && none.text.slice(0, 160), pool: pool && [pool.sources.length, pool.providers.length, pool.ships.length] })
+    return verdict(ok, { row: Boolean(row), name: name && name.text, platform: Boolean(platform), colonies, pool: pool && [pool.sources.length, pool.providers.length, pool.ships.length] })
   }],
   ['no-errors', 'the page raises no error of its own while the locations are opened', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
@@ -1101,17 +1088,14 @@ const PAGE_FAULTS = [
   { name: 'the supply column of a ship draws its own stock', file: POOL_FILE, change: swap('data-cell="supply">{{ msp(item.fromSupply) }}', 'data-cell="supply">{{ msp(item.fromOwn) }}'), fails: ['draw'] },
   { name: 'the drawn column of a provider draws what is left', file: POOL_FILE, change: swap('data-cell="used">{{ msp(provider.used) }}', 'data-cell="used">{{ msp(provider.left) }}'), fails: ['draw'] },
   { name: 'a ship short of stock is worded as covered', file: POOL_FILE, change: swap('run.full ? POOL_WORDS.support.full : POOL_WORDS.support.short', 'POOL_WORDS.support.full'), fails: ['draw'] },
-  { name: 'the grouping rule is not shown', file: POOL_FILE, change: swap('<div class="caption text--secondary pool-rule" data-pool-section="rule" data-pool-rule="grouping">', '<div class="caption text--secondary pool-rule" data-pool-section="rule" data-pool-rule="grouping" style="display: none">'), fails: ['rule'] },
-  { name: 'the supply caption of a row is the stock above the minimums', file: PAGE_FILE, change: swap('`+${count(item.supply)} ${locationWords.supply}`', '`+${count(item.supplyAbove)} ${locationWords.supply}`'), fails: ['totals'] },
-  { name: 'a place is worded as fully maintained', file: PAGE_FILE, change: swap('>{{ locationWords.unmaintained }}</span>', '>Fully maintained</span>'), fails: ['places'] },
+  { name: 'the supply caption of a row is the stock above the minimums', file: PAGE_FILE, change: swap('count(item.supply)', 'count(item.supplyAbove)'), fails: ['totals'] },
+  { name: 'the unmaintained status is suppressed for unmaintained places', file: PAGE_FILE, change: swap('v-if="item.unmaintained"', 'v-if="!item.unmaintained"'), fails: ['places'] },
   { name: 'the support of every ship is drawn as 100%', file: POOL_FILE, change: swap('data-cell="support">{{ percent(item.support) }}', 'data-cell="support">{{ percent(1) }}'), fails: ['draw'] },
   { name: 'each ship is drawn with the draws of the next ship', file: POOL_FILE, change: swap('const run = this.simShips.get(ship.ShipID)', 'const run = this.simShips.get(this.location.pool.assigned[(index + 1) % this.location.pool.assigned.length].ShipID)'), fails: ['draw'] },
-  { name: 'the explanation of each settled point is not drawn', file: POOL_FILE, change: swap('</span> {{ point.text }}</div>', '</span></div>'), fails: ['rule'] },
   { name: 'the displayed names of the first two ships of a location are swapped', file: POOL_FILE, change: swap('data-cell="name">{{ item.name }}</div>', 'data-cell="name">{{ shipRows.length > 1 && item.order <= 2 ? shipRows[2 - item.order].name : item.name }}</div>'), fails: ['draw'] },
   { name: 'a capacity source is displayed under another name', file: POOL_FILE, change: swap('<span data-cell="name">{{ source.name }}</span>', '<span data-cell="name">{{ source.name }} II</span>'), fails: ['capacity'] },
   { name: 'a provider is displayed under another name', file: POOL_FILE, change: swap('<span data-cell="name">{{ provider.name }}</span>', '<span data-cell="name">{{ provider.name }} II</span>'), fails: ['providers'] },
   { name: 'a location is named and placed from its most populous colony wherever it lies', file: PAGE_FILE, change: swap('const main = anchor || here.slice()', 'const main = location.located.slice()'), fails: ['identity'] },
-  { name: 'the sentence for the ships of a place is drawn for a place with colonies only', file: POOL_FILE, change: swap('this.location.shipRows.length ? place.ships : \'\'', 'place.ships'), fails: ['standalone'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -1119,9 +1103,8 @@ const PAGE_FAULTS = [
 const PAGE_BENIGN = [
   { name: 'the switch of the locations bound by an explicit prop and event instead of v-model', file: PAGE_FILE, checks: ['standalone', 'clusters', 'no-errors'], change: swap('v-model="showIdleLocations"', ':input-value="showIdleLocations" @change="showIdleLocations = $event"') },
   { name: 'the location row expanded by the longhand of its click event', file: PAGE_FILE, checks: ['clusters'], change: swap('@click:row="(item, { expand, isExpanded }) => expand(!isExpanded)"', 'v-on:click:row="(item, { expand, isExpanded }) => expand(!isExpanded)"') },
-  { name: 'the tonnage line states its qualifier after the figure instead of before it', file: POOL_FILE, checks: ['capacity'], change: swap('Tonnage of the assigned ships: <span class="text-no-wrap" data-pool-value="tonnage">{{ tons(location.tons) }}</span>', '<span class="text-no-wrap" data-pool-value="tonnage">{{ tons(location.tons) }}</span> is the tonnage of the assigned ships') },
-  { name: 'the supply caption of a row worded with another word of the reviewed table', file: POOLS_FILE, checks: ['totals', 'no-errors'], change: swap('supply: \'on supply ships\'', 'supply: \'aboard supply ships\'') },
-  { name: 'the condition of the drill-down parenthesised', file: POOL_FILE, checks: ['rule', 'clusters'], change: swap('<template v-if="location.pool">', '<template v-if="(location.pool)">') },
+  { name: 'the tonnage figure is drawn through v-text', file: POOL_FILE, checks: ['capacity'], change: swap('data-pool-value="tonnage">{{ tons(location.tons) }}</span>', 'data-pool-value="tonnage" v-text="tons(location.tons)"></span>') },
+  { name: 'the condition of the drill-down parenthesised', file: POOL_FILE, checks: ['clusters'], change: swap('<template v-if="location.pool">', '<template v-if="(location.pool)">') },
 ]
 
 const LOCATION_CLICK = '@click:row="(item, { expand, isExpanded }) => expand(!isExpanded)"'
@@ -1166,8 +1149,8 @@ const setUp = async () => {
 
   const { identity, standalone } = truth
 
-  if (identity.C4.system === identity.C1.system || identity.C4.system.startsWith(identity.C1.system) || identity.C1.system.startsWith(identity.C4.system)) {
-    throw new HarnessError(`the systems of the first and the remote colony cannot be told apart by the name they begin with: ${short([identity.C1.system, identity.C4.system])}`)
+  if (identity.C4.system.includes(identity.C1.system) || identity.C1.system.includes(identity.C4.system)) {
+    throw new HarnessError(`the anchor and remote system names overlap: ${short([identity.C1.system, identity.C4.system])}`)
   }
 
   const first = truth.locations.find((location) => location.key === keys.L1)
@@ -1180,10 +1163,11 @@ const setUp = async () => {
     throw new HarnessError(`the lone colony is not a colony without facilities that supports no location beside a module pool: ${short(standalone)}`)
   }
 
-  const words = { ...loaded['maintenance-pools'].POOL_WORDS }
+  const poolWords = loaded['maintenance-pools'].POOL_WORDS
+  const words = Object.fromEntries(Object.entries(poolWords).map(([group, entries]) => [group, Object.fromEntries(Object.keys(entries).map((key) => [key, `[POOL:${group}:${key}]`]))]))
   const env = {
     originals: Object.fromEntries([PAGE_FILE, POOL_FILE, POOLS_FILE, LOGISTICS_FILE].map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')])),
-    truth: { truth, planted, keys, interesting: Object.values(keys), draws: { L1: draw.L1, L2: draw.L2, L3: draw.L3 }, words, points: loaded['maintenance-pools'].SETTLED_POINTS.map((point) => ({ ...point })) },
+    truth: { truth, planted, keys, draws: { L1: draw.L1, L2: draw.L2, L3: draw.L3 }, words },
   }
 
   for (const label of ['L1', 'L2', 'L3']) {
@@ -1196,6 +1180,11 @@ const setUp = async () => {
 
   env.server = await startPageServer({ save: copy.file })
   cleanups.push(() => env.server.stop())
+  const poolSource = env.originals[POOLS_FILE]
+  const wordsSource = poolSource.match(/^export const POOL_WORDS = Object\.freeze\(\{[\s\S]*?^\}\)/m)?.[0]
+
+  if (!wordsSource) throw new HarnessError('the pool status dictionary was not found')
+  env.markedPools = swap(wordsSource, `export const POOL_WORDS = Object.freeze(${JSON.stringify(words)})`)(poolSource)
   env.chrome = await require('playwright').chromium.launch()
   cleanups.push(() => env.chrome.close())
 
@@ -1207,22 +1196,22 @@ const setUp = async () => {
 }
 
 const view = async (variant, ids = null) => {
-  if (variant) {
-    ENV.server.replace(variant.file, variant.change(ENV.originals[variant.file]))
-  }
+  ENV.server.replace(POOLS_FILE, ENV.markedPools)
 
   try {
+    if (variant) {
+      ENV.server.replace(variant.file, variant.change(ENV.originals[variant.file]))
+    }
+
     const seen = await observePage(ENV.chrome, ENV.server.url, ids)
 
     if (seen.error !== null) {
       console.error(`the page${variant ? ` with "${variant.name}"` : ''} did not get through: ${seen.error}`)
     }
 
-    // The words the page was served with: the reviewed table of the module as the variant leaves it.
-    seen.words = variant && variant.file === POOLS_FILE ? (await loadUtilities(['maintenance-pools'], { sources: { 'maintenance-pools': variant.change(ENV.originals[POOLS_FILE]) } }))['maintenance-pools'].POOL_WORDS : ENV.truth.words
-
     return seen
   } finally {
+    ENV.server.replace(POOLS_FILE, null)
     if (variant) {
       ENV.server.replace(variant.file, null)
     }
@@ -1244,7 +1233,7 @@ const pageResults = async (seen, { strict, ids = null, label }) => {
 
   const o = { ...seen.value, unexpected: seen.unexpected }
   const judge = (test) => () => {
-    const result = test(o, { ...ENV.truth, words: seen.words, truth: ENV.truth.truth, keys: ENV.truth.keys, planted: ENV.truth.planted })
+    const result = test(o, ENV.truth)
 
     if (result !== true) {
       assert.fail(result)

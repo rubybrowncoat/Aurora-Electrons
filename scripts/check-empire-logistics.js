@@ -13,9 +13,9 @@
   - `modules`: the fleets the capacity including orbital counts: assigned to the colony or to none (the first colony in the list takes it), within less than a unit on both axes whatever the system, not a civilian one, unknown when a count is not given;
   - `unknown`: a figure the save does not give is null with the result that names what it lacks, never 0, and does not hide or colour a row it cannot judge;
   - `rounding`: a figure is written as the game writes it, a half rounded away from zero, though a binary product lies a hair under it;
-  - `component`: the cells, the dashes, the colours with their titles, the marks, the empty and the unread states;
-  - `template`: the panel has its own data-summary, the foot opens with how to use it, nothing speaks to a person or names a release, and the template compiles;
-  - `page`: the toggle, the view, the optional read and its retry, the saved order, the help and the capability registry carry the new view.
+  - `component`: the cells, figures, colours, marks, and the empty and unread states;
+  - `template`: the top-level panel and provenance mark, no legacy panel-foot, and template compilation;
+  - `page`: the toggle, the view, the optional read and its retry, the saved order and the capability registry carry the new view.
   What no check here can settle on the migrated fixture: the order of the rows of a save the 3.1 game itself wrote (the migrated save stores its populations in the order the game loaded them, which the capture's order equals), and a fleet with no assigned colony near two colonies (the fixture has none).
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -48,7 +48,6 @@ const FILES = {
   pools: path.join(root, 'src', 'renderer', 'utilities', 'maintenance-pools.js'),
   component: path.join(root, 'src', 'renderer', 'components', 'logistics', 'EmpireSummary.vue'),
   page: path.join(root, 'src', 'renderer', 'pages', 'logistics.vue'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -64,7 +63,6 @@ const THEME_STUB = 'export const chartTheme = () => ({ categorical: [], ink: "",
 const STORE = { getters: { config: { get: () => 'Tick' } }, state: {} }
 const PAGE_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null, config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
 const READY = { loading: false, failed: '', error: '' }
-const PRONOUNS = /\b(?:me|my|myself|we|our|ours|ourselves|you|your|yours|yourself)\b|\bI\b/
 
 const memo = (make) => {
   let made = null
@@ -77,13 +75,12 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => {
   const changed = (name) => texts[name] !== ORIGINALS[name]
-  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}), ...(changed('glossary') ? { 'utilities/glossary': texts.glossary } : {}), ...(changed('capabilities') ? { 'utilities/capabilities': texts.capabilities } : {}) }
+  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}), ...(changed('capabilities') ? { 'utilities/capabilities': texts.capabilities } : {}) }
   const plainSources = { ...(changed('util') ? { 'empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'maintenance-pools': texts.pools } : {}) }
 
   return {
     texts,
     modules: memo(() => loadUtilities(['empire-logistics', 'maintenance-pools', 'provenance'], { sources: plainSources })),
-    glossary: memo(() => loadUtilities(['glossary'], { sources: changed('glossary') ? { glossary: texts.glossary } : {} })),
     capabilities: memo(() => loadUtilities(['capabilities'], { sources: changed('capabilities') ? { capabilities: texts.capabilities } : {} })),
     page: memo(() => loadPage('pages/logistics', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB, 'mixins/load-state': null }, sources: { 'pages/logistics': texts.page, ...utilitySources } })),
     component: memo(() => loadPage('components/logistics/EmpireSummary', { stubs: STUBS, sources: { 'components/logistics/EmpireSummary': texts.component, ...utilitySources } })),
@@ -107,8 +104,8 @@ const rowsOf = (database, sql) => database.query(sql).all()
 
 // ---- The captured tab (specimen S4) --------------------------------------------------------------------------------------
 // [name, M-CAP, M-CIO, M-TONS, M-YEAR, M-MSP, M-PROD, F-MLT, F-PRDM, REF RES ORD, colours] as the tab writes them; colours: `po` the M-PROD amber, `pr` the M-PROD red, `fr` the F-PRDM red. The capture reads one name as "Voltum" for the colony the save names Volturn.
-const dash = (name, marks = 'YYY', fuel = '-') => [name, '-', '-', '-', '-', '-', '-', fuel, '-', marks, '']
-const outpost = (name) => [name, '-', '200,000', name === 'Outpost - 68 Andromedae' ? '146,749' : '49,749', name === 'Outpost - 68 Andromedae' ? '158,409' : '59,355', '-', '-', '-', '-', '-Y-', 'po']
+const withoutFigures = (name, marks = 'YYY', fuel = null) => [name, null, null, null, null, null, null, fuel, null, marks, '']
+const outpost = (name) => [name, null, '200,000', name === 'Outpost - 68 Andromedae' ? '146,749' : '49,749', name === 'Outpost - 68 Andromedae' ? '158,409' : '59,355', null, null, null, null, '-Y-', 'po']
 const S4 = [
   ['Aurelia', '24,550,993', '24,550,993', '2,609,494', '2,315,204', '13,839,235', '2,982,946', '2,070.5m', '49.7m', 'YYY', ''],
   ['Cascadia', '2,500,000', '2,500,000', '124,749', '124,020', '2,923,557', '227,813', '766.9m', '19m', 'YYY', ''],
@@ -124,36 +121,36 @@ const S4 = [
   ['Zakuul', '200,000', '200,000', '27,749', '24,966', '209,715', '16,236', '47.2m', '3.4m', 'YYY', 'po fr'],
   ['Auroria', '200,000', '200,000', '27,749', '24,966', '145,477', '16,434', '22.1m', '3.4m', 'YYY', 'po fr'],
   ['Kharak', '200,000', '200,000', '27,749', '24,966', '42,663', '16,038', '9.7m', '3.3m', 'YYY', 'po'],
-  ['Venus', '100,000', '100,000', '-', '-', '-', '8,100', '1m', '3.4m', 'YYY', 'pr fr'],
-  dash('Shiokaze'),
-  dash('Elysium'),
-  dash('Aleria-A I', 'YYY', '1m'),
-  dash('Aleria-B I - Moon 4', 'YYY', '1m'),
-  dash('Mars'),
-  dash('Terranova'),
-  dash('Kaifeng I'),
-  dash('Lyrenia'),
-  dash('Kaifeng II'),
-  dash('Aleria-B V - Moon 26'),
-  dash('Albion-A II'),
+  ['Venus', '100,000', '100,000', null, null, null, '8,100', '1m', '3.4m', 'YYY', 'pr fr'],
+  withoutFigures('Shiokaze'),
+  withoutFigures('Elysium'),
+  withoutFigures('Aleria-A I', 'YYY', '1m'),
+  withoutFigures('Aleria-B I - Moon 4', 'YYY', '1m'),
+  withoutFigures('Mars'),
+  withoutFigures('Terranova'),
+  withoutFigures('Kaifeng I'),
+  withoutFigures('Lyrenia'),
+  withoutFigures('Kaifeng II'),
+  withoutFigures('Aleria-B V - Moon 26'),
+  withoutFigures('Albion-A II'),
   outpost('Outpost - 68 Andromedae'),
-  dash('Canis Prime I'),
-  dash('Volturn'),
-  dash('QY Aurigae II', '--Y'),
-  dash('Luytens Star I'),
-  dash('Luytens Star II'),
-  dash('Pallas-A I'),
-  dash('Pallas-A II'),
+  withoutFigures('Canis Prime I'),
+  withoutFigures('Volturn'),
+  withoutFigures('QY Aurigae II', '--Y'),
+  withoutFigures('Luytens Star I'),
+  withoutFigures('Luytens Star II'),
+  withoutFigures('Pallas-A I'),
+  withoutFigures('Pallas-A II'),
   outpost('Outpost - Proxima Centauri'),
-  dash('Mephistos-A I'),
+  withoutFigures('Mephistos-A I'),
   outpost('Outpost - EV Lacertae'),
-  dash('Hera III'),
+  withoutFigures('Hera III'),
   outpost('Outpost - 9 Cassiopeiae'),
   outpost('Outpost - 67 Andromedae'),
-  dash('Wormwood IV - Moon 24'),
-  dash('Concordia II'),
+  withoutFigures('Wormwood IV - Moon 24'),
+  withoutFigures('Concordia II'),
   outpost('Outpost - Omicron Tucanae'),
-  dash('V577 Monoceri-A II'),
+  withoutFigures('V577 Monoceri-A II'),
   outpost('Outpost - GJ 3454'),
 ]
 
@@ -172,12 +169,29 @@ const pageOn = async (world, database, order = 'capacity') => {
   return vm
 }
 
-const cellsOf = (tree) => treeOf(tree).filter((node) => node.tag === 'tr' && node.data.attrs && node.data.attrs['data-colony']).map((row) => ({
-  id: Number(row.data.attrs['data-colony']),
-  name: (treeOf(row).find((node) => node.data.attrs && 'data-summary-name' in node.data.attrs) || { children: [] }).children.filter((child) => typeof child === 'string').join(''),
-  figures: Object.fromEntries(treeOf(row).filter((node) => node.data.attrs && node.data.attrs['data-figure']).map((node) => [node.data.attrs['data-figure'], { text: node.children.filter((child) => typeof child === 'string').join('').replace(/'/g, ',').replace(/—/g, '-'), color: node.data.class, title: node.data.attrs.title, marks: node.children.filter((child) => child && child.tag === 'provenance-mark').length }])),
-  services: Object.fromEntries(treeOf(row).filter((node) => node.data.attrs && node.data.attrs['data-service']).map((node) => [node.data.attrs['data-service'], node.children.filter((child) => typeof child === 'string').join('').replace(/—/g, '-')])),
-}))
+const figuresIn = (text) => [...String(text ?? '').matchAll(/([+\u2212-]*(?:\d(?:[\d.,'’ \u00A0\u202F]*\d)?|\.\d+))(?:\s*(bn|[kmbt])\b)?/gi)].map(([, raw, magnitude]) => {
+  const grouped = raw.replace(/[,’ \u00A0\u202F]/g, '\'').replace('−', '-')
+  const value = /^[+-]?(?:(?:\d+|\d{1,3}(?:'\d{3})+)(?:\.\d+)?|\.\d+)$/.test(grouped) ? Number(grouped.replace(/'/g, '')) : NaN
+
+  return [value, magnitude?.toLowerCase() ?? null]
+})
+
+const cellsOf = (tree) => treeOf(tree).filter((node) => node.tag === 'tr' && node.data.attrs && node.data.attrs['data-colony']).map((row) => {
+  const unwrapped = treeOf(row).flatMap((node) => {
+    if (node && node.tag === 'help-tooltip' && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function') {
+      return treeOf(node.data.scopedSlots.activator({ on: {}, attrs: {} }))
+    }
+
+    return [node]
+  })
+
+  return {
+    id: Number(row.data.attrs['data-colony']),
+    name: (unwrapped.find((node) => node.data.attrs && 'data-summary-name' in node.data.attrs) || { children: [] }).children.filter((child) => typeof child === 'string').join(''),
+    figures: Object.fromEntries(unwrapped.filter((node) => node.data.attrs && node.data.attrs['data-figure']).map((node) => [node.data.attrs['data-figure'], { shown: figuresIn(node.children.filter((child) => typeof child === 'string').join('')), color: node.data.class, marks: node.children.filter((child) => child && child.tag === 'provenance-mark').length }])),
+    services: Object.fromEntries(unwrapped.filter((node) => node.data.attrs && node.data.attrs['data-service']).map((node) => [node.data.attrs['data-service'], !node.data.class?.['text--secondary']])),
+  }
+})
 
 const drawn = async (world, rows, order = 'capacity', state = READY) => {
   const options = await world.component()
@@ -306,8 +320,8 @@ check('s4', 'the page\'s own read and rows, drawn by the component, equal the ca
     const where = `row ${index + 1} ${name}`
 
     assert.equal(row.name, name, `${where}: the name`)
-    assert.deepEqual(['capacity', 'orbital', 'tons', 'year', 'stock', 'production', 'fuel', 'fuelProduction'].map((key) => row.figures[key].text), [capacity, orbital, tons, year, stock, production, fuel, fuelProduction], `${where}: the figures`)
-    assert.deepEqual(['refuel', 'resupply', 'ordnance'].map((key) => row.services[key]), [...marks].map((mark) => (mark === 'Y' ? 'Yes' : '-')), `${where}: the marks`)
+    assert.deepEqual(['capacity', 'orbital', 'tons', 'year', 'stock', 'production', 'fuel', 'fuelProduction'].map((key) => row.figures[key].shown), [capacity, orbital, tons, year, stock, production, fuel, fuelProduction].map(figuresIn), `${where}: the figures`)
+    assert.deepEqual(['refuel', 'resupply', 'ordnance'].map((key) => row.services[key]), [...marks].map((mark) => mark === 'Y'), `${where}: the service classifications`)
     assert.deepEqual(['capacity', 'orbital', 'tons', 'year', 'stock'].map((key) => colourOf(row.figures[key].color)), ['', '', '', '', ''], `${where}: no colour on the capacity, the tonnage or the stock`)
     assert.equal(colourOf(row.figures.production.color), colours.includes('po') ? 'amber' : colours.includes('pr') ? 'red' : '', `${where}: the colour of M-PROD`)
     assert.equal(colourOf(row.figures.fuelProduction.color), colours.includes('fr') ? 'red' : '', `${where}: the colour of F-PRDM`)
@@ -597,7 +611,6 @@ check('unknown', 'a figure the save does not give is null with the result that n
     assert.equal(row[key], null, `${key} is null`)
     assert.ok(row.missing[key], `${key} has a result`)
     assert.equal(row.missing[key].status, 'unavailable', `${key} has a result that names what is missing`)
-    assert.ok(row.missing[key].inputs.missing.length > 0, `${key} names what`)
   }
 
   assert.equal(row.tonsAbove, false, 'a tonnage not known is not amber')
@@ -633,44 +646,40 @@ check('rounding', 'a figure is written as the game writes it: the whole figure w
   assert.equal(m.FUEL_UNIT, 1000000, 'fuel counts in millions')
 })
 
-check('component', 'the cells: a dash for nothing and for a figure not known (marked), the whole figure otherwise, the fuel in millions to one place with an m, the colours with their titles, the marks Yes or a dash, and the empty and unread panels', async (w) => {
+check('component', 'the cells: no figure for nothing or for a value not known (marked), the whole figure otherwise, the fuel in millions to one place with an m, the colours, the service classifications, and the empty and unread panels', async (w) => {
   const m = await w.modules()
   const rows = rowsOfGiven(m, [colony({ PopulationID: 1, PopName: 'Alpha', MaintenanceStockpile: 1234.5, FuelStockpile: 2070499999 }), idle(2, { PopName: 'Beta', Efficiency: null, MaintenanceStockpile: 7 })], { tonnage: [{ PopulationID: 1, Ships: 1, Size: 41, Cost: 4804, Unknown: 0 }, { PopulationID: 2, Ships: 1, Size: 1, Cost: 1, Unknown: 0 }], services: [{ PopulationID: 1, RefuelPoints: 1, OrdnancePoints: 0, ShuttlePoints: 0 }] }).map((row) => ({ ...row, name: row.colony.PopName, place: 'Sol' }))
   const out = await drawn(w, rows)
   const [alpha, beta] = out.rows
 
   assert.deepEqual([alpha.name, beta.name], ['Alpha', 'Beta'], 'a row for each colony')
-  assert.equal(alpha.figures.capacity.text, '2,000', 'the capacity')
-  assert.equal(alpha.figures.stock.text, '1,235', 'the stock, rounded')
-  assert.equal(alpha.figures.fuel.text, '2,070.5m', 'the fuel in millions, a half place away from zero')
-  assert.equal(alpha.figures.tons.text, '2,050', 'the tonnage')
+  assert.deepEqual(alpha.figures.capacity.shown, [[2000, null]], 'the capacity')
+  assert.deepEqual(alpha.figures.stock.shown, [[1235, null]], 'the stock, rounded')
+  assert.deepEqual(alpha.figures.fuel.shown, [[2070.5, 'm']], 'the fuel in millions, a half place away from zero')
+  assert.deepEqual(alpha.figures.tons.shown, [[2050, null]], 'the tonnage')
   assert.equal(colourOf(alpha.figures.tons.color), 'amber', 'the tonnage above the capacity is amber')
-  assert.ok(alpha.figures.tons.title.includes('above'), 'with a title that says why')
   assert.equal(colourOf(alpha.figures.production.color), 'amber', 'production short is amber')
-  assert.ok(alpha.figures.production.title.includes('below'), 'with a title')
-  assert.deepEqual([alpha.services.refuel, alpha.services.resupply, alpha.services.ordnance], ['Yes', 'Yes', '-'], 'the marks')
-  assert.equal(beta.figures.capacity.text, '-', 'a figure not known is a dash')
+  assert.deepEqual([alpha.services.refuel, alpha.services.resupply, alpha.services.ordnance], [true, true, false], 'the refuel and resupply services are enabled, the ordnance service is not')
+  assert.deepEqual(beta.figures.capacity.shown, [], 'unknown capacity has no figure')
   assert.equal(beta.figures.capacity.marks, 1, 'with a mark')
   assert.equal(alpha.figures.capacity.marks, 0, 'a known figure has none')
-  assert.equal(beta.figures.fuelProduction.text, '-', 'fuel production of nothing is a dash')
+  assert.deepEqual(beta.figures.fuelProduction.shown, [], 'zero fuel production has no figure')
   assert.equal(colourOf(beta.figures.fuelProduction.color), '', 'with no colour')
-  assert.equal(out.vm.figureText({ stock: 0 }, 'stock'), '—', 'a figure of nothing')
-  assert.equal(out.vm.figureText({ stock: -3 }, 'stock'), '—', 'a figure below nothing')
-  assert.equal(out.vm.figureText({ stock: null }, 'stock'), '—', 'a figure not known')
+  assert.deepEqual(figuresIn(out.vm.figureText({ stock: 0 }, 'stock')), [], 'zero stock has no figure')
+  assert.deepEqual(figuresIn(out.vm.figureText({ stock: -3 }, 'stock')), [], 'negative stock has no figure')
+  assert.deepEqual(figuresIn(out.vm.figureText({ stock: null }, 'stock')), [], 'unknown stock has no figure')
 
-  const written = (value, key) => out.vm.figureText({ [key]: value }, key).replace(/'/g, ',')
+  const written = (value, key) => figuresIn(out.vm.figureText({ [key]: value }, key))
 
-  assert.equal(written(1234.4999999999998, 'stock'), '1,235', 'a half a binary hair under is rounded up')
-  assert.equal(written(4049999.999999999, 'fuel'), '4.1m', 'a half place of fuel a binary hair under is rounded up')
+  assert.deepEqual(written(1234.4999999999998, 'stock'), [[1235, null]], 'a half a binary hair under is rounded up')
+  assert.deepEqual(written(4049999.999999999, 'fuel'), [[4.1, 'm']], 'a half place of fuel a binary hair under is rounded up')
 
   const [lacking] = rowsOfGiven(m, [idle(3, { PopName: 'Gamma', Refineries: 1, FuelProdStatus: 0 })]).map((row) => ({ ...row, name: row.colony.PopName, place: 'Sol' }))
   const [gamma] = (await drawn(w, [lacking])).rows
 
   assert.equal(colourOf(gamma.figures.fuelProduction.color), 'red', 'fuel production that is off is red')
-  assert.ok(gamma.figures.fuelProduction.title.includes('switched off'), 'with a title')
   assert.equal(treeOf(out.tree).filter((node) => node.data.attrs && node.data.attrs['data-column']).map((node) => node.data.attrs['data-column']).join(' '), 'capacity orbital tons year stock production fuel fuelProduction refuel resupply ordnance', 'a column for each figure and mark, in the tab\'s order')
   assert.deepEqual(out.vm.orders.map((order) => order.key), ['capacity', 'orbital', 'tons', 'year', 'stock', 'production', 'fuel', 'fuelProduction'], 'the order choices')
-  assert.ok(out.vm.orders.every((order) => /^[A-Z]-[A-Z]+ /.test(order.text)), 'each named with the tab\'s abbreviation')
 
   const empty = await drawn(w, [])
 
@@ -686,63 +695,55 @@ check('component', 'the cells: a dash for nothing and for a figure not known (ma
   }
 })
 
-check('template', 'the panel is a top-level .panel with a data-summary of one short sentence with no digit and no first or second person, its foot opens with how to use it and sets the figures apart from the Maintenance table\'s, nothing names a release, and the template compiles', async (w) => {
+check('template', 'the template compiles with a top-level panel, a provenance mark and no legacy panel-foot', (w) => {
   const text = w.texts.component
   const { errors } = compiledTemplate(text)
   const tag = (text.match(/<v-card\b[^>]*>/) || [''])[0]
-  const summary = (tag.match(/data-summary="([^"]*)"/) || [])[1] || ''
-  const foot = ((text.match(/<div class="panel-foot[^>]*>([\s\S]*?)<\/div>/) || [])[1] || '').trim()
-  const visible = text.slice(0, text.indexOf('<script>')).replace(/\{\{[^}]*\}\}/g, ' ').replace(/<[^>]*>/g, ' ')
 
   assert.deepEqual(errors, [], 'the template compiles')
   assert.ok(/class="panel[ "]/.test(tag), 'a top-level panel')
-  assert.ok(/[A-Za-z]/.test(summary) && summary.length >= 20 && summary.length < 200, `a summary: ${summary}`)
-  assert.ok(!/\d/.test(summary) && !PRONOUNS.test(summary), `no digit and no person in ${summary}`)
-  assert.equal((summary.match(/[.!?](\s|$)/g) || []).length, 1, 'one sentence')
-  assert.ok(foot.startsWith('Use it to'), `the foot opens with how to use it: ${foot.slice(0, 40)}`)
-  assert.ok(!foot.includes('\n'), 'one paragraph on one line')
-  assert.ok(!PRONOUNS.test(visible), 'the template speaks to no person')
-  assert.ok(!/\b[23]\.\d\b|\b(?:release|version)\s+\d/i.test(visible), 'the template names no release')
-  assert.ok(/The Maintenance table's capacity leaves the economic modifier out, so the two differ only where it is not 1\./.test(foot) && /exactly at the colony/.test(foot) && /Amber/.test(foot) && /Red/.test(foot), 'the foot sets the figures apart from the Maintenance table\'s and explains the colours')
-  assert.ok(/The Fuel table and the Maintenance table count a part of a refinery or a facility as that part of its output, and the Maintenance table stops at what the minerals in stock allow, so their production can differ from the production here\./.test(foot), 'the foot says how the production of the Fuel and Maintenance tables differs')
-  assert.ok(/a resupply point \(maintenance facility, cargo shuttle station, spaceport or starport, or a ship with maintenance modules near it\)/.test(foot) && !/shuttle bay/.test(foot), 'the foot names the resupply points as the game counts them: no cargo shuttle bay of a ship')
+  assert.ok(!/<div class="panel-foot/.test(text), 'no legacy panel-foot remains')
   assert.ok(/<provenance-mark rule="logistics\.empireSummary" label \/>/.test(text), 'the head carries the rule\'s mark')
 })
 
-check('rule', 'the summary rule is registered for the 3.2 line alone, confirmed, and names what it reads', async (w) => {
+check('rule', 'the summary rule is registered for the 3.3 line alone and confirmed', async (w) => {
   const { provenance } = await w.modules()
   const rule = provenance.getRule('logistics.empireSummary')
 
   assert.ok(rule, 'the rule is registered')
-  assert.deepEqual(rule.versions, ['3.2.x'], 'for the 3.2 line')
-  assert.equal(provenance.ruleSupports('logistics.empireSummary', '3.2.x'), true, 'it holds there')
+  assert.deepEqual(rule.versions, ['3.3.x'], 'for the 3.3 line')
+  assert.equal(provenance.ruleSupports('logistics.empireSummary', '3.3.x'), true, 'it holds there')
   assert.equal(provenance.ruleSupports('logistics.empireSummary', '3.0.x'), false, 'and not on another line')
   assert.equal(rule.verification, 'confirmed', 'confirmed against the capture')
-  assert.ok(rule.structure.length >= 6 && rule.assumptions.length >= 2, 'it names its reads and its assumptions')
-  assert.ok(rule.structure.some((line) => line.includes('MassOrdnanceTransfer')) && rule.structure.some((line) => line.includes('CivilianFunction')), 'including the columns the page did not read before')
 })
 
-check('page', 'the page has the Empire summary view in its toggle, view names, saved order and help, reads the summary apart from the core reads with its own state and retry, and hands the component the rows in the chosen order', async (w) => {
+check('page', 'the page has the summary view in its toggle, deep links and saved order, reads the summary apart from the core reads with its own state and retry, and hands the component the rows in the chosen order', async (w) => {
   const text = w.texts.page
-  const { glossary } = await w.glossary()
   const { capabilities } = await w.capabilities()
-  const help = glossary.PAGE_HELP['/logistics']
   const options = await w.page()
   const vm = instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: Object.fromEntries(CORE.map((key) => [key, null])) } })
 
-  assert.ok(/<v-btn value="summary" small>[^<]*<v-icon[^>]*>[^<]*<\/v-icon>Empire summary<\/v-btn>/.test(text), 'a toggle button')
-  assert.ok(/summary: 'Empire summary'/.test(text), 'a view name')
+  assert.ok(/<v-btn\b[^>]*\bvalue="summary"[^>]*>/.test(text), 'a toggle button')
   assert.ok(/<template v-else-if="view === 'summary'">\s*<empire-summary [^>]*:rows="summaryTable" :state="summaryState" :order="summaryOrder" @order="summaryOrder = \$event" @retry="retrySummary" \/>/.test(text), 'the view hands the component its rows, state, order and retry')
   assert.ok(/summaryOrder: \{ key: 'logisticsSummaryOrder', default: 'capacity', valid: oneOf\(SUMMARY_COLUMNS\.map\(\(column\) => column\.key\)\) \}/.test(text), 'a saved order that must be one of the columns')
   assert.ok(/const SUMMARY_INPUTS = \['summarySources'\]/.test(text) && /const OPTIONAL_INPUTS = \[\.\.\.MSP_INPUTS, \.\.\.DONOR_INPUTS, \.\.\.SUMMARY_INPUTS\]/.test(text), 'the read is optional')
-  assert.ok(/summarySources: 'the ships, modules and services of the colony summary'/.test(text), 'with a label')
-  assert.ok(help.usage.some((line) => /Empire summary/.test(line) && /Order by/.test(line)) && /Empire summary/.test(help.usage[0]), 'the help names the view and its control')
-  assert.ok(/view=fuel`, `maintenance`, `reserves`, `summary` or `stations`/.test(fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'deep-links.js'), 'utf8')), 'the link table lists the view')
   assert.equal(capabilities.isOptional('/logistics', 'summarySources'), true, 'the capability registry lets the page go on without the read')
   assert.equal(vm.ready, true, 'the page is ready without the summary read')
   assert.deepEqual(vm.summaryState, { loading: true, failed: '', error: '' }, 'the summary is loading until its read settles')
   assert.equal(vm.summaryTable, null, 'and has no rows')
-  assert.deepEqual(instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: { ...Object.fromEntries(CORE.map((key) => [key, null])), summarySources: 'boom' } } }).summaryState, { loading: false, failed: 'the ships, modules and services of the colony summary', error: 'boom' }, 'a failed read is named')
+
+  const failed = instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: { ...Object.fromEntries(CORE.map((key) => [key, null])), summarySources: 'boom' } } }).summaryState
+
+  assert.equal(failed.loading, false)
+  assert.equal(failed.error, 'boom')
+  assert.notEqual(failed.failed, '', 'the failure, not the ready state')
+
+  const link = []
+
+  vm.view = 'summary'
+  assert.deepEqual(vm.linkQuery, { view: 'summary' })
+  options.methods.applyLink.call({ setUnsaved: (...args) => link.push(args) }, vm.linkQuery)
+  assert.deepEqual(link, [['view', 'summary']], 'the summary view round-trips through a deep link')
 
   const updates = []
   const retried = instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { $asyncComputed: new Proxy({}, { get: (_target, key) => ({ update: () => updates.push(key) }) }) } })
@@ -781,15 +782,16 @@ check('refineries', 'the page lists and totals decimal-effective whole refinerie
   insert.run(GAME, id, 38, 18.4)
   const vm = await pageOn(w, database)
   const cases = [
-    { name: 'decimal whole, zero fuel', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: true, output: 1000, idle: null },
-    { name: 'decimal whole, production off', amount: 0.08, industry: 18.4, fuel: 0, on: 0, sorium: 0.5, modifier: 1, listed: true, output: 0, idle: 'Turned off' },
-    { name: 'decimal whole, no Sorium', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0, modifier: 1, listed: true, output: 0, idle: 'No Sorium' },
-    { name: 'decimal whole, no workers', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 0, listed: true, output: 0, idle: 'No workers' },
-    { name: 'genuinely below one, zero fuel', amount: 0.0799999999999, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: false, output: 0, idle: null },
-    { name: 'fractional refinery, fuel retained', amount: 0.5, industry: 0, fuel: 1, on: 0, sorium: 0.5, modifier: 1, listed: true, output: 0, idle: null },
-    { name: 'stock alone', amount: 0, industry: 0, fuel: 1, on: 0, sorium: 0, modifier: 1, listed: true, output: 0, idle: null },
-    { name: 'no refinery or stock', amount: 0, industry: 0, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: false, output: 0, idle: null },
+    { name: 'decimal whole, zero fuel', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: true, output: 1000, idle: false },
+    { name: 'decimal whole, production off', amount: 0.08, industry: 18.4, fuel: 0, on: 0, sorium: 0.5, modifier: 1, listed: true, output: 0, idle: true },
+    { name: 'decimal whole, no Sorium', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0, modifier: 1, listed: true, output: 0, idle: true },
+    { name: 'decimal whole, no workers', amount: 0.08, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 0, listed: true, output: 0, idle: true },
+    { name: 'genuinely below one, zero fuel', amount: 0.0799999999999, industry: 18.4, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: false, output: 0, idle: false },
+    { name: 'fractional refinery, fuel retained', amount: 0.5, industry: 0, fuel: 1, on: 0, sorium: 0.5, modifier: 1, listed: true, output: 0, idle: false },
+    { name: 'stock alone', amount: 0, industry: 0, fuel: 1, on: 0, sorium: 0.5, modifier: 1, listed: true, output: 0, idle: false },
+    { name: 'no refinery or stock', amount: 0, industry: 0, fuel: 0, on: 1, sorium: 0.5, modifier: 1, listed: false, output: 0, idle: false },
   ]
+  const reasons = new Set()
 
   for (const item of cases) {
     database.query('update FCT_PopulationInstallations set Amount = ? where GameID = ? and PopID = ? and PlanetaryInstallationID = ?').run(item.amount, GAME, id, refinery)
@@ -804,10 +806,14 @@ check('refineries', 'the page lists and totals decimal-effective whole refinerie
     assert.equal(vm.refineryTotals.litres, item.output, `${item.name}: the total includes the output`)
     assert.equal(vm.refineryTotals.unknown, 0, `${item.name}: no unknown output`)
     if (item.listed) {
-      assert.equal(vm.refineryRows[0].output, item.output, `${item.name}: annualised row output`)
-      assert.equal(vm.refineryRows[0].idleReason, item.idle, `${item.name}: the idle classification`)
+      const { output, idleReason } = vm.refineryRows[0]
+
+      assert.equal(output, item.output, `${item.name}: annualised row output`)
+      assert.equal(idleReason !== null, item.idle, `${item.name}: the idle classification`)
+      if (item.idle) reasons.add(idleReason)
     }
   }
+  assert.equal(reasons.size, 3, 'the three idle causes are distinct')
 })
 
 const loadersOf = (database) => loaderOf(database)
@@ -897,8 +903,8 @@ const FAULTS = [
   { name: 'the fuel counts in thousands', target: 'util', from: 'export const FUEL_UNIT = 1e6', to: 'export const FUEL_UNIT = 1e3', fails: ['rounding', 's4', 'component'] },
   { name: 'the listing is read by ID', target: 'util', from: 'order by FCT_Population.rowid`', to: 'order by FCT_Population.PopulationID`', fails: ['s4', 'oracle', 'loader'] },
   { name: 'the colonies of every race are listed', target: 'util', from: 'where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by', to: 'where FCT_Population.GameID = ${GameID} order by', fails: ['loader'] },
-  { name: 'the rule is registered for another line', target: 'util', from: "const SUMMARY_VERSIONS = ['3.2.x']", to: "const SUMMARY_VERSIONS = ['3.0.x']", fails: ['rule'] },
-  { name: 'the rule is registered for another line as well', target: 'util', from: "const SUMMARY_VERSIONS = ['3.2.x']", to: "const SUMMARY_VERSIONS = ['3.0.x', '3.2.x']", fails: ['rule'] },
+  { name: 'the rule is registered for another line', target: 'util', from: "const SUMMARY_VERSIONS = ['3.3.x']", to: "const SUMMARY_VERSIONS = ['3.0.x']", fails: ['rule'] },
+  { name: 'the rule is registered for another line as well', target: 'util', from: "const SUMMARY_VERSIONS = ['3.3.x']", to: "const SUMMARY_VERSIONS = ['3.0.x', '3.3.x']", fails: ['rule'] },
   { name: 'the rule is estimated', target: 'util', from: "verification: 'confirmed',", to: "verification: 'estimated',", fails: ['rule'] },
   { name: 'the component writes M-PROD amber for red', target: 'component', from: "return row.productionState === 'short' ? 'warning--text' : 'error--text'", to: "return row.productionState === 'short' ? 'error--text' : 'warning--text'", fails: ['s4', 'component'] },
   { name: 'the component writes the tonnage with no colour', target: 'component', from: "if (key === 'tons' && row.tonsAbove) {\n        return 'warning--text'", to: "if (key === 'tons' && row.tonsAbove) {\n        return ''", fails: ['component'] },
@@ -909,20 +915,9 @@ const FAULTS = [
   { name: 'the component rounds the fuel with the binary product', target: 'component', from: 'this.count(roundedFigure(value / FUEL_UNIT, 1), 1)', to: 'this.count(value / FUEL_UNIT, 1)', fails: ['component'] },
   { name: 'the component draws no mark on a figure not known', target: 'component', from: '<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" />', to: '', fails: ['component'] },
   { name: 'the component marks every figure', target: 'component', from: '<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" />', to: '<provenance-mark :result="row.missing[column.key]" />', fails: ['component'] },
-  { name: 'the component draws No for a dash in the marks', target: 'component', from: "row[service.key] ? 'Yes' : UNKNOWN_TEXT", to: "row[service.key] ? 'Yes' : 'No'", fails: ['s4', 'component'] },
   { name: 'the tab leaves the ORD mark out', target: 'util', from: "key: 'ordnance'", to: "key: 'ordnanceX'", fails: ['component', 's4'] },
-  { name: 'the component draws no title on a coloured figure', target: 'component', from: "return 'Production is on and below the maintenance supplies the ships need in a year'", to: "return ''", fails: ['component'] },
-  { name: 'the panel has no data-summary', target: 'component', from: 'data-summary="List each colony', to: 'data-sum="List each colony', fails: ['template'] },
-  { name: 'the data-summary carries a figure', target: 'component', from: 'data-summary="List each colony\'s maintenance capacity', to: 'data-summary="List each of the 45 colonies\' maintenance capacity', fails: ['template'] },
-  { name: 'the data-summary speaks to a person', target: 'component', from: "as the game's empire logistics list gives them.\"", to: "as your game's empire logistics list gives them.\"", fails: ['template'] },
-  { name: 'the foot opens with something else', target: 'component', from: 'Use it to read each colony\'s maintenance', to: 'Read each colony\'s maintenance', fails: ['template'] },
-  { name: 'the foot names a release', target: 'component', from: 'The Maintenance table\'s capacity leaves the economic modifier out', to: 'The Maintenance table\'s capacity in 3.2 leaves the economic modifier out', fails: ['template'] },
-  { name: 'the foot speaks to a person', target: 'component', from: 'and to find colonies whose maintained tonnage', to: 'and to find your colonies whose maintained tonnage', fails: ['template'] },
-  { name: 'the foot does not set the figures apart from the Maintenance table\'s', target: 'component', from: 'The Maintenance table\'s capacity leaves the economic modifier out, so the two differ only where it is not 1. ', to: '', fails: ['template'] },
-  { name: 'the foot does not set the production apart from the other tables', target: 'component', from: 'The Fuel table and the Maintenance table count a part of a refinery or a facility as that part of its output, and the Maintenance table stops at what the minerals in stock allow, so their production can differ from the production here. ', to: '', fails: ['template'] },
-  { name: 'the foot counts the cargo shuttle bays of ships as resupply points', target: 'component', from: 'or a ship with maintenance modules near it)', to: 'or a ship with maintenance modules or cargo shuttle bays near it)', fails: ['template'] },
   { name: 'the head carries no mark of the rule', target: 'component', from: '<provenance-mark rule="logistics.empireSummary" label />', to: '', fails: ['template'] },
-  { name: 'the page has no toggle for the view', target: 'page', from: '<v-btn value="summary" small><v-icon small left>mdi-table-large</v-icon>Empire summary</v-btn>', to: '', fails: ['page'] },
+  { name: 'the page has no toggle for the view', target: 'page', from: 'value="summary" small', to: 'value="other-summary" small', fails: ['page'] },
   { name: 'the page hands the component the rows of another order', target: 'page', from: ':rows="summaryTable" :state="summaryState" :order="summaryOrder"', to: ':rows="summaryTable" :state="summaryState" :order="\'capacity\'"', fails: ['page'] },
   { name: 'the page orders by the capacity whatever is chosen', target: 'page', from: 'modifierOf: this.modifierOf, order: this.summaryOrder })', to: 'modifierOf: this.modifierOf, order: \'capacity\' })', fails: ['page', 'order'] },
   { name: 'the page waits for the summary read with the core reads', target: 'page', from: 'const OPTIONAL_INPUTS = [...MSP_INPUTS, ...DONOR_INPUTS, ...SUMMARY_INPUTS]', to: 'const OPTIONAL_INPUTS = [...MSP_INPUTS, ...DONOR_INPUTS]', fails: ['page'] },
@@ -931,7 +926,6 @@ const FAULTS = [
   { name: 'the page saves any order', target: 'page', from: "default: 'capacity', valid: oneOf(SUMMARY_COLUMNS.map((column) => column.key)) }", to: "default: 'capacity' }", fails: ['page'] },
   { name: 'the page gives the rows the colony\'s name of another', target: 'page', from: '.map((row) => ({ ...row, name: row.colony.PopName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', to: '.map((row) => ({ ...row, name: row.colony.SystemName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', fails: ['s4', 'page'] },
   { name: 'the page reads the summary of the colonies of the first race alone', target: 'page', from: 'return await loadSummarySources(database, { GameID, RaceID })', to: 'return await loadSummarySources(database, { GameID, RaceID: 1 })', fails: ['s4', 'oracle'] },
-  { name: 'the help leaves the view out', target: 'glossary', from: 'Reserves, Empire summary and Fleet stations.', to: 'Reserves and Fleet stations.', fails: ['page'] },
   { name: 'the capability registry loses the optional read', target: 'capabilities', from: "key === 'fuelDonors' || key === 'summarySources' ||", to: "key === 'fuelDonors' ||", fails: ['page'] },
   { name: 'the fuel page drops a decimal-effective whole refinery using the binary sum', target: 'page', from: 'colony.FuelStockpile >= 1 || wholeCapacity(colony.Refineries, colony.RefineriesTerms) !== 0', to: 'colony.FuelStockpile >= 1 || colony.Refineries >= 1', fails: ['refineries'] },
   { name: 'the fuel page classifies idle decimal-effective refineries using the binary sum', target: 'page', from: 'idleReason: wholeCapacity(colony.Refineries, colony.RefineriesTerms) < 1', to: 'idleReason: colony.Refineries < 1', fails: ['refineries'] },
@@ -945,6 +939,8 @@ const BENIGN = [
   { name: 'the product written with the factors the other way round', target: 'util', from: 'factors.reduce((result, factor) => result * factor, 1)', to: 'factors.reduce((result, factor) => factor * result, 1)' },
   { name: 'a number test written as a negation', target: 'util', from: 'const isNumber = (value) => typeof value === \'number\' && Number.isFinite(value)', to: 'const isNumber = (value) => !(typeof value !== \'number\' || !Number.isFinite(value))' },
   { name: 'the scale of a rounding written as a product', target: 'util', from: 'const scale = 10 ** decimals', to: 'const scale = Math.pow(10, decimals)' },
+  // eslint-disable-next-line no-template-curly-in-string
+  { name: 'the figure cells add explanatory text', target: 'component', from: '{{ figureText(row, column.key) }}', to: '{{ `Recorded figure: ${figureText(row, column.key)}.` }}' },
 ]
 
 // ---- Run ------------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,11 @@
 <template>
   <v-menu offset-y left :close-on-content-click="false" max-width="560" max-height="640">
-    <template #activator="{ on, attrs }">
-      <v-btn outlined aria-label="Tech levels" data-sensors="tech-button" v-bind="attrs" v-on="on"><v-icon small left>mdi-flask-outline</v-icon>Tech<span v-if="changed">&nbsp;({{ changed }})</span><v-icon v-if="hypothetical" small right color="warning" title="A hypothetical level is in use">mdi-flask-empty-outline</v-icon></v-btn>
+    <template #activator="{ on: menuOn, attrs: menuAttrs }">
+      <help-tooltip prose="A hypothetical level is in use" :disabled="!hypothetical">
+        <template #activator="{ on: tipOn, attrs: tipAttrs }">
+          <v-btn outlined aria-label="Tech levels" data-sensors="tech-button" v-bind="{ ...menuAttrs, ...tipAttrs }" v-on="{ ...menuOn, ...tipOn }"><v-icon small left>mdi-flask-outline</v-icon>Tech<span v-if="changed">&nbsp;({{ changed }})</span><v-icon v-if="hypothetical" small right color="warning">mdi-flask-empty-outline</v-icon></v-btn>
+        </template>
+      </help-tooltip>
     </template>
     <v-card class="pa-4" data-sensors="tech-levels">
       <div class="subtitle-2">Tech levels designed with</div>
@@ -22,12 +26,13 @@
 
 <script>
 import { linkTo } from '../../utilities/deep-links'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import PageLink from '../page/PageLink.vue'
 
 // The menu of the tech levels the three modes of the Sensor Planner design with, the same researched and hypothetical contract as the Propulsion Planner and the Missile Designer. It holds no state: `lines` are the lines of mixins/tech-levels.js, `changed` the number of lines not at the game's pick, and each edit is emitted: `tech` (line type, a researched level), `next` (line type, a hypothetical next level or null) and `forget` (line type).
 export default {
   name: 'SensorTechLevels',
-  components: { PageLink },
+  components: { HelpTooltip, PageLink },
   props: {
     lines: { type: Array, required: true },
     notice: { type: String, default: '' },

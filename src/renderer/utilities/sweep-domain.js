@@ -68,7 +68,7 @@ const decimalOf = (text) => {
 }
 
 // A number from what a field holds: a number (computed), or the text of one (typed). { value, decimal, computed } or { error }. `decimal` is the exact decimal reading: the text as typed, or the shortest decimal that gives the number back.
-export const parseNumber = (raw) => {
+const parseNumber = (raw) => {
   let value
   let text
   let computed

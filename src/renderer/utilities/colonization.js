@@ -13,7 +13,7 @@ import { KM_PER_AU } from './jump-graph'
 import { CMC_MINERAL_IDS, DEPOSIT_MINIMUM_AMOUNT, MINERALS, RICH_DEPOSIT_VALUE, WORTH_MINING_VALUE, depositValueResult, qualifiesForCmc, scarcityResult } from './minerals'
 import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { assessTerraforming, planYears, terraformCapacity, TIME_BASIS } from './terraforming'
-import { infrastructurePerMillion, infrastructurePerMillionResult, limitingFactor, missingBodyInputs, missingSpeciesInputs, speciesLimits } from './habitability'
+import { infrastructurePerMillion, infrastructurePerMillionResult, missingBodyInputs, missingSpeciesInputs, speciesLimits } from './habitability'
 
 export const GOALS = [
   { id: 'people', label: 'People', icon: 'mdi-account-group-outline', hint: 'Rank by how many people the body holds' },
@@ -22,13 +22,13 @@ export const GOALS = [
 ]
 
 // What a point of a mineral's deposit value is worth before the race's scarcity of it. The game's own AI weighs every mineral alike, and so does the Planner: scarcity, not a fixed table, says which are wanted.
-export const DEFAULT_MINERAL_WEIGHTS = Object.fromEntries(MINERALS.map((mineral) => [mineral.id, 1]))
+const DEFAULT_MINERAL_WEIGHTS = Object.fromEntries(MINERALS.map((mineral) => [mineral.id, 1]))
 
 // The knobs of the ranking. A deposit counts from `minimumDeposit` tonnes. `cmcBonus` is the deposit value a civilian mining complex site adds. `minimumPeople` is the smallest colony (millions) worth planning for; a smaller body is only a target for its deposits. Each scale is where its factor halves: a colony cost (before the colonisation tech), the years of terraforming, the AU from the nearest colony.
 export const DEFAULT_RANKING = { minimumDeposit: DEPOSIT_MINIMUM_AMOUNT, cmcBonus: 2, minimumPeople: 50, costScale: 3, yearsScale: 25, distanceScale: 60, weights: DEFAULT_MINERAL_WEIGHTS }
 
 // Saved knobs from before this version (a different cost scale, workbook weights, a mineral score) are dropped rather than carried over: they meant other things.
-export const RANKING_VERSION = 2
+const RANKING_VERSION = 2
 
 // A good colony: 1,000 M people, a deposit value at the game's mining-colony threshold. Each is worth half a prize at that size. A body with no charted route from any colony keeps this share of its worth.
 const PEOPLE_REFERENCE = 1000
@@ -36,7 +36,7 @@ const MINERAL_REFERENCE = RICH_DEPOSIT_VALUE
 const NO_ROUTE_FACTOR = 0.3
 
 // A target is ranked from this share of the best one's worth. From `BEST_TARGET_SCORE` it is a best target.
-export const MINIMUM_TARGET_SCORE = 10
+const MINIMUM_TARGET_SCORE = 10
 export const BEST_TARGET_SCORE = 25
 const CMC_REACH_AU = 80
 const CMC_MIN_COLONY_POPULATION = 10
@@ -47,7 +47,7 @@ export const NO_OUTLOOK = { known: false, minerals: {} }
 // A mineral the outlook says nothing of (no outlook read yet) counts once, as holding; `rankBodies` reports that as an assumption while the outlook is not known.
 const HOLDING = scarcityResult(Infinity)
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js). The colony cost and the infrastructure per million are in habitability.js, the species' population in colonization-data.js.
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: 'atm of an Earth-sized body a year',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Game.TerraformingSpeed'],
-  note: 'The race\'s terraforming rate times the game\'s terraforming speed (a percentage) times the terraformers entered: the capacity of colonies with no modifier on their output. The save stores no capacity to compare with. A colony of the race on a body is broken down apart (the terraforming capacity rule: governor, sector commander, efficiency, radiation, stability, political status, orbital modules with their crews, captains and naval admin chain), and the ranking and the years of a plan use the terraformers entered. The years of a plan are its work over this capacity; for a plan that drains surface water they are a minimum, since the evaporation of that water, which is not modelled, can make the drain longer however large the capacity.',
+  note: 'Annual atmospheric change using the race\'s base terraforming rate, the game\'s terraforming speed, and entered terraformer count, without governor or colony modifiers. Plans draining surface water report minimum duration only, since the evaporation of that water is not modelled and can make the drain take longer.',
   assumptions: ['no output modifier on the terraformers entered'],
 })
 
@@ -66,7 +66,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Radius, HydroExt, TidalLock, BodyClass', 'FCT_Species.PopulationDensityModifier'],
-  note: 'Millions of people a body holds before growth stops: surface area (four pi of 3.1416 times the radius squared) times the species\' density, less above 75% water and a fifth on a tide-locked planet. The save stores no capacity to compare with, so the figure is not checked against saved values.',
+  note: 'Estimated maximum population supported by surface area and species density, reduced when water exceeds 75% or on tidally locked bodies other than moons.',
 })
 
 registerRule({
@@ -75,8 +75,8 @@ registerRule({
   units: 'deposit value',
   verification: 'assumed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_SystemBodySurveys', 'FCT_RaceMineralData'],
-  note: 'The sum over a body\'s surveyed deposits of the deposit value (accessibility, raised for a big easy deposit and halved for a small one) times the mineral\'s weight set in Ranking times the race\'s scarcity factor from the Mineral Outlook runway. A deposit with no recorded amount (or, over the minimum amount, no accessibility), or of a mineral whose runway is unknown, leaves the sum unknown; a mineral weighted 0 counts for nothing. The weights and the scarcity bands are the Planner\'s choice, and the deposit value is not compared with a stored value.',
-  assumptions: ['mineral weights as set in Ranking'],
+  note: 'Total mineral score across surveyed deposits on the body, weighting deposit value by the [[ui:Ranking]] mineral weights and empire mineral scarcity. Deposits below the minimum tonnage count as 0.',
+  assumptions: ['mineral weights as set in [[ui:Ranking]]'],
 })
 
 registerRule({
@@ -85,7 +85,7 @@ registerRule({
   units: 'km, jumps',
   verification: 'estimated',
   structure: ['FCT_RaceJumpPointSurvey.Charted, Explored, IgnoreForDistance', 'FCT_JumpPoint', 'FCT_Population.Capital, Population', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'The kilometres and jumps of the shortest route over the race\'s charted and explored jump points from the nearest colony with people, the capital included. The fewest-jump search reproduced 109 of 110 transit chains stored in move orders; the kilometre route and the choice of the nearest colony as the place to measure from are the Planner\'s reading and have no stored value.',
+  note: 'Shortest distance and jump count over the race\'s charted and explored jump network from the nearest of the capital and the colonies with at least 1 M people.',
 })
 
 registerRule({
@@ -94,8 +94,8 @@ registerRule({
   units: '% of the best target',
   verification: 'assumed',
   structure: ['FCT_SystemBody', 'FCT_Species', 'FCT_MineralDeposit', 'FCT_Population', 'FCT_RaceJumpPointSurvey'],
-  note: 'A planner ranking, not a game rule. Worth is the prize (the share of 1,000 M people the body holds under the game\'s capacity rule and the share of a deposit value of 6, the game\'s mining-colony threshold, that its deposits are worth, or both added) times a discount 1 / (1 + x / scale) for each of the colony cost before the skill, the years of terraforming and the AU from the nearest colony. Each body takes the better of settling it as it is and waiting for its terraforming, and the best species. A plan that drains surface water counts its minimum years, so its discount is the most that plan can earn. The score is the share of the best target\'s worth; a target ranks from 10% and is best from 25%. The weights, scales and thresholds are the Planner\'s choice. The whole path was read; none of it is compared with a game value.',
-  assumptions: ['mineral weights, discount scales and thresholds as set in Ranking'],
+  note: 'Planner ranking comparing bodies by potential population capacity and surveyed mineral value, discounted by colony cost before the colonisation tech, terraforming duration, and distance from the nearest colony. Each body takes its highest-scoring species and the better of settling now and settling after terraforming. The score is its worth as a percentage of the top target\'s.',
+  assumptions: ['mineral weights, discount scales and thresholds as set in [[ui:Ranking]]'],
 })
 
 registerRule({
@@ -104,7 +104,7 @@ registerRule({
   units: 'bodies',
   verification: 'confirmed',
   structure: ['FCT_SystemBody', 'FCT_Population'],
-  note: 'The number of bodies of the loaded list that pass a view, plan state, body class, system or filter test. The counting is exact; which body falls in a view or a state follows its rank and colony cost, so a count built on them takes their status.',
+  note: 'The number of loaded bodies in each view and in each plan state, among the chosen systems and body classes. The [[ui:Filters]] menu does not change the counts.',
 })
 
 // The colonisation skill an assessment uses when the race row has none. A figure worked out with it says so.
@@ -146,7 +146,7 @@ export const terraformCapacityResult = (rules, terraformers) => {
 }
 
 // Where the places travel is measured from, when the race has none.
-export const NO_ORIGINS = Object.freeze({ colonies: 0, capital: false })
+const NO_ORIGINS = Object.freeze({ colonies: 0, capital: false })
 
 const positive = (value, fallback) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : fallback)
 const atLeastZero = (value, fallback) => (value !== null && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : fallback)
@@ -174,7 +174,7 @@ export const normaliseRanking = (stored) => {
 
 // What a body's deposits are worth to this race: each deposit by the game's own value (accessibility, raised for a big easy one, halved for a small one), times the mineral's weight and the race's scarcity of it (`outlook`, from minerals.js `mineralOutlook`). Civilian mining complex candidates per the game's deposit rule (minerals.js `qualifiesForCmc`).
 // A deposit with no recorded amount or accessibility, or of a mineral whose runway is unknown, has no value (`value` null on its line); a body with any such line has `value` null and `missing` naming what is lacking, never a sum that counts the line as 0. A mineral weighted 0 counts for nothing whatever its deposit. A line keeps the results it was worked out from (`baseResult`, `scarcityResult`) for `rowProvenance`.
-export const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
+const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
   const lines = body.Minerals.map((deposit) => {
     const mineral = MINERALS.find((candidate) => candidate.id === deposit.MaterialID)
     const weight = ranking.weights[mineral.id] || 0
@@ -240,7 +240,7 @@ export const cmcStarInReach = (star, stars, lagrangePoints) => {
 // Before the race's rules load, no body is a ready site.
 export const NO_CMC_RULES = { allowed: false, shipyard: false, settledColonies: 0, largestColony: {} }
 
-const CMC_VERSIONS = ['3.2.x']
+const CMC_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'cmcSite.excluded',
@@ -485,9 +485,6 @@ export const rankBodies = async (assessed, { speciesId, goal, ranking, rules, te
 
   return rows
 }
-
-// The factor that sets a cost, as a label for the list ("Water 1.4"), or null.
-export const costDriver = (assessmentCost) => (assessmentCost.colonisable ? limitingFactor(assessmentCost.factors) : null)
 
 const COST_INPUTS = ['body environment', 'species ranges', 'colonisation skill']
 const CAPACITY_INPUTS = ['body size and water', 'species density']

@@ -30,12 +30,7 @@
         <tr class="missile-compare__section"><th :colspan="comparison.columns.length + 1">Inputs</th></tr>
         <tr v-for="row in inputRows" :key="`input-${row.id}`" :data-row="row.id">
           <th class="missile-compare__label" scope="row">
-            <v-tooltip top max-width="320">
-              <template #activator="{ on }">
-                <span v-on="on">{{ row.label }}<v-icon x-small class="ml-1">mdi-information-outline</v-icon></span>
-              </template>
-              <span>{{ row.hint }}</span>
-            </v-tooltip>
+            <span>{{ row.label }}</span><help-marker :subject="row.label" :prose="row.hint" />
             <span v-if="row.unit" class="caption text--secondary"> {{ row.unit }}</span>
           </th>
           <td v-for="column in comparison.columns" :key="column.key" class="missile-compare__cell">
@@ -54,12 +49,7 @@
         <tr class="missile-compare__section"><th :colspan="comparison.columns.length + 1">Figures</th></tr>
         <tr v-for="row in figureRows" :key="`figure-${row.id}`" :data-row="row.id" :class="{ 'missile-compare__planner': row.id === 'planner' }">
           <th class="missile-compare__label" scope="row">
-            <v-tooltip top max-width="360">
-              <template #activator="{ on }">
-                <span v-on="on">{{ row.label }}<v-icon x-small class="ml-1">mdi-information-outline</v-icon></span>
-              </template>
-              <span>{{ row.hint }}</span>
-            </v-tooltip>
+            <span>{{ row.label }}</span><help-marker :subject="row.label" :prose="row.hint" />
             <span v-if="row.unit" class="caption text--secondary"> {{ row.unit }}</span>
             <div class="caption text--disabled">{{ row.precision }}</div>
           </th>
@@ -100,6 +90,7 @@
 <script>
 import countFormat from '../../mixins/count-format'
 import { FIGURE_ROWS, GATED_OPTIONS, INPUT_ROWS, SOURCE_LABELS, gatedStateText } from '../../utilities/missile-designer'
+import HelpMarker from '../help/HelpMarker.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
@@ -110,7 +101,7 @@ const GATED_COLOURS = { 'not-offered': undefined, carried: 'primary', recorded: 
 // The side-by-side table of a comparison (utilities/missile-designer.js `compareDesigns`): one column a missile, the baseline first, with the same rows of inputs, figures and gated options for each, every figure with its provenance mark, a size in MSP, HS and tons, and for a saved design what the save stored beside what the rules rebuild, judged. Nothing is worked out here.
 export default {
   name: 'MissileCompareTable',
-  components: { PageLink, ProvenanceMark },
+  components: { HelpMarker, PageLink, ProvenanceMark },
   mixins: [countFormat],
   props: {
     comparison: {

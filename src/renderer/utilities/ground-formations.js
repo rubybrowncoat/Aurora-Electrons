@@ -31,7 +31,7 @@ export const GROUND_FORMATION_COLUMNS = {
 }
 
 // The columns the game's organisation of a formation (its role, symbol, echelon and the naming of its template) starts from, read as one optional group: a save that lacks any of them still gives the rest of the model, and the organisation then reads as unknown and names what is missing.
-export const GROUND_ORGANISATION_COLUMNS = {
+const GROUND_ORGANISATION_COLUMNS = {
   FCT_GroundUnitFormation: ['RequiredRank', 'FormationSymbol'],
   FCT_GroundUnitFormationTemplate: ['NameThemeID', 'RandomFormationNameFromTheme', 'SymbolType', 'EchelonLevel'],
   FCT_GroundUnitClass: ['BaseType', 'HQCapacity'],
@@ -742,7 +742,7 @@ export const loadGroundFormationPosts = async (database, { GameID, RaceID }) => 
 }
 
 // The statements that read what an observation of a race's formations compares: each formation's place (colony, ship and the system of either) and its elements counted by class. Read apart from the model so that the recorder reads two small statements and no template, class or commander table.
-export const formationObservationSql = ({ GameID, RaceID }) => {
+const formationObservationSql = ({ GameID, RaceID }) => {
   requireIds({ GameID, RaceID })
 
   return {
@@ -754,7 +754,7 @@ export const formationObservationSql = ({ GameID, RaceID }) => {
 const orZero = (value) => (isNumber(value) ? value : 0)
 
 // What an observation of a formation compares, as one text: where it is (colony, ship, and the system of the colony or of the ship's fleet) and what it holds (each class's elements and units). It says nothing of a name, a parent link or a template: renaming or regrouping a formation is not a move and does not restart its span. The text is the signature the recorder hashes; `[[FormationID, signature]]` in the order of the ids.
-export const formationSignatures = ({ formations, elements }) => {
+const formationSignatures = ({ formations, elements }) => {
   const held = new Map()
 
   elements.forEach((row) => {

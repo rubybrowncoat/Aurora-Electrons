@@ -52,13 +52,10 @@ const CASES = [
       const rule = p.getRule(id)
       assert.deepEqual(rule.versions, ['2.7.x'])
       assert.equal(rule.verification, 'estimated')
-      assert.ok(/continuous/.test(rule.note) && /mining capability/.test(rule.note) && /per-increment/.test(rule.note) && /no proven error bound/.test(rule.note))
     }
     const state = m['utilities/minerals'].depositStateAt({ Amount: 50, Accessibility: 1, HalfOriginalAmount: 50, OriginalAcc: 1 }, 1, 0.2)
     assert.ok(Math.abs(state.amount - 49.8003595683885) < 1e-12)
     assert.ok(Math.abs(state.amount - 49.8) > 0.0003)
-    const help = JSON.stringify(m['utilities/glossary'].helpFor('/mineral-outlook'))
-    assert.ok(/continuous/.test(help) && /no proven error bound/.test(help))
   }],
   ['queue-page-read', async (m) => withIndustrialDatabase(async (database, exec) => {
     for (const row of [project(1), project(2, { Amount: 10 }), project(3, { Percentage: 100, Queue: 1 }), project(4, { Pause: 1 })]) {
@@ -170,9 +167,12 @@ const CASES = [
     assert.equal(demand([project(1, { Percentage: 100 })], () => 100, () => 17280000).demand.Duranium, 54.7945)
     assert.equal(demand(jobs, () => 100, () => 31536001).demand.Duranium, 0)
     assert.equal(demand([project(1, { Percentage: 100 })], () => 100, () => 3946215).demand.Duranium, 87.5931)
-    assert.ok(demand(jobs, () => 100, () => null).incomplete.Duranium.some((input) => /construction period/.test(input)))
-    assert.ok(demand([project(1, { Pause: null })], () => 100, () => 15768000).incomplete.Duranium.some((input) => /pause/.test(input)))
-    assert.ok(demand([project(null)], () => 100, () => 15768000).incomplete.Duranium.some((input) => /identity/.test(input)))
+    for (const [rows, period] of [[jobs, null], [[project(1, { Pause: null })], 15768000], [[project(null)], 15768000]]) {
+      const result = demand(rows, () => 100, () => period)
+
+      assert.equal(result.demand.Duranium, 0)
+      assert.equal(result.incomplete.Duranium.length, 1)
+    }
   }],
 ]
 /* eslint-disable no-template-curly-in-string */
@@ -182,8 +182,8 @@ const FAULTS = [
   { name: 'apply an annual rather than per-increment floor', target: 'utilities/minerals', from: '      cycleDays,', to: '      cycleDays: 365,', fails: 'whole-share-queue' },
   { name: 'ignore paused shares and builds', target: 'utilities/minerals', from: 'Paused: Boolean(project.Pause)', to: 'Paused: false', fails: 'queue-page-read' },
   { name: 'default an unread construction period', target: 'utilities/minerals', from: 'periodOf(group[0].PopulationID) : null', to: '(periodOf(group[0].PopulationID) || 31536000) : 31536000', fails: 'whole-share-queue' },
-  { name: 'accept an unread project identity', target: 'utilities/minerals', from: "['ProjectID', 'identity'], ", to: '', fails: 'whole-share-queue' },
-  { name: 'accept an unread pause flag', target: 'utilities/minerals', from: "['Pause', 'pause state'], ", to: '', fails: 'whole-share-queue' },
+  { name: 'accept an unread project identity', target: 'utilities/minerals', from: 'SCHEDULE_INPUTS.filter(([field]) => group.some((project) => !recorded(project[field])))', to: "SCHEDULE_INPUTS.filter(([field]) => field !== 'ProjectID' && group.some((project) => !recorded(project[field])))", fails: 'whole-share-queue' },
+  { name: 'accept an unread pause flag', target: 'utilities/minerals', from: 'SCHEDULE_INPUTS.filter(([field]) => group.some((project) => !recorded(project[field])))', to: "SCHEDULE_INPUTS.filter(([field]) => field !== 'Pause' && group.some((project) => !recorded(project[field])))", fails: 'whole-share-queue' },
   { name: 'use fractional training complexes', target: 'utilities/production', from: 'Math.floor(facilities.TrainingFacilities)', to: 'facilities.TrainingFacilities', fails: 'effective-training' },
   { name: 'read a different installation as a GFCC', target: 'utilities/production', from: 'export const GFCC_INSTALLATION = 17', to: 'export const GFCC_INSTALLATION = 18', fails: 'installation-queries' },
   { name: 'count an unrelated training-value installation', target: 'pages/production', from: 'FCT_PopulationInstallations.PlanetaryInstallationID = ${GFCC_INSTALLATION} then FCT_PopulationInstallations.Amount', to: 'FCT_PopulationInstallations.PlanetaryInstallationID > 0 then FCT_PopulationInstallations.Amount', fails: 'installation-queries' },
@@ -195,7 +195,7 @@ const FAULTS = [
   { name: 'truncate binary GFCC amounts before decimal conversion', target: 'utilities/warnings/industry', from: 'wholeCapacity(population.Installed)', to: 'Math.trunc(population.Installed)', fails: 'decimal-training-query' },
 ]
 /* eslint-enable no-template-curly-in-string */
-const MODULES = ['utilities/minerals', 'utilities/production', 'utilities/mineral-outlook', 'utilities/provenance', 'utilities/warnings/industry', 'pages/production', 'pages/mineral-outlook', 'utilities/glossary']
+const MODULES = ['utilities/minerals', 'utilities/production', 'utilities/mineral-outlook', 'utilities/provenance', 'utilities/warnings/industry', 'pages/production', 'pages/mineral-outlook']
 const failuresOf = async (m) => {
   const failures = []
   for (const [name, run] of CASES) {

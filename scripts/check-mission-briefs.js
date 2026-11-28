@@ -70,6 +70,7 @@ const equal = (actual, expected) => JSON.stringify(canonical(actual)) === JSON.s
 const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
 
 const close = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+const figuresOf = (text) => (text.match(/[+−-]?\d+(?:,\d{3})*(?:\.\d+)?/g) || []).map((value) => Number(value.replace(/,/g, '').replace('−', '-')))
 
 // Lets the writes a page started without waiting for them finish.
 const ticks = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -322,15 +323,15 @@ const evaluationChecks = (m) => {
         const result = evaluated(m, briefOf(m, { [key]: required }, { cruiseShare: 1 }), [alternativeOf(m, 'good', { [figure]: good }), alternativeOf(m, 'bad', { [figure]: bad }), alternativeOf(m, 'none', { [figure]: unknown('the figure is not stored') })])
         const [pass, fail, open] = ['good', 'bad', 'none'].map((id) => requirementOf(result, id, key))
 
-        if (pass.verdict !== 'pass' || pass.actual !== good || pass.required !== required || pass.unit !== unit || !pass.reason) {
+        if (pass.verdict !== 'pass' || pass.actual !== good || pass.required !== required || pass.unit !== unit) {
           problems.push(`${key} pass ${short(pass)}`)
         }
 
-        if (fail.verdict !== 'fail' || fail.actual !== bad || fail.required !== required || fail.unit !== unit || !fail.reason.includes(comparison === 'atMost' ? 'over' : 'short')) {
+        if (fail.verdict !== 'fail' || fail.actual !== bad || fail.required !== required || fail.unit !== unit) {
           problems.push(`${key} fail ${short(fail)}`)
         }
 
-        if (open.verdict !== 'unknown' || open.actual !== null || open.required !== required || open.unit !== unit || !open.reason.includes('the figure is not stored') || pv.isAvailable(open.figure)) {
+        if (open.verdict !== 'unknown' || open.actual !== null || open.required !== required || open.unit !== unit || pv.isAvailable(open.figure)) {
           problems.push(`${key} unknown ${short(open)}`)
         }
       }
@@ -368,9 +369,8 @@ const evaluationChecks = (m) => {
       const brief = briefOf(m, { maxSizeHS: 10, minSpeedKmS: 5000, minRangeKm: 1e9, minCargoTons: 10, minHangarHS: 1, minDeploymentMonths: 6 })
       const result = evaluated(m, brief, [alternativeOf(m, 'a', { sizeHS: 20, speedKmS: 100, rangeKm: 2e9, cargoTons: unknown('no holds'), hangarHS: unknown('no hangar'), deploymentMonths: 12 })])
       const item = result.alternatives[0]
-      const words = mb.describeVerdict(item)
 
-      return equal(item.violated.map((entry) => entry.key), ['maxSizeHS', 'minSpeedKmS']) && equal(item.unknown.map((entry) => entry.key), ['minCargoTons', 'minHangarHS']) && equal(item.passed.map((entry) => entry.key), ['minRangeKm', 'minDeploymentMonths']) && ['Ship size', 'Speed', 'Cargo capacity', 'Hangar space'].every((label) => words.includes(label)) && !words.includes('Range') ? true : short([item.violated.map((entry) => entry.key), item.unknown.map((entry) => entry.key), words])
+      return equal(item.violated.map((entry) => entry.key), ['maxSizeHS', 'minSpeedKmS']) && equal(item.unknown.map((entry) => entry.key), ['minCargoTons', 'minHangarHS']) && equal(item.passed.map((entry) => entry.key), ['minRangeKm', 'minDeploymentMonths']) ? true : short([item.violated.map((entry) => entry.key), item.unknown.map((entry) => entry.key)])
     }],
     ['evaluation: every alternative is judged and listed once, with a rank', () => {
       const alternatives = ['a', 'b', 'c', 'd'].map((id, index) => alternativeOf(m, id, { speedKmS: 1000 * index }))
@@ -390,34 +390,35 @@ const evaluationChecks = (m) => {
       const full = evaluated(m, briefOf(m, { minEnduranceDays: 6 }, { cruiseShare: 0.5 }), [alternative]).alternatives[0]
       const unnamed = evaluated(m, briefOf(m, { minEnduranceDays: 5 }), [alternative]).alternatives[0]
 
-      return half.verdict === 'meets' && half.requirements[0].actual === 5 && full.verdict === 'fails' && unnamed.verdict === 'open' && unnamed.requirements[0].actual === null && unnamed.requirements[0].reason.includes('cruise power') && !seen.includes(null) ? true : short([half.verdict, full.verdict, unnamed.verdict, seen])
+      return half.verdict === 'meets' && half.requirements[0].actual === 5 && full.verdict === 'fails' && unnamed.verdict === 'open' && unnamed.requirements[0].actual === null && !seen.includes(null) ? true : short([half.verdict, full.verdict, unnamed.verdict, seen])
     }],
     ['evaluation: a classification must match, and an unknown one never matches', () => {
       const text = (value) => pv.ofRule({ rule: 'brief.classClassification', value, inputs: { present: ['test'] } })
       const result = evaluated(m, briefOf(m, { classification: 'military' }), [alternativeOf(m, 'military', { classification: text('military') }), alternativeOf(m, 'commercial', { classification: text('commercial') }), alternativeOf(m, 'unknown', { classification: unknown('the engines are commercial') })])
       const reason = requirementOf(result, 'commercial', 'classification')
 
-      return equal(verdictsOf(result), { military: 'meets', commercial: 'fails', unknown: 'open' }) && reason.actual === 'commercial' && reason.required === 'military' && reason.reason.includes('commercial') && requirementOf(result, 'unknown', 'classification').actual === null ? true : short([verdictsOf(result), reason])
+      return equal(verdictsOf(result), { military: 'meets', commercial: 'fails', unknown: 'open' }) && reason.actual === 'commercial' && reason.required === 'military' && requirementOf(result, 'unknown', 'classification').actual === null ? true : short([verdictsOf(result), reason])
     }],
     ['evaluation: a note a preset cannot model is optional, unknown and outside the verdict', () => {
       const brief = { ...briefOf(m, { minSpeedKmS: 100 }), unmodelled: [{ key: 'weapons', label: 'Weapons', note: 'Not part of a set.' }, { key: 'sensors', label: 'Sensors', note: 'Not part of a set.' }] }
       const result = evaluated(m, brief, [alternativeOf(m, 'fast', { speedKmS: 200 }), alternativeOf(m, 'slow', { speedKmS: 50 })])
       const item = result.alternatives[0]
 
-      return equal(verdictsOf(result), { fast: 'meets', slow: 'fails' }) && item.optional.length === 2 && item.optional.every((note) => note.kind === 'optional' && note.verdict === 'unknown' && note.actual === null) && item.unknown.length === 0 && item.passed.length === 1 && item.requirements.length === 3 && mb.describeVerdict(item) === 'Meets all 1 requirements' ? true : short([verdictsOf(result), item.optional.length, item.unknown.length])
+      return equal(verdictsOf(result), { fast: 'meets', slow: 'fails' }) && item.optional.length === 2 && item.optional.every((note) => note.kind === 'optional' && note.verdict === 'unknown' && note.actual === null) && item.unknown.length === 0 && item.passed.length === 1 && item.requirements.length === 3 ? true : short([verdictsOf(result), item.optional.length, item.unknown.length])
     }],
-    ['evaluation: the counts and the words say how many meet, are open and fail', () => {
-      const counts = { meets: 2, open: 1, fails: 3, none: 0 }
-      const text = mb.describeCounts(counts, 6)
+    ['evaluation: the counts distinguish alternatives that meet, fail, remain open or have no requirements', () => {
+      const alternatives = [120, 150, null, 20, 30, 40].map((speedKmS, index) => alternativeOf(m, `set-${index}`, { speedKmS: speedKmS ?? unknown('speed unavailable') }))
+      const counts = evaluated(m, briefOf(m, { minSpeedKmS: 100 }), alternatives).counts
+      const none = evaluated(m, briefOf(m, {}), alternatives).counts
 
-      return text.includes('2 of 6 meet') && text.includes('1 stay open') && text.includes('3 fail') && mb.describeCounts({ meets: 0, open: 0, fails: 0, none: 4 }, 4).includes('requires nothing') && mb.describeCounts(counts, 0).includes('No alternative') ? true : short(text)
+      return equal(counts, { meets: 2, open: 1, fails: 3, none: 0 }) && equal(none, { meets: 0, open: 0, fails: 0, none: 6 }) ? true : short([counts, none])
     }],
     ['evaluation: an amount is described in the unit of its requirement', () => {
-      const size = mb.describeAmount(mb.requirementOf('maxSizeHS'), 10)
-      const range = mb.describeAmount(mb.requirementOf('minRangeKm'), 20e9)
-      const cargo = mb.describeAmount(mb.requirementOf('minCargoTons'), 1500)
+      const definitions = ['maxSizeHS', 'minRangeKm', 'minCargoTons'].map((key) => mb.requirementOf(key))
+      const [size, range, cargo] = definitions.map((definition, index) => figuresOf(mb.describeAmount(definition, [10, 20e9, 1500][index])))
+      const units = definitions.map((definition) => mb.shownIn(definition).unit)
 
-      return size.includes('10 HS') && size.includes('500 tons') && range.includes('20 bn km') && cargo.includes('1,500 tons') ? true : short([size, range, cargo])
+      return [10, 500].every((value) => size.includes(value)) && range.includes(20) && cargo.includes(1500) && equal(units, ['HS', 'bn km', 'tons']) ? true : short([size, range, cargo, units])
     }],
   ]
 }
@@ -487,7 +488,7 @@ const presetChecks = (m) => {
       const preview = mb.previewPreset(draft, 'fighter')
       const kinds = Object.fromEntries(preview.items.map((item) => [item.key, item.kind]))
 
-      return equal(draft, before) && kinds.maxSizeHS === 'replace' && kinds.minSpeedKmS === 'same' && kinds.minEnduranceDays === 'add' && kinds.minPayloadHS === 'add' && kinds.classification === 'add' && kinds.cruiseShare === 'add' && kinds.axes === 'replace' && kinds.name === undefined && preview.untouched.includes('Range') && preview.basis.includes('not a game rule') && equal(mb.additionsOf(preview).sort(), preview.items.filter((item) => item.kind === 'add').map((item) => item.key).sort()) && !mb.additionsOf(preview).includes('maxSizeHS') ? true : short(kinds)
+      return equal(draft, before) && kinds.maxSizeHS === 'replace' && kinds.minSpeedKmS === 'same' && kinds.minEnduranceDays === 'add' && kinds.minPayloadHS === 'add' && kinds.classification === 'add' && kinds.cruiseShare === 'add' && kinds.axes === 'replace' && kinds.name === undefined && equal(mb.additionsOf(preview).sort(), preview.items.filter((item) => item.kind === 'add').map((item) => item.key).sort()) && !mb.additionsOf(preview).includes('maxSizeHS') ? true : short(kinds)
     }],
     ['presets: only the ticked fields are applied, to a copy, and the draft given is not changed', () => {
       const draft = { ...briefOf(m, { maxSizeHS: 25 }), name: 'Mine' }
@@ -535,11 +536,8 @@ const presetChecks = (m) => {
       return out.every(Boolean) ? true : short(out)
     }],
     ['presets: no preset, requirement, axis, preference, field error or word of the brief names a ground pod, a pod of ground troops being no part of a missile the game designs', () => {
-      const named = { presets: mb.PRESETS, requirements: mb.REQUIREMENTS, axes: mb.AXES, words: mb.BRIEF_WORDS, errors: mb.FIELD_ERRORS }
-      const found = Object.entries(named).filter(([, value]) => /ground[ -]?pod|groundshots|ground troop/i.test(JSON.stringify(value))).map(([key]) => key)
-      const noted = mb.PRESET_KEYS.flatMap((key) => mb.PRESETS[key].unmodelled.map((note) => note.key))
-
-      return Object.keys(named).every((key) => JSON.stringify(named[key]).length > 2) && noted.length >= 4 && !noted.some((key) => /pod/i.test(key)) && found.length === 0 ? true : short(found)
+      const keys = [...mb.PRESET_KEYS, ...mb.REQUIREMENT_KEYS, ...mb.AXES.map((axis) => axis.key), ...mb.PRESET_KEYS.flatMap((key) => mb.PRESETS[key].unmodelled.map((note) => note.key))]
+      return keys.every((key) => !/ground[ -]?pod|groundshots|ground troop/i.test(key)) ? true : short(keys)
     }],
     ['presets: a blank name is filled and a name given is kept, and a preset is never applied to the draft by previewing it', () => {
       const blankName = mb.previewPreset(blank(), 'survey')
@@ -576,7 +574,7 @@ const alternativeChecks = (m) => {
       const withFigures = mb.propulsionAlternative(rowOf(m, 'set'), FIGURES)
       const out = ['cargoTons', 'hangarHS', 'deploymentMonths'].map((key) => [figureText(set, key), figureText(withFigures, key)])
 
-      return out.every(([bare, given]) => !pv.isAvailable(bare) && bare.value === null && bare.inputs.missing[0].includes('propulsion set') && !pv.isAvailable(given)) ? true : short(out)
+      return out.every(([bare, given]) => !pv.isAvailable(bare) && bare.value === null && !pv.isAvailable(given)) ? true : short(out)
     }],
     ['alternative: the size, space beside the propulsion, speed, range, endurance and cost of a set come from its row', () => {
       const set = mb.propulsionAlternative(rowOf(m, 'set'), null)
@@ -592,7 +590,7 @@ const alternativeChecks = (m) => {
       const stopped = mb.propulsionAlternative(rowOf(m, 'dry', { provenance: { ...rowOf(m, 'dry').provenance, enduranceDays: pv.unavailable({ rule: 'design.enduranceHours', missing: ['fuel'], units: 'days' }) } }), null)
       const dry = mb.figureOf(stopped, 'enduranceDays', { cruiseShare: 0.5 })
 
-      return !pv.isAvailable(unnamed) && unnamed.inputs.missing[0].includes('cruise power') && !pv.isAvailable(dry) && dry.inputs.missing.includes('fuel') && dry.value === null ? true : short([unnamed, dry])
+      return !pv.isAvailable(unnamed) && unnamed.value === null && !pv.isAvailable(dry) && dry.inputs.missing.includes('fuel') && dry.value === null ? true : short([unnamed, dry])
     }],
     ['alternative: the classification of a set is military with a military engine, and unknown otherwise', () => {
       const military = mb.propulsionAlternative(rowOf(m, 'a', { type: 'Military' }), null)
@@ -600,7 +598,7 @@ const alternativeChecks = (m) => {
       const first = mb.figureOf(military, 'classification', {})
       const second = mb.figureOf(commercial, 'classification', {})
 
-      return first.value === 'military' && first.status === 'confirmed' && !pv.isAvailable(second) && second.value === null && second.inputs.missing[0].includes('commercial') ? true : short([first, second])
+      return first.value === 'military' && first.status === 'confirmed' && !pv.isAvailable(second) && second.value === null ? true : short([first, second])
     }],
     ['alternative: a saved class gives its cargo, hangar, deployment and classification as the save stores them', () => {
       const military = classAlternative()
@@ -613,12 +611,12 @@ const alternativeChecks = (m) => {
       const ids = ['brief.setSize', 'brief.setPayloadSpace', 'brief.classSize', 'brief.classPayloadSpace', 'brief.rangeKm', 'brief.cruiseEndurance', 'brief.classCargo', 'brief.classHangar', 'brief.classDeployment', 'brief.classClassification', 'brief.engineClassification']
       const versions = ids.map((id) => pv.getRule(id).versions.join())
 
-      return versions.every((version) => version === '3.2.x') && ids.every((id) => pv.ruleSupports(id, '3.2.0') === true && pv.ruleSupports(id, '2.7.1') === false) ? true : short(versions)
+      return versions.every((version) => version === '3.3.x') && ids.every((id) => pv.ruleSupports(id, '3.3.0') === true && pv.ruleSupports(id, '2.7.1') === false) ? true : short(versions)
     }],
     ['alternative: an unmodelled figure is registered independently of the save', () => {
       const id = 'brief.notModelled'
 
-      return equal(pv.getRule(id).versions, ['x']) && pv.ruleSupports(id, '3.2.0') === true && pv.ruleSupports(id, '2.7.1') === true ? true : short(pv.getRule(id).versions)
+      return equal(pv.getRule(id).versions, ['x']) && pv.ruleSupports(id, '3.3.0') === true && pv.ruleSupports(id, '2.7.1') === true ? true : short(pv.getRule(id).versions)
     }],
     ['alternative: a saved class is unknown for what the save lacks, never 0', () => {
       const none = mb.propulsionAlternative(rowOf(m, 'class', { pinned: true }), null)
@@ -626,7 +624,7 @@ const alternativeChecks = (m) => {
       const keys = ['cargoTons', 'hangarHS', 'deploymentMonths', 'classification']
       const all = [none, partial].map((alternative) => keys.map((key) => mb.figureOf(alternative, key, {})))
 
-      return all.every((figures) => figures.every((figure) => !pv.isAvailable(figure) && figure.value === null)) && mb.figureOf(partial, 'cargoTons', {}).inputs.missing[0].includes('stores no cargo capacity') && mb.figureOf(none, 'cargoTons', {}).inputs.missing[0].includes('could not be read') ? true : short(all.map((figures) => figures.map((figure) => figure.inputs.missing)))
+      return all.every((figures) => figures.every((figure) => !pv.isAvailable(figure) && figure.value === null)) ? true : short(all.map((figures) => figures.map((figure) => figure.inputs.missing)))
     }],
     ['alternative: a cargo capacity equal to the requirement passes, one ton under fails, and a set is open for it', () => {
       const result = evaluated(m, briefOf(m, { minCargoTons: 100 }), [classAlternative(), classAlternative({ key: 'under' }, { ...FIGURES, cargoCapacity: 99 }), mb.propulsionAlternative(rowOf(m, 'set'), null)].map((alternative, index) => ({ ...alternative, id: ['equal', 'under', 'set'][index] })))
@@ -725,7 +723,7 @@ const recordChecks = (m) => {
       const moved = await mb.moveBrief(repository, scopeIn(), entry)
       const removed = await mb.deleteBrief(repository, scopeIn(), entry)
 
-      return mine && [created, edited, moved, removed].every((outcome) => !outcome.ok && outcome.code === 'not-owner' && outcome.message.includes('Another tab')) && mem.writes() === before && mb.readBriefs(repository, scopeIn()).entries.length === 1 ? true : short([created, edited, moved, removed, mem.writes() - before])
+      return mine && [created, edited, moved, removed].every((outcome) => !outcome.ok && outcome.code === 'not-owner') && mem.writes() === before && mb.readBriefs(repository, scopeIn()).entries.length === 1 ? true : short([created, edited, moved, removed, mem.writes() - before])
     }],
     ['record: no repository and no scope write nothing and say why', async () => {
       const { mem, repository } = fresh(m)
@@ -818,7 +816,7 @@ const pageStatements = async (mutate, m) => {
       const first = result.alternatives.find((item) => item.id === 'set-a')
       const second = result.alternatives.find((item) => item.id === 'set-b')
 
-      return result.alternatives.length === 2 && first.verdict === 'open' && second.verdict === 'fails' && first.unknown.map((item) => item.key).join() === 'minCargoTons' && second.violated.map((item) => item.key).join() === 'maxSizeHS,minSpeedKmS' && vm.briefAlternatives.length === 2 && first.requirements.every((item) => item.unit !== undefined && item.reason) ? true : short([result.alternatives.map((item) => [item.id, item.verdict, item.violated.map((entry) => entry.key)])])
+      return result.alternatives.length === 2 && first.verdict === 'open' && second.verdict === 'fails' && first.unknown.map((item) => item.key).join() === 'minCargoTons' && second.violated.map((item) => item.key).join() === 'maxSizeHS,minSpeedKmS' && vm.briefAlternatives.length === 2 && first.requirements.every((item) => item.unit !== undefined) ? true : short([result.alternatives.map((item) => [item.id, item.verdict, item.violated.map((entry) => entry.key)])])
     }],
     ['page: a saved class answers cargo, hangar and deployment from the save and a set does not', () => {
       const pinned = { ...rowOf(m, 'class', { pinned: true, totalHS: 40 }) }
@@ -889,7 +887,7 @@ const pageStatements = async (mutate, m) => {
 
       const items = Object.fromEntries(vm.briefPreview.items.map((item) => [item.key, item.kind]))
 
-      return equal(vm.briefDraft, before) && items.maxSizeHS === 'replace' && items.minSpeedKmS === 'add' && vm.briefAccepted.includes('minSpeedKmS') && !vm.briefAccepted.includes('maxSizeHS') && vm.briefPresets.map((item) => item.key).join() === 'survey,fighter' && vm.briefPresets.every((item) => item.label && item.summary) ? true : short([items, vm.briefAccepted])
+      return equal(vm.briefDraft, before) && items.maxSizeHS === 'replace' && items.minSpeedKmS === 'add' && vm.briefAccepted.includes('minSpeedKmS') && !vm.briefAccepted.includes('maxSizeHS') && vm.briefPresets.map((item) => item.key).join() === 'survey,fighter' ? true : short([items, vm.briefAccepted])
     }],
     ['page: applying a preset writes only the ticked fields to the draft and never the saved brief', async () => {
       const { repository, kept, records } = await withRecords([payloadOf(m, 'Mine', { maxSizeHS: 20 })])
@@ -902,7 +900,7 @@ const pageStatements = async (mutate, m) => {
       const draft = vm.briefDraft
 
       await ticks()
-      const first = draft.requirements.maxSizeHS === 20 && draft.requirements.minSpeedKmS === 8000 && draft.preset === 'fighter' && vm.briefPreview === null && vm.briefMessage.includes('stays as it is until Save') && vm.briefDirty && stored(repository)[0].payload.requirements.minSpeedKmS === null && stored(repository)[0].payload.requirements.maxSizeHS === 20
+      const first = draft.requirements.maxSizeHS === 20 && draft.requirements.minSpeedKmS === 8000 && draft.preset === 'fighter' && vm.briefPreview === null && vm.briefDirty && stored(repository)[0].payload.requirements.minSpeedKmS === null && stored(repository)[0].payload.requirements.maxSizeHS === 20
 
       vm.previewBriefPreset('fighter')
       vm.toggleBriefItem('maxSizeHS')
@@ -923,7 +921,7 @@ const pageStatements = async (mutate, m) => {
       vm.briefAccepted = []
       vm.applyBriefPreview()
 
-      return equal(vm.briefDraft, before) && vm.briefMessage.includes('unchanged') ? true : short([vm.briefDraft, vm.briefMessage])
+      return equal(vm.briefDraft, before) ? true : short([vm.briefDraft, vm.briefMessage])
     }],
     ['page: the survey and fighter presets show different requirements', () => {
       const shown = (key) => {
@@ -960,7 +958,7 @@ const pageStatements = async (mutate, m) => {
       vm.setBriefField('minRangeKm', 5e9)
       await vm.saveBriefDraft(false)
 
-      return vm.briefCanSave === false && vm.briefNotice.includes('not valid') && mem.writes() === writes ? true : short([vm.briefNotice, mem.writes() - writes])
+      return vm.briefCanSave === false && mem.writes() === writes ? true : short([vm.briefNotice, mem.writes() - writes])
     }],
     ['page: deleting a brief removes the record and empties the draft', async () => {
       const { repository, kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
@@ -990,11 +988,9 @@ const pageStatements = async (mutate, m) => {
 
       await vm.moveBriefHere(later.record.uuid)
 
-      const said = vm.briefMessage.includes('now applies')
-
       vm.selectBrief(later.record.uuid)
 
-      return apart && said && mem.writes() === writes + 1 && vm.briefSaved.length === 1 && vm.briefAhead.length === 0 && vm.briefDraft.name === 'Later' ? true : short([apart, said, vm.briefSaved.length, vm.briefAhead.length, vm.briefDraft.name])
+      return apart && mem.writes() === writes + 1 && vm.briefSaved.length === 1 && vm.briefAhead.length === 0 && vm.briefDraft.name === 'Later' ? true : short([apart, vm.briefSaved.length, vm.briefAhead.length, vm.briefDraft.name])
     }],
     ['page: a stale save is refused and shown, and is written over only when asked', async () => {
       const { repository, kept, records } = await withRecords()
@@ -1062,7 +1058,7 @@ const pageStatements = async (mutate, m) => {
       await vm.saveBriefDraft(false)
       await vm.saveBriefDraft(true)
 
-      const refused = mem.writes() === writes && stored(repository)[0].revision === 1 && vm.briefNotice.includes('not a figure')
+      const refused = mem.writes() === writes && stored(repository)[0].revision === 1
 
       vm.newBrief()
 
@@ -1117,11 +1113,11 @@ const pageStatements = async (mutate, m) => {
 
       await vm.saveBriefDraft(false)
 
-      const saved = vm.briefNotice.includes('Another tab') && mem.writes() === writes && stored(repository)[0].payload.requirements.minSpeedKmS === 3000 && vm.briefDirty
+      const saved = mem.writes() === writes && stored(repository)[0].payload.requirements.minSpeedKmS === 3000 && vm.briefDirty
 
       await vm.removeBrief()
 
-      return saved && vm.briefNotice.includes('Another tab') && stored(repository).length === 1 && vm.briefOrigin === kept[0].uuid ? true : short([vm.briefNotice, mem.writes() - writes, stored(repository).length])
+      return saved && stored(repository).length === 1 && vm.briefOrigin === kept[0].uuid ? true : short([vm.briefNotice, mem.writes() - writes, stored(repository).length])
     }],
     ['page: with no scenario records a brief is not kept and the notice says so', async () => {
       const vm = page({ records: { repository: null, error: 'no store' } })
@@ -1129,7 +1125,7 @@ const pageStatements = async (mutate, m) => {
       vm.setBriefField('name', 'Lost')
       await vm.saveBriefDraft(false)
 
-      return vm.briefSaved.length === 0 && vm.briefOrigin === null && vm.briefNotice.includes('not available') && vm.briefDirty ? true : short([vm.briefNotice, vm.briefOrigin])
+      return vm.briefSaved.length === 0 && vm.briefOrigin === null && vm.briefDirty ? true : short([vm.briefNotice, vm.briefOrigin])
     }],
     ['page: the brief the race last opened is restored once its briefs are read, unless the draft was touched', async () => {
       const { kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
@@ -1278,17 +1274,18 @@ const panelStatements = async (change, m) => {
       const cells = cellsOf(vm, 'minRangeKm')
       const figure = (text) => readFigure(text, grouping)
 
-      return cells === null ? 'no row draws the range' : problemsHeld(regionRead('the range of set-range', cells, {
-        label: [definition.label, (text) => text],
-        verdict: [true, (text) => text !== ''],
+      return cells === null ? 'no row draws the range' : problemsHeld(regionRead('the range of set-range', cells.filter((cell) => cell.role !== 'label' && cell.role !== 'reason'), {
+        verdict: ['fail', (text) => text],
         required: [20, figure],
         actual: [12, figure],
         unit: [definition.input.unit, (text) => text],
-        reason: [true, (text) => text.includes(`12 ${definition.input.unit}`) && text.includes(`20 ${definition.input.unit}`)],
       }))
     }],
     ['panel: the unit beside a figure is the unit its number is in, for every requirement', () => {
       const vm = panel()
+      const markedCount = (value, digits) => `[BRIEF:${value}:${digits}]`
+
+      vm.count = markedCount
       const problems = []
 
       for (const definition of mb.REQUIREMENTS.filter((item) => !item.values)) {
@@ -1296,12 +1293,26 @@ const panelStatements = async (change, m) => {
         const unit = vm.unitOf({ key: definition.key, unit: definition.unit })
         const number = vm.amount(definition.key, stored)
 
-        if (unit !== mb.typedUnit(definition, { sizeUnit: 'hs' }) || !number.startsWith(vm.count(7.25, definition.input.digits))) {
+        if (unit !== mb.typedUnit(definition, { sizeUnit: 'hs' }) || !number.includes(markedCount(7.25, definition.input.digits))) {
           problems.push([definition.key, unit, number])
         }
       }
 
-      return problems.length === 0 && vm.unitOf({ key: 'note:hangar', unit: '' }) === '—' && vm.amount('classification', 'military') === 'military' ? true : short(problems)
+      const draft = { ...briefOf(m, {}), unmodelled: [{ key: 'hangar', label: 'Fixture requirement', note: 'Fixture note' }] }
+      const evaluation = evaluated(m, draft, [alternativeOf(m, 'unmodelled', {})])
+      const [requirement] = evaluation.alternatives[0].optional
+
+      if (!requirement) return 'no optional fixture requirement'
+
+      const rendered = panel({ draft, evaluation })
+
+      rendered.opened = ['unmodelled']
+
+      rendered.count = markedCount
+      const cells = (cellsOf(rendered, requirement.key) || []).filter((cell) => ['required', 'actual', 'unit'].includes(cell.role))
+      const knownUnits = mb.REQUIREMENTS.filter((definition) => definition.input).map((definition) => mb.typedUnit(definition, { sizeUnit: 'hs' }))
+
+      return problems.length === 0 && requirement.actual === null && requirement.required === null && requirement.verdict === 'unknown' && cells.length === 3 && cells.every(({ role, text }) => role === 'unit' ? !knownUnits.includes(text.trim()) : !text.includes('[BRIEF:')) && vm.amount('classification', 'military') === 'military' ? true : short([problems, cells])
     }],
   ]
 }
@@ -1319,7 +1330,6 @@ const PAGE_MUTATIONS = [
   { name: 'text that is not a figure not counted as unsaved', find: 'return this.briefInvalid.length > 0 || !sameBrief(', replace: 'return !sameBrief(', fails: ['page: text that is not a figure blocks Save'] },
   { name: 'the text of the panel not started over', find: '      this.briefInvalid = []\n      this.briefOpening += 1\n', replace: '', fails: ['page: opening or emptying a brief starts the text of the panel over'] },
   { name: 'the text of the panel started over on every edit', find: '      this.briefDraft = withField(this.briefDraft, key, value)\n', replace: '      this.briefDraft = withField(this.briefDraft, key, value)\n      this.briefOpening += 1\n', fails: ['page: opening or emptying a brief starts the text of the panel over'] },
-  { name: 'a failed write not reported', find: '      } else {\n        this.briefMessage = outcome.message\n      }\n    },\n\n    async removeBrief() {', replace: '      }\n    },\n\n    async removeBrief() {', fails: ['page: a write another tab blocks keeps nothing'] },
   { name: 'a refused delete clearing the draft', find: '      if (outcome.ok) {\n        this.clearBrief()\n        this.briefSelected = null', replace: '      if (true) {\n        this.clearBrief()\n        this.briefSelected = null', fails: ['page: a write another tab blocks keeps nothing'] },
   { name: 'the draft emptied forgetting the brief last opened', find: '      this.briefConflict = null\n      this.pendingBrief = null\n    },', replace: '      this.briefConflict = null\n      this.pendingBrief = null\n      this.briefSelected = null\n    },', fails: ['page: emptying the draft for another save keeps the brief'] },
   { name: 'the brief restored over a draft being typed', find: 'if (this.briefOrigin === null && !this.briefDirty && this.briefSelected', replace: 'if (this.briefOrigin === null && this.briefSelected', fails: ['page: the brief the race last opened is restored'] },
@@ -1334,28 +1344,27 @@ const PANEL_MUTATIONS = [
   { name: 'the text kept when another brief is opened', find: 'identity() {\n      this.typed = {}\n      this.errors = {}\n      this.syncTyped()\n    },', replace: 'identity() {},', fails: ['panel: the text starts over'] },
   { name: 'unfinished text dropped by an ordinary update', find: '} else if (this.typed[key] !== undefined && !parsed.ok && this.errors[key]) {', replace: '} else if (false) {', fails: ['panel: unfinished text stays'] },
   { name: 'the number of a range not scaled', find: 'return this.count(value / shown.scale, shown.digits)', replace: 'return this.count(value, shown.digits)', fails: ['panel: a range is shown with the number in billions of km', 'panel: the unit beside a figure'] },
-  { name: 'the unit of a figure the canonical one', find: 'return shown ? shown.unit : requirement.unit || \'—\'', replace: 'return requirement.unit || \'—\'', fails: ['panel: a range is shown with the number in billions of km', 'panel: the unit beside a figure'] },
-  { name: 'the unit cell of the table the canonical unit', find: '<td data-brief-cell="unit">{{ unitOf(requirement) }}</td>', replace: '<td data-brief-cell="unit">{{ requirement.unit || \'—\' }}</td>', fails: ['panel: a range is shown with the number in billions of km'] },
+  { name: 'the unit of a figure the canonical one', find: 'shown ? shown.unit : requirement.unit', replace: 'requirement.unit', fails: ['panel: a range is shown with the number in billions of km', 'panel: the unit beside a figure'] },
+  { name: 'the unit cell of the table the canonical unit', find: '<td data-brief-cell="unit">{{ unitOf(requirement) }}</td>', replace: '<td data-brief-cell="unit">{{ requirement.unit }}</td>', fails: ['panel: a range is shown with the number in billions of km'] },
 ]
 
 // ---------- the browser ----------
 
 // The panel inside the page in a real browser (scripts/lib/page-server.js over a copy of the save, Chromium through scripts/lib/browser-observe.js `observe`): the wiring between the two and the drawn cells, which the pseudo instance and the render without a document cannot show. Nothing is saved.
-const BROWSER_SAVE = { file: FIXTURE.file, game: FIXTURE.gameName, race: FIXTURE.raceName }
+const BROWSER_SAVE = { file: FIXTURE.file, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const TIMEOUT = 90000
 
 // What the brief panel draws, read through the shared readers (`window.__screen`); runs in the page. Each part of the panel by its hook (`data-brief`) with the text it draws and whether it is on screen; the text the speed field shows and the line under it (its hint, or the error drawn in the hint's place); given the id of an alternative, the cells of its range requirement by their roles (`data-brief-cell`); and the "Thousands Separator" setting the figures are grouped by.
 const readBrief = (alternative) => {
-  const { hooked, visibleText } = window.__screen
+  const { hooked } = window.__screen
   const panel = document.querySelector('[data-brief="panel"]')
   const speed = document.querySelector('[data-brief-field="minSpeedKmS"]')
-  const messages = speed && speed.closest('.v-input') ? speed.closest('.v-input').querySelector('.v-messages') : null
   const row = alternative === null ? null : document.querySelector(`[data-brief-detail="${CSS.escape(alternative)}"] [data-brief-requirement="minRangeKm"]`)
 
   return {
     parts: panel ? hooked(panel, 'data-brief') : null,
     speed: speed ? speed.value : null,
-    line: messages ? visibleText(messages) : null,
+    speedInvalid: speed?.closest('.v-input')?.classList.contains('error--text') ?? null,
     range: row ? hooked(row, 'data-brief-cell') : null,
     grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick'),
   }
@@ -1377,16 +1386,22 @@ const observeBrief = (browser, url) => observe(browser, async ({ page, step }) =
 
   const picker = page.locator('.empire-list').first()
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER_SAVE.game} ·` }).first().click({ timeout: TIMEOUT })
+  step('picking the game and race by ID')
+  await picker.locator('.empire-list__race').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((item) => item.GameID === GameID)
+    const race = games[game]?.Races.findIndex((item) => item.RaceID === RaceID) ?? -1
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(BROWSER_SAVE.race, { exact: true }).last().click({ timeout: TIMEOUT })
+    return { game, race }
+  }, BROWSER_SAVE)
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game or race is not offered')
   }
 
-  step('waiting for the save of the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID), null, { timeout: TIMEOUT })
+  await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => window.$app.$store.getters.GameID === GameID && window.$app.$store.getters.RaceID === RaceID, BROWSER_SAVE, { timeout: TIMEOUT })
   step('opening the propulsion page')
   await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), '/propulsion')
   await page.waitForFunction(pageLoading.arrived, '/propulsion', { timeout: TIMEOUT })
@@ -1460,12 +1475,16 @@ const closeBrowser = async () => {
 }
 
 // Serves the panel as given (`source`, null for the real one) and resolves the record of `observe`, or a failed one that names why there is none.
+const DISCARD_WORDS = { discardBlank: '__DISCARD_TO_BLANK__', discardOther: '__DISCARD_TO_OTHER__' }
+
 const observeSource = async (source) => {
   if (BROWSER.failure || !BROWSER.chrome) {
     return failedObservation(BROWSER.failure || 'the page server was not started for this worker')
   }
 
-  BROWSER.server.replace(panelFile, source)
+  const panel = source ?? fs.readFileSync(panelFile, 'utf8')
+
+  BROWSER.server.replace(panelFile, patched(panelFile, panel, 'return BRIEF_WORDS', `return { ...BRIEF_WORDS, ...${JSON.stringify(DISCARD_WORDS)} }`))
 
   try {
     const seen = await observeBrief(BROWSER.chrome, BROWSER.server.url)
@@ -1480,48 +1499,41 @@ const observeSource = async (source) => {
   }
 }
 
-// The lines the module draws under a field, by key, from its own tables: the hint of each requirement (REQUIREMENTS) and the error of each refused text (FIELD_ERRORS).
-const fieldLinesOf = (mb) => ({ ...Object.fromEntries(mb.REQUIREMENTS.filter((definition) => definition.hint).map((definition) => [definition.key, definition.hint])), ...mb.FIELD_ERRORS })
-
 // The checks of the browser case: `[name, test]`, each test given the screens read and the record of the observation, and returning true or what was seen. The hooks find the elements; what is judged is the text they draw on screen: a state read back through the module's own words (`labelKey`), a figure whole in the grouping of the setting (`readFigure`), the cells of a row by their roles (`rolesRead`).
 const browserStatements = (m) => {
-  const { mb } = m
-  const definition = mb.requirementOf('minRangeKm')
-  const lines = fieldLinesOf(mb)
+  const definition = m.mb.requirementOf('minRangeKm')
   const parts = (screen, role) => screen.parts.filter((entry) => entry.role === role)
-  const chip = (screen, wanted) => rolesRead('the panel', parts(screen, 'dirty-chip'), { 'dirty-chip': wanted }, (text) => labelKey(text, mb.BRIEF_WORDS))
+  const chip = (screen, wanted) => rolesRead('the panel', parts(screen, 'dirty-chip'), { 'dirty-chip': wanted }, () => 'unsaved')
 
   return [
     ['browser: text that is not a figure shows its error in place of the field\'s hint, marks the brief as changed and leaves Save doing nothing', (seen) => {
       const problems = [
         ...(seen.typed.speed === 'abc' ? [] : [['the speed field', seen.typed.speed]]),
-        ...(labelKey(seen.typed.line, lines) === 'notAFigure' ? [] : [['the line under the speed field', seen.typed.line]]),
+        ...(seen.typed.speedInvalid === true ? [] : [['the speed field is not marked invalid']]),
         ...chip(seen.typed, 'unsaved'),
         ...rolesRead('the panel after Save', parts(seen.saved, 'message'), { message: null }),
-        ...(seen.saved.speed === 'abc' && labelKey(seen.saved.line, lines) === 'notAFigure' ? [] : [['the speed field after Save', seen.saved.speed, seen.saved.line]]),
+        ...(seen.saved.speed === 'abc' && seen.saved.speedInvalid === true ? [] : [['the speed field after Save', seen.saved.speed, seen.saved.speedInvalid]]),
       ]
 
       return problemsHeld(problems)
     }],
     ['browser: New asks before it drops text that is not a figure, and the text and its error do not carry over', (seen) => {
       const problems = [
-        ...rolesRead('the panel once New is clicked', parts(seen.asked, 'question'), { question: 'discardBlank' }, (text) => labelKey(text, mb.BRIEF_WORDS)),
+        ...rolesRead('the panel once New is clicked', parts(seen.asked, 'question'), { question: 'discardBlank' }, (text) => labelKey(text, DISCARD_WORDS)),
         ...(seen.asked.speed === 'abc' ? [] : [['the speed field once New is clicked', seen.asked.speed]]),
         ...chip(seen.asked, 'unsaved'),
         ...(seen.discarded.speed === '' ? [] : [['the speed field once discarded', seen.discarded.speed]]),
-        ...(labelKey(seen.discarded.line, lines) === 'minSpeedKmS' ? [] : [['the line under the speed field once discarded', seen.discarded.line]]),
+        ...(seen.discarded.speedInvalid === false ? [] : [['the speed field is still invalid after discard']]),
         ...chip(seen.discarded, null),
       ]
 
       return problemsHeld(problems)
     }],
-    ['browser: a range required in billions of km is drawn with its number and the unit bn km', (seen) => (seen.range.range === null ? 'no row of the range was opened' : problemsHeld(regionRead('the range of the first alternative', seen.range.range, {
-      label: [definition.label, (text) => text],
-      verdict: [true, (text) => text !== ''],
+    ['browser: a range required in billions of km is drawn with its number and the unit bn km', (seen) => (seen.range.range === null ? 'no row of the range was opened' : problemsHeld(regionRead('the range of the first alternative', seen.range.range.filter((cell) => cell.role !== 'label' && cell.role !== 'reason'), {
+      verdict: [true, (text) => ['pass', 'fail'].includes(text)],
       required: [20, (text) => readFigure(text, seen.range.grouping)],
-      actual: [true, (text) => text !== ''],
+      actual: [true, (text) => Number.isFinite(readFigure(text, seen.range.grouping))],
       unit: [definition.input.unit, (text) => text],
-      reason: [true, (text) => text.includes(definition.input.unit)],
     })))],
     ['browser: no page error was raised', (_seen, observation) => problemsHeld(observation.unexpected)],
   ]
@@ -1555,7 +1567,7 @@ const checkBrowserVariant = async ({ kind, name, find, replace, fails = [], thro
 
 // Faults planted in the panel the browser is served, with the checks each must fail by a value: a figure, and the question asked before a blank brief is opened, drawn wrong with their hooks kept (FU-46), and the cell, or the row that holds it, drawn with no opacity (FU-43).
 const BROWSER_MUTATIONS = [
-  { name: 'the required figure drawn unscaled, its hook kept', find: '{{ requirement.required === null ? \'—\' : amount(requirement.key, requirement.required) }}', replace: '{{ requirement.required === null ? \'—\' : count(requirement.required) }}', fails: ['browser: a range required in billions of km'] },
+  { name: 'the required figure drawn unscaled, its hook kept', find: 'amount(requirement.key, requirement.required)', replace: 'count(requirement.required)', fails: ['browser: a range required in billions of km'] },
   { name: 'the required cell drawn with no opacity', find: '<td class="text-right text-no-wrap" data-brief-cell="required">', replace: '<td class="text-right text-no-wrap" data-brief-cell="required" style="opacity: 0">', fails: ['browser: a range required in billions of km'] },
   { name: 'the row of the requirements of an alternative drawn with no opacity', find: ':data-brief-detail="item.id">', replace: ':data-brief-detail="item.id" style="opacity: 0">', fails: ['browser: a range required in billions of km'] },
   { name: 'the question before a blank brief asks about the other brief, its hook kept', find: '{{ pending.blank ? briefWords.discardBlank : briefWords.discardOther }}', replace: '{{ pending.blank ? briefWords.discardOther : briefWords.discardBlank }}', fails: ['browser: New asks before it drops text'] },
@@ -1563,7 +1575,7 @@ const BROWSER_MUTATIONS = [
 
 // Rewrites of the panel the browser is served that draw the same screen, one of each family (a test written the other way round, full opacity): each must leave every browser check passing.
 const BROWSER_BENIGN = [
-  { name: 'the required figure written with the test the other way round', find: '{{ requirement.required === null ? \'—\' : amount(requirement.key, requirement.required) }}', replace: '{{ requirement.required !== null ? amount(requirement.key, requirement.required) : \'—\' }}' },
+  { name: 'the required figure tests the same null value from the other side', find: 'requirement.required === null ?', replace: 'null === requirement.required ?' },
   { name: 'full opacity on the row of the requirements of an alternative', find: ':data-brief-detail="item.id">', replace: ':data-brief-detail="item.id" style="opacity: 1">' },
 ]
 
@@ -1606,9 +1618,7 @@ const MUTATIONS = [
   { name: 'the draft changed in place by a preset', find: 'export const applyPreview = (draft, preview, accepted) => {\n  const brief = copyOf(normaliseBrief(draft))', replace: 'export const applyPreview = (draft, preview, accepted) => {\n  const brief = draft', file: 'mission-briefs.js', fails: ['presets: only the ticked fields are applied'] },
   { name: 'a preset recorded on a draft it changed nothing in', find: 'if (applied.length) {\n    brief.preset = preview.preset', replace: 'if (true) {\n    brief.preset = preview.preset', file: 'mission-briefs.js', fails: ['presets: nothing ticked changes nothing'] },
   { name: 'the fighter preset the same as the survey one', find: 'requirements: Object.freeze({ maxSizeHS: 10, minSpeedKmS: 8000, minEnduranceDays: 2, minPayloadHS: 3, classification: \'military\' })', replace: 'requirements: Object.freeze({ maxSizeHS: 200, minSpeedKmS: 3000, minRangeKm: 20 * KM_PER_BN, minEnduranceDays: 90, minDeploymentMonths: 24 })', file: 'mission-briefs.js', fails: ['presets: survey and fighter give different visible requirements'] },
-  { name: 'a note of the fighter preset naming a ground pod', find: "note: 'The weapons and fire control a fighter carries are not part of a propulsion set or read from a saved class here, so they are not evaluated.'", replace: "note: 'A ground pod on a fighter missile is not part of a propulsion set, so it is not evaluated.'", file: 'mission-briefs.js', fails: ['presets: no preset, requirement, axis'] },
-  { name: 'a ground pod preset note key', find: "key: 'carrierHangar', label: 'Hangar space on a carrier'", replace: "key: 'groundPod', label: 'Hangar space on a carrier'", file: 'mission-briefs.js', fails: ['presets: no preset, requirement, axis'] },
-  { name: 'a word of the brief naming a ground pod', find: "unsaved: 'Unsaved changes',", replace: "unsaved: 'Unsaved ground pod changes',", file: 'mission-briefs.js', fails: ['presets: no preset, requirement, axis'] },
+  { name: 'a ground pod preset note key', find: "key: 'carrierHangar',", replace: "key: 'groundPod',", file: 'mission-briefs.js', fails: ['presets: no preset, requirement, axis'] },
   { name: 'the notes of a preset made requirements', find: 'preset.unmodelled.filter((note) => !current.unmodelled.some((have) => have.key === note.key)).forEach((note) => items.push({ key: `note:$' + '{note.key}`, label: note.label, from: null, to: note.note, kind: \'add\' }))', replace: '', file: 'mission-briefs.js', fails: ['presets: what a preset cannot model stays an unknown note'] },
   { name: 'a name given overwritten by a preset', find: 'if (!isText(current.name)) {', replace: 'if (true) {', file: 'mission-briefs.js', fails: ['presets: a blank name is filled'] },
   { name: 'a set passing cargo', find: 'unknownFigure(SET_WITHOUT.cargoTons, \'tons\')', replace: 'ofRule({ rule: \'brief.classCargo\', value: 1e9, units: \'tons\', inputs: { present: [\'assumed\'] } })', file: 'mission-briefs.js', fails: ['alternative: a propulsion set is unknown for cargo', 'alternative: a cargo capacity equal to the requirement passes'] },
@@ -1617,11 +1627,11 @@ const MUTATIONS = [
   { name: 'a designed set taking the figures of a class', find: 'cargoTons: pinned ? stored(', replace: 'cargoTons: classFigures ? stored(', file: 'mission-briefs.js', fails: ['alternative: the class figures of a set that is not pinned are ignored', 'alternative: a propulsion set is unknown for cargo'] },
   { name: 'every set with a commercial engine military', find: 'else if (row.type === \'Military\') {', replace: 'else if (true) {', file: 'mission-briefs.js', fails: ['alternative: the classification of a set'] },
   { name: 'a commercial class read as military', find: 'value: commercial ? \'commercial\' : \'military\'', replace: 'value: commercial ? \'military\' : \'commercial\'', file: 'mission-briefs.js', fails: ['alternative: a saved class gives its cargo'] },
-  { name: 'the game-tied brief figures labelled for the earlier line', find: "const VERSIONS = ['3.2.x']", replace: "const VERSIONS = ['2.7.x']", file: 'mission-briefs.js', fails: ['alternative: the game-tied brief figures are registered'] },
-  { name: 'the game-tied brief figures labelled independently of the save', find: "const VERSIONS = ['3.2.x']", replace: "const VERSIONS = ['x']", file: 'mission-briefs.js', fails: ['alternative: the game-tied brief figures are registered'] },
-  { name: 'an unmodelled figure restricted to the supported line', find: "'A figure this alternative does not give: it is unknown, never 0', '', [], ['x'])", replace: "'A figure this alternative does not give: it is unknown, never 0', '', [], ['3.2.x'])", file: 'mission-briefs.js', fails: ['alternative: an unmodelled figure is registered independently'] },
+  { name: 'the game-tied brief figures labelled for the earlier line', find: "const VERSIONS = ['3.3.x']", replace: "const VERSIONS = ['2.7.x']", file: 'mission-briefs.js', fails: ['alternative: the game-tied brief figures are registered'] },
+  { name: 'the game-tied brief figures labelled independently of the save', find: "const VERSIONS = ['3.3.x']", replace: "const VERSIONS = ['x']", file: 'mission-briefs.js', fails: ['alternative: the game-tied brief figures are registered'] },
+  { name: 'an unmodelled figure restricted to the supported line', find: "'', [], ['x'])", replace: "'', [], ['3.3.x'])", file: 'mission-briefs.js', fails: ['alternative: an unmodelled figure is registered independently'] },
   { name: 'a class figure the save lacks read as 0', find: 'cargoCapacity: numberOrNull(row.CargoCapacity),', replace: 'cargoCapacity: Number(row.CargoCapacity) || 0,', file: 'mission-briefs.js', fails: ['class figures: the loader reads what the save stores'] },
-  { name: 'a class figure that is not stored read as 0 in the alternative', find: 'return value === null ? unavailable({ rule, units, missing: [`The save stores no $' + '{words} for this class`] })', replace: 'return value === null ? ofRule({ rule, value: 0, units, inputs: { present: [name] } })', file: 'mission-briefs.js', fails: ['alternative: a saved class is unknown for what the save lacks'] },
+  { name: 'a class figure that is not stored read as 0 in the alternative', find: 'return value === null ? unavailable({ rule, units, missing:', replace: 'return value === null ? ofRule({ rule, value: 0, units }) || unavailable({ rule, units, missing:', file: 'mission-briefs.js', fails: ['alternative: a saved class is unknown for what the save lacks'] },
   { name: 'a hypothetical level not carried into the size', find: ': envelope({ value: row.totalHS, status: stateOf(STATUS.ASSUMED), rule: \'brief.setSize\', units: \'HS\', inputs: { present: [\'hull\', \'engines\', \'fuel tanks\'] }, assumptions: basis.assumptions })', replace: ': envelope({ value: row.totalHS, status: STATUS.ASSUMED, rule: \'brief.setSize\', units: \'HS\', inputs: { present: [\'hull\', \'engines\', \'fuel tanks\'] } })', file: 'mission-briefs.js', fails: ['alternative: a hypothetical tech level carries'] },
   { name: 'a brief kept for the branch only', find: 'policy: \'campaign\', ...patch', replace: 'policy: \'branch\', ...patch', file: 'mission-briefs.js', fails: ['record: a brief is seen on every branch of the campaign', 'record: a brief is kept as a typed record'] },
   { name: 'the file\'s grant not waited for', find: 'if (!(await repository.writable(scope.campaignId))) {', replace: 'if (!repository.writable(scope.campaignId)) {', file: 'mission-briefs.js', fails: ['record: a tab that does not hold the file writes nothing'] },

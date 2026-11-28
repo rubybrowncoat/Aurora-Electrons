@@ -11,7 +11,7 @@ export const DEFAULT_HIERARCHY = 'emphasised'
 
 export const HIERARCHY_LEVELS = [
   { value: 'restrained', text: 'Restrained', hint: 'Secondary marks recede: links, grid dots, orbit lines, gridlines of charts, and the names of systems with nothing to report.' },
-  { value: 'emphasised', text: 'Emphasised', hint: 'Secondary marks at full strength, as drawn before this option existed.' },
+  { value: 'emphasised', text: 'Emphasised', hint: 'Draws secondary marks at full contrast without dimming.' },
 ]
 
 export const isHierarchy = (value) => HIERARCHY_LEVELS.some((level) => level.value === value)

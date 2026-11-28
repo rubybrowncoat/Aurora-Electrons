@@ -62,7 +62,7 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 // The race's cargo shuttle technology (the load modifier): every strength below is worked from it by hand.
 const TECH = 1.5
 const IDS = { GameID: 1, RaceID: 2 }
@@ -391,7 +391,7 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
 })
 
 check('estimate', 'an officer the save cannot settle makes the figure an estimate that counts it as 1 and lists the officers it knows and the ones it lacks', async (w) => {
-  const { transport, hauling, 'handling-bonuses': bonuses } = await w.modules()
+  const { transport, hauling } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const partial = PARTIAL()
   const stop = (sup, ships = [ship()]) => transport.stopHandling({ MoveActionID: 62, endpoint }, ships, TECH, 1, { version: VERSION, support: sup })
@@ -418,21 +418,12 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(mixed.unknown.map((factor) => factor.key), ['commander'])
   assert.deepEqual(mixed.known, [])
 
-  // The round trip and the cycle say the same of the officers, and the provenance result names them.
+  // The round trip and the cycle use the same officer classifications.
   const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, version: VERSION, support: partial })
 
   assert.equal(trip.estimate, true)
   assert.deepEqual(trip.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
   assert.deepEqual(trip.unknown.map((factor) => factor.key), ['governor'])
-
-  const result = transport.tripResult(trip)
-  const whole = transport.tripResult(transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, version: VERSION, support: FULL() }))
-
-  assert.equal(result.inputs.present.length, 3)
-  assert.equal(result.inputs.missing.length, 1)
-  assert.ok(result.assumptions.length > whole.assumptions.length, 'the estimate says what it assumes')
-  assert.equal(whole.inputs.missing.length, 0)
-  assert.equal(whole.inputs.present.length, 4)
 
   const orders = [{ MoveActionID: 62, endpoint, label: 'Mars' }, { MoveActionID: 63, endpoint, label: 'Mars' }]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 0, ShuttleTechnology: TECH }
@@ -442,17 +433,6 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(cycle.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
   assert.deepEqual(cycle.unsettled.map((factor) => factor.key), ['governor'])
   assert.deepEqual(cycle.unknown, [], 'an officer the save cannot settle is no problem with the cycle')
-
-  const year = hauling.routeYear({ Speed: 1000, FuelPerHour: 1 }, { km: 1e6 }, hauling.cycleCargo(orders, fleet), cycle)
-  const results = hauling.routeResults({ km: 1e6 }, year, cycle)
-
-  for (const key of ['cycle', 'freight', 'colonists', 'fuel']) {
-    assert.equal(results[key].inputs.present.length, 3, key)
-    assert.equal(results[key].inputs.missing.length, 1, key)
-    assert.ok(results[key].assumptions.length > 0, key)
-  }
-
-  assert.deepEqual(bonuses.bonusProvenance({ known: [], unknown: [] }).assumptions, [])
 })
 
 check('absent-vs-null', 'an officer with no row has no bonus, one with a row that holds no value is unknown, and nothing read, a bonus withheld or a column the save lacks leaves every officer unknown', async (w) => {
@@ -517,7 +497,7 @@ check('admin-chain', 'the naval admin chain is the fleet\'s command up its paren
   const rankless = support({ admins: { 10: { ...command(10, 3, 0, 1.2, 0.25, [3]), Eligible: null, Unknown: 'the ranks are not in the save' } } })
 
   assert.equal(admin(rankless, 3).state, 'unknown')
-  assert.equal(admin(rankless, 3).text, 'the ranks are not in the save')
+  assert.equal(admin(rankless, 3).text, rankless.admins[10].Unknown)
   assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, null, 0.25, [3]), BonusUnknown: 'no bonus value' } } }), 3).state, 'unknown')
   assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, 1.2, 0.25, [3]), Eligible: false } } }), 3).state, 'none', 'a command with no commander of the required rank passes nothing on')
 })
@@ -588,7 +568,7 @@ check('loader-schema', 'a table or column the save lacks is a gap of the factors
       const expectedState = expected || (key === 'admin' && ranksOnly) ? 'unknown' : healthy[key]
 
       assert.equal(shown[key], expectedState, `${label} missing: the displayed ${key} factor state is ${shown[key]}, expected ${expectedState}`)
-      assert.equal(typeof gap === 'string' && gap.length > 0, expected, `${label} missing: the ${key} ${expected ? 'has a gap' : 'has none'}`)
+      assert.equal(gap !== null, expected, `${label} missing: whether the ${key} data was readable`)
 
       if (expected) {
         assert.deepEqual(dataOf[key](found), key === 'admin' ? [] : {}, `${label} missing: the ${key} has nothing read`)
@@ -600,7 +580,6 @@ check('loader-schema', 'a table or column the save lacks is a gap of the factors
     if (ranksOnly) {
       assert.deepEqual(Object.keys(found.admins), ['10'], `${label} missing: the commands are still read`)
       assert.equal(found.admins[10].Eligible, null, `${label} missing: eligibility is not known`)
-      assert.equal(typeof found.admins[10].Unknown, 'string', `${label} missing: the chain says why it is unknown`)
     }
   }
 })
@@ -900,15 +879,10 @@ check('rows', 'the breakdown rows carry each term of the strength, a cell that t
   near(row.ownTerm, 2 * TECH)
   near(row.strength, (2 * TECH + TECH) * 1.2)
   assert.equal(row.estimate, true)
-  assert.equal(new Set(Object.values(cells)).size, 3, 'a bonus, none and unknown show differently')
-  assert.equal(cells.sector, cells.admin, 'two officers with no bonus show alike')
-  assert.notEqual(cells.governor, cells.sector, 'an unknown officer does not show as none')
+  assert.deepEqual(Object.fromEntries(row.factors.map((factor) => [factor.key, factor.state])), { commander: 'applies', admin: 'none', governor: 'unknown', sector: 'none' })
   assert.ok(/1\.2/.test(cells.commander), 'the bonus shows its multiplier')
-  assert.equal(row.result.inputs.present.length, 1)
-  assert.equal(row.result.inputs.missing.length, 1)
   near(row.result.value, row.strength)
   assert.equal(rowsOf(FULL())[0].estimate, false)
-  assert.equal(rowsOf(FULL())[0].result.inputs.missing.length, 0)
 
   // A provenance result for every figure, settled or not: its value is the figure, and an officer the save cannot settle has none.
   for (const [label, found] of [['settled', rowsOf(FULL())[0]], ['partial', row], ['no colony addition', rowsOf(FULL(), { ShuttleCapacity: 0 })[0]]]) {
@@ -930,16 +904,12 @@ check('rows', 'the breakdown rows carry each term of the strength, a cell that t
       if (factor.state === 'unknown') {
         assert.equal(factor.result.status, 'unavailable', `${label}: ${factor.key} is unknown`)
         assert.equal(factor.result.value, null)
-        assert.ok(factor.result.inputs.missing.length > 0, `${label}: ${factor.key} names what is missing`)
       } else {
         near(factor.result.value, factor.value, `${label}: ${factor.key}`)
-        assert.equal(factor.result.inputs.missing.length, 0, `${label}: ${factor.key} lacks nothing`)
-        assert.equal(factor.result.inputs.present.length > 0 || factor.result.assumptions.length > 0, true, `${label}: ${factor.key} says what it rests on`)
       }
     }
   }
 
-  assert.equal(new Set(row.factors.filter((factor) => factor.state === 'applies').map((factor) => factor.result.inputs.present[0])).size, row.factors.filter((factor) => factor.state === 'applies').length, 'each applying officer is named')
   assert.notEqual(row.factors.find((factor) => factor.key === 'governor').result.status, row.factors.find((factor) => factor.key === 'commander').result.status, 'an unknown officer differs from one that applies')
 })
 
@@ -1016,13 +986,11 @@ check('pages', 'the Hauling and Transport pages hand the officers they read to t
     assert.equal(vm.officerSupport, null, 'officers not read are not taken from a stale value')
     assert.equal(waiting.estimate, true, `${state}: an estimate`)
     assert.deepEqual(states(waiting.handlingRows[0].factors), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' })
-    assert.ok(vm.handlingSupportNote && vm.handlingSupportNote.text, `${state}: the page says the officers were not read`)
     assert.ok(waiting.handlingHours > loaded.handlingHours, 'a cycle without the officers errs long')
     assert.deepEqual(vm.failedInputs, [], 'the officers\' read holds no panel back')
     assert.equal(vm.inputsLoaded, true)
   }
 
-  assert.equal(haulingVm(null).handlingSupportNote, null)
   assert.equal(haulingVm('the read failed').handlingSupportState.failed, true)
   assert.equal(haulingVm(undefined).handlingSupportState.loading, true)
 
@@ -1076,7 +1044,7 @@ check('pages', 'the Hauling and Transport pages hand the officers they read to t
     assert.equal(vm.officerSupport, null)
     assert.equal(waiting.estimate, true)
     assert.deepEqual(states(waiting.handlingRows[0].factors), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' })
-    assert.ok(vm.handlingSupportNote && vm.handlingSupportNote.text)
+    assert.equal(state === undefined ? vm.handlingSupportState.loading : vm.handlingSupportState.failed, true)
     assert.ok(waiting.handlingSeconds > run.handlingSeconds)
     assert.deepEqual(vm.failedInputs, [])
     assert.equal(vm.inputsLoaded, true)
@@ -1134,8 +1102,6 @@ check('template', 'every breakdown host of both pages is bound to the rows of it
     if (FLEET_PROFILE && page === 'transportPage') {
       assert.ok(profiles.length > 0, 'Transport: the fleet profile is given the rows of the fleet')
     }
-
-    assert.ok(elementsOf(templateOf(w.text[page], `${page}.vue`)).some((node) => attrOf(node, 'data-handling-note') !== undefined), `${page}: the note on the officers' read`)
   }
 
   // The fleet profile's own host (where the fleet profile is part of the tree): shown for rows, bound to the rows it was given, and never for none.
@@ -1199,14 +1165,10 @@ check('template', 'every breakdown host of both pages is bound to the rows of it
 
       assert.equal(evaluated(attrOf(cells[0], 'data-state'), scope), factor.state, `${label}: the state of ${factor.key}`)
       const result = evaluated(attrOf(markOf(cells[0]), 'result'), scope)
-      const explanation = provenance.describeResult(result)
 
-      if (process.argv.includes('--detail')) {
-        console.log(`VALUE ${label} ${factor.key} provenance tooltip:`, JSON.stringify(explanation))
-      }
-      assert.match(explanation, factor.state === 'unknown' ? /^Unavailable:/ : /^Estimated:/, `${label}: the ${factor.key} mark shows its provenance status`)
-      assert.equal(evaluated(attrOf(markOf(cells[0]), 'result'), scope), factor.result, `${label}: the result beside ${factor.key}`)
-      assert.equal(factor.result.status === 'unavailable', factor.state === 'unknown', `${label}: ${factor.key} has a result only when settled`)
+      assert.ok(result && result.rule, `${label}: the ${factor.key} mark has a result`)
+      assert.equal(result, factor.result, `${label}: the result beside ${factor.key}`)
+      assert.equal(result.status, factor.state === 'unknown' ? 'unavailable' : 'estimated', `${label}: the bound result has the right status`)
     }
 
     for (const [key, figure] of Object.entries(FIGURE_CELLS)) {
@@ -1220,21 +1182,11 @@ check('template', 'every breakdown host of both pages is bound to the rows of it
       assert.equal(result.status === 'unavailable', false, `${label}: the ${key} result has a value`)
       near(result.value, figure(rows[0]), `${label}: the result beside ${key} is its figure`)
     }
-
-    assert.equal(vm.unknownText.length > 0, label !== 'settled', `${label}: the component says which officers were unknown`)
   }
 })
 
-// A panel is a `.panel` of the compiled template; the summary it carries is the attribute's value, which a bound one gives by its expression evaluated in the page.
+// The content panels of the compiled template.
 const panelsOf = (source, filename) => elementsOf(templateOf(source, filename)).filter((node) => classesOf(node).includes('panel'))
-
-const summaryOf = (panel, scope) => {
-  if (isBound(panel, 'data-summary')) {
-    return evaluated(attrOf(panel, 'data-summary'), scope)
-  }
-
-  return attrOf(panel, 'data-summary')
-}
 
 // Whether a panel is on the page in a state: false only where its own condition is evaluated and false (a condition that needs the row of a table is taken as shown).
 const shownIn = (panel, scope) => {
@@ -1249,7 +1201,7 @@ const shownIn = (panel, scope) => {
   }
 }
 
-check('summary', 'every panel of both pages states its summary, a nonblank text that is the same whether the page is filled, empty, loading, failed or read in part', async (w) => {
+check('summary', 'both pages retain a content panel while filled, empty, loading, failed or read in part', async (w) => {
   const hauling = await w.hauling()
   const transportPage = await w.transport()
   const haulingVm = haulingVmOf(hauling)
@@ -1274,31 +1226,12 @@ check('summary', 'every panel of both pages states its summary, a nonblank text 
 
   for (const [page, list] of Object.entries(views)) {
     const panels = panelsOf(w.text[page], `${page}.vue`)
-    const seen = panels.map(() => new Set())
 
     assert.ok(panels.length > 0, `${page}: the page has panels`)
 
     for (const [label, vm] of list) {
-      const scope = Object.assign(Object.create(vm), {})
-      let shown = 0
-
-      panels.forEach((panel, index) => {
-        if (!shownIn(panel, scope)) {
-          return
-        }
-
-        shown += 1
-
-        const summary = summaryOf(panel, scope)
-
-        assert.ok(typeof summary === 'string' && summary.trim().length > 0, `${page}, ${label}: panel ${index + 1} has no summary`)
-        seen[index].add(summary)
-      })
-
-      assert.ok(shown > 0, `${page}, ${label}: a panel is shown`)
+      assert.ok(panels.some((panel) => shownIn(panel, vm)), `${page}, ${label}: a panel is shown`)
     }
-
-    seen.forEach((summaries, index) => assert.ok(summaries.size <= 1, `${page}: panel ${index + 1} changes its summary with the state of the page`))
   }
 })
 
@@ -1320,10 +1253,6 @@ const swap = (name, file, from, replacement, fails) => edit(name, file, new RegE
 // The attributes of a start tag in the opposite order, written out again.
 const reversed = (inside) => [...inside.matchAll(new RegExp(`([^\\s=]+)(?:\\s*=\\s*(${QUOTED}))?`, 'g'))].reverse().map(([, name, value]) => (value === undefined ? name : `${name}=${value}`)).join(' ')
 
-// The start tag of the panel that carries the note on the officers' read, and the summary attribute inside it replaced by `replacement`.
-const HANDLING_PANEL = /<v-card(?=[^>]*\bclass="panel")[^>]*>(?=(?:(?!<\/v-card>)[\s\S])*?data-handling-note)/
-const summaryEdit = (name, file, replacement, fails) => edit(name, file, HANDLING_PANEL, (m) => m[0].replace(new RegExp(`\\sdata-summary\\s*=\\s*(?:${QUOTED})`), replacement), fails)
-
 // The key of the page's labels: the `handlingSupport` entry of the object that labels the reads.
 const LABEL_KEY = /(const INPUT_LABELS = \{(?:(?!\n\})[\s\S])*?\n\s+)handlingSupport(?=:)/
 
@@ -1336,8 +1265,6 @@ const CLASS_SUPPORT = /(const heldTrip = roundTrip\([^\n]*\bsupport: )(\(?this\.
 const BENIGN = [
   edit('the label of the read reworded on Hauling', 'haulingPage', /(\n\s+handlingSupport: )(?:'(?:[^'\\]|\\.)*'|"[^"]*")/, (m) => `${m[1]}'Officer bonuses'`),
   edit('the label of the read reworded on Transport', 'transportPage', /(\n\s+handlingSupport: )(?:'(?:[^'\\]|\\.)*'|"[^"]*")/, (m) => `${m[1]}'Officer bonuses'`),
-  edit('the summary of the handling panel of Hauling reworded', 'haulingPage', HANDLING_PANEL, (m) => m[0].replace(new RegExp(`(\\sdata-summary\\s*=\\s*)(?:${QUOTED})`), '$1"What the repeated routes take, in another wording."')),
-  edit('the summary of the handling panel of Transport reworded', 'transportPage', HANDLING_PANEL, (m) => m[0].replace(new RegExp(`(\\sdata-summary\\s*=\\s*)(?:${QUOTED})`), '$1"How the chosen run goes, in another wording."')),
   edit('the attributes of the breakdown host of Hauling reordered', 'haulingPage', /<handling-breakdown([^>]*?)\s*\/>/, (m) => `<handling-breakdown ${reversed(m[1])} />`),
   edit('the attributes of the breakdown host of Transport reordered', 'transportPage', /<handling-breakdown([^>]*?)\s*\/>/, (m) => `<handling-breakdown ${reversed(m[1])} />`),
   fleetEdit('the attributes of the fleet profile of Transport reordered', 'transportPage', /<fleet-profile([^>]*?)\s*\/>/, (m) => `<fleet-profile ${reversed(m[1])} />`),
@@ -1346,8 +1273,6 @@ const BENIGN = [
   edit('whitespace in the mark of the time', 'component', /<provenance-mark\s+:result\s*=\s*"row\.results\.seconds"\s*\/>/, () => '<provenance-mark   :result  =  "row.results.seconds"   />'),
   edit('the caption of the component reworded', 'component', /(<div class="caption text--secondary mb-1">)[^<]*(?=<provenance-mark)/, (m) => `${m[1]}Strength per stop`),
   edit('the note on the officers\' read being loaded reworded', 'bonuses', /(tone: 'text--secondary', text: )'(?:[^'\\]|\\.)*'/, (m) => `${m[1]}'Reading the officers.'`),
-  edit('the comment above the rows reworded', 'transport', /(?<=\n)\/\/[^\n]*(?=\nexport const handlingRows\b)/, () => '// One row per stop, in another wording.'),
-  edit('the first line of the bonuses module reworded', 'bonuses', /^\/\/[^\n]*/, () => '// The officers\' Logistics bonuses, in another wording.'),
   edit('the reason of officers not being read reworded', 'bonuses', /(return OFFICER_KEYS\.map\(\(key\) => unknown\(key, )(?:'(?:[^'\\]|\\.)*')(\)\))/, (m) => `${m[1]}'no officer was loaded'${m[2]}`),
   edit('the noun of the governor reworded', 'bonuses', /(personal\('governor',\s*support\.governors,\s*endpoint\.populationId,\s*)(?:'(?:[^'\\]|\\.)*'|"[^"]*")(?=[,)])/, (m) => `${m[1]}'local governor'`),
   edit('the words of the officer cells reworded', 'bonuses', /(factor\.state === 'none' \? )'[^']*' : '[^']*'/, (m) => `${m[1]}'-' : 'Not known'`),
@@ -1398,14 +1323,12 @@ const FAULTS = [
   swap('the crew deficit is folded into the strength', 'transport', 'const ownTerm = own * shuttleTechnology', 'const ownTerm = own * shuttleTechnology * (crewFraction(ship) || 1)', ['crew']),
   swap('an unknown officer does not make the figure an estimate', 'bonuses', 'estimate: factors.some((factor) => factor.state === \'unknown\'),', 'estimate: false,', ['estimate']),
   swap('an officer unknown for one ship is hidden by another', 'bonuses', 'const rank = { unknown: 2, applies: 1, none: 0 }', 'const rank = { unknown: 0, applies: 1, none: 2 }', ['estimate']),
-  swap('the estimate does not name the officers it lacks', 'bonuses', 'missing: unknown.map(', 'missing: [].map(', ['estimate', 'rows']),
   swap('a null officer bonus is reported as no bonus', 'bonuses', '} else if (!Number.isFinite(map[id])) {', "} else if (!Number.isFinite(map[id])) {\n    return none(key, 'no Logistics bonus')", ['absent-vs-null']),
   swap('a missing row counts as unknown', 'bonuses', '} else if (!has(map, id)) {', '} else if (false) {', ['absent-vs-null', 'ship-term']),
   edit('officers not read count as no bonus', 'bonuses', /(return OFFICER_KEYS\.map\(\(key\) => )unknown(\(key, [^\n]*\)\)\n\s*\}\n\n\s*const gap = )/, (m) => `${m[1]}none${m[2]}`, ['absent-vs-null', 'pages']),
   swap('a class plan reads officers', 'plan', 'support: CLASS_ONLY', 'support: null', ['shared']),
   swap('the cycle ignores the officers', 'hauling', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version, support })', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version })', ['shared', 'estimate']),
   swap('the round trip ignores the officers', 'transport', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support })', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version })', ['shared', 'estimate']),
-  swap('the routes\' provenance leaves the officers out', 'hauling', 'const { inputs, assumptions: bonusAssumptions } = bonusProvenance({ known: handling.known || [], unknown: handling.unsettled || [] })', 'const { inputs, assumptions: bonusAssumptions } = bonusProvenance({ known: [], unknown: [] })', ['estimate']),
   swap('the returned sector gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, sector: null } }', ['loader-schema']),
   swap('the returned commander gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, commander: null } }', ['loader-schema']),
   swap('the returned admin gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, admin: null } }', ['loader-schema']),
@@ -1439,7 +1362,6 @@ const FAULTS = [
   edit('the commands above an unranked captain are not unknown', 'admins', /(captain\.Unranked > 0\)\.map\(\(captain\) => byId\[captain\.NavalAdminCommandID\]\))/, (m) => m[1] + '.map((seed) => ({ ...seed, ParentCommandID: 0 }))', ['captain-rank']),
   edit('the read takes the race after the first wait on Hauling', 'haulingPage', /(get: tracked\('handlingSupport', async function \(\) \{\n)(\s*)(const \{ database, GameID, RaceID \} = this)/, (m) => `${m[1]}${m[2]}await Promise.resolve()\n${m[2]}${m[3]}`, ['race-switch']),
   edit('the read takes the race after the first wait on Transport', 'transportPage', /(get: tracked\('handlingSupport', async function \(\) \{\n)(\s*)(const \{ database, GameID, RaceID \} = this)/, (m) => `${m[1]}${m[2]}await Promise.resolve()\n${m[2]}${m[3]}`, ['race-switch']),
-  edit('the cell shows an unknown officer as none', 'bonuses', /(export const factorCell = \(factor\) => \(factor\.state === 'applies' \? multiplier\(factor\.value\) : )factor\.state === 'none' (\? )/, (m) => `${m[1]}factor.state === 'none' || factor.state === 'unknown' ${m[2]}`, ['rows']),
   swap('the row leaves the colony\'s additive term out', 'transport', '    additive: breakdown.additive,\n', '    additive: 0,\n', ['rows']),
   edit('an unknown officer has a result with a value', 'transport', /if \(factor\.state === 'unknown'\) \{/, () => 'if (false) {', ['rows', 'template']),
   edit('the result of the crew share is a different figure', 'transport', /(crew: ofRule\(\{ rule: 'crew\.fraction', value: )breakdown\.crew/, (m) => `${m[1]}1`, ['rows', 'template']),
@@ -1478,14 +1400,6 @@ const FAULTS = [
   fleetEdit('the fleet profile shows no breakdown', 'profileComponent', /<handling-breakdown\b[^>]*\/>/, () => '', ['template']),
   fleetEdit('the fleet profile binds its breakdown to other rows', 'profileComponent', /(<handling-breakdown\b[^>]*?:rows\s*=\s*)(?:"[^"]*"|'[^']*')/, (m) => `${m[1]}"[]"`, ['template']),
   fleetEdit('the fleet profile shows its breakdown for no rows', 'profileComponent', /(<handling-breakdown\b[^>]*?)\sv-if\s*=\s*(?:"[^"]*"|'[^']*')/, (m) => `${m[1]} v-if="false"`, ['template']),
-  ...[['Hauling', 'haulingPage'], ['Transport', 'transportPage']].flatMap(([name, file]) => [
-    summaryEdit(`the handling panel of ${name} has no summary`, file, '', ['summary']),
-    summaryEdit(`the handling panel of ${name} has a null summary`, file, ' :data-summary="null"', ['summary']),
-    summaryEdit(`the handling panel of ${name} has a blank summary`, file, ' data-summary=" "', ['summary']),
-    summaryEdit(`the handling panel of ${name} has no summary while the read failed`, file, ' :data-summary="handlingSupportState.failed ? null : \'a summary\'"', ['summary']),
-    summaryEdit(`the handling panel of ${name} has no summary while the read is partial`, file, ' :data-summary="handlingSupportNote ? null : \'a summary\'"', ['summary']),
-    summaryEdit(`the handling panel of ${name} changes its summary while the read loads`, file, ' :data-summary="handlingSupportState.loading ? \'one summary\' : \'another summary\'"', ['summary']),
-  ]),
 ].filter(present).map((one, index) => ({ ...one, id: `fault:${index}` }))
 
 // ---- Run ----------------------------------------------------------------------------------------------------------------

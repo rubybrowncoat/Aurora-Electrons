@@ -1,0 +1,92 @@
+import { admitTopics, freezeContent } from './registration'
+
+export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
+  {
+    id: 'designed-tech.toolbar',
+    title: 'Category, search, and filters',
+    subtitle: 'Pick a component category, filter by status or usage, and toggle per-hull-space columns.',
+    cards: [
+      {
+        title: 'Category, search, and column toggles',
+        body: 'Choose a [[ui:Category]], use [[ui:Search]] to narrow by name or type, or open [[ui:Filters]] to hide obsolete, commercial, or civilian designs, show [[ui:Unused only]], or add [[ui:Per hull space figures]].',
+        detail: 'Unused means mounted on no class of the race (missiles and species are never mounted on classes). One hull space equals 50 tons; for missiles and missile engines, the figures are per MSP instead.',
+        anchor: 'designed-tech.toolbar.controls',
+      },
+    ],
+    terms: ['component-design', 'hull-space', 'build-points'],
+  },
+  {
+    id: 'designed-tech.table',
+    title: 'Component designs',
+    subtitle: 'Inspect the designs the race knows, the classes that mount them and the ships in service.',
+    cards: [
+      {
+        title: 'Comparison picks',
+        body: 'Check two or three designs in the table to open the side-by-side comparison below; picks are remembered per category and race.',
+        anchor: 'designed-tech.table.selection',
+      },
+      {
+        title: 'Design specs and class expansion',
+        body: 'Sort designs, inspect column help markers for definitions, hover cells for breakdowns, or expand a design to see every class that mounts it (obsolete classes included) and [[ui:Ships in service]].',
+        detail: '[[ui:Commercial]] covers non-military systems plus jump drives built as commercial drives; [[ui:Civilian]] covers shipping-line designs; [[ui:Baseline]] marks base game components. An obsolete design is hidden from the game\'s design lists, and classes that already mount it keep it.',
+        anchor: 'designed-tech.table.rows',
+      },
+    ],
+    terms: ['component-design', 'hull-space', 'build-points', 'estimated-output'],
+  },
+  {
+    id: 'designed-tech.compare',
+    title: 'Compare designs',
+    subtitle: 'See how the picked designs differ, with the best and worst or the highest and lowest value of each row marked.',
+    cards: [
+      {
+        title: 'Legend and picks',
+        body: 'Tinted rows mark attributes that differ across the picked designs; a green [[ui:Best]] arrow and a red [[ui:Worst]] arrow are shown when all picked designs share one component type and the attribute has a better side.',
+        detail: 'Uncoloured arrows mark highest and lowest values when an attribute has no better side (such as sensor resolution) or when comparing mixed component types.',
+        anchor: 'designed-tech.compare.legend',
+      },
+      {
+        title: 'Attribute rows and normalised rates',
+        body: 'Check per-hull-space and per-build-point rows alongside raw totals to compare efficiency across designs of different sizes, and open a row\'s help marker for a note on its attribute.',
+        anchor: 'designed-tech.compare.table',
+      },
+    ],
+    terms: ['component-design', 'hull-space', 'build-points'],
+  },
+  {
+    id: 'designed-tech.hit-chance',
+    title: 'Missile hit chance',
+    subtitle: 'Test saved and proposed missiles against target speed, missile jammer strength, and tactical modifier.',
+    cards: [
+      {
+        title: 'Target scenario and proposed missile',
+        body: 'Enter the [[ui:Target speed]], the [[ui:Target missile jammer]] and the [[ui:Tactical modifier]] of the launching ship. The [[ui:Proposed missile]] fields are optional, and the missile joins the table once its [[ui:Speed]] is entered.',
+        detail: '[[ui:Tactical modifier]] defaults to 1 because launching ship crew, morale, and commander bonuses are not read from the save.',
+        anchor: 'designed-tech.hit-chance.inputs',
+      },
+      {
+        title: 'Hit chance table',
+        body: '[[ui:Raw chance]] is (missile speed ÷ target speed) × 10, multiplied by terminal guidance (at least 1), the tactical modifier and the jammer effect. [[ui:Capped chance]] is the raw chance limited to 100%, and a stationary target is hit at 100% before any jammer counts.',
+        detail: 'A target missile jammer applies only when stronger than the missile\'s ECCM, multiplying hit chance by 0.75 raised to the whole jammer strength. [[ui:Roll]] rounds capped chance down to a whole percent on a 1 to 100 roll; Expected hits multiply warheads by hit chance without point-defence or fuel limits.',
+        anchor: 'designed-tech.hit-chance.table',
+      },
+      {
+        title: 'Speed and jammer curves',
+        body: 'Click a missile\'s row, or pick a missile beside [[ui:Where the chance changes]], to see how its hit chance and expected hits vary with target speed and jammer strength.',
+        anchor: 'designed-tech.hit-chance.focus',
+      },
+    ],
+    terms: ['speed', 'sensor-jammer', 'electronic-hardening', 'estimated-output'],
+  },
+])
+
+export const DESIGNED_TECH_ANCHORS = freezeContent({
+  'designed-tech.toolbar.controls': { component: 'pages/designed-tech.vue', reason: 'Shown at the top of Designed Tech once design inputs finish loading.' },
+  'designed-tech.table.selection': { component: 'pages/designed-tech.vue', reason: 'Shown once at least one design checkbox is ticked in the current category.' },
+  'designed-tech.table.rows': { component: 'pages/designed-tech.vue', reason: 'Shown in the designs panel once design inputs finish loading.' },
+  'designed-tech.compare.legend': { component: 'pages/designed-tech.vue', reason: 'Shown when two or more designs are selected for comparison.' },
+  'designed-tech.compare.table': { component: 'pages/designed-tech.vue', reason: 'Shown when two or more designs are selected for comparison.' },
+  'designed-tech.hit-chance.inputs': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
+  'designed-tech.hit-chance.table': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
+  'designed-tech.hit-chance.focus': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles and at least one saved or proposed missile is listed.' },
+})

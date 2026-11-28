@@ -23,7 +23,9 @@ import EmpireList from '../components/navigation/EmpireList.vue'
 import SavePanel from '../components/navigation/SavePanel.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
+import guideTopics from '../mixins/guide-topics'
 import { activeAppearance } from '../utilities/appearance'
+import { EMPIRE_TOPICS } from '../utilities/guide/empires'
 import { pageByRoute } from '../utilities/navigation'
 
 const DEFAULT_PAGE = '/production'
@@ -34,6 +36,12 @@ export default {
     EmpireList,
     SavePanel,
     UnsupportedSave,
+  },
+  mixins: [guideTopics],
+  data () {
+    return {
+      guideTopics: EMPIRE_TOPICS,
+    }
   },
   computed: {
     ...mapState('empires', [

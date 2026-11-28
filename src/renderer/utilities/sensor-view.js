@@ -37,7 +37,7 @@ export const part = (result, select, { units, missing = 'the figure' } = {}) => 
 const total = (search, fireControl, units) => combine({ rule: SENSOR_RULES.active, parts: { search, fireControl }, compute: (values) => values.search + values.fireControl, units })
 
 // What a row of the sizing table says about itself: the verdict in words, never a figure.
-export const rowVerdict = (row) => {
+const rowVerdict = (row) => {
   if (!isAvailable(row.search.sizing) && !isAvailable(row.fireControl.sizing)) {
     return UNKNOWN
   }
@@ -113,13 +113,13 @@ export const sizingTiles = (sizing, format) => {
   return [
     { label: 'Range reached', value: million(rangeReached, format, 2), note: blank || 'The shorter of the search and fire control ranges against the target at the chosen resolution', result: rangeReached },
     { label: 'Size needed', value: text(sizeNeeded, 2, 'HS'), note: 'The search sensor and the fire control together', result: sizeNeeded },
-    { label: 'Best resolution', value: text(bestResolution, 0, 'HS'), note: sizing.bestBasis === 'size' ? 'The smallest pair, as none of them reaches' : 'The pair with the lowest cost', result: bestResolution },
+    { label: 'Best resolution', value: text(bestResolution, 0, 'HS'), note: sizing.bestBasis === 'size' ? 'The smallest pair, as none of them has a cost' : 'The pair with the lowest cost', result: bestResolution },
     { label: 'Cost', value: text(cost, 1, 'BP'), note: 'The pair at the chosen resolution, with the hardening and ECCM levels in use', result: cost },
   ]
 }
 
 // A beam fire control axis in words: whether a multiplier reaches what is wanted, and the cap. `format(value, decimals)` writes a number.
-export const axisVerdict = (axis, noun, format) => {
+const axisVerdict = (axis, noun, format) => {
   if (axis.status === 'unavailable') {
     return `Unknown: the ${noun} wanted is not typed`
   }

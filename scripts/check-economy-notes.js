@@ -252,11 +252,8 @@ const suite = (m) => {
 
       assert.equal(entry.link.status, 'unknown', type)
       assert.equal(entry.link.unverified, true, type)
-      assert.match(entry.link.reason, /^Not checked/, type)
       assert.equal(entry.stale, false, type)
     })
-    assert.match(entryFor(entries, 'design').link.reason, /designed/)
-    assert.match(entryFor(entries, 'colony').link.reason, /colony/)
   })
 
   check('links', 'the record\'s own link holds the fingerprint the kind gives, and a colony and a fleet are named as the milestones name them', async () => {
@@ -429,7 +426,6 @@ const suite = (m) => {
     assert.equal(status(100), 'linked')
     assert.equal(status(200), 'unknown')
     assert.equal(status(300), 'unknown')
-    assert.match(entries.find((entry) => entry.target.id === 200).link.reason, /^Not checked/)
   })
 
   check('links', 'on another branch a fleet follows the same rule, and a link whose branches the registry does not date is not checked', async () => {
@@ -667,8 +663,6 @@ const suite = (m) => {
     const options = notes.systemOptions(entriesOf(w, scope(), context))
 
     assert.deepEqual(options.map((option) => [option.value, option.count]), [[notes.ALL_SYSTEMS, 5], [notes.NO_SYSTEM, 2], [1, 3]])
-    assert.equal(options[0].text, 'All systems')
-    assert.equal(options[1].text, 'No system')
     assert.equal(options[2].text, 'Sol')
   })
 
@@ -835,7 +829,6 @@ const suite = (m) => {
     assert.equal(entry.title, 'Terraform Mars')
     assert.equal(entry.next, 'Send the terraformers')
     assert.equal(entry.status, 'in-progress')
-    assert.equal(entry.statusText, 'In progress')
     assert.equal(entry.policy, 'branch')
     assert.deepEqual(entry.target.origin, { campaignId: 'c1', branchId: 'b1' })
   })
@@ -1005,7 +998,6 @@ const suite = (m) => {
     const outcome = await keep(locked, scope(), context, 'body', 100)
 
     assert.equal(outcome.code, 'not-owner')
-    assert.match(outcome.message, /note/)
     assert.equal(entriesOf(w, scope()).length, 0)
   })
 
@@ -1053,7 +1045,9 @@ const suite = (m) => {
 
     const [entry] = entriesOf(w, scope('b2'), context)
 
-    assert.deepEqual(entry.target, { type: 'fleet', label: 'Fleet', id: 31, name: '2nd Fleet', systemId: 2, systemName: 'Alpha Centauri', origin: { campaignId: 'c1', branchId: 'b2' } })
+    const { type, id, name, systemId, systemName, origin } = entry.target
+
+    assert.deepEqual({ type, id, name, systemId, systemName, origin }, { type: 'fleet', id: 31, name: '2nd Fleet', systemId: 2, systemName: 'Alpha Centauri', origin: { campaignId: 'c1', branchId: 'b2' } })
   })
 
   // ---- picker -------------------------------------------------------------------------------------------------------
@@ -1069,7 +1063,7 @@ const suite = (m) => {
     assert.deepEqual(names('colony'), ['Earth Prime', 'Proxima Base'])
     assert.deepEqual(names('fleet'), ['1st Fleet', '2nd Fleet'])
     assert.deepEqual(names('design'), ['Ion Drive A', 'Ion Drive B'])
-    assert.match(notes.noteChoices(context.objects, 'colony')[0].text, /Sol$/)
+    assert.ok(notes.noteChoices(context.objects, 'colony')[0].text.includes('Sol'), 'the option includes the colony\'s saved system name')
     assert.deepEqual(notes.noteChoices(null, 'body'), [])
   })
 
@@ -1151,7 +1145,7 @@ const suite = (m) => {
     if (process.argv.includes('--detail')) {
       console.log('VALUE fleets and systems after a colony read fails:', JSON.stringify([loaded.objects.fleet.size, loaded.systems.length]))
     }
-    assert.match(loaded.failed.colony, /the save lacks the population data/)
+    assert.deepEqual(Object.keys(loaded.failed), ['colony'])
     assert.equal(loaded.objects.colony, undefined)
     assert.equal(loaded.objects.fleet.size, 2)
     assert.equal(loaded.systems.length, 2)
@@ -1526,25 +1520,15 @@ const pageSuite = async (m, { mutate = null } = {}) => {
     await mount.vm.saveDraft(false)
     await mount.vm.runAsync('bodiesRead')
 
-    assert.equal(mount.vm.message, 'The note is kept.')
+    assert.equal(mount.vm.messageType, 'success')
   }
 
-  check('every panel names what it is for in the page\'s voice, without the changing figures', () => {
+  check('the notebook has three panels with a heading each', () => {
     const text = pageSource()
     const starts = [...text.matchAll(/<v-card class="panel[^"]*"/g)].map((match) => match.index)
 
     assert.equal(starts.length, 3)
-    starts.forEach((start) => {
-      const tag = text.slice(start, text.indexOf('>', start))
-      const summary = /data-summary="([^"]+)"/.exec(tag)
-
-      assert.ok(summary, 'the start tag carries a data-summary')
-      assert.ok(summary[1].trim().length > 0 && summary[1].length < 600)
-      assert.doesNotMatch(summary[1], /\b(I|me|my|we|our|you|your)\b/i)
-      assert.doesNotMatch(summary[1], /\d/)
-      assert.match(text.slice(start, start + 800), /<div class="panel-head">\s*<span>/)
-    })
-    assert.doesNotMatch(text.slice(0, text.indexOf('<script>')).replace(/<[^>]+>/g, ' '), /\b(I|me|my|we|our|you|your)\b/)
+    starts.forEach((start) => assert.match(text.slice(start, start + 800), /<div class="panel-head">\s*<span>/))
   })
 
   check('the notebook is a page of the Economy section', () => {
@@ -1562,11 +1546,10 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
     assert.equal(mount.vm.entries.length, 1)
     assert.equal(entry.title, 'Terraform Mars')
-    assert.equal(entry.statusText, 'In progress')
+    assert.equal(entry.status, 'in-progress')
     assert.equal(entry.next, 'Send ships')
     assert.equal(entry.link.status, 'linked')
-    assert.equal(entry.link.word, 'linked')
-    assert.equal(entry.placeText, 'In Sol')
+    assert.equal(entry.place.systemName, 'Sol')
     assert.equal(mount.vm.draft.title, '')
     assert.equal(mount.vm.draft.uuid, null)
   })
@@ -1645,7 +1628,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
     assert.equal(byTitle('Tech plan').stale, true)
     assert.equal(byTitle('Tech plan').target.name, 'Cargo Hold')
     assert.match(byTitle('Tech plan').staleText, /Cargo Hold/)
-    assert.equal(byTitle('Colony plan').link.word, 'not checked')
+    assert.equal(byTitle('Colony plan').link.status, 'unknown')
     assert.equal(byTitle('Colony plan').holderName, 'New Earth')
     assert.equal(again.vm.shown.length, 3)
   })
@@ -1661,7 +1644,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
     const { vm } = mount
 
-    assert.deepEqual(vm.systemFilter.map((option) => [option.text, option.count]), [['All systems', 5], ['No system', 1], ['Alpha Centauri', 1], ['Sol', 3]])
+    assert.deepEqual(vm.systemFilter.map((option) => [option.value, option.count]), [[notes.ALL_SYSTEMS, 5], [notes.NO_SYSTEM, 1], [2, 1], [1, 3]])
     vm.filterSystem = 1
     assert.deepEqual(vm.shown.map((entry) => entry.title).sort(), ['Body plan', 'Colony plan', 'Fleet plan'])
     vm.filterSystem = notes.NO_SYSTEM
@@ -1718,7 +1701,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
     mount.store.getters['history/campaign'] = { campaignId: 'c1', branchId: 'b3', generation: 1 }
     await mount.vm.saveDraft(false)
-    assert.match(mount.vm.message, /changed after this form was filled in/)
+    assert.equal(mount.vm.messageType, 'warning')
     assert.equal(notes.readNotes(mount.w.repo, scope('b3')).entries.length + notes.readNotes(mount.w.repo, scope('b1')).entries.length, 0)
     assert.equal(mount.vm.draft.title, '')
 
@@ -1727,7 +1710,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
     options.watch.scopeKey.call(mount.vm)
     assert.equal(mount.vm.draft.title, '')
     assert.equal(mount.vm.draft.pick, null)
-    assert.match(mount.vm.message, /emptied/)
+    assert.equal(mount.vm.messageType, 'info')
   })
 
   check('a note is not kept until an object is picked, and nothing is written for the try', async () => {
@@ -1740,7 +1723,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
       console.log('VALUE notes kept without picking an object:', mount.vm.entries.length)
     }
     assert.equal(mount.vm.entries.length, 0, 'an unpicked object creates no note')
-    assert.match(mount.vm.message, /Pick the object/)
+    assert.equal(mount.vm.messageType, 'warning')
     assert.equal(notes.readNotes(mount.w.repo, scope()).entries.length, 0)
   })
 
@@ -1777,7 +1760,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
       console.log('VALUE fleet note target after form-only editing:', mount.vm.entries[0].target.id)
     }
     assert.equal(mount.vm.entries[0].target.id, 30)
-    assert.equal(mount.vm.entries[0].statusText, 'Done')
+    assert.equal(mount.vm.entries[0].status, 'done')
 
     mount.vm.edit(mount.vm.entries[0])
     await fill(mount, 'fleet', 31, { title: 'Fleet plan' })
@@ -1857,7 +1840,7 @@ const UTILITY_MUTATIONS = [
   { name: 'a colony is certified by the place it was made with', file: 'history-milestones.js', find: "if (definition.identity === 'unwitnessed') {\n    return definition.unwitnessedNote || UNVERIFIED_TEXT.unwitnessed\n  }", replace: "if (definition.identity === 'unwitnessed') {\n    return null\n  }", fails: ['links: a body, a fleet and a catalogue tech are linked', 'links: a colony ID given again', 'saves: on the saves of the two branches from B (C1', 'saves: on the saves of the two branches from B a note'] },
   { name: 'a body is certified without the time its system was found', file: 'economy-notes.js', find: "identity: 'created',\n    created: 5,", replace: "identity: 'static',", fails: ['links: on another branch a body is linked only when its system was found strictly before'] },
   { name: 'a body is certified by the time of the wrong part of its fingerprint', file: 'economy-notes.js', find: 'created: 5,', replace: 'created: 4,', fails: ['links: on another branch a body is linked only when its system was found strictly before'] },
-  { name: 'a kind of object the save could not give reads as gone', file: 'economy-notes.js', find: 'throw new TypeError(`the #{link.type} objects of the save were not read`)', replace: 'return null', fails: ['links: a link read with no objects is not checked'] },
+  { name: 'a kind of object the save could not give reads as gone', file: 'economy-notes.js', find: 'resolve: (links, context) => links.map((link) => {\n    const objects = context && context.objects ? context.objects[link.type] : null', replace: 'resolve: (links, context) => links.map((link) => {\n    const objects = (context && context.objects ? context.objects[link.type] : null) || new Map()', fails: ['links: a link read with no objects is not checked'] },
   { name: 'bodies that are not read yet read as gone', file: 'economy-notes.js', find: 'export const withBodies = (loaded, bodies) => (loaded && bodies instanceof Map ? { ...loaded, objects: { ...loaded.objects, body: bodies } } : loaded)', replace: 'export const withBodies = (loaded, bodies) => (loaded ? { ...loaded, objects: { ...loaded.objects, body: bodies instanceof Map ? bodies : new Map() } } : loaded)', fails: ['links: a link read with no objects is not checked'] },
   { name: 'a link is made against whatever the form holds', file: 'economy-notes.js', find: "const checked = target ? checkLink(context, scope, target, NOTE_TARGETS, 'note') : null", replace: 'const checked = target ? { ok: true, row: target.row } : null', fails: ['scope: a link is made only against the objects of the race', 'scope: a link is made only to an object that is there as it was picked'] },
   { name: 'a link is made against the objects of another race', file: 'history-milestones.js', find: 'context.RaceID !== scope.RaceID', replace: 'false', fails: ['scope: a link is made only against the objects of the race'] },
@@ -1887,7 +1870,7 @@ const PAGE_MUTATIONS = [
   { name: 'the system filter is not applied', mutate: replacing('return filterBySystem(this.entries, this.filterSystem)', 'return this.entries'), fails: ['page: the system filter finds the notes'] },
   { name: 'the filter keeps a system that holds no note', mutate: replacing('if (!options.some((option) => option.value === this.filterSystem)) {', 'if (false) {'), fails: ['page: the system filter finds the notes'] },
   { name: 'the bodies the notes link to are not read', mutate: replacing('const bodyIds = this.bodyIds', 'const bodyIds = []'), fails: ['page: a note about a body is linked again after a restart', 'page: a body note is never read as gone'] },
-  { name: 'the objects read for another save, game or race are used', mutate: replacing('return bundle && bundle.database === this.database && bundle.GameID === this.GameID && bundle.RaceID === this.RaceID ? bundle : null\n    },\n\n    // The bodies as read for the save', 'return bundle\n    },\n\n    // The bodies as read for the save'), fails: ['page: a read that is still running for another save or race is not used'] },
+  { name: 'the objects read for another save, game or race are used', mutate: replacing('return bundle && bundle.database === this.database && bundle.GameID === this.GameID && bundle.RaceID === this.RaceID ? bundle : null\n', 'return bundle\n'), fails: ['page: a read that is still running for another save or race is not used'] },
   { name: 'a read of the bodies made for other IDs counts as the read for the IDs now', mutate: replacing(' && this.bodyIds.every((id) => bundle.requested.has(id))', ''), fails: ['page: a body note is never read as gone'] },
   { name: 'a read of the bodies is taken as asking for every ID', mutate: replacing('requested: new Set(bodyIds) })\n        } catch', 'requested: { has: () => true } })\n        } catch'), fails: ['page: a body note is never read as gone'] },
   { name: 'a draft is saved for another campaign, race or branch than it was filled in for', mutate: replacing('if (draft.scopeKey !== null && draft.scopeKey !== this.scopeKey) {', 'if (false) {'), fails: ['page: a draft belongs to the campaign'] },

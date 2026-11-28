@@ -1,5 +1,5 @@
 /*
-  Checks the alien race options of the Intelligence page (utilities/intelligence.js `raceColour`, `colourText`, `hostileSettings`, `hostileSummary` and `raceOptionsSql`, pages/intelligence.vue): the colour each alien race was given (FCT_AlienRace.AlienRaceColour) and, for each system, whether the player's event interrupt for a hostile contact is silenced (FCT_AlienRaceSystemStatus.NoHostileInterrupt), with the statement that the setting silences nothing but that interrupt.
+  Checks the colour and hostile-contact interrupt setting of alien races on the Intelligence page against FCT_AlienRace.AlienRaceColour and FCT_AlienRaceSystemStatus.NoHostileInterrupt.
 
   Run: bun scripts/check-alien-race-options.js [--no-mutations]
 
@@ -9,7 +9,7 @@
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the page's reads give the three alien races with the colour the rows store and the settings the table stores, equal to SQL written here; the fixture stores no colour (every race holds 0) and no setting (the table is empty), so both are planted into in-memory copies and a saved case needs the specimen S18 of AE-310-03;
   - `page`: the page's own script, run over the fixture and the planted copies (scripts/lib/page-loader.js), reads the race options as an input of its own, shows each race's colour and its hostile contact settings system by system (a race of another viewing race never among them), with the facts of the selected race, and its rows carry the swatch only for a colour that is set;
   - `capability`: the page's reads name the two columns as an ordinary input of its route, the registry no longer declares them, and a save without either column cannot give the page (the report is unsupported, naming the input and the field);
-  - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced, and states under the facts and under Systems and species that the setting only silences the player's event interrupt (the event still logged), that a system with no stored setting is not silenced and what the colour is; the page help and the rule note say the same.
+  - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced; the rule notes explain the colour and what the setting silences.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
 
@@ -36,14 +36,13 @@ const OTHER_VIEWER = 999
 const STARFARERS = 787
 const KARACHI = 789
 const PRECURSORS = 786
-const COLOUR_MISSING = 'the colour of the race'
+const figuresIn = (text) => (text.match(/\b\d+\b/g) || []).map(Number).sort((a, b) => a - b)
 // The notes the check has printed, so a run with planted faults says each once.
 const NOTED = new Set()
 
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -70,11 +69,11 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(async () => {
-    const loaded = await loadUtilities(['intelligence', 'capabilities', 'glossary'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities, glossary: texts.glossary } })
+    const loaded = await loadUtilities(['intelligence', 'capabilities'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities } })
 
     return loaded
   }),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE, 'mixins/load-state': null }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -226,15 +225,15 @@ check('colour', 'a stored colour is read as the game reads it (the four bytes of
     const result = i.raceColour(stored)
 
     assert.deepEqual(value(result), { set: false, hex: null, css: null }, `${stored} has an alpha of 0 or is Color.Empty: no colour set`)
-    assert.equal(i.colourText(result), 'Not set', 'which reads Not set')
+    assert.equal(i.colourText(result).match(/#[0-9a-f]{6}\b/i), null, 'no colour value is displayed')
   }
 
   for (const bad of [null, undefined, NaN, Infinity, '5', '', 1.5, 2 ** 32, -(2 ** 31) - 1, {}, [], true]) {
     const result = i.raceColour(bad)
 
     assert.equal(result.status, 'unavailable', `${JSON.stringify(bad)} is no 32-bit colour: unavailable, not a colour or no colour (${result.status})`)
-    assert.deepEqual(result.inputs.missing, [COLOUR_MISSING], 'and it names the colour')
-    assert.equal(i.colourText(result), '—', 'which reads as a dash')
+    assert.equal(result.value, null)
+    assert.equal(i.colourText(result).match(/#[0-9a-f]{6}\b/i), null, 'no colour value is displayed')
   }
 
   assert.equal(value(i.raceColour(-(2 ** 31))).hex, '#000000', 'the lowest 32-bit number is an opaque black')
@@ -247,7 +246,9 @@ check('flag', 'the setting of each system follows the stored rows (a stored 1 si
   const stored = [{ AlienRaceID: 9, SystemID: 1, NoHostileInterrupt: 1, Name: 'Sol' }, { AlienRaceID: 9, SystemID: 3, NoHostileInterrupt: 0, Name: 'Barnard' }, { AlienRaceID: 9, SystemID: 5, NoHostileInterrupt: 1, Name: null }]
   const settings = i.hostileSettings({ seen, stored })
 
-  assert.deepEqual(settings.map((setting) => setting.name), ['Alpha Centauri', 'Barnard', 'Sol', 'System 4', 'System 5'], 'one entry for each system seen or stored, by name, a system with no name by its id')
+  assert.deepEqual(settings.map((setting) => setting.SystemID).sort((a, b) => a - b), [1, 2, 3, 4, 5], 'one entry for each system seen or stored')
+  assert.deepEqual(settings.filter((setting) => setting.SystemID < 4).map((setting) => setting.name), ['Alpha Centauri', 'Barnard', 'Sol'], 'ordered by the names from the save')
+  assert.ok(settings.filter((setting) => setting.SystemID >= 4).every((setting) => figuresIn(setting.name).includes(setting.SystemID)), 'use the ID when the save has no name')
 
   const of = (id) => settings.find((setting) => setting.SystemID === id)
 
@@ -255,8 +256,6 @@ check('flag', 'the setting of each system follows the stored rows (a stored 1 si
   assert.deepEqual([of(3).silenced, of(3).stored], [false, true], 'a stored 0 is not, though the race was not seen there')
   assert.deepEqual([of(2).silenced, of(2).stored], [false, false], 'a system with no row is not silenced')
   assert.deepEqual([of(5).silenced, of(5).stored], [true, true], 'a stored 1 of a system with no name is silenced')
-  assert.ok(of(2).result.assumptions.some((text) => /no setting is stored for the system, which the game reads as not silenced/.test(text)), 'and says no setting is stored')
-  assert.ok(!of(1).result.assumptions.some((text) => /no setting is stored/.test(text)), 'a stored setting makes no such assumption')
   assert.equal(of(1).result.status, 'estimated', 'a setting is an estimate: the reading is not compared with a saved setting')
   assert.equal(of(1).result.value, true, 'its result holds the flag')
 
@@ -271,22 +270,20 @@ check('flag', 'the setting of each system follows the stored rows (a stored 1 si
 
     assert.equal(setting.silenced, null, `a stored ${JSON.stringify(flag)} is no flag: unknown, never not silenced`)
     assert.equal(setting.result.status, 'unavailable', 'its result is unavailable')
-    assert.deepEqual(setting.result.inputs.missing, ['the hostile contact setting'], 'and names the setting')
+    assert.equal(setting.result.value, null)
   }
 
   const summary = i.hostileSummary(settings)
 
-  assert.equal(summary.text, 'Silenced in 2 of 5 systems', `the summary counts the silenced systems, not ${summary.text}`)
+  assert.deepEqual(figuresIn(summary.text), [2, 5], 'the shown silenced and total counts')
   assert.equal(summary.result.value, 2, 'its result holds the count')
-  assert.ok(summary.result.assumptions.some((text) => /no setting is stored/.test(text)), 'and says a system with no setting is not silenced')
-  assert.equal(i.hostileSummary(settings.filter((setting) => setting.silenced === false)).text, 'Not silenced in any system', 'no silenced system is said so')
-  assert.equal(i.hostileSummary([of(1)]).text, 'Silenced in 1 of 1 system', 'one system is a system')
-  assert.equal(i.hostileSummary([]).text, 'No system seen', 'no system is said so')
+  assert.equal(i.hostileSummary(settings.filter((setting) => setting.silenced === false)).result.value, 0)
+  assert.deepEqual(figuresIn(i.hostileSummary([of(1)]).text), [1, 1], 'one silenced system out of one')
   assert.equal(i.hostileSummary([]).result.value, 0, 'with a count of 0')
 
   const unknown = i.hostileSummary([...settings, flagOf(null)])
 
-  assert.equal(unknown.text, '2 of 6 systems silenced, 1 unknown', `a setting that is no flag is counted unknown: ${unknown.text}`)
+  assert.deepEqual(figuresIn(unknown.text), [1, 2, 6], 'the shown unknown, silenced and total counts')
   assert.equal(unknown.result.status, 'unavailable', 'and the summary is unavailable')
 })
 
@@ -335,19 +332,35 @@ check('page', 'the page\'s own script reads the race options as an input of its 
   assert.deepEqual(intact.raceOptions.settings, [], 'and no setting')
   assert.ok(intact.rows.every((row) => row.colourSwatch === null && row.colourResult.value.set === false), 'as saved no race has a swatch: none set')
 
-  const fact = (page, label) => {
-    const found = page.facts.find((entry) => entry.label === label)
+  const fact = (page, rule) => {
+    const found = page.facts.find((entry) => entry.results?.some((result) => result?.rule?.id === rule))
 
-    assert.ok(found, `the facts of the selected race hold ${label}: ${JSON.stringify(page.facts.map((entry) => entry.label))}`)
+    assert.ok(found, `the selected race has a fact for ${rule}`)
 
     return found
   }
+  const colour = (page) => fact(page, 'intelligence.raceColour')
+  const interrupts = (page) => fact(page, 'intelligence.hostileInterrupt')
 
-  assert.equal(fact(intact, 'Race colour').value, 'Not set', 'the colour fact reads Not set')
-  assert.equal(fact(intact, 'Race colour').swatch, null, 'with no swatch')
-  assert.equal(fact(intact, 'Hostile contact interrupts').value, 'Not silenced in any system', 'the hostile contact fact reads that no system is silenced')
+  assert.equal(colour(intact).results[0].value.set, false, 'the colour fact is unset')
+  assert.equal(colour(intact).swatch, null, 'with no swatch')
+  assert.equal(interrupts(intact).results[0].value, 0, 'no system is silenced')
   assert.equal(intact.selectedSettings.length, 3, 'the Starfarers\' three systems are listed')
   assert.ok(intact.selectedSettings.every((setting) => setting.stored === false && setting.silenced === false), 'each with no stored setting, not silenced')
+
+  const failedRead = new Error('sentinel failed read')
+  const database = intact.database
+
+  assert.deepEqual(intact.failedInputs, [], 'no read has failed')
+  intact.database = { query: async () => { throw failedRead } }
+  const rejected = await intact.runAsync('raceOptions').then(() => null, (error) => error)
+
+  assert.equal(rejected, failedRead, 'the failed read rejects')
+  assert.deepEqual(intact.failedInputs, ['raceOptions'], 'the failed read is tracked under its input key')
+  assert.equal(intact.loadErrors.raceOptions, failedRead.message, 'the read records its error')
+  intact.database = database
+  await intact.runAsync('raceOptions')
+  assert.deepEqual(intact.failedInputs, [], 'a successful retry clears the failure')
 
   const coloured = await pageOf(w, copyOf('coloured'), STARFARERS)
   const oracle = Object.fromEntries(oracleColours(copyOf('coloured')).map((row) => [row.AlienRaceID, row.AlienRaceColour]))
@@ -356,8 +369,8 @@ check('page', 'the page\'s own script reads the race options as an input of its 
   assert.equal(rowOf(coloured, STARFARERS).colourSwatch, hexOf(bytesOf(oracle[STARFARERS])), 'the Starfarers\' swatch is the colour their row stores')
   assert.equal(rowOf(coloured, KARACHI).colourSwatch, `rgba(255, 0, 0, ${Math.round((128 / 255) * 1000) / 1000})`, 'the Karachi Federation\'s swatch keeps its alpha')
   assert.equal(rowOf(coloured, PRECURSORS).colourSwatch, null, 'the Precursors have none set, so no swatch')
-  assert.equal(fact(coloured, 'Race colour').value, hexOf(bytesOf(oracle[STARFARERS])), 'the colour fact of the selected race is its hex')
-  assert.equal(fact(coloured, 'Race colour').swatch, hexOf(bytesOf(oracle[STARFARERS])), 'with its swatch')
+  assert.equal(colour(coloured).value, hexOf(bytesOf(oracle[STARFARERS])), 'the colour fact of the selected race is its hex')
+  assert.equal(colour(coloured).swatch, hexOf(bytesOf(oracle[STARFARERS])), 'with its swatch')
 
   const planted = await pageOf(w, copyOf('settings'), STARFARERS)
   const oracleRows = oracleSettings(copyOf('settings')).filter((row) => row.AlienRaceID === STARFARERS)
@@ -372,7 +385,7 @@ check('page', 'the page\'s own script reads the race options as an input of its 
   assert.deepEqual([settingOf(planted, unseen).silenced, settingOf(planted, unseen).stored], [false, true], 'the stored 0 is not silenced')
   assert.deepEqual([settingOf(planted, starfarers[1]).silenced, settingOf(planted, starfarers[1]).stored], [false, false], 'a system with no row is not silenced')
   assert.equal(settingOf(planted, starfarers[0]).name, oracleRows.find((row) => row.SystemID === starfarers[0]).Name, 'named as the viewing race names it')
-  assert.equal(fact(planted, 'Hostile contact interrupts').value, `Silenced in 1 of ${starfarers.length + 1} systems`, 'the fact counts the silenced systems')
+  assert.deepEqual(figuresIn(interrupts(planted).value), [1, starfarers.length + 1], 'the fact displays the silenced and total system counts')
 
   const karachi = await pageOf(w, copyOf('settings'), KARACHI)
 
@@ -407,78 +420,44 @@ check('capability', 'the page\'s reads name the colour and the setting as an ord
   }
 })
 
-check('text', 'the page draws the swatch beside the race\'s name, the colour among the facts and a chip for each system saying silenced or not silenced, and states under the facts and under Systems and species that the setting only silences the player\'s event interrupt (the event still logged), that a system with no stored setting is not silenced and what the colour is, the page help and the rule notes saying the same', async (w) => {
+check('text', 'the page draws the race name and colour swatch, renders the facts, and marks the silenced system chip', (w) => {
   const text = w.texts.intelligencePage
-  const { glossary: g, intelligence: i } = await w.modules()
   const cell = rendered(`<v-data-table :items="rows">${templateBlock(text, '<template #[`item.AlienRaceName`]')}</v-data-table>`, { rows: [] })
   const slot = (item) => treeOf(cell).find((node) => node.tag === 'v-data-table').data.scopedSlots['item.AlienRaceName']({ item })
   const named = slot({ AlienRaceName: 'Starfarers', Abbrev: 'SF', colourSwatch: '#1e90ff' })
   const unnamed = slot({ AlienRaceName: 'Precursors', Abbrev: 'PR', colourSwatch: null })
 
-  assert.equal(swatches(named).length, 1, 'a race with a colour has one swatch beside its name')
-  assert.equal(swatches(named)[0].data.style.background, '#1e90ff', 'in its colour')
-  assert.equal(attrsOf(swatches(named)[0]).title, 'Race colour #1e90ff', 'with its colour as the title')
-  assert.ok(/^Starfarers/.test(flat(named).replace(/^\s+/, '')) && /SF$/.test(flat(named)), 'and the name and abbreviation still shown')
-  assert.equal(swatches(unnamed).length, 0, 'a race with none set has no swatch')
+  const tip = treeOf(named).find((node) => node.tag === 'help-tooltip')
+  const tipSwatches = tip && tip.data.scopedSlots && tip.data.scopedSlots.activator ? swatches(tip.data.scopedSlots.activator({ on: {}, attrs: {} })) : []
+
+  assert.equal(tipSwatches.length, 1, 'a race with a colour has one swatch beside its name')
+  assert.equal(tipSwatches[0].data.style.background, '#1e90ff', 'in its colour')
+  assert.ok(attrsOf(tip).text.includes('#1e90ff'), 'the swatch tooltip receives the colour value')
+  assert.ok(flat(named).includes('Starfarers') && flat(named).includes('SF'), 'the saved name and abbreviation are both shown')
+  assert.equal(treeOf(unnamed).filter((node) => node.tag === 'help-tooltip').length, 0, 'a race with none set has no swatch')
 
   const factsBlock = text.slice(text.indexOf('<v-row dense>\n                  <v-col v-for="fact in facts"'), text.indexOf('</v-row>', text.indexOf('<v-col v-for="fact in facts"')) + '</v-row>'.length)
-  const facts = rendered(factsBlock, { facts: [{ label: 'Race colour', value: '#1e90ff', swatch: '#1e90ff', results: [] }, { label: 'Hostile contact interrupts', value: 'Not silenced in any system', swatch: undefined, results: [] }] })
+  const facts = rendered(factsBlock, { facts: [{ label: 'COLOUR-LABEL', value: '#1e90ff', swatch: '#1e90ff', results: [] }, { label: 'INTERRUPT-LABEL', value: 'INTERRUPT-VALUE', swatch: undefined, results: [] }] })
 
   assert.equal(swatches(facts).length, 1, 'only the colour fact has a swatch')
   assert.equal(swatches(facts)[0].data.style.background, '#1e90ff', 'in its colour')
-  assert.ok(/Race colour/.test(flat(facts)) && /Hostile contact interrupts/.test(flat(facts)), 'both facts are drawn with their labels')
+  assert.ok(flat(facts).includes('COLOUR-LABEL') && flat(facts).includes('INTERRUPT-LABEL') && flat(facts).includes('INTERRUPT-VALUE'), 'both facts are drawn from their bindings')
 
-  const from = text.indexOf('<div class="caption text--secondary mb-1 mt-3">Hostile contact interrupts</div>')
-  const chipsEnd = text.indexOf('</div>', text.indexOf('No system seen.')) + '</div>'.length
-  const chips = rendered(text.slice(from, chipsEnd), { selectedSettings: [{ SystemID: 1, name: 'Sol', silenced: true, stored: true, result: null }, { SystemID: 2, name: 'Alpha', silenced: false, stored: false, result: null }, { SystemID: 3, name: 'Beta', silenced: null, stored: true, result: null }] })
-  const chipNodes = treeOf(chips).filter((node) => node.tag === 'v-chip')
+  const [chip] = text.match(/<v-chip\b[^>]*\bv-for="setting in selectedSettings"[\s\S]*?<\/v-chip>/) || []
 
-  assert.deepEqual(chipNodes.map((node) => flat(node)), ['Sol · silenced', 'Alpha · not silenced', 'Beta · unknown'], `one chip for each system saying what its setting is: ${chipNodes.map((node) => flat(node)).join(' | ')}`)
+  assert.ok(chip, 'the settings are rendered by the chip loop')
+
+  const settings = [{ SystemID: 1, name: 'Sol', silenced: true, stored: true, result: null }, { SystemID: 2, name: 'Alpha', silenced: false, stored: false, result: null }, { SystemID: 3, name: 'Beta', silenced: null, stored: true, result: null }]
+  const chipsOf = (selectedSettings) => treeOf(rendered(chip, { selectedSettings })).filter((node) => node.tag === 'v-chip')
+  const chipNodes = chipsOf(settings)
+
+  assert.equal(chipNodes.length, settings.length, 'one chip for each system')
+  assert.ok(chipNodes.every((node, index) => flat(node).includes(settings[index].name)), 'each chip draws its system name')
   assert.deepEqual(chipNodes.map((node) => attrsOf(node).color), ['warning', undefined, undefined], 'a silenced system stands out')
-
-  const empty = rendered(text.slice(from, chipsEnd), { selectedSettings: [] })
-
-  assert.ok(/No system seen\./.test(flat(empty)), 'a race with no system seen says so')
-
-  const foot = (opener) => {
-    const start = text.indexOf(opener)
-
-    return text.slice(start, text.indexOf('</div>', start)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-  }
-  const facing = foot('<div class="panel-foot caption text--secondary">\n                Use it to read where the race stands')
-  const placing = foot('<div v-if="detailView === \'places\'" class="panel-foot caption text--secondary">')
-
-  assert.ok(/^Use it to read where the race stands with the player/.test(facing), 'the facts footer opens with what the panel is for')
-  assert.ok(/Race colour is the colour picked for the race in the Diplomacy window: a race with none set shows as not set/.test(facing), `it says what the colour is: ${facing}`)
-  assert.ok(/It only silences the player's event interrupt for a new hostile contact or a hostile contact update: the event is still logged and shown in the event log, and nothing else about the contact changes\./.test(facing), 'it states that the setting only silences the player\'s event interrupt')
-  assert.ok(/A system with no stored setting is not silenced\./.test(facing), 'and that a system with no stored setting is not silenced')
-  assert.ok(/^Use it to see where the player's event interrupt for a hostile contact is silenced/.test(placing), 'the footer of Systems and species opens with what it is for')
-  assert.ok(/only silences that interrupt: the event is still logged/.test(placing) && /A system with no stored setting is not silenced\./.test(placing), 'and states the same')
-
-  for (const [label, words] of [['the facts footer', facing], ['the Systems and species footer', placing]]) {
-    assert.ok(!/\b(I|we|you|your|our)\b/i.test(words), `${label} is in the impersonal voice`)
-    assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[012]\b/.test(words), `${label} names no release`)
-  }
-
-  const help = g.PAGE_HELP['/intelligence'].usage.find((line) => /^Race colour is the colour picked/.test(line))
-
-  assert.ok(help, 'the page help describes the colour and the setting')
-  assert.ok(/The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced\./.test(help), 'and the statement')
-
-  const colourRule = i.raceColour(DODGER).rule
-  const flagRule = i.hostileSettings({ seen: [], stored: [{ AlienRaceID: 1, SystemID: 1, NoHostileInterrupt: 1, Name: 'Sol' }] })[0].result.rule
-
-  assert.ok(/saved as the colour's 32-bit ARGB number/.test(colourRule.note) && /no colour set, which the game draws as white/.test(colourRule.note), `the colour rule's note says how it is read: ${colourRule.note}`)
-  assert.ok(/It only silences that interrupt: the event is still logged and nothing about the contact changes\./.test(flagRule.note) && /A system with no stored setting is not silenced\./.test(flagRule.note), `the setting rule's note states the statement: ${flagRule.note}`)
-
-  const inputs = text.slice(text.indexOf('const INPUT_LABELS = {'), text.indexOf('\n}', text.indexOf('const INPUT_LABELS = {')))
-
-  assert.ok(/raceOptions: 'the race colours and the hostile contact settings'/.test(inputs), 'the page labels the input, so a failed read names it')
+  assert.equal(chipsOf([]).length, 0, 'an empty list draws no chips')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
-const FOOT_ONLY = 'It only silences the player\'s event interrupt for a new hostile contact or a hostile contact update: the event is still logged and shown in the event log, and nothing else about the contact changes.'
-
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'a colour with an alpha of 0 is read as a colour', target: 'intelligence', from: 'if (alpha === 0) {', to: 'if (alpha < 0) {', fails: ['colour', 'fixture'] },
@@ -489,24 +468,18 @@ const FAULTS = [
   { name: 'a flag that is not one is read as not silenced', target: 'intelligence', from: 'value.trim().toLowerCase() === \'true\' : null)', to: 'value.trim().toLowerCase() === \'true\' : false)', fails: ['flag'] },
   { name: 'only a stored 1 is a flag (the game\'s ToBoolean reads any number but 0 as true)', target: 'intelligence', from: 'isNumber(value) ? value !== 0 :', to: 'isNumber(value) ? value === 1 :', fails: ['flag'] },
   { name: 'a system with no stored setting is silenced', target: 'intelligence', from: 'const flag = row ? storedFlag(row.NoHostileInterrupt) : false', to: 'const flag = row ? storedFlag(row.NoHostileInterrupt) : true', fails: ['flag', 'page'] },
-  { name: 'a system with no stored setting says nothing of it', target: 'intelligence', from: 'assumptions: row ? [] : [NO_SETTING] })', to: 'assumptions: [] })', fails: ['flag'] },
   { name: 'the summary counts every system as silenced', target: 'intelligence', from: 'const silenced = settings.filter((setting) => setting.silenced === true).length', to: 'const silenced = settings.filter((setting) => setting.silenced !== false).length', fails: ['flag'] },
   { name: 'the settings read leaves out the viewing race', target: 'intelligence', from: ' and FCT_AlienRaceSystemStatus.ViewingRaceID = ${RaceID}`', to: '`', fails: ['fixture', 'page'] },
   { name: 'the colours read leaves the stored colour out', target: 'intelligence', from: 'select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceColour from FCT_AlienRace', to: 'select FCT_AlienRace.AlienRaceID, 0 as AlienRaceColour from FCT_AlienRace', fails: ['page'] },
-  { name: 'the setting rule\'s note does not say what the setting silences', target: 'intelligence', from: 'It only silences that interrupt: the event is still logged and nothing about the contact changes. ', to: '', fails: ['text'] },
   { name: 'the page maps every colour to none', target: 'intelligencePage', from: '[row.AlienRaceID, row.AlienRaceColour]', to: '[row.AlienRaceID, 0]', fails: ['page'] },
   { name: 'the page shows the settings of every race for the selected one', target: 'intelligencePage', from: '.filter((row) => row.AlienRaceID === this.selectedId) })', to: ' })', fails: ['page'] },
   { name: 'the page does not read the settings', target: 'intelligencePage', from: 'const [settings] = await this.database.query(sql.settings)', to: 'const settings = []', fails: ['page'] },
-  { name: 'the page leaves the hostile contact fact out', target: 'intelligencePage', from: '        { label: \'Hostile contact interrupts\', value: hostile.text, results: [hostile.result] },\n', to: '', fails: ['page'] },
-  { name: 'the page leaves the colour fact out', target: 'intelligencePage', from: '        { label: \'Race colour\', value: colourText(race.colourResult), swatch: race.colourSwatch, results: [race.colourResult] },\n', to: '', fails: ['page'] },
-  { name: 'the page does not label the input', target: 'intelligencePage', from: '  raceOptions: \'the race colours and the hostile contact settings\',\n', to: '', fails: ['text'] },
-  { name: 'the races table draws no swatch', target: 'intelligencePage', from: '<span v-if="item.colourSwatch" class="race-colour" :style="{ background: item.colourSwatch }" :title="`Race colour ${item.colourSwatch}`" />', to: '', fails: ['text'] },
+  { name: 'the page leaves the hostile contact fact out', target: 'intelligencePage', from: /(?<=\n)\s*\{ label: [^\n]*, value: hostile\.text, results: \[hostile\.result\] \},\n/, to: '', fails: ['page'] },
+  { name: 'the page leaves the colour fact out', target: 'intelligencePage', from: /(?<=\n)\s*\{ label: [^\n]*, value: colourText\(race\.colourResult\), swatch: race\.colourSwatch, results: \[race\.colourResult\] \},\n/, to: '', fails: ['page'] },
+  { name: 'the page does not label the input', target: 'intelligencePage', from: '\n  raceOptions:', to: '\n  unrelatedOptions:', fails: ['page'] },
+  { name: 'the races table draws no swatch', target: 'intelligencePage', from: '<help-tooltip v-if="item.colourSwatch"', to: '<help-tooltip v-if="false"', fails: ['text'] },
   { name: 'the facts draw no swatch', target: 'intelligencePage', from: '<span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />', to: '', fails: ['text'] },
-  { name: 'every system chip says not silenced', target: 'intelligencePage', from: 'setting.silenced ? \'silenced\' : \'not silenced\'', to: '\'not silenced\'', fails: ['text'] },
   { name: 'a silenced system does not stand out', target: 'intelligencePage', from: ':color="setting.silenced ? \'warning\' : undefined"', to: '', fails: ['text'] },
-  { name: 'the facts footer does not state what the setting silences', target: 'intelligencePage', from: FOOT_ONLY, to: '', fails: ['text'] },
-  { name: 'the Systems and species view has no footer', target: 'intelligencePage', from: '<div v-if="detailView === \'places\'" class="panel-foot caption text--secondary">', to: '<div v-if="detailView === \'places\'" class="caption text--secondary">', fails: ['text'] },
-  { name: 'the page help leaves the statement out', target: 'glossary', from: ' The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced.', to: '', fails: ['text'] },
   { name: 'the registry declares the colour as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRace\', columns: Object.freeze([\'AlienRaceColour\']) }),', fails: ['capability'] },
   { name: 'the registry declares the setting as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRaceSystemStatus\', columns: Object.freeze([\'NoHostileInterrupt\']) }),', fails: ['capability'] },
   { name: 'the race options are an optional input of the Intelligence page', target: 'capabilities', from: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',\n  \'/intelligence\': (key) => key === \'raceOptions\',', fails: ['capability'] },

@@ -31,7 +31,7 @@ export const loadSelection = async (database, GameID, RaceID) => {
 }
 
 // What kind of empire a race is: a player's, an ordinary NPR empire, or one of the game's special factions.
-export const empireKind = ({ NPR, SpecialNPRID }) => {
+const empireKind = ({ NPR, SpecialNPRID }) => {
   const special = toNumber(SpecialNPRID)
 
   if (!toBoolean(NPR)) {

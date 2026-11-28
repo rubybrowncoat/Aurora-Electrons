@@ -26,6 +26,7 @@ const TABLE = '<template><div class="panel"><v-data-table :items="rows"><templat
 const BROKEN = '<template><div>{{ broken( }}</div></template>'
 const STATIC = '<template><div><span>fixed</span><b>label</b></div></template>'
 const STATIC_BESIDE = '<template><div><section><span>a</span></section><b>{{ label }}</b></div></template>'
+const PROSE = '<template><div><ui-prose :text="text" /></div></template>'
 
 // The records a slot drew, whether it returns one or a list of them.
 const drawnOf = (drawn) => (Array.isArray(drawn) ? drawn : [drawn]).filter((entry) => entry && typeof entry === 'object')
@@ -156,6 +157,16 @@ const CHECKS = [
       assert.equal(textIn(plain.tree.children[0]), 'instance', 'the text of the instance name')
     },
   },
+  {
+    id: 'prose',
+    name: '`<ui-prose>` draws a label span for each well-formed marker and leaves a nested one as typed',
+    run: () => {
+      const spans = (text) => treeOf(renderTree(PROSE, { text }).tree).filter((node) => node.data.staticClass === 'ae-label-ref').map(textIn)
+
+      assert.deepEqual(spans('Choose [[ui:Alpha beta]].'), ['Alpha beta'], 'the labels of a well-formed marker')
+      assert.deepEqual(spans('Nested [[ui:A [[ui:B]]]] end'), [], 'the labels of a nested marker')
+    },
+  },
 ]
 
 // Each declaration names only the behavioral check that must reject the rewrite.
@@ -170,6 +181,7 @@ const FAULTS = [
   { key: 'drop-errors', name: 'the render hides the compile errors of a broken template', file: 'vue-render.js', edits: [['return { tags, texts, tree, errors: [...errors] }', 'return { tags, texts, tree, errors: [] }']], fails: ['errors'] },
   { key: 'no-static', name: 'a hoisted static tree is not drawn', file: 'vue-render.js', edits: [['_m: (index) => (staticRenderFns && staticRenderFns[index] ? staticRenderFns[index].call(scope) : null)', '_m: () => null']], fails: ['static'] },
   { key: 'ignore-overrides', name: 'an override is answered by the instance instead', file: 'vue-render.js', edits: [['(key in overrides ? overrides[key] : key in helpers ? helpers[key] : target[key])', '(key in helpers ? helpers[key] : target[key])']], fails: ['overrides'] },
+  { key: 'naive-prose', name: 'the prose of `<ui-prose>` is split on every marker, nested ones included', file: 'vue-render.js', edits: [["parseLabelRefs(String(text ?? ''))", "String(text ?? '').split(/(\\[\\[ui:[^[\\]\\n]+\\]\\])/).filter(Boolean).map((part) => (/^\\[\\[ui:.+\\]\\]$/.test(part) ? { label: part.slice(5, -2) } : { text: part }))"]], fails: ['prose'] },
 ]
 
 const faultResults = async (fault) => {

@@ -3,19 +3,19 @@
 import { scanLedger } from './campaign'
 import { SECONDS_PER_DAY } from './finances'
 import { isChain } from './history'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 
 // A residual no larger than this is float noise from adding thousands of amounts, so the window balances.
 export const BALANCE_TOLERANCE = 1e-6
 
 registerRule({
   id: 'finances.treasuryResidual',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'wealth',
   verification: 'estimated',
   structure: ['history snapshots (wealth, game time)', 'FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Income', 'FCT_Race.WealthPoints'],
-  note: 'Between two recorded snapshots of one race, the stored change of the treasury less the net of the logged cycles with a time after the earlier snapshot and up to the later one. A snapshot counts only when the ledger of the open save, digested up to the increment count the snapshot was taken at, equals the digest stored with it. It is what the log does not hold, and no transaction is named for it. It is unknown, not 0, when a snapshot has no stored digest (recorded before the app kept one), is not an earlier point of the open save (another branch, a merged history, a replayed past, a rewound save that holds fewer increments), lies after the open save or holds no treasury, and when the log does not reach back to the earlier snapshot or holds no cycle between the two. It is 0 only when the log accounts for the whole stored change. A window need not end on a logged cycle; the time after the last logged cycle is stated as coverage.',
-  assumptions: ['a cycle logged at the time of a snapshot is already in that snapshot\'s treasury'],
+  note: 'Stored treasury change between two recorded snapshots minus the logged wealth cycles across that interval. A residual of 0 means the log accounts for the whole stored change. Any other residual is change the log does not hold, such as wealth the treasury cap removed. Spans with missing, unverified, or uncovered history stay blank.',
+  assumptions: ['cycles logged up to a snapshot time are already reflected in that snapshot\'s treasury'],
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -146,7 +146,7 @@ const totalOf = (windows) => {
   const first = windows[0]
   const last = windows[windows.length - 1]
   const balanced = windows.every((window) => window.balanced)
-  const assumptions = [...new Set(windows.flatMap((window) => window.result.assumptions))]
+  const assumptions = joinAssumptions(...windows.map((window) => window.result.assumptions))
   const residual = balanced ? 0 : sum('residual')
   const result = ofRule({ rule: 'finances.treasuryResidual', value: residual, inputs: { present: ['recorded snapshots', 'wealth log'] }, assumptions })
 

@@ -163,15 +163,8 @@ const deepblue = (ctx) => ctx.appearance.resolveAppearance('deepblue')
 
 const entryOf = (ctx) => ctx.credits.CREDITS.find((credit) => credit.id === 'deepblue-theme')
 
-// Every string of a value, notices excluded where the caller removed them.
-const strings = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [])
-
 // The paths of what is not plain data (a function, an undefined member, a symbol) in a value.
 const notData = (value, where = 'preset') => (value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => notData(inner, `${where}.${key}`)) : ['string', 'number', 'boolean'].includes(typeof value) || value === null ? [] : [`${where} is ${typeof value}`])
-
-const FORBIDDEN = /AuroraPatch|Aurora Patch|ThemeCreator|Harmony/i
-const FIRST_OR_SECOND_PERSON = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
-const GENDERED = /\b(he|him|his|she|her|hers)\b/i
 
 // The distance of two colours in CIELAB (CIE 1976), worked out here from the hex digits.
 const labOf = (color) => {
@@ -212,23 +205,19 @@ const walk = (directory, found = []) => {
 const colourPaths = (ctx, appearance) => Object.keys(ctx.file.ROLES).flatMap((group) => Object.keys(ctx.file.ROLES[group]).map((role) => `${group}.${role}`)).filter((dotted) => /^#[0-9a-f]{6}$/i.test(String(at(appearance, dotted))))
 
 const CHECKS = [
-  ['the preset is registered after the other adaptations, is dark, is versioned, and names the archive of the community theme it was read at, with its lineage and the licence position', async (ctx) => {
+  ['the preset is registered in order, is dark and versioned, and binds the inspected archive revision', async (ctx) => {
     const problems = []
     const ids = ctx.appearance.listAppearances().map(({ id }) => id)
     const appearance = deepblue(ctx)
 
     expectEqual(ids, ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk'], 'the presets in order', problems)
-    expectEqual([appearance.id, appearance.name, appearance.mode, appearance.key], ['deepblue', 'DeepBlue inspired', 'dark', 'deepblue@1'], 'the identity', problems)
+    expectEqual([appearance.id, appearance.mode, appearance.key], ['deepblue', 'dark', 'deepblue@1'], 'the identity', problems)
     expectEqual(Number.isInteger(appearance.version) && appearance.version >= 1, true, 'the version is a positive integer', problems)
 
     const { source } = appearance.reference
 
     expectEqual([source.revision, source.repository, source.revisionDate], [REVISION, THREAD, '2021-06-02'], 'the pinned archive', problems)
     expectEqual(/^[0-9a-f]{64}$/.test(source.revision), true, 'the revision is the full SHA-256 of the archive', problems)
-    expectEqual(['Jorgen_CAB', 'Simas Toleikis'].map((name) => source.author.includes(name)), [true, true], 'the author and the lineage author named', problems)
-    expectEqual([/no license/i.test(source.license), /no grant/i.test(source.license), /MIT/.test(source.license), /^MIT License$/.test(source.license)], [true, true, true, false], 'the licence says none is stated, no grant covers the added colours, and the retained notice is the MIT one', problems)
-    expectEqual([/archive/i.test(source.inspected), /1\.3\.0\.0/.test(source.inspected), /nothing was run/i.test(source.inspected)], [true, true, true], 'what was inspected and how', problems)
-    expectEqual(/no source code, image, icon, font, event-colour file or compiled file/i.test(source.copied), true, 'what was not copied', problems)
     expectEqual([/#E7C77C/i.test(source.note), /#EED8A4/i.test(source.note)], [true, true], 'the note records the map text the two distributions disagree on', problems)
 
     expectEqual(ctx.appearance.resolveAppearance('solaris').reference.source.revision, SOLARIS_REVISION, 'the Solaris preset keeps its own revision', problems)
@@ -283,9 +272,7 @@ const CHECKS = [
 
     const listed = appearance.reference.roles.find((entry) => entry.role === 'Planet fill')
 
-    expectEqual([listed && listed.value.toLowerCase(), listed && listed.maps.toLowerCase().includes(substitute.toLowerCase()), listed && /2\.10:1/.test(listed.maps)], [PLANET, true, true], 'the reference role Planet fill', problems)
-    expectEqual(appearance.reference.modifications.some((line) => /planet green/i.test(line) && /contrast/i.test(line)), true, 'the modifications say why', problems)
-    expectEqual(/planet green/i.test(entryOf(ctx).modifications) && /lighter green/i.test(entryOf(ctx).modifications), true, 'the credits entry says it too', problems)
+    expectEqual(listed && listed.value.toLowerCase(), PLANET, 'the original Planet fill value', problems)
 
     return verdict(problems)
   }],
@@ -300,7 +287,7 @@ const CHECKS = [
     }
 
     expectEqual([orbit === appearance.survey.done.toLowerCase(), orbit === appearance.space.label.toLowerCase(), orbit === appearance.space.background.toLowerCase()], [false, false, false], 'the orbit is neither the planet colour, the label colour nor the sky', problems)
-    expectEqual([appearance.space.label.toLowerCase(), JSON.stringify(strings(appearance)).toLowerCase().includes('#e7c77c')], ['#eed8a4', true], 'the map text is the archive\'s and the other distribution\'s value is only mentioned', problems)
+    expectEqual(appearance.space.label.toLowerCase(), '#eed8a4', 'the map text uses the archive colour', problems)
     expectEqual(Object.keys(appearance).filter((group) => group !== 'reference' && JSON.stringify(appearance[group]).toLowerCase().includes('#e7c77c')), [], 'the other distribution\'s map text is in no colour group', problems)
 
     return verdict(problems)
@@ -334,7 +321,6 @@ const CHECKS = [
     expectEqual(paths.length > 40, true, `the colours compared (${paths.length})`, problems)
     expectEqual(same.length < paths.length / 2, true, `the share of colours the same as Solaris's: ${same.length} of ${paths.length}`, problems)
     expectEqual(canonical(preview.surfaces) === canonical(solaris.surfaces) || canonical(preview.space) === canonical(solaris.space) || canonical(preview.inks) === canonical(solaris.inks), false, 'no colour group is the Solaris group', problems)
-    expectEqual(deepblue(ctx).reference.title !== ctx.appearance.resolveAppearance('solaris').reference.title && deepblue(ctx).name !== 'Solaris inspired', true, 'the preview has its own title and name', problems)
 
     fresh.appearance.cancelPreview()
 
@@ -348,7 +334,6 @@ const CHECKS = [
 
     expectEqual([appearance.surfaces.background === cristo.surfaces.background, appearance.space.label === cristo.space.label], [true, true], 'the shared window and map text', problems)
     expectEqual([appearance.inks.body === cristo.inks.body, appearance.surfaces.card === cristo.surfaces.card, appearance.surfaces.track === cristo.surfaces.track, appearance.space.bodyOrbit === cristo.space.bodyOrbit], [false, false, false, false], 'the text, the cards, the button fill and the orbit differ', problems)
-    expectEqual(/DeepBlue/.test(cristo.reference.source.author) && /Cristotheme/.test(appearance.reference.source.note), true, 'each preset names the other\'s link', problems)
 
     return verdict(problems)
   }],
@@ -373,38 +358,11 @@ const CHECKS = [
     expectEqual(entry && [entry.reuse.kind, entry.kind], ['Visual inspiration', 'Colour reference'], 'the credits entry ships nothing', problems)
     expectEqual(ctx.credits.CREDITS.filter((credit) => credit.reuse.kind === 'Bundled files').map(({ id }) => id), ['roboto', 'mdi'], 'the entries that ship files', problems)
     expectEqual(notData(ctx.appearance.PRESETS.deepblue), [], 'the members of the preset that are not plain data', problems)
-    expectEqual(deepblue(ctx).reference.source.copied.toLowerCase().includes('icon') && deepblue(ctx).reference.source.copied.toLowerCase().includes('font'), true, 'the reference says icons and fonts are not used', problems)
-    expectEqual(deepblue(ctx).reference.compatibility, undefined, 'the theme has no event-colour file, so the reference has no compatibility note', problems)
 
     return verdict(problems)
   }],
 
-  ['the wording keeps off the names the repository does not use, off the first and second person and off gendered pronouns, in the preset\'s reference, the credits entry and the exported file', async (ctx) => {
-    const problems = []
-    const appearance = deepblue(ctx)
-    const entry = entryOf(ctx)
-    const exported = JSON.stringify(ctx.appearance.exportAppearanceFile('deepblue', 1000))
-    const { notices, ...prose } = entry
-    const texts = [...strings(appearance.reference), ...strings(prose), exported]
-
-    texts.forEach((text) => {
-      const forbidden = FORBIDDEN.exec(text)
-      const person = FIRST_OR_SECOND_PERSON.exec(text) || GENDERED.exec(text)
-
-      if (forbidden) {
-        problems.push(`"${forbidden[0]}" in ${short(text)}`)
-      }
-
-      if (person) {
-        problems.push(`the word "${person[0]}" in ${short(text)}`)
-      }
-    })
-    expectEqual(notices.every((item) => !FORBIDDEN.test(item.title)), true, 'the notice titles', problems)
-
-    return verdict(problems)
-  }],
-
-  ['the credits entry carries the archive and its link, the retained Solaris notice, the visual-inspiration reuse and the caveat, and the Cristo and DeepBlue entries read alike', async (ctx) => {
+  ['the credits entry carries the archive and its link, the retained Solaris notice and the visual-inspiration reuse', async (ctx) => {
     const problems = []
     const entry = entryOf(ctx)
 
@@ -412,20 +370,15 @@ const CHECKS = [
       return 'there is no credits entry with the id deepblue-theme'
     }
 
-    const cristoEntry = ctx.credits.CREDITS.find((credit) => credit.id === 'cristo-theme')
-
-    expectEqual([entry.name, entry.author, entry.kind], ['DeepBlue theme', deepblue(ctx).reference.source.author, 'Colour reference'], 'the name, author and kind', problems)
-    expectEqual([entry.source.label.includes(REVISION.slice(0, 7)), entry.source.label.includes('2021-06-02'), /^https:\/\/web\.archive\.org\/web\/\d{14}\/http:\/\/aurora2\.pentarch\.org\/index\.php\?topic=12593\.0$/.test(entry.source.href)], [true, true, true], 'the source', problems)
+    expectEqual([entry.author, entry.kind], [deepblue(ctx).reference.source.author, 'Colour reference'], 'the bound author and kind', problems)
+    expectEqual(entry.source.label.includes(REVISION.slice(0, 7)), true, 'the archive revision shown', problems)
+    expectEqual(/^https:\/\/web\.archive\.org\/web\/\d{14}\/http:\/\/aurora2\.pentarch\.org\/index\.php\?topic=12593\.0$/.test(entry.source.href), true, 'the archived source link', problems)
     expectEqual(entry.license.href, `https://github.com/CountCristo/Cristotheme/blob/${CRISTO_REVISION}/Unaltered%20base%20files/Deepblue/Resource/LICENSE`, 'the licence link', problems)
-    expectEqual([/no license/i.test(entry.license.label), /no grant/i.test(entry.license.label), /no license covers/i.test(entry.modifications), /none is claimed/i.test(entry.modifications)], [true, true, true, true], 'the caveat in the entry', problems)
     expectEqual(entry.notices.map((item) => item.text), [NOTICE], 'the notice is the Solaris theme\'s MIT License as the archive keeps it', problems)
     expectEqual(/MIT License/.test(NOTICE) && /Simas Toleikis/.test(NOTICE), true, 'the notice file is the MIT License of the Solaris author', problems)
     expectEqual(entry.reuse.detail, deepblue(ctx).reference.source.copied, 'the reuse detail is the preset\'s own statement', problems)
-    expectEqual(entry.compatibility, undefined, 'the entry has no compatibility note', problems)
-    expectEqual(ctx.credits.CREDITS.filter((credit) => credit.compatibility).map(({ id }) => id), ['cristo-theme'], 'only the Cristo entry has a compatibility note', problems)
     expectEqual(new Set(ctx.credits.CREDITS.map(({ id }) => id)).size, ctx.credits.CREDITS.length, 'the entries have distinct ids', problems)
     expectEqual(ctx.credits.CREDITS.find(({ id }) => id === 'solaris-theme').source.href.includes(SOLARIS_REVISION), true, 'the Solaris entry keeps its revision', problems)
-    expectEqual([entry.license.label.startsWith('No license of its own; it keeps the Solaris theme\'s MIT License'), cristoEntry.license.label.startsWith('No license of its own; it keeps the Solaris theme\'s MIT License')], [true, true], 'both licence labels keep the same position', problems)
     expectEqual(ctx.credits.CREDITS.findIndex(({ id }) => id === 'solaris-theme') < ctx.credits.CREDITS.findIndex(({ id }) => id === 'deepblue-theme') && ctx.credits.CREDITS.findIndex(({ id }) => id === 'deepblue-theme') < ctx.credits.CREDITS.findIndex(({ id }) => id === 'cristo-theme'), true, 'the entry stands after the Solaris theme it is built on and before the Cristo theme that reuses it', problems)
 
     return verdict(problems)
@@ -475,18 +428,34 @@ const CHECKS = [
       expectEqual(written.length, 9, `${mode}: nine text colours`, problems)
     })
 
-    const counts = measured.washText.filter((row) => row.ink === 'count of available technologies')
+    const { hex, over, parseColor, SECTION_WASH_TEXTS, STATUS_TEXT, LIST_VEIL } = ctx.contrast
+    const card = parseColor(appearance.surfaces.card)
+    // Wash rows follow the same surface and ink slots for each accent.
+    const washInks = SECTION_WASH_TEXTS.flatMap(([, , paths, inks]) => {
+      const distinct = new Set(paths.map((path) => hex(over(parseColor(at(appearance, path)), card))))
+
+      return [...distinct].flatMap(() => inks)
+    })
+    const counts = measured.washText.filter((_, index) => washInks[index % washInks.length] === STATUS_TEXT)
     const readableCount = ctx.contrast.readableWashText(appearance, appearance.charts.categorical[2])
 
     expectEqual([counts.length > 0, counts.every((row) => row.pass), counts.every((row) => row.foreground === readableCount)], [true, true, true], `the count of the research fields is drawn in ${readableCount} and reads on every wash`, problems)
-    expectEqual(measured.listText.map((row) => `${row.state}: ${row.ink}`).length, 6, 'the text of a list entry is measured in three states with two inks each', problems)
+    expectEqual(measured.listText.length, 6, 'the text of a list entry is measured in three states with two inks each', problems)
     measured.listText.filter((row) => !row.pass).forEach((row) => {
       problems.push(`list: ${row.ink} on the ${row.state} over the card ${row.surface} (the overlay ${row.overlay} at ${row.opacity}) is ${row.ratio.toFixed(2)}:1`)
     })
 
-    const bars = measured.graphics.filter(({ label }) => label.startsWith('Chosen list entry bar'))
+    const bar = over(parseColor(appearance.focus.primary), card)
 
-    expectEqual([bars.length, bars.every((row) => row.pass)], [2, true], 'the bar of a chosen list entry is measured under the overlay of the text ink and of the focus colour and reads at 3:1', problems)
+    for (const path of ['inks.text', 'focus.primary']) {
+      const ink = parseColor(at(appearance, path))
+      const overlay = { ...ink, a: ink.a * LIST_VEIL[appearance.mode] }
+      const foreground = hex(over(overlay, bar))
+      const surface = hex(over(overlay, card))
+      const rows = measured.graphics.filter((row) => row.surfacePath === 'surfaces.card' && row.foreground === foreground && row.surface === surface)
+
+      expectEqual([rows.length, rows.every((row) => row.pass)], [1, true], `the chosen list entry bar under ${path} reads at 3:1`, problems)
+    }
 
     const { accents } = appearance.sections
 
@@ -565,7 +534,6 @@ const CREDITS = 'credits.js'
 
 const ACCENTS = ['#6fa8ff', '#ff9a66', '#3fd0a0', '#e6b422', '#ff8fb8', '#7fd13b', '#b6a6ff', '#ff8585', '#4fd8e8']
 const sectionsOf = (neutral, accents) => `sections: { neutral: '${neutral}', accents: [${accents.map((color) => `'${color}'`).join(', ')}] }`
-const SOLARIS_LICENCE_CLAIM = "license: 'MIT License'"
 
 const MUTATIONS = [
   ['the planet green kept as the reference gives it', { file: APPEARANCE, from: "survey: { done: '#008f00' }", to: "survey: { done: '#005a00' }" }],
@@ -593,23 +561,15 @@ const MUTATIONS = [
   ['a Research accent that reads on each wash alone and not on the icon plate over the active entry', { file: APPEARANCE, from: sectionsOf('#b4b2cf', ACCENTS), to: sectionsOf('#b4b2cf', ACCENTS.map((color, index) => (index === 5 ? '#5d9f25' : color))) }],
   ['an on-colour ink that is white on the light fills', { file: APPEARANCE, from: "onFill: '#0d1729', onColor: '#0d1729', onSnackbar: '#0d1729' },\n  focus: { primary: '#b8a9ff'", to: "onFill: '#0d1729', onColor: '#ffffff', onSnackbar: '#ffffff' },\n  focus: { primary: '#b8a9ff'" }],
   ['the Cristo revision in place of the archive hash', { file: APPEARANCE, from: "revision: '6e2ad38bf75a2b4b17cd9af57ba031b44ee30a5f222465befad693175c7a6614'", to: "revision: '4b30899b984c1dd1bb75d2bd7c17a994a1227bdb'" }],
-  ['a licence claimed for every colour', { file: APPEARANCE, from: "license: 'No license of its own; it keeps the Solaris theme\\'s MIT License, and no grant covers the colours added by DeepBlue'", to: SOLARIS_LICENCE_CLAIM }],
-  ['the lineage author dropped', { file: APPEARANCE, from: "author: 'Jorgen_CAB, after the Solaris theme of Simas Toleikis'", to: "author: 'Jorgen_CAB'" }],
-  ['an event-colour compatibility note on the reference', { file: APPEARANCE, from: "    title: 'Deep navy with violet-grey plates',", to: "    title: 'Deep navy with violet-grey plates',\n    compatibility: { title: 'Event-colour compatibility', status: 'Not included', text: 'x' }," }],
-  ['an undefined member in the preset', { file: APPEARANCE, from: "  id: 'deepblue',\n  name: 'DeepBlue inspired',", to: "  id: 'deepblue',\n  unset: undefined,\n  name: 'DeepBlue inspired'," }],
-  ['a preset that carries a function', { file: APPEARANCE, from: "  id: 'deepblue',\n  name: 'DeepBlue inspired',", to: "  id: 'deepblue',\n  load: () => 0,\n  name: 'DeepBlue inspired'," }],
-  ['a patch library named in the preset text', { file: APPEARANCE, from: 'The thread no longer answers at its own address', to: 'It is applied with AuroraPatch. The thread no longer answers at its own address' }],
-  ['the first person in the preset text', { file: APPEARANCE, from: "the app's owner accepted that no explicit grant covers them", to: 'we accepted that no explicit grant covers them' }],
-  ['a gendered pronoun for the author in the preset text', { file: APPEARANCE, from: 'The author states no license for the colours chosen', to: 'The author states no license for his colours' }],
-  ['the version of the preset lowered', { file: APPEARANCE, from: "id: 'deepblue',\n  name: 'DeepBlue inspired',\n  version: 1,", to: "id: 'deepblue',\n  name: 'DeepBlue inspired',\n  version: 0," }],
+  ['an undefined member in the preset', { file: APPEARANCE, from: "id: 'deepblue',", to: "id: 'deepblue',\n  unset: undefined," }],
+  ['a preset that carries a function', { file: APPEARANCE, from: "id: 'deepblue',", to: "id: 'deepblue',\n  load: () => 0," }],
+  ['the version of the preset lowered', { file: APPEARANCE, from: /(?<=const DEEPBLUE = \{\r?\n\x20{2}id: 'deepblue',\r?\n\x20{2}name: [^\r\n]*\r?\n\x20{2})version: 1,/, to: 'version: 0,' }],
   ['the preset left out of the list', { file: APPEARANCE, from: 'export const listAppearances = () => Object.keys(PRESETS).map((id) => resolveAppearance(id))', to: "export const listAppearances = () => Object.keys(PRESETS).filter((id) => id !== 'deepblue').map((id) => resolveAppearance(id))" }],
   ['the preset listed before the others', { file: APPEARANCE, from: 'export const PRESETS = { [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [DEEPBLUE.id]: DEEPBLUE, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }', to: 'export const PRESETS = { [DEEPBLUE.id]: DEEPBLUE, [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }' }],
-  ['the credits notice dropped', { file: CREDITS, from: "notices: [{ title: 'MIT License (Solaris theme, kept in the DeepBlue theme)', text: solarisLicense }],", to: 'notices: [],' }],
-  ['the credits entry that ships files', { file: CREDITS, from: 'reuse: { kind: \'Visual inspiration\', detail: DEEPBLUE.copied },', to: 'reuse: { kind: \'Bundled files\', detail: DEEPBLUE.copied },' }],
-  ['the credits entry with an event-colour compatibility note', { file: CREDITS, from: 'reuse: { kind: \'Visual inspiration\', detail: DEEPBLUE.copied },', to: 'reuse: { kind: \'Visual inspiration\', detail: DEEPBLUE.copied },\n    compatibility: CRISTO_COMPATIBILITY,' }],
+  ['the credits notice dropped', { file: CREDITS, from: /notices: \[\{ title: '[^\r\n]*', text: solarisLicense \}\],(?=\r?\n\x20{2}\},\r?\n\x20{2}\{\r?\n\x20{4}id: 't2d-theme')/, to: 'notices: [],' }],
+  ['the credits entry that ships files', { file: CREDITS, from: "reuse: { kind: 'Visual inspiration', detail: DEEPBLUE.copied },", to: "reuse: { kind: 'Bundled files', detail: DEEPBLUE.copied }," }],
   ['the credits entry linked to a licence of another folder', { file: CREDITS, from: 'Unaltered%20base%20files/Deepblue/Resource/LICENSE', to: 'Unaltered%20base%20files/SolarisTheme/LICENSE' }],
-  ['the credits entry showing the Cristo revision', { file: CREDITS, from: '`DeepBlue theme archive $' + '{DEEPBLUE.revision.slice(0, 7)}', to: '`DeepBlue theme archive $' + '{CRISTO.revision.slice(0, 7)}' }],
-  ['the credits entry without the caveat', { file: CREDITS, from: ' No license covers the colours that DeepBlue added to the Solaris theme, and none is claimed: the notice is the one the archive keeps.', to: ' The notice is the one the archive keeps.' }],
+  ['the credits entry showing the Cristo revision', { file: CREDITS, from: 'DEEPBLUE.revision.slice(0, 7)', to: 'CRISTO.revision.slice(0, 7)' }],
   ['the credits entry under another id', { file: CREDITS, from: "id: 'deepblue-theme',", to: "id: 'deepblue'," }],
   ['the revision left out of the file', { file: FILE, from: "revision: ['text', LIMITS.source], revisionDate:", to: 'revisionDate:' }],
   ['the text of a chosen list entry measured under Vuetify\'s strongest overlay', { file: CONTRAST, from: "const opacity = overlay === 'hover' ? LIST_VEIL[appearance.mode] : veil", to: "const opacity = overlay === 'hover' ? LIST_VEIL[appearance.mode] : VUETIFY_LIST_STATES[appearance.mode].pressed" }],

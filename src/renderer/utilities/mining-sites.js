@@ -6,7 +6,7 @@ import { countText } from './math'
 import { wholeCapacity, withinOrbitalReach } from './minerals'
 import { registerRule, ruleSupports } from './provenance'
 
-const SITE_VERSIONS = ['3.2.x']
+const SITE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'miningSites.deposit',
@@ -14,7 +14,7 @@ registerRule({
   units: 'verdict',
   verification: 'confirmed',
   structure: ['FCT_SystemBodySurveys', 'FCT_MineralDeposit.Amount'],
-  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never mined, or exhausted: the save does not tell them apart). A body the race has not surveyed is unknown, not empty, and so is a deposit whose amount is not stored.',
+  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never had a deposit, or exhausted: the save does not tell them apart). A body the race has not surveyed is unknown, not empty, and so is a deposit whose amount is not stored.',
 })
 
 registerRule({
@@ -23,7 +23,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue, Workers, CivilianInstallation', 'FCT_Population.Efficiency, Population', 'FCT_SystemBody.RadiationLevel', 'FCT_Race.MineProduction'],
-  note: 'Mines with workers need a workforce (the colony\'s efficiency above 0), automated mines and civilian complexes do not; no mine produces without a deposit, with radiation of 10000 or more or at a race mine production of 0. Read from the game\'s mining rules, so the workforce and the radiation cut-off are unknown on a save whose game rules are not known (the stored radiation level stays readable). The migrated Galactic Shogunate save has 19 colonies with mines and none stands idle for these reasons, so those cases are worked on rows changed in memory.',
+  note: 'Mines with workers need a workforce (the colony\'s efficiency above 0), automated mines and civilian complexes do not; no mine produces without a deposit, with radiation of 10000 or more or at a race mine production of 0. Read from the game\'s mining rules, so the workforce and the radiation cut-off are unknown on a save whose game rules are not known (the stored radiation level stays readable).',
   assumptions: ['A colony\'s stored efficiency of 0 means its manned mines have no workers; a colony without efficiency stored and with no population has none either.'],
 })
 
@@ -33,7 +33,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_Fleet.Xcor, Ycor, AssignedPopulationID', 'FCT_Population.SystemBodyID', 'FCT_SystemBody.Xcor, Ycor, Radius', 'FCT_Race.MaximumOrbitalMiningDiameter, MineProduction', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew, MiningModules', 'FCT_ClassComponent', 'FCT_DamagedComponent'],
-  note: 'Orbital mining uses same-race colonies within strictly less than one coordinate unit on each axis, without a system restriction; saved orbit-body IDs do not select the site. A matching saved assignment is kept, otherwise an unassigned fleet can join a unique nearby colony. Unread fleet or colony coordinates leave every otherwise possible association unknown. The body must fit the orbital mining diameter limit and have a deposit; undamaged modules work at the crew share. The migrated fixture has no orbital miner, so distinguishing cases use planted rows.',
+  note: 'Orbital mining uses same-race colonies less than one coordinate unit away on each axis, without a system restriction; saved orbit-body IDs do not select the site. A matching saved assignment is kept, otherwise an unassigned fleet can join a unique nearby colony. Unread fleet or colony coordinates leave every otherwise possible association unknown. The body must fit the orbital mining diameter limit and have a deposit; undamaged modules work at the crew share.',
   assumptions: ['A fleet assigned to a colony that no longer exists is treated as unassigned.', 'Only fleets without move orders are judged; one with orders is moving or about to.', 'Saved positions and assignments are held fixed. Several coordinate-close colonies without a matching saved assignment leave the association unknown because the next colony-processing order is not stored.'],
 })
 
@@ -44,7 +44,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, Capital, SystemID, RaceID', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue, ConstructionValue, OrdnanceProductionValue, FighterProductionValue', 'FCT_MoveOrders.MoveActionID, PopulationID'],
   note: 'Minerals dug at a colony have an export set up in the save when its mass drivers point at a colony of the race in the same system that has drivers of its own, when a fleet has an order to load minerals at the colony, when a colony of the race in the same system with drivers points its own drivers at it (the colony has drivers too), or when they are used where they lie (the capital, or a colony with factories). A destination that is none, gone, the colony itself, another race\'s or in another system is no export, and neither is a colony without drivers at either end. A site with none is one with no export set up, not proof that no minerals leave it: a freighter can collect them without a stored order. A loading order shows that a haul is set up, not that it runs.',
-  assumptions: ['A colony that receives packets, the capital and a colony with factories use their minerals on the spot.', 'An order to load minerals, or to load or unload them to a reserve level, at the colony is a delivery path.'],
+  assumptions: ['a colony that receives packets, the capital and a colony with factories use their minerals on the spot', 'an order to load minerals, or to load or unload them to a reserve level, at the colony is a delivery path'],
 })
 
 // The orders that load minerals at a colony (load all, load a type, load when available, load until full, load or unload to a reserve level).

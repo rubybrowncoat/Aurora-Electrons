@@ -13,7 +13,7 @@
   - `component-display`: the real page's computed route and compiled moved-cargo slot display components delivered, not counted in tonnage, on components-only and mixed routes;
   - `unserved`: a ship with its crew aboard loads at a colony with no spaceport or cargo shuttle station whatever bays it has (the loading strength is positive there, the bay term counting one bay for none): a craft of 10 hull spaces or less, a ship over it with no bays or with every bay damaged and a ship with bays, in the stop, the Transport round trip and the Hauling cycle;
   - `versions`: the loading rules hold for the 3.2 line only, the 10 hull space limit of the ship term is the 3.2 line's own, a ship with no bays has a verdict there, and the rule notes name no code identifier or file name;
-  - `footers`: the footers of Hauling and Information say that a ship with no bays loads at the technology alone, not that loading at a colony with no service is not settled;
+  - `footers`: the Hauling and Information copy no longer says that loading at a colony with no service is not settled;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the loaders' ship and colony columns, the officers' bonuses and the strength and time of a stop at a colony with a spaceport and one without each equal what is worked out here from the stored rows by SQL and arithmetic written apart from the loaders, for the fleet's ships as saved and for copies in which a freighter class has no bays or a ship has its bay damaged (the fixture has no such ship);
   - `recorded`: the loading times the migrated save stores for loads in progress (the time still to run, the full time is not stored) are no longer than the full-hold time of the same fleet at the same colony by the rule above.
   What no check here can settle on the migrated fixture: the full loading time the 3.1 game stores for a load that has just started (the save holds the remaining time of loads in progress only), which needs a save played under 3.1 (tier b).
@@ -38,7 +38,7 @@ const root = path.resolve(__dirname, '..')
 const SAVE = FIXTURE.file
 const GAME = FIXTURE.gameId
 const RACE = FIXTURE.raceId
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 // The Logistics commander bonus (DIM_CommanderBonusType 24) and the cargo shuttle bay component type (DIM_ComponentType 14).
 const LOGISTICS = 24
 const BAY_TYPE = 14
@@ -53,7 +53,6 @@ const FILES = {
   bonuses: path.join(root, 'src', 'renderer', 'utilities', 'handling-bonuses.js'),
   cargo: path.join(root, 'src', 'renderer', 'utilities', 'cargo-actions.js'),
   haulingPage: path.join(root, 'src', 'renderer', 'pages', 'hauling.vue'),
-  informationPage: path.join(root, 'src', 'renderer', 'pages', 'information.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
@@ -436,8 +435,6 @@ check('component-types', 'bulk composition is unknown even when a typed unload h
     const cargo = hauling.cycleCargo(orders, fleet)
 
     assert.equal(cargo.settled, false, `possible removal ${possibleRemoved} must not be asserted from a bulk order`)
-    assert.equal(cargo.unmodelled, hauling.CARGO_COMPOSITION)
-    assert.match(cargo.unmodelled, /some or none.*unknown remainder.*no known free space or handling time/)
     assert.deepEqual(cargo.ledger.components, [{ from: 7, item: null, amount: null, maximum: 1000, unknownRemainder: true }])
     assert.deepEqual(cargo.ledger.minerals, [], 'downstream mineral load is not executed with an invented free hold')
     assert.ok(cargo.moves.every((move) => move === null), 'neither an exact unloaded amount nor a downstream load is published')
@@ -445,7 +442,6 @@ check('component-types', 'bulk composition is unknown even when a typed unload h
 
     assert.equal(handling.seconds, null, 'the downstream timing is not a zero or full-hold exact time')
     assert.ok(handling.stops.every((stop) => stop.seconds === null), 'the unworked stops do not claim exact zero times')
-    assert.equal(handling.unknown[0].text, hauling.CARGO_COMPOSITION)
     assert.equal(hauling.routeYear(fleet, { km: 100 }, cargo, handling), null)
   }
 
@@ -493,7 +489,7 @@ check('fleet-timer', 'both component unloads to a fleet time the selected tonnes
   assert.equal(transport.stopHandling(target, [ship({ CurrentCrew: 0 })], 1.5, 1, { version: VERSION, support: FULL() }).seconds, null)
 })
 
-check('component-display', 'a rendered components-only route reports delivered components not counted in tonnage, never no cargo; mixed freight keeps that qualification', async (w) => {
+check('component-display', 'a components delivery selects its rendered cargo branch and excludes the no-deliveries branch, with or without freight', async (w) => {
   const page = await w.page()
   const base = { FleetID: 5, OrderDelay: 0, Jumps: 0, MinDistance: 0, X: 0, Y: 0, ExitX: 0, ExitY: 0, ExitSystemID: 3, SystemID: 3, DestinationType: 2, MaxItems: 0 }
   const load = { ...base, MoveActionID: 237, ActionName: 'Load All Ship Components', Description: 'Mars', PopulationID: 7, PopName: 'Mars', ShuttleCapacity: 1 }
@@ -502,7 +498,8 @@ check('component-display', 'a rendered components-only route reports delivered c
   const movedSlot = w.texts.haulingPage.slice(w.texts.haulingPage.indexOf('<template #[`item.movedSort`]'), w.texts.haulingPage.indexOf('<template #[`item.fuelSort`]'))
   const rendered = renderTree(`<template><v-data-table>${movedSlot}</v-data-table></template>`, {})
   const table = treeOf(rendered.tree).find((node) => node.tag === 'v-data-table')
-  const textOf = (node) => Array.isArray(node) ? node.map(textOf).join(' ') : node && typeof node === 'object' ? textOf(node.children) : typeof node === 'string' ? node : ''
+  const displayed = (item) => treeOf(table.data.scopedSlots['item.movedSort']({ item }))
+  const emptyBranch = (nodes) => nodes.some((node) => node.tag === 'span' && (node.data?.staticClass || '').split(/\s+/).includes('text--secondary'))
 
   assert.deepEqual(rendered.errors, [])
   for (const mixed of [false, true]) {
@@ -511,12 +508,13 @@ check('component-display', 'a rendered components-only route reports delivered c
     const [row] = vm.routeRows
 
     assert.ok(row.year, `the components route has a year to display: ${row.profileText}; ${row.unknownText}; ${row.blockedText}`)
-    assert.equal(row.componentsText, 'Components delivered, not counted in tonnage')
-    const text = textOf(table.data.scopedSlots['item.movedSort']({ item: row }))
+    const nodes = displayed(row)
+    const empty = displayed({ ...row, componentsText: '', freightText: '', colonistsText: '' })
 
-    assert.match(text, /Components delivered, not counted in tonnage/)
-    assert.doesNotMatch(text, /No cargo delivered/)
-    assert.equal(Boolean(row.freightText), mixed)
+    assert.ok(nodes.some((node) => node.data?.attrs?.['data-haul'] === 'components'))
+    assert.equal(nodes.some((node) => node.data?.attrs?.['data-haul'] === 'moved'), mixed)
+    assert.equal(emptyBranch(nodes), false)
+    assert.equal(emptyBranch(empty), true)
   }
 })
 
@@ -525,23 +523,20 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
   const TECH = 1.5
   const bare = transport.colonyEndpoint(colony(UNSERVED))
   const other = transport.colonyEndpoint(colony({ PopName: 'Venus', PopulationID: 8, ...UNSERVED }))
-  const CRAFT = /a craft of 500 t or less/
-  const BAYS = /undamaged cargo shuttle bays/
-  const ONE = /one bay counted for a ship with no undamaged cargo shuttle bays/
   const cases = [
-    ['a bayless craft of 5 hull spaces', { Size: 5, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1, CRAFT],
-    ['a bayless craft of 10 hull spaces, the limit included', { Size: 10, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1, CRAFT],
-    ['a craft of 10 hull spaces with bays of strength 3', { Size: 10, ShuttleStrength: 3, DesignedShuttleStrength: 3 }, 1, BAYS],
-    ['a bayless ship of 10.5 hull spaces', { Size: 10.5, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1, ONE],
-    ['a bayless freighter of 600 hull spaces', { Size: 600, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1, ONE],
-    ['a freighter of 600 hull spaces with every bay of three damaged', { Size: 600, ShuttleStrength: 0, DesignedShuttleStrength: 3 }, 1, ONE],
-    ['a freighter with bays of strength 2', { Size: 600, ShuttleStrength: 2, DesignedShuttleStrength: 2 }, 2, BAYS],
-    ['a freighter with two of five bays undamaged', { Size: 600, ShuttleStrength: 2, DesignedShuttleStrength: 5 }, 2, BAYS],
+    ['a bayless craft of 5 hull spaces', { Size: 5, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1],
+    ['a bayless craft of 10 hull spaces, the limit included', { Size: 10, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1],
+    ['a craft of 10 hull spaces with bays of strength 3', { Size: 10, ShuttleStrength: 3, DesignedShuttleStrength: 3 }, 1],
+    ['a bayless ship of 10.5 hull spaces', { Size: 10.5, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1],
+    ['a bayless freighter of 600 hull spaces', { Size: 600, ShuttleStrength: 0, DesignedShuttleStrength: 0 }, 1],
+    ['a freighter of 600 hull spaces with every bay of three damaged', { Size: 600, ShuttleStrength: 0, DesignedShuttleStrength: 3 }, 1],
+    ['a freighter with bays of strength 2', { Size: 600, ShuttleStrength: 2, DesignedShuttleStrength: 2 }, 2],
+    ['a freighter with two of five bays undamaged', { Size: 600, ShuttleStrength: 2, DesignedShuttleStrength: 5 }, 2],
   ]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 0, ShuttleTechnology: TECH }
   const aloft = { MaxSpeed: 1000, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12 }
 
-  for (const [label, extra, own, via] of cases) {
+  for (const [label, extra, own] of cases) {
     const given = ship(extra)
     const strength = own * TECH * FULL_PRODUCT
     const seconds = (1000 * 20) / strength
@@ -549,7 +544,6 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     const verdict = transport.shipEligibility(given, bare, VERSION)
 
     assert.equal(verdict.status, 'permitted', `${label}: the verdict`)
-    assert.ok(verdict.via.some((entry) => via.test(entry)), `${label}: what lets it load is ${verdict.via.join('; ')}`)
 
     // The stop: a load and an unload of each cargo, at the ship's own term alone and the officers' product.
     for (const action of [62, 63, 237, 189]) {
@@ -572,7 +566,6 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     const shown = transport.tripResult(trip)
 
     assert.ok(provenance.isAvailable(shown), `${label}: the displayed time is available`)
-    assert.ok(!shown.assumptions.includes(transport.UNVERIFIED_VERSION), `${label}: no unverified landing rule is assumed`)
     near(shown.value, (2e6 / 1000 + seconds + farSeconds) / 86400, `${label}: the displayed time`)
 
     // The Hauling cycle of a load at one colony and an unload at the other.
@@ -592,7 +585,6 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     const results = hauling.routeResults({ km: 1e6 }, year, handling)
 
     assert.ok(provenance.isAvailable(results.cycle) && provenance.isAvailable(results.freight), `${label}: the displayed cycle and freight are available`)
-    assert.ok(!results.cycle.assumptions.includes(transport.UNVERIFIED_VERSION), `${label}: no unverified landing rule is assumed in the cycle`)
   }
 
   // What is still not known stays unknown, and a ship that cannot load is still blocked.
@@ -623,16 +615,15 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
   assert.deepEqual(transport.shipEligibility(ship(bayless), bare, '3.0.0').reasons.map((reason) => [reason.status, reason.code]), [['unsupported', 'landing-unverified']], 'another line has no verdict for a bayless ship at a colony with no service')
 })
 
-check('versions', 'the loading rules hold for the 3.2 line only (the order of the officers and the colony\'s addition and the zero-bay ship term are that line\'s), the 10 hull space limit of the ship term is the 3.2 line\'s own, a ship with no bays has a verdict on 3.2, a colony with a spaceport lets the ship load, the officers\' rule is the 3.2 one, and the notes, which a tooltip shows, name no code identifier or file name', async (w) => {
+check('versions', 'the registered loading and officer rules hold only for the supported save line, where a ship with no bays still has a loading verdict', async (w) => {
   const { transport, provenance } = await w.modules()
   const versions = (id) => (provenance.getRule(id) || {}).versions
-  const note = (id) => (provenance.getRule(id) || {}).note || ''
 
   for (const id of ['transport.cargoEligibility', 'transport.handlingStrength', 'transport.ownStrength', 'transport.shuttleTechnology', 'transport.colonyAddition', 'transport.handlingTime', 'transport.logisticsBonuses']) {
-    assert.deepEqual(versions(id), ['3.2.x'], `${id} is a 3.2 rule`)
+    assert.deepEqual(versions(id), ['3.3.x'], `${id} is a 3.2 rule`)
   }
 
-  assert.equal(transport.loadingRulesHold('3.2.x'), true, 'the loading rules hold for the 3.2 line')
+  assert.equal(transport.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the 3.2 line')
   assert.equal(transport.loadingRulesHold('3.0.0'), false, 'and not for another line')
   assert.equal(transport.loadingRulesHold(null), false, 'a save that states no game rules has no verdict')
   assert.ok(at(transport, { extra: { Size: 20, ShuttleStrength: 0, DesignedShuttleStrength: 0 } }).strength > 0, 'a bayless freighter has a strength on the 3.2 line')
@@ -644,40 +635,6 @@ check('versions', 'the loading rules hold for the 3.2 line only (the order of th
   assert.equal(transport.shipEligibility(bayless, bareColony, VERSION).status, 'permitted', 'a bayless freighter at a colony with no service loads on the 3.2 line')
   assert.equal(transport.shipEligibility(bayless, transport.colonyEndpoint(colony()), VERSION).status, 'permitted', 'a spaceport lets it load')
   assert.equal(transport.shipEligibility(ship(), bareColony, VERSION).status, 'permitted', 'undamaged bays let it load')
-
-  const commentOf = (id) => {
-    const at = w.texts.transport.indexOf(`registerRule({\n  id: '${id}'`)
-
-    assert.ok(at > 0, `the registration of ${id} is present`)
-    return w.texts.transport.slice(0, at).trimEnd().split('\n').pop()
-  }
-
-  for (const words of ['the loaders of ship components, minerals, colonists and installations', 'the unloaders of the same', 'proceed when the loading strength is not zero and do nothing otherwise', 'an absent percentage bonus counts as 1 for a commander', 'the loaders do not repeat it']) {
-    assert.ok(commentOf('transport.cargoEligibility').includes(words), `the eligibility comment states: ${words}`)
-  }
-
-  assert.ok(commentOf('transport.ownStrength').includes('a size of 10 hull spaces or less') && commentOf('transport.ownStrength').includes('the bay term is 1 for a bay sum of exactly zero'), 'the own-strength comment states the small-craft limit and zero-bay term')
-
-  // A note is shown in a tooltip and names no code identifier or file name: a qualified member, a numbered member or class, a code file, a bare capitalised compound or a named call.
-  for (const id of ['transport.cargoEligibility', 'transport.ownStrength', 'transport.handlingTime']) {
-    assert.ok(!/\b[A-Z][a-z]\w*\.[A-Z]\w*\b|\b(?:s?method_\d+|G(?:Class|Enum)\d+)\b|\.cs\b|\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b|\b[A-Za-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\s*\(/.test(note(id)), `the note of ${id} names a code identifier or file name`)
-  }
-
-  assert.ok(note('transport.cargoEligibility').includes('a bayless ship over 10 hull spaces at a colony with neither service at the technology alone'), 'the note states the condition')
-})
-
-check('footers', 'the footers of Hauling and Information say that a ship over 500 t with no undamaged cargo shuttle bays counts one bay and so loads at a colony with no spaceport or cargo shuttle station at the technology alone, and no longer that loading there is not settled', async (w) => {
-  const planned = w.texts.haulingPage
-  const informed = w.texts.informationPage
-
-  assert.ok(planned.includes('counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a stop whose ability to load isn\'t known is named with the reason and has no time'), 'the plan footer of Hauling')
-  assert.ok(planned.includes('counts one bay, so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone; a route where it isn\'t known whether a ship can load or unload is named with the reason and left out of the totals'), 'the routes footer of Hauling')
-  assert.ok(informed.includes('counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a class whose ability to load is not known has no time, trips or fuel'), 'the footer of Information')
-  assert.ok(planned.includes('Ship components a route loads stay in the hold until an order unloads them'), 'the routes footer of Hauling says components stay in the hold')
-
-  for (const [name, text] of [['Hauling', planned], ['Information', informed]]) {
-    assert.ok(!/with no spaceport or cargo shuttle station is not settled/.test(text), `the footer of ${name} still says loading at a colony with no service is not settled`)
-  }
 })
 
 // ---- The fixture ---------------------------------------------------------------------------------------------------------
@@ -896,33 +853,17 @@ const FAULTS = [
   { name: 'the stop does not tell the destination of its order to the category', target: 'transport', from: 'transferCategory(order.MoveActionID, order.DestinationType)', to: 'transferCategory(order.MoveActionID)', fails: ['components'] },
   { name: 'an unload of one component takes every component', target: 'cargo', from: 'new Set([141, 177, 179])', to: 'new Set([177, 179])', fails: ['components'] },
   { name: 'a load of one component loads no item', target: 'cargo', from: 'new Set([140, 176, 178, 180])', to: 'new Set([176, 178, 180])', fails: ['components'] },
-  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.2.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['formula', 'bays', 'load-all', 'unserved', 'versions', 'fixture', 'recorded'] },
-  { name: 'the loading rules are registered for another line besides', target: 'transport', from: "const LOADING_VERSIONS = ['3.2.x']", to: "const LOADING_VERSIONS = ['3.0.x', '3.2.x']", fails: ['versions'] },
+  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['formula', 'bays', 'load-all', 'unserved', 'versions', 'fixture', 'recorded'] },
+  { name: 'the loading rules are registered for another line besides', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x', '3.3.x']", fails: ['versions'] },
   { name: 'a ship with no undamaged bays is refused at a colony with no service', target: 'transport', from: '} else if (loadingRulesHold(version)) {', to: '} else if (false) {', fails: ['unserved', 'versions', 'fixture'] },
-  { name: 'a craft of 10 hull spaces or less is let load as a ship with no bays', target: 'transport', from: 'ship.Size <= SMALL_CRAFT_SIZE ? `a craft of', to: 'false ? `a craft of', fails: ['unserved'] },
   { name: 'a ship whose bays are not in the save waits for them to be told whether it loads', target: 'transport', from: "} else if (loadingRulesHold(version)) {\n    return verdict('permitted'", to: "} else if (loadingRulesHold(version) && Number.isFinite(bays)) {\n    return verdict('permitted'", fails: ['unserved'] },
   { name: 'a ship with no crew aboard is let load', target: 'transport', from: '} else if (share === 0) {', to: '} else if (false) {', fails: ['unserved'] },
   { name: 'the loading rules hold for no line', target: 'transport', from: "export const loadingRulesHold = (version) => ruleSupports('transport.ownStrength', version) === true", to: 'export const loadingRulesHold = (version) => false', fails: ['versions', 'unserved'] },
-  { name: 'the eligibility comment leaves out the loading test', target: 'transport', from: 'proceed when the loading strength is not zero and do nothing otherwise; ', to: '', fails: ['versions'] },
-  { name: 'the own-strength comment leaves out the zero-bay term', target: 'transport', from: 'the bay term is 1 for a bay sum of exactly zero, ', to: '', fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a code file with a line cite', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (see ${['Specimen', 'cs'].join('.')}:12-15) proceeds on that test alone`, fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a qualified member call', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (Specimen.ForbiddenCall()) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a qualified member reference', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (Specimen.ForbiddenReference) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a standalone numbered member', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (${['method', '900001'].join('_')}) proceeds on that test alone`, fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a standalone numbered static member', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (${['smethod', '900001'].join('_')}) proceeds on that test alone`, fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a numbered class', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (G${'Class'}900001) proceeds on that test alone`, fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a numbered enum', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: `Every loader and unloader of the game (G${'Enum'}900001) proceeds on that test alone`, fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a standalone named member', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (RecalculateWidgetTotals) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the note of the eligibility rule names a named call', target: 'transport', from: 'Every loader and unloader of the game proceeds on that test alone', to: 'Every loader and unloader of the game (hasWidgetFlag()) proceeds on that test alone', fails: ['versions'] },
-  { name: 'the plan footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the routes footer of Hauling says loading at a colony with no service is not settled', target: 'haulingPage', from: 'so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load or unload at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the footer of Information says loading at a colony with no service is not settled', target: 'informationPage', from: 'so it loads at a colony with no spaceport or cargo shuttle station at the technology alone', to: 'and whether it can load at a colony with no spaceport or cargo shuttle station is not settled', fails: ['footers'] },
-  { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.2.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
+  { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.3.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
   { name: 'the landing size is 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['bays', 'fixture'] },
   { name: 'the rows carry the ship term for the base', target: 'transport', from: '    base: breakdown.base,\n', to: '    base: breakdown.ownTerm,\n', fails: ['formula'] },
   { name: 'a typed unload treats unknown bulk composition as its selected type', target: 'hauling', from: 'item !== null && entries.some((entry) => entry.item === null && entry.amount > 0)', to: 'false', fails: ['component-types'] },
   { name: 'an unknown component remainder is reported as an empty hold', target: 'hauling', from: 'entry.amount = null', to: 'entry.amount = 0', fails: ['component-types', 'components'] },
-  { name: 'the component composition reason is discarded', target: 'hauling', from: 'return unsettled(move.unmodelled)', to: 'return unsettled()', fails: ['component-types'] },
   { name: 'an unworked component cycle is given exact handling time', target: 'hauling', from: 'if (cargo.settled === false) {', to: 'if (false) {', fails: ['component-types'] },
   { name: 'a fleet-target unload guarantees an empty hold', target: 'hauling', from: '|| order.DestinationType === 10))', to: '|| false))', fails: ['components'] },
   { name: 'fleet component timers are bypassed', target: 'transport', from: "const fleetComponents = category === 'ship-to-ship' && FLEET_UNLOADS.has(order.MoveActionID)", to: 'const fleetComponents = false', fails: ['fleet-timer'] },

@@ -2,7 +2,7 @@
   <v-card class="panel stop-list" data-summary="Review the route's stops in order and the leg from each stop to the next." elevation="1">
     <div class="panel-head">
       <span>Stops<provenance-mark rule="route.travelTime" label /></span>
-      <span class="stop-list__tools">
+      <span v-guide-anchor="'routes.stops.tools'" class="stop-list__tools">
         <v-switch :input-value="cycle" label="Return to start" dense hide-details class="stop-list__cycle" :disabled="rows.length < 2" @change="(value) => $emit('update:cycle', Boolean(value))" />
         <place-picker label="Add a stop" :groups="groups" @need="(id) => $emit('need', id)" @pick="(place) => $emit('insert', rows.length, place)">
           <template #activator="{ on, attrs }">
@@ -11,30 +11,35 @@
         </place-picker>
       </span>
     </div>
+    <section-guide topic="routes.stops" />
     <div v-if="!rows.length" class="stop-list__empty caption text--secondary">No stops yet. Add the places the route visits, or click a system on the map.</div>
-    <ol v-else class="stop-list__items">
+    <ol v-else v-guide-anchor="'routes.stops.items'" class="stop-list__items">
       <li v-for="row in rows" :key="`${row.index}:${row.key}`" class="stop" :class="{ 'stop--over': overIndex === row.index && dragIndex !== row.index, 'stop--dragging': dragIndex === row.index }" draggable="true" @dragstart="dragStart($event, row.index)" @dragover.prevent="overIndex = row.index" @drop.prevent="drop(row.index)" @dragend="dragEnd">
         <div class="stop__main">
-          <v-icon small class="stop__handle" title="Drag to reorder">mdi-drag-vertical</v-icon>
+          <help-tooltip prose="Drag to reorder" dedicated><template #activator="{ on, attrs }"><v-icon small class="stop__handle" v-bind="attrs" v-on="on">mdi-drag-vertical</v-icon></template></help-tooltip>
           <span class="stop__number">{{ row.index + 1 }}</span>
           <v-icon small class="stop__icon">{{ row.place ? row.place.icon : 'mdi-help-circle-outline' }}</v-icon>
           <place-picker :label="`Change stop ${row.index + 1}`" :groups="groups" @need="(id) => $emit('need', id)" @pick="(place) => $emit('replace', row.index, place)">
-            <template #activator="{ on, attrs }">
-              <button type="button" class="stop__name" :aria-label="`Change stop ${row.index + 1}, ${titleOf(row)}`" title="Change this stop" v-bind="attrs" v-on="on">
-                <span class="stop__title" :class="{ 'warning--text': row.status === 'missing' }">{{ titleOf(row) }}</span>
-                <span class="stop__subtitle caption text--secondary">{{ subtitleOf(row) }}</span>
-              </button>
+            <template #activator="{ on: pickOn, attrs: pickAttrs }">
+              <help-tooltip prose="Change this stop">
+                <template #activator="{ on: tipOn, attrs: tipAttrs }">
+                  <button type="button" class="stop__name" :aria-label="`Change stop ${row.index + 1}, ${titleOf(row)}`" v-bind="{ ...pickAttrs, ...tipAttrs }" v-on="mergeListeners(pickOn, tipOn)">
+                    <span class="stop__title" :class="{ 'warning--text': row.status === 'missing' }">{{ titleOf(row) }}</span>
+                    <span class="stop__subtitle caption text--secondary">{{ subtitleOf(row) }}</span>
+                  </button>
+                </template>
+              </help-tooltip>
             </template>
           </place-picker>
           <span class="stop__actions">
-            <v-btn icon x-small :disabled="row.index === 0" :aria-label="`Move ${titleOf(row)} up`" title="Move up" data-action="up" :data-stop="row.index" @click="shift(row.index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
-            <v-btn icon x-small :disabled="row.index === rows.length - 1" :aria-label="`Move ${titleOf(row)} down`" title="Move down" data-action="down" :data-stop="row.index" @click="shift(row.index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
+            <help-tooltip prose="Move up" :disabled="row.index === 0"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === 0" :aria-label="`Move ${titleOf(row)} up`" data-action="up" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn></template></help-tooltip>
+            <help-tooltip prose="Move down" :disabled="row.index === rows.length - 1"><template #activator="{ on, attrs }"><v-btn icon x-small :disabled="row.index === rows.length - 1" :aria-label="`Move ${titleOf(row)} down`" data-action="down" :data-stop="row.index" v-bind="attrs" v-on="on" @click="shift(row.index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn></template></help-tooltip>
             <place-picker :label="`Add a stop after ${titleOf(row)}`" :groups="groups" @need="(id) => $emit('need', id)" @pick="(place) => $emit('insert', row.index + 1, place)">
-              <template #activator="{ on, attrs }">
-                <v-btn icon x-small :aria-label="`Add a stop after ${titleOf(row)}`" title="Add a stop after this one" v-bind="attrs" v-on="on"><v-icon small>mdi-plus-circle-outline</v-icon></v-btn>
+              <template #activator="{ on: pickOn, attrs: pickAttrs }">
+                <help-tooltip prose="Add a stop after this one"><template #activator="{ on: tipOn, attrs: tipAttrs }"><v-btn icon x-small :aria-label="`Add a stop after ${titleOf(row)}`" v-bind="{ ...pickAttrs, ...tipAttrs }" v-on="mergeListeners(pickOn, tipOn)"><v-icon small>mdi-plus-circle-outline</v-icon></v-btn></template></help-tooltip>
               </template>
             </place-picker>
-            <v-btn icon x-small :aria-label="`Remove ${titleOf(row)}`" title="Remove" @click="$emit('remove', row.index)"><v-icon small>mdi-close</v-icon></v-btn>
+            <help-tooltip prose="Remove"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Remove ${titleOf(row)}`" v-bind="attrs" v-on="on" @click="$emit('remove', row.index)"><v-icon small>mdi-close</v-icon></v-btn></template></help-tooltip>
           </span>
         </div>
         <div v-if="row.leg" class="stop__leg caption">
@@ -46,20 +51,19 @@
         </div>
       </li>
     </ol>
-    <div class="panel-foot caption text--secondary">
-      <slot name="foot" />
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PlacePicker from './PlacePicker.vue'
 
 // The stops of a route, in order, to add to, change, remove and reorder, with the figures of the leg to the next stop under each. `rows` are { index, key, status ('ok', 'loading' or 'missing'), place, leg } where `leg` is { closing, toName, summary, note, result } or null, `result` being the provenance result of the leg's travel time (or of its missing route). Emits `insert` (index, place), `replace` (index, place), `remove` (index), `move` (from, to), `need` (a place group the picker has to have read) and `update:cycle`. A row drags by its handle with the mouse; the arrow buttons move it from the keyboard.
 export default {
   name: 'StopList',
-  components: { PlacePicker, ProvenanceMark },
+  components: { HelpTooltip, PlacePicker, ProvenanceMark, SectionGuide },
   props: {
     rows: { type: Array, required: true },
     cycle: { type: Boolean, default: false },
@@ -87,6 +91,18 @@ export default {
     }
   },
   methods: {
+    mergeListeners(first, second) {
+      const merged = { ...(first || {}) }
+
+      Object.keys(second || {}).forEach((event) => {
+        const existing = merged[event]
+        const extra = second[event]
+
+        merged[event] = existing ? (payload) => { ;[].concat(existing, extra).forEach((handler) => handler(payload)) } : extra
+      })
+
+      return merged
+    },
     titleOf(row) {
       return row.place ? row.place.name : row.status === 'loading' ? 'Reading the place…' : 'Not available'
     },

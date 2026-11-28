@@ -20,7 +20,7 @@ export { scopeOf } from './history-milestones'
 export { withBodies }
 
 export const STATION_KIND = 'fleet.station'
-export const STATION_SCHEMA = 1
+const STATION_SCHEMA = 1
 export const NOTE_LENGTH = 200
 export const BODIES_PER_READ = 400
 
@@ -32,7 +32,7 @@ const WAYPOINT_SAME_SPOT = 1
 
 export const ROLES = Object.freeze(['fleet', 'station', 'base'])
 
-export const ROLE_TYPES = Object.freeze({
+const ROLE_TYPES = Object.freeze({
   fleet: Object.freeze(['fleet']),
   station: Object.freeze(['body', 'waypoint']),
   base: Object.freeze(['colony']),
@@ -40,14 +40,14 @@ export const ROLE_TYPES = Object.freeze({
 
 export const VERDICTS = Object.freeze({ HELD: 'held', REVIEW: 'review', GONE: 'gone', UNREAD: 'unread' })
 
-const STATION_VERSIONS = ['3.2.x']
+const STATION_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'fleetStation.onStation',
   versions: STATION_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_Fleet.OrbitBodyID, OrbitLagrangeID, AssignedPopulationID, SystemID, Xcor, Ycor', 'FCT_LagrangePoint.LagrangePointID, GameID, SystemID, Xcor, Ycor', 'FCT_SystemBody.SystemBodyID, Xcor, Ycor', 'FCT_Waypoint.OrbitBodyID, OrbitLagrangeID, SystemID, Xcor, Ycor', 'FCT_Population.SystemBodyID'],
-  note: 'A fleet is on station when it is in the orbit of the station\'s body (or of the body a waypoint is tied to): the game puts a fleet that arrives at a body with no minimum distance into that body\'s orbit and moves it with the body, so the orbit is the identity and the coordinates follow. A waypoint tied to a Lagrange point is carried by the point at every call of the position update, and a fleet at the point\'s position that references the same point is carried with it, so that is the identity of a station at a point: the fleet and the waypoint ride the one point. A fleet not in that orbit or on that point is on station only if its stored position is within a kilometre of the station\'s, the distance below which the game takes two points for one, and a body or a point matched by position alone is not followed when it moves. The comparison is made only against the object the note named, never one that has taken its ID.',
+  note: 'A fleet is on station when it is in the orbit of the station\'s body (or of the body a waypoint is tied to): the game puts a fleet that arrives at a body with no minimum distance into that body\'s orbit and moves it with the body, so being in that orbit settles it, wherever the body has moved. A waypoint tied to a Lagrange point is carried by the point, and a fleet at the point\'s position that references the same point is carried with it, but such a fleet is on station only while it is also within a kilometre of the waypoint. A fleet not in that orbit or on that point is on station only if its stored position is within a kilometre of the station\'s, the distance below which the game takes two points for one, and a body or a point matched by position alone is not followed when it moves. The comparison is made only against the object the note named, never one that has taken its ID.',
   assumptions: ['the stored coordinates are kilometres', 'a fleet that is moving is compared at its stored position'],
 })
 
@@ -145,6 +145,7 @@ export const STATION_TARGETS = Object.freeze({
   waypoint: Object.freeze({
     label: 'Waypoint',
     identity: 'unwitnessed',
+    unwitnessedNote: 'Not checked: the save keeps no lasting date for a waypoint, and the ID and number of a deleted waypoint can be given again to a new one, so nothing shows this is the waypoint the note was written for',
     sql: WAYPOINT_SQL,
     row: (source) => ({
       type: 'waypoint',

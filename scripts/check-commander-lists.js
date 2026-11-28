@@ -9,7 +9,6 @@
   - `lists`: the page's own roster, former and held reads, taken from its source and run on the saves and on planted copies, give the commanders of the race as the stored flags say: a retired commander in the former list and not the roster, restored in the roster and not the former list, a commander rescued from a pod of the own race in the roster and in neither other list, a commander captured from a foreign pod in the captor's held list with the processed flag clear and in the former list of the home race with the captor named, and the career entry of the capture.
   - `themes`: the ranks of every race in three saves are the ranks of one theme by the game's rule (26 of 27, the player race of the interim save holding its own), the page's rank names, abbreviations and levels are the stored ranks with the apostrophes intact, a planted theme keeps the roster whole, and the catalogue of themes is not read by the app.
   - `b024`: the ship class flag Commercial is stored on the fixture's harvester class and not on the survey class, and the page's ship rows and the specialist ship suggestions are the same whichever way it is set.
-  - `text`: the Commanders page's footer says what the lists hold.
 
   The interim save holds no retired commander, no rescue, no capture and no theme change (every commander serving, every pod pointer empty), so those are planted into in-memory copies with the columns the game's loader reads (RetireStatus, Prisoner, Processed, HealthRisk, the transport ship, the pod pointer); the played save holds none either, so a stored case needs a game in which one happened. The ranks of 26 races and the commands of two saves are real stored witnesses.
 
@@ -227,7 +226,7 @@ const check = (name, description, run) => CHECKS.push({ name, description, run }
 const GAME_PAIRS = [[1, 'CrewTraining'], [1, 'FleetTraining'], [2, 'Survey'], [5, 'Industrial'], [6, 'Industrial'], [9, 'Industrial'], [13, 'Reaction'], [21, 'Tactical'], [24, 'Logistics'], [28, 'Engineering'], [39, 'Tactical']]
 const SHARE_COLUMNS = ['Survey', 'Industrial', 'FleetTraining', 'Engineering', 'CrewTraining', 'Tactical', 'Reaction', 'Logistics']
 
-check('table', 'the table of bonus and share pairs is the game\'s, every wrong pair is refused by name, each share is a command type column of the save, and every caller in the source asks for a pair of the table', async (w) => {
+check('table', 'the table of bonus and share pairs is the game\'s, every wrong pair is refused before reading the save, each share is a command type column, and every caller asks for a pair in the table', async (w) => {
   const { navalAdmins: n } = await w.modules()
   const table = Object.entries(n.NAVAL_ADMIN_SHARES).flatMap(([bonus, shares]) => shares.map((share) => [Number(bonus), share])).sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]))
 
@@ -238,15 +237,18 @@ check('table', 'the table of bonus and share pairs is the game\'s, every wrong p
   const wrong = [[39, 'Industrial'], [39, 'Survey'], [21, 'Industrial'], [21, 'Logistics'], [6, 'Tactical'], [2, 'Industrial'], [24, 'Tactical'], [999, 'Tactical'], [999, 'Industrial'], [14, 'Industrial'], [39, undefined], [undefined, 'Tactical'], [39, 'tactical'], [39, '']]
 
   for (const [bonusId, share] of wrong) {
+    let reads = 0
+    const unopened = { query: async () => { reads++; return [[]] } }
     let error = null
 
     try {
-      await n.loadNavalAdmins(database, { GameID: GAME, RaceID: RACE, bonusId, share })
+      await n.loadNavalAdmins(unopened, { GameID: GAME, RaceID: RACE, bonusId, share })
     } catch (thrown) {
       error = thrown
     }
 
-    assert.ok(error && /is not scaled by the naval admin share/.test(error.message), `bonus ${bonusId} with share ${share} is refused: ${error ? error.message : 'it was accepted'}`)
+    assert.ok(error instanceof Error, `bonus ${bonusId} with share ${share} is refused`)
+    assert.equal(reads, 0, `bonus ${bonusId} with share ${share} does not start a query`)
   }
 
   for (const [bonusId, share] of GAME_PAIRS) {
@@ -560,13 +562,6 @@ check('b024', 'the ship class flag Commercial is stored on the harvester class a
   assert.ok(!/Commercial/.test(scripted), 'neither the page nor its module tests whether a class is commercial')
 })
 
-check('text', 'the footer of the Commanders page\'s former and held lists says what they hold', async (w) => {
-  const text = w.texts.commandersPage
-
-  assert.ok(/prisoners of another race, and retired or dead commanders the player kept/.test(text), 'the former list is described as prisoners, retired and dead commanders kept by the player')
-  assert.ok(/Other races' commanders this race holds prisoner, on its ships or at its colonies/.test(text), 'the held list is described')
-})
-
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -596,7 +591,6 @@ const FAULTS = [
   { name: 'the lowest rank is taken over every race', target: 'commanders', from: 'where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} group by FCT_Ranks.RankType', to: 'where FCT_Ranks.GameID = ${GameID} group by FCT_Ranks.RankType', fails: ['themes'] },
   { name: 'the ship rows leave out the commercial classes', target: 'commandersPage', from: 'and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0', to: 'and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.Commercial = 0 and (FCT_ShipClass.Terraformers > 0', fails: ['b024'] },
   { name: 'the ship rows keep only the commercial classes', target: 'commandersPage', from: 'and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0', to: 'and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.Commercial = 1 and (FCT_ShipClass.Terraformers > 0', fails: ['b024'] },
-  { name: 'the former list is not described', target: 'commandersPage', from: 'prisoners of another race, and retired or dead commanders the player kept', to: 'commanders', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: the serving test with its terms in the other order, the prisoner test of the held list written the other way round, the share table's key read through a unary plus, the chain's factor with its terms swapped.

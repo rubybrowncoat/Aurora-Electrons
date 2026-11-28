@@ -11,8 +11,8 @@ import { DESIRE_CARGO, DESIRE_NAME_LENGTH, DESIRE_NOTE_LENGTH } from './route-si
 
 export { scopeOf } from './history-milestones'
 
-export const DESIRE_KIND = 'route.desire'
-export const DESIRE_SCHEMA = 1
+const DESIRE_KIND = 'route.desire'
+const DESIRE_SCHEMA = 1
 
 const TYPES = Object.freeze({ colony: NOTE_TARGETS.colony })
 const PAYLOAD_KEYS = ['name', 'cargo', 'yearly', 'note', 'from', 'to']

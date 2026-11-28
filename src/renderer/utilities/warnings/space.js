@@ -378,7 +378,7 @@ export const checks = checksOf([
     rule: 'A surveyed ancient construct contributes no racial research bonus while dormant or without a colony of at least 1 million surface and eligible orbital people.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['FCT_AncientConstruct.Active, ResearchBonus, ResearchField', 'population.orbitalCensus million eligibility and colony race'],
       note: 'The racial research bonus requires an active construct and at least 1 million people at a colony, using the shared surface and orbital population census. Its field-wide contribution is a tenth of the local bonus above 1. A dormant construct can still multiply matching local research: this warning concerns only the unused racial contribution. An undecided census gate leaves the contribution unknown.',
     },

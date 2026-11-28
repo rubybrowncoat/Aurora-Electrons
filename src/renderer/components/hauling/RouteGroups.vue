@@ -3,16 +3,17 @@
     <div class="panel-head">
       <span>Route coverage<provenance-mark rule="hauling.routeGroup" label /></span>
       <span v-if="ready" class="d-flex align-center flex-wrap">
-        <v-switch v-model="flaggedOnly" label="Only flagged routes" dense hide-details class="mt-0 mr-3" data-route-flagged />
+        <v-switch v-model="flaggedOnly" v-guide-anchor="'hauling.coverage.filter'" label="Only flagged routes" dense hide-details class="mt-0 mr-3" data-route-flagged />
         <v-chip small data-route-count>{{ audit.counts.groups }} {{ audit.counts.groups === 1 ? 'route' : 'routes' }}, {{ audit.counts.duplicates }} duplicated</v-chip>
       </span>
     </div>
+    <section-guide topic="hauling.coverage" />
     <div v-if="state.loading || state.failed" class="px-4 py-2" data-route-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
     <div v-else-if="!audit.supported" class="px-4 py-3 caption text--secondary" data-route-unsupported>{{ unsupportedText }}</div>
     <template v-else>
-      <v-data-table :headers="headers" :items="items" item-key="id" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routeGroupsTable.sortBy" :sort-desc.sync="routeGroupsTable.sortDesc" :items-per-page.sync="routeGroupsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No fleet repeats a route." class="route-groups__table" data-route-table>
+      <v-data-table v-guide-anchor="'hauling.coverage.table'" :headers="headers" :items="items" item-key="id" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routeGroupsTable.sortBy" :sort-desc.sync="routeGroupsTable.sortDesc" :items-per-page.sync="routeGroupsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No fleet repeats a route." class="route-groups__table" data-route-table>
         <template #[`item.nameText`]="{ item }">
           <div class="py-1" :data-route-group="item.id">
             <div class="font-weight-medium" data-route-name>{{ item.name.name }}</div>
@@ -71,9 +72,9 @@
         </template>
       </v-data-table>
 
-      <div class="px-4 pt-3 pb-1" data-route-closed>
+      <div v-guide-anchor="'hauling.coverage.closed'" class="px-4 pt-3 pb-1" data-route-closed>
         <div class="route-groups__title">Queues that do not repeat ({{ audit.closed.length }})</div>
-        <div class="caption text--secondary">A queue that closes on itself but is set to run once, or a fixed number of times, moves cargo while it runs and then stops. It is listed here and never counted as service.</div>
+        <div class="caption text--secondary" data-guide-notice>A queue that closes on itself but is set to run once, or a fixed number of times, moves cargo while it runs and then stops. It is listed here and never counted as service.</div>
         <div v-for="record in audit.closed" :key="record.FleetID" class="route-groups__fleet" :data-route-closed-fleet="record.FleetID">
           <span class="font-weight-medium" data-route-fleet-name>{{ record.FleetName }}</span>
           <span class="text--secondary"> · <span data-route-shape>{{ shapeText(record) }}</span> · {{ flowsOf(record) }}</span>
@@ -90,12 +91,12 @@
           <div v-if="record.orders.length" class="caption text--secondary" data-route-orders>Stored orders: <span v-for="(order, index) in record.orders" :key="order.MoveOrderID" :data-route-order="order.MoveOrderID">{{ index ? ', ' : '' }}#<span data-route-order-number>{{ order.MoveOrder }}</span> (order <span data-route-order-id>{{ order.MoveOrderID }}</span>)</span></div>
         </div>
       </div>
-      <div class="panel-foot caption text--secondary">Use it to judge how much a route can carry a year before another fleet is added to it. Routes are grouped only by their saved orders: the path, service and cargo limits of each order. Delay only sorts fleets within a route. A different conditional order creates a separate route. Each route's yearly capacity is counted once, regardless of how many fleets share it. Template names are matched by content because no table links a fleet to a template.</div>
     </template>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
@@ -108,7 +109,7 @@ const PAGE_SIZES = [10, 25, -1]
 // The routes the saved orders make, with the fleets on each (utilities/route-audit.js): `audit` is what the page's `routeAudit` gives, `state` the read's own `{ loading, failed, error }`, and the page's own words for places and links come in as functions.
 export default {
   name: 'RouteGroups',
-  components: { LoadState, PageLink, ProvenanceMark },
+  components: { LoadState, PageLink, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       flaggedOnly: { key: 'haulingRouteFlagged', default: false },

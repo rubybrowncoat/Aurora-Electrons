@@ -178,14 +178,23 @@ const schemaOf = (ctx, accents = { key: ctx.appearance.ACCENTS_KEY, values: ctx.
 
 const parseFile = (ctx, value) => ctx.file.parseAppearanceFile(typeof value === 'string' ? value : JSON.stringify(value), { builtIn: (id) => (Object.prototype.hasOwnProperty.call(ctx.appearance.PRESETS, id) ? ctx.appearance.resolveAppearance(id) : null), baselines: { light: 'light', dark: 'dark' } })
 
+const measurementKey = ({ foreground, color, surface, ratio, minimum }) => JSON.stringify([foreground ?? color, surface, ratio, minimum])
+const checkReport = (ctx, appearance, problems) => {
+  const measured = Object.values(ctx.contrast.measureAppearance(appearance)).flat()
+  const report = ctx.file.contrastReport(appearance)
+
+  expectEqual(report.checked, measured.length, `${appearance.id}: the number of measured contrasts in the report`, problems)
+  expectEqual(report.findings.map(measurementKey).sort(), measured.filter((row) => !row.pass).map(measurementKey).sort(), `${appearance.id}: the measured contrasts under their minimum in the report`, problems)
+}
+
 const CHECKS = [
-  ['the nine sections have a title, an icon, a position and an accent index of their own, and every page belongs to one', async (ctx) => {
+  ['the nine sections have distinct ids, icons and accent indices, and every page in a section names a known one', async (ctx) => {
     const problems = []
     const { SECTIONS, PAGES } = ctx.navigation
 
     expectEqual(SECTIONS.length, 9, 'the sections', problems)
 
-    ;['id', 'title', 'icon'].forEach((field) => {
+    ;['id', 'icon'].forEach((field) => {
       expectEqual(new Set(SECTIONS.map((section) => section[field])).size, SECTIONS.length, `distinct ${field}s`, problems)
     })
     expectEqual(SECTIONS.map(({ accent }) => accent).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8], 'the accent indexes', problems)
@@ -535,7 +544,7 @@ const CHECKS = [
     return verdict(problems)
   }],
 
-  ['the contrast of an accent is measured in every mode: nine on, nine restrained and the neutral one off, against each surface, and a failing one is reported with its label', async (ctx) => {
+  ['the contrast of an accent is measured in every mode against each surface, and failing measurements are reported', async (ctx) => {
     const problems = []
     const { measureAppearance } = ctx.contrast
 
@@ -552,14 +561,11 @@ const CHECKS = [
 
     const light = ctx.appearance.resolveAppearance('light')
     const faint = { ...light, sections: { ...light.sections, accents: light.sections.accents.map((color, index) => (index === 4 ? light.surfaces.card : color)) } }
-    const report = ctx.file.contrastReport(faint)
+    const neutral = { ...light, sections: { ...light.sections, neutral: light.surfaces.card } }
 
-    expectEqual(report.findings.some(({ label }) => label === 'Section 5 accent (on)'), true, 'the finding of a faint accent', problems)
-
-    const neutral = ctx.file.contrastReport({ ...light, sections: { ...light.sections, neutral: light.surfaces.card } })
-
-    expectEqual(neutral.findings.some(({ label }) => label === 'Neutral section accent (accents off)'), true, 'the finding of a faint neutral accent', problems)
-    expectEqual(ctx.file.contrastReport(light).findings.filter(({ label }) => /section/i.test(label)), [], 'the findings of the preset', problems)
+    expectEqual(measureAppearance(faint).sections.some((row) => row.mode === 'on' && row.section === 4 && !row.pass), true, 'the faint accent fails', problems)
+    expectEqual(measureAppearance(neutral).sections.some((row) => row.mode === 'off' && !row.pass), true, 'the faint neutral accent fails', problems)
+    ;[faint, neutral, light].forEach((appearance) => checkReport(ctx, appearance, problems))
 
     presets(ctx).forEach((appearance) => {
       const rows = measureAppearance(appearance).sectionText
@@ -572,10 +578,10 @@ const CHECKS = [
     })
 
     const unreadable = { ...light, inks: { ...light.inks, body: light.surfaces.card } }
-    const text = ctx.file.contrastReport(unreadable)
+    const unreadableText = measureAppearance(unreadable).sectionText
 
-    expectEqual(text.findings.some(({ label }) => label === 'Section 5 accent as text (on)'), true, 'the finding of text that cannot be made readable', problems)
-    expectEqual(text.findings.some(({ label }) => label === 'Section 5 accent as text (restrained)'), true, 'the finding of restrained text that cannot be made readable', problems)
+    expectEqual(['on', 'restrained'].every((mode) => unreadableText.some((row) => row.mode === mode && row.section === 4 && !row.pass)), true, 'the unreadable accent fails as text in both modes', problems)
+    checkReport(ctx, unreadable, problems)
 
     return verdict(problems)
   }],
@@ -589,89 +595,121 @@ const CHECKS = [
     const washed = (color, alpha, surface) => `#${channels(color).map((channel, index) => Math.round(alpha * channel + (1 - alpha) * channels(surface)[index]).toString(16).padStart(2, '0')).join('')}`
     const ratioOf = (a, b) => (Math.max(luminanceOf(a), luminanceOf(b)) + 0.05) / (Math.min(luminanceOf(a), luminanceOf(b)) + 0.05)
 
-    // The layers a state draws over its surface, bottom to top, as [colour, alpha]: the accent at the alpha of a wash, the hover colour of the appearance, or the text ink at the opacity Vuetify gives a hovered list entry (its stylesheet: the app holds every state of every list to it).
     const colourLayer = (value) => {
       const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(value)
 
       return rgba ? [`#${rgba.slice(1, 4).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`, Number(rgba[4])] : [value, 1]
     }
-    const layersOf = (appearance, color, state) => {
-      const hoverLayer = colourLayer(appearance.focus.hover)
-      const [inkColour, inkAlpha] = colourLayer(appearance.inks.text)
-      const soft = [color, appearance.washes.sectionSoft]
-      const tint = [color, appearance.washes.sectionTint]
+    const tokenOf = (appearance, path) => path.split('.').reduce((value, key) => value[key], appearance)
+    const soft = ['washes.sectionSoft']
+    const tint = ['washes.sectionTint']
+    const activePlate = ['washes.sectionSoft', 'washes.sectionTint']
+    const hoveredPlate = ['focus.hover', 'washes.sectionTint']
+    const tableRow = ['focus.hover']
+    const listOverlay = ['veil.list']
+    const card = ['surfaces.card']
+    const chrome = ['surfaces.chrome']
+    const surfaces = ['surfaces.background', ...card, ...chrome]
+    const inks = ['inks.body', 'inks.muted', 'inks.text', 'inks.textMuted']
+    const abbreviation = ['inks.body', 'inks.text']
+    const liveInk = 'inks.body@0.8'
+    const countInk = 'status.availableText'
+    const graphicCases = [[soft, surfaces], [tint, surfaces], [activePlate, chrome], [hoveredPlate, [...chrome, ...card]], [tableRow, card], [listOverlay, card]]
+    const textCases = [
+      [soft, surfaces, inks],
+      [tint, surfaces, inks],
+      [['washes.sectionSoft', 'washes.sectionSoft'], card, abbreviation],
+      [['washes.sectionTint', 'washes.sectionSoft'], card, abbreviation],
+      [soft, chrome, [liveInk]],
+      [soft, card, [countInk]],
+      [tint, card, [countInk]],
+    ]
 
-      return { 'active wash': [soft], 'hover wash': [tint], 'plate over the active entry': [soft, tint], 'plate over a hovered row': [hoverLayer, tint], 'hovered table row': [hoverLayer], 'list entry under its overlay': [[inkColour, inkAlpha * vuetifyListOpacity(appearance.mode, ':hover')]] }[state]
+    // Each accent contributes one batch. The expected slots come from these recipes, not from the descriptions in the measurements.
+    const layoutOf = (appearance, cases) => cases.flatMap(([layers, paths, foregrounds = [null]]) => {
+      const used = new Set()
+
+      return paths.flatMap((surfacePath) => {
+        const surface = tokenOf(appearance, surfacePath)
+
+        if (used.has(surface)) {
+          return []
+        }
+        used.add(surface)
+
+        return foregrounds.map((ink) => ({ layers, surfacePath, surface, ink }))
+      })
+    })
+    const inSlots = (rows, layout) => rows.map((row, index) => ({ row, ...layout[index % layout.length] }))
+    const checkWashes = (appearance, rows, layout, minimum, countedColour, what) => {
+      const wanted = ['on', 'restrained', 'off'].flatMap((mode) => {
+        const accents = ctx.contrast.sectionAccents(appearance, mode)
+
+        return (mode === 'off' ? accents.slice(0, 1) : accents).flatMap((color, index) => layout.map(({ surfacePath }) => [mode, mode === 'off' ? null : index, color, surfacePath]))
+      })
+
+      expectEqual(rows.length, wanted.length, `${appearance.id}: the number of ${what} measurements`, problems)
+      expectEqual(rows.map(({ mode, section, color, surfacePath }) => [mode, section, color, surfacePath]), wanted, `${appearance.id}: the ${what} surfaces of every accent in every mode`, problems)
+
+      const veil = vuetifyListOpacity(appearance.mode, ':hover')
+
+      inSlots(rows, layout).forEach(({ row, layers, surface, ink }) => {
+        const under = layers.reduce((below, layer) => {
+          if (layer.startsWith('washes.')) {
+            return washed(row.color, tokenOf(appearance, layer), below)
+          }
+          if (layer === 'veil.list') {
+            const [color, alpha] = colourLayer(appearance.inks.text)
+
+            return washed(color, alpha * veil, below)
+          }
+          const [color, alpha] = colourLayer(tokenOf(appearance, layer))
+
+          return washed(color, alpha, below)
+        }, surface)
+        let drawn = row.color
+
+        if (ink) {
+          const [path, opacity = 1] = ink.split('@')
+          const [color, alpha] = colourLayer(path === countInk ? countedColour : tokenOf(appearance, path))
+
+          const [actualColor, actualAlpha] = colourLayer(row.foreground)
+
+          if (actualColor !== color || actualAlpha !== alpha * opacity) {
+            problems.push(`${appearance.id}: ${row.mode} ${row.section} ${layers.join('+')} ${row.surfacePath} ink ${ink}: ${row.foreground}, wanted ${color} at opacity ${alpha * opacity}`)
+          }
+          drawn = washed(color, alpha * opacity, under)
+        }
+
+        const expectedRatio = ratioOf(drawn, under)
+
+        if (row.minimum !== minimum || !row.pass || !Number.isFinite(row.ratio) || !channels(row.surface || '').every((value, index) => Math.abs(value - channels(under)[index]) <= 2) || Math.abs(row.ratio - expectedRatio) > 0.02 * row.ratio) {
+          problems.push(`${appearance.id}: ${row.mode} ${row.section} ${layers.join('+')} ${row.surfacePath} ${ink || row.color}: ${row.surface} at ${row.ratio}:1 (minimum ${row.minimum}), wanted ${under} at ${expectedRatio.toFixed(3)}:1 (minimum ${minimum})`)
+        }
+      })
     }
-    const distinctCount = (appearance, paths) => new Set(paths.map((path) => appearance.surfaces[path.split('.')[1]])).size
 
     presets(ctx).forEach((appearance) => {
-      const rows = measureAppearance(appearance).sectionWashes
-      const per = (mode) => rows.filter((row) => row.mode === mode)
-      const perAccent = 2 * distinctCount(appearance, ['surfaces.background', 'surfaces.card', 'surfaces.chrome']) + 1 + distinctCount(appearance, ['surfaces.chrome', 'surfaces.card']) + 2
-
-      expectEqual([per('on').length, per('restrained').length, per('off').length], [9 * perAccent, 9 * perAccent, perAccent], `${appearance.id}: the rows of each mode for the two washes over each surface, the two plates, the hovered table row and the list entry`, problems)
-      expectEqual([...new Set(rows.map((row) => row.state))].sort(), ['active wash', 'hover wash', 'hovered table row', 'list entry under its overlay', 'plate over a hovered row', 'plate over the active entry'], `${appearance.id}: the two washes, the two plates, the hovered table row and the list entry`, problems)
-      expectEqual(rows.every((row) => row.minimum === 3 && Number.isFinite(row.ratio)), true, `${appearance.id}: a ratio and the 3:1 minimum on each row`, problems)
-      expectEqual(rows.filter((row) => !row.pass).map((row) => `${row.mode} ${row.section} ${row.color} ${row.state} ${row.surfacePath} ${row.ratio.toFixed(2)}`), [], `${appearance.id}: the rows under their minimum`, problems)
-      expectEqual(per('off').every((row) => row.section === null), true, `${appearance.id}: the off rows name no section`, problems)
-      expectEqual(rows.filter((row) => row.state === 'plate over the active entry').every((row) => row.surfacePath === 'surfaces.chrome'), true, `${appearance.id}: the plate over the active entry is drawn on the chrome of the flyout`, problems)
-      expectEqual(rows.filter((row) => row.state === 'hovered table row' || row.state === 'list entry under its overlay').every((row) => row.surfacePath === 'surfaces.card'), true, `${appearance.id}: a hovered table row and a list entry are drawn on the card (the stylesheet gives the lists the card)`, problems)
-
-      rows.forEach((row) => {
-        const under = layersOf(appearance, row.color, row.state).reduce((below, [color, alpha]) => washed(color, alpha, below), appearance.surfaces[row.surfacePath.split('.')[1]])
-
-        if (channels(row.surface).some((value, index) => Math.abs(value - channels(under)[index]) > 2) || Math.abs(row.ratio - ratioOf(row.color, under)) > 0.02 * row.ratio) {
-          problems.push(`${appearance.id}: ${row.mode} ${row.section} ${row.color} on its ${row.state} over the ${row.surfacePath}: ${row.surface} at ${row.ratio.toFixed(3)}:1, worked out ${under} at ${ratioOf(row.color, under).toFixed(3)}:1`)
-        }
-      })
-
-      const textRows = measureAppearance(appearance).washText
-      const inkToken = { 'body text': ['body', 1], 'secondary text': ['muted', 1], 'Vuetify text': ['text', 1], 'Vuetify secondary text (.text--secondary)': ['textMuted', 1], 'body text at 80 %': ['body', 0.8], 'count of available technologies': null }
-      const textPerAccent = 2 * distinctCount(appearance, ['surfaces.background', 'surfaces.card', 'surfaces.chrome']) * 4 + 2 * 2 + 1 + 2
-      const textLayers = { 'active wash': (color) => [[color, appearance.washes.sectionSoft]], 'hover wash': (color) => [[color, appearance.washes.sectionTint]], 'active wash over the active wash': (color) => [[color, appearance.washes.sectionSoft], [color, appearance.washes.sectionSoft]], 'active wash over the hover wash': (color) => [[color, appearance.washes.sectionTint], [color, appearance.washes.sectionSoft]] }
-
-      expectEqual([textRows.filter((row) => row.mode === 'on').length, textRows.filter((row) => row.mode === 'restrained').length, textRows.filter((row) => row.mode === 'off').length], [9 * textPerAccent, 9 * textPerAccent, textPerAccent], `${appearance.id}: the rows of each mode for the text on the washes`, problems)
-      expectEqual([...new Set(textRows.map((row) => row.state))].sort(), Object.keys(textLayers).sort(), `${appearance.id}: the states of the text on the washes`, problems)
-      expectEqual([...new Set(textRows.map((row) => row.ink))].sort(), Object.keys(inkToken).sort(), `${appearance.id}: the inks measured on the washes`, problems)
-      expectEqual(textRows.filter((row) => row.state.includes(' over ')).every((row) => row.surfacePath === 'surfaces.card' && (row.ink === 'body text' || row.ink === 'Vuetify text')), true, `${appearance.id}: a wash over a wash is the abbreviation of a research row, drawn in body ink on the card`, problems)
-      expectEqual(textRows.every((row) => row.minimum === 4.5 && Number.isFinite(row.ratio)), true, `${appearance.id}: a ratio and the 4.5:1 minimum on each text row`, problems)
-      expectEqual(textRows.filter((row) => !row.pass).map((row) => `${row.mode} ${row.section} ${row.ink} ${row.state} ${row.surfacePath} ${row.ratio.toFixed(2)}`), [], `${appearance.id}: the text rows under their minimum`, problems)
-
-      textRows.forEach((row) => {
-        const under = textLayers[row.state](row.color).reduce((below, [color, alpha]) => washed(color, alpha, below), appearance.surfaces[row.surfacePath.split('.')[1]])
-        const [inkColour, inkAlpha] = inkToken[row.ink] === null ? [row.foreground, 1] : ((([colour, alpha]) => [colour, alpha * inkToken[row.ink][1]])(colourLayer(appearance.inks[inkToken[row.ink][0]])))
-        const drawn = washed(inkColour, inkAlpha, under)
-
-        if (channels(row.surface).some((value, index) => Math.abs(value - channels(under)[index]) > 2) || Math.abs(row.ratio - ratioOf(drawn, under)) > 0.02 * row.ratio) {
-          problems.push(`${appearance.id}: ${row.mode} ${row.section} ${row.ink} on its ${row.state} over the ${row.surfacePath}: ${row.surface} at ${row.ratio.toFixed(3)}:1, worked out ${under} and ${drawn} at ${ratioOf(drawn, under).toFixed(3)}:1`)
-        }
-      })
-
-      // The live line of the flyout's active entry is the body ink at 80 % on the active wash over the chrome, and nowhere else.
-      expectEqual([...new Set(textRows.filter((row) => row.ink === 'body text at 80 %').map((row) => `${row.state} ${row.surfacePath}`))], ['active wash surfaces.chrome'], `${appearance.id}: where the body ink at 80 % is measured`, problems)
-
-      // The count of the research fields is the available status colour (chart slot 3) made readable: the colour itself when it reads at 4.5:1 on the card and under the active and the hover wash of every accent of every mode, else a mix with the body ink that does, and it is measured on the card's two washes.
+      const measured = measureAppearance(appearance)
       const rawCount = appearance.charts.categorical[2]
-      const countRows = textRows.filter((row) => row.ink === 'count of available technologies')
       const countedColour = ctx.contrast.readableWashText(appearance, rawCount)
       const accentsOf = [...new Set(ctx.contrast.ACCENT_MODES.flatMap((mode) => ctx.contrast.sectionAccents(appearance, mode)))]
       const countBackdrops = [appearance.surfaces.card, ...accentsOf.flatMap((accent) => [appearance.washes.sectionSoft, appearance.washes.sectionTint].map((alpha) => washed(accent, alpha, appearance.surfaces.card)))]
 
-      expectEqual([...new Set(countRows.map((row) => `${row.state} ${row.surfacePath}`))].sort(), ['active wash surfaces.card', 'hover wash surfaces.card'], `${appearance.id}: where the count of available technologies is measured`, problems)
-      expectEqual([...new Set(countRows.map((row) => row.foreground))], [countedColour], `${appearance.id}: the count is measured in the colour the status style carries`, problems)
+      checkWashes(appearance, measured.sectionWashes, layoutOf(appearance, graphicCases), 3, null, 'graphic wash')
+      checkWashes(appearance, measured.washText, layoutOf(appearance, textCases), 4.5, countedColour, 'wash ink')
       expectEqual(countBackdrops.every((backdrop) => ratioOf(countedColour, backdrop) >= 4.5 - 0.02), true, `${appearance.id}: the count ${countedColour} reads at 4.5:1 on the card and under every accent's two washes`, problems)
       expectEqual(countedColour === rawCount ? countBackdrops.every((backdrop) => ratioOf(rawCount, backdrop) >= 4.5 - 0.02) : countBackdrops.some((backdrop) => ratioOf(rawCount, backdrop) < 4.5 + 0.02), true, `${appearance.id}: the status colour ${rawCount} is kept when it reads and changed only when it does not`, problems)
 
       // The text of the flyout's rows and of the Empires list under the pointer: each ink on the hover colour over the chrome.
       const hoverOver = colourLayer(appearance.focus.hover)
       const hovered = washed(hoverOver[0], hoverOver[1], appearance.surfaces.chrome)
-      const hoveredRows = measureAppearance(appearance).rows.filter((row) => / on a hovered entry over the chrome$/.test(row.label))
-      const hoveredInks = { 'body text': 'inks.body', 'secondary text': 'inks.muted', 'Vuetify text': 'inks.text', 'Vuetify secondary text (.text--secondary)': 'inks.textMuted', link: 'focus.primary' }
+      const hoveredInks = ['inks.body', 'inks.muted', 'inks.text', 'inks.textMuted', 'focus.primary']
+      const hoveredRows = measured.rows.slice(-hoveredInks.length)
 
-      expectEqual(hoveredRows.map((row) => row.label.replace(/ on a hovered entry over the chrome$/, '')), Object.keys(hoveredInks), `${appearance.id}: the inks measured on a hovered entry over the chrome`, problems)
-      hoveredRows.forEach((row) => {
-        const [inkColour, inkAlpha] = colourLayer(hoveredInks[row.label.replace(/ on a hovered entry over the chrome$/, '')].split('.').reduce((value, key) => value[key], appearance))
+      expectEqual(hoveredRows.length, hoveredInks.length, `${appearance.id}: the inks measured on a hovered entry over the chrome`, problems)
+      hoveredRows.forEach((row, index) => {
+        const [inkColour, inkAlpha] = colourLayer(hoveredInks[index].split('.').reduce((value, key) => value[key], appearance))
         const drawn = washed(inkColour, inkAlpha, hovered)
 
         if (row.minimum !== 4.5 || channels(row.surface).some((value, index) => Math.abs(value - channels(hovered)[index]) > 2) || Math.abs(row.ratio - ratioOf(drawn, hovered)) > 0.02 * row.ratio) {
@@ -680,33 +718,43 @@ const CHECKS = [
       })
 
       // The text of a list entry under the overlay Vuetify draws in the colour of the entry's own text: a plain entry in the text ink (the pointer at Vuetify's hover overlay, focused or highlighted at the opacity the stylesheet holds), an active entry (the chosen one of a dropdown) in the focus colour under an overlay in that colour; at the hovered overlay in every state the app holds, and at Vuetify's strongest for a list the stylesheet leaves alone.
-      const listPaths = { 'Vuetify text': 'inks.text', 'Vuetify secondary text (.text--secondary)': 'inks.textMuted', link: 'focus.primary' }
-      const listStates = { 'entry under the pointer': ['inks.text', false], 'entry focused or highlighted': ['inks.text', true], 'active entry': ['focus.primary', true] }
-      const listTokenOf = (path) => path.split('.').reduce((value, key) => value[key], appearance)
+      const listCases = [
+        ['inks.text', false, 'inks.text'],
+        ['inks.text', false, 'inks.textMuted'],
+        ['inks.text', true, 'inks.text'],
+        ['inks.text', true, 'inks.textMuted'],
+        ['focus.primary', true, 'focus.primary'],
+        ['focus.primary', true, 'inks.textMuted'],
+      ]
+      const listTokenOf = (path) => tokenOf(appearance, path)
       const checkListText = (rows, heldOpacity, what) => {
-        expectEqual(rows.map((row) => `${row.state}: ${row.ink}`), ['entry under the pointer: Vuetify text', 'entry under the pointer: Vuetify secondary text (.text--secondary)', 'entry focused or highlighted: Vuetify text', 'entry focused or highlighted: Vuetify secondary text (.text--secondary)', 'active entry: link', 'active entry: Vuetify secondary text (.text--secondary)'], `${appearance.id}: the list entry states and inks measured (${what})`, problems)
-        rows.forEach((row) => {
-          const [overlayPath, held] = listStates[row.state]
+        expectEqual(rows.length, listCases.length, `${appearance.id}: the list overlay and ink coverage (${what})`, problems)
+        listCases.forEach(([overlayPath, held, inkPath], index) => {
+          const row = rows[index]
+
+          if (!row) {
+            return
+          }
           const opacity = held ? heldOpacity : vuetifyListOpacity(appearance.mode, ':hover')
           const [overlayColour, overlayAlpha] = colourLayer(listTokenOf(overlayPath))
           const under = washed(overlayColour, overlayAlpha * opacity, appearance.surfaces.card)
-          const [inkColour, inkAlpha] = colourLayer(listTokenOf(listPaths[row.ink]))
+          const [inkColour, inkAlpha] = colourLayer(listTokenOf(inkPath))
           const drawn = washed(inkColour, inkAlpha, under)
 
-          if (row.opacity !== opacity || row.minimum !== 4.5 || channels(row.surface).some((value, index) => Math.abs(value - channels(under)[index]) > 2) || Math.abs(row.ratio - ratioOf(drawn, under)) > 0.02 * row.ratio) {
-            problems.push(`${appearance.id}: ${row.state} ${row.ink} (${what}): the overlay ${row.opacity} (wanted ${opacity}) and ${row.surface} at ${row.ratio.toFixed(3)}:1 (minimum ${row.minimum}), worked out ${under} and ${drawn} at ${ratioOf(drawn, under).toFixed(3)}:1`)
+          if (row.overlay !== listTokenOf(overlayPath) || row.foreground !== listTokenOf(inkPath) || row.surfacePath !== 'surfaces.card' || row.opacity !== opacity || row.minimum !== 4.5 || !Number.isFinite(row.ratio) || !channels(row.surface || '').every((value, at) => Math.abs(value - channels(under)[at]) <= 2) || Math.abs(row.ratio - ratioOf(drawn, under)) > 0.02 * row.ratio) {
+            problems.push(`${appearance.id}: ${overlayPath} over the card, under ${inkPath} (${what}): the overlay ${row.overlay} at ${row.opacity} (wanted ${listTokenOf(overlayPath)} at ${opacity}), ink ${row.foreground} (wanted ${listTokenOf(inkPath)}), and ${row.surface} at ${row.ratio}:1 (minimum ${row.minimum}), worked out ${under} and ${drawn} at ${ratioOf(drawn, under).toFixed(3)}:1`)
           }
         })
       }
       const hoverOpacity = vuetifyListOpacity(appearance.mode, ':hover')
 
-      checkListText(measureAppearance(appearance).listText, hoverOpacity, 'the app\'s lists')
-      expectEqual(measureAppearance(appearance).listText.filter((row) => !row.pass).map((row) => `${row.state} ${row.ink} ${row.ratio.toFixed(2)}`), [], `${appearance.id}: the list entry text under its minimum`, problems)
+      checkListText(measured.listText, hoverOpacity, 'the app\'s lists')
+      expectEqual(measured.listText.filter((row) => !row.pass).map(measurementKey), [], `${appearance.id}: the list entry text under its minimum`, problems)
       checkListText(measureAppearance(appearance, { listVeil: ctx.contrast.VUETIFY_LIST_STATES[appearance.mode].pressed }).listText, ctx.contrast.VUETIFY_LIST_STATES[appearance.mode].pressed, 'Vuetify\'s strongest overlay')
 
       // The bar of a chosen entry: the focus colour at 3:1 against the entry, both under the overlay of the entry (the text ink for a plain or hand-written entry, the focus colour for a dropdown's chosen option) at the held opacity, which lies over the bar and over the card behind it.
       const checkBar = (rows, heldOpacity, what) => {
-        expectEqual(rows.map((row) => row.label), ['Chosen list entry bar under the overlay in the text ink', 'Chosen list entry bar under the overlay in the focus colour'], `${appearance.id}: the bars measured (${what})`, problems)
+        expectEqual(rows.length, 2, `${appearance.id}: the bars measured (${what})`, problems)
         rows.forEach((row, index) => {
           const [overlayColour, overlayAlpha] = colourLayer(listTokenOf(['inks.text', 'focus.primary'][index]))
           const under = washed(overlayColour, overlayAlpha * heldOpacity, appearance.surfaces.card)
@@ -717,7 +765,7 @@ const CHECKS = [
           }
         })
       }
-      const barRows = (options) => measureAppearance(appearance, options).graphics.filter(({ label }) => label.startsWith('Chosen list entry bar'))
+      const barRows = (options) => measureAppearance(appearance, options).graphics.slice(-2)
 
       checkBar(barRows(), hoverOpacity, 'the app\'s lists')
       expectEqual(barRows().filter((row) => !row.pass).map((row) => `${row.label} ${row.ratio.toFixed(2)}`), [], `${appearance.id}: the bars under their minimum`, problems)
@@ -726,42 +774,50 @@ const CHECKS = [
 
     const dark = ctx.appearance.resolveAppearance('dark')
     const withResearch = (color) => ({ ...dark, sections: { ...dark.sections, accents: dark.sections.accents.map((accent, index) => (index === 5 ? color : accent)) } })
-    const sectionFindings = (appearance, pattern) => ctx.file.contrastReport(appearance).findings.filter(({ label }) => pattern.test(label)).map(({ label, foreground }) => `${label} ${foreground}`)
-    const failing = (appearance) => measureAppearance(appearance).sectionWashes.filter((row) => !row.pass).map((row) => `${row.mode} ${row.section} ${row.state} ${row.surfacePath}`)
+    const washesOf = (appearance, options) => inSlots(measureAppearance(appearance, options).sectionWashes, layoutOf(appearance, graphicCases))
+    const singleWash = ({ layers }) => layers === soft || layers === tint
+    const failuresOf = (entries) => entries.filter(({ row }) => !row.pass).map(({ row, layers }) => [row.mode, row.section, layers, row.surfacePath])
 
     // A green that reads on the bare surfaces and fails its own active wash over the card, and the plates drawn over it.
     const faint = withResearch('#008300')
 
     expectEqual(measureAppearance(faint).sections.filter((row) => row.color === '#008300').every((row) => row.pass), true, 'the accent reads at 3:1 on every bare surface', problems)
-    expectEqual(failing(faint).filter((row) => /(active|hover) wash/.test(row)), ['on 5 active wash surfaces.card'], 'the wash that takes it under 3:1', problems)
-    expectEqual(sectionFindings(faint, /active wash/), ['Section 6 accent on its active wash (on) #008300'], 'the finding of the wash, with the accent that fails', problems)
+    expectEqual(failuresOf(washesOf(faint).filter(singleWash)), [['on', 5, soft, 'surfaces.card']], 'the wash that takes it under 3:1', problems)
+    checkReport(ctx, faint, problems)
 
     // A green that reads on the bare surfaces and on each wash alone, and fails the plate drawn over the active entry, which is the hover wash over the active one: the finding is the plate's.
     const layered = withResearch('#008d00')
     const own = measureAppearance(layered)
 
     expectEqual(own.sections.filter((row) => row.color === '#008d00').every((row) => row.pass), true, 'the layered accent reads at 3:1 on every bare surface', problems)
-    expectEqual(own.sectionWashes.filter((row) => /wash$/.test(row.state)).every((row) => row.pass), true, 'the layered accent reads on each wash alone', problems)
-    expectEqual(failing(layered), ['on 5 plate over the active entry surfaces.chrome', 'on 5 plate over a hovered row surfaces.chrome'], 'the plates that take it under 3:1', problems)
-    expectEqual(sectionFindings(layered, /section/i), ['Section 6 accent on its plate over the active entry (on) #008d00', 'Section 6 accent on its plate over a hovered row (on) #008d00'], 'the findings of the plates, with the accent that fails', problems)
+    const layeredWashes = inSlots(own.sectionWashes, layoutOf(layered, graphicCases))
 
-    expectEqual(sectionFindings({ ...dark, sections: { ...dark.sections, neutral: '#008300' } }, /^Neutral/).slice(0, 1), ['Neutral section accent on its active wash (accents off) #008300'], 'the finding of a neutral accent that fails on its wash alone', problems)
+    expectEqual(layeredWashes.filter(singleWash).every(({ row }) => row.pass), true, 'the layered accent reads on each wash alone', problems)
+    expectEqual(failuresOf(layeredWashes), [['on', 5, activePlate, 'surfaces.chrome'], ['on', 5, hoveredPlate, 'surfaces.chrome']], 'the plates that take it under 3:1', problems)
+    checkReport(ctx, layered, problems)
 
-    const strong = measureAppearance({ ...dark, washes: { ...dark.washes, sectionSoft: 0.6 } }).sectionWashes
+    const faintNeutral = { ...dark, sections: { ...dark.sections, neutral: '#008300' } }
 
-    expectEqual(strong.some((row) => !row.pass && row.state === 'active wash'), true, 'a stronger active wash is measured', problems)
-    expectEqual(strong.filter((row) => row.state === 'hover wash').every((row, index) => row.ratio === measureAppearance(dark).sectionWashes.filter((other) => other.state === 'hover wash')[index].ratio), true, 'the hover wash is measured at its own alpha', problems)
+    expectEqual(washesOf(faintNeutral).some(({ row, layers }) => row.mode === 'off' && layers === soft && !row.pass), true, 'the neutral accent fails on its active wash', problems)
+    checkReport(ctx, faintNeutral, problems)
+
+    const strong = washesOf({ ...dark, washes: { ...dark.washes, sectionSoft: 0.6 } })
+    const hoverRatios = (entries) => entries.filter(({ layers }) => layers === tint).map(({ row }) => row.ratio)
+
+    expectEqual(strong.some(({ row, layers }) => !row.pass && layers === soft), true, 'a stronger active wash is measured', problems)
+    expectEqual(hoverRatios(strong), hoverRatios(washesOf(dark)), 'the hover wash is measured at its own alpha', problems)
 
     const light = ctx.appearance.resolveAppearance('light')
-    const listRows = (appearance, options) => measureAppearance(appearance, options).sectionWashes.filter((row) => row.state === 'list entry under its overlay')
+    const listRows = (appearance, options) => washesOf(appearance, options).filter(({ layers }) => layers === listOverlay).map(({ row }) => row)
 
     expectEqual(listRows(dark).every((row) => row.pass), true, 'every accent reads under the overlay a list entry keeps in the app', problems)
     expectEqual(listRows(dark, { listVeil: 0.32 }).some((row) => !row.pass && row.mode === 'on' && row.section === 1), true, 'Vuetify\'s strongest overlay over the dark card takes the orange accent under 3:1', problems)
 
     const muddy = { ...light, inks: { ...light.inks, muted: '#6a6a6a' } }
 
-    expectEqual([...new Set(sectionFindings(muddy, /^secondary text on section 7's active wash \(on\)/))], ['secondary text on section 7\'s active wash (on) #6a6a6a'], 'the finding of the secondary ink that a wash takes under 4.5:1, with the ink that fails', problems)
-    expectEqual(measureAppearance(light).washText.filter((row) => !row.pass), [], 'the Light secondary ink reads on every wash', problems)
+    expectEqual(inSlots(measureAppearance(muddy).washText, layoutOf(muddy, textCases)).some(({ row, layers, ink }) => row.mode === 'on' && row.section === 6 && layers === soft && ink === 'inks.muted' && row.foreground === '#6a6a6a' && !row.pass), true, 'the secondary ink is unreadable on the active wash', problems)
+    checkReport(ctx, muddy, problems)
+    expectEqual(measureAppearance(light).washText.filter((row) => !row.pass).map(measurementKey), [], 'the Light secondary ink reads on every wash', problems)
 
     ;['light', 'dark'].forEach((mode) => {
       const states = ctx.contrast.VUETIFY_LIST_STATES[mode]
@@ -774,14 +830,17 @@ const CHECKS = [
     // At Vuetify's strongest overlay the text of the chosen entry of a dropdown falls under 4.5:1 on the dark theme (the focus colour under an overlay in itself), and at the app's own it does not.
     const darkStrongest = measureAppearance(dark, { listVeil: ctx.contrast.VUETIFY_LIST_STATES.dark.pressed }).listText
 
-    expectEqual(darkStrongest.some((row) => !row.pass && row.state === 'active entry' && row.ink === 'link'), true, 'dark: the chosen entry\'s text under Vuetify\'s strongest overlay is under 4.5:1', problems)
+    expectEqual(darkStrongest.some((row) => !row.pass && row.overlay === dark.focus.primary && row.foreground === dark.focus.primary), true, 'dark: the chosen entry\'s text under Vuetify\'s strongest overlay is under 4.5:1', problems)
     expectEqual(measureAppearance(dark).listText.every((row) => row.pass), true, 'dark: the chosen entry\'s text reads under the app\'s overlay', problems)
 
     // The text of a list entry is in the report of a file: a chosen entry in a link colour that cannot be read on its overlay is a finding of the list.
     const dimmed = { ...dark, focus: { ...dark.focus, primary: '#3a4a7a' } }
 
-    expectEqual(ctx.file.contrastReport(dimmed).findings.filter(({ label }) => / of a list$/.test(label)).map(({ label }) => label), ['link on the active entry of a list'], 'the finding of a chosen entry whose text cannot be read', problems)
-    expectEqual(ctx.file.contrastReport(dimmed).findings.filter(({ label }) => label.startsWith('Chosen list entry bar')).map(({ label }) => label), ['Chosen list entry bar under the overlay in the text ink', 'Chosen list entry bar under the overlay in the focus colour'], 'the findings of the bar of a chosen entry in a focus colour too close to the card', problems)
+    const failures = measureAppearance(dimmed)
+
+    expectEqual(failures.listText.filter((row) => !row.pass).map(({ overlay, foreground }) => [overlay, foreground]), [[dimmed.focus.primary, dimmed.focus.primary]], 'the chosen entry has unreadable text', problems)
+    expectEqual(failures.graphics.slice(-2).map((row) => row.pass), [false, false], 'neither bar has enough contrast', problems)
+    checkReport(ctx, dimmed, problems)
 
     return verdict(problems)
   }],
@@ -904,7 +963,8 @@ const CHECKS = [
     const tab = (color, share) => ratio(parseColor(color), ctx.contrast.over({ ...parseColor(color), a: share }, card))
 
     expectEqual([tab(soft, states.activated) < 4.5, tab(sectionTexts(bare, 'restrained')[2], states.activated) >= 4.5, tab(sectionTexts(bare, 'restrained')[2], states.pressed) >= 4.5], [true, true, true], 'the raw mix fails over a hovered tab, the text colour reads over a hovered and a focused one', problems)
-    expectEqual(ctx.file.contrastReport(custom).findings.filter(({ label }) => /accent as text/i.test(label)), [], 'the findings of the file about the text of a section', problems)
+    expectEqual(ctx.contrast.measureAppearance(custom).sectionText.filter((row) => !row.pass).map(measurementKey), [], 'the measured accent text passes', problems)
+    checkReport(ctx, custom, problems)
 
     const exported = ctx.appearance.exportAppearanceFile('dark', 1000)
 
@@ -954,23 +1014,23 @@ const MUTATIONS = [
   ['the accents left out of the contrast report', { file: FILE, from: '    ...measured.sections.map((row) =>', to: '    ...[].map((row) =>' }],
   ['the washes of the accents left out of the contrast measurement', { file: CONTRAST, from: 'guard(measured.sectionWashes,', to: 'guard([],' }],
   ['the washes of the accents left out of the contrast report', { file: FILE, from: '    ...measured.sectionWashes.map((row) =>', to: '    ...[].map((row) =>' }],
-  ['the hover wash of an accent measured at the active alpha', { file: CONTRAST, from: "['hover wash', ['washes.sectionTint'], SURFACES]", to: "['hover wash', ['washes.sectionSoft'], SURFACES]" }],
+  ['the hover wash of an accent measured at the active alpha', { file: CONTRAST, from: "['washes.sectionTint'], SURFACES]", to: "['washes.sectionSoft'], SURFACES]" }],
   ['the washes of the accents measured as no wash', { file: CONTRAST, from: 'a: at(appearance, path) }', to: 'a: 0 }' }],
   ['the washes of the accents measured over the page only', { file: CONTRAST, from: 'over(layerOf(path, color), below), resolve(surface))', to: 'over(layerOf(path, color), below), resolve(\'surfaces.background\'))' }],
-  ['the icon plates left out of the measurement of the washes', { file: CONTRAST, from: "  ['plate over the active entry', ['washes.sectionSoft', 'washes.sectionTint'], ['surfaces.chrome']],\n  ['plate over a hovered row', ['focus.hover', 'washes.sectionTint'], ['surfaces.chrome', 'surfaces.card']],\n", to: '' }],
+  ['the icon plates left out of the measurement of the washes', { file: CONTRAST, from: /^ {2}\['[^'\n]+', \['washes\.sectionSoft', 'washes\.sectionTint'\], \['surfaces\.chrome'\]\],\n {2}\['[^'\n]+', \['focus\.hover', 'washes\.sectionTint'\], \['surfaces\.chrome', 'surfaces\.card'\]\],\n/m, to: '' }],
   ['the icon plate over the active entry measured without the active wash it is drawn over', { file: CONTRAST, from: "['washes.sectionSoft', 'washes.sectionTint'], ['surfaces.chrome']]", to: "['washes.sectionTint'], ['surfaces.chrome']]" }],
   ['the icon plate over a hovered row measured without the hover colour', { file: CONTRAST, from: "['focus.hover', 'washes.sectionTint']", to: "['washes.sectionTint']" }],
-  ['the hovered table row left out of the measurement of the washes', { file: CONTRAST, from: "  ['hovered table row', ['focus.hover'], ['surfaces.card']],\n", to: '' }],
-  ['the hovered table row measured without the hover colour', { file: CONTRAST, from: "['hovered table row', ['focus.hover'], ['surfaces.card']]", to: "['hovered table row', [], ['surfaces.card']]" }],
-  ['the list entry left out of the measurement of the washes', { file: CONTRAST, from: "  ['list entry under its overlay', [LIST_VEIL_LAYER], ['surfaces.card']],\n", to: '' }],
-  ['the list entry measured on the page and not on the card', { file: CONTRAST, from: "['list entry under its overlay', [LIST_VEIL_LAYER], ['surfaces.card']]", to: "['list entry under its overlay', [LIST_VEIL_LAYER], ['surfaces.background']]" }],
+  ['the hovered table row left out of the measurement of the washes', { file: CONTRAST, from: /^ {2}\['[^'\n]+', \['focus\.hover'\], \['surfaces\.card'\]\],\n/m, to: '' }],
+  ['the hovered table row measured without the hover colour', { file: CONTRAST, from: "['focus.hover'], ['surfaces.card']]", to: "[], ['surfaces.card']]" }],
+  ['the list entry left out of the measurement of the washes', { file: CONTRAST, from: /^ {2}\['[^'\n]+', \[LIST_VEIL_LAYER\], \['surfaces\.card'\]\],\n/m, to: '' }],
+  ['the list entry measured on the page and not on the card', { file: CONTRAST, from: "[LIST_VEIL_LAYER], ['surfaces.card']]", to: "[LIST_VEIL_LAYER], ['surfaces.background']]" }],
   ['the list overlay measured at Vuetify\'s strongest', { file: CONTRAST, from: 'listVeil === null ? LIST_VEIL[appearance.mode] : listVeil', to: 'VUETIFY_LIST_STATES[appearance.mode].pressed' }],
   ['the list overlay measured as no overlay', { file: CONTRAST, from: 'return { ...ink, a: ink.a * veil }', to: 'return { ...ink, a: 0 }' }],
   ['the list overlay of the light theme stated wrongly', { file: CONTRAST, from: 'light: { hover: 0.04, focus: 0.12, activated: 0.12, pressed: 0.16 }', to: 'light: { hover: 0.05, focus: 0.12, activated: 0.12, pressed: 0.16 }' }],
   ['the text on the washes left out of the contrast measurement', { file: CONTRAST, from: 'guard(measured.washText,', to: 'guard([],' }],
   ['the text on the washes left out of the contrast report', { file: FILE, from: '    ...measured.washText.map((row) =>', to: '    ...[].map((row) =>' }],
-  ['the secondary ink left out of the text measured on the active wash', { file: CONTRAST, from: "['active wash', ['washes.sectionSoft'], SURFACES, ['inks.body', 'inks.muted', 'inks.text', 'inks.textMuted']]", to: "['active wash', ['washes.sectionSoft'], SURFACES, ['inks.body', 'inks.text', 'inks.textMuted']]" }],
-  ['the wash over a wash measured as a single wash', { file: CONTRAST, from: "['active wash over the active wash', ['washes.sectionSoft', 'washes.sectionSoft']", to: "['active wash over the active wash', ['washes.sectionSoft']" }],
+  ['the secondary ink left out of the text measured on the active wash', { file: CONTRAST, from: "['washes.sectionSoft'], SURFACES, ['inks.body', 'inks.muted', 'inks.text', 'inks.textMuted']]", to: "['washes.sectionSoft'], SURFACES, ['inks.body', 'inks.text', 'inks.textMuted']]" }],
+  ['the wash over a wash measured as a single wash', { file: CONTRAST, from: "['washes.sectionSoft', 'washes.sectionSoft']", to: "['washes.sectionSoft']" }],
   ['the icon plate over a hovered row measured over the page', { file: CONTRAST, from: "['surfaces.chrome', 'surfaces.card']]", to: "['surfaces.background']]" }],
   ['the colour that fails left out of a finding', { file: FILE, from: 'foreground: foreground ?? color', to: 'foreground' }],
   ['a preset accent that reads on the bare surfaces and not on its own active wash', { file: APPEARANCE, from: "sections: { neutral: '#90a4ae', accents: ['#3987e5', '#d95f26', '#199e70', '#c98500', '#d75994', '#009c00',", to: "sections: { neutral: '#90a4ae', accents: ['#3987e5', '#d95f26', '#199e70', '#c98500', '#d75994', '#008300'," }],
@@ -979,14 +1039,14 @@ const MUTATIONS = [
   ['two sections sharing an icon', { file: 'navigation.js', from: "icon: 'mdi-pencil-ruler', accent: 8 }", to: "icon: 'mdi-flask-outline', accent: 8 }" }],
   ['the text colour of a section left as the colour in force', { file: CONTRAST, from: 'read.set(color, readableSectionText(appearance, color))', to: 'read.set(color, color)' }],
   ['the text colour of every mode worked out from the on accents', { file: CONTRAST, from: 'kept[mode] = sectionAccents(appearance, mode).map((color) => {', to: "kept[mode] = sectionAccents(appearance, 'on').map((color) => {" }],
-  ['the text colour worked out against plain surfaces only', { file: CONTRAST, from: "({ surfacePath, surface, hovered, activated, pressed }) => take('plain', surfacePath, surface) && take('hovered', surfacePath, hovered) && take('active tab hovered', surfacePath, over({ ...text, a: activated }, surface)) && take('active tab focused', surfacePath, over({ ...text, a: pressed }, surface))", to: "({ surfacePath, surface }) => take('plain', surfacePath, surface)" }],
+  ['the text colour worked out against plain surfaces only', { file: CONTRAST, from: /\(\{ surfacePath, surface, hovered, activated, pressed \}\) => take\('[^'\n]+', surfacePath, surface\)[^\n]*?a: pressed \}, surface\)\)/, to: "({ surfacePath, surface }) => take('plain', surfacePath, surface)" }],
   ['the text colour worked out against a plain card only', { file: CONTRAST, from: 'const surfaces = SURFACES.map((surfacePath) => {', to: "const surfaces = ['surfaces.card'].map((surfacePath) => {" }],
   ['the text colour nudged toward the card instead of the body ink', { file: CONTRAST, from: "const ink = over(parseColor(appearance.inks.body), solid(appearance, 'surfaces.card'))", to: "const ink = solid(appearance, 'surfaces.card')" }],
   ['the text colour of a section that is the body ink and no nearer mix', { file: CONTRAST, from: 'return hex(candidate)\n    }\n  }\n\n  return hex(ink)', to: 'return hex(ink)\n    }\n  }\n\n  return hex(ink)' }],
   ['the text colour of a section that skips the first mixes', { file: CONTRAST, from: 'for (let step = 1; step <= MIX_STEPS; step++) {', to: 'for (let step = 8; step <= MIX_STEPS; step += 8) {' }],
   ['the overlay measured lower than the drawn one', { file: CONTRAST, from: 'dark: { activated: 0.24, pressed: 0.32 } }', to: 'dark: { activated: 0.12, pressed: 0.32 } }' }],
   ['the overlay of a hovered tab measured at the light theme in the dark one', { file: CONTRAST, from: 'const states = VUETIFY_TAB_STATES[appearance.mode]', to: 'const states = VUETIFY_TAB_STATES.light' }],
-  ['the focused state of a tab left out', { file: CONTRAST, from: " && take('active tab focused', surfacePath, over({ ...text, a: pressed }, surface))", to: '' }],
+  ['the focused state of a tab left out', { file: CONTRAST, from: / && take\('[^'\n]+', surfacePath, over\(\{ \.\.\.text, a: pressed \}, surface\)\)/, to: '' }],
   ['the overlay of a focused tab taken from the wash of a section', { file: CONTRAST, from: 'pressed: states.pressed', to: 'pressed: appearance.washes.sectionSoft' }],
   ['the rows of a table left out of the backdrops', { file: CONTRAST, from: ' && rows.every(({ state, surfacePath, background }) => take(state, surfacePath, background))', to: '' }],
   ['the text measured at the graphic minimum', { file: CONTRAST, from: 'surface: hex(background), surfacePath, minimum: TEXT }, () => ratio(parseColor(color), background))', to: 'surface: hex(background), surfacePath, minimum: GRAPHIC }, () => ratio(parseColor(color), background))' }],
@@ -995,8 +1055,8 @@ const MUTATIONS = [
   ['a hover wash as strong as the active one', { file: APPEARANCE, from: 'washes: { ...preset.washes }', to: 'washes: { ...preset.washes, sectionTint: preset.washes.sectionSoft }' }],
   ['the count of the research fields drawn in the status colour itself', { file: CONTRAST, from: 'kept.set(color, readableMix(appearance, color, (candidate) => backdrops.every((background) => ratio(candidate, background) >= TEXT)))', to: 'kept.set(color, color)' }],
   ['the count of the research fields made readable on the card alone', { file: CONTRAST, from: 'const backdrops = washBackdrops(appearance)', to: "const backdrops = [solid(appearance, 'surfaces.card')]" }],
-  ['the count of the research fields left out of the text measured on the washes', { file: CONTRAST, from: "  ['active wash', ['washes.sectionSoft'], ['surfaces.card'], [STATUS_TEXT]],\n  ['hover wash', ['washes.sectionTint'], ['surfaces.card'], [STATUS_TEXT]],\n", to: '' }],
-  ['the live line of the flyout left out of the text measured on the washes', { file: CONTRAST, from: "  ['active wash', ['washes.sectionSoft'], ['surfaces.chrome'], ['inks.body@0.8']],\n", to: '' }],
+  ['the count of the research fields left out of the text measured on the washes', { file: CONTRAST, from: /^ {2}\['[^'\n]+', \['washes\.sectionSoft'\], \['surfaces\.card'\], \[STATUS_TEXT\]\],\n {2}\['[^'\n]+', \['washes\.sectionTint'\], \['surfaces\.card'\], \[STATUS_TEXT\]\],\n/m, to: '' }],
+  ['the live line of the flyout left out of the text measured on the washes', { file: CONTRAST, from: /^ {2}\['[^'\n]+', \['washes\.sectionSoft'\], \['surfaces\.chrome'\], \['inks\.body@0\.8'\]\],\n/m, to: '' }],
   ['the text of a hovered entry over the chrome left out of the measurement', { file: CONTRAST, from: 'HOVERED_ENTRY_TEXT.forEach((path) => {', to: ';[].forEach((path) => {' }],
   ['the text of a list entry left out of the contrast measurement', { file: CONTRAST, from: 'guard(measured.listText,', to: 'guard([],' }],
   ['the text of a list entry left out of the contrast report', { file: FILE, from: '    ...measured.listText.map((row) =>', to: '    ...[].map((row) =>' }],

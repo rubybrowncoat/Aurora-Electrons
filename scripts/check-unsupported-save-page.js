@@ -1,23 +1,24 @@
 /*
-  Checks what a player sees when the save now open is not an Aurora 3.2 save (src/renderer/components/page/UnsupportedSave.vue, shown by src/renderer/layouts/default.vue on the report routes and by src/renderer/pages/index.vue on the Empires page): the app is served by scripts/lib/page-server.js over copies of a save, opened in Chromium, and what is on screen is read back.
+  Checks what a player sees when the save now open is not an Aurora 3.3 save (src/renderer/components/page/UnsupportedSave.vue, shown by src/renderer/layouts/default.vue on the report routes and by src/renderer/pages/index.vue on the Empires page): the app is served by scripts/lib/page-server.js over copies of a save, opened in Chromium, and what is on screen is read back.
 
   Run: bun scripts/check-unsupported-save-page.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
-  The decision (utilities/capabilities.js `lineResult`, the store's `refused` getter) is checked by scripts/check-capabilities.js; this script proves that it reaches the screen. It reads the screen through the shared readers of scripts/lib/browser-observe.js (`installScreen`): hooks the templates carry only identify an element, and every decision is read from the text the element draws, through the module's own words (utilities/capabilities.js `REFUSALS`), against what SQL written here says of each copy. Three copies are served one after another: the stock save from before 3.0 as it is, none of the seven columns Aurora 3.0 added in it (refused as a save from before 3.0), the migrated 3.1 fixture as it is (accepted), and a copy of the fixture with FCT_Game.LostColonies dropped (damaged: still of the 3.2 line, never refused).
-  - on the refused copy the Empires page draws the notice, in the words of the reason SQL gives, with the version of the package, the line the app reads, the latest release of the line that reads such saves (its text and its link) and every column the copy lacks, each once, and no list of empires; the Save panel stays on screen and can be used;
-  - on the refused copy a report route (Finances, which the line's saves support) draws the same notice in place of the page, none of the page's panels; Settings and About draw their panels and no notice; the status line of the app says the save is refused in the words of the module; the button that checks the save again asks the database for its schema again, and the notice is there afterwards;
+  The decision (utilities/capabilities.js `lineResult`, the store's `refused` getter) is checked by scripts/check-capabilities.js; this script proves that it reaches the screen. It reads visible text through scripts/lib/browser-observe.js (`installScreen`), using synthetic values in the refusal dictionary to decode the visible bindings independently of the app's wording. SQL written here classifies three copies: a stock save from before 3.0, a migrated 3.1 fixture, and the fixture with FCT_Game.LostColonies removed.
+  - on the refused copy the Empires page draws the notice for the reason SQL gives, with the version of the package, the line the app reads, the latest release of the line that reads such saves (its text and its link) and every column the copy lacks, each once, and no list of empires; the Save panel stays on screen and can be used;
+  - on the refused copy a report route (Finances, which the line's saves support) draws the same notice in place of the page, none of the page's panels; Settings and About draw their panels and no notice; the status line shows the same refusal; the button that checks the save again asks the database for its schema again, and the notice is there afterwards;
   - on the accepted copy and on the damaged copy the Empires page lists the games of the save and the Save panel is there, and a report route draws its panels and no notice, and the status line says nothing of a refusal;
   - the page raises no error on any of them.
-  Every planted fault is served in place of the files of the app and the app is read again: each must fail the checks it names (a notice that is not displayed, one shown on a save that is not refused, the empire list left beside the notice, the Save panel hidden under it, a save with a column missing refused as a save of an older line, the status line saying nothing of the refusal, a button that does nothing, the notice drawn on Settings and About as well). Rewrites that say the same thing (the longhand of an event, a condition in parentheses, a synonym in the prose, a title with its words in another order, a condition written the other way round) must pass every check and draw the same screen. No rewrite of a `v-model` is made: the page has none.
+  Every planted fault is served in place of the files of the app and the app is read again: each must fail the checks it names (a notice that is not displayed, one shown on a save that is not refused, the empire list left beside the notice, the Save panel hidden under it, a save with a column missing refused as a save of an older line, the status line saying nothing of the refusal, a button that does nothing, the notice drawn on Settings and About as well). The equivalent event and condition rewrites must pass every check and draw the same compatibility state.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once). The heads and every fault and rewrite (`fault:N`, `benign:N`) run through scripts/lib/suite-runner.js, on one page server for each worker, and the run adds the control of the warm page server: a fault, then the head, which must pass every check.
 */
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const { parse } = require('acorn')
 const sqlite3 = require('sqlite3')
 const { runSuite } = require('./lib/suite-runner')
-const { observe, validate, failedObservation, failureLine, describe, HarnessError, installScreen, pairedBy, labelKey, settled } = require('./lib/browser-observe')
+const { observe, validate, failedObservation, failureLine, describe, HarnessError, installScreen, pairedBy, settled } = require('./lib/browser-observe')
 const { caughtAll, notCaught, unobserved } = require('./lib/fault-credit')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { loadUtilities } = require('./lib/utilities')
@@ -37,6 +38,7 @@ const LAYOUT = 'src/renderer/layouts/default.vue'
 const INDEX = 'src/renderer/pages/index.vue'
 const STATUS = 'src/renderer/components/navigation/SaveStatus.vue'
 const STORE = 'src/renderer/store/capabilities.js'
+const CAPABILITIES = 'src/renderer/utilities/capabilities.js'
 const FILES = [COMPONENT, LAYOUT, INDEX, STATUS, STORE]
 // The seven columns Aurora 3.0 added over the releases before it, written here (the oracle of the copy that is refused).
 const LINE_COLUMNS = [
@@ -110,7 +112,7 @@ const truthOf = async (file) => {
       }
     }
 
-    const games = hasGame ? (await all(raw, 'select GameName from FCT_Game')).map((row) => row.GameName) : []
+    const games = hasGame ? await all(raw, 'select GameID as id, GameName as name from FCT_Game') : []
 
     return { hasGame, absent, reason: !hasGame ? 'not-aurora' : absent.length === LINE_COLUMNS.length ? 'pre-3.0' : null, games }
   } finally {
@@ -140,9 +142,13 @@ const readScreen = () => {
     columns: hooked(document.body, 'data-unsupported-column'),
     retry: button('[data-unsupported-retry]'),
     savePanel: button('[data-save-choose]'),
-    games: [...document.querySelectorAll('.empire-list__game')].map((element) => ({ on: visible(element), text: visibleText(element) })),
+    games: [...document.querySelectorAll('.game-picker .empire-list__game')].map((element) => {
+      const key = element.parentElement.__vue__?._vnode?.children?.find((node) => node.elm === element)?.key
+
+      return { id: typeof key === 'string' && key.startsWith('game-') ? Number(key.slice(5)) : null, on: visible(element), text: visibleText(element) }
+    }),
     status: hooked(document.body, 'data-save-status'),
-    panels: [...document.querySelectorAll('.panel[data-summary]')].filter((element) => visible(element)).length,
+    panels: [...document.querySelectorAll('.panel')].filter((element) => visible(element)).length,
   }
 }
 
@@ -177,11 +183,30 @@ const MOUNTED_LOADING = () => {
 
 const settledPage = (page) => settled(page, { limit: TIMEOUT, loading: MOUNTED_LOADING })
 
-// The screen as the check judges it: what the page draws, with the status line read part by part back to the reason whose words it says (the time of the last read it carries changes, so the words themselves are not kept), and the card of the notice as whether it is on screen (its prose is not a decision).
+const keysIn = (text, labels, field) => Object.keys(labels).filter((key) => text.includes(labels[key][field]))
+
+const noticeReason = ({ role, text }, labels) => {
+  const keys = keysIn(text, labels, 'notice')
+
+  return keys.length === 1 && keys[0] === role ? role : null
+}
+
+const versionsIn = (text) => text.match(/(?<!\d|\d\.)\d+\.(?:x|\d+\.(?:\d+|x)(?:-[a-z0-9]+(?:\.[a-z0-9]+)*)?)(?!\d|\.\d)/gi) || []
+const normalizeVersion = (entry, expected) => ({ ...entry, text: versionsIn(entry.text).includes(expected) ? expected : entry.text })
+
+// Read visible bindings through the synthetic values, independently of the surrounding copy and changing read age.
 const read = async (page, t) => {
   const screen = await page.evaluate(readScreen)
 
-  return { ...screen, card: screen.card.map((entry) => ({ on: entry.on })), status: screen.status.filter((entry) => entry.on).flatMap((entry) => entry.text.split(' · ')).map((part) => labelKey(part, t.statuses)).filter((key) => key !== null) }
+  return {
+    ...screen,
+    card: screen.card.map((entry) => ({ on: entry.on })),
+    reason: screen.reason.filter((entry) => entry.on).map((entry) => noticeReason(entry, t.labels)),
+    version: screen.version.map((entry) => normalizeVersion(entry, t.version)),
+    line: screen.line.map((entry) => normalizeVersion(entry, t.line)),
+    release: screen.release && normalizeVersion(screen.release, RELEASE),
+    status: screen.status.filter((entry) => entry.on).flatMap((entry) => keysIn(entry.text, t.labels, 'status')),
+  }
 }
 
 // The route opened by the app's own router, until it is there and either its page is mounted or the layout has drawn the notice in its place.
@@ -216,16 +241,28 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
 
   const seen = { home: await read(page, t) }
 
-  // The Empires page lists the games of a save that is not refused: the player picks the game and the race there. Where the list is not drawn (a refused save, and a copy a fault refuses) no race can be picked, so the report routes, which the race guard sends back to the Empires page while no race is picked, are reached by a player who had a race open when the save was replaced: the same action the pick of the list dispatches, on the game of the open save.
+  // Click the actual picker entry when it is available; refusals are reached as with a race already open when the save was replaced.
+  const pick = await page.evaluate(({ game, race }) => {
+    const found = window.$app.$store.state.empires.games.find((entry) => entry.GameName === game)
+    const index = found.Races.findIndex((entry) => entry.RaceTitle === race)
+
+    return { game: found.GameID, race: found.Races[Math.max(0, index)].RaceID, index: Math.max(0, index) }
+  }, scene.names)
+
   if (seen.home.games.some((entry) => entry.on)) {
-    const picker = page.locator('.empire-list').first()
+    const picker = page.locator('.game-picker .empire-list').first()
+    const game = seen.home.games.filter((entry) => entry.on).findIndex((entry) => entry.id === pick.game)
+
+    if (game < 0) {
+      throw new HarnessError(`the picker did not draw game ${pick.game}`)
+    }
 
     step('picking the game')
-    await picker.locator('.empire-list__game').filter({ hasText: `${scene.names.game} ·` }).first().click({ timeout: TIMEOUT })
+    await picker.locator('.empire-list__game:visible').nth(game).click({ timeout: TIMEOUT })
 
     if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
       step('picking the race')
-      await picker.getByText(scene.names.race, { exact: true }).last().click({ timeout: TIMEOUT })
+      await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(pick.index).click({ timeout: TIMEOUT })
     }
   } else {
     step('selecting the race the way the pick of the list does')
@@ -239,7 +276,7 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
 
   step('waiting for the save of the race')
   // The recorder holds off while the save is refused, so no campaign is settled and no settings prefix is made for the race: a refused save is waited for by the race alone.
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && (Boolean(window.$app.$store.getters.racePrefix) || window.$app.$store.getters['capabilities/refused']), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ game, race }) => window.$app.$store.getters.GameID === game && window.$app.$store.getters.RaceID === race && (Boolean(window.$app.$store.getters.racePrefix) || window.$app.$store.getters['capabilities/refused']), pick, { timeout: TIMEOUT })
   await settledPage(page)
   seen.page = await visit(page, '/finances', t, step)
 
@@ -284,12 +321,12 @@ const verdict = (ok, evidence) => (ok ? true : short(evidence))
 const shown = (entries) => entries.filter((entry) => entry.on)
 const same = (found, wanted) => JSON.stringify(found) === JSON.stringify(wanted)
 
-// What a screen draws of the notice against what the copy is (`scene`, the SQL's truth of it): [] when there is one notice, in the words of the reason SQL gives (read back through the module's words), with the version of the package, the line the app reads, the release and its link, and each column the copy lacks once; else the problems found.
+// Compare the drawn notice, reason, version, line, release link and missing columns with the independent expectations.
 const noticeProblems = (screen, scene, t) => {
   const problems = []
   const cards = shown(screen.card).length
-  const reasons = shown(screen.reason).map((entry) => labelKey(entry.text, t.notices))
-  const columns = pairedBy('the columns listed', shown(screen.columns), scene.absent, (entry) => entry.text, (column) => t.words(column))
+  const reasons = screen.reason
+  const columns = pairedBy('the columns listed', shown(screen.columns), scene.absent, (entry) => scene.absent.find((column) => entry.text.includes(t.words[column])), (column) => column)
   const release = screen.release
 
   if (cards !== 1) {
@@ -300,15 +337,15 @@ const noticeProblems = (screen, scene, t) => {
     problems.push(['the reason', reasons, scene.reason])
   }
 
-  if (!same(shown(screen.version).map((entry) => entry.text), [t.version])) {
+  if (!shown(screen.version).some((entry) => entry.text === t.version)) {
     problems.push(['the version', shown(screen.version).map((entry) => entry.text), t.version])
   }
 
-  if (!same(shown(screen.line).map((entry) => entry.text), [t.line])) {
+  if (!shown(screen.line).some((entry) => entry.text === t.line)) {
     problems.push(['the line', shown(screen.line).map((entry) => entry.text), t.line])
   }
 
-  if (!release || !release.on || release.text !== RELEASE || !String(release.href).endsWith(`/releases/tag/v${RELEASE}`)) {
+  if (!release || !release.on || release.text !== RELEASE || release.href !== t.releaseUrl) {
     problems.push(['the release', release])
   }
 
@@ -329,9 +366,9 @@ const acceptedProblems = (o, scene) => {
     }
   }
 
-  const games = pairedBy('the games listed', shown(o.home.games), scene.games, (entry) => entry.text.split(' ·')[0], (name) => name)
+  const games = pairedBy('the games listed', shown(o.home.games), scene.games, (entry) => entry.id, (game) => game.id)
 
-  problems.push(...games.problems)
+  problems.push(...games.problems, ...games.pairs.filter(([game, entry]) => !entry.text.includes(game.name)).map(([game, entry]) => ['the game name', game.id, entry.text, game.name]))
 
   if (!o.home.savePanel.visible || o.home.savePanel.disabled) {
     problems.push(['the Save panel', o.home.savePanel])
@@ -345,12 +382,12 @@ const acceptedProblems = (o, scene) => {
 }
 
 const CHECKS = [
-  ['refused-notice', 'the Empires page of the save from before 3.0 (none of the seven columns of the line) draws one notice, in the words of the reason SQL gives, with the version, the line, the release and each missing column', (o, t) => verdict(noticeProblems(o.refused.home, t.scenes.refused, t).length === 0, noticeProblems(o.refused.home, t.scenes.refused, t))],
+  ['refused-notice', 'the Empires page of the save from before 3.0 (none of the seven columns of the line) draws one notice for the reason SQL gives, with the version, the line, the release and each missing column', (o, t) => verdict(noticeProblems(o.refused.home, t.scenes.refused, t).length === 0, noticeProblems(o.refused.home, t.scenes.refused, t))],
   ['refused-no-list', 'the Empires page of that copy lists no empire', (o) => verdict(shown(o.refused.home.games).length === 0, shown(o.refused.home.games))],
   ['refused-save-panel', 'the Save panel stays on screen under the notice and can be used', (o) => verdict(o.refused.home.savePanel.visible && !o.refused.home.savePanel.disabled, o.refused.home.savePanel)],
   ['refused-page', 'a report route of that copy draws the same notice in place of its panels', (o, t) => verdict(noticeProblems(o.refused.page, t.scenes.refused, t).length === 0 && o.refused.page.path === '/finances' && o.refused.page.panels === 0, { problems: noticeProblems(o.refused.page, t.scenes.refused, t), path: o.refused.page.path, panels: o.refused.page.panels })],
   ['open-pages', 'Settings and About draw their panels and no notice', (o) => verdict(['settings', 'about'].every((name) => shown(o.refused[name].card).length === 0 && o.refused[name].panels > 0 && o.refused[name].path === `/${name}`), ['settings', 'about'].map((name) => ({ name, path: o.refused[name].path, cards: shown(o.refused[name].card).length, panels: o.refused[name].panels })))],
-  ['refused-status', 'the status line says the save is refused, in the words of the reason SQL gives', (o, t) => verdict(same(o.refused.home.status, [t.scenes.refused.reason]) && same(o.refused.page.status, [t.scenes.refused.reason]), [o.refused.home.status, o.refused.page.status])],
+  ['refused-status', 'the status line shows the refusal for the reason SQL gives', (o, t) => verdict(same(o.refused.home.status, [t.scenes.refused.reason]) && same(o.refused.page.status, [t.scenes.refused.reason]), [o.refused.home.status, o.refused.page.status])],
   ['refused-retry', 'the button that checks the save again asks the database for the schema again and the notice is there afterwards', (o, t) => verdict(o.refused.retry.asked && noticeProblems(o.refused.retry.screen, t.scenes.refused, t).length === 0, { asked: o.refused.retry.asked, problems: noticeProblems(o.refused.retry.screen, t.scenes.refused, t) })],
   ['accepted-home', 'the Empires page of the save as it is lists its games with the Save panel and no notice', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).filter(([name]) => name !== 'the page').length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
   ['accepted-page', 'a report route of the save as it is draws its panels, no notice and no refusal in the status line', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
@@ -398,6 +435,41 @@ const swap = (from, to) => (text) => {
   return text.replace(from, () => to)
 }
 
+// The body of the one element carrying the hook runs to its matching closing tag, so elements of the same name nested inside it stay in its scope.
+const swapInHook = (hook, from, to) => (text) => {
+  const opens = [...text.matchAll(new RegExp(`<([\\w-]+)(?=[\\s/>])[^<>]*\\s${hook}(?=[\\s=/>])[^<>]*>`, 'g'))]
+
+  if (opens.length !== 1) {
+    throw new Error(`The variant must find exactly one element with ${hook}: found ${opens.length}`)
+  }
+
+  const [{ 0: open, 1: name, index }] = opens
+  const start = index + open.length
+  const tags = new RegExp(`<(\\/?)${name}(?=[\\s/>])[^<>]*?(\\/?)>`, 'g')
+  let depth = 1
+  let end = -1
+
+  tags.lastIndex = start
+  for (let tag = tags.exec(text); tag && end < 0; tag = tags.exec(text)) {
+    if (!tag[2]) {
+      depth += tag[1] ? -1 : 1
+      if (depth === 0) {
+        end = tag.index
+      }
+    }
+  }
+
+  if (end < 0) {
+    throw new Error(`The variant must find the closing tag of the element with ${hook}`)
+  }
+
+  return text.slice(0, start) + swap(from, to)(text.slice(start, end)) + text.slice(end)
+}
+
+const VERSION_BINDING = ['data-unsupported-version', '{{ version }}']
+const LINE_BINDING = ['data-unsupported-line', '{{ readSaves }}']
+const RELEASE_BINDING = ['data-unsupported-release', '{{ releaseVersion }}']
+
 const REFUSAL_ANYWAY = swap('return this.line ? REFUSALS[this.line.reason] : undefined', 'return this.line ? (REFUSALS[this.line.reason] || REFUSALS[\'pre-3.0\']) : undefined')
 
 const FAULTS = [
@@ -409,26 +481,51 @@ const FAULTS = [
   { name: 'the status line says nothing of the refusal', changes: [[STATUS, swap('capabilityText () {\n      if (this.refusal) {', 'capabilityText () {\n      if (false) {')]], fails: ['refused-status'] },
   { name: 'the button that checks the save again does nothing', changes: [[COMPONENT, swap('@click="retry"', '@click="() => {}"')]], fails: ['refused-retry'] },
   { name: 'the notice is drawn on every route, Settings and About as well', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.refused && this.$route.path !== \'/\'')]], fails: ['open-pages'] },
+  { name: 'the notice shows another refusal while its reason key is correct', changes: [[COMPONENT, swap('return this.line ? REFUSALS[this.line.reason] : undefined', "return this.line ? REFUSALS['not-aurora'] : undefined")]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
+  { name: 'the status line shows another refusal', changes: [[STATUS, swap('return this.refusal.status', "return REFUSALS['not-aurora'].status")]], fails: ['refused-status'] },
+  { name: 'the link has the correct release tag in a different repository', changes: [[COMPONENT, swap('releaseUrl: `' + '$' + '{RELEASES_URL}/v' + '$' + '{RELEASE_VERSION}`', 'releaseUrl: `https://github.com/example/unrelated/releases/tag/v' + '$' + '{RELEASE_VERSION}`')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
+  { name: 'the notice renders the wrong package version', changes: [[COMPONENT, swapInHook(...VERSION_BINDING, '{{ "89.1.0" }}')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
+  { name: 'the notice renders the wrong supported save line', changes: [[COMPONENT, swapInHook(...LINE_BINDING, '{{ "89.2.x" }}')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
+  { name: 'the notice renders the wrong release tag on the correct link', changes: [[COMPONENT, swapInHook(...RELEASE_BINDING, '{{ "89.3.0" }}')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
 ]
 
 const BENIGN = [
   { name: 'the button listening by the longhand of the event', changes: [[COMPONENT, swap('@click="retry"', 'v-on:click="retry"')]] },
   { name: 'the layout\'s condition in parentheses', changes: [[LAYOUT, swap('<unsupported-save v-if="refusedHere" />', '<unsupported-save v-if="(refusedHere)" />')]] },
   { name: 'the Empires page\'s condition in parentheses', changes: [[INDEX, swap('<unsupported-save v-if="refused" />', '<unsupported-save v-if="(refused)" />')]] },
-  { name: 'a synonym in the prose of the notice', changes: [[COMPONENT, swap('a save of any other Aurora line is not read, and', 'a save of any other Aurora line is never read, and')]] },
-  { name: 'the title with its words in another order', changes: [[COMPONENT, swap('</v-icon>Unsupported save</v-card-title>', '</v-icon>Save unsupported</v-card-title>')]] },
   { name: 'the report held back by the condition written the other way round', changes: [[LAYOUT, swap('return this.refused ? null : this.reportOf(this.$route.path)', 'return !this.refused ? this.reportOf(this.$route.path) : null')]] },
+  { name: 'a decorative prefix on the version, line and release tag', changes: [[COMPONENT, (text) => [VERSION_BINDING, LINE_BINDING, RELEASE_BINDING].reduce((source, [hook, binding]) => swapInHook(hook, binding, `v${binding}`)(source), text)]] },
+  { name: 'a nested element of the same name inside the version and line hooks', changes: [[COMPONENT, (text) => [VERSION_BINDING, LINE_BINDING].reduce((source, [hook, binding]) => swapInHook(hook, binding, `<span>v</span>${binding}`)(source), text)]] },
 ]
 
 // ---------- the run ----------
 
+const mapRefusals = (refusals, labels) => Object.freeze(Object.fromEntries(Object.entries(refusals).map(([reason, refusal]) => [
+  reason,
+  Object.freeze(Object.fromEntries(Object.entries(refusal).map(([field, value]) => [field, labels[reason]?.[field] ?? value]))),
+])))
+
+// Wrap the export's initializer without replacing the capability logic or manufacturing missing keys or fields.
+const withRefusalLabels = (source, labels) => {
+  const { body } = parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+  const declarations = body.flatMap((node) => node.type === 'ExportNamedDeclaration' ? node.declaration?.declarations || [] : []).filter((node) => node.id.name === 'REFUSALS')
+
+  if (declarations.length !== 1 || !declarations[0].init) {
+    throw new HarnessError('expected one REFUSALS export with an initializer')
+  }
+
+  const { start, end } = declarations[0].init
+
+  return `${source.slice(0, start)}(${mapRefusals})(${source.slice(start, end)}, ${JSON.stringify(labels)})${source.slice(end)}`
+}
+
 let ENV = null
 const cleanups = []
 
-// What a worker sets up once before its first variant: a copy of the save for each scene with what SQL says of it, the module's words, the text of the files the faults change, and one page server, warmed, with one Chromium.
+// What a worker sets up before its first variant: save copies with independent SQL truth, source inputs, and a warmed page server and Chromium.
 const setUp = async () => {
   const { startPageServer } = require('./lib/page-server')
-  const { capabilities, provenance } = await loadUtilities(['capabilities', 'provenance'])
+  const { capabilities } = await loadUtilities(['capabilities'])
   const scenes = {}
 
   for (const scene of SCENES) {
@@ -438,16 +535,19 @@ const setUp = async () => {
     scenes[scene.key] = { ...scene, names: NAMES[scene.key], file: copy.file, truth: await truthOf(copy.file) }
   }
 
-  const reasons = Object.keys(capabilities.REFUSALS)
+  const labels = Object.fromEntries(Object.keys(capabilities.REFUSALS).map((reason, index) => [reason, { notice: `[[ae-notice-${index}]]`, status: `[[ae-status-${index}]]` }]))
+  const metadata = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const releaseUrl = `${metadata.homepage.replace(/\/$/, '')}/releases/tag/v${RELEASE}`
   const truth = {
     scenes: Object.fromEntries(Object.entries(scenes).map(([key, scene]) => [key, scene.truth])),
-    notices: Object.fromEntries(reasons.map((reason) => [reason, capabilities.REFUSALS[reason].notice])),
-    statuses: Object.fromEntries(reasons.map((reason) => [reason, capabilities.REFUSALS[reason].status])),
-    version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version,
+    labels,
+    version: metadata.version,
+    releaseUrl,
     line: capabilities.READ_SAVES,
-    words: provenance.fieldWords,
+    words: Object.fromEntries(LINE_COLUMNS.map((column, index) => [column, `[[ae-column-${index}]]`])),
   }
-  const env = { scenes, truth, originals: Object.fromEntries(FILES.map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')])), baseline: null }
+  const refusalSource = withRefusalLabels(fs.readFileSync(path.join(root, CAPABILITIES), 'utf8'), labels)
+  const env = { scenes, truth, refusalSource, originals: Object.fromEntries(FILES.map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')])), baseline: null }
 
   env.server = await startPageServer({ save: scenes.accepted.file })
   cleanups.push(() => env.server.stop())
@@ -470,17 +570,21 @@ const told = (label, seen) => {
   return seen
 }
 
-// The app with `changes` made to it ([[file, change], ...], none for the app as it is), each copy of the save opened and read as a player does.
+// Serve the synthetic dictionary to both real consumers, with any variant's additional changes scoped to this observation.
 const view = async (changes) => {
   if (changes.length) {
     refusePlanting('an unsupported-save source override')
   }
 
-  for (const [file, change] of changes) {
-    ENV.server.replace(file, change(ENV.originals[file]))
-  }
+  const component = changes.find(([file]) => file === COMPONENT)?.[1](ENV.originals[COMPONENT]) ?? ENV.originals[COMPONENT]
+  const columnLabels = swap("import { fieldWords } from '../../utilities/provenance'", `const fieldWords = (field) => (${JSON.stringify(ENV.truth.words)})[field] ?? field`)
+  const overrides = [[CAPABILITIES, ENV.refusalSource], [COMPONENT, columnLabels(component)], ...changes.filter(([file]) => file !== COMPONENT).map(([file, change]) => [file, change(ENV.originals[file])])]
 
   try {
+    for (const [file, source] of overrides) {
+      ENV.server.replace(file, source)
+    }
+
     const records = []
 
     for (const scene of Object.values(ENV.scenes)) {
@@ -490,7 +594,7 @@ const view = async (changes) => {
 
     return joined(records)
   } finally {
-    for (const [file] of changes) {
+    for (const [file] of overrides) {
       ENV.server.replace(file, null)
     }
   }
@@ -548,7 +652,11 @@ const controls = async (truth) => {
 
     return results.length === 1 && results[0].kind === 'unobserved' && !caughtAll(results) && stopped(() => resultsOf(closeFailed, truth, { ids: ['no-errors'] })) instanceof HarnessError
   })() ? true : 'a record whose context did not close was judged')
-  report('control: the notice is read back to a reason only through the module\'s words, and words that are no reason\'s read back to none', labelKey(truth.notices['pre-3.0'], truth.notices) === 'pre-3.0' && labelKey('The save is old.', truth.notices) === null ? true : 'the words did not read back as they should')
+  const { labels } = truth
+  const correct = labels['pre-3.0'].notice
+  const other = labels['not-aurora'].notice
+
+  report('control: a visible refusal binding and its reason key must agree', noticeReason({ role: 'pre-3.0', text: `[${correct}]` }, labels) === 'pre-3.0' && noticeReason({ role: 'not-aurora', text: correct }, labels) === null && noticeReason({ role: 'pre-3.0', text: other }, labels) === null && noticeReason({ role: 'pre-3.0', text: '' }, labels) === null ? true : 'the message and key did not read back as they should')
 }
 
 // The head: the controls of the harness, then the app as it is, read afresh on the worker's server every time the head runs (the control of the warm page server runs it after a fault), and the controls of the oracle that the three copies are what the checks take them for.
@@ -560,7 +668,7 @@ const checkHead = async () => {
   const baseline = await view([])
 
   resultsOf(baseline, truth, { strict: false, label: 'the app' }).forEach(({ name, result }) => report(name, result))
-  report('control: the copies are what the checks take them for: the first has FCT_Game and lacks all seven columns of the line, the second lacks none, the third lacks FCT_Game.LostColonies only', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && truth.scenes.accepted.absent.length === 0 && truth.scenes.damaged.reason === null && same(truth.scenes.damaged.absent, DAMAGED_COLUMNS) && truth.scenes.accepted.games.includes(NAMES.accepted.game) ? true : short(truth.scenes))
+  report('control: the copies are what the checks take them for: the first has FCT_Game and lacks all seven columns of the line, the second lacks none, the third lacks FCT_Game.LostColonies only', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && truth.scenes.accepted.absent.length === 0 && truth.scenes.damaged.reason === null && same(truth.scenes.damaged.absent, DAMAGED_COLUMNS) && truth.scenes.accepted.games.some(({ name }) => name === NAMES.accepted.game) ? true : short(truth.scenes))
 }
 
 const checkFault = async (fault) => {
@@ -568,7 +676,7 @@ const checkFault = async (fault) => {
   reportFault(fault, resultsOf(await view(fault.changes), ENV.truth, { ids: fault.fails, label: `the app with the fault "${fault.name}"` }))
 }
 
-// A rewrite must pass every check and draw the screens of the app as it is, read by the setup of its worker before the first variant (`baseline`), whichever that is, so that a rewrite reads only its own change.
+// A rewrite must pass every check and draw the same checked values as the app, read by the setup of its worker before the first variant (`baseline`), whichever that is, so that a rewrite reads only its own change.
 const checkBenign = async (variant) => {
   if (unobserved(ENV.baseline)) {
     throw new HarnessError(`the app as it is was not observed, so the rewrite has no screen to be set against: ${failureLine(ENV.baseline)}`)

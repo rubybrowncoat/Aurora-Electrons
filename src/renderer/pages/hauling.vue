@@ -9,14 +9,15 @@
         <v-card class="panel" data-summary="Plan hauls to cover colony mineral shortages and compare the freighters that could carry them." elevation="1" data-hauling-plan>
           <div class="panel-head">
             <span>Hauling plan<provenance-mark rule="hauling.planTonnes" label /></span>
-            <span class="d-flex align-center flex-wrap plan-tools">
+            <span v-guide-anchor="'hauling.plan.controls'" class="d-flex align-center flex-wrap plan-tools">
               <avoid-options :options="avoidOptionList" :settings="avoidSettings" :count="avoidCount" @change="setAvoid" />
               <v-switch v-model="planReserves" label="Fill reserves" dense hide-details class="mt-0" data-hauling-fill-reserves />
             </span>
           </div>
+          <section-guide topic="hauling.plan" />
           <div v-if="avoidNote" class="panel-body py-2 caption" :class="avoidNote.tone" data-avoid-note>{{ avoidNote.text }}<v-btn v-if="avoidState.failed" x-small text class="ml-2" @click="retryAvoid">Retry</v-btn></div>
           <route-positions v-if="planPositions.records.length" :positions="planPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
-          <v-data-table :headers="planHeaders" :items="planRows" item-key="key" :expanded.sync="planExpanded" show-expand single-expand :sort-by.sync="planTable.sortBy" :sort-desc.sync="planTable.sortDesc" :items-per-page.sync="planTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" :no-data-text="planEmptyText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-guide-anchor="'hauling.plan.table'" :headers="planHeaders" :items="planRows" item-key="key" :expanded.sync="planExpanded" show-expand single-expand :sort-by.sync="planTable.sortBy" :sort-desc.sync="planTable.sortDesc" :items-per-page.sync="planTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" :no-data-text="planEmptyText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.toName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.from.PopName }} → {{ item.to.PopName }}<page-link :to="item.transportLink" :name="item.linkName" class="ml-1" /><page-link :to="item.routesLink" :name="item.linkName" /></div>
@@ -33,8 +34,8 @@
             <template #[`item.km`]="{ item }">
               <div class="text-no-wrap">{{ item.km ? gkm(item.km) : 'In system' }}<provenance-mark v-if="item.pathResult" :result="item.pathResult" /></div>
               <div class="caption text--secondary text-no-wrap">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }}<provenance-mark :result="item.jumpsResult" /></div>
-              <div v-if="item.detourText" class="caption route-cell" data-detour>{{ item.detourText }}</div>
-              <div v-if="item.ungated" class="caption warning--text text-no-wrap" :title="ungatedTitle">{{ item.ungated }} not stabilised</div>
+              <div v-if="item.detourRuns.length" class="caption route-cell" data-detour><ui-prose :text="item.detourRuns" /></div>
+              <help-tooltip v-if="item.ungated" :prose="ungatedTitle" dedicated><template #activator="{ on, attrs }"><div class="caption warning--text text-no-wrap" v-bind="attrs" v-on="on">{{ item.ungated }} not stabilised</div></template></help-tooltip>
             </template>
             <template #[`item.bestSort`]="{ item }">
               <template v-if="item.best">
@@ -50,9 +51,9 @@
                   <thead>
                     <tr>
                       <th>Class</th>
-                      <th class="text-right" title="A tonne of mineral takes two tonnes of a ship's cargo capacity, so a hold carries half the class's cargo in minerals">Holds</th>
+                      <th class="text-right">Holds<help-marker subject="Holds" prose="A tonne of mineral takes two tonnes of a ship's cargo capacity, so a hold carries half the class's cargo in minerals." /></th>
                       <th class="text-right">Round trip<provenance-mark rule="hauling.haulDays" /></th>
-                      <th class="text-right" title="The round trip on the positions the save stores, beside the one flown with the bodies moved on to each arrival">Saved positions</th>
+                      <th class="text-right">Saved positions<help-marker subject="Saved positions" prose="The round trip timed with every body where the save has it. The [[ui:Round trip]] column times it with each body moved on to where it is when the freighter arrives." /></th>
                       <th class="text-right">One ship</th>
                       <th class="text-right">All its ships</th>
                       <th />
@@ -80,24 +81,20 @@
           </v-data-table>
           <div v-if="unmetRows.length" class="panel-body pt-0">
             <div class="caption warning--text">No colony on a charted route has stock to spare for:</div>
-            <div v-for="row in unmetRows" :key="row.key" class="caption">{{ row.name }}: {{ row.text }}<div v-for="cutText in row.cutTexts" :key="cutText" class="text--secondary" data-cut-off>{{ cutText }}</div></div>
+            <div v-for="row in unmetRows" :key="row.key" class="caption">{{ row.name }}: {{ row.text }}<div v-for="cut in row.cuts" :key="cut.key" class="text--secondary" data-cut-off><ui-prose :text="cut.runs" /></div></div>
           </div>
           <resource-reserves :key="`${GameID}-${RaceID}`" embedded kind="minerals" :colonies="colonies" :plan="plan" :timed="plannedDays" />
-          <div class="panel-foot caption text--secondary">
-            Use it to read why a colony counts as short or as a source, and how the class times are worked out. A colony is short of a mineral when its build queue (industrial projects and shipyard tasks that build, repair or refit, paused and queued ones too) needs more than it holds plus the mass-driver packets on their way; with Fill reserves on, it is also short when it holds less than its reserve. A colony gives what it holds above both its reserve and what its own queue needs, and minerals already in a freighter's hold aren't counted. A class is timed on full holds and round trips at top speed, fully crewed and undamaged, with its Logistics bonuses counted as 1, so a real ship may load faster. A tonne of mineral takes two tonnes of cargo space, and the best class is the one a single ship of which finishes soonest. A class over 500 t with no undamaged cargo shuttle bays counts one bay, so it loads at a colony with no spaceport or cargo shuttle station at the technology alone; a stop whose ability to load isn't known is named with the reason and has no time. {{ versionNote }} A jump point not stabilised on both sides needs a jump-capable ship. With an avoid setting on, a haul keeps out of the systems the race knows to be dangerous or alien-held, so its distance, times and fuel follow the way round, and a colony the settings cut off is named with the systems that bar the way. The repeating routes below follow their orders and ignore the settings.
-          </div>
-          <div class="panel-foot caption text--secondary" data-propagation-basis>
-            A class's round trip is flown cycle after cycle for a year, with loading and unloading counted as waits. Independent asteroids, moons, trojans and eccentric bodies within one orbit of their last update are placed where they will be on each arrival. The round trip on the saved positions is shown beside it, with the throughput between them. A haul to anything else, to a system with no survey, to a body whose orbit does not rebuild to within a kilometre, or by a class that is not faster than the body, keeps the saved positions and says why.
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-propagation-basis>A stop where it is not known whether a ship can load gets no time.<template v-if="versionNote"> {{ versionNote }}</template> Moving-body arrivals fall back to saved positions when a target lacks a survey, fails the orbit check, or matches or outpaces the freighter.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
           <div class="panel-head">
             <span>Repeating routes<provenance-mark rule="hauling.cycleTime" label /></span>
           </div>
+          <section-guide topic="hauling.routes" />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
           <route-positions v-if="fleetPositions.records.length" :positions="fleetPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
-          <v-data-table :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-guide-anchor="'hauling.routes.table'" :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium" data-fleet-name>{{ item.FleetName }}<page-link :to="item.routesLink" :name="item.routesName" class="ml-1" /></div>
@@ -109,16 +106,11 @@
             </template>
             <template #[`item.kmSort`]="{ item }">
               <span v-if="item.route.km !== null" class="text-no-wrap" data-haul="round-trip">{{ gkm(item.route.km) }}<provenance-mark v-if="item.distanceResult" :result="item.distanceResult" /></span>
-              <v-tooltip v-else top>
-                <template #activator="{ on }">
-                  <span class="warning--text" v-on="on">Can't trace<provenance-mark v-if="item.distanceResult" :result="item.distanceResult" /></span>
-                </template>
-                <span>{{ item.route.problem }}</span>
-              </v-tooltip>
+              <help-tooltip v-else :text="item.route.problem" :disabled="!item.route.problem" dedicated><template #activator="{ on, attrs }"><span class="warning--text" v-bind="attrs" v-on="on">Can't trace<provenance-mark v-if="item.distanceResult" :result="item.distanceResult" /></span></template></help-tooltip>
             </template>
             <template #[`item.cycleSort`]="{ item }">
               <template v-if="item.year">
-                <span class="text-no-wrap" :title="`${fixed(item.year.movingDays, 1)} days moving, ${fixed(item.handlingHours, 1)} hours loading and unloading${item.waitText ? `, ${item.waitText} waiting for the jump shock` : ''}`" data-haul="cycle">{{ fixed(item.year.cycleDays, 1) }} d</span><span v-if="item.year.cycleLowDays !== item.year.cycleDays" class="caption text--secondary ml-1 text-no-wrap">(from <span data-haul="cycle-low">{{ fixed(item.year.cycleLowDays, 1) }} d</span>)</span><provenance-mark :result="item.results.cycle" />
+                <help-tooltip :text="`${fixed(item.year.movingDays, 1)} days moving, ${fixed(item.handlingHours, 1)} hours loading and unloading${item.delayHours > 0 ? `, ${fixed(item.delayHours, 1)} hours of order delays` : ''}${item.waitText ? `, ${item.waitText} waiting for the jump shock` : ''}`" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" data-haul="cycle" v-bind="attrs" v-on="on">{{ fixed(item.year.cycleDays, 1) }} d</span></template></help-tooltip><span v-if="item.year.cycleLowDays !== item.year.cycleDays" class="caption text--secondary ml-1 text-no-wrap">(from <span data-haul="cycle-low">{{ fixed(item.year.cycleLowDays, 1) }} d</span>)</span><provenance-mark :result="item.results.cycle" />
               </template>
               <template v-else>
                 <span class="text--secondary">—</span><provenance-mark v-if="item.results" :result="item.results.cycle" />
@@ -180,18 +172,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to see what each route carries and costs. The fleets are those Aurora runs on repeat (cycle moves), walked order by order from each arrival or transit exit. A minimum-distance order offsets its destination towards the departure position, changing that flight and the next one; a minimum larger than the gap can carry the arrival beyond the departure. Coincident positions first separate by 100 km on both axes. The Route Finder plans its own route through the same stops, so its distance can differ from what the orders fly. Trips assume full loads (or the set amounts) at the fleet's set speed, with loading and unloading timed as Transport times them: every ship works at once and the slowest sets the stop's time. A ship over 500 t with no undamaged cargo shuttle bays counts one bay, so it loads and unloads at a colony with no spaceport or cargo shuttle station at the technology alone; a route where it isn't known whether a ship can load or unload is named with the reason and left out of the totals. Ship components a route loads stay in the hold until an order unloads them, so a later load finds the space they leave, and they count in the stops' times but not in the freight. A bonus the save cannot settle counts as 1, so the time errs long, and refuelling and overhauls aren't counted. {{ versionNote }}
-          </div>
-          <div class="panel-foot caption text--secondary" data-fleet-basis>
-            A fleet sails at its set speed, held to the effective maximum of its slowest ship under its own power (from the undamaged engines, the overhaul and the mass of a ship it tows), and at that maximum when the fleet is set to it. Each ship burns fuel at its own engine power scaled by the share of its own maximum the fleet sails at. A ship in a hangar or under tow burns none and its holds are not counted. A fleet that can't be profiled, or whose every hold is in a hangar or under tow, is left out of the totals with the reason.
-          </div>
-          <div class="panel-foot caption text--secondary" data-cycle-basis>
-            A transit takes no time. After each jump, every ship of the fleet that is not in a hangar draws a delay from its crew. The fleet waits at the next jump point only for what the flight and stops since the jump have not used. That wait is a range from the lowest to the highest draw, and the cycle is timed at the upper case with the lower case beside it. The cycle repeats, so the delay after the last jump carries into the first. The game retries a blocked transit at the start of each subpulse, and the length of the subpulses ahead is not known. The longest wait therefore runs up to two subpulses (12 hours) past the second the delay clears. A fleet whose crew is not in the save has no cycle time and is left out of the totals.
-          </div>
-          <div class="panel-foot caption text--secondary" data-propagation-basis>
-            A cycle is flown for a year with loading, unloading and order delays counted as waits, so the next leg leaves from where the fleet arrived. A cycle with a minimum-distance order keeps the destinations at their saved positions: moving-body arrivals with an offset are not predicted. The saved traversal starts at a transit exit or an order without an offset; if every order has an offset and none transits, it starts at the first saved exit and the yearly figures assume that traversal repeats, not that the positions settle. Without an offset, independent asteroids, moons, trojans and eccentric bodies within one orbit of their last update are placed where they will be on each arrival. The cycle and the yearly figures are then the propagated ones, with the cycle on the saved positions beside them. An order to anything else keeps the saved positions and says why. The legs listed under a route are the saved ones.
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fleet-basis>Routes with unknown loading status, zero active holds, or missing ship crew are left out of the totals, with the reason shown.<template v-if="versionNote"> {{ versionNote }}</template> Overhauls and refuelling are not counted. A cycle with a minimum-distance order keeps its destinations at their saved positions, and the legs listed under a route are the saved ones.</div>
         </v-card>
 
         <route-groups :audit="routeAudit" :state="routeQueuesState" :separator="separator" :finder-link="groupFinder" :fleet-link="fleetPlace" @retry="retryRouteQueues" />
@@ -202,18 +183,19 @@
           <v-col cols="12" xl="6">
             <v-card class="panel" data-summary="Compare yearly cargo deliveries to each colony from repeating routes." elevation="1">
               <div class="panel-head"><span>Deliveries by destination<provenance-mark rule="hauling.deliveries" label /></span></div>
+              <section-guide topic="hauling.deliveries" />
               <v-data-table :headers="deliveryHeaders" :items="deliveryRows" item-key="key" :sort-by.sync="deliveriesTable.sortBy" :sort-desc.sync="deliveriesTable.sortDesc" :items-per-page.sync="deliveriesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
                 <template #[`item.destination`]="{ item }">
                   <span>{{ item.destination }}</span><page-link :to="colonyLink(item.PopulationID)" :name="item.destination" class="ml-1" />
                 </template>
                 <template #[`item.amount`]="{ item }">{{ item.kind === 'colonists' ? `${count(item.amount)} people` : tons(item.amount) }}<provenance-mark :result="item.result" /></template>
               </v-data-table>
-              <div class="panel-foot caption text--secondary">Use it to see which colonies depend most on hauling. Each unload is credited with the cargo the fleet holds when it gets there, so a route that unloads at several colonies counts every hold it delivers.</div>
             </v-card>
           </v-col>
           <v-col cols="12" xl="6">
             <v-card class="panel" data-summary="Compare freighter classes by capacity, speed, yearly distance and fuel use." elevation="1">
               <div class="panel-head"><span>Freighter classes<provenance-mark rule="hauling.classYear" label /></span></div>
+              <section-guide topic="hauling.classes" />
               <v-data-table :headers="classHeaders" :items="classRows" item-key="ShipClassID" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
                 <template #[`item.ClassName`]="{ item }">
                   <span class="font-weight-medium">{{ item.ClassName }}</span>
@@ -225,7 +207,6 @@
                 <template #[`item.gkm`]="{ item }">{{ count(item.gkm) }}</template>
                 <template #[`item.fuel`]="{ item }">{{ litres(item.fuel) }}</template>
               </v-data-table>
-              <div class="panel-foot caption text--secondary">Use it to compare which classes haul most efficiently. Figures are per ship: billion km a year at top speed, and litres a year at full power.</div>
             </v-card>
           </v-col>
         </v-row>
@@ -239,6 +220,10 @@ import { mapGetters } from 'vuex'
 
 import FleetProfile from '../components/page/FleetProfile.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -250,6 +235,7 @@ import RouteGroups from '../components/hauling/RouteGroups.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import avoidRoutes from '../mixins/avoid-routes'
 import capabilityGates from '../mixins/capability-gates'
+import guideTopics from '../mixins/guide-topics'
 import handlingSupport from '../mixins/handling-support'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
@@ -257,13 +243,14 @@ import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route
 import routeDesires, { DESIRE_INPUTS, DESIRE_LABELS } from '../mixins/route-desires'
 import { STOCK_COLUMNS, colonyMinerals, loadPacketsInFlight, loadQueueNeeds, stockExporting } from '../utilities/colony-minerals'
 import { linkTo, place } from '../utilities/deep-links'
+import { HAULING_TOPICS } from '../utilities/guide/hauling'
 import { HAUL_REASONS, haulByClass, planHauls } from '../utilities/haul-plan'
 import { CARGO_POINTS, CARGO_UNSETTLED, classYear, cycleCargo, cycleHandling, cycleWalk, propagatedRoute, routeResults, routeYear, walkRoute } from '../utilities/hauling'
 import { fleetProfile, hauledFleet, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, routeResults as routeFigures, searchRoutes } from '../utilities/jump-graph'
 import { loadHandlingSupport } from '../utilities/handling-support'
 import { timeHauls } from '../utilities/msp-supply'
-import { avoidFields, cutOffText, detourText, loadPlannedAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
+import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
 import { ofRule, unavailable } from '../utilities/provenance'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
@@ -342,10 +329,11 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetProfile, HandlingBreakdown, LoadState, PageLink, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, StatTiles },
+  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,
+    guideTopics,
     handlingSupport,
     routeDesires,
     routePosition,
@@ -362,6 +350,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: HAULING_TOPICS,
       cargoUnsettled: CARGO_UNSETTLED,
       expanded: [],
       planExpanded: [],
@@ -499,7 +488,7 @@ export default {
           year,
           waitText,
           delayHours: delay / 3600,
-          propagationText: offset ? `Static: ${CONDITIONS['order-offset']}.` : simulation ? this.routeNote(simulation, year, held) : '',
+          propagationText: offset ? `Saved positions kept: ${CONDITIONS['order-offset']}.` : simulation ? this.routeNote(simulation, year, held) : '',
           stopsText: stops.join(' → '),
           routesLink: routesLink.to,
           routesName: routesLink.name,
@@ -647,7 +636,7 @@ export default {
           linkName: `${haul.from.PopName} to ${haul.to.PopName}`,
           mineralsText: haul.minerals.map((mineral) => `${mineral.name} ${this.tons(mineral.tonnes)}`).join(', '),
           reasonText: reasons({ queue: haul.queue, reserve: haul.tonnes - haul.queue }),
-          detourText: haul.detour ? detourText(haul.detour, this.gkm) : '',
+          detourRuns: haul.detour ? detourRuns(haul.detour, this.gkm) : [],
           pathResult: this.avoid.active || positions.caveat ? withPositions(this.avoid.active ? pathResult({ km: haul.km }, this.avoid) : distanceResult(haul.km), positions) : null,
           jumpsResult: routeFigures({ jumps: haul.jumps, km: haul.km }).jumps,
           mineralDetail: `${haul.minerals.map((mineral) => `${mineral.name}: ${reasons(mineral)}`).join('. ')}.`,
@@ -672,10 +661,10 @@ export default {
         row.parts.push(`${mineral.name} ${this.tons(tonnes)} ${HAUL_REASONS[reason].label}`)
         const cuts = cut || []
 
-        cuts.forEach((source) => row.cuts.set(source.colony.PopulationID, `${source.colony.PopName}: ${cutOffText(source.cutOff)}`))
+        cuts.forEach((source) => row.cuts.set(source.colony.PopulationID, [{ text: `${source.colony.PopName}: ` }, ...cutOffRuns(source.cutOff)]))
       })
 
-      return [...byColony.values()].map(({ cuts, ...row }) => ({ ...row, text: row.parts.join(', '), cutTexts: [...cuts.values()] }))
+      return [...byColony.values()].map(({ cuts, ...row }) => ({ ...row, text: row.parts.join(', '), cuts: Array.from(cuts, ([key, runs]) => ({ key, runs })) }))
     },
 
     planEmptyText() {
@@ -865,11 +854,11 @@ export default {
       if (!positionRead || !timed || (flown && !flown.annual.compared)) {
         return ''
       } else if (!flown) {
-        return `Static: ${positionRead.clock && Number.isFinite(positionRead.clock.gameTime) ? 'the haul searched again from the giving colony does not match the planned route' : CONDITIONS['clock-unread']}.`
+        return `Saved positions kept: ${positionRead.clock && Number.isFinite(positionRead.clock.gameTime) ? 'the haul searched again from the giving colony does not match the planned route' : CONDITIONS['clock-unread']}.`
       } else if (flown.annual.status !== 'propagated') {
         const codes = flown.annual.reasons.filter((code) => code !== 'propagation-unavailable' || flown.annual.reasons.length === 1)
 
-        return `Static: ${codes.map((code) => CONDITIONS[code]).join('; ')}.`
+        return `Saved positions kept: ${codes.map((code) => CONDITIONS[code]).join('; ')}.`
       }
 
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
@@ -877,7 +866,7 @@ export default {
 
       const throughput = used.status === 'ok' ? `; ${signed(used.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(tonnes(used.trips) - tonnes(held.trips), compact)} t/yr per ship` : ''
 
-      return `Propagated ${this.fixed(used.tripDays, 1)} d against ${this.fixed(held.tripDays, 1)} d${throughput}.`
+      return `${this.fixed(used.tripDays, 1)} d with positions worked out for each arrival, against ${this.fixed(held.tripDays, 1)} d on the saved positions${throughput}.`
     },
 
     // A route's propagated cycle beside the saved one, with the yearly moves between them, or why the saved positions stand.
@@ -887,13 +876,13 @@ export default {
       } else if (simulation.annual.status !== 'propagated') {
         const codes = simulation.annual.reasons.filter((code) => code !== 'propagation-unavailable' || simulation.annual.reasons.length === 1)
 
-        return `Static: ${codes.map((code) => CONDITIONS[code]).join('; ')}.`
+        return `Saved positions kept: ${codes.map((code) => CONDITIONS[code]).join('; ')}.`
       }
 
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
       const moved = (value) => value.minerals + value.installations
 
-      return `Propagated ${this.fixed(year.cycleDays, 2)} d against ${this.fixed(held.cycleDays, 2)} d on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr.`
+      return `${this.fixed(year.cycleDays, 2)} d with positions worked out for each arrival, against ${this.fixed(held.cycleDays, 2)} d on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr.`
     },
   },
   asyncComputed: {

@@ -3,6 +3,7 @@ export const state = () => {
     active: false,
 
     text: 'Action Successful',
+    prose: null,
     color: 'success',
   }
 }
@@ -14,6 +15,11 @@ export const mutations = {
 
   setText (state, text) {
     state.text = text
+    state.prose = null
+  },
+
+  setProse (state, prose) {
+    state.prose = prose
   },
 
   setColor (state, color) {
@@ -23,7 +29,9 @@ export const mutations = {
 
 export const actions = {
   activateSnackbar ({ commit }, snackbar = {}) {
-    if (Object.prototype.hasOwnProperty.call(snackbar, 'text')) {
+    if (Object.prototype.hasOwnProperty.call(snackbar, 'prose')) {
+      commit('setProse', snackbar.prose)
+    } else if (Object.prototype.hasOwnProperty.call(snackbar, 'text')) {
       commit('setText', snackbar.text)
     }
 

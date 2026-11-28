@@ -19,7 +19,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 // The persisted-view fields of a page's avoid preferences, kept per race under `<prefix>AvoidDanger` and the like: all off until chosen.
 export const avoidFields = (prefix) => Object.fromEntries(AVOID_OPTIONS.map((option) => [option.key, { key: `${prefix}${capitalised(option.key)}`, default: false, scope: 'race', valid: (value) => typeof value === 'boolean' }]))
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'safeRoutes.path',
@@ -27,7 +27,7 @@ registerRule({
   units: 'km',
   verification: 'assumed',
   structure: ['FCT_RaceSysSurvey.DangerRating, NoAutoRoute, ControlRaceID', 'FCT_ShipClass.ProtectionValue', 'FCT_AlienRace.TradeTreaty', 'FCT_JumpPoint.WPLink', 'FCT_RaceJumpPointSurvey.Explored'],
-  note: 'The distance of the shortest explored route that the avoid settings allow: the Route Finder\'s entry rule (danger rating against the protection value of the race\'s own ships there, an alien holder without a trade treaty, the no auto-route flag) applied to the destination and every system on the way, never to the system the run starts in. The settings are the player\'s choice; danger and control are what the race knows, and the danger rule is not checked against saved routes.',
+  note: 'The distance of the explored route the avoid settings allow: the shortest on [[ui:Hauling]] or the one with the fewest jumps on [[ui:Transport]], with distance breaking ties. Both apply the Route Finder\'s entry rule (danger rating against the protection value of the race\'s own ships there, an alien holder without a trade treaty, the no auto-route flag) to the destination and every system on the way, never to the system the run starts in. The settings are the player\'s choice; danger and control are what the race knows, and the danger rule is not checked against saved routes.',
   assumptions: ['a system whose rating, holder or flag the save does not hold is avoided, since a fleet entering it unchecked could be unsafe', 'a system with no ships of the race has a protection value of 0'],
 })
 
@@ -150,20 +150,27 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const BASIS_TEXT = { observed: '', unknown: ', avoided as unknown', defined: ', set by the player' }
 
-// A barred system as text: its name, why, what kind of fact it is and the preference responsible.
-export const barredText = (entry) => `${entry.name} (${entry.reason}${BASIS_TEXT[entry.basis]}; ${LABELS[entry.option]})`
-
 const listOf = (entries, limit = 3) => {
-  const texts = entries.map(barredText)
+  const runs = []
+  const count = Math.min(entries.length, limit)
 
-  return texts.length > limit ? `${texts.slice(0, limit).join(', ')} and ${texts.length - limit} more` : texts.length > 1 ? `${texts.slice(0, -1).join(', ')} and ${texts[texts.length - 1]}` : texts[0] || ''
+  for (let index = 0; index < count; index++) {
+    const entry = entries[index]
+
+    if (index) runs.push({ text: index === entries.length - 1 ? ' and ' : ', ' })
+    runs.push({ text: `${entry.name} (${entry.reason}${BASIS_TEXT[entry.basis]}; ` }, { label: LABELS[entry.option] }, { text: ')' })
+  }
+
+  if (entries.length > limit) runs.push({ text: ` and ${entries.length - limit} more` })
+
+  return runs
 }
 
 // What a detour says: the systems avoided and what the way round costs against the baseline. `distance(km)` writes a distance.
-export const detourText = (detour, distance) => `Avoids ${listOf(detour.barred)}: ${plural(detour.jumps, 'jump')} and ${distance(detour.km)} one way, against ${plural(detour.baseline.jumps, 'jump')} and ${distance(detour.baseline.km)} without the avoid settings.`
+export const detourRuns = (detour, distance) => [{ text: 'Avoids ' }, ...listOf(detour.barred), { text: `: ${plural(detour.jumps, 'jump')} and ${distance(detour.km)} one way, against ${plural(detour.baseline.jumps, 'jump')} and ${distance(detour.baseline.km)} without the avoid settings.` }]
 
 // What a blocked run says: the systems it is cut off by.
-export const cutOffText = (cutOff) => (cutOff.length ? `Cut off by ${listOf(cutOff)}.` : 'Cut off by the avoid settings.')
+export const cutOffRuns = (cutOff) => (cutOff.length ? [{ text: 'Cut off by ' }, ...listOf(cutOff), { text: '.' }] : [{ text: 'Cut off by the avoid settings.' }])
 
 // The route's distance as a result: the Route Finder's own when no preference is on, else the avoid rule's, which names the systems avoided on an assumption as what the save lacks. Unavailable, never 0, for no route.
 export const pathResult = (route, avoid) => {

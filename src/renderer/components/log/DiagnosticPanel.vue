@@ -2,13 +2,14 @@
   <v-card class="panel diagnostic" data-diagnostic data-summary="Review recent fire and boarding events in the game log." elevation="1" :data-state="diagnosis ? diagnosis.state : null" :data-verdict="diagnosis ? diagnosis.verdict : null">
     <div class="panel-head">
       <div class="subtitle-2"><v-btn icon x-small class="mr-1" :aria-label="folded ? 'Show the checklist' : 'Hide the checklist'" :aria-expanded="String(!folded)" aria-controls="diagnostic-content" data-diagnostic-toggle @click="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></v-btn>Short-interval checklist<provenance-mark v-if="diagnosis" :result="diagnosis.results.events" label /><span v-if="folded && note" class="caption text--secondary ml-2" data-diagnostic-note>{{ note }}</span></div>
-      <v-select :value="seconds" :items="windows" item-text="text" item-value="seconds" label="Window" dense outlined hide-details class="diagnostic-window" data-diagnostic-window @change="(value) => $emit('window', value)" />
+      <v-select v-guide-anchor="'log.diagnostic.window'" :value="seconds" :items="windows" item-text="text" item-value="seconds" label="Window" dense outlined hide-details class="diagnostic-window" data-diagnostic-window @change="(value) => $emit('window', value)" />
     </div>
+    <section-guide topic="log.diagnostic" />
 
     <div v-show="!folded" id="diagnostic-content">
       <div v-if="pending" class="pa-4 text--secondary" data-diagnostic-pending role="status">Reading the log for the race.</div>
       <div v-else-if="!diagnosis" class="pa-4 text--secondary" data-diagnostic-none role="status">No window can be placed: the open save gives no game time.</div>
-      <div v-else class="diagnostic-body">
+      <div v-else v-guide-anchor="'log.diagnostic.events'" class="diagnostic-body">
         <div class="diagnostic-window-line" data-window-line>
           <span data-window-range><span data-window-from>{{ date(diagnosis.window.from) }}</span> to <span data-window-to>{{ date(diagnosis.window.to) }}</span></span>
           <span class="diagnostic-state" :class="`diagnostic-state--${diagnosis.state}`" data-window-state>{{ stateText[diagnosis.state] }}</span>
@@ -66,24 +67,26 @@
         </div>
       </div>
 
-      <div class="diagnostic-section diagnostic-pointers" data-pointers>
+      <div v-guide-anchor="'log.diagnostic.pointers'" class="diagnostic-section diagnostic-pointers" data-pointers>
         <div class="subtitle-2">Manual checks in the game</div>
         <ul class="diagnostic-list">
           <li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id">
             <span class="diagnostic-name" data-pointer-name>{{ entry.term }}</span>
-            <div data-pointer-definition>{{ entry.definition }}</div>
+            <div data-pointer-definition><ui-prose :text="entry.definition" /></div>
           </li>
         </ul>
       </div>
 
-      <div class="panel-foot caption text--secondary">
-        Review the logged events, coverage and in-game checks for a stalled short interval. These are evidence, not a diagnosis, and a cause remains unknown unless the player records one. The window ends at the open save's newest increment. Partial means it includes a gap, an increment that may still change or a failed read. Only observed events are listed, so others may exist. Each event carries the state of its own increment.
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-diagnostic-caveat>
+        Evidence only, not a diagnosis: only observed events are listed, and causes remain unknown unless recorded.
       </div>
     </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 import { COUNT_TEXT, DEFAULT_WINDOW, GROUPS, LISTED, MARK_TEXT, POINTER_TERMS, REASON_TEXT, STATE_TEXT, VERDICT_TEXT, WATCHED, WINDOWS } from '../../utilities/log-diagnostics'
@@ -95,7 +98,7 @@ const FOLDED_NOTE = { absent: 'None found', unavailable: 'Not covered by the log
 
 // The Short-interval checklist of the Game Log (utilities/log-diagnostics.js): `diagnosis` is the checklist for the open save's race, or null when none can be placed; `pending` is true while it has not been read for the race and save now open; `seconds` is the window chosen. It emits `window` with the seconds picked. It folds under its title, leaving a note of the verdict: `hand` is null until the player folds or unfolds it, then true (folded) or false, and the host keeps it for the visit (`:hand.sync`), since the panel is made again when the race changes.
 export default {
-  components: { ProvenanceMark },
+  components: { ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     diagnosis: { type: Object, default: null },
@@ -182,14 +185,9 @@ export default {
 .diagnostic {
   .panel-head {
     gap: 8px 20px;
-    padding: 10px 16px;
+    padding: 10px 56px 10px 16px;
     font-size: inherit;
     line-height: inherit;
-  }
-
-  .panel-foot {
-    padding: 8px 16px 12px;
-    border-top: 1px solid var(--ae-border);
   }
 
   .diagnostic-window {

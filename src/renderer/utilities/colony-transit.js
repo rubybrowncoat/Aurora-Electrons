@@ -11,7 +11,7 @@ import { KM_PER_AU, routeLegs, searchRoutes } from './jump-graph'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 import { hasGate } from './transport'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const SECONDS_PER_DAY = 86400
 const ROUTE_INPUTS = ['the explored jump points', 'their positions', 'the colony and body positions']
 
@@ -21,7 +21,7 @@ registerRule({
   units: 'km/s',
   verification: 'assumed',
   structure: ['FCT_ShipClass.MaxSpeed'],
-  note: 'The one speed the representative ship flies the whole way: the figure entered under Transit, or the top speed of the ship class picked there. It is the player\'s choice, not the speed of any fleet; with none entered there is no travel time. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Representative ship speed entered under [[ui:Transit]] or taken from a chosen ship class. With no speed set there is no travel time.',
   assumptions: ['one speed all the way'],
 })
 
@@ -31,8 +31,8 @@ registerRule({
   units: 'km, jumps',
   verification: 'estimated',
   structure: ['FCT_JumpPoint.Xcor, Ycor, WPLink, JumpGateStrength', 'FCT_RaceJumpPointSurvey.Explored, Charted', 'FCT_LagrangePoint.Xcor, Ycor', 'FCT_Population.Capital, Population', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'The shortest route in kilometres from the nearest colony with people to the body, over the jump points the race has charted and explored that the chosen drive may cross, with the jumps it makes. The search is the one the Route Finder uses, which reproduced the game\'s fewest-transit routes; the kilometre route is the planner\'s reading, because the game\'s automatic route takes the fewest transits and a player may queue a shorter one. Not compared with a distance the game stores. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
-  assumptions: ['a one-way trip from the nearest colony with people, the capital included', 'positions as saved: bodies, moons and the colonies on them keep moving, so each leg inside a system is a snapshot', 'military restriction, danger and alien-system avoidance are not applied'],
+  note: 'Shortest distance in kilometres over the race\'s charted and explored jump network from the nearest of the capital and the colonies with at least 1 M people, crossing only the jump points the chosen drive allows.',
+  assumptions: ['a one-way trip from the nearest colony with at least 1 M people, the capital included', 'positions as saved: bodies, moons and the colonies on them keep moving, so each leg inside a system is a snapshot', 'military restriction, danger and alien-system avoidance are not applied'],
 })
 
 registerRule({
@@ -41,14 +41,14 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['habitability.transitRoute', 'habitability.transitSpeed'],
-  note: 'The route\'s kilometres over the representative speed. A jump takes no time here; the jump shock after each, nebula and dust speed limits, acceleration and refuelling are left out, so the figure is not compared with a time the game stores. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Estimated one-way flight time at constant speed along the shortest explored route, excluding jump shock, nebula speed limits, acceleration, and refuelling.',
   assumptions: ['no jump shock, nebula limits or refuelling stops'],
 })
 
 // What a ship's drive lets it cross. A jump drive crosses every explored jump point; without one a ship transits only a point stabilised on the side it leaves from.
 export const DRIVES = Object.freeze([
   Object.freeze({ id: 'drive', label: 'Jump drive', hint: 'The ship makes its own jump, so every explored jump point can be crossed.' }),
-  Object.freeze({ id: 'gates', label: 'Stabilised only', hint: 'The ship has no jump drive that carries it (none, or one too small for its largest hull), so only a jump point stabilised on the side it leaves from can be crossed.' }),
+  Object.freeze({ id: 'gates', label: 'Stabilised only', hint: 'The ship has no jump drive that carries it (none, or one too small for the ship), so only a jump point stabilised on the side it leaves from can be crossed.' }),
 ])
 
 export const DRIVE_IDS = Object.freeze(DRIVES.map((drive) => drive.id))

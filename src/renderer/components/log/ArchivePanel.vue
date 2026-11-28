@@ -1,8 +1,8 @@
 <template>
-  <v-card class="panel archive" data-summary="Review the game-log events recorded on this branch." elevation="1">
+  <v-card class="panel archive" data-summary="Review how many events the archive has kept on this branch and which spans of game time it observed." elevation="1">
     <div class="panel-head">
       <div class="subtitle-2">Event archive</div>
-      <div class="list-source">
+      <div v-guide-anchor="'log.archive.source'" class="list-source">
         <span class="caption text--secondary mr-2">List</span>
         <v-btn-toggle :value="source" mandatory dense color="primary" aria-label="Events listed from" @change="(value) => $emit('source', value)">
           <v-btn small value="save">This save</v-btn>
@@ -10,6 +10,7 @@
         </v-btn-toggle>
       </div>
     </div>
+    <section-guide topic="log.archive" />
 
     <div v-if="status === 'unavailable'" class="pa-4 text--secondary" role="status">The archive is unavailable: {{ reason }}. Nothing is written to it until it can be read.</div>
     <div v-else-if="!record" class="pa-4 text--secondary">Nothing is recorded for the race on this branch yet. The open save is recorded when the app next reads it.</div>
@@ -21,20 +22,22 @@
         <div v-if="cutTile" class="archive-tile"><div class="caption text--secondary">{{ cutTile.title }}</div><div class="archive-value">{{ cutTile.date }}</div><div class="caption text--secondary">{{ cutTile.detail }}</div></div>
       </div>
 
-      <div class="archive-section">
-        <div class="subtitle-2">Observed spans</div>
-        <ul v-if="spans.length" class="archive-list">
-          <li v-for="(span, index) in spans" :key="`span-${index}`">{{ date(span[0]) }} to {{ date(span[1]) }}</li>
-        </ul>
-        <div v-else class="text--secondary">No span was observed.</div>
-      </div>
+      <div v-guide-anchor="'log.archive.spans'">
+        <div class="archive-section">
+          <div class="subtitle-2">Observed spans</div>
+          <ul v-if="spans.length" class="archive-list">
+            <li v-for="(span, index) in spans" :key="`span-${index}`">{{ date(span[0]) }} to {{ date(span[1]) }}</li>
+          </ul>
+          <div v-else class="text--secondary">No span was observed.</div>
+        </div>
 
-      <div class="archive-section">
-        <div class="subtitle-2">Gaps</div>
-        <ul v-if="gaps.length" class="archive-list">
-          <li v-for="(gap, index) in gaps" :key="`gap-${index}`">{{ gap.from === null ? `Before ${date(gap.to)}` : `${date(gap.from)} to ${date(gap.to)}` }}: not observed <span class="text--secondary">(unknown, not zero events)</span></li>
-        </ul>
-        <div v-else class="text--secondary">No gap between the observed spans. Before the first span nothing is known.</div>
+        <div class="archive-section">
+          <div class="subtitle-2">Gaps</div>
+          <ul v-if="gaps.length" class="archive-list">
+            <li v-for="(gap, index) in gaps" :key="`gap-${index}`">{{ gap.from === null ? `Before ${date(gap.to)}` : `${date(gap.from)} to ${date(gap.to)}` }}: not observed <span class="text--secondary">(unknown, not zero events)</span></li>
+          </ul>
+          <div v-else class="text--secondary">No gap between the observed spans. Before the first span nothing is known.</div>
+        </div>
       </div>
 
       <div v-if="shownConflicts.length" class="archive-section">
@@ -59,14 +62,11 @@
         <div v-else class="text--secondary">No capture added an event yet.</div>
       </div>
     </div>
-
-    <div class="panel-foot caption text--secondary">
-      Use it to look back past what the open save still holds by showing the archive in its place. Each branch has its own archive. It inherits its parent's records up to the fork and is never merged afterwards. A save holds the log its own retention left, and the archive keeps every row its captures read of it. Events outside the observed spans are unknown, and an empty interval inside a span was observed and had no events. Pinned and new marks follow the same rules in the archive, and pins are still compared with the open save.
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
 import countFormat from '../../mixins/count-format'
 import { eventEstimate, gapsOf, recordDepth, recordEvents } from '../../utilities/event-archive'
 import { bytesText } from '../../utilities/history'
@@ -85,6 +85,7 @@ const SHOWN = 20
 
 // The Event archive panel of the Game Log (utilities/event-archive.js): what the branch's archive holds for the race. `status` is 'ok' or 'unavailable' (with `reason`), `record` the race's record or null, `cap` the events kept at most, `source` which list the page shows ('save' or 'archive').
 export default {
+  components: { SectionGuide },
   mixins: [countFormat],
   props: {
     status: { type: String, required: true },
@@ -175,14 +176,9 @@ export default {
 .archive {
   .panel-head {
     gap: 8px 20px;
-    padding: 10px 16px;
+    padding: 10px 56px 10px 16px;
     font-size: inherit;
     line-height: inherit;
-  }
-
-  .panel-foot {
-    padding: 8px 16px 12px;
-    border-top: 1px solid var(--ae-border);
   }
 
   .list-source {

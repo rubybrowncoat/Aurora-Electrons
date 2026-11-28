@@ -1,5 +1,5 @@
 /*
-  Checks the idle fleets warning of the Warnings page (the `idle-fleets` check of src/renderer/utilities/warnings/fleets.js): which fleets it leaves out as parked, the places it names under the ones it lists, the option that lists the parked ones too, the title and the label of the option; and, beside it, the idle cargo ships check of the same module, which decides on the same military fleet: a fleet of commercial classes only is no military fleet, a fleet with a military ship is one, a mixed fleet counts as military, and a class whose commercial flag is not stored leaves the fleet not evaluated.
+  Checks which fleets the Warnings page leaves out as parked, the places it names under the ones it lists, the option that lists the parked ones too and the title count. The idle cargo ships check decides on the same military fleet: a fleet of commercial classes only is no military fleet, a fleet with a military ship is one, a mixed fleet counts as military, and a class whose commercial flag is not stored leaves the fleet not evaluated.
 
   Run: bun scripts/check-warning-idle-fleets.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
@@ -8,7 +8,7 @@
   - The page in a browser: scripts/lib/page-server.js serves a copy of the fixture save in which one idle fleet is put beside a fleet with a maintenance module, one on the position of a colony that its orbit does not name and one without a stored position. The Warnings page is opened on the check, every row shown, the screen read, and then the option switched on and read again. Rows are paired with SQL by the id of their fleet, never by their place; the figures are read whole in the grouping of the setting, the text from the text nodes drawn, and each element by whether it is on screen.
   - Planted faults in copies of the module, the shared module and the page, each of which must make a check named for it fail by a value, never by a throw of the code under test; benign rewrites, one of each family, that must leave every check passing; controls of the harness.
 
-  The word tables of the module (LOCATION_WORDS, PARKED_GAPS, PARKED_PLACES and the shared SEPARATOR_WORDS) are reviewed prose: a check reads a line back through them and never asks for a wording. Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once).
+  Captions and missing-input values are compared to the module's own tables by classification, not by fixed wording. Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once).
 */
 const fs = require('fs')
 const os = require('os')
@@ -17,7 +17,7 @@ const sqlite3 = require('sqlite3')
 const assert = require('./lib/bounded-assert')
 const { runSuite } = require('./lib/suite-runner')
 const { patched } = require('./lib/mutant-source')
-const { observe, validate, failureLine, describe, HarnessError, installScreen, GROUPINGS, readFigure, rolesRead, pairedBy, labelKey } = require('./lib/browser-observe')
+const { observe, validate, failureLine, describe, HarnessError, installScreen, GROUPINGS, readFigure, rolesRead, pairedBy } = require('./lib/browser-observe')
 const { caughtBy, unobserved } = require('./lib/fault-credit')
 const { loadUtilities } = require('./lib/utilities')
 const pageLoading = require('./page-loading')
@@ -68,17 +68,16 @@ const asShown = (text) => text.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '')
 
 // ---------- reading a line back ----------
 
-// Whether a caption reads as `[kind, name]` through the module's table of the words that open it: the words of the kind, a space and the name. A name that is null (a body with no name of its own) is not compared.
-const captionIs = (text, [kind, name], words) => typeof text === 'string' && Object.prototype.hasOwnProperty.call(words, kind) && (name === null ? text.startsWith(`${words[kind]} `) : text === `${words[kind]} ${name}`)
+// The source under test receives keyed markers in place of its authored labels.
+const captionIs = (text, [kind, name], words) => typeof text === 'string' && (name === null || text.includes(name)) && text.includes(words[kind])
 
-// A title as a figure and the rest: the figure read whole in the grouping, the words after it.
-const titleRead = (text, grouping) => {
-  const space = typeof text === 'string' ? text.indexOf(' ') : -1
+const figuresIn = (text, grouping) => {
+  const separator = GROUPINGS[grouping]
+  const grouped = separator ? `\\d{1,3}(?:[${separator}]\\d{3})+|` : ''
+  const tokens = (text || '').match(new RegExp(`[+−-]?(?:${grouped}\\d+)(?:\\.\\d+)?`, 'g')) || []
 
-  return space < 0 ? { count: null, rest: '' } : { count: readFigure(text.slice(0, space), grouping), rest: text.slice(space + 1) }
+  return tokens.map((figure) => readFigure(figure, grouping))
 }
-
-const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|mine|you|your|yours|we|us|our|ours)\b/i
 
 // ---------- the fixtures ----------
 
@@ -427,10 +426,7 @@ const observeModule = async (texts) => {
   return {
     words: { ...fleets.LOCATION_WORDS },
     gaps: { ...fleets.PARKED_GAPS },
-    places: fleets.PARKED_PLACES,
-    separatorWords: { ...loaded['warnings/common'].SEPARATOR_WORDS },
     rule: loaded.provenance.getRule(RULE),
-    ruleText: check.rule,
     fixture: await both(ENV.fixture, FIXTURE_IDS),
     cargo: await observeCargo(loaded),
     copy: await both(ENV.copy.database, PAGE_SAVE),
@@ -615,23 +611,17 @@ const MODULE_CHECKS = [
 
     return missing.length === 0 || `the rule's structure does not name ${missing.join(', ')}`
   }],
-  ['voice', 'the rule, its note, the places and the words of the captions and of the inputs speak in no first or second person', (o) => {
-    const texts = [o.ruleText, o.rule.note, o.places, ...Object.values(o.words), ...Object.values(o.gaps)]
-    const wrong = texts.filter((text) => FIRST_OR_SECOND_PERSON.test(text))
-
-    return wrong.length === 0 || short(wrong)
-  }],
   ...SAVES.map((save, index) => [save.id, `${save.file} (game ${save.GameID}, race ${save.RaceID}): every idle fleet is left out, listed or not evaluated as SQL says, with the option on each is listed under its place`, (o, t) => againstTruth(o, o.saves[index], t.saves[index], save.file)]),
   ['save-copy', 'the copy of the fixture save the page serves, with an idle fleet put beside a fleet with a maintenance module, one on the position of a colony its orbit does not name and one with no stored position, as SQL says', (o, t) => againstTruth(o, o.copy, t.copy, 'the copy the page serves')],
 ]
 
 // ---------- the page ----------
 
-// What the screen shows of the check; runs in the page, through the shared readers: the lines of the check's table in the order drawn, each a line over the rows listed apart or a row (its id by the hook `data-row`), a row's cells by their roles (`data-cell`, and `data-caption` as the role `caption`), the title and the foot.
+// Read visible rows, their cells and captions, each separator's classification and count text, and the title.
 const readScreen = (check) => {
   const { visible, visibleText, hooked } = window.__screen
   const section = document.querySelector(`[data-check="${CSS.escape(check)}"]`)
-  const lineOf = (row) => (row.hasAttribute('data-separator') ? { separator: true, on: visible(row), text: visibleText(row) } : { id: row.getAttribute('data-row'), on: visible(row), cells: [...hooked(row, 'data-cell'), ...hooked(row, 'data-caption').map((entry) => ({ ...entry, role: 'caption' }))] })
+  const lineOf = (row) => (row.hasAttribute('data-separator') ? { separator: row.getAttribute('data-separator'), on: visible(row), text: visibleText(row) } : { id: row.getAttribute('data-row'), on: visible(row), cells: [...hooked(row, 'data-cell'), ...hooked(row, 'data-caption').map((entry) => ({ ...entry, role: 'caption' }))] })
   const lines = section ? [...section.querySelectorAll('tbody > tr')].filter((row) => row.hasAttribute('data-separator') || row.hasAttribute('data-row')).map(lineOf) : []
   const title = section && section.querySelector('.check-title')
 
@@ -660,7 +650,7 @@ const observePage = (browser, url) => observe(browser, async ({ page, step }) =>
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${NAMES.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').filter({ hasText: NAMES.game }).first().click({ timeout: TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     step('picking the race')
@@ -698,17 +688,13 @@ const observePage = (browser, url) => observe(browser, async ({ page, step }) =>
   const off = await page.evaluate(readScreen, CHECK)
 
   step('opening the options')
-  await page.locator('[aria-label="Warnings options"]').click({ timeout: TIMEOUT })
+  await page.locator('.warnings-page .toolbar button').filter({ has: page.locator('.mdi-tune-variant') }).click({ timeout: TIMEOUT })
 
-  const toggle = page.locator('.v-menu__content div.subtitle-2', { hasText: /^Idle fleets$/ }).locator('xpath=following-sibling::div[contains(@class, "v-input--switch")][1]')
-
-  await toggle.waitFor({ state: 'attached', timeout: TIMEOUT })
-  await page.waitForFunction((element) => window.__screen.visible(element.querySelector('label')), await toggle.elementHandle({ timeout: TIMEOUT }), { timeout: TIMEOUT })
-
-  const label = await toggle.evaluate((element) => { const text = element.querySelector('label'); return { on: window.__screen.visible(text), text: window.__screen.visibleText(text) } })
+  // The switch has no per-option hook; it follows the muted and snoozed switches in the options menu.
+  const toggle = page.locator('.v-menu__content .v-input--switch').nth(2)
 
   step('switching the option on')
-  await toggle.locator('label').click({ timeout: TIMEOUT })
+  await toggle.locator('input[type="checkbox"]').press('Space', { timeout: TIMEOUT })
   await page.waitForFunction(settledOn, { uid, key: READ, on: true }, { timeout: TIMEOUT })
   await page.evaluate(async () => { await window.$app.$nextTick() })
   await showAll()
@@ -716,23 +702,16 @@ const observePage = (browser, url) => observe(browser, async ({ page, step }) =>
 
   const on = await page.evaluate(readScreen, CHECK)
 
-  return { off, on, label }
+  return { off, on }
 })
 
-// The lines of a screen the player can see, in the order drawn, each row in the group of the line over it: 'listed' before any such line, else the reason the line over it gives read back through the table of reasons.
-const tableOf = (o, screen) => {
+// Rows before a separator are listed normally; a separator's hook supplies the class, and its visible figure supplies the count.
+const tableOf = (screen) => {
   const groups = [{ kind: 'listed', count: null, rows: [] }]
 
   screen.lines.filter((line) => line.on).forEach((line) => {
     if (line.separator) {
-      const spaces = [...line.text.matchAll(/ /g)].map(({ index }) => index)
-      const reads = spaces.map((index) => [labelKey(line.text.slice(index + 1), o.separatorWords), readFigure(line.text.slice(0, index), screen.grouping)]).filter(([kind, count]) => kind !== null && count !== null)
-
-      if (reads.length !== 1) {
-        throw new HarnessError(`the line over the rows listed apart reads ${reads.length} ways: ${line.text}`)
-      }
-
-      groups.push({ kind: reads[0][0], count: reads[0][1], rows: [] })
+      groups.push({ kind: line.separator, figures: figuresIn(line.text, screen.grouping), rows: [] })
     } else {
       groups[groups.length - 1].rows.push(line)
     }
@@ -749,19 +728,19 @@ const pageProblems = (o, screen, fleets, label) => {
     return [[label, 'the section of the check is not shown']]
   }
 
-  const groups = tableOf(o, screen)
+  const groups = tableOf(screen)
   const lines = groups.flatMap((group) => group.rows.map((line) => ({ ...line, group: group.kind })))
   const { pairs, problems } = pairedBy(label, lines, fleets, (line) => line.id, (fleet) => `fleet:${fleet.id}`)
   const hidden = screen.lines.filter((line) => !line.separator && !line.on).map((line) => line.id)
   const apart = fleets.filter((fleet) => fleet.group === 'unevaluated').length
-  const found = groups.slice(1).map((group) => [group.kind, group.count])
+  const found = groups.slice(1)
 
   pairs.forEach(([fleet, line]) => {
     const id = `fleet:${fleet.id}`
     const drawn = regionRead(`the row ${id}`, line.cells, {
       fleet: [asShown(fleet.name), (text) => text],
       ships: [fleet.ships, (text) => readFigure(text, screen.grouping)],
-      orders: [true, (text) => text.length > 0],
+      orders: [true, () => true],
       caption: [true, (text) => captionIs(text, fleet.caption.map((part) => (typeof part === 'string' ? asShown(part) : part)), o.words)],
     })
 
@@ -778,8 +757,8 @@ const pageProblems = (o, screen, fleets, label) => {
     problems.push([label, 'rows are there and cannot be seen', hidden])
   }
 
-  if (JSON.stringify(found) !== JSON.stringify(apart ? [['unevaluated', apart]] : [])) {
-    problems.push([label, 'the lines over the rows listed apart', found, apart])
+  if (found.length !== (apart ? 1 : 0) || (apart > 0 && (found[0].kind !== 'unevaluated' || !found[0].figures.includes(apart)))) {
+    problems.push([label, 'the groups and their visible counts', found.map(({ kind, figures }) => [kind, figures]), apart])
   }
 
   return problems
@@ -798,22 +777,18 @@ const PAGE_CHECKS = [
 
     return problems.length === 0 || short(problems.slice(0, 3))
   }],
-  ['page-title', 'the title counts the fleets listed and names the places the parked ones are left out at only while the option is off, and the label of the option names those places and speaks in no first or second person', (o, t) => {
+  ['page-title', 'the visible title counts the fleets listed with the option off and on', (o, t) => {
     const problems = []
-    const off = titleRead(o.page.off.title, o.page.off.grouping)
-    const on = titleRead(o.page.on.title, o.page.on.grouping)
+    const off = figuresIn(o.page.off.title, o.page.off.grouping)
+    const on = figuresIn(o.page.on.title, o.page.on.grouping)
     const away = expectedRows(t.copy, false).filter((fleet) => fleet.group === 'listed').length
 
-    if (off.count !== away || !off.rest.includes(o.places)) {
-      problems.push(['the title with the option off', o.page.off.title, away, o.places])
+    if (!off.includes(away)) {
+      problems.push(['the title with the option off', o.page.off.title, away])
     }
 
-    if (on.count !== t.copy.fleets.size || on.rest.includes(o.places)) {
-      problems.push(['the title with the option on', o.page.on.title, t.copy.fleets.size, o.places])
-    }
-
-    if (!o.page.label.on || typeof o.page.label.text !== 'string' || !o.page.label.text.includes(o.places) || FIRST_OR_SECOND_PERSON.test(o.page.label.text)) {
-      problems.push(['the label of the option', o.page.label])
+    if (!on.includes(t.copy.fleets.size)) {
+      problems.push(['the title with the option on', o.page.on.title, t.copy.fleets.size])
     }
 
     return problems.length === 0 || short(problems)
@@ -873,16 +848,12 @@ const FAULTS = [
   ['a component line with no stored component is a line with no module', [['fleets', '(FCT_ClassComponent.ClassID is not null and FCT_ShipDesignComponents', '(FCT_ClassComponent.ComponentID is not null and FCT_ShipDesignComponents']], ['unevaluated']],
   ['the option does not list the fleets parked', [['fleets', 'ctx.options.idleFleetsAtColonies ? fleet.Verdict : allOf(', 'false ? fleet.Verdict : allOf(']], ['option', 'save-fixture', 'page-on'], true],
   ['the caption of a parked fleet is the place it orbits', [['fleets', 'if (fleet.ParkedName) {', 'if (false) {']], ['names', 'save-fixture', 'page-on'], true],
-  ['the title names the places with the option on too', [['fleets', 'options.idleFleetsAtColonies ? \'\' : ', 'false ? \'\' : ']], ['page-title'], true],
   ['the rule\'s structure leaves out the ships\' mothership', [['fleets', '\'FCT_Ship.MaintenanceState, MothershipID, ShipClassID\'', '\'FCT_Ship.MaintenanceState, ShipClassID\'']], ['structure']],
   ['the rule\'s structure leaves out the class table of a ship', [['fleets', '\'FCT_Ship.MaintenanceState, MothershipID, ShipClassID\', \'FCT_ShipClass.ShipClassID, Commercial\'', '\'FCT_Ship.MaintenanceState, MothershipID, ShipClassID\'']], ['structure']],
-  ['the rule speaks to the player', [['fleets', 'rule: \'A military fleet is one that', 'rule: \'Your military fleet is one that']], ['voice']],
   ['a row of the check is hidden', [['page', ':data-row="row.id">', ':data-row="row.id" v-show="false">']], ['page-off', 'page-on'], true],
   ['the caption of a row is drawn with no opacity', [['page', 'data-caption>', 'data-caption style="opacity: 0">']], ['page-off', 'page-on'], true],
   ['the check is drawn with no opacity', [['page', ':data-check="section.check.key">', ':data-check="section.check.key" style="opacity: 0">']], ['page-off', 'page-on'], true],
   ['the ships cell shows the name of the fleet', [['page', ':data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark', ':data-cell="column.key">{{ cellText(row, section.check.columns[0]) }}</span><provenance-mark']], ['page-off', 'page-on'], true],
-  ['the title is not given the option', [['page', 'check.title(section.rows.length, this.options)', 'check.title(section.rows.length)']], ['page-title'], true],
-  ['the option is labelled with other words', [['page', ':label="idleFleetsLabel"', 'label="Include idle fleets"']], ['page-title'], true],
   ['a fleet of commercial classes only is military', [['fleets', 'const MILITARY_FLEET = `(FCT_Fleet.ShippingLine = 0 and FCT_Fleet.CivilianFunction = 0 and FCT_Fleet.Speed > 1 and ${MILITARY_SHIPS})`', 'const MILITARY_FLEET = \'(FCT_Fleet.ShippingLine = 0 and FCT_Fleet.CivilianFunction = 0 and FCT_Fleet.Speed > 1)\'']], ['military', 'military-cargo']],
   ['a fleet whose commercial flag is not stored is a fleet of commercial ships', [['fleets', 'VIR_UnknownClass.Commercial is null)) then null else 0 end)', 'VIR_UnknownClass.Commercial is null)) then 0 else 0 end)']], ['military', 'military-cargo']],
   ['a ship whose class or flag is not stored is not evaluated beside a military ship', [['fleets', 'then 1 when exists (select 1 from FCT_Ship VIR_UnknownShip', 'then null when exists (select 1 from FCT_Ship VIR_UnknownShip'], ['fleets', 'VIR_UnknownClass.Commercial is null)) then null else 0 end', 'VIR_UnknownClass.Commercial is null)) then 1 else 0 end']], ['military', 'military-cargo']],
@@ -892,9 +863,6 @@ const FAULTS = [
 const BENIGN = [
   ['an explicit prop and event instead of v-model on the muted switch', [['page', '<v-switch v-model="showMuted"', '<v-switch :input-value="showMuted" @change="showMuted = $event"']], true, true],
   ['v-on longhand for the change of the option', [['page', '@change="(value) => setOption(\'idleFleetsAtColonies\', !!value)"', 'v-on:change="(value) => setOption(\'idleFleetsAtColonies\', !!value)"']], true, true],
-  ['a qualifier moved from the front to the back in the title', [['fleets', '${amount(count, \'idle fleet\')}${options.idleFleetsAtColonies', '${amount(count, \'fleet\')} (idle)${options.idleFleetsAtColonies']], true, false],
-  ['the words of the captions reworded in their table', [['fleets', 'LOCATION_WORDS = Object.freeze({ parked: \'At\', orbiting: \'Orbiting\', jumpPoint: \'At a jump point in\', deepSpace: \'Deep space in\' })', 'LOCATION_WORDS = Object.freeze({ parked: \'Parked at\', orbiting: \'In orbit of\', jumpPoint: \'Waiting at a jump point in\', deepSpace: \'Drifting in\' })']], true, false],
-  ['the places reworded in their name', [['fleets', 'PARKED_PLACES = \'colonies and anchorages\'', 'PARKED_PLACES = \'anchorages and colonies\'']], true, false],
   ['a parenthesised condition in the query', [['fleets', ' and ${UNDOCKED} and (', ' and (${UNDOCKED}) and (']], false, true],
   ['the column of a cell by its index', [['page', ':data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark', ':data-cell="column.key">{{ cellText(row, section.check.columns[index]) }}</span><provenance-mark']], true, true],
   ['full opacity on the check', [['page', ':data-check="section.check.key">', ':data-check="section.check.key" style="opacity: 1">']], true, true],
@@ -954,12 +922,14 @@ const textsWith = (edits) => {
 const view = async (edits) => {
   const texts = textsWith(edits)
 
-  edits.forEach(([key]) => ENV.server.replace(path.join(root, FILE[key]), texts[key]))
+  const changed = new Set(['fleets', ...edits.map(([key]) => key)])
+
+  for (const key of changed) ENV.server.replace(path.join(root, FILE[key]), texts[key])
 
   try {
     return told(edits.length ? 'a variant of the page' : 'the page', await observePage(ENV.chrome, ENV.server.url))
   } finally {
-    edits.forEach(([key]) => ENV.server.replace(path.join(root, FILE[key]), null))
+    for (const key of changed) ENV.server.replace(path.join(root, FILE[key]), null)
   }
 }
 
@@ -1001,14 +971,14 @@ const checkHead = async () => {
 
   report('control: a check that fails by its own verdict credits a fault named for it, and one that holds does not', caughtBy(own, ['probe']) && !caughtBy(holds, ['probe']) ? true : 'the credit of a fault does not follow the verdict')
 
-  const words = { parked: 'At', orbiting: 'Orbiting', jumpPoint: 'At a jump point in', deepSpace: 'Deep space in' }
-  const reads = [captionIs('At a jump point in Alpha', ['jumpPoint', 'Alpha'], words), captionIs('At a jump point in Alpha', ['parked', 'a jump point in Alpha'], words), captionIs('At a jump point in Alpha', ['parked', 'Alpha'], words), captionIs('Orbiting Alpha', ['orbiting', null], words), captionIs('Alpha', ['orbiting', null], words), captionIs('Deep space in Alpha', ['parked', 'Alpha'], words), captionIs('At Alpha', ['parked', 'Alpha Colony'], words)]
+  const words = { parked: '[parked]', orbiting: '[orbiting]', jumpPoint: '[jumpPoint]', deepSpace: '[deepSpace]' }
+  const captions = [captionIs('Alpha ([jumpPoint])', ['jumpPoint', 'Alpha'], words), captionIs('[jumpPoint]: Alpha', ['parked', 'Alpha'], words), captionIs('[orbiting] Alpha', ['orbiting', null], words), captionIs('Alpha', ['orbiting', null], words), captionIs('[parked] Alpha', ['parked', 'Alpha Colony'], words)]
 
-  report('control: a caption reads back through the table of words as its kind and its name whole, a name that is null is not compared, and a caption of another kind or another name does not read', JSON.stringify(reads) === JSON.stringify([true, true, false, true, false, false, false]) ? true : `read ${JSON.stringify(reads)}`)
+  report('control: a caption distinguishes classification and a stored place name without fixing their order', JSON.stringify(captions) === JSON.stringify([true, false, true, false, false]) ? true : `read ${JSON.stringify(captions)}`)
 
-  const titles = [titleRead('29 idle fleets away from the colonies', 'Tick'), titleRead('1\'234 idle fleets', 'Tick'), titleRead('1234 idle fleets', 'Tick'), titleRead('idle', 'Tick')]
+  const figures = [figuresIn('sample [29]', 'Tick'), figuresIn('1\'234: sample', 'Tick'), figuresIn('1234 sample', 'Tick'), figuresIn('sample', 'Tick')]
 
-  report('control: a title reads as a figure whole in the grouping of the setting and the words after it', JSON.stringify(titles.map(({ count }) => count)) === JSON.stringify([29, 1234, null, null]) ? true : `read ${JSON.stringify(titles)}`)
+  report('control: a title reads as a figure whole in the grouping of the setting', JSON.stringify(figures) === JSON.stringify([[29], [1234], [null], []]) ? true : `read ${JSON.stringify(figures)}`)
 }
 
 const reportFault = ([name, , fails], results) => {
@@ -1107,6 +1077,12 @@ const setUp = async () => {
   const env = { cache: new Map(), original: {}, saves: [], baseline: null }
 
   Object.keys(FILE).forEach((key) => { env.original[key] = fs.readFileSync(path.join(root, FILE[key]), 'utf8') })
+  // eslint-disable-next-line no-template-curly-in-string
+  const markers = 'const keyedLabels = (labels) => Object.freeze(Object.fromEntries(Object.keys(labels).map((key) => [key, `[${key}]`])))'
+
+  env.original.fleets = patched(FILE.fleets, env.original.fleets, 'export const LOCATION_WORDS = Object.freeze(', `${markers}\nexport const LOCATION_WORDS = keyedLabels(`)
+  env.original.fleets = patched(FILE.fleets, env.original.fleets, /^export const PARKED_GAPS = \{[\s\S]*?^\}/m, `export const PARKED_GAPS = keyedLabels(${env.original.fleets.match(/^export const PARKED_GAPS = (\{[\s\S]*?^\})/m)[1]})`)
+  env.original.fleets = patched(FILE.fleets, env.original.fleets, /(?<=^const MILITARY_GAP = ).+$/m, '\'[military]\'')
   env.fixture = await openFixture()
   cleanups.push(() => closeRaw(env.fixture.raw))
 

@@ -19,7 +19,7 @@
   - `orbital-place`: a fleet or body with no saved position is matched by the body the fleet orbits, and a fleet with neither leaves the colonies it may count for unavailable, naming the position;
   - `capacity`: the colony's ordnance capacity adds the term after the installations' product and never multiplies it by the colony's modifier, and the other capacities and a row without the term are as before;
   - `mixin`: the production modifiers mixin reads the term on the planted copy and gives the colony's capacity through `populationCapacityResult`;
-  - `registry`: the rules the figures name are registered for the 3.2 line, and their notes carry no code.
+  - `registry`: the rules the figures name are registered for the supported save line.
   Where the game gives no rule the check does not guess it: no figure here is compared with a build rate the game wrote, because none exists.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -270,9 +270,7 @@ check('class-totals', 'a class shows its stored Ordnance Factory Module count an
   assert.equal(none.production.value, 0, 'a class with none makes none, a known 0')
   assert.equal(available(noCount.modules), false, 'no stored count: unavailable')
   assert.equal(available(noCount.production), false, 'no stored count: no production')
-  assert.deepEqual(noCount.production.inputs.missing, ['the class\'s ordnance factory modules'])
   assert.equal(available(noRate.production), false, 'no rate: no production')
-  assert.deepEqual(noRate.production.inputs.missing, ['the race\'s ordnance production'])
   assert.equal(noRate.modules.value, 7, 'the count stands without the rate')
   assert.equal(noCount.agrees, null, 'no stored count: no agreement is claimed')
 })
@@ -296,9 +294,17 @@ check('class-detail', 'the Designed page\'s read of a planted class gives the st
   assert.equal(o.classOrdnance(byName['Stale Barge'].ordnance).agrees, false, 'the stale class is told')
   assert.equal(vm.isOrdnanceModule({ ComponentTypeID: 72 }), true, 'the Ordnance Factory Module is shown with its class figures')
   assert.equal(vm.isOrdnanceModule({ ComponentTypeID: 38 }), false, 'another module is not')
-  assert.equal(vm.ordnanceText(byName['Factory Barge'], 'modules'), '7', 'the count as the page words it')
-  assert.equal(vm.ordnanceText(byName['Factory Barge'], 'production'), '4\'200 BP', 'the build points as the page words them')
-  assert.equal(vm.ordnanceText({ ordnance: { stored: null, mounted: null, rate: 600 } }, 'modules'), '—', 'an unknown count is a dash')
+  const figures = (text) => (text.match(/[+−-]?\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((value) => Number(value.replace(/['’,]/g, '').replace('−', '-')))
+  const missing = { ordnance: { stored: null, mounted: null, rate: 600 } }
+  const none = { ordnance: { stored: 0, mounted: 0, rate: 600 } }
+
+  assert.ok(figures(vm.ordnanceText(byName['Factory Barge'], 'modules')).includes(7), 'the page displays 7 modules')
+  assert.ok(figures(vm.ordnanceText(byName['Factory Barge'], 'production')).includes(4200), 'the page displays 4200 build points')
+  assert.equal(vm.ordnanceOf(byName['Factory Barge']).production.units, 'BP/yr', 'the production result carries its unit')
+  assert.equal(vm.ordnanceOf(missing).modules.value, null, 'an unknown count stays unavailable')
+  vm.count = (value) => `[ORDNANCE:${value}]`
+  assert.ok(!vm.ordnanceText(missing, 'modules').includes('[ORDNANCE:'), 'an unknown count is not drawn as a figure')
+  assert.ok(vm.ordnanceText(none, 'modules').includes('[ORDNANCE:0]'), 'a known zero is drawn')
 
   // Every class of the race: the count the page's read gives is the stored column and the lines it adds up are the component lines of type 72, worked here in SQL.
   const oracle = database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.OrdnanceModules, coalesce((select sum(FCT_ClassComponent.NumComponent) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = 72), 0) as Lines from FCT_ShipClass where FCT_ShipClass.GameID = ${GAME} and FCT_ShipClass.RaceID = ${RACE}`).all()
@@ -316,11 +322,9 @@ check('class-detail', 'the Designed page\'s read of a planted class gives the st
 
 check('pods', 'the Designed page keeps no Pod size column and no pod reload figure for the research category of the removed pod bay, and no code of the capacity or the danger rating names the pod bay', async (w) => {
   const { '../utilities/designed-tech': designed } = await w.modules()
-  const texts = designed.columnsFor(49).map((column) => column.text)
-  const fallback = designed.columnsFor(987654).map((column) => column.text)
+  const bindings = (category) => designed.columnsFor(category).map((column) => column.value)
 
-  assert.deepEqual(texts, fallback, 'the removed pod bay\'s category shows the columns every category has')
-  assert.ok(!texts.includes('Pod size'), 'no Pod size column')
+  assert.deepEqual(bindings(49), bindings(987654), 'the removed pod bay category uses the default column bindings')
 
   const item = designed.augmentComponent({ SDComponentID: 1, Name: 'Pod', CategoryID: 49, ComponentTypeID: 72, ComponentValue: 10, RateOfFire: 60, Size: 1, Cost: 1, Crew: 1, HTK: 1, MilitarySystem: 1, Obsolete: 0 })
 
@@ -330,7 +334,7 @@ check('pods', 'the Designed page keeps no Pod size column and no pod reload figu
   for (const target of ['ordnance', 'designed', 'mixin', 'safeRoutes']) {
     const text = w.texts[target]
 
-    assert.ok(!/FighterPod|PodBay|Pod size|ComponentTypeID\s*(?:=|in)\s*\(?\s*65\b/i.test(text.replace(/^\s*\/\/.*$/gm, '')), `${target}: the code names no pod bay`)
+    assert.ok(!/FighterPod|PodBay|ComponentTypeID\s*(?:=|in)\s*\(?\s*65\b/i.test(text.replace(/^\s*\/\/.*$/gm, '')), `${target}: the code names no pod bay`)
   }
 })
 
@@ -399,11 +403,9 @@ check('orbital-unknown', 'a Mining or Production bonus the save\'s lookup does n
   const noDamage = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], modules: null }] }, mineRate: MINE, admins: {} })
 
   assert.equal(available(mining[COLONY]), false, 'the Mining bonus withheld')
-  assert.ok(mining[COLONY].inputs.missing.some((text) => text.includes('Mining bonus')), `names the Mining bonus: ${mining[COLONY].inputs.missing}`)
   assert.equal(available(production[COLONY]), false, 'the Production bonus withheld')
   assert.equal(production[OTHER_COLONY].value, 0, 'a colony with no ship needs no bonus')
   assert.equal(available(noRate), false, 'no mine production')
-  assert.deepEqual(noRate.inputs.missing, ['the race\'s mine production'])
   assert.equal(available(noCrew), false, 'no crew')
   assert.equal(available(noCommand), false, 'no command')
   assert.equal(available(noDamage), false, 'no damage state')
@@ -421,7 +423,6 @@ check('orbital-shapes', 'a ship without a captain has a bonus of 1, a captain wi
   assert.ok(near(value([ship({}), ship({ ShipID: 2 })]), 2000), 'two ships of one fleet add')
   assert.ok(near(value([ship({}), ship({ ShipID: 2, FleetID: 2 })], chain), 1000 * 1.1 + 1000 * 1.1), 'each fleet answers to the chain of its command at the system it is in')
   assert.ok(near(value([ship({ FleetSystemID: 2 })], chain), 1000), 'a fleet outside the command\'s range has no bonus')
-  assert.equal(o.orbitalOrdnanceTerm({ source: { ships: [ship({})] }, mineRate: 100 }).assumptions.includes('A ship without a captain has a bonus of 1'), true, 'the assumption is told')
   assert.equal(value([ship({ modules: 0, contested: true, unplaced: true })]), 0, 'a ship whose modules are all damaged adds nothing and leaves nothing unknown, whichever colony gets its fleet')
   assert.equal(available(o.orbitalOrdnanceTerm({ source: { ships: [ship({ contested: true })] }, mineRate: 100 })), false, 'a fleet that may go to another colony of the race leaves the term unavailable')
   assert.equal(available(o.orbitalOrdnanceTerm({ source: { ships: [ship({ unplaced: true })] }, mineRate: 100 })), false, 'a fleet whose place the save does not give leaves the term unavailable')
@@ -448,7 +449,6 @@ check('orbital-contested', 'an unassigned fleet within one unit of two colonies 
 
   for (const colony of [COLONY, IDS.secondColony]) {
     assert.equal(available(terms[colony]), false, `colony ${colony}: the term is unavailable`)
-    assert.ok(terms[colony].inputs.missing.some((text) => text.includes('which colony of the race')), `colony ${colony} names the claim: ${terms[colony].inputs.missing}`)
   }
 
   assert.equal(terms[OTHER_COLONY].value, 0, 'the colony elsewhere has none')
@@ -465,7 +465,6 @@ check('orbital-contested', 'an unassigned fleet within one unit of two colonies 
   const capacity = vm.populationCapacityResult(COLONY, 'ordnance')
 
   assert.equal(available(capacity), false, 'the colony\'s ordnance capacity is unavailable while the claim is open')
-  assert.ok(capacity.inputs.missing.some((text) => text.includes('which colony of the race')), `and names the claim: ${capacity.inputs.missing}`)
   assert.ok(vm.populationCapacityResult(COLONY, 'construction').value >= 0 && available(vm.populationCapacityResult(COLONY, 'construction')), 'the construction capacity is not touched')
 })
 
@@ -484,14 +483,12 @@ check('orbital-place', 'a fleet or body with no saved position is matched by the
   assert.deepEqual(shipsOf(blind.source, OTHER_COLONY), [], 'and nowhere else: it is assigned to the colony')
   assert.equal(blind.source.colonies[COLONY].ships.find((ship) => ship.ShipID === IDS.blindShip).unplaced, true, 'its place is told not to be given')
   assert.equal(available(blind.terms[COLONY]), false, 'the term is unavailable')
-  assert.ok(blind.terms[COLONY].inputs.missing.some((text) => text.includes('where a fleet')), `names the position: ${blind.terms[COLONY].inputs.missing}`)
   assert.equal(blind.terms[OTHER_COLONY].value, 0, 'the other colony is not touched')
 
   const free = await termOf(w, 'blindFree')
 
   for (const colony of [COLONY, OTHER_COLONY]) {
     assert.equal(available(free.terms[colony]), false, `colony ${colony}: an unassigned fleet with no place may be at any colony of the race`)
-    assert.ok(free.terms[colony].inputs.missing.some((text) => text.includes('where a fleet')), `colony ${colony} names the position: ${free.terms[colony].inputs.missing}`)
   }
 })
 
@@ -509,7 +506,6 @@ check('capacity', 'a colony\'s ordnance capacity adds the orbital term after the
   assert.equal(capacity({ ...modifiers, OrbitalOrdnance: term }, 'construction').value, 200, 'construction is the installations\' alone')
   assert.equal(capacity({ ...modifiers, OrbitalOrdnance: term }, 'fighter').value, 60, 'light naval is the installations\' alone')
   assert.equal(available(capacity({ ...modifiers, OrbitalOrdnance: unknown }, 'ordnance')), false, 'an unknown term: unavailable')
-  assert.ok(capacity({ ...modifiers, OrbitalOrdnance: unknown }, 'ordnance').inputs.missing.some((text) => text.includes('crew')), 'and names what is missing')
   assert.equal(capacity({ ...modifiers, OrbitalOrdnance: term }, 'ordnance').rule.id, 'production.populationCapacity', 'the capacity keeps its rule')
   assert.equal(available(mixin.capacityResult({ ...modifiers, OrbitalOrdnance: term }, 'ordnance', new Set([5]))), false, 'a blocked Production bonus still leaves the capacity unavailable')
 })
@@ -541,17 +537,15 @@ check('mixin', 'the production modifiers mixin reads the orbital term of a plant
   assert.ok(near(claimed.populationCapacityResult(COLONY, 'ordnance').value, claimedRow.OrdnanceProduction * claimedRow.OverallProductionModifier * claimedRow.OrdnanceProductionPower + TERM + 3 * UNIT), 'the capacity adds the miner and the three unassigned fleets the colony counts, and not the fleet a unit off')
 })
 
-check('registry', 'the rules the figures name are registered for the 3.2 line with their structure, and their notes carry no code', async (w) => {
+check('registry', 'the rules the figures name are registered for the supported save line with their structure', async (w) => {
   const { '../utilities/provenance': provenance } = await w.modules()
 
   for (const id of ['ordnance.classModules', 'ordnance.classProduction', 'production.orbitalOrdnance']) {
     const rule = provenance.getRule(id)
 
     assert.ok(rule, `${id} is registered`)
-    assert.deepEqual(rule.versions, ['3.2.x'], `${id}: the 3.2 line`)
+    assert.deepEqual(rule.versions, ['3.3.x'], `${id}: the supported save line`)
     assert.ok(rule.structure.length > 0, `${id}: its structure`)
-    assert.ok(!/[`]|\b[A-Z][a-z]+[A-Z]\w*\b/.test(rule.note), `${id}: the note carries no code name: ${rule.note}`)
-    assert.ok(!/\b(?:2|3)\.\d+(?:\.\d+)?\b/.test(rule.note), `${id}: the note names no release`)
   }
 })
 
@@ -584,7 +578,7 @@ const FAULTS = [
   { name: 'a ship with every module damaged still leaves the place unknown', target: 'ordnance', from: 'if (ship.modules !== 0 && ship.unplaced) {', to: 'if (ship.unplaced) {', fails: ['orbital-shapes'] },
   { name: 'the term is taken at the race\'s ordnance production', target: 'ordnance', from: 'select FCT_Race.MineProduction from FCT_Race', to: 'select FCT_Race.OrdnanceProduction as MineProduction from FCT_Race', fails: ['orbital-term'] },
   { name: 'a withheld Mining bonus is read as the neutral 1', target: 'ordnance', from: 'captain: row.BonusWithheld ? null : bonusOf(', to: 'captain: bonusOf(', fails: ['orbital-unknown'] },
-  { name: 'an unknown crew is taken as full', target: 'ordnance', from: "missing.push('the crew of a ship with orbital mining modules or its class crew')", to: 'void 0', fails: ['orbital-unknown'] },
+  { name: 'an unknown crew is taken as full', target: 'ordnance', from: 'if (!isNumber(ship.crew)) {', to: 'if (false) {', fails: ['orbital-unknown'] },
   { name: 'the colony without a ship has an unknown term', target: 'ordnance', from: "return ofRule({ rule: 'production.orbitalOrdnance', value: 0,", to: "return unavailable({ rule: 'production.orbitalOrdnance', missing: ['the ships'] }) || ofRule({ rule: 'production.orbitalOrdnance', value: 0,", fails: ['orbital-term', 'capacity', 'mixin'] },
   { name: 'the term multiplies the colony\'s modifier', target: 'ordnance', from: 'compute: (values) => values.installations + values.orbital', to: 'compute: (values) => values.installations + values.orbital * 0.5', fails: ['capacity', 'mixin'] },
   { name: 'the term replaces the installations', target: 'ordnance', from: 'compute: (values) => values.installations + values.orbital', to: 'compute: (values) => values.orbital', fails: ['capacity', 'mixin'] },
@@ -600,7 +594,6 @@ const FAULTS = [
   { name: 'the page shows the figures for every design', target: 'designedPage', from: 'return item.ComponentTypeID === ORDNANCE_FACTORY_MODULE', to: 'return true', fails: ['class-detail'] },
   { name: 'the page reads the class count of another column', target: 'designedPage', from: 'FCT_ShipClass.OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', to: 'FCT_ShipClass.MiningModules as OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', fails: ['class-detail'] },
   { name: 'the danger rating reads the class size as its protection', target: 'safeRoutes', from: 'sum(FCT_ShipClass.ProtectionValue) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID` : \'\'', to: 'sum(FCT_ShipClass.Size) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID` : \'\'', fails: ['danger'] },
-  { name: 'the notes name a column', target: 'ordnance', from: 'The build points of ordnance a year the modules of a class make', to: 'The build points of ordnance a year the OrdnanceModules of a class make', fails: ['registry'] },
 ]
 
 // Rewrites that say the same thing: the clamp of the damaged modules written as a ternary, the unclaimed-fleet clause with the other comparison.

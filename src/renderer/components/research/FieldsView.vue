@@ -9,10 +9,7 @@
             <span class="rail-name">{{ item.FieldName }}</span>
             <span v-if="countsOf(item).available" class="rail-now">{{ countsOf(item).available }} now</span>
           </span>
-          <span class="meter" :title="`${countsOf(item).done} researched, ${countsOf(item).active + countsOf(item).queued} in progress`">
-            <span class="meter-fill meter-done" :style="{ width: `${share(countsOf(item).done, reachable(item))}%` }" />
-            <span class="meter-fill meter-active" :style="{ width: `${share(countsOf(item).active + countsOf(item).queued, reachable(item))}%` }" />
-          </span>
+          <help-tooltip :text="`${countsOf(item).done} researched, ${countsOf(item).active + countsOf(item).queued} in progress`" dedicated><template #activator="{ on, attrs }"><span class="meter" v-bind="attrs" v-on="on"><span class="meter-fill meter-done" :style="{ width: `${share(countsOf(item).done, reachable(item))}%` }" /><span class="meter-fill meter-active" :style="{ width: `${share(countsOf(item).active + countsOf(item).queued, reachable(item))}%` }" /></span></template></help-tooltip>
           <span class="caption text--secondary">{{ count(countsOf(item).done) }} of {{ count(reachable(item)) }} researched</span>
         </button>
       </v-card>
@@ -24,7 +21,8 @@
           <span>{{ matches.length }} {{ matches.length === 1 ? 'technology matches' : 'technologies match' }} "{{ search }}"</span>
           <span v-if="matches.length > MATCH_LIMIT" class="caption text--secondary">Showing the first {{ MATCH_LIMIT }}</span>
         </div>
-        <v-data-table :headers="matchHeaders" :items="matches.slice(0, MATCH_LIMIT)" item-key="id" dense :custom-sort="sortMatches" :sort-by.sync="matchesTable.sortBy" :sort-desc.sync="matchesTable.sortDesc" :items-per-page.sync="matchesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: MATCH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+        <section-guide topic="technologies.matches" />
+        <v-data-table v-guide-anchor="'technologies.matches.table'" :headers="matchHeaders" :items="matches.slice(0, MATCH_LIMIT)" item-key="id" dense :custom-sort="sortMatches" :sort-by.sync="matchesTable.sortBy" :sort-desc.sync="matchesTable.sortDesc" :items-per-page.sync="matchesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: MATCH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
           <template #[`item.status`]="{ item }">
             <span class="status-chip"><v-icon x-small :color="statusColor(item.status)">{{ icons[item.status] }}</v-icon> {{ labels[item.status] }}</span>
           </template>
@@ -40,13 +38,14 @@
         </v-data-table>
       </v-card>
 
-      <template v-else-if="field">
+      <div v-else-if="field" data-guide-host>
         <div class="d-flex align-center flex-wrap mb-3">
           <span class="text-h6 mr-4">{{ field.FieldName }}</span>
           <span class="caption text--secondary">{{ fieldSummary }}</span>
         </div>
+        <section-guide topic="technologies.fields" />
 
-        <v-expansion-panels v-model="open" multiple accordion class="panels">
+        <v-expansion-panels v-model="open" v-guide-anchor="'technologies.fields.panels'" multiple accordion class="panels">
           <v-expansion-panel>
             <v-expansion-panel-header>
               <span class="panel-title">In progress <span class="panel-count">{{ projects.length }}</span></span>
@@ -158,7 +157,7 @@
               <span class="panel-title">Out of reach <span class="panel-count">{{ group.blocked.length }}</span></span>
             </v-expansion-panel-header>
             <v-expansion-panel-content>
-              <div class="caption text--secondary mb-2">Techs the race has no way to research: found only in ruins, owned by another empire, or behind a technology the game doesn't provide. A tech with points saved from cancelled research stays in the game's list even so, and is shown here with those points, marked not researchable.</div>
+              <div class="caption text--secondary mb-2"><ui-prose text="Techs the race has no way to research: found only in ruins, owned by another empire, behind a technology the game does not provide, or behind an unresearchable prerequisite. A tech with points saved from cancelled research stays in the game's list even so, and is shown here with those points, marked [[ui:Not researchable]]." /></div>
               <v-data-table :headers="blockedHeaders" :items="blockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="blockedTable.sortBy" :sort-desc.sync="blockedTable.sortDesc" :items-per-page.sync="blockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.name`]="{ item }">
                   <div class="font-weight-medium">{{ item.name }}</div>
@@ -173,7 +172,7 @@
             </v-expansion-panel-content>
           </v-expansion-panel>
         </v-expansion-panels>
-      </template>
+      </div>
     </v-col>
   </v-row>
 </template>
@@ -188,6 +187,9 @@ import { isKnownNumber, UNKNOWN_TEXT } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
 import { isAvailable, unavailable } from '../../utilities/provenance'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, projectIdle, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
@@ -203,7 +205,7 @@ const STATUS_ORDER = [ACTIVE, QUEUED, AVAILABLE, LOCKED, DONE, BLOCKED]
 
 export default {
   name: 'FieldsView',
-  components: { PageLink, ProvenanceMark },
+  components: { HelpTooltip, PageLink, ProvenanceMark, SectionGuide, UiProse },
   mixins: [
     countFormat,
     persistedView({

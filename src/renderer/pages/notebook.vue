@@ -11,6 +11,7 @@
             <span>{{ draft.uuid ? 'Edit note' : 'New note' }}</span>
             <span class="caption text--secondary" data-note-count>{{ caption }}</span>
           </div>
+          <section-guide topic="notebook.form" />
           <div class="panel-body">
             <v-alert v-if="read.error" type="warning" outlined dense data-note-error>The notes cannot be read here: {{ read.error.message }}</v-alert>
             <v-alert v-else-if="records && records.error" type="info" outlined dense data-note-error>The scenario records are not available in this window, so notes are not kept: {{ records.error }}</v-alert>
@@ -19,7 +20,9 @@
               <div class="notebook__form" data-note-form>
                 <v-select v-model="draft.kind" :items="kindItems" label="About" dense outlined hide-details class="notebook__kind" data-note-kind @change="draft.pick = null" />
                 <v-autocomplete v-if="draft.kind === 'body'" v-model="draft.systemId" :items="systems" item-text="name" item-value="id" label="System" dense outlined clearable hide-details class="notebook__system" data-note-system-pick @change="draft.pick = null" />
-                <v-autocomplete v-if="draft.kind !== 'keep'" v-model="draft.pick" :items="choices" item-text="text" item-value="id" return-object :label="pickLabel" :disabled="!context || (draft.kind === 'body' && draft.systemId === null)" :hint="pickHint" persistent-hint dense outlined clearable class="notebook__pick" data-note-pick @change="picked" />
+                <v-autocomplete v-if="draft.kind !== 'keep'" v-model="draft.pick" :items="choices" item-text="text" item-value="id" return-object :label="pickLabel" :disabled="!context || (draft.kind === 'body' && draft.systemId === null)" :hint="pickHint" persistent-hint dense outlined clearable class="notebook__pick" data-note-pick @change="picked">
+                  <template v-if="pickHintProse" #message="{ message: detail }"><ui-prose v-if="detail === pickHint" :text="pickHintProse" /><template v-else>{{ detail }}</template></template>
+                </v-autocomplete>
                 <v-switch v-if="draft.kind === 'tech'" v-model="draft.unresearched" label="Include techs not yet researched" dense hide-details class="notebook__policy mt-1" data-note-unresearched />
                 <v-text-field v-model="draft.title" label="Plan" :counter="titleLength" dense outlined class="notebook__title" data-note-title />
                 <v-select v-model="draft.status" :items="statuses" item-text="text" item-value="value" label="Status" dense outlined hide-details class="notebook__status" data-note-status />
@@ -37,7 +40,7 @@
                   <v-btn small text class="ml-2" data-note-keep @click="cancel">Keep what is stored</v-btn>
                 </div>
               </v-alert>
-              <v-alert v-if="message" :type="messageType" outlined dense class="mt-2" data-note-message>{{ message }}</v-alert>
+              <v-alert v-if="message" :type="messageType" outlined dense class="mt-2" data-note-message><ui-prose v-if="Array.isArray(message)" :text="message" /><template v-else>{{ message }}</template></v-alert>
             </template>
           </div>
         </v-card>
@@ -47,13 +50,16 @@
             <span>Project notes</span>
             <v-autocomplete v-model="filterSystem" :items="systemFilter" :item-text="countedText" item-value="value" label="System" dense outlined hide-details class="notebook__filter" data-note-filter />
           </div>
+          <section-guide topic="notebook.notes" />
           <div class="panel-body">
             <div v-if="shown.length" data-note-list>
               <div v-for="entry in shown" :key="entry.uuid" class="notebook__row" :data-note="entry.uuid" :data-note-status="entry.status" :data-note-stale="entry.stale" :data-note-system="entry.place.systemId === null ? 'none' : entry.place.systemId">
                 <div class="notebook__head">
                   <v-chip x-small outlined :color="entry.statusColor" data-note-status-chip>{{ entry.statusText }}</v-chip>
                   <span class="notebook__text" data-note-title-text>{{ entry.title }}</span>
-                  <v-chip v-if="entry.link" x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :title="entry.link.reason" :data-link-status="entry.link.status">{{ entry.target.label }}: {{ entry.target.name }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip>
+                  <help-tooltip v-if="entry.link" :text="entry.link.reason" dedicated>
+                    <template #activator="{ on, attrs }"><v-chip x-small :color="entry.link.color" :text-color="entry.link.color ? 'white' : undefined" :data-link-status="entry.link.status" v-bind="attrs" v-on="on">{{ entry.target.label }}: {{ entry.target.name }}<template v-if="entry.link.nowNamed"> (now {{ entry.link.nowNamed }})</template> · {{ entry.link.word }}</v-chip></template>
+                  </help-tooltip>
                   <v-chip v-if="entry.stale" x-small color="warning" text-color="white" data-note-stale-chip>Stale</v-chip>
                 </div>
                 <div v-if="entry.next" class="caption" data-note-next-text>Next: {{ entry.next }}</div>
@@ -74,17 +80,17 @@
                 </div>
               </div>
             </div>
-            <div v-else-if="scope && !read.error" class="caption text--secondary" data-note-empty>{{ entries.length ? 'No note is in this system.' : 'No notes yet for the race' }}{{ read.notes.length ? ', apart from ' + read.notes.length + ' that this version cannot read' : '' }}.</div>
+            <div v-else-if="scope && !read.error" class="caption text--secondary" data-note-empty>{{ entries.length ? 'No note is in this system' : 'No notes yet for the race' }}{{ read.notes.length ? ', apart from ' + read.notes.length + ' that this version cannot read' : '' }}.</div>
             <div v-for="note in read.notes" :key="note.uuid" class="caption text--secondary mt-1" data-note-unreadable>{{ note.reason }}</div>
-            <div class="caption text--secondary mt-3" data-note-limits>Use it to judge whether a note still points at the object it was kept for. A note is checked against this save each time and is never moved to another object by its name: a rename keeps the link and shows the new name, and an object that has gone leaves the note stale with the name and system it had when the note was last kept. A colony and a designed tech have no date in the save and an ID can be given again, so the link to one reads not checked and the note shows what holds that ID now, apart from the link. A body in a system found after the branches parted, or a fleet with no creation entry, reads not checked on another branch. A note is kept for this branch unless it is shared; another race or branch never lists it. Nothing here gives an order or writes the save.</div>
           </div>
         </v-card>
 
-        <v-card class="panel notebook-tags" data-summary="Review personal tags on bodies in known systems, shared with the Galaxy Map." elevation="1">
+        <v-card class="panel notebook-tags" data-summary="Review personal tags on bodies in known systems, shared with the [[ui:Galaxy Map]]." elevation="1">
           <div class="panel-head">
             <span>Body tags</span>
             <v-autocomplete :value="tagFilterValue" :items="tagOptions" :item-text="countedText" item-value="value" label="Tag" dense outlined hide-details class="notebook__filter" data-tag-filter @change="tagFilter = $event" />
           </div>
+          <section-guide topic="notebook.tags" />
           <div class="panel-body">
             <world-tags :entries="tagShown" :choices="tagChoices" :suggestions="tagSuggestions" :systems="systems" :system-id.sync="tagPickSystem" :hint="tagHint" :problem="tagProblem" :message="tagMessage" :message-type="tagMessageType" :busy="tagBusy" :scope-key="tagScopeKey" :start-year="StartYear" :empty="tagEmpty" show-system :expect="tagExpect" :save="tagSave" :retag="tagRetag" :clear="tagClear" />
           </div>
@@ -97,10 +103,14 @@
 <script>
 import { mapGetters } from 'vuex'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import ChangeDigest from '../components/notebook/ChangeDigest.vue'
 import WorldTags from '../components/notebook/WorldTags.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import worldTags, { tagFilterView } from '../mixins/world-tags'
@@ -108,8 +118,10 @@ import { readRegistry } from '../utilities/campaign'
 import { linkTo } from '../utilities/deep-links'
 import { recordingStateOf } from '../utilities/economy-digest'
 import { ALL_SYSTEMS, NEXT_LENGTH, NOTE_STATUSES, NOTE_TARGETS, NOTE_TARGET_KEYS, TITLE_LENGTH, bodyIdsOf, deleteNote, filterBySystem, loadBodies, loadNoteObjects, noteChoices, readNotes, registerEconomyNotes, saveNote, scopeOf, systemOptions, withBodies } from '../utilities/economy-notes'
+import { NOTEBOOK_TOPICS } from '../utilities/guide/notebook'
 import { campaignStorage } from '../utilities/history'
 import { LINK_STATUS_TEXT, branchLineage } from '../utilities/history-milestones'
+import { parseLabelRefs, stripLabelRefs } from '../utilities/label-ref'
 import { tracked } from '../utilities/load-tracking'
 import { failureWords } from '../utilities/provenance'
 
@@ -129,10 +141,11 @@ const linkView = (link) => ({ ...link, color: link.status === 'linked' ? undefin
 
 export default {
   name: 'NotebookPage',
-  components: { ChangeDigest, LoadState, PageLink, WorldTags },
-  mixins: [loadState(INPUT_LABELS), persistedView({ tagFilter: tagFilterView('notebookTagFilter') }), worldTags],
+  components: { ChangeDigest, HelpTooltip, LoadState, PageLink, SectionGuide, UiProse, WorldTags },
+  mixins: [guideTopics, loadState(INPUT_LABELS), persistedView({ tagFilter: tagFilterView('notebookTagFilter') }), worldTags],
   data() {
     return {
+      guideTopics: NOTEBOOK_TOPICS,
       linkTo,
       statuses: NOTE_STATUSES,
       titleLength: TITLE_LENGTH,
@@ -330,7 +343,15 @@ export default {
         return this.draft.systemId === null ? 'Pick the system first' : this.bodiesBundle && this.bodiesBundle.error ? `This save cannot give its bodies: ${this.bodiesBundle.error}` : ''
       }
 
-      return kind === 'design' ? 'A tech the race designed: its link reads not checked' : kind === 'colony' ? 'A colony link reads not checked: the save holds no date for it' : ''
+      return stripLabelRefs(this.pickHintProse)
+    },
+
+    pickHintProse() {
+      const kind = this.draft.kind
+
+      if (!this.context || (this.objectsBundle && this.objectsBundle.failed[kind])) return ''
+
+      return kind === 'design' ? 'A tech the race designed: its link reads [[ui:not checked]]' : kind === 'colony' ? 'A colony link reads [[ui:not checked]]: the save holds no date for it' : ''
     },
 
     choices() {
@@ -415,7 +436,7 @@ export default {
       const stored = draft.uuid ? this.read.entries.find((entry) => entry.uuid === draft.uuid) : null
 
       if (draft.uuid && !stored) {
-        this.failed('This note is no longer kept, so the edit is not written. Cancel to start again.')
+        this.failed(parseLabelRefs('This note is no longer kept, so the edit is not written. [[ui:Cancel]] to start again.'))
 
         return
       }

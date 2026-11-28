@@ -18,11 +18,11 @@ const NPR_GAP = 'the stock of the capital, which a spied empire\'s colony builds
 // The workforce breakdown combines the repaired workforce split with industrial completion dates under their stated forecast assumptions.
 registerRule({
   id: RULE,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'M workers',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.ProductionID, ProductionType, Amount, PartialCompletion', 'DIM_PlanetaryInstallation.Workers, ConversionFrom', 'FCT_Shipyard.TaskType, SYType, Capacity, Slipways, CapacityTarget, RequiredBP, CompletedBP, PauseActivity, ParentShipID', 'FCT_Population.Duranium, Neutronium', 'the production cycle forecast rules', 'the worker and population projection rules'],
-  note: 'The workers a colony needs month by month once its queued installations are built and its shipyard upgrades are done, set against the workers its projected surface and fixed orbital population can supply. Agriculture takes surface people first and services take the remaining share of the total. An installation counts at the day the forecast finishes its project, and a conversion counts the difference of the workers of the two installations; a slipway or capacity upgrade counts at the finish date of its remaining build points. A shipyard aboard a ship needs no workers from the colony, so its activity adds none. The lower figure counts only completions the forecast and the rates support, the higher one every completion that could have happened by then. A paused task adds nothing, a task that makes no progress adds only what it has already built, and a date that cannot be given is kept as unknown. Queue and yard completion dates remain estimates, not observations from a later save.',
+  note: 'Monthly worker demand across the horizon including queued installations and shipyard upgrades: the first figure counts jobs with supported completion dates, while [[ui:At worst]] counts every completion that could happen.',
   assumptions: ['no new project, upgrade or colonist is added beyond what the save holds', 'the colony\'s capacity stays what it is today, so a new factory does not speed the queue up', 'a unit adds its workers when it is delivered', 'a yard upgrade\'s minerals are checked against the colony\'s stock today, not against what other work uses first'],
 })
 
@@ -240,7 +240,7 @@ const recoveryAfter = (free, first) => {
 const recoveryOf = (free) => recoveryAfter(free, firstShort(free))
 
 // Every event of a colony, as the forecast and the yard rows give them: { kind, id, name, delta, units, status, earliest, latest, approximate, limits, low, high }, `low` and `high` the change in the workers needed month by month (the lowest and highest the dates allow).
-export const workforceEvents = ({ needs, forecast, modifiers, months }) => [
+const workforceEvents = ({ needs, forecast, modifiers, months }) => [
   ...needs.installation.map(({ index, project, delta }) => installationEvent({ project, figure: { ...forecast.figures[index].forecast, cycleDays: forecast.cycleDays }, delta, months, exhaustive: forecast.orders.exhaustive })),
   ...needs.yards.map(({ yard, delta }) => yardEvent({ yard, delta, modifiers, months })),
 ]

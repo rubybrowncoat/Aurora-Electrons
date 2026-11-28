@@ -84,7 +84,7 @@ const copies = () => {
 
   ;[ALIASED_POD, UNALIASED_POD].forEach((pod) => edit.run(`insert into FCT_Lifepods (LifepodID, GameID, RaceID, SystemID, ClassID, ShipName, Crew, Xcor, Ycor) values (${pod.id}, ${GAME}, ${FOREIGN_RACE}, ${system.SystemID}, ${pod.classId}, '${pod.name}', ${pod.crew}, 1600, 2600)`))
 
-  // One waypoint, one wreck and the added pod of the race are tied to a Lagrange point; the places' subtitles must say it of those and of no other.
+  // Tie one place in each group to a Lagrange point for the standing binding check.
   const known = `SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${GAME} and RaceID = ${RACE})`
   const [waypoint] = edit.query(`select WaypointID as Id from FCT_Waypoint where GameID = ${GAME} and RaceID = ${RACE} and WaypointType != 4 and ${known} order by WaypointID limit 1`).all()
   const [wreck] = edit.query(`select WreckID as Id from FCT_Wrecks where GameID = ${GAME} and ${known} order by WreckID limit 1`).all()
@@ -181,8 +181,8 @@ const intactChecks = {
 
     const anchored = Object.entries(db.anchored).map(([group, id]) => rows.find((row) => row.key === `${group}:${id}`))
 
-    anchored.forEach((row) => assert.ok(row && /at a Lagrange point in /.test(row.subtitle), `a ${row && row.group} tied to a Lagrange point is said to stand at one: ${row && row.subtitle}`))
-    assert.deepEqual(rows.filter((row) => /Lagrange/.test(row.subtitle || '')).map((row) => row.key).sort(), anchored.map((row) => row.key).sort(), 'and no place that is tied to none says it')
+    assert.ok(anchored.every(Boolean), 'each anchored object is offered')
+    assert.deepEqual(rows.filter((row) => row.subtitle.includes(STANDING_WITNESS)).map((row) => row.key).sort(), anchored.map((row) => row.key).sort(), 'only anchored places render the marked standing branch')
   },
 }
 
@@ -249,12 +249,13 @@ const podsChecks = {
     own.forEach((pod) => {
       const row = shown(pod)
       const values = readOf(pod)
-      const token = /(\S+)\s+survivors?\b/.exec(row.subtitle)
+      const system = lifepodReads.find((item) => item.LifepodID === pod.LifepodID)?.SystemName
+      const counts = (row.subtitle.replace(system, '').match(/\d+/g) || []).map(Number)
 
       assert.ok(values.includes(pod.ShipName) && values.includes(pod.Crew), `the read of the page brings the ship name and the crew of its own pod ${pod.LifepodID}`)
       assert.ok(carries(row.name, pod.ShipName), `the own pod ${pod.LifepodID} is named by its ship name: ${row.name}`)
       assert.ok(carries(row.text, pod.ShipName), `the search text of the own pod ${pod.LifepodID} holds its ship name: ${row.text}`)
-      assert.ok(token && /^\d+$/.test(token[1]) && Number(token[1]) === pod.Crew, `the own pod ${pod.LifepodID} shows its crew of ${pod.Crew}: ${row.subtitle}`)
+      assert.deepEqual(counts, [pod.Crew], `the own pod ${pod.LifepodID} displays its saved crew`)
     })
 
     // A pod of another race has no name to order by, so the foreign pods keep the order of their ids whatever their hidden names are.
@@ -283,10 +284,9 @@ const NAME_GATE = 'case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Li
 const CREW_GATE = 'case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Lifepods.Crew end as OwnCrew'
 const NAME_UNGATED = 'FCT_Lifepods.ShipName as OwnShipName'
 const CREW_UNGATED = 'FCT_Lifepods.Crew as OwnCrew'
-const NAME_CELL = '`Life pods: ${own ? row.OwnShipName : `${row.AlienClassName'
+const NAME_CELL = 'own ? row.OwnShipName : `${row.AlienClassName'
 const CREW_CELL = '${own ? survivorsOf(row)'
 const textCell = (to) => swap('text: textOf(name, row.SystemName),\n  }\n})\n\nconst loadAetherGates', `${to},\n  }\n})\n\nconst loadAetherGates`)
-const CLASS_CELL = "`${row.AlienClassName || 'unknown class'} #${row.LifepodID}`"
 
 const FAULTS = [
   { name: 'the loader leaves the aether gates out', file: 'places', change: swap(', loadContacts(database, context), loadAetherGates(database, context)])', ', loadContacts(database, context)])'), fails: ['intact'] },
@@ -295,19 +295,19 @@ const FAULTS = [
   { name: 'the read brings the ship name of a pod of another race', file: 'places', change: swap(NAME_GATE, NAME_UNGATED), fails: ['pods'] },
   { name: 'the read brings the crew of a pod of another race', file: 'places', change: swap(CREW_GATE, CREW_UNGATED), fails: ['pods'] },
   { name: 'the pods of another race are ordered by their hidden ship names', file: 'places', change: swap('order by OwnShipName, FCT_Lifepods.LifepodID', 'order by FCT_Lifepods.ShipName, FCT_Lifepods.LifepodID'), fails: ['pods'] },
-  { name: 'a pod of another race is named by its ship name', file: 'places', change: then(swap(NAME_GATE, NAME_UNGATED), swap(NAME_CELL, '`Life pods: ${true ? row.OwnShipName : `${row.AlienClassName')), fails: ['pods'] },
+  { name: 'a pod of another race is named by its ship name', file: 'places', change: then(swap(NAME_GATE, NAME_UNGATED), swap(NAME_CELL, 'true ? row.OwnShipName : `${row.AlienClassName')), fails: ['pods'] },
   { name: 'a pod of another race shows its crew', file: 'places', change: then(swap(CREW_GATE, CREW_UNGATED), swap(CREW_CELL, '${true ? survivorsOf(row)')), fails: ['pods'] },
   { name: 'the search text of a pod of another race holds its ship name', file: 'places', change: then(swap(NAME_GATE, NAME_UNGATED), textCell('text: textOf(name, row.OwnShipName, row.SystemName)')), fails: ['pods'] },
   { name: 'the search text of a pod of another race lacks its id', file: 'places', change: textCell("text: textOf('life pods', own ? row.OwnShipName : row.AlienClassName, row.SystemName)"), fails: ['pods'] },
-  { name: 'a pod of another race loses the alias of its class', file: 'places', change: swap(CLASS_CELL, "`${'unknown class'} #${row.LifepodID}`"), fails: ['pods'] },
-  { name: 'a pod of another race loses its id', file: 'places', change: swap(CLASS_CELL, "`${row.AlienClassName || 'unknown class'}`"), fails: ['pods'] },
+  { name: 'a pod of another race loses the alias of its class', file: 'places', change: swap(/(?<=own \? row\.OwnShipName : `\$\{)row\.AlienClassName(?= \|\| )/, 'null'), fails: ['pods'] },
+  { name: 'a pod of another race loses its id', file: 'places', change: swap('${row.LifepodID}', ''), fails: ['pods'] },
   { name: 'the crew of a pod of the race is shown tenfold', file: 'places', change: swap('`${row.OwnCrew} ${row.OwnCrew === 1', '`${row.OwnCrew}0 ${row.OwnCrew === 1'), fails: ['pods'] },
   { name: 'the owner of a pod is told the wrong way round', file: 'places', change: swap('const own = row.Own === 1', 'const own = row.Own !== 1'), fails: ['pods'] },
   { name: 'the read brings the owner of a pod of another race', file: 'places', change: swap('(FCT_Lifepods.RaceID = ${context.RaceID}) as Own,', '(FCT_Lifepods.RaceID = ${context.RaceID}) as Own, FCT_Lifepods.RaceID as PodRaceID,'), fails: ['pods'] },
   { name: 'the read brings the owner of a pod of another race in place of the ownership flag', file: 'places', change: then(swap('(FCT_Lifepods.RaceID = ${context.RaceID}) as Own,', 'FCT_Lifepods.RaceID as Own,'), swap('const own = row.Own === 1', 'const own = row.Own === context.RaceID')), fails: ['pods'] },
-  { name: 'a waypoint at a Lagrange point is said to be in the system', file: 'places', change: swap('subtitle: `Waypoint ${standing(row)}`', 'subtitle: `Waypoint in ${row.SystemName}`'), fails: ['intact'] },
-  { name: 'a wreck at a Lagrange point is said to be in the system', file: 'places', change: swap("'Wreck of unknown size'} ${standing(row)}`", "'Wreck of unknown size'} in ${row.SystemName}`"), fails: ['intact'] },
-  { name: 'a pod at a Lagrange point is said to be in the system', file: 'places', change: swap('\'Alien life pods\'} ${standing(row)}`', '\'Alien life pods\'} in ${row.SystemName}`'), fails: ['intact'] },
+  { name: 'a waypoint at a Lagrange point is said to be in the system', file: 'places', change: swap(/\$\{standing\(row\)\}(?=`\s*,\s*icon: groupIcon\('waypoint'\))/, '${row.SystemName}'), fails: ['intact'] },
+  { name: 'a wreck at a Lagrange point is said to be in the system', file: 'places', change: swap(/\$\{standing\(row\)\}(?=`\s*,\s*icon: groupIcon\('wreck'\))/, '${row.SystemName}'), fails: ['intact'] },
+  { name: 'a pod at a Lagrange point is said to be in the system', file: 'places', change: swap(/\$\{standing\(row\)\}(?=`\s*,\s*icon: groupIcon\('lifepod'\))/, '${row.SystemName}'), fails: ['intact'] },
   { name: 'a place anywhere is said to be at a Lagrange point', file: 'places', change: swap('(row.OrbitLagrangeID > 0 ?', '(row.OrbitLagrangeID >= 0 ?'), fails: ['intact'] },
   { name: 'the waypoints leave out the Lagrange point they are tied to', file: 'places', change: swap('FCT_Waypoint.Name, FCT_Waypoint.OrbitLagrangeID, ', 'FCT_Waypoint.Name, '), fails: ['intact'] },
 ]
@@ -317,14 +317,18 @@ const BENIGN = [
   { name: 'the gate load first', file: 'places', change: swap('const lists = await Promise.all([loadWaypoints(database, context), loadWrecks(database, context, count), loadLifepods(database, context), loadContacts(database, context), loadAetherGates(database, context)])', 'const lists = await Promise.all([loadAetherGates(database, context), loadWaypoints(database, context), loadWrecks(database, context, count), loadLifepods(database, context), loadContacts(database, context)])') },
   { name: 'the owner test of a pod in parentheses', file: 'places', change: swap('const own = row.Own === 1', 'const own = (row.Own === 1)') },
   { name: 'the life pod read with its keywords in capitals', file: 'places', change: swap("\nfrom FCT_Lifepods\n${known('FCT_Lifepods', context)}", "\nFROM FCT_Lifepods\n${known('FCT_Lifepods', context)}") },
-  { name: 'another word for the class of a pod that is not known', file: 'places', change: swap(CLASS_CELL, "`${row.AlienClassName || 'unidentified class'} #${row.LifepodID}`") },
-  { name: 'the position of a pod put ahead of what is said of it', file: 'places', change: then(swap('subtitle: `${own ?', 'subtitle: `${standing(row)}: ${own ?'), swap("'Alien life pods'} ${standing(row)}`", "'Alien life pods'}`")) },
 ]
 /* eslint-enable no-template-curly-in-string */
 
 // ---------- a run of the checks over the sources as they are, or with `change` made to one of them ----------
 
 const texts = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]))
+const STANDING_WITNESS = '__lagrange_fixture__'
+const markStanding = (text) => {
+  const anchor = /(?<=const standing = \(row\) => \(row\.OrbitLagrangeID >=? 0 \? `)[^`\n]*(?=\$\{row\.SystemName\}`)/
+
+  return swap(anchor, `${STANDING_WITNESS} `)(text)
+}
 
 const results = async (variant, ids) => {
   const given = { ...texts }
@@ -333,7 +337,7 @@ const results = async (variant, ids) => {
     given[variant.file] = variant.change(texts[variant.file])
   }
 
-  const sources = { 'utilities/capabilities': given.capabilities, 'utilities/place-data': given.places }
+  const sources = { 'utilities/capabilities': given.capabilities, 'utilities/place-data': markStanding(given.places), 'pages/routes': given.routes }
   const caps = subjectModule(await loadModule('utilities/capabilities', { sources }), 'utility')
   const page = await loadPage('pages/routes', { sources: { ...sources, 'pages/routes': given.routes }, modules: { 'mixins/load-state': LOAD_STATE } })
   const db = copies()

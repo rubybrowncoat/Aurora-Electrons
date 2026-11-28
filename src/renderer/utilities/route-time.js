@@ -3,7 +3,7 @@
 import { roundHalfEven } from './design-rules'
 import { ofRule, registerRule, unavailable } from './provenance'
 
-const TIME_VERSIONS = ['3.2.x']
+const TIME_VERSIONS = ['3.3.x']
 const SECONDS_PER_DAY = 86400
 
 // The delay each ship draws at a standard transit is (120 + a roll of 1 to 60) seconds times the crew multiplier.
@@ -21,7 +21,7 @@ export const transitModeOf = (actionId) => TRANSIT_MODES[actionId] || 'unsupport
 // The dust cap: the thinnest armour in the fleet times 2500 over the system's dust density.
 export const DUST_FACTOR = 2500
 // A transit relocates the fleet at no time and no distance of its own.
-export const TRANSIT_SECONDS = 0
+const TRANSIT_SECONDS = 0
 
 // The longest subpulse the game runs: its automatic choice for an increment over 5 days, which no increment lengthens. A retried transit waits for the next subpulse, and the saved subpulse length is only the one running when the save was written, so a plan cannot take it as the length of the subpulses ahead.
 export const SUBPULSE_MAX = 21600
@@ -36,7 +36,7 @@ registerRule({
   units: 's',
   verification: 'estimated',
   structure: ['FCT_Ship.GradePoints, CrewMorale, OverhaulFactor, SensorDelay, MothershipID', 'FCT_Race.NPR'],
-  note: 'The delay a fleet carries after a transit, as the range of what its ships can draw: every ship draws its own delay, (120 + a roll of 1 to 60) seconds for a standard transit, or (10 + a roll of 1 to 20) seconds for a squadron transit, times 2 less its crew performance, cut to a whole number. For a computer-run race, standard transit halves that integer, again discarding the fraction; squadron transit does not. Crew performance is one plus the grade bonus (the square root of grade points less 10, rounded to a whole percent, over 100), times morale and overhaul factor. Any ship outside a hangar holds the fleet back, so the fleet takes the largest lower and upper bounds. A Lagrange transfer gives none. Other transit orders are not timed.',
+  note: 'The delay a fleet carries after a transit, as the range of what its ships can draw: every ship draws its own delay, (120 + a roll of 1 to 60) seconds for a standard transit, or (10 + a roll of 1 to 20) seconds for a squadron transit, times (2 less its crew performance), cut to a whole number. For a computer-run race, standard transit halves that integer, again discarding the fraction; squadron transit does not. Crew performance is one plus the grade bonus (the square root of grade points less 10, rounded to a whole percent, over 100), times morale and overhaul factor. Any ship outside a hangar holds the fleet back, so the fleet takes the largest lower and upper bounds. A Lagrange transfer gives none. Other transit orders are not timed.',
   assumptions: ['no commander or rank changes the delay', 'a delay under 0 holds nothing'],
 })
 
@@ -46,7 +46,7 @@ registerRule({
   units: 's',
   verification: 'estimated',
   structure: ['route.jumpShock', 'the flight to the next jump point', 'the handling between two jumps'],
-  note: 'The time a fleet waits at a jump point before it can transit: the delay it carries less the time since its last transit, which flying and loading count, and 0 when the delay has cleared. The shock is set on every ship at each transit, so a fleet waits only where it reaches a jump point sooner than the delay clears: after a short flight, or a short flight and a short stop. The game retries a blocked transit at each subpulse and the subpulse the game runs is not known ahead, so the wait is given as a range: the shortest for the lowest draws and a retry the second the delay clears, the longest for the highest draws and a retry two of the longest subpulses late. It is never a mean.',
+  note: 'The time a fleet waits at a jump point before it can transit: the delay it carries less the time since its last transit, which includes the time spent flying and loading, and 0 when the delay has cleared. The shock is set on every ship at each transit, so a fleet waits only where it reaches a jump point sooner than the delay clears: after a short flight, or a short flight and a short stop. The game retries a blocked transit at each subpulse and the subpulse the game runs is not known ahead, so the wait is given as a range: the shortest for the lowest draws and a retry the second the delay clears, the longest for the highest draws and a retry two of the longest subpulses late. It is never a mean.',
   assumptions: [RETRY_ASSUMPTION],
 })
 
@@ -65,8 +65,8 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['route.jumpWait', 'transport.fleetSpeed', 'the explored jump points'],
-  note: 'The time from setting out to arriving: the flights at the fleet\'s one speed, the handling at the ends, the transits (none) and the waits for the jump shock. It is given at the upper case of the wait, with the lower case beside it. A fleet that already carries a delay from a jump just made starts with it as a first wait.',
-  assumptions: ['one speed all the way', RETRY_ASSUMPTION],
+  note: 'The time from setting out to arriving: the flights at the fleet\'s speed subject to nebula speed caps, the handling at the ends, the transits, which take no time, and the waits for the jump shock. It is given for the longest wait, with the shortest beside it. A fleet that already carries a delay from a jump just made starts with it as a first wait.',
+  assumptions: [RETRY_ASSUMPTION],
 })
 
 registerRule({
@@ -75,8 +75,7 @@ registerRule({
   units: 'km/s',
   verification: 'assumed',
   structure: ['FCT_System.DustDensity', 'FCT_RaceSysSurvey', 'FCT_ShipClass.ArmourThickness'],
-  note: 'The speed a system\'s dust allows a fleet: the thinnest armour in the fleet times 2500 over the system\'s dust density, cut to a whole number, when that is lower than the fleet\'s speed. It is worked out for each flight in the system it is flown in. The game recomputes the maximum speed of a fleet set to it once at the start of each pass over the fleet, capped by the dust of the system the fleet is in, and a dust system entered during the pass lowers it further, so a cap outlasts the jump and the flights after it until the next pass, which begins within one longest subpulse. The lower case of a time takes the maximum back at once; the upper case flies at the lowest cap of the systems the fleet was in during the last longest subpulse, a wait at a jump point in a dust system included. A fleet not set to its maximum speed never gets it back: the cycle flies at the lowest cap of the systems it passes. A system with no dust, or no dust recorded, shows none. The race\'s own survey rows decide which systems are read, and a ship\'s damaged armour is not read, so the class\'s own thickness is taken.',
-  assumptions: ['armour as the class has it, with none of it damaged'],
+  note: 'The speed a system\'s dust allows a fleet: the thinnest armour in the fleet times 2500 over the system\'s dust density, cut to a whole number, when that is lower than the fleet\'s speed. It is worked out for each flight in the system it is flown in. Once at the start of each pass over a fleet that is set to its maximum speed, the game puts it back at that speed, capped by the dust of the system the fleet is in, and a dust system entered during the pass lowers it further, so a cap outlasts the jump and the flights after it until the next pass, which begins within one longest subpulse. The shortest time takes the maximum back at once; the longest flies at the lowest cap of the systems the fleet was in during the last 6 hours, the length of the longest subpulse, a wait at a jump point in a dust system included. A fleet not set to its maximum speed never gets it back: the cycle flies at the lowest cap of the systems it passes. A system with no dust, or no dust recorded, shows none. The race\'s own survey rows decide which systems are read, and the armour is the thickness of the class, which is what the game itself reads.',
 })
 
 const known = (value) => Number.isFinite(value)
@@ -139,7 +138,7 @@ export const fleetShock = (participants, mode = 'standard') => {
 }
 
 // The delay a fleet still carries at the start, in seconds: the largest `SensorDelay` of the ships that hold it back (the shock timer the game counts down), 0 when none has any, null while one is not in the save. `participants` as `fleetShock` takes them.
-export const startDelayOf = (participants) => {
+const startDelayOf = (participants) => {
   const holders = participants.filter((participant) => participant.role !== 'hangared')
 
   if (!holders.length || holders.some((participant) => !known(participant.ship.SensorDelay))) {
@@ -183,7 +182,7 @@ export const heldSpeedIn = ({ speed, dust = {}, armour = null, systems }) => {
 }
 
 // The seconds to fly `km` in a system at the speed `timing` gives there: null when no speed is known, 0 for no distance.
-export const flightSeconds = (km, systemId, timing) => {
+const flightSeconds = (km, systemId, timing) => {
   const speed = timing.speedIn ? timing.speedIn(systemId) : timing.speed
 
   return known(km) && km === 0 ? 0 : known(km) && speed > 0 ? km / speed : null

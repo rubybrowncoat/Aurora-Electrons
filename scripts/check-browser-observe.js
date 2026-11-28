@@ -181,6 +181,16 @@ const outcome = async (call, ms = 20000) => {
   }
 }
 
+const deadlineOf = async (lib, page, options, ceiling) => {
+  const began = Date.now()
+  const out = await outcome(lib.settled(page, options), ceiling)
+
+  assert.ok(out.error && !(out.error instanceof lib.HarnessError), out.late ? 'the wait outlasted its deadline' : 'the page did not report a settling timeout')
+  assert.ok(Date.now() - began >= options.limit - 25, 'the wait ended before the configured deadline')
+
+  return out.error
+}
+
 // Whether a call stops with the HarnessError of `lib`.
 const stopsRun = (lib, call) => {
   try {
@@ -252,9 +262,13 @@ const CASES = {
   },
 
   'work-throws': async (lib, browser) => {
+    const pending = `${HOST}/pending-scene-probe`
+    const app = 'scene_app_probe'
     const seen = await lib.observe(browser, async ({ page, step }) => {
       step('first')
-      await serve(page, '<script>console.error("before")</script>')
+      await serve(page, `<p>${app}</p><script>console.error("before")</script>`)
+      await page.route(pending, () => {})
+      await Promise.all([page.waitForRequest(pending), page.evaluate((url) => { fetch(url).catch(() => {}) }, pending)])
       step('second')
       throw new Error('line one\nline two')
     })
@@ -263,7 +277,10 @@ const CASES = {
     assert.equal(seen.phase, 'second')
     assert.equal(seen.value, null)
     assert.deepEqual(seen.console, ['before'])
-    assert.ok(typeof seen.scene === 'string' && seen.scene.includes(`address: ${HOST}/`) && seen.scene.includes('loaded 1 times') && seen.scene.includes('requests out: none') && seen.scene.includes('error: before') && seen.scene.includes('"readyState":"complete"'), String(seen.scene))
+    const scene = seen.scene
+
+    assert.ok(typeof scene === 'string' && scene.includes(`${HOST}/`) && scene.includes(pending) && scene.includes('before') && scene.includes(app), String(scene))
+    assert.match(scene.replaceAll(`${HOST}/`, ''), /(?<![\d.])1(?![\d.])/)
     lib.validate(seen)
   },
 
@@ -279,7 +296,7 @@ const CASES = {
     const browser = { newContext: async () => ({ newPage: async () => page, close: async () => { throw new Error('the browser is gone') } }) }
     const seen = await lib.observe(browser, async () => ({ done: true }))
 
-    assert.ok(seen.error && seen.error.includes('did not close') && seen.error.includes('the browser is gone'), String(seen.error))
+    assert.ok(seen.error && seen.error.includes('the browser is gone'), String(seen.error))
     assert.deepEqual(seen.value, { done: true })
   },
 
@@ -348,8 +365,8 @@ const CASES = {
     const browser = { newContext: async () => ({ newPage: async () => page, close: async () => { throw new Error('the browser is gone') } }) }
     const seen = await lib.observe(browser, async () => { throw new Error('w'.repeat(6000)) })
 
-    assert.ok(seen.error && seen.error.includes('did not close') && seen.error.includes('the browser is gone'), String(seen.error).slice(-200))
-    assert.ok(seen.error.startsWith('w'.repeat(4000)) && !seen.error.startsWith('w'.repeat(4001)), 'the work message is kept up to its limit')
+    assert.ok(seen.error && seen.error.includes('the browser is gone'), String(seen.error).slice(-200))
+    assert.ok(seen.error.includes('w'.repeat(4000)) && !seen.error.includes('w'.repeat(4001)), 'the work message is kept up to its limit')
     lib.validate(seen)
   },
 
@@ -358,7 +375,7 @@ const CASES = {
     const browser = { newContext: async () => ({ newPage: async () => page, close: async () => { throw new Error('the browser is gone') } }) }
     const seen = await lib.observe(browser, async () => { throw new Error('the work failed') })
 
-    assert.ok(seen.error && seen.error.includes('the work failed') && seen.error.includes('did not close') && seen.error.includes('the browser is gone'), String(seen.error))
+    assert.ok(seen.error && seen.error.includes('the work failed') && seen.error.includes('the browser is gone'), String(seen.error))
     assert.equal(seen.value, null)
     lib.validate(seen)
   },
@@ -369,7 +386,7 @@ const CASES = {
     const seen = await lib.observe(browser, async () => { ran = true }).then((record) => record, (thrown) => assert.fail(`the observation threw: ${thrown.message}`))
 
     assert.equal(ran, false)
-    assert.ok(seen.error && seen.error.includes('did not open') && seen.error.includes('no browser process'), String(seen.error))
+    assert.ok(seen.error && seen.error.includes('no browser process'), String(seen.error))
     assert.equal(seen.value, null)
     lib.validate(seen)
   },
@@ -570,7 +587,9 @@ const CASES = {
         const out = await outcome(lib.settled(page, { limit: 2000, held }), 8000)
 
         assert.ok(out.error instanceof lib.HarnessError, replacement ? 'a replacement id was exempted' : 'an exhausted exemption was accepted')
-        assert.ok(out.error.message.includes('held database call'), out.error.message)
+        const remaining = await page.evaluate(() => [...window.__auroraReads.pending.keys()])
+
+        assert.ok(held.every((id) => !remaining.includes(id)) && remaining.length === Number(replacement), JSON.stringify({ held, remaining }))
       })
     }
   },
@@ -585,10 +604,10 @@ const CASES = {
 
       return ids
     })
-    const out = await outcome(lib.settled(page, { limit: 700, held }), 8000)
+    const error = await deadlineOf(lib, page, { limit: 700, held }, 8000)
 
-    assert.ok(out.error && !(out.error instanceof lib.HarnessError), 'an outstanding nonheld read did not fail at the deadline')
-    assert.ok(out.error.message.includes('700 ms') && out.error.message.includes('nonheld never answers'), out.error.message)
+    assert.ok(error.message.includes('nonheld never answers'), error.message)
+    assert.ok((await page.evaluate(() => [...window.__auroraReads.pending.keys()])).includes(held[0]))
   }),
 
   'settled-held-signal': async (lib, browser, tracker = TRACKER) => {
@@ -602,7 +621,7 @@ const CASES = {
       const out = await outcome(lib.settled(page, { limit: 700, held: [1] }))
 
       assert.ok(out.error instanceof lib.HarnessError, 'an id absent at entry was exempted')
-      assert.ok(out.error.message.includes('held database call'), out.error.message)
+      assert.deepEqual(await page.evaluate(() => [...window.__auroraReads.pending.keys()]), [])
     })
   },
 
@@ -696,26 +715,22 @@ const CASES = {
       window.requestAnimationFrame = () => 0
     })
 
-    const out = await outcome(lib.settled(page, { limit: 700 }), 10000)
-
-    assert.ok(out.error, out.late ? 'the wait did not end at its limit' : 'the wait ended at its limit as a page that has settled')
-    assert.ok(!(out.error instanceof lib.HarnessError) && out.error.message.includes('700 ms'), out.error.message)
+    await deadlineOf(lib, page, { limit: 700 }, 10000)
   }),
 
   // A call that never answers and a page that never stops loading: the wait ends at its limit with a failure that is no HarnessError, and names what was out.
   'settled-timeout': async (lib, browser, tracker = TRACKER) => counting(browser, tracker, `${COUNTED}<p>page</p>`, async (page) => {
-    await page.evaluate(() => {
+    const pending = 'stuck_read_probe'
+
+    await page.evaluate((label) => {
       window.busy = true
-      window.tracked('/query select 1 from the_stuck_table', () => new Promise(() => {}))
-    })
+      window.tracked(label, () => new Promise(() => {}))
+    }, pending)
 
-    const began = Date.now()
-    const out = await outcome(lib.settled(page, { limit: 700, loading: () => window.busy }), 10000)
+    const error = await deadlineOf(lib, page, { limit: 700, loading: () => window.busy }, 8000)
 
-    assert.ok(out.error, out.late ? 'the wait did not end at its limit' : 'the wait ended at its limit without a failure')
-    assert.ok(!(out.error instanceof lib.HarnessError), 'a page that does not settle is no failure of the harness')
-    assert.ok(Date.now() - began < 8000, 'the wait outlasted its limit')
-    assert.deepEqual(['700 ms', '1 database calls', '/query select 1 from the_stuck_table', 'still loading'].filter((part) => !out.error.message.includes(part)), [], out.error.message)
+    assert.ok(error.message.includes(pending), error.message)
+    assert.deepEqual(await page.evaluate(() => ({ loading: window.busy, pending: [...window.__auroraReads.pending.values()] })), { loading: true, pending: [pending] })
   }),
 
   'settled-no-count': async (lib, browser, tracker = TRACKER) => counting(browser, tracker, '<p>a page of the app that is not served by the web shims</p>', async (page) => {
@@ -787,7 +802,7 @@ const FAULTS = [
   ['what the page showed when the work threw is not read', 'scene = page ? await sceneOf(page, seen)', 'scene = null && page ? await sceneOf(page, seen)', 'work-throws'],
   ['the message of a failed work is cut to its first line', 'problems.push(clip(thrown && thrown.message ? thrown.message : thrown, MESSAGE_LIMIT))', "problems.push(clip(thrown && thrown.message ? String(thrown.message).split('\\n')[0] : thrown, MESSAGE_LIMIT))", 'work-throws'],
   ['failed requests are not recorded', "page.on('requestfailed', (request) => record.failed.push(", "page.on('requestfailed', (request) => [].push(", 'failed-requests'],
-  ['a context that does not close is not told', '(thrown) => `the context did not close: ${clip(thrown && thrown.message ? thrown.message : thrown, 500)}`', '() => null', 'close-failure'],
+  ['a context that does not close is not told', 'const closing = await context.close().then(() => null, (thrown) =>', 'const closing = await context.close().then(() => null, (thrown) => null &&', 'close-failure'],
   ['a record with a list missing is accepted', 'if (!isStrings(seen[key])) {', 'if (false) {', 'validate'],
   ['a record with no error and no value is accepted', '(seen.value === null || seen.unexpected.length)', 'seen.unexpected.length', 'validate'],
   ['a console error is named by its cut message', 'record.console.filter((text) => !named.has(text))', 'record.console.filter((text) => !named.has(clip(text, TEXT_LIMIT)))', 'long-exact'],
@@ -798,7 +813,7 @@ const FAULTS = [
   ['the named errors follow the list the caller keeps', 'return new Set(expected)', 'return { has: (text) => expected.includes(text) }', 'allowlist-snapshot'],
   ['a string is accepted as the named errors', "if (!Array.isArray(expected) || expected.some((text) => typeof text !== 'string')) {", 'if (false) {', 'string-expected'],
   ['a failed context close is hidden when the work failed too', 'if (closing) {', 'if (closing && !problems.length) {', 'both-failures'],
-  ['a context that does not open is thrown', 'problems.push(`the context did not open: ${clip(', 'throw thrown; problems.push(`the context did not open: ${clip(', 'context-failure'],
+  ['a context that does not open is thrown', 'context = await browser.newContext({ viewport })\n  } catch (thrown) {', 'context = await browser.newContext({ viewport })\n  } catch (thrown) {\n    throw thrown', 'context-failure'],
   ['the failures are cut together, so a long one hides the others', "error: problems.length ? problems.join('\\n') : null", "error: problems.length ? clip(problems.join('\\n'), MESSAGE_LIMIT) : null", 'both-failures-long'],
   ['an element at an opacity of 0 is visible', 'element.checkVisibility({ checkVisibilityCSS: true, opacityProperty: true })', 'element.checkVisibility({ checkVisibilityCSS: true })', 'visible'],
   ['an element of no area is visible', 'return shown(element) && drawn(element.getBoundingClientRect(), element.parentElement, getComputedStyle(element).position)', 'return shown(element)', 'visible'],

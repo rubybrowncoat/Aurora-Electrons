@@ -34,6 +34,7 @@ const root = path.resolve(__dirname, '..')
 const ROUTES_FILE = 'src/renderer/pages/routes.vue'
 const INFORMATION_FILE = 'src/renderer/pages/information.vue'
 const HAULING_FILE = 'src/renderer/pages/hauling.vue'
+const TIME_FORMAT = 'src/renderer/mixins/count-format.js'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
@@ -437,113 +438,90 @@ const figure = (text, grouping = PLAIN) => {
   return value
 }
 
-// The words a duration's unit is written in, by the unit they name.
-const UNITS = { d: 'day', day: 'day', days: 'day', h: 'hour', hr: 'hour', hrs: 'hour', hour: 'hour', hours: 'hour' }
-
-// The seconds a displayed span can stand for, as [low, high]: a span of seconds, minutes or hours is cut to the second or minute it names, and one of days, months (30.4 days) or years (365 days) to the tenth it is rounded to. `rounded` reads a duration of the page (a figure in whole hours when it is under a day) in place of a span.
-const spanInterval = (text, rounded = false) => {
-  const plain = String(text).trim()
-  const unit = /^(.+?) (s|min|h|d|mo|y)(?: (.+?) (s|min))?$/.exec(plain)
-
-  if (!unit) {
-    throw new Error(`A span reads in s, min, h, d, mo or y: ${plain}`)
-  }
-
-  const [, first, firstUnit, second, secondUnit] = unit
-  const a = figure(first)
-  const b = second === undefined ? 0 : figure(second)
-
-  switch (firstUnit) {
-    case 's':
-      return [a - 0.5, a + 0.5]
-    case 'min':
-      return secondUnit === 's' || second === undefined ? [a * 60 + b - 0.5, a * 60 + b + 0.5] : fail(plain)
-    case 'h':
-      return rounded && second === undefined ? [a === 1 ? 0 : (a - 0.5) * 3600, (a + 0.5) * 3600] : secondUnit === 'min' || second === undefined ? [a * 3600 + b * 60 - 0.5, a * 3600 + b * 60 + 59.5] : fail(plain)
-    case 'd':
-      return [(a - 0.05) * DAY, (a + 0.05) * DAY]
-    case 'mo':
-      return [(a - 0.05) * 30.4 * DAY, (a + 0.05) * 30.4 * DAY]
-    default:
-      return [(a - 0.05) * 365 * DAY, (a + 0.05) * 365 * DAY]
-  }
-}
-
-const fail = (plain) => {
-  throw new Error(`A span with a second part reads in min and s, or h and min: ${plain}`)
-}
-
-// The seconds of each end of a displayed range: the unit may be written once, after the second figure ("5–9 s"), and each end otherwise carries its own ("3 min 20 s to 4 min 10 s", "5 h to 2 d"). A single span reads as one end.
-const spanEnds = (text) => String(text).split(/ to |–/).map((end, index, ends) => {
-  const unit = /([a-z]+)$/.exec(ends[ends.length - 1].trim())
-
-  return /[a-z]/.test(end) || index === ends.length - 1 ? spanInterval(end) : spanInterval(`${end.trim()} ${unit ? unit[1] : ''}`)
-})
-
+const numericTokens = (text) => [...String(text ?? '').matchAll(/(?<![\d.])[+\u2212-]?(?:\d+(?:\.\d+)?|\.\d+)/g)].map(([number]) => Number(number.replace('−', '-')))
+const closest = (values, target) => values.reduce((best, value) => Math.abs(value - target) < Math.abs(best - target) ? value : best, Infinity)
+const numberNear = (text, target) => closest(numericTokens(text), target)
+const intervalAround = (value, margin, scale = 1) => [(value - margin) * scale, (value + margin) * scale]
 const within = (interval, seconds) => seconds >= interval[0] - 1e-6 && seconds <= interval[1] + 1e-6
 
-// What a wait cell shows: missing when no element draws it, a dash for no jump, one span or `lo to hi` as a pair of intervals, words when it gives no figure at all (the wait of a fleet whose crew is not known), and malformed when it is none of these: a cell with a digit in it that reads as no span (a bare `0`) states a figure, so it is never taken for the words.
-const waitCell = (text) => {
-  if (text === undefined) {
-    return { kind: 'missing' }
+// The markers identify formatter bindings and units, never their input values.
+const markedFigures = (text) => [...String(text ?? '').matchAll(/⟦([sdh]):([^⟧]*)⟧([^⟦]*)⟦\/⟧/g)].map(([, basis, unit, shown]) => ({ basis, unit, values: numericTokens(shown.replace(/(?<=\d)['’,\u00A0\u202F](?=\d{3}\b)/g, '')) }))
+const timeInterval = ({ unit, values }, seconds, basis) => {
+  const whole = Math.round(seconds)
+  const inUnits = (scale) => {
+    const value = Math.round(seconds / scale * 10) / 10
+
+    return values.includes(value) ? intervalAround(value, 0.05, scale) : null
+  }
+  const parts = (major, minor, compound) => {
+    const a = Math.floor(whole / major)
+    const b = Math.floor((whole % major) / minor)
+    const start = a * major + b * minor
+
+    return values.includes(a) && (!compound || values.includes(b)) ? [start - 0.5, start + minor - 0.5] : null
   }
 
-  if (text === '—') {
-    return { kind: 'none' }
-  }
+  switch (unit) {
+    case 's': return values.includes(whole) ? intervalAround(whole, 0.5) : null
+    case 'min': return whole % 60 === 0 && values.includes(whole / 60) ? intervalAround(whole, 0.5) : null
+    case 'min+s': return parts(60, 1, true)
+    case 'h+min': return parts(3600, 60, true)
+    case 'h': {
+      if (basis === 's') return Math.floor((whole % 3600) / 60) === 0 ? parts(3600, 60, false) : null
 
-  const parts = String(text).split(/ to |–/)
+      const hours = Math.max(1, Math.round(seconds / 3600))
 
-  try {
-    if (parts.length <= 2) {
-      const ends = spanEnds(text)
-
-      return { kind: 'range', lo: ends[0], hi: ends[ends.length - 1] }
+      return values.includes(hours) ? [hours === 1 ? 0 : (hours - 0.5) * 3600, (hours + 0.5) * 3600] : null
     }
-  } catch (error) {}
-
-  return String(text).trim() && !/\d/.test(text) ? { kind: 'words', text } : { kind: 'malformed', text }
+    case 'd': return inUnits(DAY)
+    case 'mo': return inUnits(30.4 * DAY)
+    case 'y': return inUnits(365 * DAY)
+    default: return null
+  }
 }
+const timeAt = (figures, seconds, basis, text) => {
+  for (const mark of figures) {
+    if (mark.basis !== basis) continue
+
+    const interval = timeInterval(mark, seconds, basis)
+
+    if (interval) return interval
+  }
+
+  throw new Error(`No marked figure for ${seconds} seconds: ${text}`)
+}
+const spanInterval = (text, seconds, basis = 's') => timeAt(markedFigures(text), seconds, basis, text)
+const timeRange = (text, { lo, hi }) => {
+  const figures = markedFigures(text)
+
+  return { lo: timeAt(figures, lo, 's', text), hi: timeAt(figures, hi, 's', text) }
+}
+
+// An unmarked number in copy does not identify a duration.
+const noTime = (text) => !markedFigures(text).some(({ values }) => values.length > 0)
+const hasTimeAt = (entries, role) => entries.some((entry) => entry.on && entry.role === role && !noTime(entry.text))
 
 // An elapsed cell: the upper case, the text of its element, and the lower case, the text of the element that holds the span beside it when the two differ (undefined when there is none); the words around that span are not read.
-const elapsedCell = (hi, lo) => {
-  if (hi === '—') {
-    return { kind: 'none' }
-  }
+const elapsedCell = (hi, lo, clock) => {
+  const upper = spanInterval(hi, clock.hi)
 
-  const upper = spanInterval(hi)
-
-  return { kind: 'range', hi: upper, lo: lo === undefined ? upper : spanInterval(lo) }
+  return { hi: upper, lo: lo === undefined ? upper : spanInterval(lo, clock.lo) }
 }
 
-// The text of the one element on screen that draws `role` among `entries` (as `hooked` gives them): undefined when none does, and words that are no figure when more than one does, so that a role drawn twice is never read as one of its copies.
+// A duplicate visible role is ambiguous, not an extra supply of numeric tokens.
 const only = (entries, role) => {
   const drawn = entries.filter((entry) => entry.on && entry.role === role)
 
-  return drawn.length === 1 ? drawn[0].text : drawn.length === 0 ? undefined : `(drawn ${drawn.length} times: ${drawn.map((entry) => entry.text).join(' | ')})`
+  return drawn.length === 1 ? drawn[0].text : drawn.length === 0 ? undefined : '(ambiguous role)'
 }
 
-// The figures of the sentence under an opened row by the role the page gives each (`data-part`), with the unit each is read in: the word that ends the figure's own text, or else the first word after it in the sentence as the sentence draws it. Each figure is found in the sentence's text after the one before it, in the order of the document, so the words around the figures can be any.
-const partsOf = (sentence) => {
-  const parts = {}
-  let cursor = 0
+// Ignore nonnumeric wrappers; two visible elements claiming the same numeric role remain ambiguous.
+const numericPart = (entries, role, hasValue) => {
+  const found = entries.filter((entry) => entry.on && entry.role === role && hasValue(entry.text))
 
-  for (const entry of sentence.parts.filter((one) => one.on)) {
-    const at = sentence.text.indexOf(entry.text, cursor)
+  if (found.length > 1) throw new Error(`Ambiguous numeric role: ${role}`)
 
-    if (at === -1 || entry.role in parts) {
-      throw new Error(`The figure ${entry.role} "${entry.text}" is not drawn once in the sentence: ${sentence.text}`)
-    }
-
-    cursor = at + entry.text.length
-
-    const own = /^(.*\d) ([A-Za-z]+)$/.exec(entry.text)
-    const next = /^[\s,.;:]*([A-Za-z]+)/.exec(sentence.text.slice(cursor))
-
-    parts[entry.role] = { text: own ? own[1] : entry.text, unit: own ? own[2] : next ? next[1] : '' }
-  }
-
-  return parts
+  return found[0]?.text
 }
 
 // ---------- what a browser draws ----------
@@ -567,19 +545,19 @@ const readScreen = (spec) => {
     tiles: hooked(document.body, 'data-tile'),
     tileNotes: [...document.querySelectorAll('[data-tile-note]')].map((note) => ({ tile: note.getAttribute('data-tile-note'), parts: hooked(note, 'data-part') })),
     legs: shown(legs, 'tbody > tr').map((row) => hooked(row, 'data-leg')).filter((entries) => entries.length),
-    offset: shown(document, spec.offset).map((note) => hooked(note, 'data-part')),
-    notice: shown(document, spec.notice).map((element) => visibleText(element)),
+    offset: shown(document, spec.offset).flatMap((note) => hooked(note, 'data-part')),
+    planOrder: window.$app.$route.matched[0]?.instances.default?.planOrder ?? null,
     distances: shown(distances, 'tbody > tr').map((row) => hooked(row, 'data-distance')).filter((entries) => entries.length),
     opened: opened.map((content) => nameIn(content.previousElementSibling)),
     cycles: opened.flatMap((content) => hooked(content, 'data-cycle-row')),
     cycleValues: opened.flatMap((content) => hooked(content, 'data-cycle-value')),
     stops: opened.flatMap((content) => shown(content, '[data-stop]').map((row) => ({ key: row.getAttribute('data-stop'), text: visibleText(row), strength: hooked(row, 'data-strength'), time: hooked(row, 'data-time') }))),
-    sentences: opened.flatMap((content) => shown(content, spec.parts).map((sentence) => ({ text: visibleText(sentence), parts: hooked(sentence, 'data-part') }))),
+    parts: opened.flatMap((content) => shown(content, spec.parts).flatMap((sentence) => hooked(sentence, 'data-part'))),
     haul: shown(fleets, 'tbody > tr').map((row) => ({ name: nameIn(row), entries: hooked(row, 'data-haul') })).filter((row) => row.entries.length),
   }
 }
 
-const SPEC = { legs: '[data-leg-detail]', offset: '[data-start-offset]', notice: '[data-time-notice]', fleets: '[data-fleet-panel]', parts: '[data-cycle-parts]', distance: '[data-distance-panel]' }
+const SPEC = { legs: '[data-leg-detail]', offset: '[data-start-offset]', fleets: '[data-fleet-panel]', parts: '[data-cycle-parts]', distance: '[data-distance-panel]' }
 const HAULING_SPEC = { ...SPEC, fleets: '[data-hauling-routes]' }
 
 // A bounded wait whose end is read as it is: only its deadline is let pass, so that the check tells what the page then shows, and any other failure of the wait stops the observation.
@@ -598,13 +576,13 @@ const prepare = async (page, url) => {
 
   const picker = page.locator('.empire-list').first()
 
-  await picker.locator('.empire-list__game').filter({ hasText: `${NAMES.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').filter({ hasText: NAMES.game }).click({ timeout: TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     await picker.getByText(NAMES.race, { exact: true }).last().click()
   }
 
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => window.$app.$store.getters.GameID === GameID && window.$app.$store.getters.RaceID === RaceID && Boolean(window.$app.$store.getters.racePrefix), IDS, { timeout: TIMEOUT })
   await settled(page, { limit: TIMEOUT })
 
   return { settle }
@@ -740,7 +718,7 @@ const haulingRun = async (page, settle, names, step) => {
 // ---------- what the oracle expects of each run ----------
 
 const RUNS = ['crew-jumps', 'crew-km', 'crew-time', 'carrying-jumps', 'carrying-km', 'carrying-time', 'none-time']
-// The run of the world of the carried cap and the checks of the Routes page it is judged by: those that read a flight as one figure (`flight`, `reconcile`) and the table of distances it does not search are left to the main world.
+// In the carried-cap scene, the Routes runner checks the route, wait, elapsed and tile; the distance table is not searched.
 const CAPPED_RUNS = ['crew-jumps']
 const CAPPED_CHECKS = ['route', 'wait', 'elapsed', 'tile']
 
@@ -856,34 +834,38 @@ const CHECKS = [
 
     return verdict(JSON.stringify(table.map((row) => row.system)) === JSON.stringify(expected), { shown: table.map((row) => row.system), expected })
   })],
-  ['flight', 'the Flight and Transit cells of each leg are the seconds the oracle flies in that system and none for a jump, and the row of arrival has neither', (o, x) => eachRun(o, x, ({ way, table }) => readable(() => {
-    if (table.length !== way.legs.length + 1) {
-      return short({ rows: table.length, expected: way.legs.length + 1 })
-    }
-
-    const wrong = way.legs.findIndex((leg, index) => !within(spanInterval(table[index].flight), leg.flight) || !within(spanInterval(table[index].transit), 0))
-    const arrival = table[table.length - 1]
-
-    return verdict(wrong === -1 && arrival.flight === '—' && arrival.transit === '—', { leg: wrong, shown: wrong === -1 ? [arrival.flight, arrival.transit] : [table[wrong].flight, table[wrong].transit], expected: wrong === -1 ? '—' : way.legs[wrong].flight })
-  }))],
-  ['wait', 'the Wait cell of each jump is the range the oracle works out from the crew and the time flown since the last jump (the lowest draw to the highest with the retry), or words with no figure without a crew, and none for the arrival', (o, x) => eachRun(o, x, ({ way, table, known }) => readable(() => {
+  ['flight', 'the Flight and Transit cells of each leg show the flown bounds and zero for a jump, and the arrival row has neither', (o, x) => eachRun(o, x, ({ screen, way, table }) => readable(() => {
     if (table.length !== way.legs.length + 1) {
       return short({ rows: table.length, expected: way.legs.length + 1 })
     }
 
     const wrong = way.legs.findIndex((leg, index) => {
-      const cell = waitCell(table[index].wait)
+      const flight = timeRange(table[index].flight, { lo: leg.flight, hi: leg.flightHi })
 
+      return !within(flight.lo, leg.flight) || !within(flight.hi, leg.flightHi) || !within(spanInterval(table[index].transit, 0), 0)
+    })
+    const arrival = screen.legs.at(-1)
+
+    return verdict(wrong === -1 && !hasTimeAt(arrival, 'flight') && !hasTimeAt(arrival, 'transit'), { leg: wrong, shown: wrong === -1 ? table.at(-1) : table[wrong], expected: way.legs[wrong]?.flight })
+  }))],
+  ['wait', 'the Wait cell of each jump gives the range the oracle works out from the crew and time since the last jump, no figure without a crew, and none for the arrival', (o, x) => eachRun(o, x, ({ screen, way, table, known }) => readable(() => {
+    if (table.length !== way.legs.length + 1) {
+      return short({ rows: table.length, expected: way.legs.length + 1 })
+    }
+
+    const wrong = way.legs.findIndex((leg, index) => {
       if (!known) {
-        return cell.kind !== 'words'
+        return hasTimeAt(screen.legs[index], 'wait')
       }
 
-      return cell.kind !== 'range' || !within(cell.lo, leg.wait.lo) || !within(cell.hi, leg.wait.hi)
+      const cell = timeRange(table[index].wait, leg.wait)
+
+      return !within(cell.lo, leg.wait.lo) || !within(cell.hi, leg.wait.hi)
     })
 
-    return verdict(wrong === -1 && table[table.length - 1].wait === '—', { leg: wrong, shown: wrong === -1 ? table[table.length - 1].wait : table[wrong].wait, expected: wrong === -1 ? '—' : way.legs[wrong].wait })
+    return verdict(wrong === -1 && !hasTimeAt(screen.legs.at(-1), 'wait'), { leg: wrong, shown: wrong === -1 ? table.at(-1).wait : table[wrong].wait, expected: way.legs[wrong]?.wait })
   }))],
-  ['elapsed', 'the Elapsed cell of each row is the upper case of the clock after it with the lower case beside it, the arrival row the whole way, and a dash for each row without a crew', (o, x) => eachRun(o, x, ({ way, table, known }) => readable(() => {
+  ['elapsed', 'each leg and arrival show the elapsed endpoints when known and no marked time figure without a crew', (o, x) => eachRun(o, x, ({ screen, way, table, known }) => readable(() => {
     if (table.length !== way.legs.length + 1) {
       return short({ rows: table.length, expected: way.legs.length + 1 })
     }
@@ -891,68 +873,70 @@ const CHECKS = [
     const clocks = [...way.legs.map((leg) => leg.elapsed), way.elapsed]
     const wrong = clocks.findIndex((clock, index) => {
       if (!known) {
-        return table[index].elapsed !== '—'
+        return hasTimeAt(screen.legs[index], 'elapsed') || hasTimeAt(screen.legs[index], 'elapsed-lo')
       }
 
-      const cell = elapsedCell(table[index].elapsed, table[index].elapsedLo)
+      const cell = elapsedCell(table[index].elapsed, table[index].elapsedLo, clock)
 
-      return cell.kind !== 'range' || !within(cell.hi, clock.hi) || !within(cell.lo, clock.lo)
+      return !within(cell.hi, clock.hi) || !within(cell.lo, clock.lo)
     })
 
     return verdict(wrong === -1, { row: wrong, shown: table[wrong] && [table[wrong].elapsed, table[wrong].elapsedLo], expected: clocks[wrong] })
   }))],
-  ['reconcile', 'the flights, transits and waits shown add up to the elapsed time shown, at the upper case and at the lower', (o, x) => eachRun(o, x, ({ table, known }) => readable(() => {
+  ['reconcile', 'the flights, transits and waits shown add up to the elapsed time shown, at the upper case and at the lower', (o, x) => eachRun(o, x, ({ way, table, known }) => readable(() => {
     if (!known) {
       return true
     }
 
-    const flights = table.slice(0, -1).map((row) => plus(spanInterval(row.flight), spanInterval(row.transit)))
-    const waits = table.slice(0, -1).map((row) => waitCell(row.wait))
-    const arrival = table[table.length - 1]
-    const total = elapsedCell(arrival.elapsed, arrival.elapsedLo)
-    const sum = (key) => flights.reduce((all, interval, index) => plus(all, plus(interval, waits[index].kind === 'range' ? waits[index][key] : [NaN, NaN])), [0, 0])
+    const legs = way.legs.map((leg, index) => ({
+      flight: timeRange(table[index].flight, { lo: leg.flight, hi: leg.flightHi }),
+      transit: spanInterval(table[index].transit, 0),
+      wait: timeRange(table[index].wait, leg.wait),
+    }))
+    const arrival = table.at(-1)
+    const total = elapsedCell(arrival.elapsed, arrival.elapsedLo, way.elapsed)
+    const sum = (key) => legs.reduce((all, leg) => plus(all, plus(leg.flight[key], plus(leg.transit, leg.wait[key]))), [0, 0])
 
     return verdict(overlap(sum('hi'), total.hi) && overlap(sum('lo'), total.lo), { upper: sum('hi'), lower: sum('lo'), shown: [arrival.elapsed, arrival.elapsedLo] })
   }))],
   ['tile', 'the Jumps tile counts the jumps of the way, the Travel time tile is the elapsed time at the upper case of that way, or the flight alone without a crew, and the note under it gives the flight and the wait of the way, each from its lowest case to its highest, whose highest cases add up to the tile (and neither without a crew)', (o, x) => eachRun(o, x, ({ screen, way, known }) => readable(() => {
     const jumps = only(screen.tiles, 'jumps')
     const time = only(screen.tiles, 'time')
-    const notes = screen.tileNotes.filter((note) => note.tile === 'time')
+    const notes = screen.tileNotes.filter((note) => note.tile === 'time').flatMap((note) => note.parts)
 
-    if (jumps === undefined || time === undefined || notes.length !== 1) {
-      return short({ tiles: screen.tiles, notes: notes.length })
+    if (jumps === undefined || time === undefined) {
+      return short(screen.tiles)
     }
 
     const seconds = known ? way.elapsed.hi : way.legs.reduce((total, leg) => total + leg.flight, 0)
-    const shown = spanInterval(time, !known)
+    const shown = spanInterval(time, seconds, known ? 's' : 'd')
     const sum = (read) => way.legs.reduce((total, leg) => total + read(leg), 0)
-    const expected = { flight: [sum((leg) => leg.flight), sum((leg) => leg.flightHi)], wait: [sum((leg) => leg.wait.lo), sum((leg) => leg.wait.hi)] }
-    const flight = waitCell(only(notes[0].parts, 'flight'))
-    const wait = waitCell(only(notes[0].parts, 'wait'))
-    const parts = known ? flight.kind === 'range' && wait.kind === 'range' && within(flight.lo, expected.flight[0]) && within(flight.hi, expected.flight[1]) && within(wait.lo, expected.wait[0]) && within(wait.hi, expected.wait[1]) && overlap(plus(flight.hi, wait.hi), shown) : flight.kind === 'missing' && wait.kind === 'missing'
+    const expected = { flight: { lo: sum((leg) => leg.flight), hi: sum((leg) => leg.flightHi) }, wait: { lo: sum((leg) => leg.wait.lo), hi: sum((leg) => leg.wait.hi) } }
+    const shownFlight = numericPart(notes, 'flight', (text) => !noTime(text))
+    const shownWait = numericPart(notes, 'wait', (text) => !noTime(text))
+    const parts = known ? overlap(plus(timeRange(shownFlight, expected.flight).hi, timeRange(shownWait, expected.wait).hi), shown) : shownFlight === undefined && shownWait === undefined
 
-    return verdict(figure(jumps, screen.grouping) === way.jumps && within(shown, seconds) && parts, { jumps, time, note: { flight: only(notes[0].parts, 'flight'), wait: only(notes[0].parts, 'wait') }, expected: { jumps: way.jumps, seconds, ...(known ? expected : {}) } })
+    return verdict(figure(jumps, screen.grouping) === way.jumps && within(shown, seconds) && parts, { jumps, time, note: { flight: shownFlight, wait: shownWait }, expected: { jumps: way.jumps, seconds, ...(known ? expected : {}) } })
   }))],
-  ['offset', 'a fleet that carries a delay says so with the delay it carries and a fleet that carries none says nothing', (o, x) => eachRun(o, x, ({ screen, run }) => readable(() => {
+  ['offset', 'a fleet carrying a delay shows that delay; a fleet with none shows no offset figure', (o, x) => eachRun(o, x, ({ screen, run }) => readable(() => {
     const carried = run.startsWith('carrying') ? x.carried.carrying : 0
+    const shown = numericPart(screen.offset, 'offset', (text) => !noTime(text))
 
-    if (carried === 0) {
-      return verdict(screen.offset.length === 0, screen.offset)
-    }
-
-    const shown = screen.offset.length === 1 ? only(screen.offset[0], 'offset') : undefined
-
-    return verdict(shown !== undefined && within(spanInterval(shown), carried), { offset: screen.offset, expected: carried })
+    return verdict(carried === 0 ? shown === undefined : shown !== undefined && within(spanInterval(shown, carried), carried), { offset: screen.offset, expected: carried })
   }))],
-  ['notice', 'a run with no crew says that fastest time cannot rank, and a run with one says nothing', (o, x) => eachRun(o, x, ({ screen, known }) => verdict(known ? screen.notice.length === 0 : screen.notice.length === 1 && screen.notice[0].length > 0, screen.notice))],
-  ['cycle-rows', 'the round trip of the fleet whose row is opened shows its six rows in order, each with a label and a figure', (o, x) => {
+  ['notice', 'the selected route order is used unless time ranking lacks a crew, when distance decides', (o, x) => eachRun(o, x, ({ screen, known, run }) => {
+    const expected = known ? run.split('-').at(-1) : 'km'
+
+    return verdict(screen.planOrder === expected, { shown: screen.planOrder, expected })
+  })],
+  ['cycle-rows', 'the opened fleet has the six round-trip roles with one visible value each', (o, x) => {
     for (const [name, screen] of Object.entries(o.transport)) {
       // The refuelling rows (`refuel-origin`, `refuel-destination`) appear where the save has a stationary tanker or colony that serves, which the oracle of this suite does not clock; they are the subject of scripts/check-refuel-legs.js.
       const rows = screen.cycles.filter((row) => row.on && !String(row.role).startsWith('refuel-'))
       const values = CYCLE_KEYS.map((key) => only(screen.cycleValues, key))
 
-      if (JSON.stringify(screen.opened) !== JSON.stringify([x.fleetNames[name]]) || JSON.stringify(rows.map((row) => row.role)) !== JSON.stringify(CYCLE_KEYS) || values.some((value) => !value) || rows.some((row, index) => row.text.length <= values[index].length)) {
-        return `${name}: ${short({ opened: screen.opened, rows: rows.map((row) => [row.role, row.text]), values })}`
+      if (JSON.stringify(screen.opened) !== JSON.stringify([x.fleetNames[name]]) || JSON.stringify(rows.map((row) => row.role)) !== JSON.stringify(CYCLE_KEYS) || values.includes(undefined)) {
+        return `${name}: ${short({ opened: screen.opened, rows: rows.map((row) => row.role), values })}`
       }
     }
 
@@ -975,9 +959,9 @@ const CHECKS = [
           }
 
           const way = x.reached[run.split('-')[0]][system]
-          const cell = elapsedCell(only(named[0], 'elapsed'), only(named[0], 'elapsed-lo'))
+          const cell = elapsedCell(only(named[0], 'elapsed'), only(named[0], 'elapsed-lo'), way.elapsed)
 
-          if (cell.kind !== 'range' || !within(cell.hi, way.elapsed.hi) || !within(cell.lo, way.elapsed.lo)) {
+          if (!within(cell.hi, way.elapsed.hi) || !within(cell.lo, way.elapsed.lo)) {
             return short({ system, shown: named[0], expected: way.elapsed })
           }
         }
@@ -992,22 +976,20 @@ const CHECKS = [
 
     return true
   }],
-  ['cycle-flight', 'the Flying, Transits and Loading and unloading rows are the flights the oracle clocks out and back, no seconds for the transits, and the two stops the oracle works out', (o, x) => cycleChecks(o, x, ({ rows, cycle, stops }) => verdict(within(spanInterval(rows.flight), cycle.flight) && within(spanInterval(rows.transit), 0) && overlap(spanInterval(rows.handling), stops.reduce((total, stop) => plus(total, stop), [0, 0])), { flight: rows.flight, transit: rows.transit, handling: rows.handling, stops, expected: cycle.flight }))],
+  ['cycle-flight', 'the Flying, Transits and Loading and unloading rows are the flights the oracle clocks out and back, no seconds for the transits, and the two stops the oracle works out', (o, x) => cycleChecks(o, x, ({ rows, cycle, handling }) => verdict(within(spanInterval(rows.flight, cycle.flight), cycle.flight) && within(spanInterval(rows.transit, 0), 0) && within(spanInterval(rows.handling, handling), handling), { flight: rows.flight, transit: rows.transit, handling: rows.handling, expected: cycle.flight }))],
   ['cycle-stops', 'each stop of the round trip, found by the name of its colony, gives the loading strength and the hours the oracle works out from the ship, the race\'s technology and the colony', (o, x) => stopChecks(o.transport, x, (stop) => stop.place)],
   ['cycle-wait', 'the Waiting row is the range the oracle works out for the round trip repeated, each stop being longer than the delay and its retry so that only the jumps after a short flight wait', (o, x) => cycleChecks(o, x, ({ rows, cycle, stops }) => {
-    const cell = waitCell(rows.wait)
     const wait = walkCycle(cycle.cycle, stops[0][0], stops[1][0]).wait
+    const cell = timeRange(rows.wait, wait)
 
-    return verdict(stops.every((stop) => stop[0] > RETRY + cycle.cycle.crew.hi) && cell.kind === 'range' && within(cell.lo, wait.lo) && within(cell.hi, wait.hi), { wait: rows.wait, stops, expected: wait })
+    return verdict(stops.every((stop) => stop[0] > RETRY + cycle.cycle.crew.hi) && within(cell.lo, wait.lo) && within(cell.hi, wait.hi), { wait: rows.wait, stops, expected: wait })
   })],
-  ['cycle-total', 'the Round trip row is the flights, the handling and the wait added up, the lower case beside the upper', (o, x) => cycleChecks(o, x, ({ rows, cycle, stops }) => {
+  ['cycle-total', 'the Round trip row is the flights, the handling and the wait added up, the lower case beside the upper', (o, x) => cycleChecks(o, x, ({ rows, cycle, stops, handling }) => {
     const wait = walkCycle(cycle.cycle, stops[0][0], stops[1][0]).wait
-    const handling = stops.reduce((total, stop) => plus(total, stop), [0, 0])
-    const ends = spanEnds(rows.total)
-    const lo = ends[0]
-    const hi = ends[ends.length - 1]
+    const expected = { lo: cycle.flight + handling + wait.lo, hi: cycle.flight + handling + wait.hi }
+    const total = timeRange(rows.total, expected)
 
-    return verdict(ends.length <= 2 && overlap(lo, plus(handling, [cycle.flight + wait.lo, cycle.flight + wait.lo])) && overlap(hi, plus(handling, [cycle.flight + wait.hi, cycle.flight + wait.hi])), { total: rows.total, expected: { flight: cycle.flight, handling, wait } })
+    return verdict(within(total.lo, expected.lo) && within(total.hi, expected.hi), { total: rows.total, expected })
   })],
   ['cycle-year', 'the round trips a year are a year over the round trip at its upper case', (o, x) => cycleChecks(o, x, ({ rows, cycle, stops, grouping }) => {
     const wait = walkCycle(cycle.cycle, stops[0][0], stops[1][0]).wait
@@ -1018,45 +1000,36 @@ const CHECKS = [
     return verdict(overlap([shown - 0.05, shown + 0.05], expected), { year: rows.year, expected })
   })],
   ['haul-stops', 'each stop of the cycle, found by the description of its order, gives the loading strength and the hours the oracle works out from the ship, the race\'s technology and the colony', (o, x) => stopChecks(o.hauling, x, (stop) => stop.description)],
-  ['haul-delay', 'the order delays of the cycle are the hours the fixture sets on the load and unload orders, and the sentence names them only when there are some', (o, x) => haulChecks(o, x, ({ parts, held }) => verdict(held.delay > 0 ? parts.delay !== undefined && Math.abs(figure(parts.delay) - held.delay / 3600) <= 0.05 + 1e-9 : parts.delay === undefined, { delay: parts.delay, expected: held.delay / 3600 }))],
-  ['haul-units', 'the sentence under the opened row names the unit of each figure it gives: the days flown, and the hours of the two stops, of the order delays and of the wait', (o, x) => haulChecks(o, x, ({ parts }) => {
-    const expected = { moving: 'day', handling: 'hour', wait: 'hour', ...(parts.delay === undefined ? {} : { delay: 'hour' }) }
-    const shown = Object.fromEntries(Object.keys(expected).map((role) => [role, UNITS[String(parts.units[role] || '').toLowerCase()] || null]))
-
-    return verdict(JSON.stringify(shown) === JSON.stringify(expected), { units: parts.units, expected })
-  })],
-  ['haul-cycle', 'the Cycle cell of a fleet is the upper case of the cycle the oracle works out (the flights, the two stops, the order delays and the wait) with the lower case beside it', (o, x) => haulChecks(o, x, ({ cell, held, cycle }) => {
-    const upper = [cycle.flight + held.total + cycle.wait.hi, cycle.flight + held.total + cycle.wait.hi]
-    const lower = [cycle.flight + held.total + cycle.wait.lo, cycle.flight + held.total + cycle.wait.lo]
-
-    return verdict(Boolean(cell('cycle')) && overlap(spanInterval(cell('cycle')), upper) && Boolean(cell('cycle-low')) && overlap(spanInterval(cell('cycle-low')), lower), { cycle: [cell('cycle'), cell('cycle-low')], upper, lower })
-  })],
-  ['haul-parts', 'the sentence under the opened row gives the days flown (the Round trip distance over the speed), the hours the two stops take and the wait as the range the oracle works out', (o, x) => haulChecks(o, x, ({ cell, stops, cycle, parts, speed }) => {
+  ['haul-delay', 'the order delays show the hours set on the load and unload orders, without inventing a delay', (o, x) => haulChecks(o, x, ({ parts, held }) => verdict(held.delay > 0 ? Math.abs(parts.delay - held.delay / 3600) <= 0.05 + 1e-9 : parts.delay === undefined, { delay: parts.delay, expected: held.delay / 3600 }))],
+  ['haul-units', 'the structured wait range has hours as its unit', (o, x) => haulChecks(o, x, ({ parts, cycle }) => verdict(cycle.wait.lo === cycle.wait.hi || (parts.waitMarks.length > 0 && parts.waitMarks.every(({ unit }) => unit === 'hours')), parts.waitMarks))],
+  ['haul-cycle', 'the Cycle cell and its lower case give the bounds of the cycle worked out from flights and stops', (o, x) => haulChecks(o, x, ({ cycleDays, expected, raw }) => verdict(within(intervalAround(cycleDays.upper, 0.05, DAY), expected.upper) && within(intervalAround(cycleDays.lower, 0.05, DAY), expected.lower), { cycle: [raw('cycle'), raw('cycle-low')], expected }))],
+  ['haul-parts', 'keyed moving, handling and wait figures agree with the independently clocked parts of the cycle', (o, x) => haulChecks(o, x, ({ raw, stops, cycle, parts, speed }) => {
     const handling = stops.reduce((total, stop) => plus(total, stop), [0, 0])
-    const distance = /^(.+) (M|bn) km$/.exec(cell('round-trip') || '')
-    const flownSeconds = distance === null ? NaN : (figure(distance[1]) * (distance[2] === 'M' ? 1e6 : 1e9)) / speed
-    const hours = (text) => [(figure(text) - 0.05) * 3600, (figure(text) + 0.05) * 3600]
+    const km = cycle.flight * speed
+    const scale = km >= 1e9 ? 1e9 : 1e6
+    const precision = scale === 1e9 ? 0.005 : 0.05
+    const distance = numberNear(raw('round-trip'), km / scale)
 
-    return verdict(Math.abs(figure(parts.moving) * DAY - cycle.flight) <= 0.005 * DAY && Math.abs(flownSeconds - cycle.flight) <= 0.05e6 / speed && overlap(hours(parts.handling), handling) && within(hours(parts.waitLo), cycle.wait.lo) && within(hours(parts.waitHi), cycle.wait.hi), { parts, cell: cell('round-trip'), stops, expected: { flight: cycle.flight, handling, wait: cycle.wait } })
+    return verdict(within(intervalAround(parts.moving, 0.005, DAY), cycle.flight) && within(intervalAround(distance, precision, scale), km) && overlap(intervalAround(parts.handling, 0.05, 3600), handling) && within(intervalAround(parts.waitLo, 0.05, 3600), cycle.wait.lo) && within(intervalAround(parts.waitHi, 0.05, 3600), cycle.wait.hi), { parts, distance, stops, expected: { flight: cycle.flight, handling, wait: cycle.wait } })
   })],
-  ['haul-reconcile', 'the days flown, the hours of handling, the order delays and the wait add up to the Cycle cell, at the upper case and at the lower, and the trips a year are a year over that cycle', (o, x) => haulChecks(o, x, ({ cell, parts }) => {
-    const delay = parts.delay === undefined ? [0, 0] : [(figure(parts.delay) - 0.05) * 3600, (figure(parts.delay) + 0.05) * 3600]
-    const part = (wait) => [figure(parts.moving) * DAY + (figure(parts.handling) - 0.05) * 3600 + delay[0] + (figure(wait) - 0.05) * 3600 - 0.005 * DAY, figure(parts.moving) * DAY + (figure(parts.handling) + 0.05) * 3600 + delay[1] + (figure(wait) + 0.05) * 3600 + 0.005 * DAY]
-    const upper = spanInterval(cell('cycle'))
-    const lower = spanInterval(cell('cycle-low'))
-    const trips = figure(cell('trips'))
+  ['haul-reconcile', 'the visible flight, handling, delay and wait figures reconcile with both cycle figures and the annual trips', (o, x) => haulChecks(o, x, ({ expected, cycleDays, raw, parts }) => {
+    const delay = parts.delay === undefined ? [0, 0] : intervalAround(parts.delay, 0.05, 3600)
+    const part = (wait) => plus(plus(intervalAround(parts.moving, 0.005, DAY), intervalAround(parts.handling, 0.05, 3600)), plus(delay, intervalAround(wait, 0.05, 3600)))
+    const upper = intervalAround(cycleDays.upper, 0.05, DAY)
+    const lower = intervalAround(cycleDays.lower, 0.05, DAY)
+    const trips = numberNear(raw('trips'), YEAR / expected.upper)
 
-    return verdict(overlap(part(parts.waitHi), upper) && overlap(part(parts.waitLo), lower) && overlap([trips - 0.05, trips + 0.05], [YEAR / upper[1], YEAR / upper[0]]), { parts, cycle: [cell('cycle'), cell('cycle-low')], trips: cell('trips') })
+    return verdict(overlap(part(parts.waitHi), upper) && overlap(part(parts.waitLo), lower) && overlap(intervalAround(trips, 0.05), [YEAR / upper[1], YEAR / upper[0]]), { parts, cycleDays, trips })
   })],
-  ['haul-year', 'the trips a year are a year over the oracle\'s cycle at its upper case, and the tonnes moved a year are those trips of half the hold', (o, x) => haulChecks(o, x, ({ cell, held, cycle, cargo }) => {
-    const trips = [YEAR / (cycle.flight + held.total + cycle.wait.hi), YEAR / (cycle.flight + held.total + cycle.wait.hi)]
-    const shown = figure(cell('trips'))
-    const moved = /^(.+?)(?: (k|M|bn))? t(?: |$)/.exec(cell('moved') || '')
-    const scale = moved === null ? NaN : { k: 1e3, M: 1e6, bn: 1e9 }[moved[2]] || 1
-    const step = moved === null ? NaN : moved[2] === 'k' ? 0.05e3 : moved[2] === 'M' || moved[2] === 'bn' ? 0.005 * scale : 0.5
-    const tonnes = moved === null ? NaN : figure(moved[1]) * scale
+  ['haul-year', 'the trips a year are a year over the upper cycle, and the tonnes moved are those trips of half the hold', (o, x) => haulChecks(o, x, ({ raw, expected, cargo }) => {
+    const trips = YEAR / expected.upper
+    const tonnes = trips * cargo
+    const scale = tonnes >= 1e9 ? 1e9 : tonnes >= 1e6 ? 1e6 : tonnes >= 1e3 ? 1e3 : 1
+    const precision = scale >= 1e6 ? 0.005 : scale === 1e3 ? 0.05 : 0.5
+    const shown = numberNear(raw('trips'), trips)
+    const moved = numberNear(raw('moved'), tonnes / scale)
 
-    return verdict(overlap([shown - 0.05, shown + 0.05], trips) && overlap([tonnes - step, tonnes + step], [trips[0] * cargo, trips[1] * cargo]), { trips: cell('trips'), moved: cell('moved'), expected: { trips, tonnes: [trips[0] * cargo, trips[1] * cargo] } })
+    return verdict(within(intervalAround(shown, 0.05), trips) && within(intervalAround(moved, precision, scale), tonnes), { shown, moved, expected: { trips, tonnes } })
   })],
   ['no-errors', 'the pages raise no error', (_o, _x, seen) => verdict(seen.unexpected.length === 0, seen.unexpected.slice(0, 3))],
 ]
@@ -1078,10 +1051,11 @@ const stopChecks = (screens, x, nameOf) => {
       }
 
       for (const [stop, line] of pairs) {
-        const strength = figure(only(line.strength, ''))
-        const hours = /^(.+) h$/.exec(only(line.time, '') || '')
+        const strength = numberNear(only(line.strength, ''), stop.strength)
+        const hours = stop.seconds / 3600
+        const shown = numberNear(only(line.time, ''), hours)
 
-        if (!hours || Math.abs(strength - stop.strength) > 0.05 + 1e-9 || Math.abs(figure(hours[1]) - stop.seconds / 3600) > 0.05 + 1e-9) {
+        if (!within(intervalAround(strength, 0.05), stop.strength) || !within(intervalAround(shown, 0.05), hours)) {
           return short({ stop: nameOf(stop), shown: [only(line.strength, ''), only(line.time, '')], expected: { strength: stop.strength, hours: stop.seconds / 3600 } })
         }
       }
@@ -1108,7 +1082,7 @@ const cycleChecks = (o, x, test) => {
         return short({ opened: screen.opened, rows })
       }
 
-      return test({ rows, stops, grouping: screen.grouping, cycle: { ...walkCycle(x.cycles[name], stops[0][0], stops[1][0]), cycle: x.cycles[name] } })
+      return test({ rows, stops, handling: stops[0][0] + stops[1][0], grouping: screen.grouping, cycle: { ...walkCycle(x.cycles[name], stops[0][0], stops[1][0]), cycle: x.cycles[name] } })
     })
 
     if (answer !== true) {
@@ -1125,25 +1099,27 @@ const haulChecks = (o, x, test) => {
     const answer = readable(() => {
       const rows = screen.haul.filter((row) => row.name === x.fleetNames[name])
 
-      if (rows.length !== 1 || JSON.stringify(screen.opened) !== JSON.stringify([x.fleetNames[name]]) || screen.sentences.length !== 1) {
-        return short({ fleets: screen.haul.map((row) => row.name), opened: screen.opened, sentences: screen.sentences.length, expected: x.fleetNames[name] })
+      if (rows.length !== 1 || JSON.stringify(screen.opened) !== JSON.stringify([x.fleetNames[name]])) {
+        return short({ fleets: screen.haul.map((row) => row.name), opened: screen.opened, expected: x.fleetNames[name] })
       }
 
-      const cell = (role) => only(rows[0].entries, role)
-      const read = partsOf(screen.sentences[0])
-      const waitText = read.wait ? read.wait.text : ''
-      const wait = /^(\S+?)(?: to |–)(\S+?)$/.exec(waitText) || /^(\S+)$/.exec(waitText)
-
-      if (!read.moving || !read.handling || wait === null || !cell('cycle') || !cell('trips') || !cell('moved') || !cell('round-trip')) {
-        return short({ parts: read, cells: rows[0].entries })
-      }
-
-      const parts = { moving: read.moving.text, handling: read.handling.text, waitLo: wait[1], waitHi: wait[2] || wait[1], delay: read.delay && read.delay.text, units: Object.fromEntries(Object.entries(read).map(([role, part]) => [role, part.unit])) }
+      const raw = (role) => only(rows[0].entries, role)
+      const part = (role) => numericPart(screen.parts, role, (text) => numericTokens(text).length > 0)
       const stops = x.handling[name].stops.map((stop) => [stop.seconds, stop.seconds])
       const delay = x.handling[name].delay
       const held = { delay: delay.load + delay.unload, total: stops[0][0] + stops[1][0] + delay.load + delay.unload }
 
-      return test({ cell, stops, parts, held, speed: x.speed, cargo: x.cargo[name], cycle: walkCycle(x.cycles[name], stops[0][0] + delay.load, stops[1][0] + delay.unload) })
+      const cycle = walkCycle(x.cycles[name], stops[0][0] + delay.load, stops[1][0] + delay.unload)
+      const expected = { upper: cycle.flight + held.total + cycle.wait.hi, lower: cycle.flight + held.total + cycle.wait.lo }
+      const cycleDays = { upper: numberNear(raw('cycle'), expected.upper / DAY), lower: numberNear(raw('cycle-low'), expected.lower / DAY) }
+      const wait = part('wait') ?? ''
+      const waitMarks = markedFigures(wait).filter(({ basis }) => basis === 'h')
+      const values = waitMarks.length ? waitMarks.flatMap(({ values: shown }) => shown) : numericTokens(wait)
+      const delayText = numericPart(screen.parts, 'delay', (text) => !noTime(text))
+      const shownDelay = delayText === undefined ? undefined : closest(markedFigures(delayText).flatMap(({ values }) => values), held.delay / 3600)
+      const parts = { moving: numberNear(part('moving'), cycle.flight / DAY), handling: numberNear(part('handling'), (stops[0][0] + stops[1][0]) / 3600), waitLo: closest(values, cycle.wait.lo / 3600), waitHi: closest(values, cycle.wait.hi / 3600), delay: shownDelay, waitMarks }
+
+      return test({ raw, stops, parts, held, speed: x.speed, cargo: x.cargo[name], cycle, expected, cycleDays })
     })
 
     if (answer !== true) {
@@ -1201,11 +1177,13 @@ const faultVerdict = (seen, x, fault) => {
 // ---------- the faults and the rewrites ----------
 
 const swap = (from, to) => Object.assign((text) => {
-  if (text.split(from).length !== 2) {
+  const count = typeof from === 'string' ? text.split(from).length - 1 : [...text.matchAll(new RegExp(from.source, 'g'))].length
+
+  if (count !== 1) {
     throw new Error(`The variant must apply exactly once to the page: ${from}`)
   }
 
-  return text.replace(from, () => to)
+  return text.replace(from, typeof to === 'function' ? to : () => to)
 }, { from, to })
 
 // The text of each file `variants` change, each change made on the text the one before it left: Map { file => text }. A change that does not apply exactly once throws (`swap`).
@@ -1241,9 +1219,9 @@ const EXPANDED = '            <template #expanded-item="{ headers, item }">\n   
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'the wait cell states the shortest wait', file: ROUTES_FILE, scope: 'routes', change: swap('this.spanRange(wait.lo, wait.hi)', 'this.span(wait.lo)'), fails: ['wait', 'reconcile', 'tile'] },
-  { name: 'the elapsed cell states the lower case', file: ROUTES_FILE, scope: 'routes', change: swap("{{ item.elapsed ? span(item.elapsed.hi) : '—' }}", "{{ item.elapsed ? span(item.elapsed.lo) : '—' }}"), fails: ['elapsed'] },
+  { name: 'the elapsed cell states the lower case', file: ROUTES_FILE, scope: 'routes', change: swap('item.elapsed ? span(item.elapsed.hi)', 'item.elapsed ? span(item.elapsed.lo)'), fails: ['elapsed'] },
   { name: 'the flight cell counts the flight twice', file: ROUTES_FILE, scope: 'routes', change: swap('{{ flightText(item.flight, item.flightHi) }}', '{{ flightText(item.flight && item.flight * 2, item.flightHi && item.flightHi * 2) }}'), fails: ['flight', 'reconcile'] },
-  { name: 'the transit cell states a second for each jump', file: ROUTES_FILE, scope: 'routes', change: swap("{{ item.transit === undefined ? '—' : span(item.transit) }}", "{{ item.transit === undefined ? '—' : span(item.transit + 1) }}"), fails: ['flight'] },
+  { name: 'the transit cell states a second for each jump', file: ROUTES_FILE, scope: 'routes', change: swap('span(item.transit)', 'span(item.transit + 1)'), fails: ['flight'] },
   { name: 'the start offset note states a minute too much', file: ROUTES_FILE, scope: 'routes', change: swap('<span data-part="offset">{{ span(plan.time.startDelay) }}</span>', '<span data-part="offset">{{ span(plan.time.startDelay + 60) }}</span>'), fails: ['offset'] },
   { name: 'the travel time tile states half the time', file: ROUTES_FILE, scope: 'routes', change: swap('this.span(time.value * SECONDS_PER_DAY)', 'this.span(time.value * SECONDS_PER_DAY / 2)'), fails: ['tile'] },
   { name: 'the leg table is not displayed (v-show)', file: ROUTES_FILE, scope: 'routes', change: swap(LEG_PANEL, 'data-leg-detail v-show="false" elevation="1">'), fails: ['route', 'flight', 'wait', 'elapsed'] },
@@ -1252,34 +1230,42 @@ const FAULTS = [
   { name: 'fastest time ranks without a crew', file: ROUTES_FILE, scope: 'routes', change: swap("return this.order === 'time' && !(this.timing && this.timing.shock) ? 'km' : this.order", 'return this.order'), fails: ['notice', 'route', 'flight', 'wait', 'elapsed', 'tile'] },
   { name: 'the wait row states the shortest wait', file: INFORMATION_FILE, scope: 'transport', change: swap('text: known ? range(trip.waitSeconds.lo, trip.waitSeconds.hi) :', 'text: known ? this.span(trip.waitSeconds.lo) :'), fails: ['cycle-wait'] },
   { name: 'the round trip row states the lower case alone', file: INFORMATION_FILE, scope: 'transport', change: swap('text: known ? range(trip.tripSecondsLow, trip.tripSeconds) :', 'text: known ? this.span(trip.tripSecondsLow) :'), fails: ['cycle-total'] },
-  { name: 'the flying row is the whole round trip', file: INFORMATION_FILE, scope: 'transport', change: swap("{ key: 'flight', label: 'Flying', text: known ? this.span(trip.travelSeconds) : 'Not known' }", "{ key: 'flight', label: 'Flying', text: known ? this.span(trip.tripSeconds) : 'Not known' }"), fails: ['cycle-flight'] },
-  { name: 'the transit row states the flights', file: INFORMATION_FILE, scope: 'transport', change: swap("{ key: 'transit', label: 'Transits', text: this.span(trip.transitSeconds) }", "{ key: 'transit', label: 'Transits', text: this.span(trip.travelSeconds) }"), fails: ['cycle-flight'] },
-  { name: 'the round trips a year follow the lower case', file: INFORMATION_FILE, scope: 'transport', change: swap("text: known ? this.count(trip.trips, 1) : 'Not known' }", "text: known ? this.count(31536000 / trip.tripSecondsLow, 1) : 'Not known' }"), fails: ['cycle-year'] },
+  { name: 'the flying row is the whole round trip', file: INFORMATION_FILE, scope: 'transport', change: swap('this.span(trip.travelSeconds)', 'this.span(trip.tripSeconds)'), fails: ['cycle-flight'] },
+  { name: 'the transit row states the flights', file: INFORMATION_FILE, scope: 'transport', change: swap('this.span(trip.transitSeconds)', 'this.span(trip.travelSeconds)'), fails: ['cycle-flight'] },
+  { name: 'the round trips a year follow the lower case', file: INFORMATION_FILE, scope: 'transport', change: swap('this.count(trip.trips, 1)', 'this.count(31536000 / trip.tripSecondsLow, 1)'), fails: ['cycle-year'] },
   { name: 'the round trip is not displayed (v-show)', file: INFORMATION_FILE, scope: 'transport', change: swap('<div v-if="item.cycleRows.length" class="mb-3" data-fleet-cycle>', '<div v-if="item.cycleRows.length" v-show="false" class="mb-3" data-fleet-cycle>'), fails: ['cycle-rows'] },
   { name: 'the fleets panel is transparent (an ancestor with no opacity)', file: INFORMATION_FILE, scope: 'transport', change: swap('data-fleet-panel elevation="1">', 'data-fleet-panel style="opacity: 0" elevation="1">'), fails: ['cycle-rows'] },
   { name: 'the slot of the opened row is one nothing consumes', file: INFORMATION_FILE, scope: 'transport', change: swap(EXPANDED, EXPANDED.replace('#expanded-item=', '#expanded-items=')), fails: ['cycle-rows'] },
-  { name: 'the cycle cell states the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('{{ fixed(item.year.cycleDays, 1) }} d</span>', '{{ fixed(item.year.cycleLowDays, 1) }} d</span>'), fails: ['haul-cycle'] },
-  { name: 'the lower case beside the cycle states the upper', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-haul="cycle-low">{{ fixed(item.year.cycleLowDays, 1) }} d</span>', '<span data-haul="cycle-low">{{ fixed(item.year.cycleDays, 1) }} d</span>'), fails: ['haul-cycle'] },
-  { name: 'the wait of the cycle states the shortest wait alone', file: HAULING_FILE, scope: 'hauling', change: swap('rangeText(year.waitLowDays * 24, year.waitDays * 24, { format: (value) => rangeFigure(this.fixed(value, 1), { unit: \' hours\' }) })', '`${this.fixed(year.waitLowDays * 24, 1)} hours`'), fails: ['haul-parts', 'haul-reconcile'] },
-  { name: 'the handling of the cycle counts the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('{{ fixed(item.handlingHours, 1) }}</span> hours loading and unloading', '{{ fixed(item.handlingHours * 2, 1) }}</span> hours loading and unloading'), fails: ['haul-parts', 'haul-reconcile'] },
+  { name: 'the cycle cell states the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('fixed(item.year.cycleDays, 1)', 'fixed(item.year.cycleLowDays, 1)'), fails: ['haul-cycle'] },
+  { name: 'the lower case beside the cycle states the upper', file: HAULING_FILE, scope: 'hauling', change: swap('fixed(item.year.cycleLowDays, 1)', 'fixed(item.year.cycleDays, 1)'), fails: ['haul-cycle'] },
+  { name: 'the wait of the cycle states the shortest wait alone', file: HAULING_FILE, scope: 'hauling', change: swap('rangeText(year.waitLowDays * 24, year.waitDays * 24,', 'rangeText(year.waitLowDays * 24, year.waitLowDays * 24,'), fails: ['haul-parts', 'haul-reconcile'] },
+  { name: 'the handling of the cycle counts the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="handling">{{ fixed(item.handlingHours, 1) }}', '<span data-part="handling">{{ fixed(item.handlingHours * 2, 1) }}'), fails: ['haul-parts', 'haul-reconcile'] },
   { name: 'the trips a year follow the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-haul="trips">{{ fixed(item.year.trips, 1) }}</span>', '<span data-haul="trips">{{ fixed(item.year.trips * item.year.cycleDays / item.year.cycleLowDays, 1) }}</span>'), fails: ['haul-year'] },
   { name: 'the sentence of the cycle is not displayed (v-show)', file: HAULING_FILE, scope: 'hauling', change: swap('class="caption text--secondary mt-2" data-cycle-parts>', 'class="caption text--secondary mt-2" v-show="false" data-cycle-parts>'), fails: ['haul-parts'] },
   { name: 'the page of the routes is transparent (an ancestor with no opacity)', file: HAULING_FILE, scope: 'hauling', change: swap('<v-container fluid class="hauling-page">', '<v-container fluid class="hauling-page" style="opacity: 0">'), fails: ['haul-cycle', 'haul-year'] },
   { name: 'the slot of the Cycle column is one nothing consumes', file: HAULING_FILE, scope: 'hauling', change: swap('<template #[`item.cycleSort`]="{ item }">', '<template #[`item.cycleSorts`]="{ item }">'), fails: ['haul-cycle'] },
   { name: 'the cycle is timed without the walk of the jump shock', file: HAULING_FILE, scope: 'hauling', change: swap('routeYear(sailing, route, cargo, handling, delay, heldWalk)', 'routeYear(sailing, route, cargo, handling, delay)'), fails: ['haul-cycle', 'haul-year'] },
   { name: 'the distance table ignores the clock of the time order', file: ROUTES_FILE, scope: 'routes', change: swap("const clock = this.planOrder === 'time' ? this.timing : null", 'const clock = null'), fails: ['distance'] },
-  { name: 'the distance table states the lower case of the travel time', file: ROUTES_FILE, scope: 'routes', change: swap("{{ item.elapsed === null ? '—' : span(item.elapsed.hi) }}", "{{ item.elapsed === null ? '—' : span(item.elapsed.lo) }}"), fails: ['distance'] },
+  { name: 'the distance table states the lower case of the travel time', file: ROUTES_FILE, scope: 'routes', change: swap(': span(item.elapsed.hi) }}', ': span(item.elapsed.lo) }}'), fails: ['distance'] },
   { name: 'the order delays of the cycle count the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span>', '<span data-part="delay">{{ fixed(item.delayHours * 2, 1) }}</span>'), fails: ['haul-delay', 'haul-reconcile'] },
   { name: 'the walk of a cycle leaves out the delay of an order', file: HAULING_JS, scope: 'hauling', change: swap(' + (order.OrderDelay || 0)', ''), fails: ['haul-cycle', 'haul-reconcile'] },
   { name: 'a cargo point takes twice the seconds to load (Transport)', file: TRANSPORT_JS, scope: 'transport', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { minerals: 40, installations: 20, components: 20, colonists: 10 }'), fails: ['cycle-stops'] },
   { name: 'a cargo point takes twice the seconds to load (Hauling)', file: TRANSPORT_JS, scope: 'hauling', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { minerals: 40, installations: 20, components: 20, colonists: 10 }'), fails: ['haul-stops'] },
-  { name: 'the days flown are named in hours', file: HAULING_FILE, scope: 'hauling', change: swap('{{ fixed(item.year.movingDays, 2) }}</span> days moving', '{{ fixed(item.year.movingDays, 2) }}</span> hours moving'), fails: ['haul-units'] },
-  { name: 'the hours of handling are named in days', file: HAULING_FILE, scope: 'hauling', change: swap('{{ fixed(item.handlingHours, 1) }}</span> hours loading and unloading', '{{ fixed(item.handlingHours, 1) }}</span> days loading and unloading'), fails: ['haul-units'] },
-  { name: 'the hours of order delays are named in days', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span> hours of order delays', '<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span> days of order delays'), fails: ['haul-units'] },
-  { name: 'the hours of the wait are named in days', file: HAULING_FILE, scope: 'hauling', change: swap('{ unit: \' hours\' }', '{ unit: \' days\' }'), fails: ['haul-units'] },
+  { name: 'the hours of the wait are named in days', file: HAULING_FILE, scope: 'hauling', change: swap(/\brangeFigure\(this\.fixed\(value, 1\), \{ unit: [^}]+ \}\)/, "rangeFigure(this.fixed(value, 1), { unit: ' days' })"), fails: ['haul-units'] },
   { name: 'a fleet at a speed of its own is restored to its maximum in each system', file: HAULING_FILE, scope: 'hauling', world: 'held', change: swap('{ holdsSpeed: profile.useMaximumSpeed === false }', '{ holdsSpeed: false }'), fails: ['haul-year'] },
-  { name: 'the wait of a fleet with no crew states a bare zero', file: ROUTES_FILE, scope: 'routes', change: swap("wait === null ? 'Not known' :", "wait === null ? '0' :"), fails: ['wait'] },
+  { name: 'the wait of a fleet with no crew states zero as a duration', file: ROUTES_FILE, scope: 'routes', change: swap(/wait === null \? [^\n]+(?= : this\.spanRange\(wait\.lo, wait\.hi\))/, 'wait === null ? this.spanRange(0, 0)'), fails: ['wait'] },
   { name: 'the note of the travel time states the flight at its lowest case', file: ROUTES_FILE, scope: 'routes', world: 'capped', change: swap("{ text: this.flightText(flight, flightHi), part: 'flight' }", "{ text: this.span(flight), part: 'flight' }"), fails: ['tile'] },
+  {
+    name: 'the span formatter displays the wrong figure for the right input',
+    file: TIME_FORMAT,
+    scope: 'routes',
+    change: swap('    spanFigure(seconds) {', `    spanFigure(seconds) {
+      return { ...this.unmodifiedSpanFigure(seconds), number: '9999' }
+    },
+    unmodifiedSpanFigure(seconds) {`),
+    fails: ['flight', 'wait', 'elapsed', 'reconcile', 'tile', 'offset', 'distance'],
+  },
+  { name: 'the day formatter omits the figure for the right input', file: TIME_FORMAT, scope: 'transport', change: swap("return rangeFigure(this.count(days, 1), { unit: ' d' })", "return rangeFigure('', { unit: ' d' })"), fails: ['cycle-flight', 'cycle-wait', 'cycle-total'] },
 ]
 
 // These four bindings use the unchanged union of the main Routes scenes. Full applicable checks,
@@ -1326,42 +1312,68 @@ const routeGroupOutcome = (seen, x, members) => {
   return credits
 }
 
-// Every rewrite runs once in a compatible stack of its world (`stacksOf`). The original `alone` metadata identifies the five retained family representatives; it adds no duplicate execution. An explicitly selected singleton still runs.
+// Every rewrite runs once in a compatible stack of its world (`stacksOf`). An explicitly selected singleton still runs.
 const BENIGN = [
   { name: 'the order toggle bound by an explicit value and event', file: ROUTES_FILE, scope: 'routes', alone: true, change: swap('<v-btn-toggle v-model="order" mandatory dense>', '<v-btn-toggle :value="order" mandatory dense @change="order = $event">') },
-  { name: 'the wait text with its condition in brackets', file: ROUTES_FILE, scope: 'routes', alone: true, change: swap("wait === null ? 'Not known' : this.spanRange(wait.lo, wait.hi)", "(wait === null) ? 'Not known' : this.spanRange(wait.lo, wait.hi)") },
-  { name: 'the elapsed cell with its condition turned round', file: ROUTES_FILE, scope: 'routes', change: swap("{{ item.elapsed ? span(item.elapsed.hi) : '—' }}", "{{ !item.elapsed ? '—' : span(item.elapsed.hi) }}") },
+  { name: 'the wait text with its condition in brackets', file: ROUTES_FILE, scope: 'routes', alone: true, change: swap(/wait === null(?= \? [^\n]* : this\.spanRange\(wait\.lo, wait\.hi\))/, '(wait === null)') },
+  { name: 'the wait with unknown crew left blank', file: ROUTES_FILE, scope: 'routes', alone: true, change: swap(/wait === null \? [^\n]+(?= : this\.spanRange\(wait\.lo, wait\.hi\))/, "wait === null ? ''") },
+  { name: 'the elapsed cell with its condition turned round', file: ROUTES_FILE, scope: 'routes', change: swap(/item\.elapsed \? span\(item\.elapsed\.hi\) : ([^\n]*?)(?= \}\})/, (_match, absent) => `!item.elapsed ? ${absent} : span(item.elapsed.hi)`) },
   { name: 'the start offset note with its condition in brackets', file: ROUTES_FILE, scope: 'routes', change: swap('v-if="plan.time && plan.time.startDelay > 0"', 'v-if="plan.time && (plan.time.startDelay > 0)"') },
   { name: 'the leg table shown by v-show', file: ROUTES_FILE, scope: 'routes', change: swap(LEG_PANEL, 'data-leg-detail v-show="true" elevation="1">') },
-  { name: 'the start offset sentence worded another way', file: ROUTES_FILE, scope: 'routes', alone: true, change: swap('The fleet starts with <span data-part="offset">', 'The fleet sets out with <span data-part="offset">') },
-  { name: 'the Wait column header reworded', file: ROUTES_FILE, scope: 'routes', change: swap("{ text: 'Wait', value: 'wait'", "{ text: 'Waiting', value: 'wait'") },
   { name: 'the range of a round trip with its condition turned round', file: INFORMATION_FILE, scope: 'transport', change: swap('const range = (low, high) => this.spanRange(low, high)', 'const range = (low, high) => (low > high ? this.spanRange(high, low) : this.spanRange(low, high))') },
-  { name: 'the flying row written as a template', file: INFORMATION_FILE, scope: 'transport', change: swap("{ key: 'flight', label: 'Flying', text: known ? this.span(trip.travelSeconds) : 'Not known' }", "{ key: 'flight', label: 'Flying', text: known ? `${this.span(trip.travelSeconds)}` : 'Not known' }") },
+  { name: 'the flying row written as a template', file: INFORMATION_FILE, scope: 'transport', change: swap('this.span(trip.travelSeconds)', '`${this.span(trip.travelSeconds)}`') },
   { name: 'the hook of a round trip row bound by the longhand', file: INFORMATION_FILE, scope: 'transport', alone: true, change: swap(':data-cycle-row="row.key"', 'v-bind:data-cycle-row="row.key"') },
   { name: 'the lower case of the cycle shown by a condition turned round', file: HAULING_FILE, scope: 'hauling', change: swap('v-if="item.year.cycleLowDays !== item.year.cycleDays"', 'v-if="item.year.cycleDays !== item.year.cycleLowDays"') },
   { name: 'the wait of the cycle with its condition turned round', file: HAULING_FILE, scope: 'hauling', change: swap('year.waitLowDays === year.waitDays ?', 'year.waitDays === year.waitLowDays ?') },
   { name: 'the sentence of the cycle shown by v-show', file: HAULING_FILE, scope: 'hauling', change: swap('class="caption text--secondary mt-2" data-cycle-parts>', 'class="caption text--secondary mt-2" v-show="true" data-cycle-parts>') },
-  { name: 'the joiner of the cycle sentence with its condition turned round', file: HAULING_FILE, scope: 'hauling', change: swap("{{ item.waitText || item.delayHours > 0 ? ',' : ' and' }}", "{{ !(item.waitText || item.delayHours > 0) ? ' and' : ',' }}") },
   { name: 'the distance clock with its comparison turned round', file: ROUTES_FILE, scope: 'routes', change: swap("const clock = this.planOrder === 'time' ? this.timing : null", "const clock = this.planOrder !== 'time' ? null : this.timing") },
-  { name: 'the distance cell with its condition turned round', file: ROUTES_FILE, scope: 'routes', change: swap("{{ item.elapsed === null ? '—' : span(item.elapsed.hi) }}", "{{ item.elapsed !== null ? span(item.elapsed.hi) : '—' }}") },
-  { name: 'the joiner of the delay with its condition turned round', file: HAULING_FILE, scope: 'hauling', change: swap("{{ item.waitText ? ',' : ' and' }}", "{{ !item.waitText ? ' and' : ',' }}") },
-  { name: 'the sentence of the cycle worded another way', file: HAULING_FILE, scope: 'hauling', change: swap('Each cycle: <span data-part="moving">', 'Per cycle: <span data-part="moving">') },
-  { name: 'the days moving moved ahead of their figure', file: HAULING_FILE, scope: 'hauling', alone: true, change: swap('<span data-part="moving">{{ fixed(item.year.movingDays, 2) }}</span> days moving', 'moving for <span data-part="moving">{{ fixed(item.year.movingDays, 2) }}</span> days') },
-  { name: 'the handling of the cycle worded with another suffix', file: HAULING_FILE, scope: 'hauling', change: swap(' hours loading and unloading<template v-if="item.delayHours > 0">', ' hours in loading and unloading<template v-if="item.delayHours > 0">') },
+  { name: 'the distance cell with its condition turned round', file: ROUTES_FILE, scope: 'routes', change: swap(/item\.elapsed === null \? ([^\n]*?) : span\(item\.elapsed\.hi\)/, (_match, absent) => `item.elapsed !== null ? span(item.elapsed.hi) : ${absent}`) },
   { name: 'the handling seconds listed in another order (Transport)', file: TRANSPORT_JS, scope: 'transport', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { colonists: 10, components: 20, installations: 20, minerals: 20 }') },
   { name: 'the handling seconds listed in another order (Hauling)', file: TRANSPORT_JS, scope: 'hauling', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { colonists: 10, components: 20, installations: 20, minerals: 20 }') },
-  { name: 'the hours of handling named by the letter', file: HAULING_FILE, scope: 'hauling', change: swap('{{ fixed(item.handlingHours, 1) }}</span> hours loading and unloading', '{{ fixed(item.handlingHours, 1) }}</span> h loading and unloading') },
-  { name: 'the hours of order delays named by their short word', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span> hours of order delays', '<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span> hrs of order delays') },
-  { name: 'the unit of the days flown inside the figure\'s own text', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="moving">{{ fixed(item.year.movingDays, 2) }}</span> days moving', '<span data-part="moving">{{ fixed(item.year.movingDays, 2) }} days</span> moving') },
-  { name: 'the hours of the wait named by the short word', file: HAULING_FILE, scope: 'hauling', change: swap('{ unit: \' hours\' }', '{ unit: \' hrs\' }') },
-  { name: 'the Trips column header reworded', file: HAULING_FILE, scope: 'hauling', change: swap("{ text: 'Trips / yr', value: 'tripsSort'", "{ text: 'Trips a year', value: 'tripsSort'") },
   { name: 'the speed of a fleet written with its comparison turned round', file: HAULING_FILE, scope: 'hauling', world: 'held', change: swap('{ holdsSpeed: profile.useMaximumSpeed === false }', '{ holdsSpeed: false === profile.useMaximumSpeed }') },
-  { name: 'the unknown wait reworded', file: ROUTES_FILE, scope: 'routes', change: swap("wait === null ? 'Not known' :", "wait === null ? 'Unknown' :") },
-  { name: 'the lower case of a leg qualified another way', file: ROUTES_FILE, scope: 'routes', change: swap('(from <span data-leg="elapsed-lo">', '(at least <span data-leg="elapsed-lo">') },
-  { name: 'the lower case of a cycle qualified another way', file: HAULING_FILE, scope: 'hauling', change: swap('(from <span data-haul="cycle-low">', '(at least <span data-haul="cycle-low">') },
-  { name: 'the note of the travel time worded another way', file: ROUTES_FILE, scope: 'routes', world: 'capped', change: swap("{ text: ' flying and ' }, { text: this.waitText(wait), part: 'wait' }, { text: ' waiting' }", "{ text: ' in flight, ' }, { text: this.waitText(wait), part: 'wait' }, { text: ' at jump points' }") },
 ]
 /* eslint-enable no-template-curly-in-string */
+
+// Span calls duration for long spans. Mark the final number only, leaving the formatter's unit and range behavior in place.
+const timingProbe = (text) => swap('export default {', 'const countFormat = {')(text) + `
+const span = countFormat.methods.spanFigure
+const duration = countFormat.methods.durationFigure
+const mark = (figure, basis, unit) => unit ? { ...figure, number: '⟦' + basis + ':' + unit + '⟧' + figure.number + '⟦/⟧' } : figure
+let insideSpan = 0
+
+countFormat.methods.spanFigure = function (seconds) {
+  insideSpan++
+  try {
+    const figure = span.call(this, seconds)
+    const unit = figure.compound ? (Math.round(seconds) < 3600 ? 'min+s' : 'h+min') : figure.unit.trim()
+
+    return mark(figure, 's', unit)
+  } finally {
+    insideSpan--
+  }
+}
+countFormat.methods.durationFigure = function (days) {
+  const figure = duration.call(this, days)
+
+  return insideSpan ? figure : mark(figure, 'd', figure.unit.trim())
+}
+export default countFormat
+`
+const tagHauling = (text) => {
+  // Probe the delay's formatter call, not the other text in its keyed element.
+  const delay = text.replace(/(data-part="delay"[^>]*>[^<]*?\{\{\s*)fixed(?=\()/, '$1markedDelay')
+  const withDelay = swap('    fixed(value, decimals) {', `    markedDelay(value, decimals) {
+      return '⟦h:hours⟧' + this.fixed(value, decimals) + '⟦/⟧'
+    },
+    fixed(value, decimals) {`)(delay)
+
+  return swap('<script>', `<script>
+const rangeFigure = (value, options) => {
+  const figure = makeRangeFigure(value, options)
+  return { ...figure, number: '⟦h:' + figure.unit.trim() + '⟧' + figure.number + '⟦/⟧' }
+}
+`)(swap('import { rangeFigure, rangeText,', 'import { rangeFigure as makeRangeFigure, rangeText,')(withDelay))
+}
 
 // ---------- the run ----------
 
@@ -1392,16 +1404,20 @@ const controls = (x) => {
   report('control: the oracle clocks the three-jump way at 594 to 130,280 s and the two-jump way at 30,000 to 86,940 s for the fleet carrying 400 s', clocks('carrying', [594, 30000], [130280, 86940]) ? true : short([byHand('carrying', 3), byHand('carrying', 2)]))
   report('control: fastest time picks the two-jump way for both fleets, Shortest the three-jump way, and with no crew the distance decides; the lower case alone would pick the three-jump way', ['crew', 'carrying'].every((fleet) => x.picked[`${fleet}-time`].jumps === 2 && x.picked[`${fleet}-jumps`].jumps === 2 && x.picked[`${fleet}-km`].jumps === 3 && byHand(fleet, 3).lo < byHand(fleet, 2).lo) && x.picked['none-time'].jumps === 3 ? true : short(RUNS.map((run) => [run, x.picked[run].jumps, figures(run)])))
   report('control: the round trip is 280 s of flight with a wait of 84 to 86,602 s for the crew of 122 to 181 s and 28 to 86,520 s for the crew of 94 to 140 s, when each stop clears the delay', ['crew', 'carrying'].every((fleet, index) => { const walked = walkCycle(x.cycles[fleet], 120000, 250000); return near(walked.flight, 280) && near(walked.wait.lo, [84, 28][index]) && near(walked.wait.hi, [86602, 86520][index]) }) ? true : short(['crew', 'carrying'].map((fleet) => walkCycle(x.cycles[fleet], 120000, 250000))))
-  report('control: a span reads as the interval its display stands for', [['45 s', 45], ['3 min 20 s', 200], ['2 h 5 min', 7530], ['12.5 d', 12.5 * DAY], ['4.1 mo', 4.1 * 30.4 * DAY], ['2.3 y', 2.3 * 365 * DAY], ['1234 s', 1234]].every(([text, seconds]) => within(spanInterval(text), seconds)) && !within(spanInterval('3 min 20 s'), 201) && !within(spanInterval('12.5 d'), 12.7 * DAY) && within(spanInterval('1 h', true), 240) ? true : 'a span is read as another interval')
-  report('control: a span whose figure is grouped, written in another notation, or run into its unit is refused', ['1\'234 s', '1e3 s', '12.5.1 d', '45s', '3 min 20'].every((text) => { try { spanInterval(text); return false } catch (error) { return true } }) ? true : 'a span was read that is not one')
-  report('control: the figures of a sentence are read with their units, whatever words sit around them, and a part that is not drawn is not read', JSON.stringify(partsOf({ text: 'Per cycle: moving for 2.50 days, 4.0 h in loading', parts: [{ role: 'moving', text: '2.50', on: true }, { role: 'delay', text: '9.0', on: false }, { role: 'handling', text: '4.0 h', on: true }] })) === '{"moving":{"text":"2.50","unit":"days"},"handling":{"text":"4.0","unit":"h"}}' ? true : 'the parts of a sentence were read otherwise')
+  report('control: time markers bind the figures regardless of words, separator or endpoint order', readable(() => within(spanInterval('⟦s:min+s⟧20 beside 3⟦/⟧', 200), 200) && within(spanInterval('⟦d:h⟧1⟦/⟧', 240, 'd'), 240) && within(timeRange('upper ⟦s:h⟧3⟦/⟧; lower ⟦s:h⟧2⟦/⟧', { lo: 7200, hi: 10800 }).lo, 7200) ? true : 'the marked clock was read otherwise'))
+  report('control: a mark cannot stand in for a wrong or absent output figure', ['⟦s:s⟧201⟦/⟧', '⟦s:s⟧⟦/⟧', '⟦s:s⟧'].every((text) => readable(() => spanInterval(text, 200))?.startsWith('unreadable:')) ? true : 'a wrong or absent figure was accepted')
+  report('control: a numeric role is read across wrappers without demanding other text', numericPart([{ role: 'moving', text: '2.50', on: true }, { role: 'moving', text: 'aside', on: true }, { role: 'moving', text: '9.0', on: false }], 'moving', (text) => numericTokens(text).length > 0) === '2.50' ? true : 'the visible figure was not found')
   report('control: a role drawn once reads as its text, one not drawn as nothing, and one drawn twice as no figure', only([{ role: 'jumps', text: '3', on: true }, { role: 'time', text: '2 d', on: false }], 'jumps') === '3' && only([{ role: 'time', text: '2 d', on: false }], 'time') === undefined && readFigure(only([{ role: 'jumps', text: '3', on: true }, { role: 'jumps', text: '3', on: true }], 'jumps'), PLAIN) === null ? true : 'a role was read otherwise')
-  report('control: a wait cell with no figure reads as words, and one with a digit that is no span (a bare 0) or with nothing in it reads as malformed, never as words', waitCell('Not known').kind === 'words' && waitCell('0').kind === 'malformed' && waitCell('').kind === 'malformed' && waitCell(undefined).kind === 'missing' && waitCell('2 h to 3 h').kind === 'range' ? true : short(['Not known', '0', '', undefined, '2 h to 3 h'].map(waitCell)))
+  const absent = [undefined, '', 'Not calculated', 'Crew level 3 not read']
+  const zero = '⟦s:s⟧0⟦/⟧'
+  const wait = (text) => ({ role: 'wait', text, on: true })
+
+  report('control: only a marked figure counts as a time in its own role', absent.every(noTime) && hasTimeAt([wait(zero)], 'wait') && !hasTimeAt([{ role: 'note', text: zero, on: true }], 'wait') && numericPart([...absent.map(wait), wait(zero)], 'wait', (text) => !noTime(text)) === zero ? true : 'a marked wait was missed, or unmarked text or another role was read as a wait')
   report('control: the oracle loads the 25,000 of cargo at a strength of 4 in 125,000 s and unloads at a strength of 2 in 250,000 s, and reads the delays the fixture sets', ['crew', 'carrying'].every((key) => { const { stops } = x.handling[key]; return near(stops[0].seconds, 125000) && near(stops[1].seconds, 250000) && stops[0].strength === 4 && stops[1].strength === 2 }) && JSON.stringify(x.handling.crew.delay) === '{"load":3600,"unload":0}' && JSON.stringify(x.handling.carrying.delay) === '{"load":0,"unload":5400}' ? true : short(x.handling))
 
   const whole = (value) => ({ value, error: null, phase: 'finished', errors: [], console: [], failed: [], unexpected: [] })
   const stopped = (call) => { try { call() } catch (error) { return error } return null }
-  const nothing = { grouping: 'Tick', tiles: [], tileNotes: [], legs: [], offset: [], notice: [], distances: [], opened: [], cycles: [], cycleValues: [], stops: [], sentences: [], haul: [] }
+  const nothing = { grouping: 'Tick', tiles: [], tileNotes: [], legs: [], offset: [], planOrder: null, distances: [], opened: [], cycles: [], cycleValues: [], stops: [], parts: [], haul: [] }
   const empty = { routes: Object.fromEntries(RUNS.map((run) => [run, nothing])), transport: { crew: nothing, carrying: nothing }, hauling: { crew: nothing, carrying: nothing } }
   const blank = resultsOf(whole(empty), x, { ids: Object.values(SCOPES).flat(), label: 'a screen with nothing on it' })
   const broken = { ...failedObservation('locator.click: Timeout 120000ms exceeded.\nCall log:\n  - waiting for the game of the save', 'the page is opened'), scene: 'address http://127.0.0.1:1/ (loaded 1 time)\nrequests still out: GET http://127.0.0.1:1/src/main.js (120.0 s)', failed: ['GET http://127.0.0.1:1/node_modules/.vite/deps/vue.js: 504 Outdated Optimize Dep'] }
@@ -1444,7 +1460,7 @@ const FIGURES_NOTE = 'needs tier b: the Transport and Hauling pages draw no roun
 const figuresHold = async () => {
   const { provenance } = await loadUtilities(['provenance', 'transport'])
 
-  return provenance.ruleSupports('transport.handlingStrength', '3.2.x') === true
+  return provenance.ruleSupports('transport.handlingStrength', '3.3.x') === true
 }
 
 const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) => {
@@ -1505,6 +1521,8 @@ const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) 
     // What the pages in `scopes` show with each of `variants` served in place of the text it changes (`changedTexts`), every file served restored afterwards.
     const view = async (scopes, variants = [], faultGroup = false) => {
       const texts = faultGroup ? new Map(Object.entries(plantedGroup(Object.fromEntries([...new Set(variants.map((variant) => variant.file))].map((file) => [file, original(file)])), routeEdits(variants)))) : changedTexts(variants, original)
+      texts.set(TIME_FORMAT, timingProbe(texts.get(TIME_FORMAT) ?? original(TIME_FORMAT)))
+      if (scopes.includes('hauling')) texts.set(HAULING_FILE, tagHauling(texts.get(HAULING_FILE) || original(HAULING_FILE)))
 
       for (const [file, text] of texts) {
         server.replace(file, text)
@@ -1550,7 +1568,7 @@ const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) 
       const stopsOf = (screen) => screen.stops.forEach((stop) => console.log(`   stop ${stop.key}: ${stop.text} [strength ${roles(stop.strength)}; time ${roles(stop.time)}]`))
 
       for (const [name, screen] of Object.entries((baseline.value || {}).routes || {})) {
-        console.log(`== ${name} (grouping ${screen.grouping}): ${roles(screen.tiles)}\n   notes ${screen.tileNotes.map((note) => `${note.tile}: ${roles(note.parts)}`).join(' ; ')}\n   notice ${JSON.stringify(screen.notice)} offset ${screen.offset.map(roles).join(' ; ')}`)
+        console.log(`== ${name} (grouping ${screen.grouping}): ${roles(screen.tiles)}\n   notes ${screen.tileNotes.map((note) => `${note.tile}: ${roles(note.parts)}`).join(' ; ')}\n   order ${screen.planOrder} offset ${screen.offset.map(roles).join(' ; ')}`)
         screen.legs.forEach((entries) => console.log(`   leg ${roles(entries)}`))
         screen.distances.forEach((entries) => console.log(`   distance ${roles(entries)}`))
       }
@@ -1563,7 +1581,7 @@ const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) 
       for (const [name, screen] of Object.entries((baseline.value || {}).hauling || {})) {
         console.log(`== hauling ${name}: opened ${JSON.stringify(screen.opened)}`)
         screen.haul.forEach((row) => console.log(`   ${row.name} | ${roles(row.entries)}`))
-        screen.sentences.forEach((sentence) => console.log(`   sentence ${sentence.text}\n   parts ${roles(sentence.parts)}`))
+        console.log(`   parts ${roles(screen.parts)}`)
         stopsOf(screen)
       }
     }

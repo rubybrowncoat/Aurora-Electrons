@@ -15,11 +15,11 @@ const MINIMUM_CAPACITY = 0.05
 const MONTHS_PER_YEAR = 12
 // Workers in millions: a balance this close to zero is balanced, not short.
 export const WORKER_TOLERANCE = 0.005
-const COLONY_VERSIONS = ['3.2.x']
+const COLONY_VERSIONS = ['3.3.x']
 // The growth rule is checked against source-worked ordering, radiation rounding and shortfall cases.
-const GROWTH_VERSIONS = ['3.2.x']
+const GROWTH_VERSIONS = ['3.3.x']
 // The implied colony cost alone: check-breather-cost runs every colony with people of the fixture and of a played save through it against the planner's cost for the colony's species.
-const COST_VERSIONS = ['3.2.x']
+const COST_VERSIONS = ['3.3.x']
 const TOTALS = 'colonies.totals'
 
 registerRule({
@@ -39,7 +39,7 @@ registerRule({
   units: 'share of capacity',
   verification: 'estimated',
   structure: ['FCT_Population.Population summed per body across all races in the game'],
-  note: 'All surface residents on the body, across every race, over the body\'s capacity; growth slows past a third. Orbital people are not surface residents. It rests on the capacity rule and is not compared with a stored figure.',
+  note: 'All surface residents on the body, across every race, over the body\'s capacity; growth slows past a third. Orbital people are not surface residents. It depends on the capacity rule and is not compared with a stored figure.',
   assumptions: ['a body whose colonies include an unknown population has no crowding figure'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 'per year',
   verification: 'estimated',
   structure: ['FCT_Species.PopulationGrowthModifier, PopulationDensityModifier', 'FCT_Commander, FCT_CommanderBonuses (Population Growth bonus 8)', 'FCT_SystemBody.RadiationLevel', 'FCT_Population.Population', 'the current colony cost and infrastructure'],
-  note: 'Annual growth is a negative quarter of the infrastructure-shortfall colony cost, or the capped base rate times the governor bonus. Only positive growth takes the species modifier. The radiation penalty is rounded to two percentage-point decimals, ties to even, before subtraction; only a still-positive rate is crowded by all races\' surface residents above one third of capacity, with denominator 0.6667. No surface people means zero growth; a non-colonisable colony loses its surface population at an annual rate of one.',
+  note: 'A colony short of infrastructure shrinks: its yearly rate is minus a quarter of its colony cost times the share of the required infrastructure it lacks. Otherwise the base rate (20% over the cube root of its population in millions, at most 10%) is multiplied by the governor\'s bonus and by a factor of 1 plus a quarter of what the sector commander\'s bonus has above 1. Only positive growth takes the species modifier. The radiation penalty is rounded to two decimals of a percentage point, ties to even, before it is subtracted; a rate that is still positive is then cut for crowding once all races\' surface residents pass one third of the body\'s capacity: it is multiplied by the room left on the body divided by 0.6667 of the capacity. No surface people means zero growth; a non-colonisable colony loses its surface population at 100% a year.',
   assumptions: ['current colony cost, gravity and infrastructure are evaluated at the snapshot climate; no temperature evolution or unrest is forecast'],
 })
 
@@ -60,7 +60,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.Population', 'the growth rate and capacity rules', 'FCT_MoveOrders, FCT_ShipCargo (colonists on their way)', 'the infrastructure cap rule'],
-  note: 'Each production increment changes population linearly by the annual growth rate times the elapsed years. This horizon estimate takes monthly increments, recalculating the annual rate, shared surface crowding and truncated current infrastructure requirement at each boundary. An infrastructure shortfall causes shrinkage rather than clamping the population to the supported-population metric.',
+  note: 'The population projected a month at a time: each month the shared crowding, the radiation penalty and any infrastructure shortfall are worked out again, with climate and governors held fixed. Infrastructure deficits cause gradual population decline.',
   assumptions: ['each increment is one twelfth of a year, not the actual saved production-increment sequence', 'the selected race\'s surface colonies grow together; other races\' surface residents remain fixed at their snapshot populations and still count toward crowding', 'inbound colonists and infrastructure arrive at the start; no other migration, construction, temperature, radiation, governor or species change occurs', 'current and maximum colony costs stay at the snapshot climate, rather than following seasons or terraforming', 'radiation uses decimal ties-to-even rounding and the total infrastructure requirement is truncated per increment; population, cube roots and crowding use floating-point estimates rather than reproducing every decimal operation of a later save'],
 })
 
@@ -70,7 +70,7 @@ registerRule({
   units: 'infrastructure per M people',
   verification: 'confirmed',
   structure: ['FCT_Population.ReqInf, Population'],
-  note: 'The colony\'s stored infrastructure requirement over its population in millions; the requirement already holds the doubling on a low-gravity body. A requirement of 0 is a colony that needs none. Arithmetic on two stored values.',
+  note: 'The colony\'s stored infrastructure requirement over its population in millions; the requirement already includes the doubling on a low-gravity body. A requirement of 0 is a colony that needs none. Arithmetic on two stored values.',
 })
 
 // The game reads no LGInfrastructureValue.
@@ -80,7 +80,7 @@ registerRule({
   units: 'M people',
   verification: 'confirmed',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.InfrastructureValue', 'the maximum colony cost, species density and gravity multiplier', 'FCT_MoveOrders, FCT_ShipCargo (infrastructure on its way)'],
-  note: 'Supported population is ordinary infrastructure divided by the separately ceiling-rounded maximum colony cost times one hundred times the gravity multiplier over species density, at least one for a positive cost. Low gravity doubles the requirement, not the infrastructure balance. A zero cost needs no infrastructure. The truncated saved total requirement is not divided back by population to infer this denominator.',
+  note: 'Millions of people the colony\'s ordinary infrastructure supports at its maximum colony cost. Low gravity doubles the infrastructure needed per million people.',
 })
 
 registerRule({
@@ -89,7 +89,7 @@ registerRule({
   units: 'infrastructure',
   verification: 'estimated',
   structure: ['FCT_Population.ReqInf, Population', 'DIM_PlanetaryInstallation.InfrastructureValue, Cost', 'the population projection rule'],
-  note: 'Infrastructure still to build to support the projected population at the horizon: the projected population times the requirement per million, less the infrastructure built and on its way. Its cost in BP uses the cheapest installation that gives infrastructure. It rests on the projection and is not compared with a stored figure.',
+  note: 'Infrastructure still to build to support the projected population at the horizon: the projected population times the requirement per million, less the infrastructure built and on its way. Its cost in BP uses the cheapest installation that gives infrastructure. It depends on the projection and is not compared with a stored figure.',
 })
 
 registerRule({
@@ -98,7 +98,7 @@ registerRule({
   units: 'colony cost',
   verification: 'confirmed',
   structure: ['FCT_Population.ReqInf, Population', 'FCT_Species.PopulationDensityModifier, Gravity, GravDev', 'FCT_SystemBody.Gravity'],
-  note: 'The colony cost the stored infrastructure requirement implies (requirement times density over 100 per million people), halved on a low-gravity body. It sets the share of people in agriculture and environment, and through the worker split it reproduced the stored efficiency of 5 low-gravity colonies of a save it was checked on (largest difference 0.0027), so the halving holds there. Against the planner\'s colony cost of the body, now or worst of the orbit, it agrees on every colony with people of the migrated fixture (22, oxygen breathers) and of a played save (44, oxygen, methane, ammonia and sulphur dioxide breathers), within a hundredth of the cost and five thousandths of a unit: the stored requirement is one step older than the climate and the people it is read against, and a colony of a few hundred people tells its cost only as a range.',
+  note: 'Implied colony cost from stored infrastructure requirements and gravity.',
 })
 
 // The game's total population includes orbital people.
@@ -108,7 +108,7 @@ registerRule({
   units: 'M workers',
   verification: 'confirmed',
   structure: ['FCT_Population.Population', 'the orbital population census', 'FCT_PopulationInstallations, DIM_PlanetaryInstallation.Workers', 'FCT_Shipyard.Capacity, Slipways, SYType, ParentShipID', 'the maximum colony cost'],
-  note: 'The agriculture and environment share is capped at one and applies to surface people using the maximum colony cost. Services use surface plus orbital people, with share (total population over one thousand million) to the quarter power, at most seven tenths, reduced to what agriculture leaves. The remainder can staff installations and colony shipyards; yards aboard ships need no colony workers.',
+  note: 'The agriculture and environment share is capped at one and applies to surface people using the maximum colony cost. This is the split the game\'s Population window shows. The game\'s own production uses the current colony cost, so on a body whose cost changes along its orbit more workers can be free than shown. Services use surface plus orbital people, with share (total population over one thousand million) to the quarter power, at most seven tenths, reduced to what agriculture leaves. The remainder can staff installations and colony shipyards; yards aboard ships need no colony workers.',
   assumptions: ['orbital people stay in place over the surface-population horizon; the orbital census keeps its own membership limitations'],
 })
 
@@ -127,7 +127,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['the colonies\' own results'],
-  note: 'Sums and counts over the race\'s colonies for the tiles. A colony whose figure is unavailable is left out of a count or sum that says so, or makes a sum that cannot do without it unavailable. A total is only as sure as the weakest colony in it, and none is compared with a stored total.',
+  note: 'Sums and counts over the race\'s colonies for the tiles. A colony whose figure is unavailable makes some totals unavailable. The others leave it out and show how many colonies they left out. A total is only as sure as the least certain figure in it, and none is compared with a stored total.',
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -213,7 +213,7 @@ const withPopulation = (colony) => (colony.ReqInf > 0 && !(colony.Population > 0
 export const infrastructureRateResult = (colony) => derive({ rule: 'colonies.infrastructureRate', source: withPopulation(colony), required: ['ReqInf', ...(colony.ReqInf > 0 ? ['Population'] : [])], compute: () => (colony.ReqInf > 0 ? colony.ReqInf / colony.Population : 0) })
 
 // The game ceilings the maximum cost requirement in its infrastructure recalculation, independently of the truncated saved total.
-export const infrastructureSupportRateResult = (colony) => derive({
+const infrastructureSupportRateResult = (colony) => derive({
   rule: 'colonies.infrastructureCap',
   source: colony,
   required: ['MaximumColonyCost', 'PopulationDensityModifier', 'LowGravity'],
@@ -237,7 +237,7 @@ export const infrastructureOf = (colony, arriving) => {
 export const infrastructureCapResult = (infrastructure, rate) => derive({ rule: 'colonies.infrastructureCap', source: { Infrastructure: infrastructure }, required: ['Infrastructure'], parts: { rate }, compute: ({ rate: perMillion }) => (perMillion ? infrastructure / perMillion : Infinity) })
 
 // Infrastructure to build to keep growing to the horizon, from the population unconstrained by infrastructure. A colony that needs none needs 0, whatever its projection.
-export const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
+const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
   if (isAvailable(rate) && rate.value === 0) {
     return combine({ rule: 'colonies.infrastructureNeeded', parts: { rate }, compute: () => 0 })
   }
@@ -246,7 +246,7 @@ export const infrastructureNeededResult = (infrastructure, rate, uncapped) => {
 }
 
 // What that infrastructure costs, in BP. Nothing to build costs nothing, whatever the installation's price.
-export const infrastructureCostResult = (colony, needed) => {
+const infrastructureCostResult = (colony, needed) => {
   if (isAvailable(needed) && needed.value === 0) {
     return combine({ rule: 'colonies.infrastructureNeeded', parts: { needed }, compute: () => 0, units: 'BP' })
   }

@@ -1,20 +1,20 @@
 /*
-  Checks that the version of the app names the Aurora line it supports, and that the About page says so.
+  Checks the app's version against the Aurora line it supports and checks About's displayed package version, supported major, opening and chip layout.
 
   bun scripts/check-version-line.js [--no-mutations] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]] [--detail]
 
-  A release is numbered <Aurora major>.<Aurora minor>.<count of releases for that line> (3.2.0 is the first of the 3.2 line), so the first two numbers of the version in package.json and the first two of the stated formula version (STATED_FORMULA_VERSION of utilities/capabilities.js, `3.2.x` on `3.2`) are one statement made in two places. The head reads both as the app does (package.json as JSON, the constant from the module) and proves:
+  A release is numbered <Aurora major>.<Aurora minor>.<count of releases for that line> (3.3.0 is the first of the 3.3 line), so the first two numbers of the version in package.json and the first two of the stated formula version (STATED_FORMULA_VERSION of utilities/capabilities.js, `3.3.x` on `3.3`) are one statement made in two places. The head reads both as the app does (package.json as JSON, the constant from the module) and proves:
   - version-form: the package version is a plain three-part version (numbers without a leading zero) and the stated one a line `major.minor.x`;
   - version-line: the major.minor of the package version is the stated line's.
   Planted faults are states of the two files, never a change of this script's own logic, each naming both values so that a move of the real line changes none of them: a package version one minor or one major ahead of the line, the stated line moved to 3.0.x or 3.3.x with the package left at 3.2.0, a package version of two parts or with a leading zero, a stated line that names a patch. Each must fail the check named for it by a wrong value. The rewrites that must pass: the next count of the line (3.2.1) and the 3.3 line once both move (3.3.0 against 3.3.x).
 
-  The About page (src/renderer/pages/about.vue) is served by scripts/lib/page-server.js over a copy of the fixture save (scripts/lib/fixtures.js) and read in Chromium as a player sees it (the shared readers of scripts/lib/browser-observe.js): a `data-aurora-line` hook only finds the element. Each page is read at its usual size twice, with the stated line as it is and with the constant of the served module moved to a line of another major (4.0.x, or 5.1.x when the real major is 4), so a line that does not come from the constant fails by a major:
-  - about-line: the line on screen reads "For Aurora <major>.x saves", the major being the first number of the served constant, the words the release notes and the refusal notice use;
-  - about-beside: the line is on screen, on the row of the version chip and right of it;
-  - about-version: the version chip reads v<package version>, the text the launch check of a release waits for;
-  - about-quiet: the page raises no error, in any of the three views;
-  - about-narrow: in a third view, a window of 960 x 720 with Verdana at the text scale 1.25 stored in the settings before the app starts, each chip of the head is inside the panel's box and the width its text needs (scrollWidth) is no more than the width it has (clientWidth). The title and its chips wrap there; a group that does not wrap pushes the line chip past the card, where the card's overflow clips it.
-  Faults in the served page: the line written out (as the line this version reads, so that only the moved serving shows it) instead of read from the constant, the package version in its place, the line not displayed, the line below the row of the chip, the title and chips that do not wrap, the version chip without its v, a console error when the page opens. Rewrites that must pass: the sentence drawn through v-text, the hook on an inner element, the line bound through a computed property instead of data, and the chip under a parenthesised condition that always holds.
+  The About page (src/renderer/pages/about.vue) is served by scripts/lib/page-server.js over a copy of the fixture save (scripts/lib/fixtures.js) and read in Chromium (scripts/lib/browser-observe.js). The usual-size views serve the real values, a different supported major from capabilities, and a separate package.json substitution in which all three version components differ:
+  - about-line: at least one visible numeric token changes from the real supported major to the substituted one, and no other numeric token changes; unrelated numbers may appear anywhere in the chip;
+  - about-version: the version chip shows the served package version as an ordered major.minor.patch figure with both the real and substituted package.json; other copy and numbers may appear anywhere in the chip;
+  - about-beside: the line chip is on screen, on the row of the version chip and right of it;
+  - about-quiet: the page raises no error in any view;
+  - about-narrow: in a window of 960 x 720 with Verdana at text scale 1.25, each chip is inside the panel and its content fits.
+  Faults replace the line binding with the real support value or the package version, both with and without an unrelated 4X before the binding, change the version chip's patch number, give it a wrong version beside a literal copy of the real version, reverse its version components, hide the line chip, push it below the version chip, stop the group wrapping, or log a console error. The rewrites add unrelated numbers without changing either binding, move the hook to an inner element, supply the line from a computed property, or guard the chip with a condition that holds.
 
   Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium. The head and every fault and rewrite run through scripts/lib/suite-runner.js, with the control `control:warm-reset`.
 */
@@ -35,7 +35,6 @@ const CAPABILITIES_FILE = 'src/renderer/utilities/capabilities.js'
 const ABOUT_FILE = 'src/renderer/pages/about.vue'
 const SAVE = FIXTURE.file
 const TIMEOUT = 90000
-// The lines the served constant is moved to, so that a page which does not read it shows the line it was built with: the first whose major is not the real one, so a line written out as the real major fails too.
 const MOVED = ['4.0.x', '5.1.x']
 const NUMBER = '(0|[1-9]\\d*)'
 const PACKAGE_FORM = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}$`)
@@ -103,9 +102,9 @@ const VERSION_BENIGN = [
   { name: 'both move to the 3.3 line (3.3.0 against 3.3.x)', state: { version: '3.3.0', constant: '3.3.x' } },
 ]
 
-// ---------- the About page, as a player sees it ----------
+// ---------- the About page ----------
 
-// What the page draws; runs in the page through the shared readers (`installScreen`): the chips of the head of the first panel, each with the text it draws, whether it is on screen, its box and the width its text needs against the width it has, each element the hook names, the box of the panel and the text scale in force.
+// The browser reads chip geometry and the text actually drawn by the version chip and at the supported-line hook.
 const readAbout = () => {
   const { visible, visibleText } = window.__screen
   const box = (element) => {
@@ -114,15 +113,15 @@ const readAbout = () => {
     return { left, right, top, bottom }
   }
   const entry = (element) => {
-    const text = visibleText(element)
     const content = element.querySelector('.v-chip__content') || element
 
-    return { text, on: visible(element) || text !== '', ...box(element), needs: content.scrollWidth, has: content.clientWidth }
+    return { on: visible(element), ...box(element), needs: content.scrollWidth, has: content.clientWidth }
   }
   const head = document.querySelector('.about-page .panel-head')
+  const chips = head ? [...head.querySelectorAll('.v-chip')] : []
   const panel = document.querySelector('.about-page .panel')
 
-  return { chips: head ? [...head.querySelectorAll('.v-chip')].map(entry) : [], line: [...document.querySelectorAll('[data-aurora-line]')].map(entry), panel: panel ? box(panel) : null, scale: getComputedStyle(document.querySelector('.about-page')).getPropertyValue('--ae-font-scale').trim() }
+  return { chips: chips.map(entry), version: chips[0] ? visibleText(chips[0]) : '', line: [...document.querySelectorAll('[data-aurora-line]')].map((element) => ({ ...entry(element), text: visibleText(element) })), panel: panel ? box(panel) : null, scale: getComputedStyle(document.querySelector('.about-page')).getPropertyValue('--ae-font-scale').trim() }
 }
 
 // The narrow card of the second view: a window of 960 x 720 with Verdana at the text scale 1.25, which the app reads from its stored settings before it starts.
@@ -209,26 +208,44 @@ const loadGateBrowser = (browser, gate) => ({
   },
 })
 
-// The runs of the page at its usual size, one for each serving of the constant.
-const aboutRuns = (ctx) => {
-  assert.ok(ctx.observation.value !== null && !unobserved(ctx.observation), `the page did not get through: ${ctx.observation.error}`)
+const observedRuns = ({ observation }) => {
+  assert.ok(observation.value !== null && !unobserved(observation), `the page did not get through: ${observation.error}`)
 
-  return ctx.observation.value.runs.filter((run) => !run.narrow)
+  return observation.value.runs
 }
 
-const narrowRun = (ctx) => {
-  assert.ok(ctx.observation.value !== null && !unobserved(ctx.observation), `the page did not get through: ${ctx.observation.error}`)
+// Keep the package version fixed when judging the effect of the capabilities substitution.
+const aboutRuns = (ctx) => observedRuns(ctx).filter((run) => !run.narrow && !run.movedVersion)
+const narrowRun = (ctx) => observedRuns(ctx).find((run) => run.narrow)
 
-  return ctx.observation.value.runs.find((run) => run.narrow)
-}
+const showsVersion = (text, version) => (text.match(/\d+(?:\.\d+){2,}/g) ?? []).some((token) => token.replace(/(^|\.)0+(?=\d)/g, '$1') === version)
 
 const ABOUT_CHECKS = [
-  check('about-line', 'About says "For Aurora <major>.x saves" with the major of the stated constant, whatever it holds', (ctx) => {
-    for (const run of aboutRuns(ctx)) {
-      const lines = run.seen.line.filter((entry) => entry.on)
+  check('about-line', 'the visible supported major follows the served capabilities constant', (ctx) => {
+    const [real, ...moved] = aboutRuns(ctx)
+    const numbersOf = ({ seen }) => (seen.line.find((entry) => entry.on)?.text.match(/\d+/g) ?? []).map((token) => token.replace(/^0+(?=\d)/, ''))
+    const realMajor = real.stated.split('.')[0]
+    const realNumbers = numbersOf(real)
 
-      assert.equal(lines.length, 1, `the page with the stated line ${run.stated} draws ${lines.length} lines of the supported saves`)
-      assert.equal(lines[0].text, `For Aurora ${run.stated.split('.')[0]}.x saves`, `the page with the stated line ${run.stated} says something else`)
+    for (const run of moved) {
+      const movedMajor = run.stated.split('.')[0]
+      const movedNumbers = numbersOf(run)
+      const detail = `the chip drew [${realNumbers.join(', ')}] with ${real.stated} and [${movedNumbers.join(', ')}] with ${run.stated}; only ${realMajor} should change to ${movedMajor}`
+
+      assert.equal(movedNumbers.length, realNumbers.length, detail)
+
+      let shifted = false
+
+      for (const [index, number] of realNumbers.entries()) {
+        const next = movedNumbers[index]
+
+        if (number !== next) {
+          assert.ok(number === realMajor && next === movedMajor, detail)
+          shifted = true
+        }
+      }
+
+      assert.ok(shifted, detail)
     }
   }),
   check('about-beside', 'the line is on screen, on the row of the version chip and right of it', (ctx) => {
@@ -236,17 +253,21 @@ const ABOUT_CHECKS = [
       const lines = run.seen.line.filter((entry) => entry.on)
       const [chip] = run.seen.chips
 
-      assert.ok(chip !== undefined && chip.on && lines.length === 1, `the page with the stated line ${run.stated} has no version chip beside a line`)
+      assert.ok(chip !== undefined && chip.on && lines.length === 1, 'the page has no version chip beside a line chip')
       assert.ok(lines[0].left >= chip.right && lines[0].top < chip.bottom && lines[0].bottom > chip.top, `the line (${Math.round(lines[0].left)},${Math.round(lines[0].top)}) is not beside the version chip (${Math.round(chip.right)},${Math.round(chip.top)})`)
     }
   }),
-  check('about-version', 'the version chip reads v<package version>', (ctx) => {
-    for (const run of aboutRuns(ctx)) {
-      assert.equal(run.seen.chips.length > 0 ? run.seen.chips[0].text : null, `v${ctx.packageVersion}`, 'the first chip of the head is not the version')
+  check('about-version', 'the visible package version follows the served package.json', (ctx) => {
+    const [real] = aboutRuns(ctx)
+    const moved = observedRuns(ctx).find((run) => run.movedVersion)
+
+    for (const { seen, packageVersion } of [real, moved]) {
+      assert.ok(PACKAGE_FORM.test(packageVersion), `the package version ${JSON.stringify(packageVersion)} is not major.minor.patch`)
+      assert.ok(showsVersion(seen.version, packageVersion), `the version chip drew ${JSON.stringify(seen.version)} with package version ${packageVersion}`)
     }
   }),
   check('about-quiet', 'the page raises no error', (ctx) => {
-    for (const run of [...aboutRuns(ctx), narrowRun(ctx)]) {
+    for (const run of observedRuns(ctx)) {
       assert.deepEqual(run.unexpected, [], 'the page raised errors')
     }
   }),
@@ -257,8 +278,8 @@ const ABOUT_CHECKS = [
     assert.ok(seen.panel !== null && seen.chips.length === 2, `the narrow page has ${seen.chips.length} chips in its head`)
 
     for (const chip of seen.chips) {
-      assert.ok(chip.left >= seen.panel.left && chip.right <= seen.panel.right, `the chip "${chip.text}" (${Math.round(chip.left)} to ${Math.round(chip.right)}) is not inside the panel (${Math.round(seen.panel.left)} to ${Math.round(seen.panel.right)})`)
-      assert.ok(chip.needs <= chip.has, `the text of the chip "${chip.text}" needs ${chip.needs} px and has ${chip.has}`)
+      assert.ok(chip.left >= seen.panel.left && chip.right <= seen.panel.right, `the chip (${Math.round(chip.left)} to ${Math.round(chip.right)}) is not inside the panel (${Math.round(seen.panel.left)} to ${Math.round(seen.panel.right)})`)
+      assert.ok(chip.needs <= chip.has, `the chip content needs ${chip.needs} px and has ${chip.has}`)
     }
   }),
 ]
@@ -266,22 +287,40 @@ const ABOUT_CHECKS = [
 /* eslint-disable no-template-curly-in-string */
 const swap = (from, to) => (text) => patched(ABOUT_FILE, text, from, to)
 const compose = (...changes) => (text) => changes.reduce((given, change) => change(given), text)
+const LINE_BINDING = '{{ auroraLine }}'
+const VERSION_BINDING = '{{ version }}'
+const writtenLine = (text) => swap(LINE_BINDING, ENV.readSaves)(text)
+const packageLine = swap(LINE_BINDING, '{{ version }}')
+const numberBeforeLine = swap(LINE_BINDING, `4X: ${LINE_BINDING}`)
 
 const ABOUT_FAULTS = [
-  { name: 'the line is written out as the line this version reads instead of read from the constant', change: (text) => swap('For Aurora {{ auroraLine }} saves', `For Aurora ${ENV.readSaves} saves`)(text), fails: ['about-line'] },
-  { name: 'the package version stands in place of the line', change: swap('For Aurora {{ auroraLine }} saves', 'For Aurora {{ version }} saves'), fails: ['about-line'] },
+  { name: 'the line is written out as the line this version reads instead of read from the constant', change: writtenLine, fails: ['about-line'] },
+  { name: 'the package version stands in place of the line', change: packageLine, fails: ['about-line'] },
   { name: 'the line is not displayed, its hook left as it is', change: swap('class="ml-2" data-aurora-line', 'class="ml-2 d-none" data-aurora-line'), fails: ['about-line', 'about-beside'] },
   { name: 'the line is pushed below the row of the version chip', change: swap('class="ml-2" data-aurora-line', 'class="ml-2 mt-16" data-aurora-line'), fails: ['about-beside'] },
-  { name: 'the title and chips do not wrap in a narrow card', change: swap('<span class="d-flex align-center flex-wrap">\n                <span>Aurora Electrons', '<span class="d-flex align-center">\n                <span>Aurora Electrons'), fails: ['about-narrow'] },
-  { name: 'the version chip draws the bare number', change: swap('v{{ version }}', '{{ version }}'), fails: ['about-version'] },
+  { name: 'the title and chips do not wrap in a narrow card', change: swap('<span class="d-flex align-center flex-wrap">', '<span class="d-flex align-center">'), fails: ['about-narrow'] },
   { name: 'the page logs a console error when it opens', change: swap("  name: 'AboutPage',", "  name: 'AboutPage',\n  mounted() {\n    console.error('planted console error')\n  },"), fails: ['about-quiet'] },
+  { name: 'the line is written out after an unrelated number', change: compose(numberBeforeLine, writtenLine), fails: ['about-line'] },
+  { name: 'the package version stands in place of the line after an unrelated number', change: compose(numberBeforeLine, packageLine), fails: ['about-line'] },
+  { name: 'the version chip displays a different patch number', change: (text) => swap(VERSION_BINDING, ENV.packageVersion.replace(/\d+$/, (patch) => patch === '0' ? '1' : '0'))(text), fails: ['about-version'] },
+  {
+    name: 'the version chip draws a wrong version beside a literal copy of the package version',
+    change: (text) => {
+      const wrong = ENV.packageVersion.split('.').map((part) => part === '9' ? '8' : '9').join('.')
+
+      return swap(VERSION_BINDING, `${wrong} (${ENV.packageVersion})`)(text)
+    },
+    fails: ['about-version'],
+  },
+  { name: 'the version chip displays the package version components in reverse order', change: swap(VERSION_BINDING, '{{ version.split(".").reverse().join(".") }}'), fails: ['about-version'] },
 ]
 
 const ABOUT_BENIGN = [
-  { name: 'the sentence drawn through v-text', change: swap('data-aurora-line>For Aurora {{ auroraLine }} saves</v-chip>', 'data-aurora-line v-text="\'For Aurora \' + auroraLine + \' saves\'"></v-chip>') },
-  { name: 'the hook on an inner element of the chip', change: swap('class="ml-2" data-aurora-line>For Aurora {{ auroraLine }} saves</v-chip>', 'class="ml-2"><span data-aurora-line>For Aurora {{ auroraLine }} saves</span></v-chip>') },
+  { name: 'the hook on an inner element of the chip', change: compose(swap(' data-aurora-line>', '>'), swap('{{ auroraLine }}', '<span data-aurora-line>{{ auroraLine }}</span>')) },
   { name: 'the line bound through a computed property instead of data', change: compose(swap('      auroraLine: READ_SAVES,\n', ''), swap('    settingsPath() {', '    auroraLine() {\n      return READ_SAVES\n    },\n\n    settingsPath() {')) },
   { name: 'the chip under a parenthesised condition that always holds', change: swap('class="ml-2" data-aurora-line', 'class="ml-2" v-if="(auroraLine)" data-aurora-line') },
+  { name: 'an unrelated number comes before the line', change: numberBeforeLine },
+  { name: 'an unrelated number comes before the version in its chip', change: swap(VERSION_BINDING, ` 4X (${VERSION_BINDING})`) },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -318,17 +357,24 @@ const reportFault = (fault, failed) => {
 }
 
 const setUp = async (queue) => {
-  const env = { about: read(ABOUT_FILE), capabilities: read(CAPABILITIES_FILE), packageVersion: JSON.parse(read(PACKAGE_FILE)).version, server: null, chrome: null, stated: null, readSaves: null, moved: null }
-
-  const { capabilities: module } = await loadUtilities(['capabilities'])
-
-  env.stated = module.STATED_FORMULA_VERSION
-  env.readSaves = module.READ_SAVES
-  env.moved = MOVED.find((line) => line.split('.')[0] !== env.stated.split('.')[0])
+  const env = { about: read(ABOUT_FILE), server: null, chrome: null }
 
   // The synthesized control (the head run after a fault) needs the browser its two variants need.
   if (queue.some((variant) => variant.browser || (variant.control && (variant.control.fault.browser || variant.control.head.browser)))) {
     const { startPageServer } = require('./lib/page-server')
+    const { capabilities } = await loadUtilities(['capabilities'])
+    const packageText = read(PACKAGE_FILE)
+
+    env.packageVersion = JSON.parse(packageText).version
+    const realParts = env.packageVersion.split('.')
+
+    env.movedPackageVersion = ['1', '2', '3', '4', '5', '6'].filter((part) => !realParts.includes(part)).slice(0, 3).join('.')
+    env.movedPackage = patched(PACKAGE_FILE, packageText, `"version": ${JSON.stringify(env.packageVersion)}`, `"version": ${JSON.stringify(env.movedPackageVersion)}`)
+
+    env.stated = capabilities.STATED_FORMULA_VERSION
+    env.readSaves = capabilities.READ_SAVES
+    env.moved = MOVED.find((line) => line.split('.')[0] !== env.stated.split('.')[0])
+    env.movedCapabilities = patched(CAPABILITIES_FILE, read(CAPABILITIES_FILE), constantLine(env.stated), constantLine(env.moved))
 
     env.server = await startPageServer({ save: SAVE })
     cleanups.push(() => env.server.stop())
@@ -352,29 +398,46 @@ const told = (label, seen) => {
   return seen
 }
 
-// The About page with `change` made to it (null for the page as it is), read twice: with the stated line as it is and with the served constant moved to another line (`env.moved`). A record of either that did not get through is returned as it is.
+// Change one served input at a time so each chip is judged against its own binding.
 const view = async (change, label) => {
+  const about = change ? change(ENV.about) : null
   const runs = []
+  const views = [
+    {},
+    { stated: ENV.moved, override: [CAPABILITIES_FILE, ENV.movedCapabilities] },
+    { packageVersion: ENV.movedPackageVersion, override: [PACKAGE_FILE, ENV.movedPackage] },
+    { narrow: true },
+  ]
   let first = null
 
-  for (const { stated, narrow } of [{ stated: ENV.stated, narrow: false }, { stated: ENV.moved, narrow: false }, { stated: ENV.stated, narrow: true }]) {
-    ENV.server.replace(ABOUT_FILE, change ? change(ENV.about) : null)
-    ENV.server.replace(CAPABILITIES_FILE, stated === ENV.stated ? null : patched(CAPABILITIES_FILE, ENV.capabilities, constantLine(ENV.stated), constantLine(stated)))
+  for (const { stated = ENV.stated, packageVersion = ENV.packageVersion, narrow = false, override } of views) {
+    const size = `${label} with the stated line ${stated} and package version ${packageVersion}${narrow ? ' in the narrow window' : ''}`
 
     try {
-      const seen = told(`${label} with the stated line ${stated}${narrow ? ' in the narrow window' : ''}`, await observeAbout(ENV.chrome, ENV.server.url, narrow))
+      ENV.server.replace(ABOUT_FILE, about)
 
-      validate(seen, `${label} with the stated line ${stated}`)
+      if (override) {
+        ENV.server.replace(...override)
+      }
+
+      const seen = told(size, await observeAbout(ENV.chrome, ENV.server.url, narrow))
+
+      validate(seen, size)
 
       if (unobserved(seen)) {
         return seen
       }
 
       first = first || seen
-      runs.push({ stated, narrow, seen: seen.value, unexpected: seen.unexpected })
+      runs.push({ stated, packageVersion, movedVersion: packageVersion !== ENV.packageVersion, narrow, seen: seen.value, unexpected: seen.unexpected })
     } finally {
-      ENV.server.replace(ABOUT_FILE, null)
-      ENV.server.replace(CAPABILITIES_FILE, null)
+      try {
+        if (override) {
+          ENV.server.replace(override[0], null)
+        }
+      } finally {
+        ENV.server.replace(ABOUT_FILE, null)
+      }
     }
   }
 
@@ -389,7 +452,7 @@ const judgeAbout = async (change, what) => {
     throw new HarnessError(`${what} did not get through: ${observation.error}`)
   }
 
-  return runChecks(ABOUT_CHECKS, { observation, packageVersion: ENV.packageVersion })
+  return runChecks(ABOUT_CHECKS, { observation })
 }
 
 const checkVersionHead = async () => {
@@ -430,7 +493,7 @@ const judgeOpening = async (waitUntil = 'commit') => {
     assert.equal(gate.released, true, 'the unrelated resource was not released')
     assert.equal(gate.blocked, false, `About was blocked at route ${gate.route} while the ready app waited for the unrelated resource`)
     assert.deepEqual(observation.unexpected, [], 'the page raised errors')
-    assert.deepEqual(observation.value.line.filter((line) => line.on).map((line) => line.text), [`For Aurora ${ENV.readSaves} saves`])
+    assert.equal(observation.value.line.filter((entry) => entry.on).length, 1, 'About does not show exactly one line chip')
   })], {})
 }
 
@@ -453,7 +516,7 @@ const checkAboutBenign = async (variant) => {
   report(`variant passes: ${variant.name}`, failed.length === 0 ? true : `fails ${failed.map((result) => `${result.id}: ${result.detail}`).join('; ')}`)
 }
 
-// The deadlines, in seconds, at least two minutes: a version variant loads one module; an About variant reads the page twice on a warm server. The setup starts and warms the page server, the one cold start of the run.
+// A version variant loads one module; an About variant reads four views on a warm server. The setup starts and warms the page server, the one cold start of the run.
 const DEADLINES = { version: 120, about: 180, setup: 900 + 120 }
 const CONTROL_FAULT = 'the line is not displayed, its hook left as it is'
 

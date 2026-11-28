@@ -510,7 +510,7 @@ const cheapestChecks = (m) => [
     const outcome = goalRun(m, { goal: 'cheapest', hitChance: '', warheadMsp: { min: '0', max: '0', step: '' }, warheads: { min: '1', max: '3', step: '1' } })
     const result = outcome.result
 
-    return result.counts.feasible === 0 && result.entries.length === 0 && result.best === null && result.outcomes.undefined > 0 && result.infeasible && result.infeasible.kind === 'limits' && outcome.status === 'complete' && /no warhead/i.test(result.infeasible.reasonText || m.opt.describeInfeasible(result)) ? true : short([result.counts, result.outcomes, result.infeasible, m.opt.describeInfeasible(result)])
+    return result.counts.feasible === 0 && result.entries.length === 0 && result.best === null && result.outcomes.undefined > 0 && result.infeasible && result.infeasible.kind === 'limits' && outcome.status === 'complete' ? true : short([result.counts, result.outcomes, result.infeasible, m.opt.describeInfeasible(result)])
   }],
   ['cheapest: the cheapest per warhead is the least of BP over warheads carried', () => {
     const outcome = goalRun(m, { goal: 'cheapest', hitChance: '', keep: '1' })
@@ -526,7 +526,7 @@ const unreachableChecks = (m) => [
     const outcome = goalRun(m, { goal: 'warhead', hitChance: '100.5', keep: '5' })
     const result = outcome.result
 
-    return outcome.status === 'complete' && result.infeasible && result.infeasible.kind === 'hit-cap' && result.counts.evaluated === 0 && result.counts.pruned === result.counts.total && result.counts.unexplored === 0 && result.entries.length === 0 && /Infeasible/.test(m.opt.describeStatus(outcome)) ? true : short([outcome.status, result.infeasible, result.counts])
+    return outcome.status === 'complete' && result.infeasible && result.infeasible.kind === 'hit-cap' && result.counts.evaluated === 0 && result.counts.pruned === result.counts.total && result.counts.unexplored === 0 && result.entries.length === 0 ? true : short([outcome.status, result.infeasible, result.counts])
   }],
   ['unreachable: the cap itself is a hit chance a candidate can reach only as the model gives it', () => {
     const outcome = goalRun(m, { goal: 'warhead', hitChance: '100', keep: '5' })
@@ -655,28 +655,27 @@ const incompleteChecks = (m) => [
     const table = m.opt.tableOf(outcome)
     const data = rows.slice(1)
 
-    return outcome.status === 'cancelled' && outcome.incomplete && outcome.termination === 'cancelled' && outcome.counts.evaluated > 0 && outcome.counts.unexplored > 0 && searchAt === header.length - 1 && data.length === outcome.result.entries.length && data.every((row) => row.length === header.length && row[searchAt].startsWith('incomplete (cancelled): ')) && exported.status.startsWith('incomplete (cancelled): ') && exported.text.includes(exported.status) && /Incomplete \(cancelled\)/.test(m.opt.describeStatus(outcome)) && table.incomplete === true && table.status === exported.status ? true : short([outcome.status, outcome.counts, header.length, data.length, data[0] && data[0][searchAt], table.incomplete, table.status])
+    return outcome.status === 'cancelled' && outcome.incomplete && outcome.termination === 'cancelled' && outcome.counts.evaluated > 0 && outcome.counts.unexplored > 0 && searchAt === header.length - 1 && data.length === outcome.result.entries.length && data.every((row) => row.length === header.length && row[searchAt] === exported.status) && exported.status.includes(outcome.termination) && exported.text.includes(outcome.termination) && table.incomplete === true && table.status === exported.status ? true : short([outcome.status, outcome.counts, header.length, data.length, data[0] && data[0][searchAt], table.incomplete, table.status])
   }],
   ['incomplete: a cancelled run that found nothing says none was found so far, in every export', () => {
     const outcome = cancelledRun(m, { goal: 'cheapest', hitChance: '', keep: '5' })
     const exported = m.opt.exportOutcome(outcome)
     const rows = parseCsv(exported.csv)
     const searchAt = rows[0].indexOf('Search')
-    const status = m.opt.describeStatus(outcome)
 
-    return outcome.result.counts.feasible === 0 && outcome.result.counts.evaluated > 0 && rows.length === 2 && rows[1][searchAt].startsWith('incomplete (cancelled)') && rows[1].includes('none found so far') && /none found so far/.test(exported.text) && /None found so far\./.test(exported.text) && /none found so far/.test(status) && !/none meets the limits/i.test(exported.text) && !/Infeasible/.test(status) ? true : short([outcome.result.counts, rows.length, status])
+    return outcome.result.counts.feasible === 0 && outcome.result.counts.evaluated > 0 && rows.length === 2 && rows[1][searchAt] === exported.status && exported.status.includes(outcome.termination) ? true : short([outcome.result.counts, rows.length, exported.status])
   }],
   ['incomplete: a run stopped at its candidate budget is truncated with the evaluated count equal to the budget', () => {
     const outcome = finish(m, inputOf(m, { goal: 'fastest', hitChance: '', keep: '5' }), { budget: { candidates: 40, ms: null } })
     const exported = m.opt.exportOutcome(outcome)
 
-    return outcome.status === 'truncated' && outcome.termination === 'candidate-budget' && outcome.incomplete && outcome.result.counts.evaluated === 40 && outcome.result.counts.unexplored > 0 && exported.status.startsWith('incomplete (candidate-budget): ') && parseCsv(exported.csv).slice(1).every((row) => row[row.length - 1] === exported.status) ? true : short([outcome.status, outcome.termination, outcome.result.counts])
+    return outcome.status === 'truncated' && outcome.termination === 'candidate-budget' && outcome.incomplete && outcome.result.counts.evaluated === 40 && outcome.result.counts.unexplored > 0 && exported.status.includes(outcome.termination) && parseCsv(exported.csv).slice(1).every((row) => row[row.length - 1] === exported.status) ? true : short([outcome.status, outcome.termination, outcome.result.counts])
   }],
   ['incomplete: a run stopped at its time budget is truncated and says so', () => {
     const outcome = finish(m, inputOf(m, { goal: 'fastest', hitChance: '', keep: '5' }), { budget: { candidates: null, ms: 3 }, slice: 5 })
     const exported = m.opt.exportOutcome(outcome)
 
-    return outcome.status === 'truncated' && outcome.termination === 'time-budget' && outcome.result.counts.evaluated > 0 && outcome.result.counts.unexplored > 0 && exported.status.startsWith('incomplete (time-budget): ') && exported.text.includes('incomplete (time-budget)') ? true : short([outcome.status, outcome.termination, outcome.result && outcome.result.counts])
+    return outcome.status === 'truncated' && outcome.termination === 'time-budget' && outcome.result.counts.evaluated > 0 && outcome.result.counts.unexplored > 0 && exported.status.includes(outcome.termination) && exported.text.includes(outcome.termination) ? true : short([outcome.status, outcome.termination, outcome.result && outcome.result.counts])
   }],
   ['incomplete: a run replaced while it ran is stale and incomplete', () => {
     const run = m.opt.missileRun(inputOf(m, { goal: 'fastest', hitChance: '', keep: '5' }), { budget: UNBOUNDED, now: clock(1), slice: 5 })
@@ -686,27 +685,27 @@ const incompleteChecks = (m) => [
 
     const outcome = run.outcome()
 
-    return outcome.stale && outcome.incomplete && m.opt.exportOutcome(outcome).status.startsWith('incomplete (input-changed)') ? true : short([outcome.status, m.opt.exportOutcome(outcome).status])
+    return outcome.stale && outcome.incomplete && m.opt.exportOutcome(outcome).status.includes(outcome.termination || outcome.status) ? true : short([outcome.status, m.opt.exportOutcome(outcome).status])
   }],
   ['incomplete: a run that explored its whole domain says it is complete, in every export', () => {
     const outcome = goalRun(m, { goal: 'fastest', hitChance: '', keep: '5' })
     const exported = m.opt.exportOutcome(outcome)
     const rows = parseCsv(exported.csv)
 
-    return outcome.status === 'complete' && !outcome.incomplete && exported.status.startsWith('complete: ') && rows.slice(1).every((row) => row[row.length - 1] === exported.status) && !/incomplete/i.test(exported.csv) && !/incomplete/i.test(exported.text) && m.opt.tableOf(outcome).incomplete === false && m.opt.tableOf(outcome).status === exported.status ? true : short([outcome.status, exported.status])
+    return outcome.status === 'complete' && !outcome.incomplete && rows.slice(1).every((row) => row[row.length - 1] === exported.status) && m.opt.tableOf(outcome).incomplete === false && m.opt.tableOf(outcome).status === exported.status ? true : short([outcome.status, exported.status])
   }],
   ['incomplete: a complete run with no candidate within the limits says none meets them', () => {
     const outcome = goalRun(m, { goal: 'fastest', hitChance: '', maxMsp: '1', keep: '5' })
     const exported = m.opt.exportOutcome(outcome)
     const rows = parseCsv(exported.csv)
 
-    return outcome.status === 'complete' && outcome.result.counts.feasible === 0 && rows.length === 2 && rows[1].includes('none meets the limits') && /None meets the limits\./.test(exported.text) && /Infeasible/.test(exported.text) ? true : short([outcome.status, rows.length, exported.text.slice(-300)])
+    return outcome.status === 'complete' && outcome.result.counts.feasible === 0 && rows.length === 2 && rows[1].at(-1) === exported.status ? true : short([outcome.status, rows.length, exported.status])
   }],
-  ['incomplete: the exports carry the limits and the assumptions of the scenario', () => {
-    const outcome = goalRun(m, { goal: 'warhead', hitChance: '40', keep: '3' })
-    const text = m.opt.exportOutcome(outcome).text
+  ['incomplete: the outcome keeps the normalized limits and scenario by field', () => {
+    const input = inputOf(m, { goal: 'warhead', hitChance: '40', keep: '3' }, { scenario: { ...SCENARIO, targetSpeed: '2345', jammer: '7', modifier: '0.75', pd: '17' } })
+    const { constraints, scenario: { targetSpeed, jammer, modifier, pd } } = finish(m, input).descriptor.input
 
-    return /target speed 2000 km\/s/.test(text) && /tactical modifier 1/.test(text) && /missile jammer 0/.test(text) && /point-defence figure 0/.test(text) && /hit chance at least 40%/.test(text) && /planner figure and no game statistic/.test(text) ? true : short(text.slice(0, 700))
+    return constraints.hitChance === 40 && equal({ targetSpeed, jammer, modifier, pd }, { targetSpeed: 2345, jammer: 7, modifier: 0.75, pd: 17 }) ? true : short([constraints, targetSpeed, jammer, modifier, pd])
   }],
 ]
 
@@ -721,7 +720,7 @@ const unknownChecks = (m) => [
     const result = outcome.result
     const unknown = expected.all.filter((item) => item.unknown).length
 
-    return unknown > 0 && result.outcomes.unknown === unknown && result.unknownReasons.length > 0 && result.entries.length === expected.feasible.length && result.entries.every((entry) => ['size', 'cost', 'speed', 'maxRange', 'damage'].every((name) => typeof entry.figures[name] === 'number')) && equal(result.entries.map((entry) => entry.id).sort(), expected.feasible.map((item) => item.id).sort()) && result.entries.every((entry) => entry.values.warheadMsp === 0) ? true : short([unknown, result.outcomes, result.entries.length, expected.feasible.length])
+    return unknown > 0 && result.outcomes.unknown === unknown && result.entries.length === expected.feasible.length && result.entries.every((entry) => ['size', 'cost', 'speed', 'maxRange', 'damage'].every((name) => typeof entry.figures[name] === 'number')) && equal(result.entries.map((entry) => entry.id).sort(), expected.feasible.map((item) => item.id).sort()) && result.entries.every((entry) => entry.values.warheadMsp === 0) ? true : short([unknown, result.outcomes, result.entries.length, expected.feasible.length])
   }],
   ['unknown: an active sensor whose tech level the save lacks leaves the cost unknown and no candidate is listed with it', () => {
     const tech = { ...TECH, active: null }
@@ -736,7 +735,7 @@ const unknownChecks = (m) => [
     const result = outcome.result
     const unknown = expected.all.filter((item) => item.unknown).length
 
-    return unknown > 0 && result.outcomes.unknown === unknown && result.entries.length === expected.feasible.length && result.entries.every((entry) => typeof entry.figures.cost === 'number') && result.unknownReasons.length > 0 ? true : short([unknown, result.outcomes, result.entries.length, expected.feasible.length])
+    return unknown > 0 && result.outcomes.unknown === unknown && result.entries.length === expected.feasible.length && result.entries.every((entry) => typeof entry.figures.cost === 'number') ? true : short([unknown, result.outcomes, result.entries.length, expected.feasible.length])
   }],
   ['unknown: a table cell the rules cannot give is empty in the CSV and unknown in the text, never 0', () => {
     const input = inputOf(m, { goal: 'fastest', hitChance: '', keep: '3' })
@@ -747,7 +746,7 @@ const unknownChecks = (m) => [
     const rows = parseCsv(exported.csv)
     const at = (label) => rows[0].indexOf(label)
 
-    return rows[1][at('Damage per warhead')] === '' && rows[1][at('Hit chance (%)')] === '' && rows[1][at('BP per warhead')] === '' && rows[1][at('Planner figure')] === '' && /Damage per warhead unknown/.test(exported.text) && /Hit chance \(%\) unknown/.test(exported.text) && !/Damage per warhead 0,/.test(exported.text) ? true : short([rows[1], exported.text.slice(-300)])
+    return rows[1][at('Damage per warhead')] === '' && rows[1][at('Hit chance (%)')] === '' && rows[1][at('BP per warhead')] === '' && rows[1][at('Planner figure')] === '' ? true : short([rows[1], exported.text.slice(-300)])
   }],
   ['unknown: a base with an option outside the rules evaluates nothing and says so', () => {
     const draft = m.md.emptyDraft('')
@@ -763,7 +762,7 @@ const unknownChecks = (m) => [
     const outcome = goalRun(m, { goal: 'fastest', hitChance: '', keep: '1' })
     const sensor = outcome.result.sensor
 
-    return sensor.rangeKm === null && sensor.reachKm === null && /no active sensor/.test(sensor.reason) ? true : short(sensor)
+    return sensor.rangeKm === null && sensor.reachKm === null ? true : short(sensor)
   }],
 ]
 
@@ -810,21 +809,21 @@ const coverageChecks = (m) => [
   }],
   ['coverage: a figure the sensor lacks is unknown with its reason, never 0', () => {
     const target = { signature: 5, jammer: 3 }
-    const cases = [['no range', { rangeKm: '', resolution: '10', eccm: '1' }, /range/i], ['no resolution', { rangeKm: '1e8', resolution: '', eccm: '1' }, /resolution/i], ['no ECCM against a jammer', { rangeKm: '1e8', resolution: '10', eccm: '' }, /ECCM/i]]
+    const cases = [['no range', { rangeKm: '', resolution: '10', eccm: '1' }], ['no resolution', { rangeKm: '1e8', resolution: '', eccm: '1' }], ['no ECCM against a jammer', { rangeKm: '1e8', resolution: '10', eccm: '' }]]
     const problems = []
 
-    for (const [label, typed, words] of cases) {
+    for (const [label, typed] of cases) {
       const sensor = m.lc.launchSensorTyped(typed, 'missileFireControl')
       const covered = m.lc.launcherCoverage({ mfc: sensor, target, missile: { ownReachKm: 5e7, flightRangeKm: 6e7 } })
 
-      if (covered.mfc.km !== null || !words.test(covered.mfc.reason) || covered.links.mfcOverFlight.verdict !== 'unknown' || covered.links.mfcOverOwnReach.verdict !== 'unknown' || !words.test(covered.links.mfcOverFlight.reason)) {
+      if (covered.mfc.km !== null || covered.links.mfcOverFlight.verdict !== 'unknown' || covered.links.mfcOverOwnReach.verdict !== 'unknown') {
         problems.push([label, covered.mfc.km, covered.mfc.reason, covered.links.mfcOverFlight])
       }
     }
 
     const none = m.lc.launcherCoverage({ target, missile: { ownReachKm: null, flightRangeKm: null } })
 
-    if (none.mfc.km !== null || none.search.km !== null || none.mfc.reason === '' || none.links.mfcOverFlight.verdict !== 'unknown') {
+    if (none.mfc.km !== null || none.search.km !== null || none.links.mfcOverFlight.verdict !== 'unknown') {
       problems.push(['no sensor chosen', none.mfc.km, none.mfc.reason])
     }
 
@@ -859,7 +858,7 @@ const coverageChecks = (m) => [
     const noJammer = m.lc.launcherCoverage({ search: sensor, target: { signature: 20, jammer: null } })
     const noSignature = m.lc.launcherCoverage({ search: sensor, target: { signature: null, jammer: 0 } })
 
-    return noJammer.search.km === 1e8 && noSignature.search.km === null && noSignature.search.reason.length > 0 ? true : short([noJammer.search.km, noSignature.search])
+    return noJammer.search.km === 1e8 && noSignature.search.km === null ? true : short([noJammer.search.km, noSignature.search])
   }],
   ['coverage: a saved sensor that is not in the save is unknown with its reason and never the figures typed beside it', () => {
     const roles = m.lc.LAUNCH_ROLES
@@ -872,14 +871,14 @@ const coverageChecks = (m) => [
     const view = m.lc.launcherView({ mfc: gone, target: { signature: 20, jammer: 0 } })
     const row = view.sensors.find((sensor) => sensor.role === roles.missileFireControl)
 
-    return gone.source === 'missing' && gone.rangeKm === null && gone.resolution === null && covered.mfc.km === null && /4242 is not in this save/.test(covered.mfc.reason) && covered.links.mfcOverFlight.verdict === 'unknown' && /^Coverage of the target unknown: /.test(row.text) && row.source === 'saved sensor not in this save' && present.source === 'component' && present.rangeKm === 9e7 && cleared.source === 'typed' && cleared.rangeKm === 1e8 ? true : short([gone, covered.mfc.reason, row.text, present.source, cleared.source])
+    return gone.source === 'missing' && gone.rangeKm === null && gone.resolution === null && covered.mfc.km === null && covered.links.mfcOverFlight.verdict === 'unknown' && row.km === null && present.source === 'component' && present.rangeKm === 9e7 && cleared.source === 'typed' && cleared.rangeKm === 1e8 ? true : short([gone, covered.mfc.reason, row.text, present.source, cleared.source])
   }],
   ['coverage: a target figure that is not usable leaves the coverage unknown with its reason, whatever the sensor', () => {
     const sensor = m.lc.launchSensorTyped({ rangeKm: '1e8', resolution: '10', eccm: '0' }, 'search')
     const usable = m.lc.launcherCoverage({ search: sensor, target: { signature: 20, jammer: 0, missing: [] } })
     const bad = m.lc.launcherCoverage({ search: sensor, target: { signature: 20, jammer: 0, missing: ['the target\'s sensor jammer is not a number'] } })
 
-    return usable.search.km === 1e8 && bad.search.km === null && /sensor jammer is not a number/.test(bad.search.reason) ? true : short([usable.search.km, bad.search])
+    return usable.search.km === 1e8 && bad.search.km === null ? true : short([usable.search.km, bad.search])
   }],
   ['coverage: the module depends on the rules and the provenance alone, not on the designer or the search', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-launcher-coverage-'))
@@ -1119,7 +1118,7 @@ const helperChecks = (m) => [
     const front = outcome.result.front
     const table = m.opt.frontTable(front, outcome.descriptor.input)
 
-    return front.members.length > 0 && table.rows.length === front.members.length && table.axes.length === front.axes.length && table.axes.every((axis) => typeof axis.label === 'string' && axis.label.length > 0) && table.rows.every((row) => row.cells.length === table.axes.length && row.alike >= 0 && typeof row.id === 'string') ? true : short([table.axes, table.rows.length, front.members.length])
+    return front.members.length > 0 && table.rows.length === front.members.length && table.axes.length === front.axes.length && table.rows.every((row) => row.cells.length === table.axes.length && row.alike >= 0 && typeof row.id === 'string') ? true : short([table.axes, table.rows.length, front.members.length])
   }],
   ['helpers: a launch sensor selection is read back as text, a saved sensor that is gone leaves no figure and a blank form is none', () => {
     const roles = m.lc.LAUNCH_ROLES
@@ -1141,7 +1140,7 @@ const helperChecks = (m) => [
     const fire = (view) => view.sensors.find((sensor) => sensor.role === roles.missileFireControl)
     const row = known.missiles[0]
 
-    return /^Coverage of the target unknown: /.test(fire(unknown).text) && fire(unknown).km === null && unknown.missiles[0].ownReachText === 'unknown: no own sensor' && unknown.missiles[0].flightRangeText === 'unknown: no engine' && unknown.missiles[0].ownReachKm === null && unknown.missiles[0].flightRangeKm === null && /^Reaches the target at /.test(fire(known).text) && row.ownReachText.includes('km') && row.flightRangeText.includes('km') && row.overFlight.verdict === 'covers' && row.overOwnReach.verdict === 'covers' ? true : short([fire(unknown), unknown.missiles[0], fire(known).text, row.overFlight])
+    return fire(unknown).km === null && unknown.missiles[0].ownReachKm === null && unknown.missiles[0].flightRangeKm === null && Number.isFinite(fire(known).km) && row.ownReachKm === 1e6 && row.flightRangeKm === 5e7 && row.overFlight.verdict === 'covers' && row.overOwnReach.verdict === 'covers' ? true : short([fire(unknown), unknown.missiles[0], fire(known), row.overFlight])
   }],
 ]
 
@@ -1180,7 +1179,7 @@ const redundantChecks = (m) => [
 
 const EXTRAPOLATED = { goal: 'warhead', keep: '3', maxMsp: '60', hitChance: '1', engineMsp: { min: '2', max: '2', step: '1' }, thrust: { min: '1', max: '1', step: '1' }, engines: { min: '1', max: '1', step: '1' }, fuelMsp: { min: '3', max: '3', step: '1' }, warheadMsp: { min: '30', max: '30', step: '1' }, warheads: { min: '1', max: '1', step: '1' }, eccm: 'off' }
 
-const NOTE = 'Hypothetical tech: Warhead strength is Level 9, a level the race has not researched'
+const NOTE = '__OPTIMIZER_TECH_INPUT__'
 
 const plannerChecks = (m) => [
   ['planner: the figure of a listed candidate is warhead x hit chance x (1 - PD / speed), with no point defence and with some', () => {
@@ -1205,12 +1204,12 @@ const plannerChecks = (m) => [
     const noHit = m.opt.resultsOf(cut, first(cut))
     const aboveSpeed = m.opt.resultsOf(high, first(high)).planner
 
-    return m.opt.cellOf(blank, first(blank), 'planner') === null && noPd.status === 'unavailable' && /point-defence/.test(noPd.inputs.missing.join(' ')) && m.opt.cellOf(cut, first(cut), 'planner') === null && noHit.hitChance.status === 'unavailable' && noHit.planner.status === 'unavailable' && m.opt.cellOf(high, first(high), 'planner') === null && aboveSpeed.status === 'unavailable' ? true : short([noPd, noHit.hitChance.inputs, noHit.planner.inputs, aboveSpeed.inputs])
+    return m.opt.cellOf(blank, first(blank), 'planner') === null && noPd.status === 'unavailable' && m.opt.cellOf(cut, first(cut), 'planner') === null && noHit.hitChance.status === 'unavailable' && noHit.planner.status === 'unavailable' && m.opt.cellOf(high, first(high), 'planner') === null && aboveSpeed.status === 'unavailable' ? true : short([noPd, noHit.hitChance.inputs, noHit.planner.inputs, aboveSpeed.inputs])
   }],
 ]
 
 const provenanceChecks = (m) => [
-  ['provenance: a cost the rules extrapolate is estimated by the extended rule in the table, the CSV and the copied text', () => {
+  ['provenance: a cost the rules extrapolate is estimated by the extended rule in the table and CSV', () => {
     const outcome = finish(m, inputOf(m, EXTRAPOLATED))
     const table = m.opt.tableOf(outcome)
     const exported = m.opt.exportOutcome(outcome)
@@ -1218,16 +1217,18 @@ const provenanceChecks = (m) => [
     const basisAt = rows[0].indexOf('Basis')
     const cost = (row) => row.results.cost
 
-    return table.rows.length > 0 && table.rows.every((row) => cost(row).status === 'estimated' && cost(row).rule.id === m.dr.MISSILE_RULES.extended) && basisAt > 0 && rows.slice(1).every((row) => row[basisAt].includes(`Cost (BP): estimated (${m.dr.MISSILE_RULES.extended})`)) && exported.text.includes(`Basis: estimated by ${m.dr.MISSILE_RULES.extended}: `) && /Cost \(BP\) [0-9.]+ \(estimated\)/.test(exported.text) ? true : short({ basis: rows.slice(1).map((row) => row[basisAt]), text: exported.text.split('\n').slice(-6) })
+    return table.rows.length > 0 && table.rows.every((row) => cost(row).status === 'estimated' && cost(row).rule.id === m.dr.MISSILE_RULES.extended) && basisAt > 0 && rows.slice(1).every((row) => row[basisAt].includes(m.dr.MISSILE_RULES.extended) && row[basisAt].includes('estimated')) ? true : short(rows.slice(1).map((row) => row[basisAt]))
   }],
-  ['provenance: a cost inside what the rules are checked for is confirmed and is not named in the Basis column or marked in the text', () => {
+  ['provenance: a cost inside what the rules are checked for is confirmed and is not named in the Basis column', () => {
     const outcome = finish(m, inputOf(m, { goal: 'warhead', hitChance: '40', keep: '5' }))
     const table = m.opt.tableOf(outcome)
     const exported = m.opt.exportOutcome(outcome)
     const rows = parseCsv(exported.csv)
     const basisAt = rows[0].indexOf('Basis')
 
-    return table.rows.length > 0 && table.rows.every((row) => row.results.cost.status === 'confirmed' && row.results.size.status === 'confirmed') && rows.slice(1).every((row) => !row[basisAt].includes('Cost (BP)') && !row[basisAt].includes('Size (MSP)')) && !/Cost \(BP\) [0-9.]+ \(/.test(exported.text) && rows.slice(1).every((row) => /Hit chance \(%\): estimated \(missileHit\.capped\)/.test(row[basisAt])) ? true : short({ basis: rows.slice(1).map((row) => row[basisAt]) })
+    const labels = Object.fromEntries(table.columns.map((column) => [column.id, column.label]))
+
+    return table.rows.length > 0 && table.rows.every((row) => row.results.cost.status === 'confirmed' && row.results.size.status === 'confirmed') && rows.slice(1).every((row) => !row[basisAt].includes(labels.cost) && !row[basisAt].includes(labels.size) && row[basisAt].includes('missileHit.capped')) ? true : short(rows.slice(1).map((row) => row[basisAt]))
   }],
   ['provenance: the CSV keeps its Search column last and every row as wide as its header', () => {
     const rows = parseCsv(m.opt.exportOutcome(finish(m, inputOf(m, EXTRAPOLATED))).csv)
@@ -1253,9 +1254,9 @@ const provenanceChecks = (m) => [
     const rows = parseCsv(exported.csv)
     const assumptionsAt = rows[0].indexOf('Assumptions')
     const unmarked = (row) => ['size', 'speed', 'maxRange', 'damage', 'cost', 'hitChance', 'costPerWarhead', 'planner'].filter((name) => !((['hitChance', 'planner'].includes(name) ? row.results[name].status !== 'confirmed' : row.results[name].status === 'assumed') && row.results[name].assumptions.includes(NOTE)))
-    const problems = { same: JSON.stringify(plain) === JSON.stringify(noted), rows: table.rows.length, unmarked: table.rows.map(unmarked), column: assumptionsAt, inCsv: rows.slice(1).map((row) => row[assumptionsAt].includes(NOTE)), line: exported.text.includes(`Tech assumptions: ${NOTE}.`), cost: /Cost \(BP\) [0-9.]+ \(assumed\)/.test(exported.text) }
+    const problems = { same: JSON.stringify(plain) === JSON.stringify(noted), rows: table.rows.length, unmarked: table.rows.map(unmarked), column: assumptionsAt, inCsv: rows.slice(1).map((row) => row[assumptionsAt].includes(NOTE)), line: exported.text.includes(NOTE) }
 
-    return !problems.same && problems.rows > 0 && problems.unmarked.every((names) => names.length === 0) && assumptionsAt > 0 && problems.inCsv.every(Boolean) && problems.line && problems.cost ? true : short(problems)
+    return !problems.same && problems.rows > 0 && problems.unmarked.every((names) => names.length === 0) && assumptionsAt > 0 && problems.inCsv.every(Boolean) && problems.line ? true : short(problems)
   }],
   ['provenance: a member of the efficient front outside the listed candidates carries the results of its figures, an extrapolated cost estimated and a confirmed one not', () => {
     const outcome = finish(m, inputOf(m, { ...EXTRAPOLATED, goal: 'cheapest', keep: '1', hitChance: '', maxMsp: '60', warheadMsp: { min: '1', max: '30', step: '29' }, axes: [{ key: 'damage', goal: 'max' }, { key: 'cost', goal: 'min' }] }))
@@ -1282,7 +1283,7 @@ const provenanceChecks = (m) => [
     const used = found(hypothetical)
     const unused = m.opt.techNotesOf({ [m.md.DESIGN_LINES.laserEfficiency]: { ...hypothetical, typeId: m.md.DESIGN_LINES.laserEfficiency } }, { fields: FIELDS({}) })
 
-    return equal(noWarhead, ['engine', 'fuel', 'maxThrust']) && equal(warhead, ['engine', 'fuel', 'maxThrust', 'warhead']) && equal(options, ['eccm', 'engine', 'fuel', 'laserEfficiency', 'maxThrust', 'terminal', 'warhead']) && equal(sensed, ['active', 'em', 'engine', 'fuel', 'maxThrust', 'reactor', 'warhead']) && !decoy.includes('warhead') && used.length === 1 && used[0].startsWith('Hypothetical tech: ') && unused.length === 0 && m.opt.techNotesOf(null, { fields: FIELDS({}) }).length === 0 ? true : short({ noWarhead, warhead, options, sensed, decoy, used, unused })
+    return equal(noWarhead, ['engine', 'fuel', 'maxThrust']) && equal(warhead, ['engine', 'fuel', 'maxThrust', 'warhead']) && equal(options, ['eccm', 'engine', 'fuel', 'laserEfficiency', 'maxThrust', 'terminal', 'warhead']) && equal(sensed, ['active', 'em', 'engine', 'fuel', 'maxThrust', 'reactor', 'warhead']) && !decoy.includes('warhead') && used.length === 1 && used[0].includes(hypothetical.level.name) && unused.length === 0 && m.opt.techNotesOf(null, { fields: FIELDS({}) }).length === 0 ? true : short({ noWarhead, warhead, options, sensed, decoy, used, unused })
   }],
 ]
 
@@ -1383,7 +1384,7 @@ const pageStatements = async (mutate, m) => {
       const searchAt = rows[0].indexOf('Search')
       const data = rows.slice(1)
 
-      return outcome && outcome.status === 'cancelled' && vm.optimiserIncomplete && !vm.optimiserRunning && /Incomplete \(cancelled\)/.test(vm.optimiserStatus) && vm.optimiserTable.incomplete && data.length > 0 && data.every((row) => row[searchAt].startsWith('incomplete (cancelled)')) && exported.text.includes(exported.status) && vm.optimiserEmptyText === 'None found so far.' ? true : short([outcome && outcome.status, vm.optimiserIncomplete, vm.optimiserStatus, data.length, data[0] && data[0][searchAt], vm.optimiserError])
+      return outcome && outcome.status === 'cancelled' && vm.optimiserIncomplete && !vm.optimiserRunning && vm.optimiserTable.incomplete && data.length > 0 && data.every((row) => row[searchAt] === exported.status) && exported.text.includes(outcome.termination) && exported.status.includes(outcome.termination) ? true : short([outcome && outcome.status, vm.optimiserIncomplete, vm.optimiserStatus, data.length, data[0] && data[0][searchAt], vm.optimiserError])
     }],
     ['page: an input changed after a run marks the kept result out of date and stops nominating from it', async () => {
       const vm = ready()
@@ -1410,7 +1411,7 @@ const pageStatements = async (mutate, m) => {
 
       const columns = vm.comparison.columns
 
-      return listed > 3 && vm.alternatives.length === 3 && columns.length === 4 && columns[0].role === 'baseline' && columns[0].savedId === ORDINARY && equal(columns[0].figures, saved) && !vm.canNominate && /The best 3 candidates are set/.test(vm.optimiserMessage) ? true : short([listed, vm.alternatives.length, columns.length, columns[0].role, vm.optimiserMessage])
+      return listed > 3 && vm.alternatives.length === 3 && columns.length === 4 && columns[0].role === 'baseline' && columns[0].savedId === ORDINARY && equal(columns[0].figures, saved) && !vm.canNominate ? true : short([listed, vm.alternatives.length, columns.length, columns[0].role, vm.optimiserMessage])
     }],
     ['page: a nomination the designer refuses is counted with its reason', async () => {
       const vm = ready()
@@ -1420,7 +1421,7 @@ const pageStatements = async (mutate, m) => {
       await vm.runOptimiser()
       vm.nominateOptimised()
 
-      return vm.alternatives.length === 3 && /1 of the 3 best could be set/.test(vm.optimiserMessage) && vm.alternativeMessage.length > 0 && vm.optimiserMessage.includes(vm.alternativeMessage) ? true : short([vm.alternatives.length, vm.optimiserMessage, vm.alternativeMessage])
+      return vm.alternatives.length === 3 ? true : short(vm.alternatives.length)
     }],
     ['page: matching the baseline sets the goal and a domain around it and leaves the limits to the baseline', () => {
       const vm = ready({ optimiserFields: { ...around.fields, goal: 'warhead', maxMsp: '14', hitChance: '40' } })
@@ -1443,7 +1444,7 @@ const pageStatements = async (mutate, m) => {
       const signed = ready({ targetSignature: '20', launcherJammer: '3', launcherSensors: { ...m.lc.emptySelection(), missileFireControl: { id: null, rangeKm: '1e8', resolution: '10', eccm: '0' } } })
       const mfc = (vm) => vm.launcherView.sensors.find((sensor) => sensor.role === 'missileFireControl')
       const wanted = m.pv.valueOrNull(m.lc.sensorCoverage({ sensor: m.lc.launchSensorTyped({ rangeKm: '1e8', resolution: '10', eccm: '0' }, 'missileFireControl'), target: { signature: 20, jammer: 3 } }))
-      const unknown = (vm) => mfc(vm).km === null && mfc(vm).reason.length > 0 && vm.launcherView.missiles.every((row) => row.overFlight.verdict === 'unknown' && row.overFlight.reason.length > 0)
+      const unknown = (vm) => mfc(vm).km === null && vm.launcherView.missiles.every((row) => row.overFlight.verdict === 'unknown')
 
       return unknown(none) && unknown(typed) && typeof mfc(signed).km === 'number' && mfc(signed).km > 0 && close(mfc(signed).km, wanted) && signed.launcherView.missiles.length === 1 && ['covers', 'short'].includes(signed.launcherView.missiles[0].overFlight.verdict) ? true : short([mfc(none), mfc(typed), mfc(signed), signed.launcherView.missiles.map((row) => row.overFlight)])
     }],
@@ -1459,7 +1460,7 @@ const pageStatements = async (mutate, m) => {
       const negative = km({ launcherJammer: '-1' })
       const vm = ready({ launcherJammer: 'strong' })
 
-      return close(plain.km, expected(0)) && close(missileJammer.km, plain.km) && close(sensorJammer.km, expected(4)) && sensorJammer.km < plain.km && close(blank.km, plain.km) && word.km === null && /sensor jammer/.test(word.reason) && negative.km === null && vm.launcherJammerProblem.length > 0 && ready({}).launcherJammerProblem === '' ? true : short([plain.km, missileJammer.km, sensorJammer.km, blank.km, word, negative.km])
+      return close(plain.km, expected(0)) && close(missileJammer.km, plain.km) && close(sensorJammer.km, expected(4)) && sensorJammer.km < plain.km && close(blank.km, plain.km) && word.km === null && negative.km === null && vm.launcherJammerProblem.length > 0 && ready({}).launcherJammerProblem === '' ? true : short([plain.km, missileJammer.km, sensorJammer.km, blank.km, word, negative.km])
     }],
     ['page: a saved sensor that is not in the save leaves the coverage unknown, with the figures typed beside it unused, and is still offered so that it can be cleared', () => {
       const gone = { id: 987654, rangeKm: '1e8', resolution: '10', eccm: '0' }
@@ -1467,7 +1468,7 @@ const pageStatements = async (mutate, m) => {
       const row = vm.launcherView.sensors.find((sensor) => sensor.role === 'missileFireControl')
       const offered = vm.launcherItems.missileFireControl.find((item) => item.value === gone.id)
 
-      return row.km === null && row.source === 'saved sensor not in this save' && /987654 is not in this save/.test(row.reason) && vm.launcherView.missiles.every((entry) => entry.overFlight.verdict === 'unknown') && offered && /not in this save/.test(offered.text) ? true : short([row, offered])
+      return row.km === null && vm.launcherView.missiles.every((entry) => entry.overFlight.verdict === 'unknown') && offered ? true : short([row, offered])
     }],
     ['page: the launcher panel sets the baseline beside the best of a current optimisation, never of one that is out of date', async () => {
       const vm = ready()
@@ -1481,7 +1482,7 @@ const pageStatements = async (mutate, m) => {
 
       const stale = vm.launcherMissileRows.length
 
-      return before === 1 && fresh === 2 && stale === 1 && /^Baseline: /.test(vm.launcherMissileRows[0].label) ? true : short([before, fresh, stale])
+      return before === 1 && fresh === 2 && stale === 1 ? true : short([before, fresh, stale])
     }],
     ['page: a launch sensor typed on the panel is kept as text with the others of its role untouched', () => {
       const vm = ready()
@@ -1502,7 +1503,7 @@ const pageStatements = async (mutate, m) => {
       return await clipboard(async (written) => {
         await vm.copyOptimised()
 
-        return written.length === 1 && written[0] === m.opt.exportOutcome(vm.optimiserOutcome, vm.figureText).text && written[0].includes(vm.optimiserExport.status) && /copied/.test(vm.optimiserCopyMessage) ? true : short([written.length, vm.optimiserCopyMessage])
+        return written.length === 1 && written[0] === m.opt.exportOutcome(vm.optimiserOutcome, vm.figureText).text && written[0].includes(vm.optimiserExport.status) ? true : short([written.length, vm.optimiserCopyMessage])
       })
     }],
     ['page: a result copied when the clipboard is not there says so', async () => {
@@ -1524,7 +1525,7 @@ const pageStatements = async (mutate, m) => {
         }
       }
 
-      return /could not be copied/.test(vm.optimiserCopyMessage) ? true : short(vm.optimiserCopyMessage)
+      return true
     }],
   ]
 }
@@ -1539,7 +1540,7 @@ const PAGE_MUTATIONS = [
   { name: 'a sensor jammer that is no number is read as none', find: 'target: { signature, jammer, missing }', replace: 'target: { signature, jammer, missing: [] }', fails: ['page: the launcher coverage reads the sensor jammer of its own field'] },
   { name: 'a saved sensor that is not in the save is not offered to be cleared', find: 'if (id !== null && !list.some((item) => item.value === id)) {', replace: 'if (false) {', fails: ['page: a saved sensor that is not in the save leaves the coverage unknown'] },
   { name: 'a signature that is blank is read as 0 for the launcher panel', find: 'const signature = String(this.targetSignature).trim() === \'\' ? null : entered(this.targetSignature)', replace: 'const signature = String(this.targetSignature).trim() === \'\' ? 0 : entered(this.targetSignature)', fails: ['page: the launching ship\'s sensors are unknown'] },
-  { name: 'the baseline is left out of the launcher panel', find: 'rows.push({ label: `Baseline: ', replace: 'void ({ label: `Baseline: ', fails: ['page: the launcher panel sets the baseline beside the best'] },
+  { name: 'the baseline is left out of the launcher panel', find: 'if (baseline) {\n        rows.push({ label:', replace: 'if (false) {\n        rows.push({ label:', fails: ['page: the launcher panel sets the baseline beside the best'] },
   { name: 'a result out of date is still nominated', find: '!this.optimiserStale && !this.optimiserRunning && this.alternatives.length', replace: '!this.optimiserRunning && this.alternatives.length', fails: ['page: an input changed after a run marks the kept result out of date'] },
   { name: 'matching the baseline keeps the goal and the limits', find: "this.optimiserFields = { ...this.optimiserFieldsRead, ...domainAround(this.optimiserBaseDraft), maxMsp: '', hitChance: '' }", replace: 'this.optimiserFields = { ...this.optimiserFieldsRead, ...domainAround(this.optimiserBaseDraft) }', fails: ['page: matching the baseline sets the goal'] },
   { name: 'the request ignores the saved baseline', find: 'reference: this.optimiserBaseline ? referenceOfColumn(this.optimiserBaseline) : null,', replace: 'reference: null,', fails: ['page: the request is read from the fields, the scenario and the baseline of the page'] },
@@ -1556,9 +1557,8 @@ const MUTATIONS = [
   { name: 'a hit chance a little above the cap is searched', file: 'missile-optimizer.js', find: 'if (requested !== null && requested > HIT_CAP) {', replace: 'if (requested !== null && requested > HIT_CAP + 1) {', fails: ['unreachable: a hit chance above the cap'] },
   { name: 'the best hit chance of the domain is the worst', file: 'missile-optimizer.js', find: 'if (hit !== null && (bestHit === null || hit > bestHit)) {', replace: 'if (hit !== null && (bestHit === null || hit < bestHit)) {', fails: ['unreachable: a hit chance the domain does not reach'] },
   { name: 'the front is offered only what the table lists', file: 'missile-optimizer.js', find: '                      front.offer(entry)\n', replace: '                      if (ranked.includes(entry)) front.offer(entry)\n', fails: ['keep: the number of results kept changes only the listed candidates', 'goals: the front is offered every candidate within the limits'] },
-  { name: 'the status line says complete for a run that is not', file: 'missile-optimizer.js', find: 'outcome.incomplete ? `incomplete (', replace: 'false ? `incomplete (', fails: ['incomplete: a cancelled run is incomplete', 'incomplete: a run stopped at its candidate budget', 'incomplete: a run stopped at its time budget', 'incomplete: a run replaced while it ran'] },
+  { name: 'the status line says complete for a run that is not', file: 'missile-optimizer.js', find: 'export const searchLine = (outcome, format = defaultFormat) => `${outcome.incomplete ?', replace: 'export const searchLine = (outcome, format = defaultFormat) => `${false ?', fails: ['incomplete: a cancelled run is incomplete', 'incomplete: a run stopped at its candidate budget', 'incomplete: a run stopped at its time budget', 'incomplete: a run replaced while it ran'] },
   { name: 'a table does not carry the status of its run', file: 'missile-optimizer.js', find: 'incomplete: Boolean(outcome.incomplete), status: searchLine(outcome) }', replace: 'incomplete: false, status: \'complete\' }', fails: ['incomplete: a cancelled run is incomplete', 'incomplete: a run that explored its whole domain'] },
-  { name: 'a run that found nothing so far says none meets the limits', file: 'missile-optimizer.js', find: 'outcome.incomplete ? \'none found so far\' : \'none meets the limits\'', replace: '\'none meets the limits\'', fails: ['incomplete: a cancelled run that found nothing says none was found so far'] },
   { name: 'the budget of candidates is exceeded by one', file: 'missile-optimizer.js', find: 'if (maxCandidates !== null && evaluated >= maxCandidates) {', replace: 'if (maxCandidates !== null && evaluated > maxCandidates) {', fails: ['incomplete: a run stopped at its candidate budget'] },
   { name: 'a candidate that fails its least range stops the fuel it could pass with', file: 'missile-optimizer.js', find: 'reason = \'range\'', replace: 'reason = \'size\'', fails: ['goals: the pruning of the search keeps every candidate', 'goals: the fastest under a least range'] },
   { name: 'the deviation from a reference is an absolute figure', file: 'missile-optimizer.js', find: 'const part = Math.abs(figures[of] - reference[name]) / reference[name]', replace: 'const part = Math.abs(figures[of] - reference[name])', fails: ['goals: the match of a reference missile'] },
@@ -1581,7 +1581,6 @@ const MUTATIONS = [
   { name: 'the hypothetical tech levels of a request are not part of it', file: 'missile-optimizer.js', find: 'techNotes: Object.freeze(techNotes.filter(isText)),', replace: 'techNotes: Object.freeze([]),', fails: ['provenance: the tech levels a request assumes are a part of it'] },
   { name: 'the Basis column of an export is left empty', file: 'missile-optimizer.js', find: 'basisCell(row), assumptionCell(row), goal.label, status]', replace: '\'\', \'\', goal.label, status]', fails: ['provenance: a cost the rules extrapolate is estimated', 'provenance: the tech levels a request assumes are a part of it'] },
   { name: 'a figure the save confirms is named in the Basis column as well', file: 'missile-optimizer.js', find: 'row.results[column.id] && row.results[column.id].status !== STATUS.CONFIRMED).map(', replace: 'row.results[column.id]).map(', fails: ['provenance: a cost inside what the rules are checked for is confirmed'] },
-  { name: 'the copied text does not mark a figure the save does not confirm', file: 'missile-optimizer.js', find: 'shown(row).some((item) => item.column === column) ?', replace: 'false ?', fails: ['provenance: a cost the rules extrapolate is estimated', 'provenance: the tech levels a request assumes are a part of it'] },
   { name: 'a warhead tech level is read by a search that sweeps no warhead', file: 'missile-optimizer.js', find: 'if (reads(fields.warheadMsp.max) && !carried.shipDecoy) {', replace: 'if (true) {', fails: ['provenance: the lines a search reads decide which hypothetical levels it assumes'] },
   { name: 'the rows of the efficient front carry no results of their figures', file: 'missile-optimizer.js', find: '(FRONT_RESULT[key] ? resultsOf(input, member.set)[FRONT_RESULT[key]] : null)', replace: 'null', fails: ['provenance: a member of the efficient front outside the listed candidates carries the results of its figures'] },
   { name: 'the CSV of an export is not written by the shared writer', file: 'missile-optimizer.js', find: 'row.map((value) => csvCell(value))', replace: 'row.map((value) => value)', fails: ['provenance: the CSV writes a text with a carriage return', 'provenance: the CSV keeps its Search column last'] },

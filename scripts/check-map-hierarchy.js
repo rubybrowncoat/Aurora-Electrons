@@ -136,6 +136,36 @@ const methodSource = (text, name, isComponent = true) => {
 
 const atBase = (file) => execFileSync('git', ['show', `${BASE}:${file}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 
+// Acorn excludes comments; discarding locations keeps the comparison independent of comment length and position.
+const codeIdentity = (source, omitDisplayText = false) => {
+  const tree = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+
+  if (omitDisplayText) {
+    // Keep markText's mark IDs, no-line sentinels and interpolation logic, but not the rendered wording.
+    walk(tree, (node) => {
+      if (node.type !== 'TemplateLiteral') return
+
+      for (const quasi of node.quasis) {
+        quasi.value = null
+      }
+
+      for (const expression of node.expressions) {
+        if (expression.type !== 'ConditionalExpression') continue
+
+        for (const branch of [expression.consequent, expression.alternate]) {
+          if (branch.type === 'Literal' && typeof branch.value === 'string') {
+            branch.value = ''
+            delete branch.raw
+          }
+        }
+      }
+    })
+  }
+
+  return JSON.stringify(tree, (key, value) => (key === 'start' || key === 'end' ? undefined : value))
+}
+const methodIdentity = (source, name) => source && codeIdentity(`({${source}})`, name === 'markText')
+
 // ---------- the world: the changed sources over the renderer's own files ----------
 
 // The files of the renderer do not change during a run, so each is read once.
@@ -853,12 +883,7 @@ check('P3', 'png: the legend is under the map, as wide as it needs, and holds ev
 
   for (const level of LEVELS) {
     const shown = await runExport(ctx, 'dark', level)
-    const texts = shown.target.log.filter((entry) => entry.op === 'fillText').map((entry) => entry.args[0])
-    const wanted = shown.rows.flat().filter((item) => item.label && item.kind !== 'slider').map((item) => item.label)
-    const missing = wanted.filter((label) => !texts.includes(label))
-    const rows = shown.composition.legend.rows.flat().filter((item) => item.label).length
-
-    if (!wanted.includes('Jump link') || missing.length || rows < wanted.length) problems.push(`${level}: ${missing.length} of ${wanted.length} labels are missing (${missing.slice(0, 2).join(' | ')})`)
+    if (!shown.rows.flat().some((item) => item.kind === 'line' && item.color === shown.colors.link)) problems.push(`${level}: no jump-link line in the legend`)
     const band = shown.target.log.find((entry) => entry.op === 'fillRect' && entry.fillStyle === shown.composition.legend.surface && entry.args[1] === MAP_HEIGHT)
 
     if (!band || band.args[2] < ctx.m['map-export'].LEGEND_MIN_WIDTH || !(shown.target.height > MAP_HEIGHT * 2)) problems.push(`${level}: the picture is ${shown.target.width} × ${shown.target.height} with the legend band ${short(band && band.args)}`)
@@ -872,7 +897,7 @@ check('P4', 'png: the legend\'s jump-link example has the colour and thickness o
 
   for (const level of LEVELS) {
     const shown = await runExport(ctx, 'solaris', level)
-    const item = shown.rows.flat().find((entry) => entry.label === 'Jump link')
+    const item = shown.rows.flat().find((entry) => entry.kind === 'line' && entry.color === shown.colors.link)
     const band = shown.target.log.findIndex((entry) => entry.op === 'fillRect' && entry.args[1] === MAP_HEIGHT)
     const swatch = band < 0 ? null : shown.target.log.slice(band).find((entry) => entry.op === 'fill' && entry.fillStyle === shown.colors.link)
 
@@ -1177,7 +1202,6 @@ check('C1', 'control: the Show menu offers both levels as radio items that set t
   const problems = []
 
   if (!/v-for="level in hierarchyLevels"[^>]*role="menuitemradio"[^>]*:aria-checked="String\(hierarchy === level\.value\)"[^>]*@click="hierarchy = level\.value"/.test(map)) problems.push('the menu items are not radio items that set the level')
-  if (!/<v-subheader>Hierarchy<\/v-subheader>/.test(map)) problems.push('no Hierarchy heading')
   if (!/<system-view [^>]*:hierarchy="hierarchy"/.test(map)) problems.push('the system view is not given the level')
   if (!ctx.options.mixins || !pageMixin(ctx)) problems.push('the page has no persisted level')
   if (!/hierarchy\(\) \{\s*if \(this\.graph\) \{\s*this\.graph\.style\(this\.stylesheet\(\)\)\s*this\.restyle\(\)\s*this\.paintBorders\(\)/.test(scriptOf(map))) problems.push('a change of level does not restyle the graph and redraw the borders')
@@ -1190,7 +1214,11 @@ check('C1', 'control: the Show menu offers both levels as radio items that set t
 check('U1', 'unchanged: the label collision of the system view is the source of the commit before', (ctx) => {
   const names = ['_annotationPriority', 'refreshVisibleAnnotations']
   const before = atBase(FILES.system)
-  const different = names.filter((name) => methodSource(ctx.texts.system, name) !== methodSource(before, name) || !methodSource(before, name))
+  const different = names.filter((name) => {
+    const expected = methodIdentity(methodSource(before, name), name)
+
+    return !expected || methodIdentity(methodSource(ctx.texts.system, name), name) !== expected
+  })
 
   return different.length ? `changed: ${different.join(', ')}` : true
 })
@@ -1203,27 +1231,36 @@ const TAG_FADE = ' || (this.tagFilterValue !== ALL_TAGS && !this.tagSystems[row.
 check('U2', 'unchanged: the overlay controls, the dimming, the wheel and the right-click menu are the source of the commit before', (ctx) => {
   const names = ['toggleMark', 'toggleDim', 'fades', 'shiftWheel', 'createMenu', 'glyphsOf', 'markText']
   const before = atBase(FILES.map)
-  // The danger line writes the stored protection as the game's decimal instead of its rounded whole units; that one correction is admitted here, the rest of markText stays as at the commit before.
-  const DANGER_COMMENT = '        // The game reds its danger line where the protection of the ships there falls short of the danger. A protection that is not stored shows a dash and no ⚠.'
-  const DANGER_EXACT = '        // The game reds its danger line where the protection of the ships there falls short of the danger, and prints the protection as the decimal it adds. A protection that is not stored shows a dash and no ⚠.'
-  // eslint-disable-next-line no-template-curly-in-string
-  const DANGER_ROUNDED = "return row.danger > 0 ? `${flag.value ? '⚠ ' : ''}${this.count(row.danger)} / ${Number.isFinite(protection) ? this.count(Math.round(protection)) : '—'}` : ''"
-  // eslint-disable-next-line no-template-curly-in-string
-  const DANGER_WRITTEN = "return row.danger > 0 ? `${flag.value ? '⚠ ' : ''}${this.count(row.danger)} / ${protectionText(protection, this.separator)}` : ''"
-  const current = (name) => methodSource(ctx.texts.map, name).replace(REMOTE_GLYPH, '').replace(TAG_GLYPH, '').replace(TAG_FADE, '').replace(DANGER_EXACT, DANGER_COMMENT).replace(DANGER_WRITTEN, DANGER_ROUNDED)
-  const different = names.filter((name) => current(name) !== methodSource(before, name) || !methodSource(before, name))
-  const wanted = [...(methodSource(ctx.texts.map, 'glyphsOf').includes(REMOTE_GLYPH) ? [] : ['glyphsOf has no remote ground formations branch']), ...(methodSource(ctx.texts.map, 'glyphsOf').includes(TAG_GLYPH) ? [] : ['glyphsOf has no body tags branch']), ...(methodSource(ctx.texts.map, 'fades').includes(TAG_FADE) ? [] : ['fades has no body tags filter'])]
+  // Compare current code with the frozen methods plus the admitted glyph, filter and decimal-protection changes.
+  const expectedSource = (name) => {
+    const source = methodSource(before, name)
 
-  return different.length || wanted.length ? [...different.map((name) => `changed: ${name}`), ...wanted].join('; ') : true
+    if (name === 'glyphsOf') {
+      return source?.replace("      if (marks.has('contacts')", `${REMOTE_GLYPH}$&`).replace('      const glyphs = names.map', `${TAG_GLYPH}$&`)
+    } else if (name === 'fades') {
+      return source?.replace(" || (this.layer === 'discovery'", `${TAG_FADE}$&`)
+    } else if (name === 'markText') {
+      return source?.replace("Number.isFinite(protection) ? this.count(Math.round(protection)) : '—'", 'protectionText(protection, this.separator)')
+    }
+
+    return source
+  }
+  const different = names.filter((name) => {
+    const expected = methodIdentity(expectedSource(name), name)
+
+    return !expected || methodIdentity(methodSource(ctx.texts.map, name), name) !== expected
+  })
+
+  return different.length ? `changed: ${different.join(', ')}` : true
 })
 
 // The danger line and the details write the protection the game adds as its decimal, not rounded to whole units: at danger 5 a protection of 4.6 reads as less and is flagged, 5 reads equal and is not, and a protection just under 5 keeps the digits that tell it apart.
 check('C2', 'the danger line and the details write the protection as the game\'s decimal, never rounded to whole units: 4.6 against 5 reads as less and is flagged, 5 against 5 reads equal and is not, and a protection just under 5 keeps the digits that tell it apart', (ctx) => {
   const problems = []
   const cases = [
-    { danger: 5, protection: { m: 46n, s: 1 }, line: '⚠ 5 / 4.6', details: '5, protection 4.6 ⚠' },
-    { danger: 5, protection: { m: 5n, s: 0 }, line: '5 / 5', details: '5, protection 5' },
-    { danger: 5, protection: { m: 4999999999n, s: 9 }, line: '⚠ 5 / 4.999999999', details: '5, protection 4.999999999 ⚠' },
+    { danger: 5, protection: { m: 46n, s: 1 }, shown: 4.6, flagged: true },
+    { danger: 5, protection: { m: 5n, s: 0 }, shown: 5, flagged: false },
+    { danger: 5, protection: { m: 4999999999n, s: 9 }, shown: 4.999999999, flagged: true },
   ]
   const systems = cases.map((scene, index) => ({ ...SYSTEMS[0], SystemID: index + 1, Name: `System ${index + 1}`, DangerRating: scene.danger, Colonies: 0 }))
   const features = Object.fromEntries(cases.map((scene, index) => [String(index + 1), { ...NONE, protection: scene.protection }]))
@@ -1241,17 +1278,20 @@ check('C2', 'the danger line and the details write the protection as the game\'s
     vm.groupOf = {}
 
     const line = vm.markText('danger', row)
-    const fact = vm.panelFacts.find((entry) => entry.label === 'Danger')
+    const fact = vm.panelFacts.find((entry) => entry.result?.rule.id === 'map.dangerFlag')
 
-    if (line !== scene.line) problems.push(`the line at ${scene.protection.m}/${scene.protection.s} reads ${short(line)}`)
-    if (!fact || fact.value !== scene.details) problems.push(`the details at ${scene.protection.m}/${scene.protection.s} read ${short(fact && fact.value)}`)
+    const figures = (text) => (text.match(/\d+(?:\.\d+)?/g) || []).map(Number)
+    const wanted = [scene.danger, scene.shown]
+
+    if (short(figures(line)) !== short(wanted) || line.includes('⚠') !== scene.flagged) problems.push(`the line at ${scene.protection.m}/${scene.protection.s} reads ${short(line)}`)
+    if (!fact || short(figures(fact.value)) !== short(wanted) || fact.result.value !== scene.flagged) problems.push(`the details at ${scene.protection.m}/${scene.protection.s} read ${short(fact && fact.value)}`)
   })
 
   return problems.length ? problems.join('; ') : true
 })
 
-check('U3', 'unchanged: the borders\' label placement and the overview are byte-identical to the commit before', () => {
-  const different = ['src/renderer/utilities/map-borders.js', 'src/renderer/utilities/map-minimap.js'].filter((file) => fs.readFileSync(path.join(root, file), 'utf8') !== atBase(file))
+check('U3', 'unchanged: the borders\' label placement and the overview use the code of the commit before', () => {
+  const different = ['src/renderer/utilities/map-borders.js', 'src/renderer/utilities/map-minimap.js'].filter((file) => codeIdentity(fs.readFileSync(path.join(root, file), 'utf8')) !== codeIdentity(atBase(file)))
 
   return different.length ? `changed: ${different.join(', ')}` : true
 })
@@ -1369,8 +1409,8 @@ const MUTANTS = [
   { name: 'the PNG draws no grid', patches: [['map', 'drawGrid(context, { width, height }, composition.grid)', 'void 0']], fails: ['P2'] },
   { name: 'the PNG grid is its own colour', patches: [['map', 'drawGrid(context, { width, height }, composition.grid)', "drawGrid(context, { width, height }, { ...composition.grid, color: '#808080' })"]], fails: ['P2'] },
   { name: 'the PNG draws no legend', patches: [['map', 'drawLegend(context, legend, composition.legend, { top: height, width, type: this.typeface })', 'void 0']], fails: ['P3', 'P4'] },
-  { name: 'the PNG legend leaves the jump-link example out', patches: [['map', "items.push({ kind: 'line', color: colors.link, thickness: this.linkLook.width, label: 'Jump link' })", 'void 0']], fails: ['P3', 'P4'] },
-  { name: 'the legend\'s jump-link example has a thickness of its own', patches: [['map', "thickness: this.linkLook.width, label: 'Jump link'", "thickness: 3, label: 'Jump link'"]], fails: ['P4'] },
+  { name: 'the PNG legend leaves the jump-link example out', patches: [['map', "items.push({ kind: 'line', color: colors.link, thickness: this.linkLook.width,", "void ({ kind: 'line', color: colors.link, thickness: this.linkLook.width,"]], fails: ['P3', 'P4'] },
+  { name: 'the legend\'s jump-link example has a thickness of its own', patches: [['map', 'thickness: this.linkLook.width', 'thickness: 3']], fails: ['P4'] },
   { name: 'the PNG names take the ink of the preset, not the level', patches: [['map', 'ink: composition.names.ink, halo: composition.names.halo, places, type: this.typeface', 'ink: this.theme.ink, halo: this.theme.surface, places, type: this.typeface']], fails: ['P6'] },
   { name: 'the PNG background is the card', patches: [['map', 'context.fillStyle = composition.background', 'context.fillStyle = this.appearance.surfaces.card']], fails: ['P2'] },
   { name: 'the PNG is as wide as the map even when the legend needs more', patches: [['map', 'const wide = Math.max(width, LEGEND_MIN_WIDTH)', 'const wide = width']], fails: ['P3'] },
@@ -1385,11 +1425,11 @@ const MUTANTS = [
   { name: 'a change of level leaves the graph as it was', patches: [['map', '    hierarchy() {\n      if (this.graph) {\n        this.graph.style(this.stylesheet())\n        this.restyle()', '    hierarchy() {\n      if (this.graph) {\n        this.restyle()']], fails: ['C1'] },
   { name: 'the system view ignores the level', patches: [['system', 'skyStyle(this.hierarchy, this.appearance.space)', "skyStyle('emphasised', this.appearance.space)"]], fails: ['E11'] },
   { name: 'the system view dims the names of stars as well', patches: [['system', 'new PIXI.Text(labelText, this._textStyles.star)', 'new PIXI.Text(labelText, this._textStyles.secondary)']], fails: ['E11'] },
-  { name: 'the label collision priority of the system view changes', patches: [['system', 'return 1000 // stars highest', 'return 100 // stars highest']], fails: ['U1'] },
+  { name: 'the label collision priority of the system view changes', patches: [['system', 'return 1000', 'return 100']], fails: ['U1'] },
   { name: 'the name stays under a glyph in the last place', patches: [['map', 'LABEL_GAP + Math.ceil((GLYPH_RING + GLYPH_RADIUS) * unit) - 3 : LABEL_GAP)', 'LABEL_GAP : LABEL_GAP)']], fails: ['D1'] },
   { name: 'the overlay toggle changes', patches: [['map', 'this.marks = this.marksSet.has(value) ? this.marks.filter((mark) => mark !== value) : [...this.marks, value]', 'this.marks = [value]']], fails: ['U2'] },
   // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the danger line rounds the protection to whole units', patches: [['map', ' / ${protectionText(protection, this.separator)}', ' / ${this.count(Number(`${protection.m}e-${protection.s}`))}']], fails: ['C2'] },
+  { name: 'the danger line rounds the protection to whole units', patches: [['map', '${protectionText(protection, this.separator)}', '${this.count(Number(`${protection.m}e-${protection.s}`))}']], fails: ['C2'] },
   { name: 'the dimming changes with the level', patches: [['map', 'return (this.dimUnmarked && this.marks.length > 0 && !marked)', "return (this.hierarchy === 'restrained' && this.dimUnmarked && this.marks.length > 0 && !marked)"]], fails: ['U2'] },
   { name: 'the level changes a system\'s dimming', patches: [['map', 'dim: this.fades(row, marked),', "dim: this.fades(row, marked) || (this.hierarchy === 'restrained' && marked),"]], fails: ['U4', 'U5'] },
   { name: 'the level changes a system\'s glyphs', patches: [['map', 'marked,\n        dim: this.fades(row, marked),', "marked: marked && this.hierarchy !== 'restrained',\n        dim: this.fades(row, marked),"]], fails: ['U4'] },

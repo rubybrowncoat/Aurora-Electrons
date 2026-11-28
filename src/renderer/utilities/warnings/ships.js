@@ -107,7 +107,7 @@ export const checks = checksOf([
     rule: 'A ship has fewer crew aboard than its class needs, so its holds and its survey, harvester, orbital mining, maintenance, salvage, terraforming and stabilisation modules work at the share aboard (estimates read from the game\'s rules; over-crewing adds nothing). Morale and crew grade are separate, and a class with no morale check still loses this throughput; replacement crew joins at a colony of strictly over a million surface and orbital residents.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent', 'FCT_DamagedComponent', 'population.orbitalCensus total population bounds'],
       note: 'The crew aboard and the class crew are stored values; what a shortfall slows is read from the game\'s rules, with no saved game showing a short-crewed ship doing it, so the effects are not checked against stored data. A ship whose crew aboard or class crew is not stored is listed apart, as not evaluated.',
       assumptions: ['A shortfall slows a ship\'s holds and modules at the share of the class crew aboard.'],
@@ -137,7 +137,14 @@ export const checks = checksOf([
         loadOrbitalCensus(ctx.database, { GameID, RaceID }),
       ])
 
-      const linesByShip = lines.reduce((byShip, line) => ({ ...byShip, [line.ShipID]: [...(byShip[line.ShipID] || []), line] }), {})
+      const linesByShip = {}
+      for (const line of lines) {
+        if (linesByShip[line.ShipID]) {
+          linesByShip[line.ShipID].push(line)
+        } else {
+          linesByShip[line.ShipID] = [line]
+        }
+      }
       const replacements = colonies.map((colony) => {
         const population = census.get(colony.PopulationID)
         const total = population && population.totalPopulation
@@ -175,7 +182,7 @@ export const checks = checksOf([
     rule: 'A ship has one or more damaged components; the cost is the maintenance supplies repairing all of them takes.',
     evidence: {
       verification: 'confirmed',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['FCT_DamagedComponent.Number', 'FCT_ShipDesignComponents.Cost', 'FCT_Ship.ShippingLineID'],
       note: 'A presence check on stored rows: a ship with a damaged component row. The repair cost is twice the stored component cost for every damaged instance of the type (the stored count); a count or a cost not stored shows a dash. A ship whose shipping line is not stored is listed apart, as not evaluated.',
     },

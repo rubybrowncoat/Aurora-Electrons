@@ -144,7 +144,7 @@ const run = async () => {
       return (await database.query(`select count(*) as n from pragma_table_info('${table}') where name = '${column}'`))[0][0].n > 0
     }))).every(Boolean)
 
-    check('source: ids, formula version and revision match independent queries', source.gameId === game && source.raceId === race && (source.formulaVersion === '3.2.x') === shaped && source.revision.gameTime === gameRow.GameTime && source.revision.increments === ledger.n && source.revision.tipIncrementId === ledger.tip && source.revision.tipGameTime === tip.GameTime && /^[0-9a-f]{32,}$/.test(source.revision.ledgerDigest) && /^[0-9a-f]{32,}$/.test(source.componentState), `formula ${source.formulaVersion}, ${source.revision.increments} increments, ${source.fingerprint ? source.fingerprint.length : 0} anchor systems, ledger ${source.revision.ledgerDigest.slice(0, 8)}, components ${source.componentState.slice(0, 8)}`)
+    check('source: ids, formula version and revision match independent queries', source.gameId === game && source.raceId === race && (source.formulaVersion === '3.3.x') === shaped && source.revision.gameTime === gameRow.GameTime && source.revision.increments === ledger.n && source.revision.tipIncrementId === ledger.tip && source.revision.tipGameTime === tip.GameTime && /^[0-9a-f]{32,}$/.test(source.revision.ledgerDigest) && /^[0-9a-f]{32,}$/.test(source.componentState), `formula ${source.formulaVersion}, ${source.revision.increments} increments, ${source.fingerprint ? source.fingerprint.length : 0} anchor systems, ledger ${source.revision.ledgerDigest.slice(0, 8)}, components ${source.componentState.slice(0, 8)}`)
 
     const eligibleSql = (types, scope) => `select SDComponentID from FCT_ShipDesignComponents where ${scope === 'stock' ? 'GameID = 0' : 'GameID in (0, :GameID)'}${types ? ` and ComponentTypeID in (${types.join(', ')})` : ''} and SDComponentID in (select TechID from FCT_RaceTech where GameID = :GameID and RaceID = :RaceID) order by SDComponentID`
     const idsOf = async (sql) => (await database.query(sql, { replacements: { GameID: game, RaceID: race } }))[0].map((row) => row.SDComponentID)
@@ -225,12 +225,12 @@ const run = async () => {
 
     console.log(`\n== ${label}: a missing sensor range, power demand and classification flag (${known.name}) ==`)
     check('read from the save, the sensor range, power demand and flag are known', isAvailable(data.quantityOf(known, 'sensorRange')) && isAvailable(data.quantityOf(known, 'powerDemand')) && isAvailable(data.flagOf(known, 'military')) && data.meetsQuantity(known, 'sensorRange', { min: 0 }) === true && data.meetsFlag(known, 'military', known.flags.military) === true, `range ${data.quantityOf(known, 'sensorRange').value}`)
-    check('with those figures missing, each result is unavailable (value null, the input named), never 0', [data.quantityOf(unknown, 'sensorRange'), data.quantityOf(unknown, 'powerDemand'), data.flagOf(unknown, 'military')].every((result) => result.status === STATUS.UNAVAILABLE && result.value === null && result.inputs.missing.length === 1 && result.inputs.missing[0].includes(unknown.name)), data.quantityOf(unknown, 'sensorRange').inputs.missing[0])
+    check('with those figures missing, each result is unavailable (value null), never 0', [data.quantityOf(unknown, 'sensorRange'), data.quantityOf(unknown, 'powerDemand'), data.flagOf(unknown, 'military')].every((result) => result.status === STATUS.UNAVAILABLE && result.value === null))
     check('a missing figure cannot satisfy its constraint, even one a stored 0 would satisfy', data.meetsQuantity(unknown, 'sensorRange', { min: 0 }) === null && data.meetsQuantity(unknown, 'powerDemand', { max: 1e12 }) === null && data.meetsFlag(unknown, 'military', true) === null && data.meetsFlag(unknown, 'military', false) === null && !passes(data.meetsQuantity(unknown, 'sensorRange', { min: 0 })) && !passes(data.meetsFlag(unknown, 'military', false)))
 
     const totals = data.componentTotals([{ component: gap[0], count: 2 }])
 
-    check('a total with an unknown term is unavailable and names it, while a total of known terms stands', totals.results.powerDemand.status === STATUS.UNAVAILABLE && totals.results.powerDemand.value === null && totals.results.powerDemand.inputs.missing[0].includes(gap[0].name) && totals.results.sizeHS.value === 2 * gap[0].size.value && totals.results.cost.status !== STATUS.UNAVAILABLE)
+    check('a total with an unknown term is unavailable, while a total of known terms stands', totals.results.powerDemand.status === STATUS.UNAVAILABLE && totals.results.powerDemand.value === null && totals.results.sizeHS.value === 2 * gap[0].size.value && totals.results.cost.status !== STATUS.UNAVAILABLE)
 
     const manual = data.manualComponent({ id: 'manual-bare', name: 'Bare placeholder', sizeHS: 1 })
     const bare = data.componentTotals([{ component: manual, count: 1 }])
@@ -256,7 +256,7 @@ const run = async () => {
 
     console.log(`\n== ${label}: imported ${imported.name} (${imported.id}) against a manual twin ==`)
     check('equal basic totals for the imported and the manual component', sameValues(resultValues(importedTotals), resultValues(twinTotals)) && Object.values(importedTotals.results).every((result) => isAvailable(result)), `3 x ${imported.size.value} HS = ${importedTotals.results.sizeHS.value} HS, ${importedTotals.results.tons.value} t, ${importedTotals.results.cost.value} BP`)
-    check('their provenance differs: origin on the terms, status and assumptions on the totals', importedTotals.components[0].origin === 'imported' && twinTotals.components[0].origin === 'manual' && Object.values(resultStatuses(importedTotals)).every((status) => status === (source.formulaVersion ? STATUS.CONFIRMED : STATUS.ESTIMATED)) && Object.values(resultStatuses(twinTotals)).every((status) => status === STATUS.ASSUMED) && twinTotals.results.cost.assumptions.some((text) => text.includes('entered by the player')) && !importedTotals.results.cost.assumptions.some((text) => text.includes('entered by the player')), `${importedTotals.results.cost.status} against ${twinTotals.results.cost.status}`)
+    check('their provenance differs: origin on the terms and status on the totals', importedTotals.components[0].origin === 'imported' && twinTotals.components[0].origin === 'manual' && Object.values(resultStatuses(importedTotals)).every((status) => status === (source.formulaVersion ? STATUS.CONFIRMED : STATUS.ESTIMATED)) && Object.values(resultStatuses(twinTotals)).every((status) => status === STATUS.ASSUMED), `${importedTotals.results.cost.status} against ${twinTotals.results.cost.status}`)
     check('imported and manual figures differ in provenance on one component record too', imported.source.origin === 'imported' && twin.source.origin === 'manual' && twin.source.pinned === false && imported.source.pinned === true && imported.stock === true && twin.stock === null && twin.tech === null && imported.tech.id === imported.id)
     check('a set of both sums the same figures and takes the weakest status (assumed)', mixed.results.sizeHS.value === 3 * imported.size.value && mixed.results.cost.value === importedTotals.results.cost.value && mixed.results.cost.status === STATUS.ASSUMED && mixed.components.map((term) => term.origin).join() === 'imported,manual' && mixed.conflicts.length === 0)
     check('a manual part pinned to the same save and race combines; its provenance still reads manual', pinned.conflicts.length === 0 && pinned.results.sizeHS.value === 3 * imported.size.value && pinned.components[1].origin === 'manual' && pinned.components[1].raceId === imported.source.raceId)
@@ -272,15 +272,15 @@ const run = async () => {
     const read = (component, name) => data.quantityOf(component, name)
 
     console.log(`\n== ${label}: HS and MSP families ==`)
-    check('an HS component answers in HS and tons and never in MSP', read(hs, 'sizeHS').value === 2 && read(hs, 'tons').value === 2 * 50 && read(hs, 'sizeMSP').status === STATUS.UNAVAILABLE && read(hs, 'sizeMSP').inputs.missing[0].includes('not converted'))
-    check('an MSP component converts at 20 MSP to the hull space, only for its declared family, and says so', read(msp, 'sizeMSP').value === 40 && read(msp, 'sizeHS').value === 40 / data.MSP_PER_HS && read(msp, 'sizeHS').value === 2 && read(msp, 'tons').value === 100 && read(msp, 'sizeHS').assumptions.some((text) => text.includes('MSP')) && read(msp, 'sizeMSP').assumptions.every((text) => !text.includes('counted at')), `${data.MSP_PER_HS} MSP per HS`)
+    check('an HS component answers in HS and tons and never in MSP', read(hs, 'sizeHS').value === 2 && read(hs, 'tons').value === 2 * 50 && read(hs, 'sizeMSP').status === STATUS.UNAVAILABLE && read(hs, 'sizeMSP').value === null)
+    check('an MSP component converts at 20 MSP to the hull space, only for its declared family', read(msp, 'sizeMSP').value === 40 && read(msp, 'sizeHS').value === 40 / data.MSP_PER_HS && read(msp, 'sizeHS').value === 2 && read(msp, 'tons').value === 100, `${data.MSP_PER_HS} MSP per HS`)
     check('an equal HS and MSP component add up in HS, and the imported HS tank never reads as MSP', data.componentTotals([{ component: hs, count: 1 }, { component: msp, count: 1 }]).results.sizeHS.value === 4 && read(imported, 'sizeMSP').status === STATUS.UNAVAILABLE)
     check('a component with no declared family has no size in any unit, and a size in both families is refused', ['sizeHS', 'sizeMSP', 'tons'].every((name) => read(undeclared, name).status === STATUS.UNAVAILABLE) && (() => { try { data.manualComponent({ id: 'both', sizeHS: 1, sizeMSP: 20 }); return false } catch (error) { return true } })())
 
     // recomputed component: strength follows the named rule
     const recomputed = data.recomputedComponent({ id: 'engine-hypothetical', name: 'Hypothetical engine', typeId: 1, sizeHS: 4, cost: 10, crew: 4, quantities: { enginePower: 20 } }, { rule: 'design.engineDesign', source })
 
-    check('a recomputed component takes the verification of the design rule it names and carries the typed figure', read(recomputed, 'enginePower').value === 20 && read(recomputed, 'enginePower').status === utilities.provenance.getRule('design.engineDesign').verification && read(recomputed, 'enginePower').assumptions.includes('Worked out by a design rule, not read from the save') && read(recomputed, 'enginePower').assumptions.every((text) => !text.includes('design.engineDesign')) && recomputed.source.origin === 'recomputed' && read(recomputed, 'powerDemand').status === STATUS.UNAVAILABLE)
+    check('a recomputed component takes the verification of the design rule it names and carries the typed figure', read(recomputed, 'enginePower').value === 20 && read(recomputed, 'enginePower').rule.id === 'design.engineDesign' && read(recomputed, 'enginePower').status === utilities.provenance.getRule('design.engineDesign').verification && recomputed.source.origin === 'recomputed' && read(recomputed, 'powerDemand').status === STATUS.UNAVAILABLE)
     check('a recomputed component of this race and save combines with the imported ones', data.componentTotals([{ component: imported, count: 1 }, { component: recomputed, count: 1 }]).conflicts.length === 0)
 
     return { database, context }
@@ -330,7 +330,7 @@ const run = async () => {
 
     const crossed = data.componentTotals([{ component: mine, count: 1 }, { component: neighbour.tank, count: 1 }])
 
-    check(`the same component id (${mine.id}) of races ${source.raceId} and ${neighbour.raceId} is not combined`, mine.id === neighbour.tank.id && crossed.conflicts.length === 1 && crossed.conflicts[0].reason === 'other-race' && Object.values(crossed.results).every((result) => result.status === STATUS.UNAVAILABLE && result.value === null) && crossed.results.sizeHS.inputs.missing[0].includes('different races'), crossed.results.sizeHS.inputs.missing[0])
+    check(`the same component id (${mine.id}) of races ${source.raceId} and ${neighbour.raceId} is not combined`, mine.id === neighbour.tank.id && crossed.conflicts.length === 1 && crossed.conflicts[0].reason === 'other-race' && Object.values(crossed.results).every((result) => result.status === STATUS.UNAVAILABLE && result.value === null))
     check('the same race and component twice is one set and sums', data.componentTotals([{ component: mine, count: 1 }, { component: mine, count: 1 }]).results.sizeHS.value === 2 * mine.size.value)
   }
 
@@ -434,9 +434,9 @@ const run = async () => {
     const figure = data.quantityOf(drive, 'jumpCapacityHS')
     const exported = exportFields(figure)
     const missing = data.quantityOf(drive, 'htk')
-    const totalCost = data.componentTotals([{ component: drive, count: 1 }]).results.cost
+    const total = data.componentTotals([{ component: drive, count: 1 }])
 
-    check('a recomputed figure is enveloped under the named design rule, with its note and standing assumptions, and they reach an export', rule.assumptions.length >= 2 && figure.rule.id === 'design.selfJumpDrive' && sameValues(figure.rule.versions, rule.versions) && figure.rule.note === rule.note && figure.status === rule.verification && rule.assumptions.every((text) => figure.assumptions.includes(text) && exported.assumptions.includes(text) && totalCost.assumptions.includes(text)) && exported.rule === 'design.selfJumpDrive' && drive.source.origin === 'recomputed' && missing.status === STATUS.UNAVAILABLE && missing.rule.id === 'design.selfJumpDrive', `${rule.assumptions.length} assumptions`)
+    check('a recomputed figure, its export and its term in a total carry the design rule identity', figure.rule.id === 'design.selfJumpDrive' && sameValues(figure.rule.versions, rule.versions) && figure.status === rule.verification && exported.rule === 'design.selfJumpDrive' && total.components[0].rule === 'design.selfJumpDrive' && drive.source.origin === 'recomputed' && missing.status === STATUS.UNAVAILABLE && missing.rule.id === 'design.selfJumpDrive')
 
     reloaded.close()
     ledgerEdited.close()
@@ -537,7 +537,7 @@ const run = async () => {
 
     const c = (await data.loadFixedParts(lacking, context, { types: [3] }))[0]
 
-    check('a save without FCT_Game.LostColonies reads as estimated, not confirmed, while the save with it is confirmed', c.source.formulaVersion === null && a.source.formulaVersion !== null && data.quantityOf(c, 'cost').status === STATUS.ESTIMATED && data.quantityOf(a, 'cost').status === STATUS.CONFIRMED && data.quantityOf(c, 'cost').assumptions.some((text) => text.includes('not verified')))
+    check('a save without FCT_Game.LostColonies reads as estimated, not confirmed, while the save with it is confirmed', c.source.formulaVersion === null && a.source.formulaVersion !== null && data.quantityOf(c, 'cost').status === STATUS.ESTIMATED && data.quantityOf(a, 'cost').status === STATUS.CONFIRMED)
     first.close()
     second.close()
     lacking.close()

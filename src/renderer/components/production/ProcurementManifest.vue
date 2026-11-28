@@ -7,10 +7,11 @@
         <v-btn small text :disabled="!exportable" aria-label="Copy the manifest as text" data-manifest-copy @click="copyText"><v-icon small left>mdi-content-copy</v-icon>Copy text</v-btn>
       </span>
     </div>
+    <section-guide topic="production.procurement" />
     <div v-if="!classes.length" class="pa-4 text--secondary">The race has no ship class to take components from.</div>
     <div v-else-if="!colonyItems.length" class="pa-4 text--secondary">The race has no colony the components could be needed at.</div>
     <template v-else>
-      <div class="manifest-form">
+      <div v-guide-anchor="'production.procurement.form'" class="manifest-form">
         <div v-for="(plan, index) in plans" :key="plan.id" class="manifest-line">
           <v-autocomplete :value="planClass(plan)" :items="classItems" item-text="text" item-value="id" :label="`Ship class ${index + 1}`" dense outlined hide-details style="max-width: 300px" @input="setPlanClass(plan, $event)" />
           <v-text-field :value="plan.hulls" label="Hulls" type="number" min="1" step="1" dense outlined hide-details :error="invalidPlans.includes(plan.id)" style="max-width: 110px" @input="setHulls(plan, $event)" />
@@ -31,17 +32,17 @@
           <div v-if="manifest.unknown.length" class="caption warning--text" data-manifest-unknown>Not known, and so not counted as supply: {{ manifest.unknown.join('; ') }}.</div>
           <div v-if="developmentText" class="caption text--secondary" data-manifest-projects>{{ developmentText }}.</div>
         </div>
-        <v-data-table :headers="headers" :items="manifest.rows" item-key="componentId" dense hide-default-footer :items-per-page="-1" no-data-text="The classes mount no component." data-manifest-rows>
+        <v-data-table v-guide-anchor="'production.procurement.rows'" :headers="headers" :items="manifest.rows" item-key="componentId" dense hide-default-footer :items-per-page="-1" no-data-text="The classes mount no component." data-manifest-rows>
           <template #[`item.name`]="{ item }">
             <div class="py-1 text-no-wrap">{{ item.name }}</div>
             <div class="caption text--secondary text-no-wrap">ID {{ item.componentId }} · {{ routeText(item) }}</div>
           </template>
           <template #[`item.needed`]="{ item }">{{ figure(item.needed) }}</template>
-          <template #[`item.local`]="{ item }">{{ figure(item.stock.local) }}<span v-if="item.stock.local === null" class="caption text--secondary" title="A stock row with no amount: the units in the other rows are known, the total is not"> ({{ figure(item.stock.known.local) }} known)</span></template>
-          <template #[`item.remote`]="{ item }">{{ figure(item.stock.remote) }}<span v-if="item.stock.remote === null" class="caption text--secondary" title="A stock row with no amount: the units in the other rows are known, the total is not"> ({{ figure(item.stock.known.remote) }} known)</span></template>
+          <template #[`item.local`]="{ item }">{{ figure(item.stock.local) }}<help-tooltip v-if="item.stock.local === null" prose="The save has no amount for some of this stock, so the total is not known; the figure in brackets is the part with an amount." dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.local) }} known)</span></template></help-tooltip></template>
+          <template #[`item.remote`]="{ item }">{{ figure(item.stock.remote) }}<help-tooltip v-if="item.stock.remote === null" prose="The save has no amount for some of this stock, so the total is not known; the figure in brackets is the part with an amount." dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> ({{ figure(item.stock.known.remote) }} known)</span></template></help-tooltip></template>
           <template #[`item.reserved`]="{ item }">
             <span>{{ figure(item.reserved.proven) }}</span>
-            <span v-if="item.reserved.unknown > 0" class="warning--text" :title="'Held back by a claim whose size is not known: the stock there beyond the proven reservations'"> + {{ figure(item.reserved.unknown) }} held</span>
+            <help-tooltip v-if="item.reserved.unknown > 0" prose="Held back by a claim whose size is not known: the stock there beyond the proven reservations" dedicated><template #activator="{ on, attrs }"><span class="warning--text" v-bind="attrs" v-on="on"> + {{ figure(item.reserved.unknown) }} held</span></template></help-tooltip>
           </template>
           <template #[`item.available`]="{ item }">{{ figure(item.available.local) }} here, {{ figure(item.available.remote) }} elsewhere</template>
           <template #[`item.queued`]="{ item }">
@@ -53,45 +54,48 @@
             <span :class="item.net > 0 ? 'error--text' : ''">{{ item.netBasis === 'at most' ? 'at most ' : '' }}{{ figure(item.net) }}</span>
           </template>
         </v-data-table>
-        <div class="px-4 pt-3 caption text--secondary">Transport to {{ manifest.target.name }}</div>
-        <v-data-table :headers="moveHeaders" :items="moveRows" item-key="key" dense hide-default-footer :items-per-page="-1" no-data-text="Nothing has to be moved." data-manifest-moves>
-          <template #[`item.units`]="{ item }">{{ figure(item.units) }}</template>
-          <template #[`item.tons`]="{ item }">{{ figure(item.tons) }}</template>
-          <template #[`item.stage`]="{ item }">{{ item.stage === 'queued' ? 'queued for manufacture there' : 'in stock' }}</template>
-          <template #[`item.system`]="{ item }">{{ item.systemName || '—' }}<span v-if="item.sameSystem === true" class="text--secondary"> · the same system</span></template>
-        </v-data-table>
-        <div class="px-4 pt-3 caption text--secondary">Manufacturing locations</div>
-        <v-data-table :headers="manufactureHeaders" :items="manufactureRows" item-key="key" dense hide-default-footer :items-per-page="-1" no-data-text="No component of the plans is queued for manufacture." data-manifest-manufacture>
-          <template #[`item.system`]="{ item }">{{ item.systemName || '—' }}<span v-if="item.sameSystem === true" class="text--secondary"> · the same system</span></template>
-          <template #[`item.state`]="{ item }">{{ item.state === 'paused' ? 'paused, not supply' : item.state === 'not known' ? 'pause not known, not supply' : 'queued' }}</template>
-          <template #[`item.units`]="{ item }">{{ item.incomplete ? 'not known' : figure(item.units) }}<span v-if="item.incomplete && item.units !== null" class="caption text--secondary"> ({{ figure(item.units) }} known)</span></template>
-          <template #[`item.used`]="{ item }">{{ item.state === 'queued' ? figure(item.used) : '—' }}</template>
-          <template #[`item.unused`]="{ item }">{{ item.state === 'queued' ? figure(item.unused) : '—' }}</template>
-        </v-data-table>
-        <div class="px-4 pt-3 caption text--secondary">Claims on the stock<provenance-mark rule="production.procurementReservations" /></div>
-        <div class="px-4 pb-2 caption" data-manifest-tasks>
-          <div v-for="line in taskLines" :key="line.key" :class="line.tone">{{ line.text }}</div>
-          <div v-if="!taskLines.length" class="text--secondary">No shipyard task is queued.</div>
+        <div v-guide-anchor="'production.procurement.moves'">
+          <div class="px-4 pt-3 caption text--secondary">Transport to {{ manifest.target.name }}</div>
+          <v-data-table :headers="moveHeaders" :items="moveRows" item-key="key" dense hide-default-footer :items-per-page="-1" no-data-text="Nothing has to be moved." data-manifest-moves>
+            <template #[`item.units`]="{ item }">{{ figure(item.units) }}</template>
+            <template #[`item.tons`]="{ item }">{{ figure(item.tons) }}</template>
+            <template #[`item.stage`]="{ item }">{{ item.stage === 'queued' ? 'queued for manufacture there' : 'in stock' }}</template>
+            <template #[`item.system`]="{ item }">{{ item.systemName || '—' }}<span v-if="item.sameSystem === true" class="text--secondary"> · the same system</span></template>
+          </v-data-table>
+          <div class="px-4 pt-3 caption text--secondary">Manufacturing locations</div>
+          <v-data-table :headers="manufactureHeaders" :items="manufactureRows" item-key="key" dense hide-default-footer :items-per-page="-1" no-data-text="No component of the plans is queued for manufacture." data-manifest-manufacture>
+            <template #[`item.system`]="{ item }">{{ item.systemName || '—' }}<span v-if="item.sameSystem === true" class="text--secondary"> · the same system</span></template>
+            <template #[`item.state`]="{ item }">{{ item.state === 'paused' ? 'paused, not supply' : item.state === 'not known' ? 'pause not known, not supply' : 'queued' }}</template>
+            <template #[`item.units`]="{ item }">{{ item.incomplete ? 'not known' : figure(item.units) }}<span v-if="item.incomplete && item.units !== null" class="caption text--secondary"> ({{ figure(item.units) }} known)</span></template>
+            <template #[`item.used`]="{ item }">{{ item.state === 'queued' ? figure(item.used) : '—' }}</template>
+            <template #[`item.unused`]="{ item }">{{ item.state === 'queued' ? figure(item.unused) : '—' }}</template>
+          </v-data-table>
         </div>
-        <div class="px-4 pb-3">
-          <div v-for="entry in entered" :key="entry.id" class="manifest-line">
-            <v-autocomplete :value="entry.populationId" :items="colonyItems" item-text="text" item-value="id" label="Colony" dense outlined hide-details style="max-width: 240px" @input="setEntry(entry, 'populationId', $event)" />
-            <v-autocomplete :value="entry.componentId" :items="componentItems" item-text="text" item-value="id" label="Component" dense outlined hide-details style="max-width: 260px" @input="setEntry(entry, 'componentId', $event)" />
-            <v-text-field :value="entry.units" label="Units held back" type="number" min="0" step="1" dense outlined hide-details :error="!enteredValid(entry)" style="max-width: 150px" @input="setEntry(entry, 'units', $event)" />
-            <v-btn small icon aria-label="Remove the claim" @click="removeEntry(entry)"><v-icon small>mdi-close</v-icon></v-btn>
+        <div v-guide-anchor="'production.procurement.claims'">
+          <div class="px-4 pt-3 caption text--secondary">Claims on the stock<provenance-mark rule="production.procurementReservations" /></div>
+          <div class="px-4 pb-2 caption" data-manifest-tasks>
+            <div v-for="line in taskLines" :key="line.key" :class="line.tone">{{ line.text }}</div>
+            <div v-if="!taskLines.length" class="text--secondary">No shipyard task is queued.</div>
           </div>
-          <v-btn small text :disabled="!componentItems.length" data-manifest-hold @click="addEntry"><v-icon small left>mdi-plus</v-icon>Hold stock back</v-btn>
+          <div class="px-4 pb-3">
+            <div v-for="entry in entered" :key="entry.id" class="manifest-line">
+              <v-autocomplete :value="entry.populationId" :items="colonyItems" item-text="text" item-value="id" label="Colony" dense outlined hide-details style="max-width: 240px" @input="setEntry(entry, 'populationId', $event)" />
+              <v-autocomplete :value="entry.componentId" :items="componentItems" item-text="text" item-value="id" label="Component" dense outlined hide-details style="max-width: 260px" @input="setEntry(entry, 'componentId', $event)" />
+              <v-text-field :value="entry.units" label="Units held back" type="number" min="0" step="1" dense outlined hide-details :error="!enteredValid(entry)" style="max-width: 150px" @input="setEntry(entry, 'units', $event)" />
+              <v-btn small icon aria-label="Remove the claim" @click="removeEntry(entry)"><v-icon small>mdi-close</v-icon></v-btn>
+            </div>
+            <v-btn small text :disabled="!componentItems.length" data-manifest-hold @click="addEntry"><v-icon small left>mdi-plus</v-icon>Hold stock back</v-btn>
+          </div>
         </div>
       </template>
       <div v-if="message" class="px-4 pb-2 caption" data-manifest-message>{{ message }}</div>
     </template>
-    <div class="panel-foot caption text--secondary">
-      Find which components a batch still lacks, where the stock sits and what has to be moved to the build colony, and export the plan as CSV. The classes are served in the order listed. A unit of stock or of a queued project goes to one class only. Each class takes the stock at its own colony first, then stock elsewhere, then queued projects. What is short is the need left after that. Components built with the hull (armour, missile engines, prototypes, civilian-line and obsolete parts) have no project, so their shortage is built with the hull. A component the race has not researched is taken from stock, and only the shortage left after that is listed as not available (stock required). A row the save leaves without an amount is not known, never none held. A shortage that rests on supply not known or not counted reads "at most". A paused project is listed apart and is not supply, and cargo already on its way is not counted. A queued Engineering Project counts as a component project, because each unit it completes goes into the colony's stock; an Ordnance Project and a Ground Unit Project are counted by kind above the table and are not supply. An automatic refit with Use Components on, and a task or claim that cannot be read, hold back the whole stock of the component at the colony until it is known. The CSV has one record for each plan, component, transport and claim. An empty cell is not known, never 0.
-    </div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import countFormat from '../../mixins/count-format'
@@ -148,7 +152,7 @@ let serial = 0
 
 export default {
   name: 'ProcurementManifest',
-  components: { ProvenanceMark, StatTiles },
+  components: { HelpTooltip, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [countFormat],
   props: {
     // What the page read for the Component calculator: { classes, parts, stock, minerals } as `sourcesOf` shapes them.
@@ -259,7 +263,7 @@ export default {
         { label: 'Components short', value: `${short.length} of ${rows.length}`, note: `Needed at ${target.name}`, rule: 'production.procurementManifest' },
         { label: 'Net shortage', value: this.figure(totals.net), note: totals.net === null ? `${this.figure(totals.netKnown)} short among the components whose need is known` : this.shortageNote(totals), rule: 'production.procurementManifest' },
         { label: 'To move', value: totals.units === null ? 'Not known' : `${this.figure(totals.units)} units`, note: totals.units === null ? `${this.figure(totals.unitsKnown)} units, ${this.figure(totals.tonsKnown)} t for the components whose need is known` : totals.tons === null ? 'Tons not known' : `${this.figure(totals.tons)} t`, rule: 'production.procurementManifest' },
-        { label: 'Not fully known', value: String(totals.unknownRows), note: totals.unknownRows ? 'Components whose shortage is an upper bound or not known' : 'Every shortage is exact', rule: 'production.procurementReservations' },
+        { label: 'Not fully known', value: String(totals.unknownRows), note: totals.unknownRows ? 'Components whose shortage is an upper bound or not known' : 'Every shortage is exact', rule: 'production.procurementManifest' },
       ]
     },
 

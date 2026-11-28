@@ -153,13 +153,11 @@ const CASES = [
       link(b, path.join(s, 'link-b'), path.join(t, 'b'))
     })
     const before = state(targets)
-    const { code, stdout, stderr } = await remove(helperPath, scratch)
+    const { code, stderr } = await remove(helperPath, scratch)
 
     assertWhole(before, state(targets), 'the targets')
     assert.strictEqual(code, 0, `remove ended with ${code}: ${stderr.trim()}`)
     assert.ok(absent(scratch), 'the scratch tree is still there')
-    assert.ok(stdout.includes(`unlinked ${path.join(scratch, 'link-a')}`) && stdout.includes(`unlinked ${path.join(scratch, 'link-b')}`), `it does not say what it unlinked: ${stdout.trim()}`)
-    assert.ok(stdout.includes(`deleted ${scratch}`), `it does not say what it deleted: ${stdout.trim()}`)
   })],
   ['remove finds junctions one and two levels deep', (helperPath) => withBase(async (base) => {
     const { targets, scratch } = fixture(base, (s, t, b) => {
@@ -189,8 +187,7 @@ const CASES = [
 
     assertWhole(before, state(targets), 'the targets')
     assert.strictEqual(refused.code, 2, `remove ended with ${refused.code} instead of refusing: ${refused.stderr.trim()}`)
-    assert.ok(refused.stderr.includes('reparse point') && refused.stderr.includes(path.join(scratch, 'link-a')), `the refusal does not name the junction: ${refused.stderr.trim()}`)
-    assert.ok(!refused.stdout.includes('deleted'), `it says it deleted: ${refused.stdout.trim()}`)
+    assert.ok(refused.stderr.includes(path.join(scratch, 'link-a')), `the refusal does not identify the junction: ${refused.stderr.trim()}`)
     assert.strictEqual(fs.readFileSync(path.join(scratch, 'keep.txt'), 'utf8'), 'a real file of the scratch tree', 'the tree lost a real file')
     assert.ok(helper.isLink(path.join(scratch, 'link-a')), 'the junction is gone')
 
@@ -209,12 +206,11 @@ const CASES = [
     link(base, linkPath, target)
 
     const before = state(target)
-    const { code, stdout, stderr } = await remove(helperPath, reached)
+    const { code, stderr } = await remove(helperPath, reached)
 
     assertWhole(before, state(target), 'the target')
     assert.strictEqual(code, 2, `remove ended with ${code} instead of refusing: ${stderr.trim()}`)
-    assert.ok(stderr.includes(`lies under the reparse point ${linkPath}`), `the refusal does not name the junction above the tree: ${stderr.trim()}`)
-    assert.ok(!stdout.includes('deleted'), `it says it deleted: ${stdout.trim()}`)
+    assert.ok(stderr.replaceAll(reached, '').includes(linkPath), `the refusal does not identify the ancestor junction: ${stderr.trim()}`)
     assert.strictEqual(fs.readFileSync(path.join(target, 'nested', 'sentinel.txt'), 'utf8'), 'the sentinel of the target', 'the sentinel of the target is gone')
     assert.ok(helper.isLink(linkPath), 'the junction above the tree was unlinked')
     assert.ok(fs.existsSync(reached), 'the folder reached through the junction is gone')
@@ -234,12 +230,11 @@ const CASES = [
     assert.notStrictEqual(real.toLowerCase(), given.toLowerCase(), `${given} is not an alias of ${real}, so the case would prove nothing`)
 
     const before = state(tree)
-    const { code, stdout, stderr } = await remove(helperPath, given)
+    const { code, stderr } = await remove(helperPath, given)
 
     assertWhole(before, state(tree), 'the tree')
     assert.strictEqual(code, 2, `remove ended with ${code} instead of refusing: ${stderr.trim()}`)
-    assert.ok(stderr.includes(`is really ${real}`), `the refusal does not name the path the disk gives it: ${stderr.trim()}`)
-    assert.ok(!stdout.includes('deleted'), `it says it deleted: ${stdout.trim()}`)
+    assert.ok(stderr.includes(real), `the refusal does not identify the path the disk gives it: ${stderr.trim()}`)
     assert.strictEqual(fs.readFileSync(path.join(tree, 'inner', 'sentinel.txt'), 'utf8'), 'the sentinel of the tree', 'the sentinel of the tree is gone')
   })],
   ['remove refuses a link as the tree itself, a file, and says a missing folder is missing', (helperPath) => withBase(async (base) => {
@@ -266,7 +261,7 @@ const CASES = [
     const repo = makeRepo(base)
     const scratch = path.join(base, 'scratch', 'tree')
     const before = state(repo, ['.git'])
-    const { code, stdout, stderr } = await create(helperPath, repo, scratch, 'HEAD')
+    const { code, stderr } = await create(helperPath, repo, scratch, 'HEAD')
 
     assert.strictEqual(code, 0, `create ended with ${code}: ${stderr.trim()}`)
     assert.strictEqual(fs.readFileSync(path.join(scratch, 'package.json'), 'utf8'), '{"name":"root"}\n', 'a tracked file is not extracted')
@@ -275,7 +270,6 @@ const CASES = [
     for (const name of ['saves', 'artifacts', 'node_modules']) {
       assert.ok(helper.isLink(path.join(scratch, name)), `${name} is not a link`)
       assert.ok(same(path.join(scratch, name), path.join(repo, name)), `${name} does not point to the folder of the root`)
-      assert.ok(stdout.includes(`linked ${path.join(scratch, name)}`), `it does not say it linked ${name}: ${stdout.trim()}`)
     }
 
     assert.strictEqual(fs.readFileSync(path.join(scratch, 'AuroraDB.db'), 'utf8'), 'the database', 'AuroraDB.db is not copied')

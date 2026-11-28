@@ -1,8 +1,8 @@
 // The organisation the game gives a ground formation: its role, the symbol and echelon its order-of-battle chart draws for it, and the naming and symbol settings of the template it was raised from. Pure rules over the rows of the ground model (utilities/ground-formations.js); nothing is read here.
 //
-// The rules are the 3.1 game's, and none of the three figures is stored in a save: the role is worked out when a commander of the formation gains experience, and the symbol and echelon when the colony's chart is drawn. The save holds the settings they start from (the template's symbol type, echelon level, naming theme and random naming, and the elements and classes below), so each figure follows the rule and is not checked against a saved value. The one stored symbol, a text column of the formation, is never read or written by the game, so a save holds it empty.
+// None of the three figures is stored in a save: Aurora works out the role when a formation commander gains experience, and the symbol and echelon when drawing the colony chart. The save holds only the starting settings (template symbol type, echelon level, naming theme and random naming, plus elements and classes), so each figure follows game logic rather than a saved field (the table's text Symbol column is unused).
 //
-// - Role: for every element the class size times the units is counted in the formation's total, in the kind of its unit base type (static, infantry, or one of the five vehicle sizes) and once in each of the kinds its class's components give it (logistics, bombardment, anti-air, construction, geological survey, xenoarchaeology, decontamination, surface to orbit). Logistics beyond twice the rest give ground logistics; then each kind above 40% of what is left after logistics gives, in this order, ground artillery, ground anti-aircraft, engineering, survey, xenoarchaeology, decontamination and planetary defence; then vehicles above 60% give ground attack and static units above 60% ground defence; otherwise the role is generic (tentative). The rule of the earlier line differed in three places: it counted a vehicle only when it was of the medium size, it tested engineering against the construction rating of the formation rather than the tonnage of its construction units, and it tested ground defence against the static tonnage itself.
+// - Role: for every element the class size times the units is counted in the formation's total, in the kind of its unit base type (static, infantry, or one of the five vehicle sizes) and once in each of the kinds its class's components give it (logistics, bombardment, anti-air, construction, geological survey, xenoarchaeology, decontamination, surface to orbit). Logistics beyond twice the rest give ground logistics; then each kind above 40% of what is left after logistics gives, in this order, ground artillery, ground anti-aircraft, engineering, survey, xenoarchaeology, decontamination and planetary defence; then vehicles above 60% give ground attack and static units above 60% ground defence; otherwise the role is generic (tentative). Tonnage checks count all vehicle sizes equally and evaluate element tonnage directly rather than construction rating or static-only weights.
 // - Symbol: the original template's symbol type when it is not Auto, otherwise a type worked out from the elements by the same tonnage test as the role, in the order headquarters (units of a class with headquarters capacity above half of the total), supply, artillery, air defence, surface to orbit, engineer, geosurvey, xenoarchaeology, decontamination, static defence, armour, infantry, mechanised infantry (both infantry and vehicles, neither above 60%) and generic. A formation whose symbol is headquarters and which has formations of its own colony below it takes the commonest symbol of those below that is neither headquarters nor generic, the first of the formations, sorted by headquarters capacity, abbreviation and name with the game's own string comparison, winning a tie; where that comparison does not order two of them, the symbol is left unknown. Only a formation at a colony is drawn in a chart.
 // - Echelon: the original template's echelon when it is not Auto, otherwise the formation's required rank taken as a place among the race's ground ranks from the lowest: company, battalion, regiment, brigade, division, corps, army, and army for any place above. The stored rank may be any rank of the race: the game takes its priority and the ground rank of that priority, so a naval rank draws the ground rank of its priority and not none. A priority no ground rank of the race holds gives no echelon. The rank is the stored required rank; the game works one out from the size and the commanders below when none is set, and that case is left unknown here.
 // - Naming: a template whose naming theme is the class name only or the name plus a number numbers its formations; any other theme names them from its list, shuffled when the template asks for random names, and the first name not in use wins. A theme the catalogue does not hold is read as the name plus a number.
@@ -15,10 +15,10 @@ const isCount = (value) => isNumber(value) && value >= 0
 const SLOTS = ['ComponentA', 'ComponentB', 'ComponentC', 'ComponentD']
 
 // The symbol types a template can set, by the value the save stores (the game's own order); 0 is Auto.
-export const SYMBOL_TYPES = Object.freeze(['Auto', 'Headquarters', 'Infantry', 'Armour', 'Mechanised Infantry', 'Artillery', 'Air Defence', 'Supply', 'Engineer', 'Geosurvey', 'Xenoarchaeology', 'Decontamination', 'Surface to Orbit', 'Static Defence', 'Generic', 'Motorised Infantry', 'Airborne Infantry', 'Air Assault Infantry', 'Marine Infantry', 'Mountain Infantry', 'Special Forces', 'Security', 'Armoured Cavalry', 'Reconnaissance', 'Anti-Armour', 'Self-Propelled Artillery', 'Rocket Artillery', 'Forward Observer', 'Military Police'])
+const SYMBOL_TYPES = Object.freeze(['Auto', 'Headquarters', 'Infantry', 'Armour', 'Mechanised Infantry', 'Artillery', 'Air Defence', 'Supply', 'Engineer', 'Geosurvey', 'Xenoarchaeology', 'Decontamination', 'Surface to Orbit', 'Static Defence', 'Generic', 'Motorised Infantry', 'Airborne Infantry', 'Air Assault Infantry', 'Marine Infantry', 'Mountain Infantry', 'Special Forces', 'Security', 'Armoured Cavalry', 'Reconnaissance', 'Anti-Armour', 'Self-Propelled Artillery', 'Rocket Artillery', 'Forward Observer', 'Military Police'])
 
 // The echelons a template can set, by the value the save stores; 0 is Auto, 1 no echelon.
-export const ECHELONS = Object.freeze(['Auto', 'None', 'Team', 'Squad', 'Section', 'Platoon', 'Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army'])
+const ECHELONS = Object.freeze(['Auto', 'None', 'Team', 'Squad', 'Section', 'Platoon', 'Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army'])
 
 // The roles of a formation, by the value of the game's role enumeration.
 export const ROLES = Object.freeze(['Generic (tentative)', 'Ground attack', 'Ground artillery', 'Ground anti-aircraft', 'Ground defence', 'Engineering', 'Survey', 'Planetary defence', 'Xenoarchaeology', 'Ground logistics', 'Decontamination'])
@@ -44,31 +44,31 @@ const FALLBACK_THEME = 1
 
 registerRule({
   id: 'groundOrganisation.role',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: '',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormationElement.ClassID, Units', 'FCT_GroundUnitClass.BaseType, Size, ComponentA, ComponentB, ComponentC, ComponentD', 'DIM_GroundComponentType.LogisticsPoints, BombardmentWeapon, AAWeapon, Construction, Geosurvey, Xenoarchaeology, Decontamination, STO'],
-  note: 'The role the game gives a formation, worked out from the tonnage of its elements: logistics beyond twice the rest give ground logistics, then artillery, anti-air, construction, geological survey, xenoarchaeology, decontamination and surface-to-orbit units, each above 40% of the tonnage left after logistics, give their own roles, vehicles of the five sizes above 60% give ground attack, static units above 60% ground defence, and anything else is generic. The game works the role out when it needs it, to choose which bonus a formation\'s commander gains experience in, and saves none, so the rule follows the game\'s and is not checked against a save.',
+  note: 'The role the game gives a formation, worked out from the tonnage of its elements: logistics beyond twice the rest give ground logistics, then artillery, anti-air, construction, geological survey, xenoarchaeology, decontamination and surface-to-orbit units, each above 40% of the tonnage left after logistics, give their own roles, vehicles of the five sizes above 60% give ground attack, static units above 60% ground defence, and anything else is generic. The game works the role out when it needs it, to pick a commander for the formation in the automated assignment, to choose which bonus that commander gains experience in and to find the logistics formations that supply the others, and saves none, so the rule follows the game\'s and is not checked against a save.',
   assumptions: ['the game classes a formation by the stated rule, not confirmed by a saved role'],
 })
 
 registerRule({
   id: 'groundOrganisation.symbol',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: '',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormationTemplate.SymbolType', 'FCT_GroundUnitFormationElement.ClassID, Units', 'FCT_GroundUnitClass.BaseType, Size, HQCapacity, STOWeapon, ComponentA, ComponentB, ComponentC, ComponentD', 'DIM_GroundComponentType.LogisticsPoints, BombardmentWeapon, AAWeapon, Construction, Geosurvey, Xenoarchaeology, Decontamination, STO', 'FCT_GroundUnitFormation.ParentFormationID, PopulationID'],
-  note: 'The symbol the game draws for a formation in its colony chart: the symbol type the original template sets, or when the template leaves it on Auto a type worked out from the tonnage of the elements, headquarters when half of it is units with headquarters capacity. A headquarters with formations of its colony below it takes the commonest symbol among them, leaving out headquarters and generic, the first of them in the game\'s own order by headquarters capacity, abbreviation and name winning a tie; that order is the game\'s culture-sensitive string comparison and not a plain one, and where it does not order two of them the symbol is left unknown. A formation aboard a ship is in no colony chart and keeps its own symbol. The game draws the symbol and saves none, so the rule follows the game\'s and is not checked against a save.',
+  note: 'The symbol the game draws for a formation in its colony chart: the symbol type the original template sets, or when the template leaves it on Auto a type worked out from the tonnage of the elements, headquarters when more than half of it is units with headquarters capacity. A headquarters with formations of its colony below it takes the commonest symbol among them, leaving out headquarters and generic. In a tie the symbol of the formation that comes first wins: the game sorts them by headquarters capacity, then abbreviation, then name. It compares those texts by the language rules of Windows, not letter by letter, and where the page cannot tell which of two formations comes first the symbol is left unknown. A formation aboard a ship is in no colony chart and keeps its own symbol. The game draws the symbol and saves none, so the rule follows the game\'s and is not checked against a save.',
   assumptions: ['the game draws a formation by the stated rule, not confirmed by a saved symbol'],
 })
 
 registerRule({
   id: 'groundOrganisation.echelon',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: '',
   verification: 'estimated',
   structure: ['FCT_GroundUnitFormationTemplate.EchelonLevel', 'FCT_GroundUnitFormation.RequiredRank', 'FCT_Ranks.RankID, Priority, RankType'],
-  note: 'The echelon the game draws for a formation: the one the original template sets, or when it is left on Auto the place of the formation\'s required rank among the race\'s ground ranks counted from the lowest, company, battalion, regiment, brigade, division, corps and army, army for every place above. The stored rank may be any rank of the race: the game takes its priority and the ground rank of that priority, so a naval rank draws the ground rank of the same priority and not none. A priority no ground rank of the race holds gives none. A formation with no stored required rank, or one the race does not hold, is left unknown, since the game then works the rank out from the size of the formation and the ranks of the commanders below it. The game draws the echelon and saves none, so the rule follows the game\'s and is not checked against a save.',
+  note: 'The echelon the game draws for a formation: the one the original template sets, or when it is left on Auto the place of the formation\'s required rank among the race\'s ground ranks counted from the lowest: the lowest rank gives company, the next battalion, then regiment, brigade, division, corps and army, and any rank above the seventh gives army too. The stored rank may be any rank of the race: the game takes its priority and the ground rank of that priority, so a stored naval rank is read as the ground rank of the same priority, not as no rank. A priority no ground rank of the race holds gives none. A formation with no stored required rank, or one the race does not hold, is left unknown, since the game then works the rank out from the size of the formation and the ranks of the commanders below it. The game draws the echelon and saves none, so the rule follows the game\'s and is not checked against a save.',
   assumptions: ['the game draws a formation by the stated rule, not confirmed by a saved echelon'],
 })
 
@@ -77,7 +77,7 @@ registerRule({
 const enumSetting = (stored, labels) => (isNumber(stored) ? { value: stored, label: Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null, auto: stored === 0 } : null)
 
 // The naming a template stores, as { themeId, theme: { id, name, listed } | null, random, mode, names }: `themeId` is the stored theme (null when not stored), `theme` the catalogue row the game uses for it (the stored theme, or the name-plus-number theme when the catalogue has no row of that id: `listed` is then false), `random` whether names are drawn at random (null when not stored), `mode` 'numbered' or 'themed' by the theme the game uses and `names` how many names that theme lists (null when the names are not read). `themes` is the catalogue by theme id, `counts` the names of each theme.
-export const namingOf = (row, themes, counts) => {
+const namingOf = (row, themes, counts) => {
   const themeId = isNumber(row.NameThemeID) ? row.NameThemeID : null
   const random = isNumber(row.RandomFormationNameFromTheme) ? row.RandomFormationNameFromTheme === 1 : null
 
@@ -274,7 +274,7 @@ export const roleOf = (parts) => {
 }
 
 // The symbol id the elements give a formation whose template leaves it on Auto (`partsOf` with the symbol's needs): nothing is generic, headquarters units above half of the total headquarters, then the kinds in the game's order.
-export const autoSymbolOf = (parts) => {
+const autoSymbolOf = (parts) => {
   const sums = tonnage(parts, (part) => part.stoClass === true)
 
   if (sums.total === 0) {
@@ -589,7 +589,7 @@ const echelonText = (result) => {
 }
 
 // How a template's naming reads: the theme and how its names are chosen.
-export const namingText = (template) => {
+const namingText = (template) => {
   if (template.state === 'none') {
     return 'Naming: no original template, so none'
   } else if (template.state === 'missing') {

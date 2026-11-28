@@ -16,12 +16,12 @@ const identity = (value) => Number.isInteger(value) && value > 0 && value <= Num
 // The saved-state assignment estimate does not simulate a later, interleaved population pass.
 registerRule({
   id: RULE,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   verification: 'estimated',
   units: '',
   structure: ['FCT_Population', 'FCT_SystemBody', 'FCT_Fleet', 'FCT_Ship', 'FCT_ShipClass', 'FCT_ClassComponent', 'FCT_ShipDesignComponents', 'FCT_DamagedComponent', 'FCT_ShipCargo', 'FCT_MoveOrders', 'FCT_Species'],
-  note: 'Surface population plus the occupants of stationary, non-civilian Ark fleets at the colony body. Each ship counts loaded colonists up to its undamaged standard berths; whole people are counted separately for each fleet.',
-  assumptions: ['The saved positions and assignments are held fixed; advancing the game can change which colony counts a fleet. Unknown saved inputs range over supported, nonnegative completions. Coupled unknown quantities can leave a conservative upper bound and an undecided population gate.'],
+  note: 'Surface population plus the occupants of stationary, non-civilian Ark fleets at the colony body. Each ship counts loaded colonists up to its undamaged standard berths; each fleet\'s count is cut down to whole people.',
+  assumptions: ['The saved positions and assignments are held fixed; advancing the game can change which colony counts a fleet. Where a saved input is not known, the census works out the lowest and the highest figure it allows. Where two unknown inputs depend on each other, the highest figure can be only a safe upper limit, and whether the colony has any people, or at least a million, can stay undecided.'],
 })
 
 // Round the binary double itself to nearest/ties-even, not its decimal load conversion. Adjacent doubles on either side of a half stay on their own side.

@@ -4,7 +4,7 @@
 
 import { combine, isAvailable, ofRule, registerRule, sumResults, unavailable, valueOrNull } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const COLONIST_CARGO = 1
 const COLONIST_MODULE = 17
 const STANDARD_BERTHS = 7
@@ -29,8 +29,8 @@ export const ORBIT_REASONS = Object.freeze({
   space: 'Not at a colony of the race',
 })
 
-const LIMITATION = 'Orbital population is held at today\'s figure: its growth and its transfer to the surface are not verified, so none is applied and it is never surface population or workers'
-const ATTRIBUTION = 'Saved positions and assignments stay fixed. Several possible receiving colonies on one body retain attribution alternatives; each scalar stays decided when all alternatives agree. One fleet assignment is shared across coincident bodies, while body and grand ship inventories count each ship once. Coincident different bodies are separate censuses, not a global assignment replay'
+const LIMITATION = 'Orbital population is held at today\'s figure: its growth and its transfer to the surface are not verified, so none is applied and it is never counted as surface population'
+const ATTRIBUTION = 'Saved positions and assignments stay fixed. When several colonies on one body could receive a fleet that is assigned to none of them, which colony gets it stays open, and a figure is still given when every possibility gives the same answer. Bodies at the same coordinates are counted separately under the same fleet assignment, so a ship can count at more than one of them; each body\'s ship list and the grand totals still count it once.'
 
 registerRule({
   id: ABOARD,
@@ -38,7 +38,7 @@ registerRule({
   units: 'M people',
   verification: 'confirmed',
   structure: ['FCT_ShipCargo.Amount (CargoTypeID 1, colonists)', 'FCT_ShipClass.ArkShip'],
-  note: 'Colonists aboard an Ark ship in millions: the sum of its colonist cargo rows, as stored. A ship with no relevant cargo rows is empty, a real zero; an unknown category on a potentially positive row makes the amount unavailable, not empty.',
+  note: 'Colonists aboard an Ark ship in millions: the sum of its colonist cargo rows, as stored. A ship with no relevant cargo rows is empty, a real zero; a cargo row with no recorded category, whose amount may be above 0, makes the amount unavailable, not empty.',
 })
 
 registerRule({
@@ -47,7 +47,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentValue, ComponentTypeID 17, SpecialFunction 7', 'FCT_DamagedComponent.Number'],
-  note: 'Millions of colonists the ship\'s standard berths hold: the standard-berth modules of its class times their capacity, less the damaged ones. The sum without damage matched the stored class colonist capacity of every Ark class in the saves it was checked on; no save has a damaged Ark module, so the damage rule is read from the game, not observed. Cryogenic berths on the same ship are not counted: people in them are not orbital population.',
+  note: 'Capacity of undamaged standard colonist berths aboard an Ark ship in millions; cryogenic berths are excluded.',
 })
 
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: ['FCT_ShipCargo.SpeciesID (CargoTypeID 1)', 'FCT_Species.SpeciesName'],
-  note: 'The species of the colonists aboard and how many of each, as the colonist cargo rows state them. A potentially positive row without a known species or cargo category makes the figure unavailable.',
+  note: 'The species of the colonists aboard and how many of each, as the colonist cargo rows state them. A cargo row whose amount may be above 0 and that has no recorded species or cargo category makes the figure unavailable.',
 })
 
 registerRule({
@@ -65,7 +65,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_Fleet.AssignedPopulationID, Xcor, Ycor, CivilianFunction', 'FCT_MoveOrders.FleetID', 'FCT_Population.SystemBodyID', 'FCT_SystemBody.Xcor, Ycor'],
-  note: 'Membership is evaluated separately at each colony of the race using the saved fleet position: strictly within 1 unit on each axis, with no move orders and no civilian function. Systems do not restrict the match. Its assigned colony counts the fleet; another colony on the same body holds that assignment. Explicitly unassigned fleets, proven absent assignment targets and assignments on other bodies permit reassignment, retaining alternatives when several colonies on this body can receive the fleet. Unknown inputs make only the memberships they can change unavailable.',
+  note: 'Determines whether a stationary Ark ship (no move orders, non-civilian fleet) sits within 1 coordinate unit of a colony body and so counts for that colony. A fleet assigned to another colony on the same body counts there instead, and the grand totals count each ship once.',
   assumptions: [ATTRIBUTION],
 })
 
@@ -94,7 +94,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['the Ark ships\' own results'],
-  note: 'Colony membership is evaluated separately, so coincident bodies can each count the same ship. Body totals count each applicable ship once per body. Grand totals count each ship once, not the sum of body or colony totals, retaining the same fleet assignment across bodies. A figure stays decided when every supported attribution gives the same contribution, including zero. A ship whose figure is unavailable makes its body or colony sum unavailable. Grand totals leave out unavailable ships and name the omitted count; they are unavailable when no included figure is known.',
+  note: 'Body rows count each applicable Ark ship once per body; headline totals count each ship once overall using a single shared fleet assignment. A ship with missing cargo makes its body row unknown; the headline totals leave it out and say how many ships they left out.',
   assumptions: [LIMITATION, ATTRIBUTION],
 })
 
@@ -104,7 +104,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['the colonists aboard, species and standard berths rules'],
-  note: 'The species counted at a body and how many of each: every ship\'s colonist cargo by species, scaled to the share its standard berths hold, summed over the ships at the body. The cargo is as stored, but the share rests on the berths and, past them, on spreading the surplus over the species in proportion.',
+  note: 'The species counted at a body and how many of each: every ship\'s colonist cargo by species, scaled to the share its standard berths hold, summed over the ships at the body. The cargo is as stored. When a ship has more colonists aboard than its standard berths take, the people beyond the berths are left out, taken from each species in proportion to its numbers.',
   assumptions: [ATTRIBUTION],
 })
 

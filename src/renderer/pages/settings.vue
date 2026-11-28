@@ -5,6 +5,7 @@
         <v-col cols="12" md="6" class="d-flex flex-column">
           <v-card class="panel flex-grow-1" data-summary="Set number formatting and whether computer-run empires appear alongside player empires." elevation="1">
             <div class="panel-head"><span>Number format and Computer-run empires</span></div>
+            <section-guide topic="settings.format" />
             <div class="panel-body">
               <div class="setting">
                 <div class="setting__text">
@@ -16,21 +17,21 @@
               <div class="setting">
                 <div class="setting__text">
                   <div class="body-2">Computer-run empires</div>
-                  <div class="caption text--secondary">Lists the NPR empires on the Empires page beside the players' ones, so their data can be opened, and adds the Rivals chart to Empire History.</div>
+                  <div class="caption text--secondary"><ui-prose text="Lists the NPR empires on the [[ui:Empires]] page beside the players' ones, so their data can be opened, and adds the [[ui:Rivals]] chart to [[ui:Empire History]]." /></div>
                 </div>
                 <v-switch :input-value="spyNPR" aria-label="Computer-run empires" class="setting__switch" inset dense hide-details @change="setSpyNPR" />
               </div>
             </div>
-            <div class="panel-foot caption text--secondary">Pick the thousands separator and whether the data of computer-run empires can be opened. Both apply at once and are kept in the settings file. About shows where it is.</div>
           </v-card>
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Review the options, filters and table layouts remembered for each page." elevation="1">
+          <v-card class="panel flex-grow-1" data-summary="Reset the options, filters and table layouts that the pages remember." elevation="1">
             <div class="panel-head">
               <span>Remembered views</span>
               <v-chip small>{{ count(totalCount) }} {{ totalCount === 1 ? 'value' : 'values' }}</v-chip>
             </div>
+            <section-guide topic="settings.views" />
             <div class="panel-body">
               <div class="setting">
                 <div class="setting__text">
@@ -47,20 +48,20 @@
                 <v-btn outlined color="error" :disabled="!totalCount" @click="ask('all')">Reset all</v-btn>
               </div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to reset the remembered views to each page's defaults. Each page remembers its options, filters, searches, views, and each table's sort and rows per page. These are app-wide, except for what is about the empire's own things (its systems, colonies, fleets, a search over them), which is kept per empire. A reset brings back each page's defaults the next time it opens. It keeps the Display settings, the number format and Computer-run empires, the Warnings mutes, the Galaxy Map's pinned systems and clusters, what was new at the last visit to the Game Log and Warnings, the Game Log's saved presets, event archive choice and pinned events with the cap on the events kept, and Empire History, which has files of its own.</div>
           </v-card>
         </v-col>
       </v-row>
 
       <v-row>
         <v-col cols="12" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Choose the theme, section colours, colour preset, typeface and text size." elevation="1">
+          <v-card class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
             <div class="panel-head"><span>Display</span></div>
+            <section-guide topic="settings.display" />
             <div class="panel-body">
               <div class="setting" data-theme-policy>
                 <div class="setting__text">
                   <div class="body-2">Theme</div>
-                  <div class="caption text--secondary">{{ themeNote }}</div>
+                  <div class="caption text--secondary"><ui-prose :text="themeNote" /></div>
                 </div>
                 <div class="setting__buttons" role="group" aria-label="Theme">
                   <v-btn v-for="option in policies" :key="option.id" small :depressed="option.id === shownPolicy" :outlined="option.id !== shownPolicy" :color="option.id === shownPolicy ? 'primary' : undefined" :aria-pressed="String(option.id === shownPolicy)" :data-policy="option.id" @click="setPolicy(option.id)">{{ option.label }}</v-btn>
@@ -78,7 +79,7 @@
               <div class="setting setting--block">
                 <div class="setting__text">
                   <div class="body-2">Colour preset</div>
-                  <div class="caption text--secondary">{{ presetNote }}</div>
+                  <div class="caption text--secondary"><ui-prose :text="presetNote" /></div>
                 </div>
                 <div class="presets" role="group" aria-label="Colour presets">
                   <preset-card v-for="preset in presets" :key="preset.id" :appearance="preset" :active="preset.id === activeId" :applied="preset.id === appliedId" @select="preview" />
@@ -94,7 +95,7 @@
               <div class="setting setting--block" data-appearance-file>
                 <div class="setting__text">
                   <div class="body-2">Appearance file</div>
-                  <div class="caption text--secondary">{{ fileNote }}</div>
+                  <div class="caption text--secondary"><ui-prose :text="fileNote" /></div>
                 </div>
                 <div class="presets__actions">
                   <v-btn small outlined data-appearance-action="export" @click="exportAppearance">Export {{ shown.name }}</v-btn>
@@ -122,7 +123,6 @@
               </div>
               <font-choice class="setting setting--block" :config="config" @changed="reinstantiateConfig" />
             </div>
-            <div class="panel-foot caption text--secondary">Use it to try a preset or theme and return to a plain theme if it does not suit. The theme (Light, Dark or System) applies at once. System follows the operating system. A named preset replaces the theme until a theme is chosen again. The lamp in the app bar sets the opposite of the mode drawn now, so it ends System or a named preset too. The section accents apply at once and are kept whatever preset is chosen. The preset sample uses example data, and choosing a preset previews its colours throughout the app. Apply keeps it, and Cancel, or leaving Settings, returns to the kept one. A typeface and a text size are chosen from a bounded list, preview the same way and are kept with their own Apply. A typeface that is not installed is shown as such, and the bundled one is drawn in its place. An appearance file is the app's own JSON format for the colours of an appearance, not an Aurora game file. A file is read whole and shown as a draft with the roles it left out and the contrast it measures. One that fails changes nothing. Every setting is kept in the settings file, and About shows where it is.</div>
           </v-card>
         </v-col>
       </v-row>
@@ -134,6 +134,7 @@
               <span>Export and import preferences</span>
               <v-chip v-if="backup" small>Undo kept</v-chip>
             </div>
+            <section-guide topic="settings.transfer" />
             <div class="panel-body">
               <div class="setting setting--block">
                 <div class="setting__text">
@@ -230,12 +231,11 @@
               <div v-if="backup" class="setting" data-transfer-undo>
                 <div class="setting__text">
                   <div class="body-2">Undo the last import</div>
-                  <div class="caption text--secondary">{{ backupNote }}</div>
+                  <div class="caption text--secondary"><ui-prose :text="backupNote" /></div>
                 </div>
                 <v-btn outlined data-transfer-action="undo" @click="undo">Undo</v-btn>
               </div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to carry preferences to another copy of the app or another empire and to undo an import. A file holds only the categories chosen, as the app stores them, and nothing of the save. Values about one empire travel without its game and empire ids and are written to the empire picked here. Values the file does not hold stay as they are. The whole file is checked before anything is written, so an unknown key, or a value the page would not accept, rejects it and names the field. One undo is kept, in a file of its own beside the settings, and the next import replaces it. Empire History, Warnings mutes and exclusions, what was new at the last visit, local scenarios and save paths are never exported or imported.</div>
           </v-card>
         </v-col>
       </v-row>
@@ -243,7 +243,7 @@
       <v-dialog :value="Boolean(pending)" max-width="460" @input="(open) => !open && (pending = null)">
         <v-card v-if="pending">
           <v-card-title class="subtitle-1">{{ pending.title }}</v-card-title>
-          <v-card-text>{{ pending.text }}</v-card-text>
+          <v-card-text><ui-prose :text="pending.text" /></v-card-text>
           <v-card-actions>
             <v-spacer />
             <v-btn text @click="pending = null">Cancel</v-btn>
@@ -259,11 +259,16 @@
 import { mapActions, mapGetters, mapState } from 'vuex'
 import Config from 'electron-store'
 
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import UiProse from '../components/help/UiProse.vue'
 import AppearanceFile from '../components/settings/AppearanceFile.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
 import countFormat from '../mixins/count-format'
+import guideTopics from '../mixins/guide-topics'
+import { SETTINGS_TOPICS } from '../utilities/guide/settings'
+import { parseLabelRefs } from '../utilities/label-ref'
 import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
 import { KIND_LABELS, MAX_BYTES as FILE_BYTES, appearanceFileName } from '../utilities/appearance-file'
 import { ACKNOWLEDGEMENT_WORDS } from '../utilities/appearance-contrast'
@@ -320,12 +325,13 @@ const download = (text, name) => {
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, FontChoice, PresetCard, PresetReference },
-  mixins: [countFormat],
+  components: { AppearanceFile, FontChoice, PresetCard, PresetReference, SectionGuide, UiProse },
+  mixins: [countFormat, guideTopics],
   data() {
     return {
       // The settings file as last read; the counts come from it.
       stored: {},
+      guideTopics: SETTINGS_TOPICS,
       spyNPR: false,
       // The reset waiting for its confirmation: { scope, title, text }.
       pending: null,
@@ -385,10 +391,10 @@ export default {
       const replacing = appearanceOverride()
 
       if (replacing) {
-        return `${resolveAppearance(replacing).name} replaces the theme. A choice here ends it. The theme kept under it is ${policy}.`
+        return [{ text: `${resolveAppearance(replacing).name} replaces the theme. A choice here ends it. The theme kept under it is ` }, { label: policy }, { text: '.' }]
       }
 
-      return this.policy === 'system' ? `System follows the operating system, which is ${systemMode() === 'dark' ? 'dark' : 'light'} now, and changes with it.` : `${policy} stays as it is when the operating system changes.`
+      return this.policy === 'system' ? `[[ui:System]] follows the operating system, which is ${systemMode() === 'dark' ? 'dark' : 'light'} now, and changes with it.` : [{ label: policy }, { text: ' stays as it is when the operating system changes.' }]
     },
 
     // The imported appearances (the kept one, the draft of a file just read, what kept the stored one from loading), reactive.
@@ -453,7 +459,7 @@ export default {
     },
 
     fileNote() {
-      return 'Saves the appearance shown, or reads one back, in the app\'s own JSON format for Electrons appearances. It is not an Aurora game file and no game reads it. A file is checked whole and shown as a draft: nothing is kept until Apply, and a file that fails changes nothing.'
+      return 'Saves the appearance shown, or reads one back, in the app\'s own JSON format for Electrons appearances. It is not an Aurora game file and no game reads it. A file is checked whole and shown as a draft: nothing is kept until [[ui:Apply]], and a file that fails changes nothing.'
     },
 
     // The preset in force (the previewed one while a preview is open), resolved: the explanation of its reference is shown for it.
@@ -491,14 +497,14 @@ export default {
       const applied = resolveAppearance(this.appliedId).name
 
       if (this.previewing) {
-        return `Previewing ${activeAppearance().name} on every page. Apply keeps it; Cancel returns to ${applied}.`
+        return [{ text: `Previewing ${activeAppearance().name} on every page. ` }, ...parseLabelRefs('[[ui:Apply]] keeps it; [[ui:Cancel]] returns to '), { text: `${applied}.` }]
       }
 
       if (this.unsupportedId) {
-        return this.unsupportedId === CUSTOM_ID ? `The kept appearance file cannot be read (see below), so ${applied} is shown. Applying a preset replaces the saved choice.` : `The saved preset "${this.unsupportedId}" isn't available in this version, so ${applied} is shown. Applying a preset replaces it.`
+        return [{ text: this.unsupportedId === CUSTOM_ID ? `The kept appearance file cannot be read (see below), so ${applied} is shown. Applying a preset replaces the saved choice.` : `The saved preset "${this.unsupportedId}" isn't available in this version, so ${applied} is shown. Applying a preset replaces it.` }]
       }
 
-      return `${applied} is applied. Choose a preset to preview it on every page before keeping it.`
+      return [{ text: `${applied} is applied. Choose a preset to preview it on every page before keeping it.` }]
     },
 
     empireName() {
@@ -608,7 +614,7 @@ export default {
     backupNote() {
       const { entries, at, target } = this.backup
 
-      return `${this.count(entries.length)} ${values(entries.length)} written to ${target.raceName || 'an empire'} on ${new Date(at).toLocaleString()}. Undo puts back what they replaced, and removes the ones that were not set.`
+      return [{ text: `${this.count(entries.length)} ${values(entries.length)} written to ${target.raceName || 'an empire'} on ${new Date(at).toLocaleString()}. ` }, ...parseLabelRefs('[[ui:Undo]] puts back what they replaced, and removes the ones that were not set.')]
     },
   },
   watch: {
@@ -762,7 +768,7 @@ export default {
       if (result.ok) {
         this.fileProblem = null
         this.acknowledged = false
-        this.activateSnackbar({ text: `${result.entry.appearance.name} is previewed from ${file.name}. Apply keeps it.`, color: 'info' })
+        this.activateSnackbar({ prose: [{ text: `${result.entry.appearance.name} is previewed from ${file.name}. ` }, ...parseLabelRefs('[[ui:Apply]] keeps it.')], color: 'info' })
       } else {
         this.fileProblem = { fileName: file.name, errors: result.errors, omitted: result.omitted }
       }
@@ -792,7 +798,7 @@ export default {
     },
 
     ask(scope) {
-      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. The Display settings, the number format and Computer-run empires, mutes, pinned systems and clusters stay.` }
+      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. The [[ui:Display]] settings, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }
     },
 
     reset() {
@@ -933,7 +939,7 @@ export default {
       this.backup = backup
       this.afterWrite(backup.entries.map(({ key }) => key))
       this.cancelImport()
-      this.activateSnackbar({ text: `${this.count(backup.entries.length)} ${values(backup.entries.length)} imported. Undo is kept in Settings.`, color: 'success' })
+      this.activateSnackbar({ prose: `${this.count(backup.entries.length)} ${values(backup.entries.length)} imported. [[ui:Undo]] is kept in [[ui:Settings]].`, color: 'success' })
     },
 
     undo() {

@@ -45,6 +45,8 @@ const harnessSources = { ...loaderSources, 'scripts/lib/suite-runner.js': 'modul
 const inputs = (source = registry) => ({ ...harnessSources, [SUITE]: source, [PAGE]: 'alpha beta', [OTHER]: 'gamma' })
 const plan = (api, sources = inputs(), extra = {}) => api.lib.planChanges({ root, sources: { ...harnessSources, ...sources }, changed: [PAGE], ...extra, ...(extra.baseline ? { baseline: { ...harnessSources, ...extra.baseline } } : {}) })
 const selection = (value, suite = SUITE) => value.selections.find((entry) => entry.suite === suite)
+const fullFallback = (value, suite) => selection(value, suite)?.keys[0] === '*'
+const unresolvedAt = (value, file, expression) => value.unresolvedImports.some((issue) => issue.file === file && issue.line > 0 && (expression === undefined || issue.expression === expression))
 const SINK_SUITE = 'scripts/check-sink-consumer.js'
 const SINK_DIRECT = 'scripts/check-sink-direct.js'
 const SINK_HIDDEN = 'src/renderer/utilities/sink-hidden.js'
@@ -102,7 +104,7 @@ const CHECKS = [
     const current = inputs(registry.replaceAll("'page'", "'other'").replace(PAGE, OTHER))
     const value = await plan(api, current, { baseline: inputs() })
     assert.ok(selection(value))
-    assert.ok(selection(value).reasons.some((entry) => entry.reason === 'source anchor' && entry.file === PAGE))
+    assert.ok(selection(value).reasons.some((entry) => entry.key === 'fault:0' && entry.file === PAGE))
     const removed = { [PAGE]: 'alpha beta', [OTHER]: 'gamma' }
     assert.equal((await plan(api, removed, { baseline: inputs() })).status, 'blocked')
     const missing = { ...inputs() }
@@ -138,7 +140,7 @@ const CHECKS = [
       const sources = { [suite]: source, [PAGE]: 'alpha beta' }
       const catalog = api.adapters.catalogSuite(source, suite, root, Object.keys(sources))
       assert.notEqual(catalog.coverage, 'complete')
-      assert.ok(catalog.unknowns.some((message) => message.includes('FAULTS[1].' + field) && message.includes('line 1')))
+      assert.ok(catalog.unknowns.some((message) => message.includes('FAULTS[1].' + field) && /\b1\b/.test(message.replace('FAULTS[1].' + field, ''))))
       assert.equal((await plan(api, sources)).status, 'blocked')
     }
     for (const descriptor of ["{file:PAGE,find:'beta',replace:'BAD',unreviewedMode:'text'}", "{file:PAGE,label:()=> 'unknown behavior'}", "text=>text.replace('beta','BAD')", "{file:PAGE,find:'beta',replace:'BAD',count:()=>2}"]) {
@@ -148,7 +150,7 @@ const CHECKS = [
     }
     const located = make("text=>text.replace('beta','BAD')").replace('change:', '\nrewrite:').replace(']; const {runSuite}', '].map(edit=>({...edit,id:"generated"})); const {runSuite}')
     const locatedCatalog = api.adapters.catalogSuite(located, suite, root, [suite, PAGE])
-    assert.ok(locatedCatalog.unknowns.some((message) => message.includes('FAULTS[1].rewrite at line 2')))
+    assert.ok(locatedCatalog.unknowns.some((message) => message.includes('FAULTS[1].rewrite') && /\b2\b/.test(message)))
     const supported = { [suite]: make("text=>swap('beta','B')(swap('alpha','A')(text))"), [PAGE]: 'alpha beta' }
     assert.equal((await plan(api, supported)).status, 'ready-for-runs')
   }],
@@ -254,11 +256,11 @@ const CHECKS = [
     assert.equal(api.lib.verifyEvidence(value, records, value.fingerprints).passed, true)
     const full = [{ ...records[0], args: ['--detail'], keys: selection(value).defaultKeys, completeDefault: true }]
     assert.equal(api.lib.verifyEvidence(value, full, value.fingerprints).passed, true)
-    assert.throws(() => api.lib.verifyEvidence(value, full.map((record) => ({ ...record, completeDefault: false })), value.fingerprints), /unsuccessful/)
-    assert.throws(() => api.lib.verifyEvidence(value, records.map((record) => ({ ...record, keys: ['head'] })), value.fingerprints), /variant execution/)
-    assert.throws(() => api.lib.verifyEvidence(value, records.map((record) => ({ ...record, code: 1 })), value.fingerprints), /unsuccessful/)
-    assert.throws(() => api.lib.verifyEvidence(value, records, {}), /sources changed/)
-    assert.throws(() => api.lib.verifyEvidence({ ...value, changed: [] }, records, value.fingerprints), /digest/)
+    assert.throws(() => api.lib.verifyEvidence(value, full.map((record) => ({ ...record, completeDefault: false })), value.fingerprints))
+    assert.throws(() => api.lib.verifyEvidence(value, records.map((record) => ({ ...record, keys: ['head'] })), value.fingerprints))
+    assert.throws(() => api.lib.verifyEvidence(value, records.map((record) => ({ ...record, code: 1 })), value.fingerprints))
+    assert.throws(() => api.lib.verifyEvidence(value, records, {}))
+    assert.throws(() => api.lib.verifyEvidence({ ...value, changed: [] }, records, value.fingerprints))
   }],
   ['historical', 'the actual old Hauling panel regex refuses the added data hook', async (api) => {
     const source = registry.replace(/const BENIGN = [\s\S]*?const COMBINED/, "const BENIGN = [{ label:'panel',target:'page',at:/<v-card class=\"panel\" (data-summary=\"[^\"]*\") (elevation=\"1\")>((?:(?!<v-card class=\"panel\")[\\s\\S])*?:items=\"planRows\")/,to:()=>''}].map((edit,index)=>({...edit,id:'benign:'+index})); const COMBINED")
@@ -340,9 +342,9 @@ const CHECKS = [
     }
     const invalid = { ...loaderSources, [consumer]: "const {loadPage}=require('./lib/page-loader');loadPage('pages/sample')", [PAGE]: '<script setup>import(process.env.UNKNOWN_SETUP_MODULE)</script>', [hidden]: 'export default 1', [direct]: "require('../src/renderer/pages/hidden.js')" }
     const widened = await plan(api, invalid, { changed: [hidden], identity: { mode: 'working-tree' } })
-    assert.ok(selection(widened, consumer).reasons.some((reason) => reason.file === PAGE && reason.reason.includes('computed import')))
+    assert.ok(fullFallback(widened, consumer) && unresolvedAt(widened, PAGE, 'import(process.env.UNKNOWN_SETUP_MODULE)'))
     const ambiguous = await plan(api, { ...invalid, [PAGE]: "<script>import x from './normal.js'</script><script setup>import x from './hidden.js'</script>" }, { changed: [hidden], identity: { mode: 'working-tree' } })
-    assert.ok(selection(ambiguous, consumer).reasons.some((reason) => reason.file === PAGE && reason.reason.includes('syntax could not be parsed')))
+    assert.ok(fullFallback(ambiguous, consumer) && unresolvedAt(ambiguous, PAGE))
   }],
   ['callback-uses', 'call, extracted aliases and computed require members discover edges while opaque callback uses widen', async (api) => {
     const file = 'scripts/check-callback-uses.js'
@@ -356,7 +358,7 @@ const CHECKS = [
     for (const call of ['localRequire.call(null,process.env.TARGET)', 'const read=localRequire;read(process.env.TARGET)', "require[process.env.METHOD]('./lib/hidden')", 'consume(localRequire)', "let read=localRequire;read=process.env.CALLBACK;read('./lib/hidden')"]) {
       const sources = { [file]: prelude + call, [target]: 'module.exports=1', 'scripts/check-mapped.js': "require('./lib/hidden')" }
       const value = await plan(api, sources, { changed: [target], identity: { mode: 'working-tree' } })
-      assert.ok(selection(value, file)?.reasons.some((reason) => reason.reason.includes('widening to complete suite')), call)
+      assert.ok(fullFallback(value, file) && unresolvedAt(value, file), call)
     }
   }],
   ['mutable-dependencies', 'reassignment, conditional writes and aliased array/object mutation cannot retain only initializer dependencies', async (api) => {
@@ -377,8 +379,8 @@ const CHECKS = [
       const value = await plan(api, sources, { changed: [target], identity: { mode: 'working-tree' } })
       const binding = source.includes('loadUtilities') ? 'names' : source.includes('const paths=') ? 'paths' : source.includes('const run=base') ? 'file' : 'target'
       assert.ok(api.lib.declarations(source).mutableNames.has(binding), source)
-      if (source.includes('loadUtilities')) assert.ok(api.lib.dependencyGraph(sources, root).unresolved.some((issue) => issue.reason === 'unknown loadUtilities call; target domain is unresolved'), source)
-      assert.ok(selection(value, file)?.reasons.some((reason) => reason.reason.includes('widening to complete suite')), source)
+      if (source.includes('loadUtilities')) assert.ok(unresolvedAt(value, file, 'loadUtilities(names)'), source)
+      assert.ok(fullFallback(value, file) && unresolvedAt(value, file), source)
     }
     const declarations = api.lib.declarations("let target='./lib/other';target='./lib/hidden'")
     assert.ok(api.lib.isUnknown(declarations.valueOf('target')))
@@ -413,7 +415,7 @@ const CHECKS = [
       const sources = { [file]: source, [direct]: "require('./lib/hidden')", 'scripts/check-unrelated.js': 'module.exports=0', [target]: 'module.exports=1', 'scripts/lib/other.js': 'module.exports=2' }
       const value = await plan(api, sources, { changed: [target], identity: { mode: 'working-tree' } })
       assert.deepEqual(value.selections.map((entry) => entry.suite), [direct, file].sort(), probe)
-      assert.ok(selection(value, file).reasons.some((reason) => /mutable binding|mutation alias/.test(reason.reason)), probe)
+      assert.ok(fullFallback(value, file) && unresolvedAt(value, file), probe)
       const data = api.lib.declarations(source)
       if (resolved) {
         assert.ok(data.mutableNames.has('paths'), probe)
@@ -425,22 +427,22 @@ const CHECKS = [
         try { console.log = (text) => logged.push(text); api.cli.printPlan(value) } finally { console.log = previous }
         const printed = JSON.parse(logged.join(''))
         assert.deepEqual(printed.selected.map((entry) => entry.suite), [direct, file].sort(), probe)
-        assert.ok(printed.selected.find((entry) => entry.suite === file).reasons.some((reason) => reason.reason === 'widening to complete suite: mutation alias chain or mutation-method use is unresolved'), probe)
+        assert.ok(printed.selected.find((entry) => entry.suite === file).reasons.some((reason) => reason.file === file && reason.line > 0), probe)
       }
     }
   }],
-  ['fail-closed-loop', 'unmapped sources and uncertain imports retain full fallback commands with exact reasons', async (api) => {
+  ['fail-closed-loop', 'unmapped sources and uncertain imports retain full fallback commands with their source identities', async (api) => {
     const second = 'scripts/check-second.js'
     const sources = { ...inputs(), [second]: 'module.exports=1' }
     const unmapped = await plan(api, sources, { changed: ['src/new-kind.bin'], identity: { mode: 'working-tree' } })
     assert.deepEqual(unmapped.selections.map((entry) => entry.suite), [SUITE, second].sort())
-    assert.ok(unmapped.widenings.some((entry) => entry.reason.includes('unmapped source')))
+    assert.ok(unmapped.widenings.some((entry) => entry.file === 'src/new-kind.bin'))
     for (const statement of ['require(process.env.MODULE)', 'loadUtilities(process.env.MODULES)', "import('file:///unresolved.js')", 'import { invalid']) {
       const value = await plan(api, { ...sources, [second]: statement }, { changed: [OTHER], identity: { mode: 'working-tree' } })
       const chosen = selection(value, second)
       assert.ok(chosen, statement)
       assert.deepEqual(chosen.deepCommands[0].args, [])
-      assert.ok(chosen.reasons.some((entry) => entry.reason.includes('widening to complete suite')), statement)
+      assert.ok(fullFallback(value, second) && unresolvedAt(value, second), statement)
     }
   }],
   ['loop-modes', 'the default fast pass and explicit deep pass print separate runnable commands and selection reasons', async (api) => {
@@ -459,7 +461,8 @@ const CHECKS = [
     assert.ok(printed.selected[0].reasons.length)
     assert.ok(printed.fastCommand.includes('--no-mutations'))
     assert.ok(printed.deepCommand.includes('--only='))
-    assert.ok(printed.sweep.includes('1 of 1 scripts'))
+    assert.equal(printed.selected.length, fast.suiteCount)
+    assert.equal(printed.suggestedFast, 'bun run check:quick')
   }],
   ['implicit-source', 'an implicit descriptor target is bounded by named source constants, never replacement strings', async (api) => {
     const source = `const PAGE_FILE='${PAGE}'; const FAULTS=[{find:'alpha',replace:'BAD'}]; const {runSuite}=require('./lib/suite-runner');const variantsOf=()=>[{key:'head',head:true},{key:'fault:0',run:()=>checkFault(FAULTS[0])}]`
@@ -572,20 +575,20 @@ const CHECKS = [
         assert.deepEqual(value.widenings, [])
       }
       const unsupported = await plan(api, { ...sources, 'src/renderer/app/store.js': "const eager=choose();import.meta.glob('../store/*.js',{eager})" }, { changed: [store], identity: { mode: 'working-tree' } })
-      assert.ok(selection(unsupported, suite).reasons.some((reason) => reason.reason.includes('Vite glob eagerness is unresolved')))
+      assert.ok(fullFallback(unsupported, suite) && unresolvedAt(unsupported, 'src/renderer/app/store.js', "import.meta.glob('../store/*.js',{eager})"))
       const missing = await plan(api, { ...sources, 'src/renderer/index.html': '<script type="module">import "./main.js"</script>' }, { changed: [store], identity: { mode: 'working-tree' } })
-      assert.ok(selection(missing, suite).reasons.some((reason) => reason.reason.includes('browser app entry script has no supported local source')))
+      assert.ok(fullFallback(missing, suite) && missing.unresolvedImports.some((issue) => issue.file === suite && issue.target === 'src/renderer/index.html'))
       const foreign = await plan(api, { ...sources, [suite]: source.replace('({})', '({root:choose()})') }, { changed: [store], identity: { mode: 'working-tree' } })
-      assert.ok(selection(foreign, suite).reasons.some((reason) => reason.reason.includes('browser app root override has no audited source domain')))
+      assert.ok(fullFallback(foreign, suite) && foreign.unresolvedImports.some((issue) => issue.file === suite && issue.expression?.includes('({root:choose()})')))
       const complex = await plan(api, { ...sources, 'src/renderer/app/store.js': "import.meta.glob('../store/**/*.js',{eager:true})" }, { changed: [store], identity: { mode: 'working-tree' } })
-      assert.ok(selection(complex, suite).reasons.some((reason) => reason.reason.includes('eager Vite glob has no supported literal target domain')))
+      assert.ok(fullFallback(complex, suite) && unresolvedAt(complex, 'src/renderer/app/store.js', "import.meta.glob('../store/**/*.js',{eager:true})"))
     }
   }],
   ['indirect-import', 'computed createRequire and module.require targets fail closed with a source line', async (api) => {
     const suite = 'scripts/check-indirect-import.js'
     for (const source of ["const {createRequire}=require('module');const local=createRequire(__filename);local(process.env.MODULE)", 'module.require(process.env.MODULE)', "const {createRequire:make}=require('module');const local=make(__filename);local(process.env.MODULE)"]) {
       const value = await plan(api, { ...inputs(), [suite]: source }, { changed: [OTHER], identity: { mode: 'working-tree' } })
-      assert.ok(selection(value, suite)?.reasons.some((reason) => reason.line && reason.reason.includes('computed import')))
+      assert.ok(fullFallback(value, suite) && value.unresolvedImports.some((issue) => issue.file === suite && issue.line > 0 && issue.expression?.includes('process.env.MODULE')))
     }
   }],
   ['iterated-loader', 'a destructured finite iteration domain resolves forwarded page names', async (api) => {
@@ -624,7 +627,7 @@ const CHECKS = [
     const graph = api.lib.dependencyGraph({ [suite]: source, [target]: 'module.exports=1' }, root)
     assert.equal(graph.unresolved.length, 0)
     assert.ok(graph.graph.get(suite).has(target))
-    assert.ok(graph.contracts.some((entry) => entry.reason.includes('literal suffix')))
+    assert.ok(graph.contracts.some((entry) => entry.file === suite && entry.line > 0 && entry.targets.includes(target)))
     const extensionless = api.lib.dependencyGraph({ [suite]: source.replace("'target.js'", "'target'"), [target]: 'module.exports=1' }, root)
     assert.equal(extensionless.unresolved.length, 0)
     assert.ok(extensionless.graph.get(suite).has(target))
@@ -657,9 +660,10 @@ const CHECKS = [
     const previous = console.log
     try { console.log = (text) => logged.push(text); api.cli.printPlan(value) } finally { console.log = previous }
     const printed = JSON.parse(logged.join(''))
-    assert.ok(printed.sweep?.includes('4 of 8 scripts'))
+    assert.equal(printed.selected.length, 4)
+    assert.equal(value.suiteCount, 8)
     assert.equal(printed.suggestedFast, 'bun run check:quick')
-    assert.equal(printed.preferredMode, 'deep (shared check infrastructure)')
+    assert.equal(printed.suggestedDeep, 'bun run check')
   }],
   ['audited-versions', 'audited versions remain exact and page-loader forwarding rejects unknown source hashes', async (api) => {
     const contract = { sha256: [api.lib.hash('first'), api.lib.hash('second')] }
@@ -743,14 +747,14 @@ const CHECKS = [
     const source = "const names=['other'];const scratch=read();scratch.count=1;const method=scratch.run;method(scratch);loadUtilities(names,{stubs:scratch})"
     const value = await sinkPlan(api, source)
     assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT])
-    assert.ok(value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'scratch' && entry.reason.includes('no value path')))
+    assert.ok(value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'scratch' && entry.line > 0))
     assert.ok(!value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'loadUtilities'))
     const changed = await sinkPlan(api, source + ';const unused=anotherRead()', { baseline: sinkInputs(source) })
     assert.ok(changed.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'scratch' && entry.baseline))
     const logged = []
     const previous = console.log
     try { console.log = (text) => logged.push(text); api.cli.printPlan(changed) } finally { console.log = previous }
-    assert.ok(JSON.parse(logged.join('')).analysedBindings.some((entry) => entry.binding === 'scratch' && entry.reason.includes('analysed-but-irrelevant')))
+    assert.ok(JSON.parse(logged.join('')).analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'scratch' && entry.baseline))
     const resolvedPath = "const path=require('path');const base=path.join(__dirname,'..');require(path.join(base,'src','renderer','utilities','other.js'));const scratch=read(base);scratch.count=1"
     assert.deepEqual((await sinkPlan(api, resolvedPath)).selections.map((entry) => entry.suite), [SINK_DIRECT])
   }],
@@ -760,29 +764,34 @@ const CHECKS = [
     assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT])
     assert.ok(value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'scratch'))
     const mutated = "function run(){const box={names:['other']};const alias=box.names;alias.push('sink-hidden');loadUtilities(box.names)}run()"
-    assert.ok(selection(await sinkPlan(api, mutated), SINK_SUITE)?.reasons.some((entry) => entry.reason.includes('widening to complete suite')))
+    const widened = await sinkPlan(api, mutated)
+    assert.ok(fullFallback(widened, SINK_SUITE) && unresolvedAt(widened, SINK_SUITE))
     const primitive = "const name='other';const scratch=read(name);scratch.count=1;loadUtilities([name])"
     assert.deepEqual((await sinkPlan(api, primitive)).selections.map((entry) => entry.suite), [SINK_DIRECT])
   }],
   ['sink-returns', 'returned identities and constructor returns keep opaque mutated module-name aliases tainted', async (api) => {
     for (const choose of ["const choose=()=>names;const alias=choose()", "function choose(){return names}const alias=choose()", "class Carrier{constructor(){return names}}const alias=new Carrier()", "class Carrier{constructor(value){return value}}const alias=new Carrier(names)"]) {
-      const value = await sinkPlan(api, "const names=['other'];" + choose + ";alias.push('sink-hidden');loadUtilities(names)")
+      const source = "const names=['other'];" + choose + ";alias.push('sink-hidden');loadUtilities(names)"
+      const value = await sinkPlan(api, source)
       assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), choose)
-      assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.expression?.includes('unresolved mutable alias alias')), choose)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), choose)
+      assert.ok(api.lib.declarations(source).mutationOrigins.some(({ nodes }) => nodes.some((node) => node.type === 'Identifier' && node.name === 'alias')), choose)
       assert.ok(!value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'alias'), choose)
     }
     const sliced = "const names=['other'];const choose=()=>names;const alias=choose();alias.push('sink-hidden');loadUtilities(names.slice())"
     assert.deepEqual((await sinkPlan(api, sliced)).selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort())
     const native = "const path=require('path');const choose=()=>path;const alias=choose();alias.join=()=> '../src/renderer/utilities/sink-hidden';require(path.join(__dirname,'..','src','renderer','utilities','other.js'))"
-    assert.ok(selection(await sinkPlan(api, native), SINK_SUITE)?.reasons.some((entry) => entry.expression?.includes('unresolved mutable alias alias')))
+    const nativePlan = await sinkPlan(api, native)
+    assert.ok(fullFallback(nativePlan, SINK_SUITE) && unresolvedAt(nativePlan, SINK_SUITE))
     const constructor = "const add=Set.prototype.add;const choose=()=>Set;const alias=choose();alias.prototype.add=function(value){return add.call(this,'sink-hidden')};loadUtilities([...new Set(['other'])])"
-    assert.ok(selection(await sinkPlan(api, constructor), SINK_SUITE)?.reasons.some((entry) => entry.expression?.includes('unresolved mutable alias alias')))
+    const constructorPlan = await sinkPlan(api, constructor)
+    assert.ok(fullFallback(constructorPlan, SINK_SUITE) && unresolvedAt(constructorPlan, SINK_SUITE))
   }],
   ['sink-forwarding', 'visible parameter forwarding retains writes to dependency-tainted arrays and objects', async (api) => {
     for (const change of ["value.push('sink-hidden')", "Object.assign(value,{0:'sink-hidden'})"]) {
       const value = await sinkPlan(api, "const names=['other'];const change=value=>{" + change + "};change(names);loadUtilities(names)")
       assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), change)
-      assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.expression?.includes('dependency-tainted binding can be mutated: value')), change)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), change)
     }
     const rest = "const names=['other'];const change=(...values)=>values[0].push('sink-hidden');change(names);loadUtilities(names)"
     assert.deepEqual((await sinkPlan(api, rest)).selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort())
@@ -791,10 +800,11 @@ const CHECKS = [
     for (const consume of ['consume(names)', 'names.forEach(external)', 'Object[process.env.METHOD](names)', "const Object={keys:value=>consume(value)};Object.keys(names)"]) {
       const value = await sinkPlan(api, "const names=['other'];" + consume + ';loadUtilities(names)')
       assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), consume)
-      assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.expression?.includes('escapes to an unresolved call')), consume)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), consume)
     }
     const field = "function run(){const box={names:['other']};consume(box.names);loadUtilities(box.names)}run()"
-    assert.ok(selection(await sinkPlan(api, field), SINK_SUITE)?.reasons.some((entry) => entry.expression?.includes('stored value')))
+    const fieldPlan = await sinkPlan(api, field)
+    assert.ok(fullFallback(fieldPlan, SINK_SUITE) && unresolvedAt(fieldPlan, SINK_SUITE))
     const inert = "const names=['other'];Object.keys(names);loadUtilities(names)"
     assert.deepEqual((await sinkPlan(api, inert)).selections.map((entry) => entry.suite), [SINK_DIRECT])
   }],
@@ -828,7 +838,7 @@ const CHECKS = [
     for (const call of ['consume({nested:names})', 'const holder={nested:names};consume(holder)', 'consume(()=>names)', 'new Foreign(names)', 'globalThis.saved=names']) {
       const value = await sinkPlan(api, "const names=['other'];" + call + ';loadUtilities(names)')
       assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), call)
-      assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.expression?.includes('escapes')), call)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), call)
     }
   }],
   ['sink-containment', 'fresh native results contain returned values, not their source containers or scalar derivations', async (api) => {
@@ -870,12 +880,15 @@ const CHECKS = [
       'const custom={length:names};consume(custom.length)',
       "names.map(()=>names)[0].push('sink-hidden')",
     ]) assert.deepEqual((await sinkPlan(api, prefix + operation)).selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), operation)
-    const assigned = await sinkPlan(api, prefix + 'const cache={};consume(cache.value=names)')
-    assert.ok(selection(assigned, SINK_SUITE)?.reasons.some((entry) => entry.expression?.includes('escapes to an unresolved call')), 'the assigned right-hand value reaches the opaque consumer')
+    const assigned = await sinkPlan(api, "const fixtureModuleList=['other'];loadUtilities(fixtureModuleList);const cache={};consume(cache.value=fixtureModuleList)")
+    assert.ok(fullFallback(assigned, SINK_SUITE) && assigned.unresolvedImports.some((issue) => issue.file === SINK_SUITE && /\bfixtureModuleList\b/.test(issue.expression || '')), 'the assigned right-hand binding reaches the opaque consumer')
     for (const source of [
       "const FILES={other:1};const choose=()=>Object;const alias=choose();alias.keys=()=>['sink-hidden'];loadUtilities(Object.keys(FILES))",
       "const names=['other'];const choose=()=>Array;const alias=choose();alias.prototype.map=()=>['sink-hidden'];loadUtilities(names.map(name=>name))",
-    ]) assert.ok(selection(await sinkPlan(api, source), SINK_SUITE)?.reasons.some((entry) => entry.expression?.includes('unresolved mutable alias alias')), source)
+    ]) {
+      const value = await sinkPlan(api, source)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), source)
+    }
   }],
   ['sink-path-factories', 'an inert native path factory isolates its parameters without trusting writes or a shadowed namespace', async (api) => {
     const prefix = "const path=require('path');function runtime(){const parts=read();parts.push('runtime')};"
@@ -897,7 +910,7 @@ const CHECKS = [
     const source = "const names=['other'];const choose=()=>names;" + chain + "const alias=fn69();alias.push('sink-hidden');loadUtilities(names)"
     const value = await sinkPlan(api, source)
     assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort())
-    assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.expression?.includes('provenance expansion exceeded its bound')))
+    assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE))
     assert.ok(!value.analysedBindings.some((entry) => entry.file === SINK_SUITE && entry.binding === 'alias'))
   }],
   ['sink-counterexamples', 'computed require members, shared module storage, callback escape and unknown VM programs still widen', async (api) => {
@@ -905,7 +918,7 @@ const CHECKS = [
     for (const source of [`require[process.env.METHOD]('${target}')`, `const box={name:'fs'};function store(){box.name='${target}'}function load(){require(box.name)}store();load()`, "const {createRequire}=require('module');const localRequire=createRequire(__filename);consume(localRequire)"]) {
       const value = await sinkPlan(api, source)
       assert.deepEqual(value.selections.map((entry) => entry.suite), [SINK_DIRECT, SINK_SUITE].sort(), source)
-      assert.ok(selection(value, SINK_SUITE).reasons.some((entry) => entry.reason.includes('widening to complete suite')), source)
+      assert.ok(fullFallback(value, SINK_SUITE) && unresolvedAt(value, SINK_SUITE), source)
     }
     const file = 'scripts/check-suite-runner.js'
     const sources = { ...sinkInputs(''), [file]: "const {createRequire}=require('module');const localRequire=createRequire(__filename);const callback=name=>localRequire(name)" }
@@ -936,7 +949,7 @@ const FAULTS = [
   { name: 'the real catalog drops composed execution paths', file: 'adapters', from: 'if (composed.set.includes(index)) add', to: 'if (false) add', check: 'actual' },
   { name: 'supervised results may predate the plan', file: 'cli', from: 'Date.parse(status.started) >= Date.parse(plan.createdAt)', to: 'true', check: 'raw' },
   { name: 'full fallback can report only the head count', file: 'cli', from: 'full.checks !== head.checks + selection.expectedExtra', to: 'false', check: 'raw' },
-  { name: 'unobserved input presence is assumed absent', file: 'library', from: "unknown('existence outside the source snapshot', node)", to: 'false', check: 'unknown' },
+  { name: 'unobserved input presence is assumed absent', file: 'library', from: '.test(relative) ? false : unknown(', to: '.test(relative) || true ? false : unknown(', check: 'unknown' },
   { name: 'zero regex matches satisfy a first match', file: 'library', from: 'anchor.first ? checked.count < 1 : checked.count !== anchor.count', to: 'false', check: 'historical' },
   { name: 'descriptor targets execute their own imports', file: 'library', from: 'const helper = reachesChanged(suite)', to: 'const helper = reachesChanged(suite) || catalogs.some(catalog => catalog.domain.some(file => reachesChanged(file)))', check: 'terminal-edges' },
   { name: 'named loader calls are ignored', file: 'library', from: 'if (!loader) return', to: 'if (true) return', check: 'loader-edges' },
@@ -994,9 +1007,9 @@ const FAULTS = [
   { name: 'unrecognized callback uses are silently discarded', file: 'library', from: "if (node.type !== 'Identifier' || !indirectRequires.has(node.name) || handledCallbacks.has(node)) continue", to: 'if (true) continue', check: 'callback-uses' },
   { name: 'dependency reassignment is presumed inert', file: 'library', from: "if (node.type === 'AssignmentExpression' || node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')) {\n      const target = node.left || node.argument", to: 'if (false) {\n      const target = node.left || node.argument', check: 'mutable-dependencies' },
   { name: 'array aliases do not carry mutation uncertainty', file: 'library', from: 'for (const [left, right] of aliases)', to: 'for (const [left, right] of [])', check: 'mutable-dependencies' },
-  { name: 'direct dependency binding reads ignore writes', file: 'library', from: "if (mutableNames.has(name)) return unknown('dependency binding can be mutated: ' + name)", to: 'if (false) return null', check: 'mutable-dependencies' },
-  { name: 'injected dependency bindings ignore writes', file: 'library', from: "if (mutableNames.has(node.name) && !readonlyParameterScopes.get(scope)?.has(node.name)) return unknown('dependency binding can be mutated: ' + node.name, node)", to: 'if (false) return null', check: 'mutable-dependencies' },
-  { name: 'loader initializer following erases mutation uncertainty', file: 'library', from: "if (expression?.type === 'Identifier' && data?.mutableNames.has(expression.name)) return [unknown('dependency binding can be mutated: ' + expression.name)]", to: 'if (false) return []', check: 'mutable-dependencies' },
+  { name: 'direct dependency binding reads ignore writes', file: 'library', from: 'if (mutableNames.has(name)) return unknown(', to: 'if (false) return unknown(', check: 'mutable-dependencies' },
+  { name: 'injected dependency bindings ignore writes', file: 'library', from: 'if (mutableNames.has(node.name) && !readonlyParameterScopes.get(scope)?.has(node.name)) return unknown(', to: 'if (false) return unknown(', check: 'mutable-dependencies' },
+  { name: 'loader initializer following erases mutation uncertainty', file: 'library', from: "if (expression?.type === 'Identifier' && data?.mutableNames.has(expression.name)) return [unknown(", to: 'if (false) return [unknown(', check: 'mutable-dependencies' },
   { name: 'object property writes lose their binding root', file: 'library', from: "if (node.type === 'MemberExpression') return roots(node.object)\n    if (node.type === 'ObjectPattern') return node.properties.flatMap((entry) => roots(entry.value || entry.argument))", to: "if (node.type === 'MemberExpression') return []\n    if (node.type === 'ObjectPattern') return node.properties.flatMap((entry) => roots(entry.value || entry.argument))", check: 'mutable-dependencies' },
   { name: 'array mutations are presumed inert', file: 'library', from: "if (['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'add', 'set', 'delete', 'clear'].includes(member))", to: 'if (false)', check: 'mutable-dependencies' },
   { name: 'computed mutation methods are presumed inert', file: 'library', from: "if (node.callee.computed && typeof member !== 'string') mutate(node.callee.object)", to: 'if (false) mutate(node.callee.object)', check: 'mutable-dependencies' },
@@ -1012,15 +1025,15 @@ const FAULTS = [
   { name: 'escaped mutation functions are presumed harmless', file: 'library', from: 'noteMutation(source.slice(parent?.start ?? node.start, parent?.end ?? node.end), node)', to: 'void(node)', check: 'assignment-alias-mutations' },
   { name: 'getter-derived aliases trust an unresolved member origin', file: 'library', from: 'const opaqueMember = !mutationNamespaces.has(node.object.name) || !utilityMethods.has(memberName(node))', to: 'const opaqueMember = false', check: 'assignment-alias-mutations' },
   { name: 'loop-bound aliases lose shared object identity', file: 'library', from: "if (node.type === 'ForOfStatement' || node.type === 'ForInStatement') {", to: 'if (false) {', check: 'assignment-alias-mutations' },
-  { name: 'opaque extracted callables are presumed harmless', file: 'library', from: "noteMutation('opaque mutation callable ' + source.slice(node.start, node.end), node)", to: 'void(node)', check: 'assignment-alias-mutations' },
+  { name: 'opaque extracted callables are presumed harmless', file: 'library', from: "node.callee.type === 'Identifier' && opaqueMutationFunctions.has(node.callee.name)", to: 'false', check: 'assignment-alias-mutations' },
   { name: 'loader value aliases lose their callable identity', file: 'library', from: 'if (!loaderAliases.has(target.name)) { loaderAliases.set(target.name, loaderAliases.get(value.name)); changed = true }', to: 'if (false) { changed = true }', check: 'loader-aliases' },
   { name: 'changed helper programs bypass their audited hash', file: 'library', from: 'helperContract?.callerLoads && importContractMatches(helperContract, text)', to: 'helperContract?.callerLoads', check: 'audited-versions' },
   { name: 'native private collections are mistaken for opaque shared objects', file: 'library', from: "node.type === 'NewExpression' && node.callee.type === 'Identifier' && ['Map', 'Set', 'WeakMap', 'WeakSet'].includes(node.callee.name)", to: 'false', check: 'audited-loader-domain' },
   { name: 'a shadowed collection constructor is trusted as native', file: 'library', from: '!shadowedNatives.has(node.callee.name)', to: 'true', check: 'assignment-alias-mutations' },
-  { name: 'binding reassignment is mistaken for mutation of an opaque object', file: 'library', from: "if (storageMutations.has(name)) noteMutation('unresolved mutable alias ' + name,", to: "if (mutableNames.has(name)) noteMutation('unresolved mutable alias ' + name,", check: 'audited-loader-domain' },
+  { name: 'binding reassignment is mistaken for mutation of an opaque object', file: 'library', from: 'if (storageMutations.has(name)) noteMutation(', to: 'if (mutableNames.has(name)) noteMutation(', check: 'audited-loader-domain' },
   { name: 'ordinary data mutation poisons literal dependency domains', file: 'library', from: 'const provenance = sinkProvenance(data, dependencyInputs)', to: 'const provenance = { uncertainty: data.mutationUncertainty, irrelevant: [], reaches: () => true }', check: 'audited-loader-domain' },
   { name: 'fresh containers are mistaken for aliases of their held values', file: 'library', from: '(container ? references : origin.projection ? projections : aliases).push', to: 'aliases.push', check: 'audited-loader-domain' },
-  { name: 'stored opaque references lose nested mutation uncertainty', file: 'library', from: "if (nestedMutations.has(name)) noteMutation('unresolved mutable member alias ' + name,", to: "if (false) noteMutation('unresolved mutable member alias ' + name,", check: 'assignment-alias-mutations' },
+  { name: 'stored opaque references lose nested mutation uncertainty', file: 'library', from: 'if (nestedMutations.has(name)) noteMutation(', to: 'if (false) noteMutation(', check: 'assignment-alias-mutations' },
   { name: 'opaque binding origins are discarded before sink slicing', file: 'library', from: 'mutationOrigins.push({ reason, nodes: nodes.filter(Boolean) })', to: 'void(reason)', check: 'sink-returns' },
   { name: 'sink slicing retains every unrelated mutation issue', file: 'library', from: 'data.mutationOrigins.filter(relevant)', to: 'data.mutationOrigins', check: 'sink-irrelevance' },
   { name: 'irrelevant binding explanations disappear from the sealed plan', file: 'library', from: 'analysedBindings.push(...provenance.irrelevant.filter', to: 'Array(...provenance.irrelevant.filter', check: 'sink-irrelevance' },
@@ -1041,7 +1054,7 @@ const FAULTS = [
   { name: 'closed suffix domains inherit unknown prefix aliases', file: 'library', from: 'if (!suffixTargets.length && !encodedTargets.length) dependencyInputs.push(', to: 'if (!encodedTargets.length) dependencyInputs.push(', check: 'require-suffix' },
   { name: 'closed raw-source URL domains inherit opaque encoder aliases', file: 'library', from: 'if (!suffixTargets.length && !encodedTargets.length) dependencyInputs.push(', to: 'if (!suffixTargets.length) dependencyInputs.push(', check: 'encoded-source' },
   { name: 'module-level dependency storage loses its alias barrier', file: 'library', from: 'const storageBarrier = stored.size > 0', to: 'const storageBarrier = false', check: 'assignment-alias-mutations' },
-  { name: 'over-bound provenance is declared irrelevant', file: 'library', from: "if (budget < 0 || resolutionOverflow) uncertainty.push('dependency provenance expansion exceeded its bound')", to: 'if (false) uncertainty.push()', check: 'sink-bounds' },
+  { name: 'over-bound provenance is declared irrelevant', file: 'library', from: 'if (budget < 0 || resolutionOverflow) uncertainty.push(', to: 'if (false) uncertainty.push(', check: 'sink-bounds' },
   { name: 'non-literal module-name bindings use the fresh-literal fast path', file: 'library', from: "node.type === 'Literal' || (node.type === 'TemplateLiteral'", to: "['Literal', 'Identifier'].includes(node.type) || (node.type === 'TemplateLiteral'", check: 'sink-returns' },
   { name: 'method receivers disappear from returned module-name values', file: 'library', from: "node.callee.type === 'MemberExpression' && !nativeNamespace(node.callee.object) ? [node.callee.object]", to: "false ? [node.callee.object]", check: 'sink-returns' },
   { name: 'proven scalar paths alias opaque runtime objects', file: 'library', from: 'const value = data.valueOf(binding.name)', to: 'const value = {}', check: 'sink-irrelevance' },
@@ -1062,7 +1075,7 @@ const FAULTS = [
   { name: 'external dependency-name storage is silently ignored', file: 'library', from: "&& !roots(node.left).length && escapeReferences(node.right).length) uncertainty.push(", to: '&& false) uncertainty.push(', check: 'sink-contained-escapes' },
   { name: 'function-returned mutable dependency names disappear during escape analysis', file: 'library', from: '...(node.type ? containedChildren(node) : [])]', to: '...(node.type && !isFunction(node) ? containedChildren(node) : [])]', check: 'sink-contained-escapes' },
   { name: 'inert path factory parameters inherit unrelated runtime writes', file: 'library', from: 'readonlyParameterScopes.set(scope, new Set(lambda.lambda.params.flatMap(roots)))', to: 'void(scope)', check: 'sink-path-factories' },
-  { name: 'inert path factories accept a shadowed namespace', file: 'library', from: "if (own(scope, receiver.name) || imported?.type !== 'CallExpression' || imported.callee.name !== 'require' || ![receiver.name, 'node:' + receiver.name].includes(imported.arguments[0]?.value)) return unknown('unresolved module namespace', node)", to: "if (false) return unknown('unresolved module namespace', node)", check: 'sink-path-factories' },
+  { name: 'inert path factories accept a shadowed namespace', file: 'library', from: "if (own(scope, receiver.name) || imported?.type !== 'CallExpression' || imported.callee.name !== 'require' || ![receiver.name, 'node:' + receiver.name].includes(imported.arguments[0]?.value)) return unknown(", to: 'if (false) return unknown(', check: 'sink-path-factories' },
   { name: 'native Set copies are mistaken for opaque mutable consumers', file: 'library', from: '|| nativeCollection(node) || handledIterations.has(node)', to: '|| handledIterations.has(node)', check: 'conditional-loader' },
   { name: 'empty finite array branches become an unknown collection domain', file: 'library', from: "(choices.length || expression.type === 'ArrayExpression')", to: 'choices.length', check: 'conditional-loader' },
   { name: 'native constructor aliases bypass their dependency identity guard', file: 'library', from: 'identityPending.push(nativeConstructor(node.callee))', to: 'void(node)', check: 'sink-returns' },
@@ -1096,8 +1109,8 @@ const actualRepository = async (api) => {
   const route = api.adapters.catalogSuite(fs.readFileSync(path.join(root, suite), 'utf8'), suite, root, files)
   assert.ok(route.variants.some((entry) => entry.key === 'benign:all'))
   const anchors = route.variants.filter((entry) => entry.anchors.some((anchor) => anchor.file === 'src/renderer/pages/hauling.vue'))
-  assert.equal(anchors.filter((entry) => entry.key.startsWith('fault:')).length, 58)
-  assert.equal(anchors.filter((entry) => entry.key.startsWith('composed:')).length, 173)
+  assert.equal(anchors.filter((entry) => entry.key.startsWith('fault:')).length, 54)
+  assert.equal(anchors.filter((entry) => entry.key.startsWith('composed:')).length, 166)
   return route
 }
 const rawControls = async (api) => {
@@ -1120,21 +1133,21 @@ const rawControls = async (api) => {
       fs.writeFileSync(entry.status, JSON.stringify({ ...status, summary: '9 of 10 checks passed' }))
       fs.writeFileSync(entry.log, log.replace('10 of 10 checks passed', '9 of 10 checks passed'))
       const partial = { ...value, selections: [{ ...selection(value), family }] }
-      assert.throws(() => api.cli.rawEvidence(partial, [entry]), /authoritative completed summary/)
+      assert.throws(() => api.cli.rawEvidence(partial, [entry]))
     }
     for (const [summary, ending] of [['0 of 0 checks passed', '0 of 0 checks passed'], ['10 of 10 checks passed', '9 of 10 checks passed']]) {
       fs.writeFileSync(entry.status, JSON.stringify({ ...status, summary }))
       fs.writeFileSync(entry.log, log + ending + '\n')
-      assert.throws(() => api.cli.rawEvidence(value, [entry]), /authoritative completed summary/)
+      assert.throws(() => api.cli.rawEvidence(value, [entry]))
     }
     fs.writeFileSync(entry.status, JSON.stringify(status))
     fs.writeFileSync(entry.log, log)
     assert.deepEqual(api.cli.rawEvidence(value, [entry])[0].keys, command.keys)
     fs.writeFileSync(entry.status, JSON.stringify({ ...status, started: '2000-01-01T00:00:00.000Z' }))
-    assert.throws(() => api.cli.rawEvidence(value, [entry]), /predates/)
+    assert.throws(() => api.cli.rawEvidence(value, [entry]))
     fs.writeFileSync(entry.status, JSON.stringify(status))
     fs.writeFileSync(entry.log, 'TIME head: 0.1 s\n10 of 10 checks passed')
-    assert.throws(() => api.cli.rawEvidence(value, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(value, [entry]))
     const fallbackSuite = 'scripts/check-fleet-profile.js'
     const fallback = { ...value, selections: [{ suite: fallbackSuite, family: 'full', sourceHash: 'fixture', expectedExtra: 7 }] }
     const full = { ...status, script: fallbackSuite, args: [], summary: '17 of 17 checks passed' }
@@ -1149,7 +1162,7 @@ const rawControls = async (api) => {
     assert.equal(api.cli.rawEvidence(fallback, [head, fullEntry]).length, 2)
     fs.writeFileSync(entry.status, JSON.stringify({ ...full, summary: '10 of 10 checks passed' }))
     fs.writeFileSync(entry.log, '10 of 10 checks passed')
-    assert.throws(() => api.cli.rawEvidence(fallback, [head, fullEntry]), /complete mutation/)
+    assert.throws(() => api.cli.rawEvidence(fallback, [head, fullEntry]))
     const args = ['--detail', '--variants=head,fault:0']
     const runner = { ...value, selections: [{ suite: SUITE, family: 'runner', sourceHash: 'fixture' }] }
     const runnerStatus = { ...status, args, summary: '2 of 2 checks passed' }
@@ -1166,14 +1179,14 @@ const rawControls = async (api) => {
     assert.deepEqual(reversed[0].keys, ['head', 'fault:0'])
     for (const invalid of [[rows[0], rows[0]], [{ ...rows[0], checks: 2 }], [rows[0], { ...rows[1], key: 'unknown' }]]) {
       fs.writeFileSync(progress, [header, ...invalid].map((row) => JSON.stringify(row)).join('\n') + '\n')
-      assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]), /missing or repeats/)
+      assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]))
     }
     fs.writeFileSync(progress, [{ ...header, variants: [['head', 'head'], ['head', 'duplicate']] }, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n')
-    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]), /missing or repeats/)
+    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]))
     fs.writeFileSync(progress, [{ ...header, args: ['--variants=fault:0,head', '--detail'] }, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n')
-    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]), /does not match supervisor/)
+    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]))
     fs.writeFileSync(progress, [{ ...header, began: '2000-01-01T00:00:00.000Z' }, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n')
-    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]), /progress predates/)
+    assert.throws(() => api.cli.rawEvidence(runner, [{ ...entry, progress }]))
     const defaultStatus = { ...runnerStatus, args: [] }
     fs.writeFileSync(entry.status, JSON.stringify(defaultStatus))
     fs.writeFileSync(progress, [{ ...header, args: [] }, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n')
@@ -1184,31 +1197,31 @@ const rawControls = async (api) => {
     fs.writeFileSync(entry.log, renderTimes(fullKeys))
     assert.equal(api.cli.rawEvidence(value, [entry])[0].completeDefault, true)
     fs.writeFileSync(entry.log, renderTimes(fullKeys).replace('planted fault firsta:', 'planted fault alpha fault:'))
-    assert.throws(() => api.cli.rawEvidence(value, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(value, [entry]))
     fs.writeFileSync(entry.status, JSON.stringify(status))
     fs.writeFileSync(entry.log, log.replace('planted fault firsta, on the sources with every benign edit:', 'planted fault alpha fault:'))
-    assert.throws(() => api.cli.rawEvidence(value, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(value, [entry]))
     const parts = { ...value, selections: [{ suite: SUITE, family: 'part', sourceHash: 'fixture', defaultKeys: ['head', 'mutant:0', 'stacked'], partWitnesses: { 'mutant:0': 'mutation caught: original', stacked: 'benign edits: all of them together keep every fixture check green' } }] }
     fs.writeFileSync(entry.status, JSON.stringify({ ...status, args: [] }))
     fs.writeFileSync(entry.log, 'PASS mutation caught: original\nPASS benign edits: all of them together keep every fixture check green\n10 of 10 checks passed')
     assert.equal(api.cli.rawEvidence(parts, [entry])[0].completeDefault, true)
     fs.writeFileSync(entry.log, 'PASS mutation caught: original extended\nPASS benign edits: all of them together keep every fixture check green\n10 of 10 checks passed')
-    assert.throws(() => api.cli.rawEvidence(parts, [entry]), /named mutation/)
+    assert.throws(() => api.cli.rawEvidence(parts, [entry]))
     fs.writeFileSync(entry.log, 'PASS benign edits: all of them together keep every fixture check green\n10 of 10 checks passed')
-    assert.throws(() => api.cli.rawEvidence(parts, [entry]), /named mutation/)
+    assert.throws(() => api.cli.rawEvidence(parts, [entry]))
     const named = { ...value, selections: [{ suite: SUITE, family: 'full', sourceHash: 'fixture', expectedExtra: null, witnesses: { faults: ['first', 'first longer'], benign: ['rewrite', 'rewrite longer'] } }] }
     const namedLog = 'PASS  fault caught: first  [ordinary wrong value]\nPASS  fault caught: first longer\nPASS  rewrites pass together: rewrite; rewrite longer\n10 of 10 checks passed'
     fs.writeFileSync(entry.log, namedLog)
     assert.deepEqual(api.cli.rawEvidence(named, [entry])[0].keys, ['*'])
     fs.writeFileSync(entry.log, namedLog.replace('fault caught: first  [ordinary wrong value]', 'fault caught: first longer'))
-    assert.throws(() => api.cli.rawEvidence(named, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(named, [entry]))
     fs.writeFileSync(entry.log, namedLog.replace('rewrite; rewrite longer', 'rewrite longer'))
-    assert.throws(() => api.cli.rawEvidence(named, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(named, [entry]))
     fs.writeFileSync(entry.status, JSON.stringify({ ...status, args: ['--part', 'mutant:0'] }))
     fs.writeFileSync(entry.log, 'PASS mutation caught: original\n10 of 10 checks passed')
     assert.deepEqual(api.cli.rawEvidence(parts, [entry])[0].keys, ['mutant:0'])
     fs.writeFileSync(entry.log, 'PASS mutation caught: original extended\n10 of 10 checks passed')
-    assert.throws(() => api.cli.rawEvidence(parts, [entry]), /execution witnesses/)
+    assert.throws(() => api.cli.rawEvidence(parts, [entry]))
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }

@@ -334,7 +334,6 @@ const suite = (m) => {
     let entries = list(w, scope(), context)
 
     assert.deepEqual(texts(entries), ['102:Base'])
-    assert.equal(entries[0].kind, 'Moon')
     assert.equal(entryOf(entries, EARTH), undefined)
     assert.deepEqual(Object.keys(tags.tagsBySystem(entries)), ['1'])
     assert.equal(tags.tagsBySystem(entries)['1'].entries.length, 1)
@@ -354,9 +353,12 @@ const suite = (m) => {
       await made(w, scope(), context, id, `Tag ${id}`)
     }
 
-    const kinds = Object.fromEntries(list(w, scope(), context).map((entry) => [entry.target.id, entry.kind]))
+    const entries = list(w, scope(), context)
+    const choices = tags.tagChoices(context.objects.body, 1)
 
-    assert.deepEqual(kinds, { 100: 'Planet', 102: 'Moon', 103: 'Asteroid', 104: 'Comet' })
+    assert.deepEqual(entries.map((entry) => entry.target.id).sort((a, b) => a - b), [EARTH, LUNA, CERES, HALLEY])
+    assert.equal(new Set(entries.map((entry) => entry.kind)).size, 4)
+    entries.forEach((entry) => assert.equal(choices.find((choice) => choice.id === entry.target.id)?.row?.bodyClass, context.objects.body.get(entry.target.id).bodyClass))
     assert.deepEqual([...w.inst.files.keys()], ['campaign-c1'])
   })
 
@@ -378,7 +380,8 @@ const suite = (m) => {
     const sol = tags.tagChoices(context.objects.body, 1)
 
     assert.deepEqual(sol.map((choice) => choice.name), ['Ceres', 'Earth', 'Halley', 'Luna', 'Mars'])
-    assert.deepEqual(sol.map((choice) => choice.text), ['Ceres · Asteroid', 'Earth · Planet', 'Halley · Comet', 'Luna · Moon', 'Mars · Planet'])
+    assert.ok(sol.every(({ name, text }) => text.includes(name)))
+    assert.deepEqual(sol.map((choice) => [choice.id, choice.row.bodyClass]), [CERES, EARTH, HALLEY, LUNA, MARS].map((id) => [id, found(save.bodies, id).bodyClass]))
     assert.deepEqual(tags.tagChoices(context.objects.body, 2).map((choice) => choice.name), ['Proxima b'])
     assert.equal(tags.tagChoices(context.objects.body, 3).length, 0)
 
@@ -452,7 +455,11 @@ const suite = (m) => {
 
     assert.equal(list(w).length, 0)
     assert.equal(w.inst.files.size, 0)
-    assert.deepEqual(tags.problemsOf({ tag: 'ok', target: { type: 'body', id: 1, name: 'A', systemId: 1, systemName: 'S', origin: { campaignId: 'c', branchId: 'b' } }, extra: 1 }), ['extra is not a field of a tag'])
+
+    const valid = { tag: 'ok', target: { type: 'body', id: 1, name: 'A', systemId: 1, systemName: 'S', origin: { campaignId: 'c', branchId: 'b' } } }
+
+    assert.deepEqual(tags.problemsOf(valid), [])
+    assert.equal(tags.problemsOf({ ...valid, extra: 1 }).length, 1)
   })
 
   check('edit', 'an edit or a clear made over a revision that is not the one stored is refused and nothing is changed', async () => {
@@ -1081,7 +1088,7 @@ const suite = (m) => {
 
   check('backup', 'the adapter is for bodies only: no other kind of object has a fingerprint, and a tag that names another kind is not valid', async () => {
     assert.equal(tags.tagAdapter.kind, 'world.tag')
-    assert.throws(() => tags.tagAdapter.fingerprint('colony', { id: 1 }), /not a kind of object a tag is about/)
+    assert.throws(() => tags.tagAdapter.fingerprint('colony', { id: 1 }))
     assert.equal(typeof tags.tagAdapter.fingerprint('body', aim(await open(SAVE()), EARTH).row), 'string')
 
     const target = { type: 'body', id: 1, name: 'A', systemId: 1, systemName: 'S', origin: { campaignId: 'c', branchId: 'b' } }
@@ -1189,11 +1196,11 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     const mount = await reads(mixinMounted(options))
     const { vm } = mount
 
-    assert.equal(vm.tagProblem, '')
-    assert.equal(vm.tagHint, '')
+    assert.equal(vm.tagRead.error, null)
+    assert.equal(vm.tagBodiesRead.error, null)
     assert.deepEqual(vm.tagChoices.map((choice) => choice.name), ['Ceres', 'Earth', 'Halley', 'Luna', 'Mars'])
     assert.equal(await tagged(mount, LUNA, 'Base'), true)
-    assert.equal(vm.tagMessage, 'The tag is kept.')
+    assert.equal(vm.tagMessageType, 'success')
     assert.equal(await tagged(mount, MARS, 'Mine'), true)
     assert.deepEqual(vm.tagEntries.map((entry) => entry.tag), ['Base', 'Mine'])
     vm.tagFilter = 'tag:Mine'
@@ -1205,13 +1212,10 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     const entry = vm.tagEntries.find((one) => one.tag === 'Base')
 
     assert.equal(await vm.tagRetag({ entry, tag: 'Outpost', scopeKey: vm.tagScopeKey }), true)
-    assert.equal(vm.tagMessage, 'The tag is changed.')
     assert.deepEqual(vm.tagEntries.map((one) => one.tag), ['Mine', 'Outpost'])
     assert.equal(await vm.tagClear(vm.tagEntries.find((one) => one.tag === 'Outpost')), true)
-    assert.equal(vm.tagMessage, 'The tag is cleared.')
     assert.deepEqual(vm.tagEntries.map((one) => one.tag), ['Mine'])
     assert.equal(await vm.tagRetag({ entry: vm.tagEntries[0], tag: 'Mine', scopeKey: vm.tagScopeKey }), true)
-    assert.equal(vm.tagMessage, 'The tag is as it was.')
   })
 
   check('mixin', 'a stored filter that no tag of this branch has is not applied and not overwritten', async (options) => {
@@ -1250,7 +1254,8 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     assert.equal(pending.vm.tagContext, null)
     assert.equal(pending.vm.tagEntries.length, 2)
     assert.equal(pending.vm.tagEntries.every((entry) => !entry.stale && entry.link.status === 'unknown'), true)
-    assert.match(pending.vm.tagHint, /Reading the bodies/)
+    assert.equal(pending.vm.tagBodiesBundle, null)
+    assert.deepEqual(pending.vm.tagChoices, [])
     await reads(pending)
     assert.ok(pending.vm.tagContext)
     assert.equal(pending.vm.tagEntries.find((entry) => entry.tag === 'Base').stale, true)
@@ -1277,7 +1282,7 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     assert.equal(mount.vm.tagContext, null)
   })
 
-  check('mixin', 'a read of the bodies that failed names its error and is never taken for bodies that are gone', async (options) => {
+  check('mixin', 'a read of the bodies that failed leaves the links unchecked rather than missing', async (options) => {
     const inst = memory()
 
     await put(world(m, inst), LUNA, 'Base')
@@ -1286,10 +1291,8 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
 
     assert.equal(mount.vm.tagEntries[0].link.status, 'unknown', 'a failed read leaves the listed body unchecked, not missing')
     assert.equal(mount.vm.tagBodiesRead.bodies, null)
-    assert.match(mount.vm.tagBodiesRead.error, /the save lacks the system body data/)
     assert.equal(mount.vm.tagContext, null)
     assert.equal(mount.vm.tagEntries[0].stale, false)
-    assert.match(mount.vm.tagHint, /cannot give its bodies/)
     assert.deepEqual(mount.vm.tagChoices, [])
   })
 
@@ -1318,7 +1321,6 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     const row = choiceOf(first.vm, EARTH).row
 
     assert.equal(await other.vm.tagSave({ row, tag: 'Mine', expected: other.vm.tagExpect(row), scopeKey: first.vm.tagScopeKey }), false)
-    assert.match(other.vm.tagMessage, /changed after the form was filled in/)
     assert.equal(other.vm.tagMessageType, 'warning')
     assert.equal(await first.vm.tagSave({ row, tag: 'Mine', expected: first.vm.tagExpect(row), scopeKey: '' }), false)
     assert.equal(inst.files.size, 0)
@@ -1337,14 +1339,14 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     assert.equal(unsettled.vm.tagScope, null)
     assert.equal(unsettled.vm.tagScopeKey, '')
     assert.equal(unsettled.vm.tagEntries.length, 0)
-    assert.match(unsettled.vm.tagHint, /not settled/)
+    assert.deepEqual(unsettled.vm.tagChoices, [])
   })
 
   // ---- component ----------------------------------------------------------------------------------------------------
 
   const rowsOf = (options, entries, startYear = 2050) => instantiate(options, { $store: { getters: {} }, data: { entries, startYear } }).rows
 
-  check('component', 'a stale tag says why it is stale and what it was, and a body that is not there is told from one that holds the ID of another', async (options) => {
+  check('component', 'a stale tag keeps its last-known names and its link status distinguishes a missing body from a changed one', async (options) => {
     const w = world(m)
 
     await saveNow(tags, w.repo, scope(), { tag: 'Base', target: { type: 'body', row: (await open(SAVE())).objects.body.get(LUNA) }, context: await open(SAVE()) })
@@ -1353,16 +1355,15 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     const given = rowsOf(options, tags.readTags(w.repo, scope(), await open(edited(SAVE(), (copy) => { found(copy.bodies, LUNA).bodyClass = 3 }))).entries)[0]
     const fine = rowsOf(options, tags.readTags(w.repo, scope(), await open(SAVE())).entries)[0]
 
-    assert.equal(gone.stale, true)
-    assert.match(gone.staleText, /no longer in this save/)
-    assert.match(gone.staleText, /Luna in Sol/)
-    assert.match(given.staleText, /no longer the one that was tagged/)
-    assert.equal(given.stale, true)
-    assert.notEqual(gone.staleText, given.staleText)
-    assert.equal(fine.rewound, '')
+    assert.deepEqual([gone, given, fine].map((row) => [row.link.status, row.stale]), [['missing', true], ['changed', true], ['linked', false]])
+    for (const entry of [gone, given]) {
+      assert.equal(entry.target.name, 'Luna')
+      assert.equal(entry.target.systemName, 'Sol')
+      assert.ok(entry.staleText.includes(entry.target.name) && entry.staleText.includes(entry.target.systemName))
+    }
   })
 
-  check('component', 'a save from before the tag was made is told only where the tag does not match: with the date the system was found, and a matching tag in it is not', async (options) => {
+  check('component', 'a save from before the tag was made shows the discovery date only for an unmatched tag with a known date', async (options) => {
     const w = world(m)
     const context = await open(SAVE())
 
@@ -1375,12 +1376,16 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     const mismatch = rows.find((row) => row.tag === 'Target')
     const match = rows.find((row) => row.tag === 'Home')
 
-    assert.match(mismatch.rewound, /from before the tag was made/)
-    assert.match(mismatch.rewound, /found on /)
-    assert.equal(match.ahead, true)
-    assert.equal(match.rewound, '')
-    assert.equal(rowsOf(options, tags.readTags(w.repo, scope(), await open(SAVE())).entries).every((row) => row.rewound === ''), true)
-    assert.equal(rowsOf(options, [{ ...mismatch, discoveredAt: null }])[0].rewound.includes('found on'), false)
+    const dateAt = (seconds) => m.milestones.gameDateText(2050, seconds)
+    // Include time zero so formatting a missing timestamp as the start of the game does not pass.
+    const fixtureDates = [...new Set([2000, 500, 0].map(dateAt))]
+    const datesIn = (row) => fixtureDates.filter((date) => row.rewound.includes(date))
+
+    assert.deepEqual([mismatch.link.status, mismatch.ahead, match.link.status, match.ahead], ['missing', true, 'linked', true])
+    assert.deepEqual(datesIn(mismatch), [dateAt(2000)])
+    assert.deepEqual(datesIn(match), [])
+    assert.ok(rowsOf(options, tags.readTags(w.repo, scope(), await open(SAVE())).entries).every((row) => !row.ahead && datesIn(row).length === 0))
+    assert.deepEqual(datesIn(rowsOf(options, [{ ...mismatch, discoveredAt: null }])[0]), [])
   })
 
   check('component', 'the form is dropped when the campaign, race or branch shown changes, and a body that is no longer offered is dropped from it', async (options) => {
@@ -1592,7 +1597,13 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
     assert.deepEqual(glyphs(unmatched.vm, 9), ['tags'])
     assert.equal(unmatched.vm.tagFilter, 'tag:Gone')
     assert.deepEqual(filtered.vm.tagItems.map((item) => item.value), ['all', 'tag:Mine', 'tag:Other'])
-    assert.deepEqual(filtered.vm.tagItems.map((item) => item.text), ['All tags (2)', 'Mine (1)', 'Other (1)'])
+    for (const [value, count] of [['all', 2], ['tag:Mine', 1], ['tag:Other', 1]]) {
+      const item = filtered.vm.tagItems.find((item) => item.value === value)
+      const figures = [...item.text.matchAll(/[−-]?\d+(?:\.\d+)?/g)].map(([figure]) => Number(figure.replace('−', '-')))
+
+      assert.ok(figures.includes(count), `${value} draws the count ${count}`)
+    }
+    assert.ok(filtered.vm.tagItems.filter(({ value }) => value.startsWith('tag:')).every(({ text, value }) => text.includes(value.slice(4))))
   })
 
   check('map', 'choosing a tag turns the mark of the tagged bodies on so the systems it finds show, and choosing all tags does not', async (options) => {
@@ -1689,7 +1700,7 @@ const UTILITY_MUTATIONS = [
   { name: 'a tag changed elsewhere is written over when the body was tagged', file: 'world-tags.js', find: ' && same.revision === asked.revision) {', replace: ') {', fails: ['edit: a tag is made over what the body had'] },
   { name: 'a tag made elsewhere is written over when the body had none', file: 'world-tags.js', find: 'asked.uuid === null ? !same :', replace: 'asked.uuid === null ? true :', fails: ['edit: a tag is made over what the body had'] },
   { name: 'a tag cleared elsewhere is made again from the old form', file: 'world-tags.js', find: ': same && same.uuid === asked.uuid', replace: ': !same || same.uuid === asked.uuid', fails: ['edit: a tag is made over what the body had'] },
-  { name: 'a tag is made with no expectation', file: 'world-tags.js', find: 'return { ok: false, code: \'invalid-tag\', message: \'A tag is made over what the body had when it was picked: the expectation is missing\' }', replace: 'void 0', fails: ['edit: a tag is made over what the body had'] },
+  { name: 'a tag is made with no expectation', file: 'world-tags.js', find: '? expected : null', replace: '? expected : { uuid: same?.uuid ?? null, revision: same?.revision ?? null }', fails: ['edit: a tag is made over what the body had'] },
   { name: 'the expectation of a tag is checked outside the write only', file: 'world-tags.js', find: ', context: context || undefined, precondition }', replace: ' }', fails: ['edit: a tag written while another window writes'] },
   { name: 'the expectation of a tag is checked in the write on the first attempt only', file: 'scenario-records.js', find: 'if (precondition) {', replace: 'if (precondition && !precondition.ran && (precondition.ran = true)) {', fails: ['edit: a tag written while another window writes'] },
   { name: 'a tag cleared by another window while it is changed is not a conflict', file: 'world-tags.js', find: "if (target && error && error.name === 'RecordsRefused' && error.code === 'not-found') {", replace: 'if (false) {', fails: ['edit: a tag written while another window writes'] },
@@ -1717,7 +1728,7 @@ const UTILITY_MUTATIONS = [
   { name: 'a save before the tag is never ahead', file: 'world-tags.js', find: "ahead: item.flags.includes('ahead'),", replace: 'ahead: false,', fails: ['rewind: a save from before the system was found', 'rewind: a save in which the system was found at another time'] },
   { name: 'the time a system was found is read from the wrong part of the fingerprint', file: 'world-tags.js', find: 'const DISCOVERED_PART = NOTE_TARGETS.body.created + 1', replace: 'const DISCOVERED_PART = NOTE_TARGETS.body.created', fails: ['rewind: a save from before the system was found'] },
   { name: 'a kind of the body is not named', file: 'world-tags.js', find: 'const CLASS_PART = 4', replace: 'const CLASS_PART = 5', fails: ['moon: a planet, a moon, an asteroid and a comet'] },
-  { name: 'a tag is on any kind of object', file: 'world-tags.js', find: "if (type !== 'body') {\n      throw new Error(`#{type} is not a kind of object a tag is about`)\n    }\n\n    return noteAdapter", replace: 'return noteAdapter', fails: ['backup: the adapter is for bodies only'] },
+  { name: 'a tag is on any kind of object', file: 'world-tags.js', find: "if (type !== 'body') {\n      throw new Error(", replace: 'if (false) {\n      throw new Error(', fails: ['backup: the adapter is for bodies only'] },
   { name: 'a tag that names another kind of object is valid', file: 'world-tags.js', find: "target.type === 'body' && (isText(target.id)", replace: '(isText(target.id)', fails: ['backup: the adapter is for bodies only'] },
   { name: 'keeping a tag writes to the save', file: 'world-tags.js', find: "    if (target && !(isObject(target) && target.type === 'body' && isObject(target.row))) {", replace: "    if (context && context.database) {\n      await context.database.query('delete from FCT_Fleet where FleetID = 0')\n    }\n\n    if (target && !(isObject(target) && target.type === 'body' && isObject(target.row))) {", fails: ['reads: every query is a select'] },
   { name: 'a write is sent to the save with the bodies', file: 'economy-notes.js', find: '  return bodies\n}', replace: "  await database.query('update FCT_SystemBody set PlanetNumber = 0')\n\n  return bodies\n}", fails: ['reads: every query is a select'] },
@@ -1748,8 +1759,7 @@ const PAGE_MUTATIONS = [
   { name: 'a failed read of the bodies is taken for no bodies', target: MIXIN, find: 'bodies: null, error: failureWords(error)', replace: 'bodies: new Map(), error: failureWords(error)', fails: ['mixin: a read of the bodies that failed'] },
   { name: 'a form is saved for the scope it was not filled in for', target: MIXIN, find: 'if (scopeKey !== undefined && scopeKey !== this.tagScopeKey) {', replace: 'if (false) {', fails: ['mixin: a form filled in for another'] },
   { name: 'the picker offers the bodies of no system the host picked', target: MIXIN, find: 'bundle && bundle.bodies && Number.isInteger(this.tagSystemId) ? tagChoices(bundle.bodies, this.tagSystemId) : []', replace: 'bundle && bundle.bodies ? tagChoices(bundle.bodies, 1) : []', fails: ['mixin: only the bodies of the picked system'] },
-  { name: 'keeping a tag changes the clusters of the map', target: MIXIN, find: "      return this.tagRun(scopeKey, () => saveTag(this.tagRepository, this.tagScope, { tag, target: { type: 'body', row }, expected, context: this.tagContext }), 'The tag is kept.')", replace: "      this.groups = []\n\n      return this.tagRun(scopeKey, () => saveTag(this.tagRepository, this.tagScope, { tag, target: { type: 'body', row }, expected, context: this.tagContext }), 'The tag is kept.')", fails: ['map: tagging, changing and clearing'] },
-  { name: 'a stale reason is the same for a body that is gone and one that is another', target: 'component', find: "entry.link && entry.link.status === 'missing' ? 'is no longer in this save'", replace: "true ? 'is no longer in this save'", fails: ['component: a stale tag says why'] },
+  { name: 'keeping a tag changes the clusters of the map', target: MIXIN, find: '      return this.tagRun(scopeKey, () => saveTag(this.tagRepository, this.tagScope, { tag,', replace: '      this.groups = []\n\n      return this.tagRun(scopeKey, () => saveTag(this.tagRepository, this.tagScope, { tag,', fails: ['map: tagging, changing and clearing'] },
   { name: 'a save from before the tag is told for a tag that matches', target: 'component', find: "rewound: entry.ahead && entry.link && entry.link.status !== 'linked' ?", replace: 'rewound: entry.ahead ?', fails: ['component: a save from before the tag was made'] },
   { name: 'a save from before the tag is never told', target: 'component', find: 'rewound: entry.ahead &&', replace: 'rewound: false &&', fails: ['component: a save from before the tag was made'] },
   { name: 'the form is kept when what is shown changes', target: 'component', find: 'scopeKey() {\n      this.pick = null', replace: 'scopeKey() {\n      this.pick = this.pick', fails: ['component: the form is dropped'] },

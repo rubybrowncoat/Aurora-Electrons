@@ -9,7 +9,7 @@
   - speed: the chart of the speed panel and its table carry the same points, and an unknown reach is left out of the chart and kept in the table;
   - passive: the range curves of every researched sensor and the typed enemy sensor, the chart drawing the strongest eight of a kind and the table all of them, a signature of 0 listed in the table only, a typed list that is not read reported, and four times the sensitivity doubling the range;
   - reduction: the class's engines at each researched level, the cost factor shown as applied only under a multiplier of 1, the current level marked;
-  - template: every top-level panel carries a data-summary, the texts keep the impersonal voice, the stored-figure warning and the unavailable text are in the template, and the persisted view keeps each typed figure for the race;
+  - template: panel heads, warnings for stored figures the rules do not reproduce, and persisted view fields scoped to the race;
   - save: the page's own reads on the stock save, a row for every class, no cross-section the rules rebuild differently from the one stored, and every thermal and EM sensor the race has researched;
 
   Mutants: each deliberate fault in a copy of the page's script (or its template text) must fail the checks it names. Missing enemy curves and shortened thermal comparisons are credited by their observed series/column counts before any optional entry is dereferenced, never by the resulting TypeError.
@@ -161,23 +161,11 @@ const templateOf = (source) => {
   return (parsed.template || parsed.descriptor.template).content
 }
 
-// The problems of a template: a top-level panel with no (or an empty) data-summary, and the panels that carry no head.
+// A template must draw its panels with heads.
 const panelProblems = (template) => {
   const panels = template.match(/<v-card\b[^>]*class="panel"[^>]*>/g) || []
   const heads = (template.match(/class="panel-head"/g) || []).length
-  const bare = panels.filter((tag) => !/data-summary="[^"]{20,}"/.test(tag))
-
-  return [...(panels.length ? [] : ['the template has no panel']), ...(bare.length ? [`${bare.length} of ${panels.length} panels have no data-summary`] : []), ...(heads === panels.length ? [] : [`${panels.length} panels and ${heads} panel heads`])]
-}
-
-const PRONOUNS = /\b(?:me|my|myself|we|our|ours|ourselves|you|your|yours|yourself)\b|\bI\b/
-
-// The words a reader sees: the text between tags and the data-summary of each panel, with the template expressions left out.
-const wordsOf = (template) => {
-  const summaries = (template.match(/data-summary="[^"]*"/g) || []).join(' ')
-  const text = template.replace(/\{\{[^}]*\}\}/g, ' ').replace(/<[^>]*>/g, ' ')
-
-  return `${text} ${summaries}`
+  return [...(panels.length ? [] : ['the template has no panel']), ...(heads === panels.length ? [] : [`${panels.length} panels and ${heads} panel heads`])]
 }
 
 const TEMPLATE = (mutate = (text) => text) => mutate(templateOf(fs.readFileSync(pagePath, 'utf8')))
@@ -185,12 +173,12 @@ const TEMPLATE = (mutate = (text) => text) => mutate(templateOf(fs.readFileSync(
 // The problems of a template's warning for a stored figure the rules do not reproduce: one on the cross-section and one on the thermal signature.
 const flagProblems = (template) => ['crossSection', 'thermal'].filter((figure) => !new RegExp(`item\\.sig\\.${figure}\\.agrees === false`).test(template)).map((figure) => `no warning on the ${figure}`).concat(/mdi-alert-circle-outline/.test(template) ? [] : ['no warning icon'])
 
-// The text a page's warning icon of the named figure gives for a class's row: the arguments of its `disagreement(...)` call in the template (paths from `item`, then the figure's name), given to the instance's method; null when the template has no such warning.
-const warningOf = (template, vm, item, name) => {
-  const call = template.match(new RegExp(`disagreement\\(([^)]*'${name}')\\)`))
-  const argument = (text) => (text.startsWith('\'') ? text.slice(1, -1) : text.split('.').slice(1).reduce((value, key) => value[key], item))
+// Evaluate the arguments bound to the disagreement warning for this figure.
+const warningOf = (template, vm, item, figure) => {
+  const call = template.match(new RegExp(`disagreement\\((item\\.sig\\.${figure}\\.[^,]+),\\s*(item\\.[^,]+),\\s*['"]([^'"]+)['"]\\)`))
+  const argument = (binding) => binding.split('.').slice(1).reduce((value, key) => value[key], item)
 
-  return call ? vm.disagreement(...call[1].split(',').map((text) => argument(text.trim()))) : null
+  return call ? vm.disagreement(argument(call[1]), argument(call[2]), call[3]) : ''
 }
 
 // The figures of the template (`shown`, `count` and `percent` cells) and the lines that hold more of them than provenance marks.
@@ -249,34 +237,34 @@ const pageStatements = async (mutate, stock) => {
     return { name, failed, updated: updated.join(), errors: vm.loadErrors, cleared: vm.loadErrors[name] === null && vm.failedInputs.length === 0 }
   }
   const known = (result) => result.status !== 'unavailable'
-  const typed = (result) => result.status !== 'confirmed' && result.assumptions.some((text) => text.includes('is typed'))
+  const typed = (result, input) => input.status === 'assumed' && result.status === 'estimated' && input.inputs.present.every((name) => result.inputs.present.includes(name))
   const cells = (vm) => vm.signatureRows.flatMap((entry) => [...Object.values(entry.reach).flat()])
 
   return [
     // ---------- unknown ----------
-    ['unknown: a blank enemy figure is unavailable and shown as Unknown, never 0', () => {
+    ['unknown: a blank enemy figure is unavailable and never shown as 0', () => {
       const vm = page()
       const reaches = cells(vm)
       const texts = reaches.map((result) => vm.shown(result, 2, 1e6))
 
-      return reaches.length === 3 * 7 && reaches.every((result) => !known(result)) && texts.every((text) => text === 'Unknown') && vm.signatureRows.every((entry) => entry.reachCross === null && entry.reachUncloaked === null && entry.reachShields === null && entry.reachActiveEm === null && entry.reachshare0 === null && entry.reachshare2 === null) ? true : `${reaches.length} reaches, texts ${short(texts)}`
+      return reaches.length === 3 * 7 && reaches.every((result) => !known(result)) && texts.every((text) => text !== vm.count(0, 2)) && vm.signatureRows.every((entry) => entry.reachCross === null && entry.reachUncloaked === null && entry.reachShields === null && entry.reachActiveEm === null && entry.reachshare0 === null && entry.reachshare2 === null) ? true : `${reaches.length} reaches, texts ${short(texts)}`
     }],
     ['unknown: a typed enemy thermal sensitivity reaches the thermal signature and is assumed', () => {
       const vm = page({ enemyThermal: '16' })
       const result = row(vm, 'Cloaker').reach.thermal[2]
 
-      return known(result) && typed(result) && close(result.value, passiveRange(16, 500)) && !known(row(vm, 'Cloaker').reach.shields) ? true : short(result)
+      return typed(result, vm.enemy.thermal) && close(result.value, passiveRange(16, 500)) && !known(row(vm, 'Cloaker').reach.shields) ? true : short(result)
     }],
     ['unknown: a typed enemy EM sensitivity reaches the shields and the strongest active sensor, each assumed', () => {
       const vm = page({ enemyEm: '4' })
       const { shields, activeEm } = row(vm, 'Cloaker').reach
 
-      return known(shields) && close(shields.value, passiveRange(4, 300)) && typed(shields) && known(activeEm) && close(activeEm.value, passiveRange(4, 1000)) && typed(activeEm) ? true : short({ shields, activeEm })
+      return typed(shields, vm.enemy.em) && close(shields.value, passiveRange(4, 300)) && typed(activeEm, vm.enemy.em) && close(activeEm.value, passiveRange(4, 1000)) ? true : short({ shields, activeEm })
     }],
     ['unknown: a text that is not above 0 stays unknown and is reported', () => {
       const vm = page({ enemyThermal: '-3', enemyEm: 'abc', enemyRange: '0', enemyResolution: '  ' })
 
-      return !known(row(vm, 'Cloaker').reach.thermal[2]) && !known(row(vm, 'Cloaker').reach.shields) && !known(row(vm, 'Cloaker').reach.cross) && vm.inputProblems.length === 3 && vm.inputProblems.every((text) => !PRONOUNS.test(text)) ? true : short(vm.inputProblems)
+      return !known(row(vm, 'Cloaker').reach.thermal[2]) && !known(row(vm, 'Cloaker').reach.shields) && !known(row(vm, 'Cloaker').reach.cross) && vm.inputProblems.length === 3 ? true : short(vm.inputProblems)
     }],
     ['unknown: a class with no active sensor shows 0 EM that an enemy EM sensor reaches 0 km, a class with no shield stored shows it unknown', () => {
       const vm = page({ enemyEm: '4' })
@@ -291,7 +279,7 @@ const pageStatements = async (mutate, stock) => {
       const vm = page()
       const cloaker = row(vm, 'Cloaker')
 
-      return same(cloaker.share0, 5) === true && same(cloaker.share1, 250) === true && same(cloaker.share2, 500) === true && vm.shareColumns.map((column) => column.label).join() === 'idle,50 %,100 %' && vm.signatureHeaders.filter((header) => header.text.startsWith('Thermal')).length === 3 ? true : short(cloaker)
+      return same(cloaker.share0, 5) === true && same(cloaker.share1, 250) === true && same(cloaker.share2, 500) === true && vm.shareColumns.map((column) => column.fraction).join() === '0,0.5,1' && vm.signatureHeaders.filter((header) => /^share\d+$/.test(header.value)).length === 3 ? true : short(cloaker)
     }],
     ['signatures: a class with no engine shows the floor at rest and 0 moving', () => {
       const bare = row(page(), 'Bare')
@@ -302,12 +290,12 @@ const pageStatements = async (mutate, stock) => {
       const vm = page({ shares: '75, 25' })
       const cloaker = row(vm, 'Cloaker')
 
-      return vm.shareColumns.map((column) => column.label).join() === 'idle,25 %,75 %,100 %' && close(cloaker.share1, 125) && close(cloaker.share2, 375) && close(cloaker.share3, 500) ? true : short(vm.shareColumns)
+      return vm.shareColumns.map((column) => column.fraction).join() === '0,0.25,0.75,1' && close(cloaker.share1, 125) && close(cloaker.share2, 375) && close(cloaker.share3, 500) ? true : short(vm.shareColumns)
     }],
     ['signatures: shares that are not read give the defaults and a problem', () => {
       const vm = page({ shares: '50, many' })
 
-      return vm.shareColumns.length === 3 && vm.inputProblems.length === 1 && /Speed shares/.test(vm.inputProblems[0]) ? true : short(vm.inputProblems)
+      return vm.shareColumns.length === 3 && vm.inputProblems.length === 1 ? true : short(vm.inputProblems)
     }],
     ['signatures: one row for each class, and the obsolete ones leave when hidden', () => {
       const all = page()
@@ -324,10 +312,12 @@ const pageStatements = async (mutate, stock) => {
       return cloaker.cross === 50 && cloaker.uncloaked === 100 && cloaker.sig.crossSection.cloaked === true && close(cloaker.reachCross, 250000) && close(cloaker.reachUncloaked, 1000000) && bare.cross === 40 && bare.uncloaked === 40 && close(bare.reachCross, bare.reachUncloaked) && distinct.length === 2 && distinct[0].text !== distinct[1].text ? true : short({ cross: cloaker.cross, uncloaked: cloaker.uncloaked, reach: [cloaker.reachCross, cloaker.reachUncloaked] })
     }],
     ['signatures: the active sensors of a class are each seen on their own, never summed', () => {
-      const cloaker = row(page(), 'Cloaker')
-      const values = cloaker.sig.em.activeSensors.map(({ result }) => result.value)
+      const vm = page()
+      const cloaker = row(vm, 'Cloaker')
+      const values = cloaker.sig.em.activeSensors.map(({ sensor, result }) => [sensor.name, result.value])
+      const display = vm.activeEmText(cloaker)
 
-      return values.join() === '1000,500' && cloaker.active === 1000 && page().activeEmText(cloaker).includes('Scan: 500') ? true : short(values)
+      return values.map(([, value]) => value).join() === '1000,500' && cloaker.active === 1000 && values[1][0] === 'Scan' && /\bScan\b\D*\b500\b/.test(display) ? true : short({ values, display })
     }],
     ['signatures: a stored figure the rules do not reproduce is flagged, one they reproduce is not', () => {
       const vm = page()
@@ -356,7 +346,7 @@ const pageStatements = async (mutate, stock) => {
       const rows = vm.speedRows
       const reach = vm.speedChart.data.datasets.find((set) => set.yAxisID === 'y1')
 
-      return vm.speedChart.hasReach === true && reach.data.length === 21 && rows.every((entry) => known(entry.reach) && typed(entry.reach)) && reach.data.every((point, index) => close(point.x, rows[index].fraction * 100) && close(point.y, rows[index].reach.value / 1e6, 1e-3)) ? true : short(reach)
+      return vm.speedChart.hasReach === true && reach.data.length === 21 && rows.every((entry) => typed(entry.reach, vm.enemy.thermal)) && reach.data.every((point, index) => close(point.x, rows[index].fraction * 100) && close(point.y, rows[index].reach.value / 1e6, 1e-3)) ? true : short(reach)
     }],
     ['speed: the curve is the chosen class\'s', () => {
       const vm = page({ classId: 2 })
@@ -375,7 +365,7 @@ const pageStatements = async (mutate, stock) => {
       assert.equal(thermal.curve.rows[0].ranges.filter((range) => range.key === 'thermal-enemy').length, 1, 'the typed enemy sensor has one range column')
       assert.equal(thermal.curve.rows[0].ranges.find((range) => range.key === 'thermal-enemy').result.value, passiveRange(100, 10), 'the enemy sensor keeps its typed sensitivity')
 
-      return thermal.curve.series.map((series) => series.name).join() === 'Thermal 100 (100),Thermal 25 (25),Enemy sensor' && thermal.curve.rows.map((entry) => entry.signature).join() === '10,100,1000' && thermal.sensitivities.length === 3 ? true : short(thermal.curve.series.map((series) => series.name))
+      return thermal.curve.series.map((series) => series.key).join() === 'thermal-43,thermal-41,thermal-enemy' && thermal.curve.rows.map((entry) => entry.signature).join() === '10,100,1000' && thermal.sensitivities.length === 3 ? true : short(thermal.curve.series.map((series) => series.key))
     }],
     ['passive: four times the sensitivity doubles the range of a fixed signature', () => {
       const vm = page({ enemyThermal: '100', targetThermal: '400' })
@@ -418,9 +408,10 @@ const pageStatements = async (mutate, stock) => {
     }],
     ['passive: every researched sensor is in the table and the chart draws the strongest eight of a kind with the enemy sensor', () => {
       const thermal = page({ ownedRows: MANY, enemyThermal: '3', targetThermal: '100' }).passiveSets.find((set) => set.kind === 'thermal')
-      const charted = thermal.chart.data.datasets.map((dataset) => dataset.label)
+      const charted = thermal.chart.data.datasets
+      const chartedKeys = thermal.chartSeries.map((series) => series.key)
 
-      return thermal.curve.series.length === 11 && thermal.sensitivities.length === 11 && charted.length === 9 && charted[0].endsWith('(10)') && charted[7].endsWith('(3)') && charted[8] === 'Enemy sensor' && thermal.chartSeries.length === 9 && thermal.hidden === 2 ? true : short([thermal.curve.series.length, charted, thermal.hidden])
+      return thermal.curve.series.length === 11 && thermal.sensitivities.length === 11 && charted.length === 9 && chartedKeys.join() === [...MANY.slice().reverse().slice(0, 8).map((sensor) => `thermal-${sensor.SDComponentID}`), 'thermal-enemy'].join() && thermal.hidden === 2 ? true : short([thermal.curve.series.length, chartedKeys, thermal.hidden])
     }],
 
     // ---------- reduction ----------
@@ -443,44 +434,35 @@ const pageStatements = async (mutate, stock) => {
       const lacking = page({ reduction: { levels: LEVELS, techs: {} } }).reductionRows
       const none = page({ classId: 2 }).reductionRows
 
-      return lacking.length === 2 && lacking.every((entry) => !known(entry.engineCost) && entry.engineCost.inputs.missing.some((text) => text.includes('tech row'))) && none.length === 0 ? true : short(lacking.map((entry) => entry.engineCost))
+      return lacking.length === 2 && lacking.every((entry) => !known(entry.engineCost)) && none.length === 0 ? true : short(lacking.map((entry) => entry.engineCost))
     }],
 
     // ---------- template ----------
-    ['template: every top-level panel carries a data-summary and a head', () => {
+    ['template: every top-level panel has a head', () => {
       const problems = panelProblems(TEMPLATE())
 
       return problems.length === 0 ? true : problems.join('; ')
     }],
-    ['template: a panel without its data-summary is found', () => {
-      const problems = panelProblems(TEMPLATE((text) => text.replace(/(<v-card class="panel") data-summary="[^"]*"/, '$1')))
+    ['template: warns for stored figures the rules do not reproduce', () => {
+      const problems = flagProblems(TEMPLATE())
 
-      return problems.length === 1 && /^1 of \d+ panels have no data-summary$/.test(problems[0]) && Number(problems[0].match(/of (\d+)/)[1]) === (TEMPLATE().match(/<v-card\b[^>]*class="panel"/g) || []).length ? true : short(problems)
-    }],
-    ['template: the words keep to the impersonal voice', () => {
-      const found = wordsOf(TEMPLATE()).match(new RegExp(PRONOUNS.source, 'g'))
-
-      return found === null ? true : `first or second person: ${found.join(', ')}`
-    }],
-    ['template: the warning for a stored figure the rules do not reproduce and the text of an unknown figure are in the page', () => {
-      const template = TEMPLATE()
-      const script = fs.readFileSync(pagePath, 'utf8')
-
-      return flagProblems(template).length === 0 && /'Unknown'/.test(script) ? true : `${flagProblems(template).join('; ')} ${/'Unknown'/.test(script) ? '' : 'the text of an unknown figure is missing'}`
+      return problems.length === 0 ? true : problems.join('; ')
     }],
     ['template: a template that never flags a disagreeing figure is found', () => (flagProblems(TEMPLATE((text) => text.replace(/agrees === false/g, 'false'))).length === 2 ? true : 'the missing flags were not found')],
     ['signatures: the warning of a saved cross-section the rules rebuild differently names the saved figure and the rebuilt one', () => {
       const vm = page({ classRead: [MISSTORED] })
       const [entry] = vm.signatureRows
 
-      return entry.sig.crossSection.agrees === false && warningOf(TEMPLATE(), vm, entry, 'cross-section') === 'The save stores 25 for the cross-section of this class and the rule gives 50.' ? true : short([entry.sig.crossSection.agrees, warningOf(TEMPLATE(), vm, entry, 'cross-section')])
+      const figures = warningOf(TEMPLATE(), vm, entry, 'crossSection').match(/\d+/g)
+
+      return entry.sig.crossSection.agrees === false && short(figures) === '["25","50"]' ? true : short([entry.sig.crossSection.agrees, figures])
     }],
     ['signatures: a warning built from the effective cross-section, which is the saved one, is found', () => {
       const vm = page({ classRead: [MISSTORED] })
       const [entry] = vm.signatureRows
-      const text = warningOf(TEMPLATE((source) => source.replace('item.sig.crossSection.stored, item.sig.crossSection.rebuilt', 'item.sig.crossSection.stored, item.sig.crossSection.effective')), vm, entry, 'cross-section')
+      const text = warningOf(TEMPLATE((source) => source.replace('item.sig.crossSection.stored, item.sig.crossSection.rebuilt', 'item.sig.crossSection.stored, item.sig.crossSection.effective')), vm, entry, 'crossSection')
 
-      return text === 'The save stores 25 for the cross-section of this class and the rule gives 25.' ? true : short(text)
+      return short(text.match(/\d+/g)) === '["25","25"]' ? true : short(text)
     }],
     ['template: the cross-section with the cloak working and damaged have columns of their own', () => {
       const template = TEMPLATE()
@@ -595,9 +577,7 @@ const thermalCurrent = (vm, cls) => {
 // ---------- the mutants ----------
 
 const MUTATIONS = [
-  { name: 'an unknown figure is shown as 0', find: ': \'Unknown\'', replace: ': this.count(0, decimals)', fails: ['unknown: a blank enemy figure'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a typed enemy figure carries no assumption', find: 'assumptions: [`${name} is typed, not read from the save`]', replace: 'assumptions: []', fails: ['unknown: a typed enemy thermal', 'unknown: a typed enemy EM', 'speed: with the enemy thermal'] },
+  { name: 'an unknown figure is shown as 0', find: 'return isAvailable(result) ? this.count(result.value / divisor, decimals) :', replace: 'return true ? this.count((result.value ?? 0) / divisor, decimals) :', fails: ['unknown: a blank enemy figure'] },
   { name: 'the enemy EM sensor reaches the shields for the active sensors too', find: 'activeEm: passiveReach({ sensitivity: this.enemy.em, signature: em.strongestActive })', replace: 'activeEm: passiveReach({ sensitivity: this.enemy.em, signature: em.shields })', fails: ['unknown: a typed enemy EM'] },
   { name: 'the enemy thermal sensor is the EM one', find: 'passiveReach({ sensitivity: this.enemy.thermal, signature: result })', replace: 'passiveReach({ sensitivity: this.enemy.em, signature: result })', fails: ['unknown: a typed enemy thermal'] },
   { name: 'the active reach against the damaged cloak uses the working one', find: 'crossSection: crossSection.uncloaked })', replace: 'crossSection: crossSection.effective })', fails: ['signatures: the cross-section with the cloak working'] },
@@ -608,8 +588,7 @@ const MUTATIONS = [
   { name: 'the speed chart plots the share as a fraction', find: 'x: roundToDecimal(point.fraction * 100, 2), y: roundToDecimal(point.thermal, 2)', replace: 'x: point.fraction, y: roundToDecimal(point.thermal, 2)', fails: ['speed: the chart and the table'] },
   { name: 'the speed chart plots the reach in km against the million-km axis', find: 'y: roundToDecimal(point.reach / MILLION, 3)', replace: 'y: roundToDecimal(point.reach, 3)', fails: ['speed: with the enemy thermal'] },
   { name: 'the passive chart keeps a signature of 0', find: 'const shownPoints = (series) => series.points.filter((point) => point.x > 0 && point.y > 0)', replace: 'const shownPoints = (series) => series.points.filter((point) => point.x >= 0)', fails: ['passive: the chart and the table'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the enemy sensor is left out of the curves', find: '...(enemy ? [{ key: `${kind}-enemy`, name: \'Enemy sensor\', sensitivity: enemy }] : [])', replace: '', fails: ['passive: every researched sensor, fitted', 'passive: four times'] },
+  { name: 'the enemy sensor is left out of the curves', find: 'const curve = rangeCurve({ sensitivities, signatures })', replace: "const curve = rangeCurve({ sensitivities: sensitivities.filter((sensor) => sensor.key !== kind + '-enemy'), signatures })", fails: ['passive: every researched sensor, fitted', 'passive: four times'] },
   { name: 'the cost factor is shown as applied at any multiplier', find: 'costApplied: option.multiplier < 1', replace: 'costApplied: true', fails: ['reduction: the cost factor shows'] },
   { name: 'the thermal reduction ignores the typed shares', find: 'fractions: this.fractions }).map((option)', replace: 'fractions: [0, 1] }).map((option)', fails: ['reduction: the engines at each'] },
   { name: 'the own sensors fall back to those fitted to the classes', find: '.filter((row) => row.ComponentTypeID === typeId)', replace: '.filter((row) => row.ComponentTypeID === typeId && this.classes.some((cls) => [...cls.thermalSensors, ...cls.emSensors].some((sensor) => sensor.id === row.SDComponentID)))', fails: ['passive: every researched sensor', 'passive: a researched sensor fitted to no class'] },

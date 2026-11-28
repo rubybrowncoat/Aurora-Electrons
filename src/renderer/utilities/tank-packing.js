@@ -5,11 +5,11 @@
 // Every result carries a status that says what is proved: 'optimal' (the best package under the objective, or the empty one for no demand), 'infeasible' (no package exists: nothing to pack from, or a request no tanks can hold) and 'bound-exhausted' (a bound ran out first: a package may be given and it meets the request, but it is not proved best, and no package here does not mean none exists). A package that is not proved is never reported as optimal.
 
 export const REQUEST_TOLERANCE = 1e-9
-export const MAX_TABLE_UNITS = 1 << 20
+const MAX_TABLE_UNITS = 1 << 20
 export const PACKAGE_STATUS = Object.freeze({ OPTIMAL: 'optimal', BOUND_EXHAUSTED: 'bound-exhausted', INFEASIBLE: 'infeasible' })
 
 // The keys each objective compares, in order, over a package's HS, BP and tank count.
-export const OBJECTIVES = Object.freeze({
+const OBJECTIVES = Object.freeze({
   lightest: Object.freeze(['hs', 'cost', 'count']),
   cheapest: Object.freeze(['cost', 'hs', 'count']),
 })

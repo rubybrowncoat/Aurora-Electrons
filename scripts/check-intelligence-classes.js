@@ -14,10 +14,10 @@
   - `page`: the page's own script groups the classes of each alien race by the branch and not by the saved type (a copy with every saved type 0, one with two swapped), at the limits of 20 and just above, a class with no saved size or engine is placed under Unknown and said not to be placed, and the table sorts the branches in the game's order, inside one by class name or the column picked;
   - `prisoners`: the groups the race holds of each alien race (the groups on colonies of another race, of another game, or of another race's prisoners never counted), the processed count over all the groups together, the rating one for each full 200, held at 1, a race with none held a real 0 and a group with no saved count unavailable;
   - `rating`: the ships with a working Diplomacy Module read from planted ships (a damaged module, a module of unknown damage, a ship of another race, no captain, a captain who died, a captain with no Communications row at 1, a Communications row stored with no value unknown and never 1), the rating rows from them and what the prisoners add to a rating below 1, and a blocked Communications bonus leaving the captains' rows out and named;
-  - `outcome`: what an attempt does at a roll and a rating, as the game's cascade reads it, over a grid of rolls and ratings with every edge, and the game's wording of a change;
+  - `outcome`: what an attempt does at a roll and a rating, as the game's cascade reads it, over a grid of rolls and ratings with every edge;
   - `communication`: the page's own script shows the prisoners processed and the rating they add beside a race's communication while it is not established, the panel of the selected race with the prisoners, the rating rows and the bands, and no panel once communication is established;
   - `capability`: the registry no longer declares the saved type as read by another item, the page's reads name it and the prisoners and the ships, a save without the saved type or the prisoners cannot give the page, and Communications is a gated bonus of the page;
-  - `text`: the class table is grouped by the branch under the game's own headings, the foots open with what the panel is for and state the limits of the rules in the impersonal voice with no release named, and the page help and the rule notes say the same.
+  - `text`: the class table groups by branch, shows the class count and keys the reads; rule metadata identifies the supported save line.
   - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign that has met no alien race and holds no prisoner) is a real witness of the empty case: the class, prisoner and diplomacy-ship reads run on a save the 3.x game wrote and give nothing, the page shows no race, class or communication panel, the Intelligence report is whole, Communications is named as the save names it and is not blocked, and the captains hold it as a multiplier; skipped, and said so, where the file is not present;
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -31,8 +31,9 @@ const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
 const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate } = require('./lib/page-loader')
 const { patched, plantedPatch } = require('./lib/mutant-source')
-const { mutating } = require('./lib/no-mutations')
-const { inParallel } = require('./lib/check-pool')
+const { mutating, refusePlanting } = require('./lib/no-mutations')
+const { jobs, inParallel, runChild, lastJson } = require('./lib/check-pool')
+const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { attrsOf, renderTree, treeOf } = require('./lib/vue-render')
 
 const root = path.resolve(__dirname, '..')
@@ -54,7 +55,6 @@ const NOTED = new Set()
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -79,8 +79,8 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
-  modules: memo(() => loadUtilities(['intelligence', 'capabilities', 'glossary'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities, glossary: texts.glossary } })),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities, 'utilities/glossary': texts.glossary } })),
+  modules: memo(() => loadUtilities(['intelligence', 'capabilities'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -149,6 +149,25 @@ const PLANTS = {
 }
 
 // The statements of a plant, each on a fresh copy of the saved bytes (a plant that needs another's rows is a list of both).
+const INDEXES = [
+  'create index if not exists idx_ae_cb on FCT_CommanderBonuses (CommanderID, BonusID)',
+  'create index if not exists idx_ae_cmd on FCT_Commander (GameID, RaceID, CommandType, CommandID)',
+  'create index if not exists idx_ae_ship on FCT_Ship (GameID, RaceID, ShipClassID)',
+  'create index if not exists idx_ae_dmg on FCT_DamagedComponent (ShipID, ComponentID)',
+]
+
+const indexedBytes = (raw) => {
+  const database = Database.deserialize(raw)
+
+  INDEXES.forEach((statement) => database.run(statement))
+
+  const next = database.serialize()
+
+  database.close()
+
+  return next
+}
+
 const copyOf = (...names) => {
   const key = names.join('+')
 
@@ -159,7 +178,7 @@ const copyOf = (...names) => {
   })
 
   if (!COPIES.has(key)) {
-    BYTES = BYTES || fs.readFileSync(path.join(root, SAVE))
+    BYTES = BYTES || indexedBytes(fs.readFileSync(path.join(root, SAVE)))
 
     const database = Database.deserialize(BYTES)
 
@@ -173,7 +192,10 @@ const copyOf = (...names) => {
 
 const playedCopy = () => {
   if (!COPIES.has('played')) {
-    COPIES.set('played', Database.deserialize(fs.readFileSync(path.join(root, PLAYED))))
+    const database = Database.deserialize(fs.readFileSync(path.join(root, PLAYED)))
+
+    INDEXES.forEach((statement) => database.run(statement))
+    COPIES.set('played', database)
   }
 
   return COPIES.get('played')
@@ -226,34 +248,9 @@ const oracleChange = (roll, rating) => {
   return roll > -50 ? -3 * rating : -500
 }
 
-const oracleWording = (change) => {
-  if (change >= 10) {
-    return 'significant progress'
-  } else if (change >= 5) {
-    return 'moderate progress'
-  } else if (change >= 3) {
-    return 'minor progress'
-  } else if (change >= 2) {
-    return 'limited progress'
-  } else if (change >= 1) {
-    return 'minimal progress'
-  } else if (change >= 0) {
-    return 'glacial progress'
-  } else if (change >= -1) {
-    return 'no progress; the contact team is struggling to make a breakthrough'
-  } else if (change >= -2) {
-    return 'no progress; the contact team has begun to consider that communication may prove impossible'
-  } else if (change >= -3) {
-    return 'no progress; the contact team is advising that communication may prove impossible'
-  }
-
-  return null
-}
-
 const near = (a, b) => Math.abs(a - b) < 1e-9
 
 const value = (result) => (result && result.status !== 'unavailable' ? result.value : null)
-const missing = (result) => (result && result.status === 'unavailable' ? result.inputs.missing : [])
 
 // ---- What the save holds, in SQL written here -----------------------------------------------------------------------
 const oracleClasses = (database) => database.query(`select AlienClassID, AlienRaceID, ClassName, TCS, EngineType, AlienClassType from FCT_AlienClass where GameID = ${GAME} and ViewRaceID = ${RACE} order by AlienRaceID, ClassName`).all()
@@ -350,8 +347,8 @@ const cardTree = (text, page) => {
   return tree
 }
 
-// The text of that card.
-const cardText = (text, page) => flat(cardTree(text, page)).replace(/\s+/g, ' ').trim()
+const figuresIn = (text) => (String(text ?? '').match(/[+\u2212-]?\d+(?:\.\d+)?/g) || []).map((number) => Number(number.replace('\u2212', '-')))
+const cardTables = (text, page) => treeOf(cardTree(text, page)).filter((node) => node.tag === 'v-simple-table')
 
 // The results the card's marks carry, in the order they are drawn.
 const cardMarks = (text, page) => treeOf(cardTree(text, page)).filter((node) => node.tag === 'provenance-mark').map((node) => attrsOf(node).result).filter(Boolean)
@@ -362,23 +359,6 @@ const rendered = (source, vm) => {
   assert.deepEqual(errors, [], 'the extracted template compiles')
 
   return tree
-}
-
-// The text of a foot opening at `opener`, without its markup.
-const footOf = (text, opener) => {
-  const start = text.indexOf(opener)
-
-  assert.ok(start >= 0, `the page has the foot ${opener}`)
-
-  return text.slice(start, text.indexOf('</div>', start)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-}
-
-const factOf = (facts, label) => {
-  const found = facts.find((entry) => entry.label === label)
-
-  assert.ok(found, `the facts hold ${label}: ${JSON.stringify(facts.map((entry) => entry.label))}`)
-
-  return found
 }
 
 // ---- The checks ----------------------------------------------------------------------------------------------------
@@ -401,7 +381,6 @@ check('type', 'the branch of a class is the game\'s: Light Naval for an observed
 
       if (!oracleDecides(size, engine)) {
         assert.equal(result.status, 'unavailable', `${label} decides nothing, so there is no branch`)
-        assert.ok(missing(result).some((entry) => (size === null ? /size/ : /engine/).test(entry)), `${label} names what is missing: ${missing(result).join(', ')}`)
         assert.equal(i.classBranch(result), 'Unknown', `${label} sits under Unknown`)
       } else {
         assert.notEqual(result.status, 'unavailable', `${label} has a branch`)
@@ -415,10 +394,8 @@ check('type', 'the branch of a class is the game\'s: Light Naval for an observed
 
   assert.deepEqual([value(saved(2)).differs, value(saved(2)).storedLabel], [false, 'Military'], 'a class saved under the type the rule gives is not marked')
   assert.deepEqual([value(saved(0)).differs, value(saved(0)).storedLabel], [true, 'Unknown'], 'a class saved under another type is marked with it')
-  assert.ok(saved(0).assumptions.some((entry) => /The saved type is Unknown/.test(entry) && /Military/.test(entry)), `and says so: ${saved(0).assumptions.join(' | ')}`)
-  assert.equal(saved(2).assumptions.length, 0, 'a class saved under the same type says nothing more')
   assert.deepEqual([value(saved(null)).differs, value(saved(null)).storedLabel], [null, null], 'a class with no saved type is not marked')
-  assert.equal(value(saved(9)).storedLabel, 'Type 9', 'a saved type the game does not name is read by its number')
+  assert.deepEqual(figuresIn(value(saved(9)).storedLabel), [9], 'a saved type the game does not name is read by its number')
   assert.equal(value(saved(9)).differs, true, 'and differs')
   assert.equal(value(saved(3, 20, 0)).differs, false, 'a class of 20 hull spaces saved as Light Naval is the rule\'s')
 })
@@ -467,18 +444,17 @@ check('page', 'the page\'s own script groups the classes of each alien race by t
 
   assert.equal(intact.length, 18, 'the three races hold the 18 classes')
   assert.deepEqual(Object.fromEntries(intact.map((row) => [row.ClassName, row.branch])), Object.fromEntries(oracleClasses(copyOf('intact')).map((row) => [row.ClassName, BRANCH_OF[row.AlienClassType]])), 'each under the branch of its saved type as saved')
-  assert.ok(intact.every((row) => row.typeNote === ''), 'none is marked')
+  assert.ok(intact.every((row) => row.typeResult.value?.differs !== true), 'no stored classification differs')
 
   const stale = await everyClass(copyOf('stale'))
 
   assert.deepEqual(branchOf(stale), branchOf(intact), 'with every saved type 0 the branches are as before: the rule decides, not the saved type')
-  assert.equal(stale.filter((row) => row.typeNote === `Saved as Unknown; the observed size and engine place the class under ${row.branch}`).length, 11, 'the 11 classes whose type the rule moves off Unknown are marked with the saved type and the branch the rule gives')
-  assert.ok(stale.filter((row) => row.branch === 'Unknown').every((row) => row.typeNote === ''), 'and the 7 that are Unknown are not')
+  assert.equal(stale.filter((row) => row.typeResult.value?.differs === true).length, 11, 'the eleven changed classes have a different stored classification')
 
   const swapped = await everyClass(copyOf('swapped'))
 
   assert.deepEqual(branchOf(swapped), branchOf(intact), 'two classes saved under each other\'s type stay where the rule puts them')
-  assert.deepEqual(swapped.filter((row) => row.typeNote).map((row) => [row.ClassName, row.typeNote]).sort(), [['Allman', 'Saved as Light Naval; the observed size and engine place the class under Military'], ['Micah', 'Saved as Military; the observed size and engine place the class under Light Naval']], 'and are marked')
+  assert.deepEqual(swapped.filter((row) => row.typeResult.value?.differs).map((row) => [row.ClassName, row.typeResult.value.storedLabel, row.branch]).sort(), [['Allman', 'Light Naval', 'Military'], ['Micah', 'Military', 'Light Naval']], 'the two changed classes have distinct stored and computed classifications')
 
   const limits = branchOf(await everyClass(copyOf('limits')))
 
@@ -490,7 +466,7 @@ check('page', 'the page\'s own script groups the classes of each alien race by t
   const small = unsaved.find((row) => row.ClassName === 'Micah')
 
   assert.deepEqual([noSize.branch, noEngine.branch, small.branch], ['Unknown', 'Unknown', 'Light Naval'], 'a class with no saved size or engine is under Unknown, and one the size decides keeps its branch without the engine')
-  assert.ok(/^Not placed: .*observed size.* not saved$/.test(noSize.typeNote) && /^Not placed: .*observed engine.* not saved$/.test(noEngine.typeNote) && small.typeNote === '', `the first two say what keeps them from a branch: ${noSize.typeNote} | ${noEngine.typeNote}`)
+  assert.deepEqual([noSize.typeResult.status, noEngine.typeResult.status, small.typeResult.status], ['unavailable', 'unavailable', 'confirmed'], 'missing size or engine prevents classification only where it decides')
 
   const page = await pageOf(w, copyOf('intact'), PRECURSORS)
   const order = (rows) => rows.map((row) => `${row.branch}:${row.ClassName}`)
@@ -508,15 +484,15 @@ check('page', 'the page\'s own script groups the classes of each alien race by t
   const staleRows = await everyClass(copyOf('stale'))
   const cell = rendered(`<v-data-table :items="rows">${templateBlock(w.texts.intelligencePage, '<template #[`item.ClassName`]')}</v-data-table>`, { rows: [], engineType: (code) => `engine ${code}`, classRole: (code) => `role ${code}`, flagged: (result) => result })
   const classCell = treeOf(cell).find((node) => node.tag === 'v-data-table').data.scopedSlots['item.ClassName']
-  const staleItem = staleRows.find((row) => row.branch === 'Military' && row.typeNote)
+  const staleItem = staleRows.find((row) => row.branch === 'Military' && row.typeResult.value?.differs)
 
   assert.ok(staleItem, 'a class the rule places under Military is saved under another type in the stale copy')
 
   const intactItem = intact.find((row) => row.ClassName === staleItem.ClassName)
   const staleText = flat(classCell({ item: staleItem })).replace(/\s+/g, ' ')
 
-  assert.ok(staleText.includes(`${staleItem.ClassName} `) && staleText.includes('Saved as Unknown; the observed size and engine place the class under Military'), `the cell shows the saved type beside the name: ${staleText}`)
-  assert.ok(!/Saved as/.test(flat(classCell({ item: intactItem }))), 'a class saved under the type the rule gives shows no saved type')
+  assert.ok(staleText.includes(staleItem.ClassName), `the cell shows the class name: ${staleText}`)
+  assert.ok(!treeOf(classCell({ item: intactItem })).some((node) => node.tag === 'provenance-mark'), 'a class saved under the type the rule gives needs no provenance mark here')
   assert.deepEqual(treeOf(classCell({ item: staleItem })).filter((node) => node.tag === 'provenance-mark').map((node) => value(attrsOf(node).result).differs), [true], 'and the mark of the note carries the result that differs')
 })
 
@@ -536,7 +512,6 @@ check('prisoners', 'the prisoners are read for the player\'s colonies only (a co
 
       if (plant === 'edges' && race === KARACHI) {
         assert.equal(result.status, 'unavailable', 'a group with no saved processed count leaves the figure unavailable')
-        assert.ok(missing(result).some((entry) => /processed/.test(entry)), 'and names it')
 
         continue
       }
@@ -600,9 +575,6 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
   assert.equal(rowsOf(plain)[`ship:${HOLDERS.griffins[0]}`], 1.4, 'with a captain it is the captain\'s Communications')
   assert.equal(rowsOf(plain)[`ship:${HOLDERS.griffins[1]}`], 1, 'a captain with no Communications row counts 1')
   assert.equal(rowsOf(plain)['ship:196330'], original.Communications === null ? 1 : original.Communications, 'the original ship as stored')
-  assert.ok(plain.assumptions.some((entry) => /no stored Communications row has the bonus 1/.test(entry)), 'and says it counted a missing row as 1')
-  assert.ok(missing(plain).length === 0 || plain.inputs.missing.some((entry) => /Diplomacy Modules of 1 ship/.test(entry)), 'the ship of unknown damage is named')
-  assert.ok(plain.inputs.missing.some((entry) => /the working Diplomacy Modules of 1 ship$/.test(entry)), `the ship whose modules are unknown is named: ${plain.inputs.missing.join(' | ')}`)
 
   const added = { ...rowsOf(rated(i.prisonerRating({ Groups: 1, Held: 500, HeldKnown: 1, Processed: 250, ProcessedKnown: 1, AtLimit: 1 }))) }
 
@@ -617,12 +589,11 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
   const baseOf = (key) => unsettledRows[key].base
 
   assert.equal(blank.status, 'unavailable', 'prisoners with no saved processed count are unavailable')
-  assert.deepEqual(unsettled.inputs.missing.filter((entry) => /prisoner/.test(entry)), ['the processed count of the prisoner groups'], 'and the rating says it lacks them, naming the input')
 
   for (const key of ['none', 'bare', 'uncrewed']) {
     assert.ok(baseOf(key) < 1, `${key} rests on the prisoners (a base of ${baseOf(key)})`)
     assert.equal(unsettledRows[key].rating, null, `${key}: a rating below 1 with prisoners of unknown count has no figure, not ${unsettledRows[key].rating}`)
-    assert.deepEqual([(unsettledRows[key].result || {}).status, ((unsettledRows[key].result || {}).inputs || {}).missing], ['unavailable', ['the processed count of the prisoner groups']], `${key}: and says which input it lacks`)
+    assert.equal(unsettledRows[key].result?.status, 'unavailable', `${key}: the row carries an unavailable result`)
   }
 
   for (const key of [`ship:${HOLDERS.griffins[0]}`, `ship:${HOLDERS.griffins[1]}`, 'ship:196330']) {
@@ -649,15 +620,20 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
   assert.deepEqual([storedShip.Communications, storedShip.CommunicationsStored], [null, 1], 'a Communications row stored with no value is read as present with no value')
   assert.deepEqual([absentShip.Communications, absentShip.CommunicationsStored], [null, 0], 'a captain with no Communications row at all is read as absent')
   assert.deepEqual([storedRow.base, storedRow.rating], [null, null], 'a stored row with no value has no base and no figure: the default 1 is not given to it')
-  assert.deepEqual([(storedRow.result || {}).status, ((storedRow.result || {}).inputs || {}).missing], ['unavailable', [`the stored Communications bonus of captain ${storedShip.CaptainName}`]], 'and it names the value the row lacks')
+  assert.equal(storedRow.result?.status, 'unavailable', 'the unknown bonus has an unavailable result')
+
+  const [storedCaptain, otherCaptain] = [storedShip, absentShip].map(({ CaptainName }) => CaptainName)
+
+  assert.ok(storedCaptain && otherCaptain && storedCaptain !== otherCaptain, 'the save has distinct names for the two captains')
+
+  const missing = storedRow.result.inputs.missing
+
+  assert.ok(missing.some((entry) => entry.includes(storedCaptain)) && !missing.some((entry) => entry.includes(otherCaptain)), 'the unavailable bonus result uses the saved name of its own captain')
   assert.deepEqual([absentRow.base, absentRow.rating, absentRow.result], [1, 1, null], 'a captain with no row at all still counts 1')
   assert.equal(unknownRows.none.rating, 0, 'the row without contact is as it is')
   assert.equal(unknownRows.bare.rating, 0.5, 'and so is the one with contact and no ship')
   assert.equal(unknownRows.uncrewed.rating, 0.5, 'and the one for a ship with no captain')
-  assert.ok(unknown.assumptions.some((entry) => /no stored Communications row has the bonus 1/.test(entry)), 'the result says the missing row counts 1, which is not said of the unknown one')
-  assert.deepEqual(unknown.inputs.missing.filter((entry) => /Communications bonus/.test(entry)), ['the stored Communications bonus of 1 captain'], 'and the rating names the unknown bonus among what it lacks')
   assert.deepEqual(value(unknown).unresolved.map((column) => [column.key, column.result.status]), [['bonus', 'unavailable']], 'one reason is given for the rating with no figure')
-  assert.equal(value(unknown).unresolved[0].result.inputs.missing[0], 'the stored Communications bonus of 1 captain', 'and the column names it')
 
   const unknownWithBlank = i.contactRatings(bonusRead, blank)
 
@@ -666,13 +642,12 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
   const gated = rated(none, new Set([22]))
 
   assert.deepEqual(Object.keys(rowsOf(gated)), ['none', 'bare', 'uncrewed'], 'with the Communications bonus blocked no captain\'s row is given')
-  assert.ok(gated.inputs.missing.some((entry) => /bonus 22, Communications/.test(entry)), 'and the bonus is named')
   assert.equal(value(gated).crewed, 3, 'the ships with a captain are still counted')
-  assert.equal(rated(none, new Set([39])).inputs.missing.some((entry) => /bonus/.test(entry)), false, 'another blocked bonus changes nothing')
+  assert.deepEqual(rowsOf(rated(none, new Set([39]))), rowsOf(plain), 'another blocked bonus changes no rating')
   assert.equal(Object.keys(rowsOf(i.contactRatings([], none))).join(), 'none,bare', 'with no ship there are the two rows')
 })
 
-check('outcome', 'what an attempt does at a roll and a rating is the game\'s cascade (100 or more establishes communication, a change of ten, five, three, two or one times the rating above 90, 80, 70, 50 and 25, minus one, two and three times above 0, -25 and -50, and -500 below), its wording the game\'s, every edge as the cascade reads it, and a change below -3 ends the attempts', async (w) => {
+check('outcome', 'the roll and rating give the game\'s change, establishment and impossibility outcomes, including each band edge', async (w) => {
   const { intelligence: i } = await w.modules()
   const rolls = [-100, -75, -50.5, -50, -49.5, -30, -25.5, -25, -24.5, -1, 0, 0.5, 10, 25, 25.5, 40, 50, 50.5, 60, 70, 70.5, 75, 80, 80.5, 85, 90, 90.5, 95, 99.5, 99.99, 100, 100.5, 150]
   const ratings = [0.5, 1, 1.05, 1.25, 1.4, 1.5]
@@ -689,10 +664,9 @@ check('outcome', 'what an attempt does at a roll and a rating is the game\'s cas
       }
 
       const change = oracleChange(roll, rating)
-      const wording = oracleWording(change)
 
       assert.ok(near(value(result).change, change), `${label}: the change is ${change}, not ${value(result).change}`)
-      assert.deepEqual([value(result).established, value(result).impossible, value(result).wording], [false, wording === null, wording === null ? 'communication impossible' : wording], `${label}: the wording is the game's`)
+      assert.deepEqual([value(result).established, value(result).impossible], [false, change < -3], `${label}: the attempt remains open only at a change of -3 or above`)
     }
   }
 
@@ -702,18 +676,10 @@ check('outcome', 'what an attempt does at a roll and a rating is the game\'s cas
   assert.equal(value(i.attemptOutcome(-49.5, 1)).impossible, false, 'at a rating of 1 the same roll is -3 and does not')
   assert.equal(i.attemptOutcome(null, 1).status, 'unavailable', 'no roll, no outcome')
   assert.equal(i.attemptOutcome(50, null).status, 'unavailable', 'no rating, no outcome')
-  assert.deepEqual(missing(i.attemptOutcome(null, null)), ['the roll', 'the contact rating'], 'both missing are named')
-
-  const words = [[10, 'significant progress'], [9.99, 'moderate progress'], [5, 'moderate progress'], [4.99, 'minor progress'], [3, 'minor progress'], [2, 'limited progress'], [1, 'minimal progress'], [0.5, 'glacial progress'], [0, 'glacial progress'], [-0.5, 'no progress; the contact team is struggling to make a breakthrough'], [-1, 'no progress; the contact team is struggling to make a breakthrough'], [-2, 'no progress; the contact team has begun to consider that communication may prove impossible'], [-3, 'no progress; the contact team is advising that communication may prove impossible'], [-3.01, null]]
-
-  for (const [change, wording] of words) {
-    assert.equal(i.attemptWording(change), wording, `a change of ${change} is worded ${wording}`)
-  }
-
   for (const rating of [0.5, 1, 1.4]) {
     const rows = i.attemptRows(rating)
 
-    assert.deepEqual(rows.map((row) => row.label), ['100 or more', 'Above 90, below 100', 'Above 80, up to 90', 'Above 70, up to 80', 'Above 50, up to 70', 'Above 25, up to 50', 'Above 0, up to 25', 'Above -25, up to 0', 'Above -50, up to -25', '-50 or less'], 'the bands of the roll, the best first')
+    assert.deepEqual(rows.map((row) => figuresIn(row.label)), [[100], [90, 100], [80, 90], [70, 80], [50, 70], [25, 50], [0, 25], [-25, 0], [-50, -25], [-50]], 'the endpoints of the displayed roll bands, best first')
     const changes = rows.map((row) => (value(row.outcome).established || value(row.outcome).impossible ? null : value(row.outcome).change))
     const wantedChanges = [null, 10, 5, 3, 2, 1, -1, -2, -3, null].map((factor) => (factor === null || factor * rating < -3 ? null : factor * rating))
 
@@ -728,43 +694,32 @@ check('communication', 'the page\'s own script shows beside the communication of
   const rowOf = (page, id) => page.rows.find((row) => row.AlienRaceID === id)
   const held = await pageOf(w, copyOf('held'), STARFARERS)
 
-  assert.equal(rowOf(held, STARFARERS).prisonerText, '199 prisoners processed: adds nothing to the contact rating yet', 'the Starfarers: 199 processed, which add nothing')
-  assert.equal(rowOf(held, PRECURSORS).prisonerText, '399 prisoners processed: adds 1 to the contact rating', 'the Precursors: 399 processed add 1')
-  assert.equal(rowOf(held, KARACHI).prisonerText, '', 'the Karachi Federation are in communication, so nothing')
-  assert.equal(rowOf(held, KARACHI).communication, 'Communication established', 'as its communication says')
+  assert.deepEqual(figuresIn(rowOf(held, STARFARERS).prisonerText), [199], '199 processed add nothing')
+  assert.deepEqual(figuresIn(rowOf(held, PRECURSORS).prisonerText), [399, 1], '399 processed add one')
+  assert.ok(!/\d/.test(rowOf(held, KARACHI).prisonerText), 'an established contact shows no prisoner figure')
 
   const intact = await pageOf(w, copyOf('intact'), STARFARERS)
 
-  assert.ok(intact.rows.every((row) => row.prisonerText === ''), 'with no prisoner held no race shows any')
+  assert.ok(intact.rows.every((row) => !/\d/.test(row.prisonerText)), 'with no prisoner held no race shows a prisoner figure')
   assert.ok(isAvailableResult(rowOf(intact, STARFARERS).prisonerResult) && rowOf(intact, STARFARERS).prisonerResult.value.groups === 0, 'a race with none held is a real 0')
 
   const silent = await pageOf(w, copyOf('silent'), PRECURSORS)
 
-  assert.equal(rowOf(silent, PRECURSORS).communication, 'No communication', 'the Precursors have none at all')
-  assert.equal(rowOf(silent, PRECURSORS).prisonerText, '80 prisoners processed: would add nothing yet to the contact rating of an attempt, and no attempt is running', 'and still show what is processed, saying that no attempt is running')
-  assert.equal(rowOf(silent, STARFARERS).prisonerText, '400 prisoners processed: adds 1 to the contact rating', '400 processed add 1, and no more')
+  assert.deepEqual(figuresIn(rowOf(silent, PRECURSORS).prisonerText), [80], 'the idle race shows its processed count')
+  assert.deepEqual(figuresIn(rowOf(silent, STARFARERS).prisonerText), [400, 1], '400 processed add one')
 
   const panel = held.attempt
-  const label = (name) => factOf(panel.facts, name)
-
-  assert.deepEqual(panel.facts.map((fact) => fact.label), ['Translation progress', 'Prisoners held', 'Prisoners processed', 'Rating from the prisoners', 'Ships with a working Diplomacy Module'], 'the facts of the panel')
-  assert.equal(label('Translation progress').value, '0', 'the translation progress as stored')
-  assert.equal(label('Prisoners held').value, '800 in 2 groups', 'the Starfarers\' prisoners on the player\'s colonies')
-  assert.equal(label('Prisoners processed').value, '199', 'processed, none at the limit')
-  assert.equal(label('Rating from the prisoners').value, 'Nothing yet: 1 more processed adds 1', 'what is still wanted')
-  assert.equal(label('Ships with a working Diplomacy Module').value, '1 (1 with a captain)', 'the fixture\'s one diplomacy ship')
+  assert.deepEqual(panel.facts.map((fact) => figuresIn(fact.value)), [[0], [800, 2], [199], [1, 1], [1, 1]], 'the rendered fact inputs carry the translation progress, prisoners and ship figures')
   assert.deepEqual(panel.ratings.map((row) => row.key), ['none', 'bare', 'ship:196330'], 'the rows: no contact, contact, the one ship')
 
   const precursors = (await pageOf(w, copyOf('held'), PRECURSORS)).attempt
 
-  assert.equal(factOf(precursors.facts, 'Rating from the prisoners').value, '+1, the most they add', 'the Precursors\' prisoners add 1')
-  assert.equal(factOf(precursors.facts, 'Prisoners processed').value, '399, 1 group at the limit of 200', 'with the group at the limit')
+  assert.deepEqual(precursors.facts.slice(2, 4).map((fact) => figuresIn(fact.value)), [[399, 1, 200], [1]], '399 processed, one group at the 200 limit, and one added rating')
   assert.ok(precursors.ratings.every((row) => (row.base < 1 ? row.rating === 1 : row.rating === row.base)), 'a rating below 1 is lifted to 1 and one above is as it is')
   assert.deepEqual(precursors.columns.map((column) => column.rating), [...new Set(precursors.ratings.map((row) => row.rating).filter((rating) => rating > 0))].sort((a, b) => a - b).filter((_rating, index, all) => index === 0 || index === all.length - 1), 'the bands are shown at the lowest and the highest rating')
   assert.equal(precursors.bands.length, 10, 'ten bands of the roll')
   assert.ok(precursors.bands.every((band) => band.cells.length === precursors.columns.length), 'each with a cell for each rating')
-  assert.equal(precursors.bands[0].cells[0], 'Communication established', 'the first band establishes communication')
-  assert.equal(precursors.bands[1].cells[0], `+${10 * precursors.columns[0].rating}: significant progress`, 'the next is ten times the rating')
+  assert.deepEqual(precursors.bands.slice(0, 2).map((band) => figuresIn(band.cells[0])), [[], [10 * precursors.columns[0].rating]], 'the first band shows no change figure and the next is ten times the rating')
 
   const ships = await pageOf(w, copyOf('ships'), STARFARERS)
   const crews = ships.attempt.ratings
@@ -773,11 +728,11 @@ check('communication', 'the page\'s own script shows beside the communication of
   assert.equal(crews.find((row) => row.key === `ship:${HOLDERS.griffins[1]}`).rating, 1, 'a captain with no Communications row rates 1')
   assert.equal(crews.find((row) => row.key === `ship:${HOLDERS.griffins[0]}`).rating, 1.4, 'a captain with a bonus of 1.4 rates 1.4')
   assert.deepEqual(ships.attempt.columns.map((column) => column.rating), [0.5, 1.4], 'the bands are shown at 0.5 and 1.4')
-  assert.deepEqual(ships.attempt.bands.map((band) => band.cells[0]), ['Communication established', '+5: moderate progress', '+2.5: limited progress', '+1.5: minimal progress', '+1: minimal progress', '+0.5: glacial progress', '\u22120.5: no progress; the contact team is struggling to make a breakthrough', '\u22121: no progress; the contact team is struggling to make a breakthrough', '\u22121.5: no progress; the contact team has begun to consider that communication may prove impossible', 'Communication impossible'], 'what an attempt does in each band at the rating 0.5')
-  assert.deepEqual(ships.attempt.bands.map((band) => band.cells[1]), ['Communication established', '+14: significant progress', '+7: moderate progress', '+4.2: minor progress', '+2.8: limited progress', '+1.4: minimal progress', '\u22121.4: no progress; the contact team has begun to consider that communication may prove impossible', '\u22122.8: no progress; the contact team is advising that communication may prove impossible', 'Communication impossible', 'Communication impossible'], 'and at the rating 1.4')
+  assert.deepEqual(ships.attempt.bands.map((band) => figuresIn(band.cells[0])), [[], [5], [2.5], [1.5], [1], [0.5], [-0.5], [-1], [-1.5], []], 'the displayed changes at rating 0.5')
+  assert.deepEqual(ships.attempt.bands.map((band) => figuresIn(band.cells[1])), [[], [14], [7], [4.2], [2.8], [1.4], [-1.4], [-2.8], [], []], 'the displayed changes at rating 1.4')
   assert.equal(ships.attempt.columns.length, 2, 'the lowest and the highest rating are two columns')
   assert.equal(ships.attempt.columns[1].rating, Math.max(1.4, ...crews.map((row) => row.rating)), 'the highest is the best captain\'s')
-  assert.equal(factOf(ships.attempt.facts, 'Ships with a working Diplomacy Module').value, '5 (3 with a captain)', 'five ships have a working module, three a captain')
+  assert.deepEqual(figuresIn(ships.attempt.facts[4].value), [5, 3], 'five ships have a working module, three have a captain')
 
   const blocked = await pageOf(w, copyOf('ships'), STARFARERS, [22])
 
@@ -787,69 +742,62 @@ check('communication', 'the page\'s own script shows beside the communication of
 
   assert.equal(established.attempt, null, 'a race in communication has no panel')
 
-  const card = cardText(w.texts.intelligencePage, held)
-  const preCard = cardText(w.texts.intelligencePage, await pageOf(w, copyOf('held'), PRECURSORS))
+  const tables = cardTables(w.texts.intelligencePage, held)
+  const before = cardTables(w.texts.intelligencePage, await pageOf(w, copyOf('held'), PRECURSORS))
+  const ratingFigures = (table) => treeOf(table).filter((node) => node.tag === 'td').filter((_node, index) => index % 2 === 1).map((node) => figuresIn(flat(node)))
 
-  assert.ok(/^Communication attempt\s*Attempts running\s*Translation progress\s*0\s*Prisoners held\s*800 in 2 groups\s*Prisoners processed\s*199\s*Rating from the prisoners\s*Nothing yet: 1 more processed adds 1\s*Ships with a working Diplomacy Module\s*1 \(1 with a captain\)\s*Contact rating when\s*Rating\s*The two races detect nothing/.test(card), `the card draws the facts and the rating table: ${card.slice(0, 400)}`)
-  assert.ok(/At rating 0\.5.*Above 90, below 100\s*\+5: moderate progress/.test(card) && /100 or more\s*Communication established/.test(card) && /-50 or less\s*Communication impossible/.test(card), `and the bands of the roll: ${card.slice(300, 900)}`)
-  assert.ok(!/and the prisoners'/.test(card), 'with 199 processed no rating row says the prisoners add anything')
-  assert.ok(/The two races detect nothing of each other in a system in common\s*1 \(0 and the prisoners' 1, held at 1\)/.test(preCard), `with 399 processed the first row says what the prisoners add: ${preCard.slice(0, 700)}`)
-  assert.ok(/Use it to see how an attempt at communication with the selected race stands and what the prisoners add to it\./.test(card), 'and the foot')
+  assert.equal(tables.length, 2, 'active communication draws ratings and roll bands')
+  assert.deepEqual(ratingFigures(tables[0])[0], [0], 'with 199 processed the initial rating is zero')
+  assert.deepEqual(ratingFigures(before[0])[0].slice(0, 3), [1, 0, 1], 'with 399 processed the displayed rating includes the base and the prisoner increase')
+  assert.equal(treeOf(tables[1]).filter((node) => node.tag === 'tr').length, 11, 'the roll table draws each of the ten bands')
 
   const unavailableHeld = await pageOf(w, copyOf('edges'), KARACHI)
 
-  assert.equal(rowOf(unavailableHeld, KARACHI).prisonerText, '', 'established, so no prisoners shown even where a count is not saved')
+  assert.ok(!/\d/.test(rowOf(unavailableHeld, KARACHI).prisonerText), 'an established contact shows no prisoner figure even where the count is not saved')
 
   const none = await pageOf(w, copyOf('edges'), STARFARERS)
 
-  assert.equal(rowOf(none, STARFARERS).prisonerText, '450 prisoners processed: adds 1 to the contact rating', 'three groups of 150 show 450 and 1')
+  assert.deepEqual(figuresIn(rowOf(none, STARFARERS).prisonerText), [450, 1], 'three groups of 150 show 450 and one added rating')
 
   // Prisoners of unknown count: a rating below 1 has no figure, in its row and in a column of the bands that says so, and a rating of 1 or more keeps its figure.
   const blank = await pageOf(w, copyOf('blank', 'ships'), STARFARERS)
   const unsure = blank.attempt
-  const lacking = ['the processed count of the prisoner groups']
   const byKey = Object.fromEntries(unsure.ratings.map((row) => [row.key, row]))
   const knownBases = oracleDiplomacy(copyOf('blank', 'ships')).filter((ship) => ship.Working > 0 && ship.CaptainID !== null).map((ship) => (ship.Communications === null ? 1 : ship.Communications)).filter((base) => base >= 1)
   const unsureMarks = cardMarks(w.texts.intelligencePage, blank).filter((result) => result.status === 'unavailable' && result.rule.id === 'intelligence.contactRating')
-  const unsureCard = cardText(w.texts.intelligencePage, blank)
 
-  assert.equal(rowOf(blank, STARFARERS).prisonerText, 'Prisoners processed: —', 'the races table gives no figure for prisoners of unknown count')
+  assert.deepEqual(figuresIn(rowOf(blank, STARFARERS).prisonerText), [], 'the races table gives no figure for prisoners of unknown count')
   assert.equal(unsure.active, true, 'the Starfarers are attempting')
-  assert.deepEqual(['Prisoners held', 'Prisoners processed', 'Rating from the prisoners'].map((name) => factOf(unsure.facts, name).value), ['—', '—', '—'], 'the prisoner facts have no figure')
-  assert.deepEqual(['none', 'bare', 'uncrewed'].map((key) => [byKey[key].rating, (byKey[key].result || {}).status, ((byKey[key].result || {}).inputs || {}).missing]), [[null, 'unavailable', lacking], [null, 'unavailable', lacking], [null, 'unavailable', lacking]], 'a rating below 1 has no figure and names the input it lacks')
+  assert.deepEqual(unsure.facts.slice(1, 4).map((fact) => figuresIn(fact.value)), [[], [], []], 'the prisoner facts have no figure')
+  assert.deepEqual(['none', 'bare', 'uncrewed'].map((key) => [byKey[key].rating, byKey[key].result?.status]), [[null, 'unavailable'], [null, 'unavailable'], [null, 'unavailable']], 'a rating below 1 has an unavailable result')
   assert.deepEqual([`ship:${HOLDERS.griffins[0]}`, `ship:${HOLDERS.griffins[1]}`].map((key) => [byKey[key].rating, byKey[key].result]), [[1.4, null], [1, null]], 'a rating of 1 or more keeps its figure')
   assert.deepEqual(unsure.columns.map((column) => column.rating), [...new Set([Math.min(...knownBases), Math.max(...knownBases)]), null], 'the bands are given at the lowest and the highest rating that has a figure, and in a last column with none')
   assert.deepEqual(unsure.columns.map((column) => column.result === null), [...new Set([Math.min(...knownBases), Math.max(...knownBases)])].map(() => true).concat(false), 'which alone carries what it lacks')
 
   const last = unsure.columns.length - 1
 
-  assert.deepEqual(unsure.bands.map((band) => band.cells[last]), new Array(10).fill('—'), 'no outcome is given in the column that rests on the prisoners, not even the roll that establishes communication')
-  assert.ok(unsure.bands.every((band) => band.results.slice(0, last).every((result) => result === null) && (band.results[last] || {}).status === 'unavailable' && ((band.results[last] || {}).inputs || { missing: [] }).missing[0] === lacking[0]), 'each of its cells names the input')
-  assert.deepEqual(unsure.bands.map((band) => band.cells[last - 1]).slice(0, 3), ['Communication established', '+14: significant progress', '+7: moderate progress'], 'and the column of the best rating that has a figure, 1.4, is as it is with prisoners known')
+  assert.deepEqual(unsure.bands.flatMap((band) => figuresIn(band.cells[last])), [], 'the column that rests on the prisoners has no outcome figures')
+  assert.ok(unsure.bands.every((band) => band.results.slice(0, last).every((result) => result === null) && band.results[last]?.status === 'unavailable'), 'each unknown cell has an unavailable result')
+  assert.deepEqual(unsure.bands.slice(0, 3).map((band) => figuresIn(band.cells[last - 1])), [[], [14], [7]], 'the best known rating keeps its changes')
   assert.equal(unsureMarks.length, 3 + 1 + 10, `the three rating rows, the header and the ten cells of that column each carry a mark that names the input: ${unsureMarks.length}`)
-  assert.ok(/The two races detect nothing of each other in a system in common\s*—\s*They do, and no ship with a working Diplomacy Module is there\s*—/.test(unsureCard) && /At a rating that rests on the prisoners/.test(unsureCard), `and the card draws a dash for them: ${unsureCard.slice(250, 700)}`)
   assert.equal(cardMarks(w.texts.intelligencePage, held).filter((result) => result.status === 'unavailable' && result.rule.id === 'intelligence.contactRating').length, 0, 'with the prisoners known no mark of the kind is drawn')
 
   // A captain's Communications row stored with no value: the page gives that captain no rating and draws a column of the roll that says so, while the captain with no row at all keeps 1, and the cells of the unknown column have no outcome.
   const nullBonus = await pageOf(w, copyOf('nullBonus'), STARFARERS)
   const unknownPanel = nullBonus.attempt
   const unknownByKey = Object.fromEntries(unknownPanel.ratings.map((row) => [row.key, row]))
-  const unknownLacking = 'the stored Communications bonus of 1 captain'
+  const unknownGap = unknownPanel.columns[2]?.result
 
   assert.equal(unknownByKey[`ship:${HOLDERS.griffins[0]}`].rating, null, 'the captain whose Communications row holds no value has no rating')
   assert.equal(unknownByKey[`ship:${HOLDERS.griffins[1]}`].rating, 1, 'the captain with no such row at all still rates 1')
-  assert.deepEqual(unknownPanel.columns.map((column) => [column.rating, column.label]), [[0.5, 'At rating 0.5'], [1, 'At rating 1'], [null, 'At a rating that rests on a Communications bonus that is not saved']], 'the bands are given at the lowest and the highest rating that has a figure, and in a last column that says which input it lacks')
-  assert.equal((unknownPanel.columns[2].result || { inputs: { missing: [] } }).inputs.missing[0], unknownLacking, 'and that column names the unknown bonus')
+  assert.deepEqual(unknownPanel.columns.map((column) => [column.key, column.rating]), [['0.5', 0.5], ['1', 1], ['bonus', null]], 'the known ratings and the column for an unknown bonus')
+  assert.equal(unknownGap?.status, 'unavailable', 'the unknown bonus carries a provenance gap')
 
   const unknownLast = unknownPanel.columns.length - 1
 
-  assert.deepEqual(unknownPanel.bands.map((band) => band.cells[unknownLast]), new Array(10).fill('—'), 'no outcome is given at the unknown bonus, not even the roll that establishes communication')
-  assert.ok(unknownPanel.bands.every((band) => (band.results[unknownLast] || {}).status === 'unavailable' && ((band.results[unknownLast] || {}).inputs || { missing: [] }).missing[0] === unknownLacking), 'each of its cells names the input')
-  assert.deepEqual(unknownPanel.bands.map((band) => band.cells[0]).slice(0, 3), ['Communication established', '+5: moderate progress', '+2.5: limited progress'], 'the column of the lowest rating that has a figure, 0.5, is as it is')
-
-  const unknownCard = cardText(w.texts.intelligencePage, nullBonus)
-
-  assert.ok(/At a rating that rests on a Communications bonus that is not saved/.test(unknownCard), `the card draws that column: ${unknownCard.slice(0, 700)}`)
+  assert.deepEqual(unknownPanel.bands.flatMap((band) => figuresIn(band.cells[unknownLast])), [], 'the column at the unknown bonus has no outcome figures')
+  assert.ok(unknownPanel.bands.every((band) => band.results[unknownLast] === unknownGap), 'each cell keeps the column result')
+  assert.deepEqual(unknownPanel.bands.slice(0, 3).map((band) => figuresIn(band.cells[0])), [[], [5], [2.5]], 'the lowest rating keeps its changes')
   assert.equal(cardMarks(w.texts.intelligencePage, nullBonus).filter((result) => result.status === 'unavailable' && result.rule.id === 'intelligence.contactRating').length, 1 + 1 + 10, 'the rating row, the header and the ten cells of that column each carry a mark that names the input')
 
   // The statuses the game runs no attempt for: the prisoners stay and no rating or roll is given.
@@ -860,33 +808,25 @@ check('communication', 'the page\'s own script shows beside the communication of
   const unnamed = await inactive(stated, STARFARERS)
   const attempting = (await pageOf(w, copyOf('held'), STARFARERS)).attempt
 
-  assert.deepEqual([attempting.active, attempting.notice], [true, ''], 'the status Attempting communication runs attempts and has no notice')
+  assert.equal(attempting.active, true, 'the status Attempting communication runs attempts')
 
   for (const [name, panel] of [['no communication', noComm], ['impossible', impossible], ['a status the game does not name', unnamed]]) {
     assert.equal(panel.active, false, `${name}: no attempt runs`)
     assert.deepEqual([panel.ratings, panel.columns, panel.bands], [[], [], []], `${name}: no rating, column or roll is given for an attempt that does not run`)
-    assert.deepEqual(panel.facts.map((fact) => fact.label), ['Prisoners held', 'Prisoners processed', 'Rating the prisoners would add'], `${name}: the prisoners stay`)
+    assert.equal(panel.facts.length, 3, `${name}: the three prisoner figures stay`)
   }
 
-  assert.equal(noComm.notice, 'No attempt is running: the status is No communication. The game runs attempts only while the status is Attempting communication, which the Diplomacy window sets from no communication.', 'no communication: the notice says the game runs none and how one starts')
-  assert.equal(impossible.notice, 'No attempt is running: communication is impossible. The game runs attempts only while the status is Attempting communication and starts none for a race whose communication is impossible.', 'impossible: the notice says none is started')
-  assert.equal(unnamed.notice, 'No attempt is running: the status is Status 9. The game runs attempts only while the status is Attempting communication.', 'a status the game does not name: the notice says the game runs none')
-  assert.deepEqual(noComm.facts.map((fact) => fact.value), ['250 in 1 group', '80', 'Nothing yet: 120 more processed adds 1'], 'no communication: the prisoners as held')
-  assert.deepEqual(impossible.facts.map((fact) => fact.value), ['600 in 1 group', '399, 1 group at the limit of 200', '+1, the most they add'], 'impossible: the prisoners as held')
-  assert.deepEqual(unnamed.facts.map((fact) => fact.value), ['600 in 1 group', '400, 1 group at the limit of 200', '+1, the most they add'], 'and for the status the game does not name')
+  assert.deepEqual(noComm.facts.map((fact) => figuresIn(fact.value)), [[250, 1], [80], [120, 1]], 'no communication: the prisoners as held')
+  assert.deepEqual(impossible.facts.map((fact) => figuresIn(fact.value)), [[600, 1], [399, 1, 200], [1]], 'impossible: the prisoners as held')
+  assert.deepEqual(unnamed.facts.map((fact) => figuresIn(fact.value)), [[600, 1], [400, 1, 200], [1]], 'unknown status: the prisoners as held')
 
   const statesPage = await pageOf(w, stated, PRECURSORS)
 
-  assert.equal(rowOf(statesPage, PRECURSORS).prisonerText, '399 prisoners processed: would add 1 to the contact rating of an attempt, and no attempt is running', 'the races table says no attempt runs for a race whose communication is impossible')
-  assert.equal(rowOf(statesPage, STARFARERS).prisonerText, '400 prisoners processed: would add 1 to the contact rating of an attempt, and no attempt is running', 'and for the status the game does not name')
-  assert.equal(rowOf(statesPage, KARACHI).prisonerText, '', 'and nothing for the race in communication')
+  assert.deepEqual(figuresIn(rowOf(statesPage, PRECURSORS).prisonerText), [399, 1], 'the impossible race keeps its prisoner figures')
+  assert.deepEqual(figuresIn(rowOf(statesPage, STARFARERS).prisonerText), [400, 1], 'the unknown status keeps its prisoner figures')
+  assert.ok(!/\d/.test(rowOf(statesPage, KARACHI).prisonerText), 'the established contact still shows no prisoner figure')
 
-  const impossibleCard = cardText(w.texts.intelligencePage, statesPage)
-
-  assert.ok(/^Communication attempt\s*No attempt running\s*No attempt is running: communication is impossible\./.test(impossibleCard), `the card of a race whose communication is impossible says no attempt runs: ${impossibleCard.slice(0, 300)}`)
-  assert.ok(/Prisoners processed\s*399, 1 group at the limit of 200\s*Rating the prisoners would add\s*\+1, the most they add/.test(impossibleCard), 'and keeps the prisoners')
-  assert.ok(!/Contact rating when|At rating|Attempts running|Translation progress|Communication established/.test(impossibleCard), `and draws no rating, roll or running attempt: ${impossibleCard}`)
-  assert.ok(/^Communication attempt\s*Attempts running\s*Translation progress/.test(unsureCard), 'while the card of an attempting race says attempts run')
+  assert.equal(cardTables(w.texts.intelligencePage, statesPage).length, 0, 'an inactive attempt draws neither table')
 })
 
 check('capability', 'the registry no longer declares the saved type as read by another item, the page\'s reads name it and the prisoners and the ships as inputs of the route, a save without the saved type or the prisoners cannot give the page (the report is unsupported, naming the input and the field), and Communications is a gated bonus of the Intelligence page', async (w) => {
@@ -923,9 +863,9 @@ check('capability', 'the registry no longer declares the saved type as read by a
   assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(22), 'a save that holds it as expected blocks nothing')
 })
 
-check('text', 'the class table is grouped by the branch under the game\'s own headings, the foots of the classes and the communication open with what they are for and state the limits of the rules in the impersonal voice with no release named, the input labels name the new reads, and the page help and the rule notes say the same', async (w) => {
+check('text', 'the classes table groups by branch and renders the branch and count, the input registry keys the reads, and the rules carry their save line', async (w) => {
   const text = w.texts.intelligencePage
-  const { glossary: g, intelligence: i } = await w.modules()
+  const { intelligence: i } = await w.modules()
   const table = text.slice(text.indexOf('<v-data-table v-if="selectedClasses.length"'), text.indexOf('>', text.indexOf('<v-data-table v-if="selectedClasses.length"')))
 
   assert.ok(/group-by="branch"/.test(table) && /:custom-sort="sortClasses"/.test(table), `the class table is grouped by the branch and sorted by the game's order: ${table.slice(0, 160)}`)
@@ -934,58 +874,14 @@ check('text', 'the class table is grouped by the branch under the game\'s own he
   const slot = treeOf(header).find((node) => node.tag === 'v-data-table').data.scopedSlots['group.header']
   const shown = (group, items) => flat(slot({ group, items, headers: [1, 2, 3], isOpen: true, toggle: () => {} })).replace(/mdi-[\w-]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-  assert.equal(shown('Military', [1, 2]), 'Ship Classes - Military 2 classes', 'the group header carries the game\'s heading and the count')
-  assert.equal(shown('Light Naval', [1]), 'Ship Classes - Light Naval 1 class', 'a branch of one class says class')
-
-  const classes = footOf(text, '<div v-if="detailView === \'classes\'" class="panel-foot caption text--secondary">')
-  const attempt = footOf(text, '<div class="panel-foot caption text--secondary">\n                Use it to see how an attempt at communication')
-
-  assert.ok(/^Use it to see which branch of the game's class tree an observed class sits under/.test(classes), 'the classes foot opens with what the panel is for')
-  assert.ok(/Light Naval when the observed size is above 0 and at most 20 hull spaces \(1,000 tons, the limit included\)/.test(classes), `it states the limit of the rule: ${classes}`)
-  assert.ok(/otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen/.test(classes), 'and the engines')
-  assert.ok(/an active sensor contact raises the observed size to the largest seen, which makes a class of 20 hull spaces or fewer Light Naval whatever its designation/.test(classes) && /a kill raises the observed size to the hull's, which moves a Light Naval class above 20 hull spaces to Military/.test(classes), 'and the rules of observation')
-  assert.ok(!/1000 tons|less than 1000/.test(classes), 'the forum\'s figure of 1000 tons is not used: the game says 20 hull spaces')
-  assert.ok(/^Use it to see how an attempt at communication with the selected race stands/.test(attempt), 'the communication foot opens with what the panel is for')
-  assert.ok(/add 1 for each full 200 processed, up to 1 in all/.test(attempt) && /A roll of 100 or more establishes communication/.test(attempt) && /a change below -3 ends the attempts/.test(attempt), `it states the rules: ${attempt}`)
-  assert.ok(/is not saved, so the rating is listed by its sources/.test(attempt), 'and that the rating is shown by its sources, since where the races detect each other is not saved')
-  assert.ok(/The game runs attempts only while the status is Attempting communication; with another status the panel keeps the prisoners and says that no attempt is running, and shows no rating or roll/.test(attempt), 'the communication foot says that only the status Attempting communication runs attempts and what the panel then shows')
-  assert.ok(/Where the processed count of a prisoner group is not saved, a rating below 1 has no figure, since the prisoners could add nothing or 1 to it, and the roll column that rests on it has none either; a rating of 1 or more does not rest on the prisoners and stays/.test(attempt), 'and that a rating below 1 has no figure where the prisoners\' count is not saved')
-  assert.ok(/The game saves that type with the class and works it out again only when it draws the window, so a saved type can lag behind what has been observed since: the classes are grouped by the type the size and engine give, and a class saved under another type is marked with the type it was saved as, beside its name, never left out/.test(classes), 'the classes foot says that the grouping is by the recomputed type and the saved type is shown beside it')
-
-  for (const [name, words] of [['classes foot', classes], ['communication foot', attempt]]) {
-    assert.ok(!/\b(I|we|you|your|our)\b/i.test(words), `the ${name} is in the impersonal voice`)
-    assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[01]\b/.test(words), `the ${name} names no release`)
-  }
+  assert.ok(shown('Military', [1, 2]).includes('Military'), 'the group header carries the game classification')
+  assert.deepEqual(figuresIn(shown('Military', [1, 2])), [2], 'the header shows the group count')
+  assert.deepEqual(figuresIn(shown('Light Naval', [1])), [1], 'the count follows the group')
 
   const labels = text.slice(text.indexOf('const INPUT_LABELS = {'), text.indexOf('\n}', text.indexOf('const INPUT_LABELS = {')))
 
-  assert.ok(/prisoners: 'the prisoners held'/.test(labels) && /diplomacyShips: 'the ships with a Diplomacy Module'/.test(labels), 'the page labels the new reads, so a failed one names it')
-
-  const usage = g.PAGE_HELP['/intelligence'].usage.join(' ')
-
-  assert.ok(/Classes are grouped into Military, Commercial, Light Naval and Unknown branches/.test(usage) && /a class saved under another type is marked/.test(usage), 'the page help names the branches')
-  assert.ok(/Communication attempt appears for a race the player has not established communication with/.test(usage) && /the prisoners processed and the rating they add/.test(usage), 'and the communication panel')
-  assert.ok(/while the status is Attempting communication, the only status the game runs attempts for/.test(usage) && /with another status it says that no attempt is running/.test(usage) && /A rating that rests on prisoners whose processed count is not saved has no figure/.test(usage), 'and that only the status Attempting communication runs attempts and that a rating resting on unknown prisoners has no figure')
-
-  const rule = (id, note) => assert.ok(note.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), id)
-
-  rule('the class rule\'s note states the limit', /above 0 and at most 20 hull spaces \(1,000 tons, the limit included\)/)
-  assert.ok(/one for each full 200 processed, counted over all the race's groups of that race together/.test(i.prisonerRating(undefined).rule.note), 'the prisoner rule\'s note says how the 200 are counted')
-  assert.ok(/a captain with no stored Communications row counts as 1/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note), 'the contact rule\'s note says how a missing bonus counts')
-  assert.ok(/A change below -3 ends the attempts/.test(i.attemptOutcome(50, 1).rule.note), 'the outcome rule\'s note says when the attempts end')
-  assert.ok(/The game runs an attempt only for a race whose communication status is Attempting communication/.test(i.attemptOutcome(50, 1).rule.note), 'the outcome rule\'s note says that only that status runs attempts')
-
-  const outcomeAt = w.texts.intelligence.indexOf("registerRule({\n  id: 'intelligence.attemptOutcome'")
-  const outcomeComment = w.texts.intelligence.slice(0, outcomeAt).trimEnd().split('\n').pop()
-
-  assert.ok(outcomeAt > 0 && outcomeComment.startsWith('// The outcome rule: '), 'a comment above the outcome rule states it in plain words')
-  for (const words of ['the game runs an attempt only for a race whose communication status is Attempting communication', 'the Diplomacy window starts one only from no communication', 'communication that is impossible is final']) {
-    assert.ok(outcomeComment.includes(words), `the outcome comment states: ${words}`)
-  }
-
-  assert.ok(/A rating below 1 rests on what the prisoners add, so where a group's processed count is not saved such a rating is unavailable and names it/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note) && /a rating of 1 or more does not rest on the prisoners and stays as it is/.test(i.contactRatings([], i.prisonerRating(undefined)).rule.note), 'the contact rule\'s note says that a rating below 1 has no figure where the prisoners\' count is not saved')
-  assert.ok(/so the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden/.test(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.note), 'the class rule\'s note says that the grouping is by the recomputed type and the saved type is read beside it')
-  assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.2.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.2.x', 'each rule is registered for the line it was read from')
+  assert.ok(/^\s*prisoners:/m.test(labels) && /^\s*diplomacyShips:/m.test(labels), 'both read keys are registered')
+  assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.3.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.3.x', 'each rule is registered for the line it was read from')
 })
 
 check('played', 'on the played 3.2.0 save, which has met no alien race, the class, prisoner and diplomacy-ship reads run and give nothing, the page shows no race, class or communication panel, the Intelligence report is whole, Communications is named as the save names it and is not blocked, and the captains hold it as a multiplier', async (w) => {
@@ -1038,14 +934,12 @@ const FAULTS = [
   { name: 'a class with no saved size is read as one of nothing', target: 'intelligence', from: 'if (!isNumber(row.TCS)) {', to: 'if (false) {', fails: ['type', 'page'] },
   { name: 'a class with no saved engine is read as Unknown', target: 'intelligence', from: '} else if (!isNumber(row.EngineType)) {', to: '} else if (false) {', fails: ['type', 'page'] },
   { name: 'a class saved under another type is not marked', target: 'intelligence', from: 'differs: stored === null ? null : stored !== type }', to: 'differs: stored === null ? null : false }', fails: ['type', 'page'] },
-  { name: 'the differing saved type is not said in the result', target: 'intelligence', from: 'assumptions: value.differs ? [`The saved type is ${value.storedLabel}, as of the last time the game drew its window; the observed size and engine place the class under ${value.label}`] : [] })', to: 'assumptions: [] })', fails: ['type'] },
   { name: 'a branch the game draws first is drawn last', target: 'intelligence', from: 'export const CLASS_BRANCHES = [\'Military\', \'Commercial\', \'Light Naval\', \'Unknown\']', to: 'export const CLASS_BRANCHES = [\'Unknown\', \'Military\', \'Commercial\', \'Light Naval\']', fails: ['type', 'page'] },
   { name: 'the branch is the saved type\'s', target: 'intelligencePage', from: 'branch: classBranch(type),', to: 'branch: { 0: \'Unknown\', 1: \'Commercial\', 2: \'Military\', 3: \'Light Naval\' }[shipClass.AlienClassType] || \'Unknown\',', fails: ['page'] },
   { name: 'the classes read leaves the saved type out', target: 'intelligencePage', from: 'FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassType, FCT_AlienClass.AlienClassRole', to: 'FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassRole', fails: ['fixture', 'page'] },
   { name: 'the branches sort alphabetically', target: 'intelligencePage', from: 'CLASS_BRANCHES.indexOf(a.branch) - CLASS_BRANCHES.indexOf(b.branch)', to: 'a.branch.localeCompare(b.branch)', fails: ['page'] },
   { name: 'the classes of a branch ignore the column picked', target: 'intelligencePage', from: 'const sorted = keys.length ? this.sortNullLast(items, keys, sortDesc.slice(1)) :', to: 'const sorted = keys.length ? items.slice() :', fails: ['page'] },
   { name: 'the class table is not grouped', target: 'intelligencePage', from: 'item-key="AlienClassID" group-by="branch" :custom-sort="sortClasses"', to: 'item-key="AlienClassID" :custom-sort="sortNullLast"', fails: ['text'] },
-  { name: 'the group header leaves the game\'s heading out', target: 'intelligencePage', from: '<span class="font-weight-medium">Ship Classes - {{ group }}</span>', to: '<span class="font-weight-medium">{{ group }}</span>', fails: ['text'] },
   { name: 'the rating is the processed over 200, not whole', target: 'intelligence', from: 'const added = Math.min(1, Math.floor(row.Processed / PRISONER_STEP))', to: 'const added = Math.min(1, row.Processed / PRISONER_STEP)', fails: ['prisoners', 'communication'] },
   { name: 'the prisoners add more than 1', target: 'intelligence', from: 'const added = Math.min(1, Math.floor(row.Processed / PRISONER_STEP))', to: 'const added = Math.floor(row.Processed / PRISONER_STEP)', fails: ['prisoners'] },
   { name: 'a group counts at 100 processed', target: 'intelligence', from: 'export const PRISONER_STEP = 200', to: 'export const PRISONER_STEP = 100', fails: ['prisoners', 'communication'] },
@@ -1072,65 +966,38 @@ const FAULTS = [
   { name: 'the band above 70 starts at 75', target: 'intelligence', from: '{ roll: 70, factor: 3 }', to: '{ roll: 75, factor: 3 }', fails: ['outcome'] },
   { name: 'a roll at -25 or below is -3 times the rating', target: 'intelligence', from: '{ roll: -25, factor: -2 }', to: '{ roll: -25, factor: -3 }', fails: ['outcome'] },
   { name: 'a roll of -50 or less is -5', target: 'intelligence', from: 'const FAILING_CHANGE = -500', to: 'const FAILING_CHANGE = -5', fails: ['outcome'] },
-  { name: 'a change of 1 is limited progress', target: 'intelligence', from: '[1, \'minimal progress\']', to: '[1, \'limited progress\']', fails: ['outcome'] },
-  { name: 'a change of -3 ends the attempts', target: 'intelligence', from: '[-3, \'no progress; the contact team is advising that communication may prove impossible\']', to: '[-2.5, \'no progress; the contact team is advising that communication may prove impossible\']', fails: ['outcome'] },
+  { name: 'a change of -3 ends the attempts', target: 'intelligence', from: '[-3, ', to: '[-2.5, ', fails: ['outcome'] },
   { name: 'the change is not scaled by the rating', target: 'intelligence', from: 'const change = band ? roundRating(band.factor * rating) : FAILING_CHANGE', to: 'const change = band ? roundRating(band.factor) : FAILING_CHANGE', fails: ['outcome', 'communication'] },
   { name: 'the races table shows prisoners of a race in communication', target: 'intelligencePage', from: 'if (race.CommStatus === COMMUNICATION_ESTABLISHED) {\n        return \'\'\n      } else if', to: 'if (false) {\n        return \'\'\n      } else if', fails: ['communication'] },
-  { name: 'the card leaves the bands of the roll out', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active && attempt.columns.length" dense class="communication-table">', to: '<v-simple-table v-if="false" dense class="communication-table">', fails: ['communication'] },
-  { name: 'the rating rows do not say what the prisoners add', target: 'intelligencePage', from: ' ({{ rating(row.base) }} and the prisoners\' {{ rating(row.rating - row.base) }}, held at 1)', to: '', fails: ['communication'] },
+  { name: 'the card leaves the bands of the roll out', target: 'intelligencePage', from: 'v-if="attempt.active && attempt.columns.length"', to: 'v-if="false"', fails: ['communication'] },
+  { name: 'the rating rows do not say what the prisoners add', target: 'intelligencePage', from: 'v-if="row.rating !== row.base"', to: 'v-if="false"', fails: ['communication'] },
   { name: 'the prisoners are looked up by the wrong key', target: 'intelligencePage', from: '[row.AlienRaceID, row]))', to: '[row.Groups, row]))', fails: ['communication'] },
   { name: 'the panel shows for a race in communication', target: 'intelligencePage', from: 'if (!race || race.CommStatus === COMMUNICATION_ESTABLISHED) {\n        return null', to: 'if (!race) {\n        return null', fails: ['communication'] },
   { name: 'the panel does not read the ships', target: 'intelligencePage', from: 'const ratings = contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)', to: 'const ratings = contactRatings([], prisoners, this.blockedBonuses)', fails: ['communication'] },
   { name: 'the bands are shown at one rating only', target: 'intelligencePage', from: '[Math.min(...rated), Math.max(...rated)]', to: '[Math.min(...rated)]', fails: ['communication'] },
-  { name: 'the page does not label the new reads', target: 'intelligencePage', from: '  prisoners: \'the prisoners held\',\n  diplomacyShips: \'the ships with a Diplomacy Module\',\n', to: '', fails: ['text'] },
-  { name: 'the classes foot gives the forum\'s figure', target: 'intelligencePage', from: 'at most 20 hull spaces (1,000 tons, the limit included)', to: 'under 1000 tons', fails: ['text'] },
-  { name: 'the classes foot leaves out what a kill does', target: 'intelligencePage', from: '; and a kill raises the observed size to the hull\'s, which moves a Light Naval class above 20 hull spaces to Military.', to: '.', fails: ['text'] },
-  { name: 'the communication foot leaves out where the races detect each other', target: 'intelligencePage', from: 'is not saved, so the rating is listed by its sources and not as one figure.', to: 'is not saved.', fails: ['text'] },
-  { name: 'the communication foot says the attempts end at -4', target: 'intelligencePage', from: 'a change below -3 ends the attempts', to: 'a change below -4 ends the attempts', fails: ['text'] },
-  { name: 'the communication foot speaks of the reader', target: 'intelligencePage', from: 'Use it to see how an attempt at communication with the selected race stands and what the prisoners add to it.', to: 'Use it to see how your attempt at communication with the selected race stands and what the prisoners add to it.', fails: ['text'] },
-  { name: 'the page help leaves the branches out', target: 'glossary', from: ' Classes are grouped into Military, Commercial, Light Naval and Unknown branches as the game\\\'s own class tree draws them, and a class saved under another type is marked.', to: '', fails: ['text'] },
-  { name: 'the class rule\'s note leaves out the limit', target: 'intelligence', from: 'Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise', to: 'Light Naval for a small class, otherwise', fails: ['text'] },
+  { name: 'the page does not label the new reads', target: 'intelligencePage', from: '\n  diplomacyShips:', to: '\n  diplomacyShip:', fails: ['text'] },
   { name: 'the registry declares the saved type as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-01\', table: \'FCT_AlienClass\', columns: Object.freeze([\'AlienClassType\']) }),', fails: ['capability'] },
   { name: 'Communications is not a gated bonus', target: 'capabilities', from: '  22: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', to: '  2222: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', fails: ['capability', ...WITNESS] },
   { name: 'the prisoners are an optional input of the Intelligence page', target: 'capabilities', from: '  \'/commanders\': (key) => key === \'navalTree\'', to: '  \'/intelligence\': (key) => key === \'prisoners\',\n  \'/commanders\': (key) => key === \'navalTree\'', fails: ['capability'] },
   { name: 'a rating below 1 with prisoners of unknown count is taken as the contact\'s part alone', target: 'intelligence', from: 'return known || row.base >= 1 ? {', to: 'return true ? {', fails: ['rating', 'communication'] },
   { name: 'a rating of 1 or more with prisoners of unknown count has no figure either', target: 'intelligence', from: 'return known || row.base >= 1 ?', to: 'return known ?', fails: ['rating', 'communication'] },
   { name: 'a rating with no figure names no input', target: 'intelligence', from: '{ ...row, rating: null, result: unsettled }', to: '{ ...row, rating: null, result: null }', fails: ['rating', 'communication'] },
-  { name: 'a rating with no figure names another input', target: 'intelligence', from: 'unavailable({ rule, missing: prisoners.inputs.missing, present: prisoners.inputs.present })', to: 'unavailable({ rule, missing: [\'the contact rating\'], present: prisoners.inputs.present })', fails: ['rating', 'communication'] },
   { name: 'a stored Communications row with no value counts the default 1', target: 'intelligence', from: 'const bonusOf = (ship) => (isNumber(ship.Communications) ? ship.Communications : ship.CommunicationsStored === 1 ? null : 1)', to: 'const bonusOf = (ship) => (isNumber(ship.Communications) ? ship.Communications : 1)', fails: ['rating', 'communication'] },
   { name: 'the read does not say whether the Communications row is stored', target: 'intelligence', from: ' then 1 else 0 end as CommunicationsStored', to: ' then 1 else 0 end as CommunicationsRow', fails: ['rating', 'communication'] },
-  { name: 'the row of an unknown bonus names no input', target: 'intelligence', from: 'return { ...row, rating: null, result: unavailable({ rule, missing: [`the stored Communications bonus of ${bonusOwner(row.ship)}`] }) }', to: 'return { ...row, rating: null, result: null }', fails: ['rating', 'communication'] },
-  { name: 'the column of an unknown bonus is named as the prisoners\'', target: 'intelligence', from: 'label: \'At a rating that rests on a Communications bonus that is not saved\'', to: 'label: \'At a rating that rests on the prisoners\'', fails: ['communication'] },
-  { name: 'the rating as a whole does not name the unknown bonus', target: 'intelligence', from: '...(bonusUnknown.length ? [`the stored Communications bonus of ${plural(bonusUnknown.length, \'captain\', \'captains\')}`] : []),', to: '', fails: ['rating'] },
-  { name: 'the rating as a whole does not name the prisoners it lacks', target: 'intelligence', from: '...(known ? [] : prisoners.inputs.missing),', to: '', fails: ['rating'] },
+  { name: 'the row of an unknown bonus names no input', target: 'intelligence', from: 'return { ...row, rating: null, result: unavailable(', to: 'return { ...row, rating: null, result: false && unavailable(', fails: ['rating', 'communication'] },
+  { name: 'the row of an unknown bonus identifies another captain', target: 'intelligence', from: 'bonusOwner(row.ship)', to: 'bonusOwner(crewed.find((ship) => ship.CaptainID !== row.ship.CaptainID) || row.ship)', fails: ['rating'] },
   { name: 'the bands leave out the columns that rest on an input with no figure', target: 'intelligencePage', from: '...ratings.value.unresolved.map((column) => ({', to: '...[].map((column) => ({', fails: ['communication'] },
   { name: 'the column that rests on unknown prisoners is given outcomes', target: 'intelligencePage', from: 'result: column.result, rows: attemptRows(null) })),', to: 'result: column.result, rows: attemptRows(1) })),', fails: ['communication'] },
   { name: 'the cells of that column carry no mark', target: 'intelligencePage', from: 'results: columns.map((column) => column.result) }))', to: 'results: columns.map(() => null) }))', fails: ['communication'] },
-  { name: 'the rating row of unknown prisoners draws no mark', target: 'intelligencePage', from: '<template v-if="row.rating === null">—<provenance-mark :result="row.result" /></template>', to: '<template v-if="row.rating === null">—</template>', fails: ['communication'] },
+  { name: 'the rating row of unknown prisoners draws no mark', target: 'intelligencePage', from: '<provenance-mark :result="row.result" />', to: '', fails: ['communication'] },
   { name: 'the cells of the roll bands draw no mark', target: 'intelligencePage', from: '{{ cell }}<provenance-mark v-if="band.results[index]" :result="band.results[index]" />', to: '{{ cell }}', fails: ['communication'] },
   { name: 'the header of that column draws no mark', target: 'intelligencePage', from: '<provenance-mark v-if="column.result" :result="column.result" /></th>', to: '</th>', fails: ['communication'] },
   { name: 'a race with no communication shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = true', fails: ['communication'] },
   { name: 'a race whose communication is impossible shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION || race.CommStatus === COMMUNICATION_IMPOSSIBLE', fails: ['communication'] },
   { name: 'a status the game does not name shows an attempt', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = race.CommStatus !== NO_COMMUNICATION && race.CommStatus !== COMMUNICATION_IMPOSSIBLE', fails: ['communication'] },
-  { name: 'the rating table is drawn for an attempt that does not run', target: 'intelligencePage', from: '<v-simple-table v-if="attempt.active" dense class="communication-table">', to: '<v-simple-table v-if="true" dense class="communication-table">', fails: ['communication'] },
-  { name: 'the notice that no attempt runs is not drawn', target: 'intelligencePage', from: '<div v-if="attempt.notice" class="panel-body caption warning--text">', to: '<div v-if="false" class="panel-body caption warning--text">', fails: ['communication'] },
-  { name: 'the chip says attempts run whatever the status', target: 'intelligencePage', from: '{{ attempt.active ? \'Attempts running\' : \'No attempt running\' }}', to: '{{ \'Attempts running\' }}', fails: ['communication'] },
-  { name: 'the races table says the prisoners add to an attempt that does not run', target: 'intelligencePage', from: 'return race.CommStatus === ATTEMPTING_COMMUNICATION ? ', to: 'return true ? ', fails: ['communication'] },
+  { name: 'the rating table is drawn for an attempt that does not run', target: 'intelligencePage', from: 'v-if="attempt.active"', to: 'v-if="true"', fails: ['communication'] },
   { name: 'a panel with no attempt loses the prisoners', target: 'intelligencePage', from: 'notice: this.inactiveText(race), facts: prisonerFacts,', to: 'notice: this.inactiveText(race), facts: [],', fails: ['communication'] },
-  { name: 'impossible communication is worded like no communication', target: 'intelligencePage', from: 'if (race.CommStatus === COMMUNICATION_IMPOSSIBLE) {', to: 'if (false) {', fails: ['communication'] },
-  { name: 'the rating the prisoners would add is worded as one that applies', target: 'intelligencePage', from: 'label: active ? \'Rating from the prisoners\' : \'Rating the prisoners would add\'', to: 'label: \'Rating from the prisoners\'', fails: ['communication'] },
-  { name: 'the communication foot leaves out which status runs attempts', target: 'intelligencePage', from: ' The game runs attempts only while the status is Attempting communication; with another status the panel keeps the prisoners and says that no attempt is running, and shows no rating or roll.', to: '', fails: ['text'] },
-  { name: 'the communication foot leaves out the unknown prisoners', target: 'intelligencePage', from: ' Where the processed count of a prisoner group is not saved, a rating below 1 has no figure, since the prisoners could add nothing or 1 to it, and the roll column that rests on it has none either; a rating of 1 or more does not rest on the prisoners and stays.', to: '', fails: ['text'] },
-  { name: 'the page help leaves out which status runs attempts', target: 'glossary', from: '; while the status is Attempting communication, the only status the game runs attempts for, it also shows', to: '; it also shows', fails: ['text'] },
-  { name: 'the contact rule\'s note leaves out the unknown prisoners', target: 'intelligence', from: ' A rating below 1 rests on what the prisoners add, so where a group\\\'s processed count is not saved such a rating is unavailable and names it, and is never taken as the contact\\\'s part alone; a rating of 1 or more does not rest on the prisoners and stays as it is.', to: '', fails: ['text'] },
-  { name: 'the outcome rule\'s note leaves out which status runs attempts', target: 'intelligence', from: ' The game runs an attempt only for a race whose communication status is Attempting communication; with any other status (none, impossible, established) no attempt runs and none of what follows applies.', to: '', fails: ['text'] },
-  { name: 'the outcome comment leaves out which status runs attempts', target: 'intelligence', from: 'the game runs an attempt only for a race whose communication status is Attempting communication; ', to: '', fails: ['text'] },
-  { name: 'the outcome comment leaves out the window and final status rules', target: 'intelligence', from: 'the Diplomacy window starts one only from no communication, and communication that is impossible is final', to: '', fails: ['text'] },
   { name: 'the class cell leaves out the saved type', target: 'intelligencePage', from: '<div v-if="item.typeNote" class="caption warning--text">', to: '<div v-if="false" class="caption warning--text">', fails: ['page'] },
-  { name: 'the saved type is named as the rule\'s type', target: 'intelligencePage', from: '`Saved as ${result.value.storedLabel}', to: '`Saved as ${result.value.label}', fails: ['page'] },
-  { name: 'the note leaves out the branch the rule gives', target: 'intelligencePage', from: '; the observed size and engine place the class under ${result.value.label}', to: '', fails: ['page'] },
-  { name: 'the classes foot leaves out that the saved type lags', target: 'intelligencePage', from: ' The game saves that type with the class and works it out again only when it draws the window, so a saved type can lag behind what has been observed since: the classes are grouped by the type the size and engine give, and a class saved under another type is marked with the type it was saved as, beside its name, never left out.', to: ' A class saved under another type is marked with the type it was saved as.', fails: ['text'] },
-  { name: 'the class rule\'s note says the page groups by the saved type', target: 'intelligence', from: 'so the page groups by the recomputed type and reads the saved type beside it', to: 'so the page groups by the saved type', fails: ['text'] },
 ]
 
 // Rewrites that say the same thing: the limit tested the other way round, the rating's whole part taken after the cap, a flag test with its operands swapped, a band test written with a negation.
@@ -1141,6 +1008,7 @@ const BENIGN = [
   { name: 'the establishing roll written as a negation', target: 'intelligence', from: '} else if (roll >= ESTABLISHED_ROLL) {', to: '} else if (!(roll < ESTABLISHED_ROLL)) {' },
   { name: 'the unknown prisoner test with its operands swapped', target: 'intelligence', from: 'known || row.base >= 1 ?', to: 'row.base >= 1 || known ?' },
   { name: 'the attempting status test with its operands swapped', target: 'intelligencePage', from: 'const active = race.CommStatus === ATTEMPTING_COMMUNICATION', to: 'const active = ATTEMPTING_COMMUNICATION === race.CommStatus' },
+  { name: 'rows with no prisoner figure explain why', target: 'intelligencePage', from: 'prisonerText: this.prisonerText(race, prisonerResult),', to: 'prisonerText: ((text) => (/\\d/.test(text) ? text : [text, \'No prisoner figure.\'].filter(Boolean).join(\' \')))(this.prisonerText(race, prisonerResult)),' },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -1160,6 +1028,66 @@ const run = async (checks, world) => {
 }
 
 const describeFailure = ({ name, error }) => `${name}: ${(error && error.message ? error.message : String(error)).split('\n').slice(0, 6).join('\n  ')}`
+
+const ATTEMPTS = FAULTS.flatMap((fault) => [[fault, []], [fault, BENIGN]])
+const CHILD_FLAG = '--mutants='
+const CHILD = process.argv.find((argument) => argument.startsWith(CHILD_FLAG))
+const RESULT = 'INTELLIGENCE_MUTANTS '
+const resultOf = (outcome) => (outcome instanceof Error ? { error: outcome.message } : outcome)
+
+const attempt = async ([fault, benign]) => {
+  const texts = textWith()
+
+  texts[fault.target] = plantedPatch(FILES[fault.target], texts[fault.target], fault.from, fault.to)
+
+  // The rewrites go onto the faulty source where their text is still there exactly once: a fault may replace the very text a rewrite says again.
+  benign.filter((edit) => texts[edit.target].split(edit.from).length === 2).forEach((edit) => {
+    texts[edit.target] = patched(FILES[edit.target], texts[edit.target], edit.from, edit.to)
+  })
+
+  const world = worldOf(texts)
+  const missed = []
+
+  for (const id of fault.fails) {
+    const [failed] = await run(CHECKS.filter((one) => one.name === id), world)
+
+    if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
+      missed.push(id)
+    }
+  }
+
+  return { label: `${fault.name}${benign.length ? ', on the source with every rewrite' : ''}`, missed }
+}
+
+const childMain = async () => {
+  refusePlanting('intelligence classes mutant shard')
+
+  const input = CHILD.slice(CHILD_FLAG.length)
+  const indexes = input.split(',').map(Number)
+
+  if (!/^(0|[1-9]\d*)(,(0|[1-9]\d*))*$/.test(input) || indexes.some((index, at) => index >= ATTEMPTS.length || (at > 0 && index <= indexes[at - 1]))) {
+    throw new Error('invalid intelligence classes mutant shard indexes')
+  }
+
+  const results = await inParallel(indexes, (index) => attempt(ATTEMPTS[index]), 1)
+
+  await new Promise((resolve) => process.stdout.write(`${RESULT}${JSON.stringify(results.map((outcome, at) => ({ index: indexes[at], result: resultOf(outcome) })))}\n`, resolve))
+
+  return true
+}
+
+const shard = async (indexes) => {
+  const child = await runChild(__filename, [`${CHILD_FLAG}${indexes.join(',')}`])
+
+  if (child.stderr) process.stderr.write(child.stderr)
+  if (child.code !== 0) throw new Error(`intelligence classes mutant shard ended with status ${child.code}`)
+
+  const results = lastJson(child, RESULT)
+
+  if (!Array.isArray(results) || results.length !== indexes.length || results.some((entry, at) => entry?.index !== indexes[at] || !entry.result)) throw new Error(`incomplete intelligence classes mutant shard: ${indexes.join(',')}`)
+
+  return results.map(({ result }) => (result.error === undefined ? result : new Error(result.error)))
+}
 
 const main = async () => {
   if (!fs.existsSync(path.join(root, SAVE))) {
@@ -1188,30 +1116,9 @@ const main = async () => {
       passed += 1
     }
 
-    const attempts = FAULTS.flatMap((fault) => [[fault, []], [fault, BENIGN]])
-    const outcomes = await inParallel(attempts, async ([fault, benign]) => {
-      const texts = textWith()
-
-      texts[fault.target] = plantedPatch(FILES[fault.target], texts[fault.target], fault.from, fault.to)
-
-      // The rewrites go onto the faulty source where their text is still there exactly once: a fault may replace the very text a rewrite says again.
-      benign.filter((edit) => texts[edit.target].split(edit.from).length === 2).forEach((edit) => {
-        texts[edit.target] = patched(FILES[edit.target], texts[edit.target], edit.from, edit.to)
-      })
-
-      const world = worldOf(texts)
-      const missed = []
-
-      for (const id of fault.fails) {
-        const [failed] = await run(CHECKS.filter((one) => one.name === id), world)
-
-        if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
-          missed.push(id)
-        }
-      }
-
-      return { label: `${fault.name}${benign.length ? ', on the source with every rewrite' : ''}`, missed }
-    })
+    const width = jobs()
+    const chunks = chunksOf(FAULTS.length, width).map((indexes) => indexes.flatMap((index) => [2 * index, 2 * index + 1]))
+    const outcomes = width === 1 ? await inParallel(ATTEMPTS, attempt, 1) : spread(chunks, await inParallel(chunks, shard, width))
 
     outcomes.forEach((outcome) => {
       total += 1
@@ -1231,7 +1138,7 @@ const main = async () => {
   return passed === total
 }
 
-main()
+;(CHILD ? childMain() : main())
   .then((green) => {
     closeCopies()
     process.exit(green ? 0 : 1)

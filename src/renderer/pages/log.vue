@@ -3,31 +3,36 @@
     <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
     <template v-if="ready">
-      <div class="toolbar">
-        <v-text-field v-model="search" label="Search messages" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="tool tool--search" />
-        <v-combobox :value="keywords" label="Keywords (any)" multiple chips small-chips deletable-chips dense outlined hide-details clearable :delimiters="[',']" append-icon="" class="tool tool--keywords" @change="setKeywords" />
-        <v-autocomplete v-model="place" :items="placeOptions" label="System or colony" clearable dense outlined hide-details class="tool tool--place" />
-        <log-type-filter class="tool tool--types" :groups="typeGroups" :selected="selectedTypes" :all="activeTypes === null" @change="setTypes" />
-        <log-presets :presets="presets" :keywords="keywords" :type-count="activeTypes === null ? null : activeTypes.length" @apply="applyPreset" @save="savePreset" @rename="renamePreset" @remove="removePreset" />
-        <v-menu offset-y left :close-on-content-click="false" max-width="340">
-          <template #activator="{ on, attrs }">
-            <v-btn outlined aria-label="Game Log options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
-          </template>
-          <v-card class="pa-4">
-            <div class="subtitle-2">Events in the list</div>
-            <v-checkbox v-model="collapseRepeats" label="Collapse daily repeats" dense hide-details />
-            <div class="caption text--secondary mt-1">The same type on one game day folds into an expandable row. No message is removed.</div>
-            <v-checkbox v-model="hideNonCustomized" label="Only custom-coloured events" dense hide-details />
-            <div class="caption text--secondary mt-1">Types with a colour entry in the race's game settings, including black.</div>
-            <template v-if="canArchive">
-              <v-divider class="my-3" />
-              <v-switch :input-value="archiveChoice" label="Keep an event archive" dense hide-details class="mt-0" @change="setArchive" />
-              <div class="caption text--secondary mt-1">Records the race's events on this branch, so the ones a later save no longer holds stay readable. Up to {{ count(eventCap) }} events are kept, about {{ capSize }} as stored (an estimate). Switching it off keeps what was recorded.</div>
-              <div v-if="archiveMessage" class="caption error--text mt-1" role="alert">{{ archiveMessage }}</div>
-            </template>
-            <v-btn small text class="mt-3" @click="resetFilters">Reset filters</v-btn>
-          </v-card>
-        </v-menu>
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'log.toolbar.controls'">
+          <div class="toolbar">
+            <v-text-field v-model="search" label="Search messages" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="tool tool--search" />
+            <v-combobox :value="keywords" label="Keywords (any)" multiple chips small-chips deletable-chips dense outlined hide-details clearable :delimiters="[',']" append-icon="" class="tool tool--keywords" @change="setKeywords" />
+            <v-autocomplete v-model="place" :items="placeOptions" label="System or colony" clearable dense outlined hide-details class="tool tool--place" />
+            <log-type-filter class="tool tool--types" :groups="typeGroups" :selected="selectedTypes" :all="activeTypes === null" @change="setTypes" />
+            <log-presets :presets="presets" :keywords="keywords" :type-count="activeTypes === null ? null : activeTypes.length" @apply="applyPreset" @save="savePreset" @rename="renamePreset" @remove="removePreset" />
+            <v-menu offset-y left :close-on-content-click="false" max-width="340">
+              <template #activator="{ on, attrs }">
+                <v-btn outlined aria-label="Game Log options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
+              </template>
+              <v-card class="pa-4">
+                <div class="subtitle-2">Events in the list</div>
+                <v-checkbox v-model="collapseRepeats" label="Collapse daily repeats" dense hide-details />
+                <div class="caption text--secondary mt-1">The same type on one game day folds into an expandable row. No message is removed.</div>
+                <v-checkbox v-model="hideNonCustomized" label="Only custom-coloured events" dense hide-details />
+                <div class="caption text--secondary mt-1">Types with a colour entry in the race's game settings, including black.</div>
+                <template v-if="canArchive">
+                  <v-divider class="my-3" />
+                  <v-switch :input-value="archiveChoice" label="Keep an event archive" dense hide-details class="mt-0" @change="setArchive" />
+                  <div class="caption text--secondary mt-1">Records the race's events on this branch, so the ones a later save no longer holds stay readable. Up to {{ count(eventCap) }} events are kept, about {{ capSize }} as stored (an estimate). Switching it off keeps what was recorded.</div>
+                  <div v-if="archiveMessage" class="caption error--text mt-1" role="alert">{{ archiveMessage }}</div>
+                </template>
+                <v-btn small text class="mt-3" @click="resetFilters">Reset filters</v-btn>
+              </v-card>
+            </v-menu>
+          </div>
+        </div>
+        <section-guide topic="log.toolbar" />
       </div>
 
       <stat-tiles dense class="my-2" :tiles="tiles" />
@@ -41,20 +46,18 @@
       <v-card class="panel mb-3" data-summary="Track game-log event counts by month." elevation="1">
         <div class="panel-head">
           <div class="subtitle-2">Timeline</div>
-          <div class="date-fields">
+          <div v-guide-anchor="'log.timeline.dates'" class="date-fields">
             <v-text-field v-model="dateFrom" type="date" label="From" dense outlined hide-details />
             <v-text-field v-model="dateTo" type="date" label="Through" dense outlined hide-details />
             <v-select :value="selectedMonth" :items="monthOptions" label="Month" clearable dense outlined hide-details @change="selectMonth" />
           </div>
         </div>
-        <div v-if="timeline.length" class="px-3">
+        <section-guide topic="log.timeline" />
+        <div v-if="timeline.length" v-guide-anchor="'log.timeline.chart'" class="px-3">
           <chart-canvas type="bar" :data="timelineChart" :options="timelineOptions" :height="130" label="Events per game month. Click a bar to filter to that month." />
         </div>
         <div v-else class="pa-4 text--secondary">No events to chart.</div>
-        <div class="panel-foot caption text--secondary">
-          Use it to find busy periods and narrow the list below to one month. Click a month to select it, or click it again to clear the dates. Counts follow the search, place, and types, before the date filter. Dates are game dates, and both ends are included.
-          <span v-if="dateFrom && dateTo && dateFrom > dateTo" class="error--text">From is later than Through.</span>
-        </div>
+        <div v-if="dateFrom && dateTo && dateFrom > dateTo" class="px-4 pb-3 caption error--text">From is later than Through.</div>
       </v-card>
 
       <v-card class="panel" data-summary="Review game-log events from newest to oldest." elevation="1">
@@ -65,7 +68,9 @@
             <span v-if="firstVisit"> · First visit</span>
           </div>
         </div>
-        <window-virtual-scroll v-if="displayRows.length" ref="events" :items="displayRows" :item-height="84" :bench="4" class="events">
+        <section-guide topic="log.events" />
+        <div class="px-4 pb-2 caption text--secondary" data-guide-notice>{{ depthText }}</div>
+        <window-virtual-scroll v-if="displayRows.length" ref="events" v-guide-anchor="'log.events.list'" :items="displayRows" :item-height="84" :bench="4" class="events">
           <template #default="{ item: row }">
             <div v-if="row.divider" class="last-look"><v-icon small class="mr-2">mdi-history</v-icon>Last look<span class="ml-2 caption">{{ newCount ? 'Older events below' : 'No newer events in this view' }}</span></div>
             <v-list-item v-else :key="row.key" class="event-row" :class="{ 'event-row--child': row.child }" :style="eventStyle(row.event)" role="button" tabindex="0" :aria-expanded="row.group ? String(expandedGroups.includes(row.key)) : undefined" @click="openRow(row)" @keydown.space.self.prevent="openRow(row)">
@@ -73,9 +78,9 @@
                 <div class="event-heading">
                   <v-icon small class="mr-2" :style="{ color: 'inherit' }">{{ eventIcons[row.event.EventType] || 'mdi-text-box-outline' }}</v-icon>
                   <span class="event-type">{{ row.event.TypeName }}</span>
-                  <span v-if="isInterrupting(row.event)" class="interrupt-mark" :title="interruptTitle">(I)</span>
+                  <help-tooltip v-if="isInterrupting(row.event)" :prose="interruptTitle" dedicated><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip>
                   <span v-if="row.group" class="repeat-count">{{ count(row.events.length) }} events</span>
-                  <span v-if="isHidden(row.event)" class="new-label hidden-label" :title="hiddenTitle">Hidden in the game</span>
+                  <help-tooltip v-if="isHidden(row.event)" :prose="hiddenTitle" dedicated><template #activator="{ on, attrs }"><span class="new-label hidden-label" v-bind="attrs" v-on="on">Hidden in the game</span></template></help-tooltip>
                   <span v-if="isNew(row.event)" class="new-label">New</span>
                   <span v-if="!row.group && isPinned(row.event)" class="new-label pinned-label">Pinned</span>
                   <span class="event-date">{{ row.group ? row.event.Day : row.event.DateTime }}</span>
@@ -83,8 +88,8 @@
                   <page-link v-if="row.event.KnownSystemID && (!row.group || row.sameSystem)" :to="systemLink(row.event)" :name="row.event.SystemName" />
                   <page-link v-if="row.event.SystemBodyID && (!row.group || row.sameColony)" :to="bodyLink(row.event)" :name="row.event.ColonyName" />
                   <span v-if="row.event.archived && row.event.ColonyName && (!row.group || row.sameColony)" class="event-place">{{ row.event.ColonyName }}</span>
-                  <v-btn v-if="!row.group" icon x-small :style="{ color: 'inherit' }" :disabled="!canPin" :aria-pressed="String(isPinned(row.event))" :aria-label="isPinned(row.event) ? 'Unpin this event' : 'Pin this event'" :title="pinTitle(row.event)" @click.stop="togglePin(row.event)" @keydown.native.stop><v-icon small>{{ isPinned(row.event) ? 'mdi-pin' : 'mdi-pin-outline' }}</v-icon></v-btn>
-                  <v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Hide ${row.event.TypeName} events`" :title="`Hide ${row.event.TypeName} events`" @click.stop="hideType(row.event)" @keydown.native.stop><v-icon small>mdi-eye-off-outline</v-icon></v-btn>
+                  <help-tooltip v-if="!row.group" :prose="pinTitle(row.event)"><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"><v-btn icon x-small :style="{ color: 'inherit' }" :disabled="!canPin" :aria-pressed="String(isPinned(row.event))" :aria-label="isPinned(row.event) ? 'Unpin this event' : 'Pin this event'" @click.stop="togglePin(row.event)" @keydown.native.stop><v-icon small>{{ isPinned(row.event) ? 'mdi-pin' : 'mdi-pin-outline' }}</v-icon></v-btn></span></template></help-tooltip>
+                  <help-tooltip :text="`Hide ${row.event.TypeName} events`"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Hide ${row.event.TypeName} events`" v-bind="attrs" v-on="on" @click.stop="hideType(row.event)" @keydown.native.stop><v-icon small>mdi-eye-off-outline</v-icon></v-btn></template></help-tooltip>
                   <v-icon v-if="row.group" small :style="{ color: 'inherit' }">{{ expandedGroups.includes(row.key) ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
                 </div>
                 <div class="event-message">
@@ -96,16 +101,13 @@
           </template>
         </window-virtual-scroll>
         <div v-else class="pa-6 text--secondary">{{ listPending ? 'Reading the archive.' : listEvents.length ? 'No events match these filters.' : archiveListed ? 'The archive holds no events of the race.' : 'The race has no events in the save.' }}</div>
-        <div class="panel-foot caption text--secondary">
-          Use it to pick out new and important events among the rows. Rows keep the race's custom alert and text colours. Click a message to read it in full, expand a daily repeat to read each message, or pin an event to keep it in the Pinned panel. "New" compares the game time of an event with the end of the newest increment that the previous visit to this page saw on this branch. The first visit to a branch inherits what its parent saw up to the fork. {{ depthText }} A row of a type the race hid in the game's Events window carries Hidden in the game; the log keeps the row either way. A type the game flags as interrupting carries (I), read from the open save.
-        </div>
       </v-card>
     </template>
 
     <v-dialog :value="!!detail" max-width="760" @input="(value) => { if (!value) detail = null }">
       <v-card v-if="detail" class="event-detail">
-        <v-card-title class="event-detail-title">{{ detail.TypeName }}<span v-if="isInterrupting(detail)" class="interrupt-mark" :title="interruptTitle">(I)</span><v-spacer /><v-btn icon aria-label="Close event" @click="detail = null"><v-icon>mdi-close</v-icon></v-btn></v-card-title>
-        <v-card-subtitle class="event-detail-meta">{{ detail.DateTime }}<span v-if="detail.SystemName"> · {{ detail.SystemName }}</span><span v-if="detail.ColonyName"> · {{ detail.ColonyName }}</span><span v-if="detail.archived"> · From the archive</span><span v-if="isPinned(detail)"> · Pinned</span><span v-if="isHidden(detail)" :title="hiddenTitle"> · Hidden in the game</span></v-card-subtitle>
+        <v-card-title class="event-detail-title">{{ detail.TypeName }}<help-tooltip v-if="isInterrupting(detail)" :prose="interruptTitle" dedicated><template #activator="{ on, attrs }"><span class="interrupt-mark" v-bind="attrs" v-on="on">(I)</span></template></help-tooltip><v-spacer /><v-btn icon aria-label="Close event" @click="detail = null"><v-icon>mdi-close</v-icon></v-btn></v-card-title>
+        <v-card-subtitle class="event-detail-meta">{{ detail.DateTime }}<span v-if="detail.SystemName"> · {{ detail.SystemName }}</span><span v-if="detail.ColonyName"> · {{ detail.ColonyName }}</span><span v-if="detail.archived"> · From the archive</span><span v-if="isPinned(detail)"> · Pinned</span><help-tooltip v-if="isHidden(detail)" :prose="hiddenTitle" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on"> · Hidden in the game</span></template></help-tooltip></v-card-subtitle>
         <v-card-text class="event-detail-message" :style="eventStyle(detail)">{{ detail.MessageText }}</v-card-text>
         <v-card-text v-if="pinMessage" class="error--text py-2" role="alert">{{ pinMessage }}</v-card-text>
         <v-card-actions class="event-detail-actions">
@@ -131,12 +133,15 @@ import LogTypeFilter from '../components/log/LogTypeFilter.vue'
 import PinnedPanel from '../components/log/PinnedPanel.vue'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import { chartTheme } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import WindowVirtualScroll from '../components/page/WindowVirtualScroll.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
@@ -147,6 +152,7 @@ import { EVENT_ICONS } from '../utilities/event-icons'
 import { eventCapOfSettings, eventEstimate, logDepth, readLogWindow, rowCounts, rowFingerprint, saveArchiveChoice } from '../utilities/event-archive'
 import { PIN_STATES, pinKey, pinOfRow, pinsOf, pinState, readPins, seededPins, withNote, withPin, withoutPin } from '../utilities/event-pins'
 import { cleanKeywords, groupTypes, keywordTest, newPresetId, presetTypes, readPresets, withPreset, withRenamedPreset, withoutPreset } from '../utilities/event-triage'
+import { LOG_TOPICS } from '../utilities/guide/log'
 import { bytesText, campaignStorage } from '../utilities/history'
 import { branchLineage, gameDateText } from '../utilities/history-milestones'
 import { tracked } from '../utilities/load-tracking'
@@ -165,10 +171,11 @@ const HIDDEN_TITLE = 'The race hid this event type in the game\'s Events window;
 const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player; the flag is read from the open save.'
 
 export default {
-  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, LoadState, LogPresets, LogTypeFilter, PageLink, PinnedPanel, StatTiles, WindowVirtualScroll },
+  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       search: { key: 'logSearch', default: '', scope: 'race', normalise: (stored) => stored || '' },
@@ -184,6 +191,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: LOG_TOPICS,
       // The previous visit to this branch: { key, t, settled }, `t` the game time events are compared with (null: a first visit). It is read once for a campaign, race and branch and stays fixed while the page is open.
       look: NO_LOOK,
       // The pins of the race: { key, store } with `store` null when what is stored cannot be read. Frozen, as one holds up to 500 pins.
@@ -1088,14 +1096,9 @@ export default {
 
   .panel-head {
     gap: 8px 20px;
-    padding: 10px 16px;
+    padding: 10px 56px 10px 16px;
     font-size: inherit;
     line-height: inherit;
-  }
-
-  .panel-foot {
-    padding: 8px 16px 12px;
-    border-top: 1px solid var(--ae-border);
   }
 
   .date-fields {

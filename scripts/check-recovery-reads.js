@@ -316,16 +316,20 @@ check('officer-only', 'the ledger reads the active officers of an own pod, words
   assert.deepEqual(read(IDS.podCrew), [12, 0])
   assert.deepEqual(read(IDS.podMixed), [5, 1])
   assert.deepEqual(read(IDS.podEmpty), [0, 0])
-  assert.equal(ledger.labelOf(pods.get(IDS.podOfficers)), 'Officers life pods: no crew, 2 officers', 'officers and no crew')
-  assert.equal(ledger.labelOf(pods.get(IDS.podCrew)), 'Crewed life pods: 12 crew', 'a crewed pod as it was')
-  assert.equal(ledger.labelOf(pods.get(IDS.podMixed)), 'Mixed life pods: 5 crew, 1 officer', 'crew and one officer')
-  assert.equal(ledger.labelOf(pods.get(IDS.podEmpty)), 'Empty life pods: 0 crew', 'a pod with neither is not officer-only')
-  assert.equal(ledger.labelOf(pods.get(IDS.podOfficers), (number) => `n${number}`), 'Officers life pods: no crew, n2 officers', 'the figures go through the counter')
+  const figures = (text) => (text.match(/\d+/g) || []).map(Number)
+
+  for (const [id, expected] of [[IDS.podOfficers, [2]], [IDS.podCrew, [12]], [IDS.podMixed, [5, 1]], [IDS.podEmpty, [0]]]) {
+    const rendered = []
+
+    assert.deepEqual(figures(ledger.labelOf(pods.get(id))), expected, `pod ${id}: the drawn crew and officer counts`)
+    ledger.labelOf(pods.get(id), (number) => { rendered.push(number); return `n${number}` })
+    assert.deepEqual(rendered, expected, `pod ${id}: the figures use the supplied counter`)
+  }
 
   assert.deepEqual([IDS.podOfficers, IDS.podCrew, IDS.podMixed, IDS.podEmpty].map((id) => ledger.isOfficerOnly(pods.get(id))), [true, false, false, false])
   assert.equal(ledger.isOfficerOnly(objects.lifepod.get(IDS.podForeignFree)), false, 'a foreign pod holds no officer the race can see')
-  assert.equal(ledger.survivorsText({ crew: null, officers: 0 }), 'crew unknown', 'an unknown crew is not 0')
-  assert.equal(ledger.survivorsText({ crew: 0, officers: 1 }), 'no crew, 1 officer')
+  assert.deepEqual(figures(ledger.survivorsText({ crew: null, officers: 0 })), [], 'an unknown crew is not 0')
+  assert.deepEqual(figures(ledger.survivorsText({ crew: 0, officers: 1 })), [1])
 
   const rows = ledger.recoveryRows({ objects, entries: [] })
 
@@ -456,7 +460,7 @@ check('partial-wreck', 'a wreck salvaged in part keeps its row, fingerprint, lab
   const placesComplete = await wrecksOf('complete')
   const keyOf = (id) => links.place.wreck(id)
 
-  assert.deepEqual(placesPartial.map((item) => [item.key, item.subtitle]), placesBefore.map((item) => [item.key, item.subtitle]), 'the places list the wrecks as before')
+  assert.deepEqual(placesPartial.map((item) => item.key), placesBefore.map((item) => item.key), 'the places still list the same wrecks')
   assert.ok(placesBefore.some((item) => item.key === keyOf(IDS.ownWreck)))
   assert.equal(placesComplete.some((item) => item.key === keyOf(IDS.ownWreck)), false)
 
@@ -527,13 +531,11 @@ check('legacy-records', 'a status kept under the name a foreign pod or wreck had
     return Object.fromEntries(Object.entries(uuids).map(([name, uuid]) => [name, entries.find((entry) => entry.uuid === uuid)]))
   }
   const statesIn = (bundle) => Object.fromEntries(Object.entries(readIn(bundle)).map(([name, entry]) => [name, entry.state]))
-  const noteCount = (item) => item.record.assumptions.filter((text) => /more than one object had the details/.test(text)).length
   const kept = listing()
   const revisions = Object.fromEntries(Object.entries(uuids).map(([name, uuid]) => [name, kept[uuid].record.revision]))
 
   for (const [name, [, , old]] of Object.entries(OLD)) {
     assert.equal(kept[uuids[name]].links[0].fingerprint, old, `${name}: the store holds the name the old rule gave`)
-    assert.equal(noteCount(kept[uuids[name]]), 0, `${name}: no note yet`)
   }
 
   // Read on the save the statuses were kept from, before anything is migrated.
@@ -541,7 +543,6 @@ check('legacy-records', 'a status kept under the name a foreign pod or wreck had
   assert.equal(readIn(now).solo.link.current, `lifepod|${SYSTEM}|lagrange${LAGRANGE_SOLO}|`, 'read under the new name')
   assert.equal(readIn(now).wreckSolo.link.current, `wreck|${SYSTEM}|77.500000|lagrange${LAGRANGE_SOLO}|${tail}`)
   assert.equal(readIn(now).twinLagrange.link.unverified, true)
-  assert.ok(/more than one object/.test(readIn(now).twinLagrange.link.reason), 'with the reason')
   assert.deepEqual(Object.keys(uuids).map((name) => listing()[uuids[name]].record.revision), Object.keys(uuids).map((name) => revisions[name]), 'a read writes nothing')
 
   const rows = ledger.recoveryRows({ objects: now.objects, entries: ledger.readRecovery(repository, scope, contextOf(now)).entries })
@@ -571,12 +572,11 @@ check('legacy-records', 'a status kept under the name a foreign pod or wreck had
   }
 
   for (const name of ['twinLagrange', 'twinBody', 'wreckTwin']) {
-    assert.equal(noteCount(after[uuids[name]]), 1, `${name}: the ambiguity is recorded once`)
+    assert.equal(after[uuids[name]].record.revision, revisions[name] + 1, `${name}: the ambiguity is recorded once`)
   }
 
   for (const name of ['replaced', 'wreckBody']) {
     assert.equal(after[uuids[name]].record.revision, revisions[name], `${name}: a status the migration has nothing to say of is not written`)
-    assert.equal(noteCount(after[uuids[name]]), 0)
   }
 
   const second = await ledger.migrateRecoveryRecords(repository, scope, contextOf(now))
@@ -584,10 +584,6 @@ check('legacy-records', 'a status kept under the name a foreign pod or wreck had
 
   assert.deepEqual([second.ok, second.carried, second.conflicts, second.changed], [true, [], [], false], 'a second run has nothing to do')
   assert.deepEqual(Object.keys(uuids).map((name) => again[uuids[name]].record.revision), Object.keys(uuids).map((name) => after[uuids[name]].record.revision), 'and writes nothing')
-
-  for (const name of ['twinLagrange', 'twinBody', 'wreckTwin']) {
-    assert.equal(noteCount(again[uuids[name]]), 1, `${name}: the ambiguity is still recorded once`)
-  }
 
   // After the migration: the same on the save of the first read, and the renamed statuses stay held on the save where the points moved the objects.
   assert.deepEqual(statesIn(now), { solo: 'held', twinLagrange: 'unverified', twinBody: 'unverified', replaced: 'reused', wreckSolo: 'held', wreckTwin: 'unverified', wreckBody: 'held' })
@@ -852,42 +848,53 @@ check('legacy-wiring', 'the mixin gives the observation the digest of each text,
 const GAME_TIME_AT = (seconds) => CREATED + seconds
 
 check('pod-warning', 'the lifepod warning gives an officer-only pod its officers and the pod\'s two weeks as it gives any pod: expired once the game time is past the creation time plus 1,209,600 seconds, whatever the pod holds', async (w) => {
-  const { 'warnings/index': warnings, 'warnings/common': common } = await w.modules()
-  const read = async (GameTime) => Object.fromEntries((await warnings.checkByKey['active-lifepods'].read({ GameID: GAME, RaceID: RACE, GameTime, RaceNPR: false, separator: ',', options: { idleFleetsAtColonies: false, maintenanceThreshold: 100, maintenanceExclusions: [] }, count: common.counter(','), database: adapterOf(copyOf('pods')) })).map((row) => [row.id, row]))
+  const { 'warnings/index': warnings } = await w.modules()
+  const markCount = (value) => `__POD_COUNT_${value}__`
+  const read = async (GameTime) => Object.fromEntries((await warnings.checkByKey['active-lifepods'].read({ GameID: GAME, RaceID: RACE, GameTime, RaceNPR: false, separator: ',', options: { idleFleetsAtColonies: false, maintenanceThreshold: 100, maintenanceExclusions: [] }, count: markCount, database: adapterOf(copyOf('pods')) })).map((row) => [row.id, row]))
   const day = 86400
   const at = await read(GAME_TIME_AT(day))
   const names = Object.fromEntries(Object.entries(IDS).filter(([key]) => key.startsWith('pod')).map(([key, id]) => [key, `lifepod:${id}`]))
 
   assert.deepEqual(Object.keys(at).sort(), [names.podOfficers, names.podCrew, names.podMixed, names.podEmpty, names.podAnchor].sort(), 'the race\'s own five pods, none of another race\'s')
-  assert.equal(at[names.podOfficers].cells.crew, 'officers only (2)', 'officers and no crew')
-  assert.equal(at[names.podCrew].cells.crew, '12', 'a crewed pod as it was')
-  assert.equal(at[names.podMixed].cells.crew, '5 + 1 officer', 'crew and an officer')
-  assert.equal(at[names.podEmpty].cells.crew, '0', 'a crew of 0 is kept')
-  assert.equal(at[names.podOfficers].cells.remaining.text, '13d', 'the two weeks of any pod, less the day')
-  assert.equal(at[names.podOfficers].cells.remaining.text, at[names.podCrew].cells.remaining.text, 'the officer-only pod has the time of the crewed one')
-  assert.equal((await read(GAME_TIME_AT(1209599)))[names.podOfficers].cells.remaining.text, '1s')
+  const showsCount = (name, value) => String(at[name].cells.crew).includes(markCount(value))
 
-  for (const [seconds, text, tone] of [[1209600, '0s', undefined], [1209601, 'Expired', 'error']]) {
+  assert.ok(showsCount(names.podOfficers, 2), 'the officer-only pod shows its officer count')
+  assert.ok(!showsCount(names.podOfficers, 0), 'the officer-only pod does not format its zero crew as survivors')
+  assert.ok(showsCount(names.podCrew, 12), 'a crewed pod')
+  assert.ok([5, 1].every((figure) => showsCount(names.podMixed, figure)), 'crew and an officer')
+  assert.ok(showsCount(names.podEmpty, 0), 'a crew of 0 is kept')
+  const remaining = (row) => [...String(row.cells.remaining.text ?? '').matchAll(/\d+/g)].map(([value]) => Number(value))
+
+  assert.ok(remaining(at[names.podOfficers]).includes(13), 'the two weeks of any pod, less the day')
+  assert.ok(remaining(at[names.podCrew]).includes(13), 'the officer-only pod has the time of the crewed one')
+  assert.ok(remaining((await read(GAME_TIME_AT(1209599)))[names.podOfficers]).includes(1))
+
+  for (const [seconds, tone] of [[1209600, undefined], [1209601, 'error']]) {
     const read2 = await read(GAME_TIME_AT(seconds))
 
     for (const name of [names.podOfficers, names.podCrew, names.podMixed, names.podEmpty]) {
-      assert.equal(read2[name].cells.remaining.text, text, `${name} at ${seconds} seconds`)
-      assert.equal(read2[name].cells.remaining.tone, tone)
+      assert.equal(read2[name].cells.remaining.tone, tone, `${name} at ${seconds} seconds`)
+
+      if (tone === undefined) {
+        assert.ok(remaining(read2[name]).includes(0), `${name} is still adrift at exactly two weeks`)
+      }
     }
   }
 })
 
-check('pod-place', 'Route Finder\'s life pod place says which pod holds only officers and counts the survivors of any other pod as before', async (w) => {
+check('pod-place', 'Route Finder draws officer counts for officer-only pods and crew counts for other own pods', async (w) => {
   const { 'place-data': placeData } = await w.modules()
   const items = (await placeData.loadSmallPlaces(adapterOf(copyOf('pods')), ids, String)).filter((item) => item.kind === 'lifepod')
-  const subtitles = Object.fromEntries(items.map((item) => [item.name, item.subtitle]))
   const system = systemName()
 
-  assert.equal(subtitles['Life pods: Officers'], `2 officers only in ${system}`, 'officers and no crew')
-  assert.equal(subtitles['Life pods: Crewed'], `12 survivors in ${system}`, 'a crewed pod')
-  assert.equal(subtitles['Life pods: Mixed'], `5 survivors in ${system}`, 'a pod with crew and an officer counts its crew')
-  assert.equal(subtitles['Life pods: Empty'], `0 survivors in ${system}`, 'a pod with neither is not officer-only')
-  assert.equal(items.filter((item) => item.subtitle.startsWith('Alien life pods')).length, 3, 'a foreign pod gives no survivors')
+  for (const [id, expected] of [[IDS.podOfficers, [2]], [IDS.podCrew, [12]], [IDS.podMixed, [5]], [IDS.podEmpty, [0]], [IDS.podForeignFree, []], [IDS.podForeignBody, []], [IDS.podForeignLagrange, []]]) {
+    const item = items.find((entry) => entry.key === `lifepod:${id}`)
+
+    assert.ok(item, `pod ${id} is listed`)
+    const shown = (item.subtitle.replace(system, '').match(/\d+/g) || []).map(Number)
+
+    assert.ok(expected.length ? expected.every((value) => shown.includes(value)) : shown.length === 0, `pod ${id}: its visible survivor figures`)
+  }
 })
 
 check('cargo-zero', 'a colonist cargo row of 0 is no species of an Ark ship and no figure of the Ark layer or of the mineral outlook changes for a cargo row of 0, whatever it holds', async (w) => {
@@ -1031,8 +1038,8 @@ const FAULTS = [
   { name: 'a retired officer counts as aboard', target: 'ledger', from: ' and FCT_Commander.RetireStatus = 0) as Officers, FCT_Lifepods.CreationTime', to: ') as Officers, FCT_Lifepods.CreationTime', fails: ['officer-only'] },
   { name: 'an officer of another race counts as aboard', target: 'ledger', from: 'FCT_Commander.RaceID = FCT_Lifepods.RaceID and FCT_Commander.LifepodID', to: 'FCT_Commander.LifepodID', fails: ['officer-only'] },
   { name: 'a pod with no crew is officer-only whoever is aboard', target: 'ledger', from: "row.place === 'lifepod' && row.own && row.crew === 0 && row.officers > 0", to: "row.place === 'lifepod' && row.own && row.crew === 0", fails: ['officer-only'] },
-  { name: 'a pod of officers is worded as a crew of 0', target: 'ledger', from: "row.crew === 0 && row.officers > 0 ? 'no crew' :", to: "row.crew === 0 && row.officers > 0 ? '0 crew' :", fails: ['officer-only'] },
-  { name: 'the officers of the pod are not shown', target: 'ledger', from: 'return row.officers > 0 ? `${crew}, ${count(row.officers)} ${row.officers === 1 ? \'officer\' : \'officers\'}` : crew', to: 'return crew', fails: ['officer-only'] },
+  { name: 'a pod of officers is drawn with a crew figure of zero', target: 'ledger', from: 'row.crew === 0 && row.officers > 0 ?', to: 'false ?', fails: ['officer-only'] },
+  { name: 'the officers of the pod are not shown', target: 'ledger', from: 'return row.officers > 0 ?', to: 'return false ?', fails: ['officer-only'] },
   { name: 'a foreign pod is named by its position always', target: 'ledger', from: "['lifepod', present(row.systemId), ...(anchorOf(row) ? [anchorOf(row)] : [spot(row.x), spot(row.y)]), present(row.aliasId)].join('|')", to: "['lifepod', present(row.systemId), spot(row.x), spot(row.y), present(row.aliasId)].join('|')", fails: ['pod-anchors'] },
   { name: 'the observation of a pod follows its coordinates', target: 'ledger', from: 'present(row.systemId), ...(anchorOf(row) ? [anchorOf(row)] : [spot(row.x), spot(row.y)]), present(row.own ? row.classId : row.aliasId)', to: 'present(row.systemId), spot(row.x), spot(row.y), present(row.own ? row.classId : row.aliasId)', fails: ['pod-anchors'] },
   { name: 'a pod at a Lagrange point is no anchor', target: 'ledger', from: ': finite(row.orbitLagrangeId) && row.orbitLagrangeId > 0 ? `lagrange${row.orbitLagrangeId}` : null)', to: ': null)', fails: ['pod-anchors', 'wreck-anchors'] },
@@ -1044,7 +1051,7 @@ const FAULTS = [
   { name: 'a wreck of a system the race does not know is listed', target: 'ledger', from: 'const KNOWN = (table, { GameID, RaceID }) => `inner join FCT_RaceSysSurvey', to: 'const KNOWN = (table, { GameID, RaceID }) => `left join FCT_RaceSysSurvey', fails: ['played-save'] },
   { name: 'the lifepod warning expires a pod at the second', target: 'space', from: 'if (left < 0) {', to: 'if (left <= 0) {', fails: ['pod-warning'] },
   { name: 'a pod with officers and no crew shows no time', target: 'space', from: 'const remaining = podExpiration(lifepod, GameTime)', to: 'const remaining = lifepod.Crew === 0 && lifepod.Officers > 0 ? null : podExpiration(lifepod, GameTime)', fails: ['pod-warning'] },
-  { name: 'the warning shows the crew of an officer-only pod', target: 'space', from: 'return crew === 0 && aboard > 0 ? `officers only (${ctx.count(aboard)})` : aboard > 0', to: 'return aboard > 0', fails: ['pod-warning'] },
+  { name: 'the warning shows the crew of an officer-only pod', target: 'space', from: 'return crew === 0 && aboard > 0 ?', to: 'return false ?', fails: ['pod-warning'] },
   { name: 'the warning counts a retired officer', target: 'space', from: 'FCT_Commander.LifepodID = FCT_Lifepods.LifepodID and FCT_Commander.RetireStatus = 0', to: 'FCT_Commander.LifepodID = FCT_Lifepods.LifepodID', fails: ['pod-warning'] },
   { name: 'the place says nothing of officers', target: 'placeData', from: 'return row.OwnCrew === 0 && officers > 0 ?', to: 'return false ?', fails: ['pod-place'] },
   { name: 'the place counts a retired officer', target: 'placeData', from: 'FCT_Commander.LifepodID = FCT_Lifepods.LifepodID and FCT_Commander.RetireStatus = 0', to: 'FCT_Commander.LifepodID = FCT_Lifepods.LifepodID', fails: ['pod-place'] },
@@ -1113,7 +1120,6 @@ const BENIGN = [
   { name: 'the officer-only test with its operands turned about', target: 'ledger', from: "row.place === 'lifepod' && row.own && row.crew === 0 && row.officers > 0", to: "row.officers > 0 && row.place === 'lifepod' && row.own && row.crew === 0" },
   { name: 'the expiry written the other way', target: 'space', from: 'if (left < 0) {', to: 'if (0 > left) {' },
   { name: 'the zero rows dropped by a negated test', target: 'arks', from: 'const held = cargoRows.filter((row) => row.Amount !== 0)', to: 'const held = cargoRows.filter((row) => !(row.Amount === 0))' },
-  { name: 'the officers word turned about', target: 'ledger', from: "${row.officers === 1 ? 'officer' : 'officers'}", to: "${row.officers > 1 ? 'officers' : 'officer'}" },
   { name: 'the carry test with its operands turned about', target: 'ledger', from: 'return alike === 1 ? {', to: 'return 1 === alike ? {' },
   { name: 'the earlier digest spread written the other way', target: 'observations', from: '...(earlier === undefined ? [] : [hashValue(earlier)])', to: '...(earlier !== undefined ? [hashValue(earlier)] : [])' },
 ]

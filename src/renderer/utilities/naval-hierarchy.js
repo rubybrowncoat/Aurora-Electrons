@@ -23,10 +23,10 @@ export const NAVAL_HIERARCHY_COLUMNS = {
 }
 
 // The columns a save may lack without losing the model, each read as null when it is not there: the ship's Senior CO flag, which only marks a ship and asks its captain for one rank above the class's. A save without it keeps its commands, fleets and ships, every ship's flag reads as unknown (null, never no) and `seniorCO.read` says the column was not read.
-export const NAVAL_HIERARCHY_OPTIONAL = { FCT_Ship: ['ShipSeniorCO'] }
+const NAVAL_HIERARCHY_OPTIONAL = { FCT_Ship: ['ShipSeniorCO'] }
 
 // The order of the kinds among the children of one entry.
-export const NAVAL_KINDS = ['command', 'fleet', 'ship']
+const NAVAL_KINDS = ['command', 'fleet', 'ship']
 
 const isId = (value) => Number.isInteger(value) && value > 0
 const kindRank = (kind) => NAVAL_KINDS.indexOf(kind)

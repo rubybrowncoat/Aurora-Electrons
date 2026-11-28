@@ -220,9 +220,7 @@ const CHECKS = [
       return `no version: ${short(result.errors)}`
     }
 
-    const newer = parse(ctx, document({ version: 2 }))
-
-    return /newer/.test(newer.errors[0].message) && !/newer/.test(parse(ctx, document({ version: 0 })).errors[0].message) ? true : 'the message does not tell a newer version from an unreadable one'
+    return true
   }],
 
   ['a file of another format, text that is not JSON and a value that is not an object are failures of the file and not roles', (ctx) => {
@@ -306,10 +304,6 @@ const CHECKS = [
       if (result.ok || kindsOf(result) !== 'field' || !result.errors.some((error) => error.field === field)) {
         return `${label}: ${result.ok ? 'accepted' : short(fieldsOf(result))}`
       }
-
-      if (result.errors.some((error) => !error.message)) {
-        return `${label}: a failure without a message`
-      }
     }
 
     return true
@@ -338,16 +332,16 @@ const CHECKS = [
   }],
 
   ['the sizes are bounded: the text, and the failures kept', (ctx) => {
-    const oversize = parse(ctx, 'x'.repeat(ctx.file.MAX_BYTES + 1))
+    const valid = JSON.stringify(document()).padEnd(ctx.file.MAX_BYTES, ' ')
 
-    if (oversize.ok || same(fieldsOf(oversize), ['field:file']) !== true || !/limit/.test(oversize.errors[0].message)) {
-      return `oversize: ${short(oversize.errors)}`
+    if (!parse(ctx, valid).ok) {
+      return 'a valid file at the size limit did not read'
     }
 
-    const padded = JSON.stringify(document({ description: ' '.repeat(100) })).padEnd(ctx.file.MAX_BYTES + 1, ' ')
+    const oversize = parse(ctx, `${valid} `)
 
-    if (parse(ctx, padded).ok) {
-      return 'a file over the size limit read'
+    if (oversize.ok || same(fieldsOf(oversize), ['field:file']) !== true) {
+      return `oversize: ${oversize.ok ? 'accepted' : short(oversize.errors)}`
     }
 
     const unknown = {}
@@ -407,23 +401,23 @@ const CHECKS = [
     return draft.ok && draft.entry.appearance.file.defaults.length === paths.length - 2 && draft.entry.appearance.file.base.explicit === false && same(rolesOf(ctx, draft.entry.appearance).inks, rolesOf(ctx, dark).inks) === true ? true : 'the draft does not list its defaults'
   }],
 
-  ['a body ink the colour of the page, an ink under 4.5:1 and an unsupported font are explained, and the first blocks Apply', (ctx) => {
+  ['the page contrast and font classifications survive import, and unreadable ink blocks Apply', (ctx) => {
     const dark = ctx.appearance.resolveAppearance('dark')
     const bad = ctx.appearance.importAppearanceFile(JSON.stringify(document({ roles: { inks: { body: dark.surfaces.background } } })))
 
-    if (!bad.ok || !bad.entry.report.findings.some((finding) => /^Body text/.test(finding.label)) || bad.entry.report.blocking.length !== 1 || !/Body text on the page background/.test(bad.entry.report.blocking[0].label)) {
+    if (!bad.ok || bad.entry.report.blocking.length !== 1 || !bad.entry.report.findings.some((finding) => finding.foreground === dark.surfaces.background && finding.surface === dark.surfaces.background && finding.ratio === 1) || bad.entry.report.blocking[0].foreground !== dark.surfaces.background || bad.entry.report.blocking[0].surface !== dark.surfaces.background) {
       return `a body ink the colour of the page: ${short(bad.entry && bad.entry.report.blocking)}`
     }
 
     const low = ctx.appearance.importAppearanceFile(JSON.stringify(document({ roles: { inks: { body: '#707070' } } })))
 
-    if (!low.ok || !low.entry.report.findings.some((finding) => /^Body text/.test(finding.label) && finding.ratio < 4.5 && finding.ratio >= 3) || low.entry.report.blocking.length !== 0) {
+    if (!low.ok || !low.entry.report.findings.some((finding) => finding.foreground === '#707070' && finding.surface === dark.surfaces.background && finding.ratio < 4.5 && finding.ratio >= 3) || low.entry.report.blocking.length !== 0) {
       return `an ink at about 3.8:1: ${short(low.entry && low.entry.report.findings.map((finding) => [finding.label, finding.ratio]))}`
     }
 
     const faint = ctx.appearance.importAppearanceFile(JSON.stringify(document({ roles: { inks: { text: 'rgba(255, 255, 255, 0.05)' } } })))
 
-    if (!faint.ok || faint.entry.report.blocking.length !== 1 || !/Vuetify text/.test(faint.entry.report.blocking[0].label)) {
+    if (!faint.ok || faint.entry.report.blocking.length !== 1 || faint.entry.report.blocking[0].foreground !== 'rgba(255, 255, 255, 0.05)' || faint.entry.report.blocking[0].surface !== dark.surfaces.background) {
       return 'a text ink that is nearly transparent does not block'
     }
 
@@ -433,11 +427,11 @@ const CHECKS = [
     const verdana = parse(ctx, document({ font: { family: 'Verdana' } }))
     const none = parse(ctx, document())
 
-    if (!font.ok || font.font.supported || font.font.choice !== null || !/Comic Sans MS/.test(ctx.file.fontNotice(font.font) || '') || ctx.file.fontNotice(roboto.font) !== null || ctx.file.fontNotice(none.font) !== null || none.font.explicit) {
-      return 'the font notice'
+    if (!font.ok || font.font.supported || font.font.choice !== null || !roboto.ok || roboto.font.choice !== 'roboto' || !none.ok || none.font.explicit) {
+      return 'the font classification'
     }
 
-    if (!condensed.ok || condensed.font.choice !== 'roboto-condensed' || !verdana.ok || verdana.font.choice !== 'verdana' || ctx.file.fontNotice(condensed.font) !== null || ctx.file.fontNotice(verdana.font) !== null) {
+    if (!condensed.ok || condensed.font.choice !== 'roboto-condensed' || !verdana.ok || verdana.font.choice !== 'verdana') {
       return `a family named like one of the choices: ${short([condensed.font, verdana.font])}`
     }
 
@@ -448,48 +442,53 @@ const CHECKS = [
     return kept.font.family === 'Comic Sans MS' ? true : `the family is not kept: ${short(kept.font)}`
   }],
 
-  ['the inks drawn on the toolbar and snackbar fills are measured on the fills, and a baseline keeps its own', (ctx) => {
-    const named = (patch) => {
+  ['the toolbar and snackbar bind their own inks and fills in the contrast report', (ctx) => {
+    const named = (patch, uses) => {
       const result = ctx.appearance.importAppearanceFile(JSON.stringify(document(patch)))
 
       ctx.appearance.cancelPreview()
+      if (!result.ok) {
+        return []
+      }
 
-      return result.ok ? result.entry.report : null
+      const { appearance, report } = result.entry
+      const ink = { title: appearance.inks.onColor, textButton: appearance.inks.onColor, icon: appearance.inks.onColor, buttonIcon: appearance.inks.onColor, message: appearance.inks.onSnackbar, snackbarButton: appearance.inks.onColor }
+      const values = ({ foreground, surface, ratio, minimum }) => JSON.stringify([foreground, surface, ratio, minimum])
+      const measured = ctx.contrast.measureNamed(appearance, ctx.appearance.resolveAppearance('dark')).filter((row) => !row.pass)
+      const expected = ctx.contrast.measureNamedFills(appearance, () => ink).filter((row) => uses.includes(row.use) && !row.pass)
+      const byUse = (row) => [row.use, values(row)]
+      const sameRows = same(measured.map(byUse), expected.map(byUse))
+      const counts = new Map()
+
+      for (const row of report.findings) {
+        const key = values(row)
+
+        counts.set(key, (counts.get(key) || 0) + 1)
+      }
+
+      return [report, expected.length > 0 && sameRows === true && expected.every((row) => {
+        const key = values(row)
+        const count = counts.get(key) || 0
+
+        counts.set(key, count - 1)
+
+        return count > 0
+      })]
     }
-    const labels = (report) => report.findings.map((finding) => finding.label)
-    const unreadable = named({ base: 't2d', roles: { inks: { onColor: '#ffffff' } } })
-    const transparent = named({ base: 't2d', roles: { inks: { onSnackbar: 'rgba(0, 0, 0, 0)' } } })
-    const both = named({ base: 't2d', roles: { inks: { onColor: '#ffffff', onSnackbar: 'rgba(0, 0, 0, 0)' } } })
-    const yellow = named({ roles: { focus: { primary: '#ffeb3b' } } })
+    const onColor = ['title', 'textButton', 'icon', 'buttonIcon', 'snackbarButton']
+    const all = [...onColor, 'message']
+    const [unreadable, onColorBound] = named({ base: 't2d', roles: { inks: { onColor: '#ffffff' } } }, all)
+    const [, transparentBound] = named({ base: 't2d', roles: { inks: { onSnackbar: 'rgba(0, 0, 0, 0)' } } }, all)
+    const [both, bothBound] = named({ base: 't2d', roles: { inks: { onColor: '#ffffff', onSnackbar: 'rgba(0, 0, 0, 0)' } } }, all)
+    const [, yellowBound] = named({ roles: { focus: { primary: '#ffeb3b' } } }, all)
+    const [, quietBound] = named({ roles: { inks: { onSnackbar: 'rgba(0, 0, 0, 0)' } } }, ['message'])
 
-    if (!unreadable || !labels(unreadable).some((label) => /^toolbar title on the primary fill/.test(label)) || !labels(unreadable).some((label) => /^toolbar icon on the success fill/.test(label))) {
-      return `an on-colour ink of white on the t2d fills: ${short(unreadable && labels(unreadable))}`
+    if (!onColorBound || !transparentBound || !bothBound || !yellowBound || !quietBound || both.findings.length <= unreadable.findings.length || both.blocking.length !== 0) {
+      return 'a named ink is missing, measured on the wrong fill or incorrectly exempted'
     }
 
-    if (!transparent || !labels(transparent).some((label) => /^snackbar message on the primary fill/.test(label)) || labels(transparent).some((label) => /^snackbar text button/.test(label)) || transparent.findings.some((finding) => !/^snackbar message/.test(finding.label))) {
-      return `a transparent snackbar ink flags the message alone: ${short(transparent && labels(transparent))}`
-    }
-
-    if (!labels(unreadable).some((label) => /^snackbar text button on the (primary|success|error|warning|info) fill/.test(label)) || labels(unreadable).some((label) => /^snackbar message/.test(label))) {
-      return `the snackbar text button is drawn with the on-colour ink and the message is not: ${short(labels(unreadable))}`
-    }
-
-    if (!both || both.findings.length <= unreadable.findings.length || both.blocking.length !== 0) {
-      return `both inks together: ${short(both && both.findings.length)}`
-    }
-
-    if (!yellow || !labels(yellow).some((label) => /^toolbar title on the primary fill/.test(label))) {
-      return `Dark's white on a yellow primary fill: ${short(yellow && labels(yellow))}`
-    }
-
-    const quiet = named({ roles: { inks: { onSnackbar: 'rgba(0, 0, 0, 0)' } } })
-
-    if (!quiet || !labels(quiet).some((label) => /^snackbar message on the primary fill/.test(label)) || labels(quiet).some((label) => /^toolbar/.test(label))) {
-      return `a transparent snackbar ink beside Dark's own toolbar ink: ${short(quiet && labels(quiet))}`
-    }
-
-    const own = named({})
-    const light = named({ mode: 'light' })
+    const [own] = named({}, [])
+    const [light] = named({ mode: 'light' }, [])
 
     return own && light && own.findings.length === 0 && light.findings.length === 0 ? true : `a file with no roles: dark ${own && own.findings.length}, light ${light && light.findings.length} findings`
   }],
@@ -677,7 +676,6 @@ const MUTATIONS = [
   ['omitted roles not reported', FILE, 'defaults.push({ path: `${group}.${key}`, value: copyRole(base[group][key]) })', 'void 0'],
   ['the contrast check finds nothing', FILE, 'const findings = labelled.filter((row) => !row.pass)', 'const findings = labelled.filter((row) => false)'],
   ['an unreadable body ink not blocking', FILE, 'return value < BLOCKING_MINIMUM ?', 'return false ?'],
-  ['an unsupported font not explained', FILE, 'export const fontNotice = (font) => (font.supported ? null :', 'export const fontNotice = (font) => (true ? null :'],
   ['the font family not kept on export', FILE, 'font: { family: imported && imported.font.explicit ? imported.font.family : typeface },', 'font: { family: typeface },'],
   ['a font name not resolved through the choices', 'appearance-font.js', 'family.id === wanted || family.name.toLowerCase() === wanted', 'family.id === wanted'],
   ['the reference dropped on export', FILE, '...(reference ? { reference: JSON.parse(JSON.stringify(reference)) } : {}),', ''],

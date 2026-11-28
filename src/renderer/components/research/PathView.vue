@@ -37,20 +37,23 @@
     <v-card v-if="tech" class="panel" data-summary="Trace the selected technology's prerequisites, coloured by research status." elevation="1">
       <div class="panel-head">
         <span>Prerequisites</span>
-        <span class="legend">
+        <span v-guide-anchor="'technologies.prerequisites.controls'" class="legend">
           <span v-for="item in legend" :key="item.status" class="legend-item"><span class="swatch" :class="item.status" />{{ item.label }}</span>
           <v-btn x-small outlined class="ml-2" @click="fit">Fit</v-btn>
         </span>
       </div>
-      <div ref="graph" class="graph" role="img" :aria-label="`Prerequisites of ${tech.name}`" />
-      <div class="panel-foot caption text--secondary">Use it to find which prerequisites are still missing and to open any of them. An arrow runs from a prerequisite to what it unlocks. The leftmost researched boxes are those the race already holds; click any box to look at that technology. Scroll to zoom, drag to move.</div>
+      <section-guide topic="technologies.prerequisites" />
+      <div v-guide-anchor="'technologies.prerequisites.graph'">
+        <div ref="graph" class="graph" role="img" :aria-label="`Prerequisites of ${tech.name}`" />
+      </div>
     </v-card>
 
     <v-row v-if="tech">
       <v-col cols="12" md="6">
         <v-card class="panel" data-summary="Review the remaining prerequisites for the selected technology in research order." elevation="1">
           <div class="panel-head"><span>{{ order.length > 1 ? 'Research in this order' : 'Nothing else needed' }}</span></div>
-          <div class="panel-body">
+          <section-guide topic="technologies.order" />
+          <div v-guide-anchor="'technologies.order.list'" class="panel-body">
             <div v-if="entry.status === 'done'" class="empty">Already researched.</div>
             <div v-else-if="entry.status === 'blocked'" class="empty">Out of reach for the race, so no order gets there.</div>
             <ol v-else class="steps">
@@ -66,7 +69,8 @@
       <v-col cols="12" md="6">
         <v-card class="panel" data-summary="Review the technologies unlocked by the selected technology." elevation="1">
           <div class="panel-head"><span>Opens</span></div>
-          <div class="panel-body">
+          <section-guide topic="technologies.opens" />
+          <div v-guide-anchor="'technologies.opens.list'" class="panel-body">
             <div v-if="!opens.length" class="empty">Nothing waits on this technology.</div>
             <ul v-else class="steps">
               <li v-for="step in opens" :key="step.id" class="step">
@@ -92,6 +96,7 @@ import { isKnownNumber, UNKNOWN_TEXT } from '../../utilities/math'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, prerequisiteChain, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
 import { SHIPYARD_TECH_VIEWS } from '../../utilities/shipyard-growth'
 import { chartTheme, mapFont, withAlpha } from '../charts/theme'
+import SectionGuide from '../guide/SectionGuide.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 
@@ -106,7 +111,7 @@ const truncate = (text, length) => (text.length > length ? `${text.slice(0, leng
 
 export default {
   name: 'PathView',
-  components: { PageLink, ProvenanceMark },
+  components: { PageLink, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     research: { type: Object, required: true },

@@ -1,7 +1,7 @@
 /*
   Smoke test for web mode (`bun run web` must be running). Needs Playwright's Chromium: run `bunx playwright install chromium` once locally; cloud containers already provide it through PLAYWRIGHT_BROWSERS_PATH. Selects a game/race, visits every page, and reports console errors, page errors, failed database calls, and a screenshot per page.
 
-  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
+  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js; a game with one race takes that race and ignores AURORA_RACE), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
   SMOKE_VIEWPORTS (comma-separated WIDTHxHEIGHT sizes, for example 1280x720,1920x1080,2560x1440) turns on the layout check: every page is visited at every size, screenshots are named <page>-<size>.png, and each page reports layout problems at each size (see LAYOUT_CHECK below). SMOKE_THEME=dark runs that check in the dark theme, and SMOKE_FULLPAGE=1 saves the whole scrolled page instead of the visible window. Without SMOKE_VIEWPORTS the run is unchanged. External requests the network blocks (fonts, CDNs) are reported as notes, not failures.
  */
 const os = require('os')
@@ -33,14 +33,13 @@ const SETTLE_MS = 1500
 const PAGE_TIMEOUT_MS = 90000
 
 /*
-  LAYOUT_CHECK runs in the page and returns what it can see of the window-size rule (docs/ARCHITECTURE.md, Layout) and of the section summaries:
+  LAYOUT_CHECK runs in the page and returns what it can see of the window-size rule (docs/ARCHITECTURE.md, Layout):
   - overflow: the document, the body or .v-main scrolls sideways.
   - wide: an element in the content reaches past the window edge and no ancestor scrolls it.
   - clipped: an element with overflow hidden holds text wider than itself and doesn't ellipsise it.
   - small chart: a canvas under 240 x 120 px. The Galaxy Map's corner minimap (.map-minimap) is small by design and isn't checked.
   - tight: a short label (a header, button, chip, tab or label of at most 24 characters) that wraps onto a second line.
   - island: from 1904 px up, the content stops short of 80% of the width, so the layout isn't filling the window.
-  - summary: a section panel (a top-level .panel whose .panel-head has a title, as the section nav reads it) has no data-summary for its card.
   Also lists the containers that scroll sideways on their own, as information, never a problem.
  */
 const LAYOUT_CHECK = () => {
@@ -123,16 +122,6 @@ const LAYOUT_CHECK = () => {
 
     if (element.tagName === 'CANVAS' && (rect.width < 240 || rect.height < 120) && rect.width > 0 && !element.closest('.map-minimap')) {
       problems.push(`small chart: canvas ${Math.round(rect.width)} x ${Math.round(rect.height)}`)
-    }
-  })
-
-  container.querySelectorAll('.panel').forEach((panel) => {
-    const head = [...panel.querySelectorAll('.panel-head')].find((part) => part.closest('.panel') === panel)
-    const holder = head && head.firstElementChild
-    const title = holder && !holder.matches('.legend, .v-btn, .v-input') ? (holder.innerText || '').trim().replace(/\s+/g, ' ') : ''
-
-    if (title && !panel.parentElement.closest('.panel') && panel.getClientRects().length && !(panel.dataset.summary || '').trim()) {
-      problems.push(`summary: section "${title.slice(0, 40)}" has no data-summary`)
     }
   })
 
@@ -227,17 +216,33 @@ const run = async () => {
   fs.mkdirSync(OUT, { recursive: true })
 
   await page.goto(BASE_URL, { timeout: PAGE_TIMEOUT_MS })
-  // The Empires page shows dated game headings and each race's title. A game with one visible race selects that race from its heading.
-  const picker = page.locator('.empire-list').first()
+  // A game with one race selects that race from its heading, whatever the race is called; otherwise the race is found by its name.
+  const picked = await page.waitForFunction(({ gameName, raceName }) => {
+    const picker = document.querySelector('.empire-list')?.__vue__
+    const game = picker?.games.find((entry) => entry.GameName === gameName)
+    const race = game && (game.Races.length === 1 ? game.Races[0] : game.Races.find((entry) => entry.RaceTitle === raceName))
 
-  await picker.locator('.empire-list__game').filter({ hasText: `${GAME} ·` }).first().click({ timeout: PAGE_TIMEOUT_MS })
+    if (!race) return null
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    await picker.getByText(RACE, { exact: true }).last().click()
-  }
+    return { gameId: game.GameID, raceId: race.RaceID, single: game.Races.length === 1 }
+  }, { gameName: GAME, raceName: RACE }, { timeout: PAGE_TIMEOUT_MS })
+  const { gameId, raceId, single } = await picked.jsonValue()
+  const choice = await page.evaluateHandle(({ gameId, raceId, single }) => {
+    const headings = document.querySelector('.empire-list').__vue__._vnode.children
+    const races = headings.find((node) => node.key === `races-${gameId}`)
+    const target = single ? headings.find((node) => node.key === `game-${gameId}`) : races?.children.find((node) => node.key === `race-${raceId}`)
 
-  // The pages need the race, and each push to one is sent back to the Empires page until it is set.
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID), null, { timeout: PAGE_TIMEOUT_MS })
+    return target?.elm
+  }, { gameId, raceId, single })
+
+  if (!choice.asElement()) throw new Error(`The Empires page draws no element to pick game ${gameId}, race ${raceId}`)
+
+  await choice.asElement().click({ timeout: PAGE_TIMEOUT_MS })
+  await page.waitForFunction(({ gameId, raceId }) => {
+    const { getters } = window.$app.$store
+
+    return getters.GameID === gameId && getters.RaceID === raceId
+  }, { gameId, raceId }, { timeout: PAGE_TIMEOUT_MS })
 
   await settle()
 

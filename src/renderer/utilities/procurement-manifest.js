@@ -7,22 +7,22 @@ import { registerRule } from './provenance'
 
 registerRule({
   id: 'production.procurementManifest',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'component units',
   verification: 'estimated',
   structure: ['FCT_ClassComponent.NumComponent', 'FCT_PopComponent.Amount', 'FCT_IndustrialProjects.ProductionID, ProductionType (3 and 5 are component supply; 6 and 7 are counted by kind), Amount, PartialCompletion, Pause, Queue', 'FCT_ShipyardTask.TaskTypeID, UseComponents, ClassID, RefitID', 'FCT_ShipDesignComponents.Size, Cost', 'FCT_Population.SystemID'],
-  note: 'What a batch of hulls needs of each component, less what is free to use: the stock at the build colony, the stock at other colonies (which has to be moved) and the units that component projects already queued will deliver, each unit given to one plan only. A shortage is what is left. Stock whose amount is not known, stock held back by a claim that is not known and a queue that was not read are never counted as supply, so the shortage is then an upper bound and says so. Units already queued by the game are the stored remaining amount plus the part-built unit, rounded to whole units; a paused project is listed apart and does not count as supply. A component project and an Engineering Project both put the component into the colony\'s stock as each unit completes, so both are supply; an Ordnance Project adds ordnance and a Ground Unit Project adds no unit, so those two are counted by kind and are not supply. The tons to move come from the design data\'s size of the component.',
+  note: 'What a batch of hulls needs of each component, less what is free to use: the stock at the build colony, the stock at other colonies (which has to be moved) and the units that component projects already queued will deliver, each unit given to one plan only. A shortage is what is left. Stock whose amount is not known, stock held back by a claim that is not known and a queue that was not read are never counted as supply, so the shortage is then an upper bound and is shown as at most. Units already queued by the game are the stored remaining amount plus the part-built unit, rounded to whole units; a paused project is listed apart and does not count as supply. A component project and an Engineering Project both put the component into the colony\'s stock as each unit completes, so both are supply; an Ordnance Project adds ordnance and a Ground Unit Project adds no unit, so those two are counted by kind and are not supply. The tons to move come from the design data\'s size of the component.',
   assumptions: ['The components are needed at the build colony', 'A queued project finishes its units and nothing else uses them', 'A unit at another colony is moved to the build colony; cargo already on the way is not counted'],
 })
 
 registerRule({
   id: 'production.procurementReservations',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'component units',
   verification: 'estimated',
-  structure: ['FCT_ShipyardTask.TaskTypeID, UseComponents, ClassID, RefitID, PopulationID, NumShips', 'FCT_ClassComponent.NumComponent'],
-  note: 'Which stock is claimed by work already queued. A shipyard task takes the stored components it uses when it is made (the stock is debited then and a deleted task does not give them back), so a construction or refit task in the save holds nothing of the stock it was made from: the stock is net of it. The claims that remain are the ones a task has not yet taken: an automatic refit makes its next task from the ship\'s class when the last one ends and takes the stock again for it, and how many of those follow is not stored; a construction or refit task that repeats (a count of ships above 1) makes a task for the next ship when it ends and takes the stock again for that one, which the stock then in hand decides. A colony with such a task holds back its stock of the components the refit adds, or of the components the class mounts for a construction, and one whose task cannot be read, or whose type or class is not known, holds back all its stock of the components of the plans, until the claim is known. A repair or a scrap takes no component stock. Read from the game\'s rules; no saved game shows a task taking stock after it was made.',
-  assumptions: ['A task takes the stock only when it is made', 'An automatic refit whose Use Components flag is off takes none'],
+  structure: ['FCT_ShipyardTask.TaskTypeID, UseComponents, ClassID, RefitID, PopulationID, NumShips', 'FCT_ClassComponent.NumComponent', 'FCT_RaceTech.TechID'],
+  note: 'A shipyard task takes the stock it uses when it is made. That stock is already gone from the colony, and deleting the task does not return it. A construction or refit task with more than one ship left can make a new task after each ship is finished. With Use Components on or not known, the manifest holds back stock of every component the construction needs or the refit adds. If the class lists are known and Use Components is off, it holds back stock only for parts the race has not researched or whose research is not known. An automatic refit with more than one ship left can take those same parts with Use Components off. With the flag off, the next automatic refit takes no stock if only one ship is left or the count is not stored. With Use Components on or not known, the manifest holds back stock of every component the automatic refit adds. The save does not record how many automatic refits follow. No amount is known for these claims. If the task list cannot be read, the manifest holds back all stock of the planned components. If the task type is not known, or if a task could take stock and a class list it needs is missing, the manifest holds back every component at that colony. A repair or a scrap takes no component stock.',
+  assumptions: ['A task takes the stock only when it is made', 'With Use Components off, the next automatic refit takes no stock unless the task has more than one ship left'],
 })
 
 const EPSILON = 1e-9
@@ -30,6 +30,8 @@ const EPSILON = 1e-9
 export const TASK_TYPE = Object.freeze({ CONSTRUCTION: 0, REPAIR: 1, REFIT: 2, SCRAP: 3, AUTO_REFIT: 4 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
+
+const researchOf = (part) => (isNumber(part.researched) ? part.researched !== 0 : null)
 
 const whole = (value) => isNumber(value) && Number.isInteger(value) && value >= 1
 
@@ -44,7 +46,7 @@ export const projectUnits = (project) => (isNumber(project.amount) && isNumber(p
 // The production types whose completed units go into a colony's component stock: a component project and an Engineering Project, which adds the component it develops and researches its tech. An Ordnance Project adds ordnance and researches the missile, a Ground Unit Project only researches the class: neither adds a component, so neither is supply. A project with no production type stated (rows made before the type was read) is a component project.
 const SUPPLY_TYPES = Object.freeze([PRODUCTION_TYPE.COMPONENTS, PRODUCTION_TYPE.ENGINEERING_PROJECTS])
 
-export const suppliesComponents = (project) => project.productionType === undefined || SUPPLY_TYPES.includes(project.productionType)
+const suppliesComponents = (project) => project.productionType === undefined || SUPPLY_TYPES.includes(project.productionType)
 
 // How many of the race's queued projects of each kind the read holds, whether they are running, queued or paused: { components, engineering, ordnance, groundUnit }. The Engineering Projects supply components; the Ordnance and Ground Unit Projects are listed so that they are seen to be read and left out of the supply.
 export const projectKinds = (projects) => ({
@@ -63,7 +65,7 @@ export const developmentNote = (kinds) => {
 }
 
 // The queued component projects (shipyard-less manufacture by a colony) of each component: { [componentId]: { active: { [populationId]: units }, paused: { [populationId]: units }, uncertain: [{ populationId, state, units }], unknown: [reason] } }. A project counts toward `active` when it is not paused (running or waiting in the queue); one whose pause flag or units are not known is counted in neither, is listed in `unknown` with the reason, and is kept in `uncertain` with its colony, its state ('queued', 'paused' or 'not known' for a pause flag that is not stored) and its units (null when not known), so that its location is not lost.
-export const queuedOf = (projects) => {
+const queuedOf = (projects) => {
   const byComponent = {}
 
   projects.filter(suppliesComponents).forEach((project) => {
@@ -87,7 +89,7 @@ export const queuedOf = (projects) => {
   return byComponent
 }
 
-// The claims on a colony's component stock that queued work still holds, as { claims, tasks }. `tasks`: the race's shipyard tasks [{ id, populationId, typeId, classId, refitId, useComponents, totalBP, hulls (the ships the task still makes, this one included; null where the save stores none), classCost }]; `parts`: the components of each class, { [classId]: [{ componentId, count }] }; `read`: whether the tasks were read at all; `entered`: stock the player holds back by hand, [{ populationId, componentId, units }]. A claim is { populationId (null: every colony), componentId (null: every component), units (a number when proven, null when it is not known), proof ('proven' or 'unknown'), source ('task', 'entered' or 'unread'), reason }. `tasks` of the result is one row per task with what it holds: 'taken' (made with the stock it uses; nothing is held), 'none' (takes no stock), 'successors' (an automatic refit, or a construction or refit that repeats, which may take stock again for the next ship) or 'unknown'.
+// The claims on a colony's component stock that queued work still holds, as { claims, tasks }. `tasks`: the race's shipyard tasks [{ id, populationId, typeId, classId, refitId, useComponents, totalBP, hulls (the ships the task still makes, this one included; null where the save stores none), classCost }]; `parts`: the components of each class, { [classId]: [{ componentId, count, researched }] }; `read`: whether the tasks were read at all; `entered`: stock the player holds back by hand, [{ populationId, componentId, units }]. A claim is { populationId (null: every colony), componentId (null: every component), units (a number when proven, null when it is not known), proof ('proven' or 'unknown'), source ('task', 'entered' or 'unread'), reason }. `tasks` of the result is one row per task with what it holds: 'taken' (made with the stock it uses; nothing is held), 'none' (takes no stock), 'successors' (an automatic refit, or a construction or refit that repeats, which may take stock again for the next ship) or 'unknown'.
 export const reservationsOf = ({ tasks = [], parts = {}, read = true, entered = [] }) => {
   const claims = []
   const rows = []
@@ -106,32 +108,45 @@ export const reservationsOf = ({ tasks = [], parts = {}, read = true, entered = 
 
     const had = Object.fromEntries(source.map((part) => [part.componentId, part.count]))
 
-    return target.filter((part) => !isNumber(part.count) || !isNumber(had[part.componentId]) || part.count > had[part.componentId]).map((part) => part.componentId)
+    return target.filter((part) => !isNumber(part.count) || !isNumber(had[part.componentId]) || part.count > had[part.componentId])
   }
 
   tasks.forEach((task) => {
     const base = { taskId: task.id, populationId: task.populationId, typeId: task.typeId, classId: task.classId, refitId: task.refitId === undefined ? null : task.refitId, useComponents: task.useComponents === undefined ? null : task.useComponents, hulls: task.hulls === undefined ? null : task.hulls, credited: isNumber(task.classCost) && isNumber(task.totalBP) && task.typeId === TASK_TYPE.CONSTRUCTION ? Math.max(0, task.classCost - task.totalBP) : null }
 
-    // A task that makes more tasks takes the stock again for each (the game credits the stored components to the next task as it is made), the amount being whatever stock is then in hand: every component it may take is held back, with no amount proven. `ids` the components, null when the classes are not known.
-    const holdBack = (ids, reason, unknownClasses) => {
-      if (ids === null) {
-        claims.push({ populationId: task.populationId, componentId: null, units: null, proof: 'unknown', source: 'task', taskId: task.id, reason: `${reason} ${unknownClasses}` })
+    // Each new task takes stock as it is made, when the stock may have changed. `candidates` are the parts it may take, or null when the classes are not known.
+    const holdBack = (candidates, reason, unknownClasses) => {
+      const claimReason = candidates === null ? `${reason} ${unknownClasses}` : reason
+
+      if (candidates === null) {
+        claims.push({ populationId: task.populationId, componentId: null, units: null, proof: 'unknown', source: 'task', taskId: task.id, reason: claimReason })
       } else {
-        ids.forEach((componentId) => claims.push({ populationId: task.populationId, componentId, units: null, proof: 'unknown', source: 'task', taskId: task.id, reason }))
+        candidates.forEach(({ componentId }) => claims.push({ populationId: task.populationId, componentId, units: null, proof: 'unknown', source: 'task', taskId: task.id, reason }))
       }
 
-      rows.push({ ...base, state: 'successors', reason })
+      rows.push({ ...base, state: 'successors', reason: claimReason })
     }
 
     const flagNote = task.useComponents === 1 ? '' : '; its Use Components flag is not known either'
     const later = isNumber(task.hulls) && task.hulls > 1 ? task.hulls - 1 : 0
 
-    if ((task.typeId === TASK_TYPE.CONSTRUCTION || task.typeId === TASK_TYPE.REFIT) && later > 0 && task.useComponents !== 0) {
-      const reason = `The task repeats for ${later} more ${later === 1 ? 'ship' : 'ships'} and takes the stock again for each when it is made${flagNote}.`
-      const mounted = parts[task.classId]
+    if (task.typeId === TASK_TYPE.CONSTRUCTION || task.typeId === TASK_TYPE.REFIT || (task.typeId === TASK_TYPE.AUTO_REFIT && task.useComponents === 0 && later > 0)) {
+      if (later > 0) {
+        const construction = task.typeId === TASK_TYPE.CONSTRUCTION
+        const off = task.useComponents === 0
+        const mounted = construction ? parts[task.classId] || null : additions(task)
+        const candidates = off && mounted ? mounted.filter((part) => researchOf(part) !== true) : mounted
 
-      holdBack(task.typeId === TASK_TYPE.CONSTRUCTION ? (mounted ? mounted.map((part) => part.componentId) : null) : additions(task), reason, task.typeId === TASK_TYPE.CONSTRUCTION ? 'The class it builds is not known, so every component stays held back.' : 'The classes it refits between are not known, so every component stays held back.')
-    } else if (task.typeId === TASK_TYPE.CONSTRUCTION || task.typeId === TASK_TYPE.REFIT) {
+        if (!off || candidates === null || candidates.length) {
+          const repeat = `The task repeats for ${later} more ${later === 1 ? 'ship' : 'ships'}`
+          const stockNote = candidates === null ? '' : ' Stock is held back for those parts and for any parts whose research is not known.'
+          const reason = off ? `${repeat}. With Use Components off, each new task can take parts the race has not researched.${stockNote}` : `${repeat} and takes the stock again for each when it is made${flagNote}.`
+
+          holdBack(candidates, reason, construction ? 'The class it builds is not known, so every component stays held back.' : 'The classes it refits between are not known, so every component stays held back.')
+          return
+        }
+      }
+
       rows.push({ ...base, state: 'taken', reason: 'The stock this task uses was taken when it was made.' })
     } else if (task.typeId === TASK_TYPE.REPAIR || task.typeId === TASK_TYPE.SCRAP) {
       rows.push({ ...base, state: 'none', reason: 'A repair or a scrap takes no component stock.' })
@@ -173,9 +188,10 @@ const needsOf = (plans, parts) => {
     ;(parts[plan.classId] || []).forEach((part) => {
       if (!byComponent.has(part.componentId)) {
         const buildability = buildableOf(part)
+        const researched = researchOf(part)
         // The route follows from the race's research first: a component the race has not researched (an alien one) is made by neither a project nor the shipyard and has to be in stock before the hull is built, whatever its other flags say; whether the race has researched it being unknown leaves the route unknown. Only then do the other restrictions (armour, a prototype, a civilian line's, obsolete) decide between a project and the hull.
-        const route = part.researched === 0 ? 'stock' : !isNumber(part.researched) ? 'unknown' : buildability.buildable === true ? 'project' : buildability.buildable === false ? 'hull' : 'unknown'
-        const why = part.researched === 0 ? 'the race has not researched it, so it has to be in stock' : !isNumber(part.researched) ? 'whether the race has researched the component is not known' : buildability.why || (buildability.missing || []).join('; ')
+        const route = researched === false ? 'stock' : researched === null ? 'unknown' : buildability.buildable === true ? 'project' : buildability.buildable === false ? 'hull' : 'unknown'
+        const why = researched === false ? 'the race has not researched it, so it has to be in stock' : researched === null ? 'whether the race has researched the component is not known' : buildability.why || (buildability.missing || []).join('; ')
 
         byComponent.set(part.componentId, { componentId: part.componentId, name: part.name, typeId: part.typeId, route, why, cost: isNumber(part.cost) ? part.cost : null, perPlan: [], unknown: [] })
       }

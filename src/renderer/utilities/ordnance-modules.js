@@ -6,7 +6,7 @@ import { navalAdminChain } from './minerals'
 import { MINING_BONUS } from './mining-data'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const NONE = new Set()
 
 // DIM_ComponentType: Orbital Mining Module and Ordnance Factory Module.
@@ -44,7 +44,7 @@ registerRule({
   units: 'BP/yr',
   verification: 'estimated',
   structure: ['FCT_Race.MineProduction', 'FCT_Fleet.RaceID, AssignedPopulationID, ParentCommandID, SystemID, OrbitBodyID, Xcor, Ycor', 'FCT_Population.PopulationID, RaceID, SystemBodyID', 'FCT_SystemBody.Xcor, Ycor', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent.Number', 'FCT_Commander, FCT_CommanderBonuses (Mining)', 'FCT_NavalAdminCommand (Production)'],
-  note: 'What the orbital mining modules of the ships at a colony add to its ordnance capacity: the ships of the race\'s fleets within one unit of the colony\'s body on both axes that are assigned to the colony or to none (a fleet assigned to another colony, or to this one but away from it, adds nothing here, and the game gives a fleet with no colony to the first colony that asks), the race\'s mine production times the undamaged modules, each ship at the share of its class crew aboard and at its captain\'s Mining bonus, times the Production bonus of the naval admin chain at the Industrial share. The game takes the Orbital Mining Module here, not the Ordnance Factory Module, and the colony\'s modifiers do not apply to it. It is read from the game\'s rules; no saved game shows it. A fleet with no colony within one unit of more than one colony of the race, or whose place the save does not give, leaves the term unavailable.',
+  note: 'Orbital mining modules add to a colony\'s ordnance capacity. The ships counted are those in the race\'s fleets that lie within one unit of the colony\'s body on both axes and are assigned to the colony or to no colony; the game gives a fleet with no colony to the first colony that asks. A fleet assigned to another colony, or to this one but away from it, adds nothing. Each ship adds the race\'s mine production times its undamaged modules, times the share of its class crew aboard, times its captain\'s Mining bonus, and each fleet\'s total is multiplied by the Production bonus of its naval admin chain at the Industrial share. The game takes the Orbital Mining Module here, not the Ordnance Factory Module, and the colony\'s modifiers do not apply to it. It is read from the game\'s rules; no saved game shows it. The term is unavailable when a fleet assigned to no colony lies within one unit of more than one colony of the race, or when the save does not give a fleet\'s position.',
   assumptions: ['A ship without a captain has a bonus of 1', 'A fleet or colony body with no saved position is matched by the body the fleet orbits'],
 })
 

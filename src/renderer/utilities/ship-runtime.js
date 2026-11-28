@@ -12,7 +12,7 @@ import { SECONDS_PER_YEAR } from './transport'
 
 const SECONDS_PER_MONTH = 2592000
 const UNSUPPORTED_VERSION = 'the game version the save was played under, which the hangar and shore-leave rates are read for'
-const RUNTIME_VERSIONS = ['3.2.x']
+const RUNTIME_VERSIONS = ['3.3.x']
 // DIM_MaintenanceState: operational and under maintenance (an overhaul).
 const OPERATIONAL = 0
 const UNDER_MAINTENANCE = 2
@@ -58,7 +58,7 @@ registerRule({
   units: 'years a year',
   verification: 'estimated',
   structure: ['FCT_Ship.LastOverhaul, MaintenanceState, MothershipID', 'FCT_ShipClass.Commercial, SupplyShip, CommercialHangar', 'FCT_Race.NPR', 'FCT_Game.NoOverhauls'],
-  note: 'How the ship\'s maintenance age changes with time, where the clock rule settles it: a ship whose class is commercial (or whose race is not played) has the clock set to now, so its age is held at 0; a ship that is not commercial and sits in a military hangar has the clock moved five times as fast as time, so its age falls four years a year until it is 0. The factor 5 is read from the rules and is not measured by any saved pair (every one is clamped to now). A ship the hangar does not hold has an age that depends on the maintenance support at its location, which is not read.',
+  note: 'How the ship\'s maintenance age changes with time, where the clock rule settles it: a ship whose class is commercial (or whose race is not played) has the clock set to now, so its age is held at 0; a ship that is not commercial and sits in a military hangar has the clock moved five times as fast as time, so its age falls four years a year until it is 0. The factor 5 is read from the rules and has not been measured between two saves of one game (in every pair the clock is already at the game time). Any other ship has an age that depends on the maintenance support at its location, which is not read.',
 })
 
 registerRule({
@@ -67,7 +67,7 @@ registerRule({
   units: 'years a year',
   verification: 'estimated',
   structure: ['FCT_ShipyardTask.GameID, ShipID, Paused', 'FCT_Ship.LastOverhaul'],
-  note: 'How the maintenance age of a ship in a shipyard task that is not paused changes with time: the game moves the ship\'s overhaul date forward by the time that passes, so the age stays at its saved value and the rate is 0. Read from the rules; no saved pair shows a ship in a task.',
+  note: 'How the maintenance age of a ship in a shipyard task that is not paused changes with time: the game moves the ship\'s overhaul date forward by the time that passes, so the age stays at its saved value and the rate is 0. Read from the rules; no two saves of one game show a ship in a task.',
   assumptions: ['the task stays unpaused and the ship in it'],
 })
 
@@ -105,7 +105,7 @@ registerRule({
   units: '×',
   verification: 'estimated',
   structure: ['FCT_Ship.GradePoints, CrewMorale, OverhaulFactor'],
-  note: 'The ship\'s crew performance modifier: one plus the grade bonus (the square root of the grade points less 10, rounded to a whole percent) over 100, times its morale and its overhaul factor. It is read from the rules; no saved game states it.',
+  note: 'The ship\'s crew performance modifier: one plus the grade bonus (10 less than the square root of the grade points, rounded to a whole percent) over 100, times its morale and its overhaul factor. It is read from the rules; no saved game states it.',
 })
 
 registerRule({
@@ -114,7 +114,7 @@ registerRule({
   units: 'months',
   verification: 'estimated',
   structure: ['FCT_Game.GameTime', 'FCT_Ship.LastShoreLeave'],
-  note: 'The deployment age of a ship: the game time less the time of its last shore leave, in months of 30 days. It is not reproduced against a saved pair: every ship the saves show recovering is clamped to now.',
+  note: 'The deployment age of a ship: the game time less the time of its last shore leave, in months of 30 days. It has not been checked against two saves of one game: every ship they show recovering already has its clock at the game time.',
   assumptions: ['the saved shore-leave time is the ship\'s clock now'],
 })
 
@@ -133,7 +133,7 @@ registerRule({
   units: 'months a month',
   verification: 'estimated',
   structure: ['FCT_Ship.CurrentCrew, MothershipID', 'FCT_ShipClass.Crew, PlannedDeployment, MoraleCheckRequired', 'FCT_Race.NPR'],
-  note: 'The recovery of a ship\'s deployment age with time while it is at a shore-leave location (a fleet with an undamaged recreational module, or a population of the race of 0.05 or more, at the same place, not under a training command): the shore-leave time moves forward by g = 10 times the crew share (at most 10) a second, plus 1 for a ship docked in a hangar, while the game time moves 1, so the age changes by 1 less g and recovers by g less 1. At a full crew that is 9 months a month for an independent ship, none at a tenth of the crew and growth below it; a docked ship recovers 1 month a month faster, so one at a twentieth of the crew still recovers at 0.5. The location is checked before a hangar, so a docked ship at one recovers at this rate and elsewhere by its carrier\'s ratio. The factor 10 and the hangar share are read from the rules and are not measured by any saved pair.',
+  note: 'The recovery of a ship\'s deployment age with time while it is at a shore-leave location (a fleet with an undamaged recreational module, or a population of the race of 0.05 million or more, at the same place, not under a training command): the shore-leave time moves forward by g = 10 times the crew share (at most 10) a second, plus 1 for a ship docked in a hangar, while the game time moves 1, so the age changes by 1 less g and recovers by g less 1. At a full crew that is 9 months a month for an independent ship, none at a tenth of the crew and growth below it; a docked ship recovers 1 month a month faster, so one at a twentieth of the crew still recovers at 0.5. The location is checked before a hangar, so a docked ship at one recovers at this rate and elsewhere by its carrier\'s ratio. The factor 10 and the hangar share are read from the rules and have not been measured between two saves of one game.',
   assumptions: ['the ship is at a shore-leave location, which is not read here'],
 })
 

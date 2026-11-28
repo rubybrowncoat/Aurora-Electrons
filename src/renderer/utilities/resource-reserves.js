@@ -16,19 +16,19 @@ export { scopeOf } from './history-milestones'
 export { PLAN_SCENARIO, noteChoices }
 
 export const RESERVE_KIND = 'resource.reserve'
-export const RESERVE_SCHEMA = 1
+const RESERVE_SCHEMA = 1
 export const SCENARIO_LENGTH = 60
 export const LABEL_LENGTH = 80
 export const NOTE_LENGTH = 200
 export const PLANS_PER_RECORD = 40
-export const MAX_DAY = 3650
+const MAX_DAY = 3650
 export const FUEL_RESOURCE = 'fuel'
 
 export const PLAN_KINDS = Object.freeze({ withdraw: 'Withdrawal', refill: 'Refill' })
 
 const FUEL = FUEL_RESOURCE
 
-const RESERVE_VERSIONS = ['3.2.x']
+const RESERVE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'reserveLedger.player',
@@ -36,7 +36,7 @@ registerRule({
   units: 'litres, supplies or tonnes',
   verification: 'confirmed',
   structure: ['the scenario records of kind resource.reserve'],
-  note: 'The amount of a resource the player keeps back at a colony, read from the player\'s own record. It is not stored in the save and the game does not know it: a withdrawal planned here leaves it in the stock, and nothing stops a ship or a mass driver from taking it in the game. Zero is a reserve of nothing; a resource with no reserve set shows none, which the ledger treats as 0. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Local player reserve kept at a colony without modifying the game save. Withdrawals planned in the ledger never take the stock below this level, but in the game mass drivers and ships can still draw on it.',
 })
 
 registerRule({
@@ -45,7 +45,7 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_Population.Reserve<mineral>'],
-  note: 'The reserve of a mineral the game stores for a colony: the stock the colony keeps back from its mass driver export, and the floor the Hauling plan leaves. A colony has no stored minimum of fuel or maintenance supplies, so none is shown for them, and fuel warning level and maintenance supply warning level are warning levels, not reserves. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The mineral reserve the save stores for a colony. The game\'s mass driver sends only the stock above it, and the Hauling plan takes only the stock above it from a colony that gives minerals. Fuel and maintenance supplies carry no saved game reserve (their stored warning levels alert without blocking draws).',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   units: 'litres or supplies',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.MinimumFuel, MinimumSupplies of the classes that have ships'],
-  note: 'The most fuel or supplies a ship of any class in service keeps back when it gives them to another ship: a stored figure of each ship class, read as it is. It applies to the ships of the class and not to a colony\'s stock, and no mineral has one. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The largest minimum of fuel or supplies among the ship classes that have ships: what a ship of that class keeps for itself when it gives fuel or supplies to others; used as a reference figure against colony stocks.',
 })
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
@@ -425,7 +425,7 @@ const refOfView = (view) => ({ type: view.type, id: view.id, name: view.name, sy
 const entryPayload = (entry) => ({ source: refOfView(entry.source), scenario: entry.scenario, reserves: copyOf(entry.reserves), plans: copyOf(entry.plans), note: entry.note })
 
 // The next free plan id of a list of plans: p1, p2, and so on.
-export const nextPlanId = (plans) => {
+const nextPlanId = (plans) => {
   let number = 1
 
   while (plans.some((plan) => plan.id === `p${number}`)) {

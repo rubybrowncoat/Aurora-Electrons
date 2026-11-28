@@ -22,7 +22,7 @@ import { failureWords } from './provenance'
 export { scopeOf } from './history-milestones'
 
 export const NOTE_KIND = 'economy.note'
-export const NOTE_SCHEMA = 1
+const NOTE_SCHEMA = 1
 export const TITLE_LENGTH = 120
 export const NEXT_LENGTH = 200
 export const BODIES_PER_READ = 400
@@ -237,7 +237,9 @@ export const noteAdapter = Object.freeze({
     const objects = context && context.objects ? context.objects[link.type] : null
 
     if (!(objects instanceof Map)) {
-      throw new TypeError(`the ${link.type} objects of the save were not read`)
+      const kind = { body: 'bodies', colony: 'colonies', fleet: 'fleets', tech: 'technologies', design: 'component designs' }[link.type]
+
+      throw new TypeError(`the save's ${targetOf(link.type) ? kind : 'objects'} could not be read`)
     }
 
     return objects.get(link.id) || null

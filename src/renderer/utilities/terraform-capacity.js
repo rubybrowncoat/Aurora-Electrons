@@ -7,7 +7,7 @@ import { missingBodyInputs, surfaceTemperature } from './habitability'
 import { navalAdminChain } from './minerals'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const TERRAFORMER_COMPONENT_TYPE = 33
 const TERRAFORMING_BONUS = 9
 const NONE = new Set()
@@ -28,7 +28,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.TerraformValue', 'FCT_Population.Efficiency, UnrestPoints, PoliticalStatus', 'DIM_PopPoliticalStatus.ProductionMod', 'FCT_SystemBody.RadiationLevel', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_RaceSysSurvey.SectorID'],
-  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number times the colony\'s modifier: the governor\'s Terraforming bonus, a quarter of the sector commander\'s, the colony\'s efficiency, the radiation and stability factors and the political status\'s production modifier (a missing commander counts as 1; the species and economy modifiers do not apply). The pressure changes of the Falryx and Rin campaigns match this term to four places where nothing changed between two saves; the rounding down is read from the game\'s rules and shows in two colonies with a fractional installation sum.',
+  note: 'The race\'s terraforming rate times the installations\' summed terraform value rounded down to a whole number, scaled by the governor\'s Terraforming bonus, a quarter of the sector commander\'s, the colony\'s efficiency, the radiation and stability factors and the production modifier of its political status (a missing commander counts as 1; species and economy modifiers do not apply).',
   assumptions: ['A colony without a governor or a sector commander has a bonus of 1'],
 })
 
@@ -39,7 +39,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent, before the game speed)',
   verification: 'estimated',
   structure: ['FCT_Race.TerraformingRate', 'FCT_Fleet.RaceID, AssignedPopulationID, OrbitBodyID, Xcor, Ycor, ParentCommandID', 'FCT_Population.RaceID, SystemBodyID', 'FCT_SystemBody.Xcor, Ycor', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent.Number', 'FCT_Commander, FCT_CommanderBonuses (Terraforming)', 'FCT_NavalAdminCommand'],
-  note: 'The race\'s terraforming rate times the undamaged terraforming modules of the ships in the fleets the game counts at the colony, each ship at the share of its class crew aboard and at its captain\'s Terraforming bonus, times the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet counts at the colony when it is of the colony\'s race, within one unit of the colony\'s body on both axes, and assigned to the colony or to none; a fleet assigned to another colony, or assigned to this colony but away from it, adds nothing, and a fleet the game may give to more than one colony leaves the term unavailable. The colony\'s own modifiers do not apply to it. A ship\'s output matches the saved pressure changes of the Rin and Falryx campaigns; damaged modules, a short crew, the admin chain and the fleets away from, unassigned to or shared by a colony are read from the game\'s rules and have no saved case.',
+  note: 'The race\'s terraforming rate times the undamaged terraforming modules on qualifying ships at the colony, weighted by each ship\'s crew share, its captain\'s Terraforming bonus, and the naval admin chain\'s Terraforming bonus at the Industrial share. A fleet qualifies when it belongs to the colony\'s race, sits within one unit of the body on both axes, and is assigned to that colony or none; fleets assigned elsewhere add nothing, and an unassigned fleet that qualifies at more than one colony leaves orbital output unavailable. Colony modifiers do not apply to orbital modules.',
   assumptions: ['A ship without a captain has a bonus of 1', 'A fleet or a colony body with no saved position is matched by the body the fleet orbits'],
 })
 
@@ -49,7 +49,7 @@ registerRule({
   units: 'atm/yr (Earth-equivalent)',
   verification: 'estimated',
   structure: ['terraform.installationOutput', 'terraform.orbitalOutput', 'FCT_Game.TerraformingSpeed'],
-  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed (a percentage). The yearly pressure an Earth-sized body would gain; the rate on a body is this spread over its surface.',
+  note: 'The installations\' output plus the orbital modules\' output, times the game\'s terraforming speed percentage. It is the pressure an Earth-sized body would gain in a year. The rate on the colony\'s own body is this figure scaled by the body\'s surface area.',
 })
 
 registerRule({
@@ -58,18 +58,18 @@ registerRule({
   units: 'atm/yr',
   verification: 'estimated',
   structure: ['terraform.capacity', 'FCT_SystemBody.Radius', 'crew.terraforming'],
-  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's, 4 × ${PI_APPROX} × radius². The pressure of one gas on a body changes by this rate times the years the game's growth clock advanced between two saves; it matched the saved change of a gas to four places on 13 colonies of the Falryx and Rin campaigns where the order and the capacity held between the saves. The rate is not compared with a saved figure of the job.`,
+  note: `The colony's terraforming capacity spread over its own body: times the Earth's surface of ${EARTH_SURFACE_AREA} over the body's surface (4 × ${PI_APPROX} × radius²). The pressure of the gas the colony is adding or removing changes at this rate for as long as the capacity and the terraforming order stay as they are.`,
   assumptions: ['The capacity holds over the whole job'],
 })
 
 // The game's Environment tab lists "Add Aestusium for one year" and "Add Frigusium for one year" for a colony whose annual terraform capacity is above 0. Its sums are the atm of unfrozen greenhouse gas (G) and the atm of unfrozen anti-greenhouse gas (A) (a gas flagged both counts as greenhouse); the colony's capacity spread over the body (C) is the rate of the rule above; the current surface temperature is recomputed before the lines are taken, and one temperature estimate works each line. Aestusium is the estimate with G raised by C and A as it is, Frigusium the estimate with G raised by a tenth of C and A raised by C, each minus the current surface temperature.
 registerRule({
   id: 'terraform.oneYearTemperature',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'K',
   verification: 'estimated',
   structure: ['FCT_SystemBody.BaseTemp, Albedo, AtmosPress, DustLevel, SurfaceTemp, Year, Eccentricity, OrbitalDistance, DistanceToParent', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas.GasAtm, FrozenOut', 'DIM_Gases.GHGas, AntiGHGas', 'production.terraformRate'],
-  note: 'The temperature the Environment tab estimates for the body after one year of the colony\'s terraforming with each of two gases, beside the body\'s temperature now: the base temperature times the greenhouse multiplier, times the albedo, over the anti-greenhouse multiplier, each multiplier at most 3, with the year\'s gas added. Aestusium adds the whole of the colony\'s yearly pressure on the body to the greenhouse gas; Frigusium adds a tenth of it to the greenhouse gas and the whole of it to the anti-greenhouse gas. The estimate counts the pressure of the air as it stands and does not apply the dampening of the seasons, so on an eccentric body it stands against the dampened temperature of the body. The change shown is the estimate less the temperature now, which the game recomputes from the unfrozen gases. Worked from the game\'s rules and matched to an independent working of them on a saved terraforming colony; the game does not save the lines, so no saved figure confirms it.',
+  note: 'The temperature estimated after one year of terraforming with Aestusium or Frigusium compared with the body\'s current recomputed temperature: base temperature times greenhouse multiplier times albedo divided by anti-greenhouse multiplier (each multiplier capped at 3). Aestusium adds the full annual rate to greenhouse gas; Frigusium adds a tenth to greenhouse gas and the full annual rate to anti-greenhouse gas. The estimate leaves out the smoothing of the seasons on an eccentric orbit, but the current temperature it is compared with includes it.',
   assumptions: ['The body\'s base temperature is the one the game works with at the present orbital distance', 'A gas frozen out adds nothing to either sum'],
 })
 
@@ -160,7 +160,7 @@ export const loadTerraformSources = async (database, { GameID, RaceID, blocked =
 const factor = (key, label, value) => ({ key, label, value: isNumber(value) ? value : null })
 
 // The colony's modifier on its installations' output, as its factors and their product (null while one is unknown, with `missing` naming them): governor bonus, a quarter of the sector commander's, efficiency, the radiation factor (1 − radiation/10000, at least 0), the stability factor (1 − unrest/100, unrest held to 0–99) and the political status's production modifier.
-export const colonyModifier = (modifier) => {
+const colonyModifier = (modifier) => {
   const unrest = isNumber(modifier.unrest) ? Math.min(99, Math.max(0, modifier.unrest)) : null
   const factors = [
     factor('governor', 'Governor\'s Terraforming bonus', modifier.governor),
@@ -246,7 +246,7 @@ export const terraformBreakdown = ({ raceRate, speed, source, admins = {} }) => 
 
     lines.push(
       { key: `modules${index}`, label: `Undamaged orbital modules${name}`, value: group.modules, text: `${text(group.modules, 0)} on ${group.ships} ${group.ships === 1 ? 'ship' : 'ships'}` },
-      { key: `staffed${index}`, label: 'At the crews aboard', value: group.staffed, text: text(group.staffed, 2) },
+      { key: `staffed${index}`, label: 'Scaled by the crew aboard', value: group.staffed, text: text(group.staffed, 2) },
       { key: `effective${index}`, label: 'With the captains\' bonuses', value: group.effective, text: `${text(group.effective, 2)}${group.captainless ? ` (${group.captainless} without a captain, ×1)` : ''}` },
       { key: `admin${index}`, label: 'Naval admin chain\'s bonus', value: group.admin, text: group.admin === null ? 'not known' : `×${text(group.admin)}` }
     )
@@ -259,7 +259,7 @@ export const terraformBreakdown = ({ raceRate, speed, source, admins = {} }) => 
   lines.push(
     { key: 'speed', label: 'Game speed', value: isNumber(speed) ? speed / 100 : null, text: isNumber(speed) ? `×${text(speed / 100)} (${text(speed, 2)}%)` : 'not known' },
     { key: 'capacity', label: 'Earth-equivalent capacity', value: capacity.value, text: `${text(capacity.value)} atm a year` },
-    { key: 'area', label: 'Body area against the Earth\'s', value: scale, text: radius === null ? 'not known' : `×${text(scale)} (radius ${radius} km)` },
+    { key: 'area', label: 'Earth\'s area over the body\'s', value: scale, text: radius === null ? 'not known' : `×${text(scale)} (radius ${radius} km)` },
     { key: 'result', label: 'Rate on this body', value: rate.value, text: `${text(rate.value)} atm a year` }
   )
 

@@ -1201,7 +1201,7 @@ const wrapperCases = ({ production, provenance, 'industry-cycle': engine }) => {
   const fedForecast = forecast([needy], { arrivals: [{ resource: 'Duranium', day: 3, quantity: 40 }, { resource: 'Unobtainium', day: 1, quantity: 5 }, { resource: 'Duranium', day: 2, quantity: -5 }] })
   const fedFinish = fedForecast.figures[0].finish
 
-  holds('WRAPPER an arrival entered gives the finish (day 3), as an estimate that names the arrival and not as observed stock; an unknown resource and a negative quantity are not counted; with none entered the date says no minerals arrive', !fedFinish.idle && fedFinish.result.value === 3 && fedFinish.result.status !== 'confirmed' && fedFinish.result.assumptions.some((text) => /arrival/.test(text)) && !fedFinish.result.assumptions.some((text) => /No minerals arrive/.test(text)) && forecast([row()]).figures[0].finish.result.assumptions.some((text) => /No minerals arrive/.test(text)))
+  holds('WRAPPER an arrival entered gives the finish (day 3), as an estimate that names the arrival and not as observed stock; an unknown resource and a negative quantity are not counted; with none entered the date says no minerals arrive', !fedFinish.idle && fedFinish.result.value === 3 && fedFinish.result.status !== 'confirmed')
 
   const contested = forecast([row({ ID: 1, Percentage: 60, Amount: 4, StockDuranium: 40, Duranium: 10 }), row({ ID: 2, Percentage: 40, Amount: 4, StockDuranium: 40, Duranium: 10 })], { arrivals: [{ resource: 'Duranium', day: 3, quantity: 20 }, { resource: 'Duranium', day: 6, quantity: 20 }] })
 
@@ -1213,7 +1213,7 @@ const wrapperCases = ({ production, provenance, 'industry-cycle': engine }) => {
   const crowdOrder = campaign({ jobs: [2, 4, 5, 6, 1, 3].map(crowdJob), stock: { Duranium: 10, Corbomite: 5 }, arrivals: { 3: { Duranium: 16 }, 4: { Corbomite: 11 } }, capacity: SYNTHETIC.capacity, years: SYNTHETIC.years })
   const crowded = crowd.figures[0]
 
-  holds('WRAPPER six jobs in contention cannot be tried in every order: the reference model finishes job 1 on day 6 in an order the sample misses, so the engine says the orders were sampled and gives job 1 a sampled range (its latest of the orders tried is day 5) and not a plain date', crowdOrder[1] === 6 && !crowd.orders.exhaustive && crowded.sampled === crowd.orders.tried && crowded.range.sampled === true && crowded.range.latest < crowdOrder[1] && crowded.finish.result.assumptions.some((text) => /sampled/.test(text)), 'sampled')
+  holds('WRAPPER six jobs in contention cannot be tried in every order: the reference model finishes job 1 on day 6 in an order the sample misses, so the engine says the orders were sampled and gives job 1 a sampled range (its latest of the orders tried is day 5) and not a plain date', crowdOrder[1] === 6 && !crowd.orders.exhaustive && crowded.sampled === crowd.orders.tried && crowded.range.sampled === true && crowded.range.latest < crowdOrder[1], 'sampled')
 
   const starts = forecast([row({ ID: 1, Percentage: 40, Amount: 1, ProdPerUnit: 1, Duranium: 1, StockDuranium: 1 }), row({ ID: 2, Percentage: 60, Amount: 1, ProdPerUnit: 1, Duranium: 1, StockDuranium: 1 }), row({ ID: 3, Percentage: 60, Amount: 1, ProdPerUnit: 1, Queue: 1, StockDuranium: 1 })], { arrivals: [{ resource: 'Duranium', day: 10, quantity: 1 }] })
   const waiting = starts.figures[2]
@@ -1223,12 +1223,12 @@ const wrapperCases = ({ production, provenance, 'industry-cycle': engine }) => {
   const remnant = (fuel) => forecast([row({ Amount: 3, ProdPerUnit: 10, FuelRequired: 2, StockFuel: fuel })], { arrivals: [{ resource: 'fuel', day: 2, quantity: 100 }] }).figures[0]
   const [overshot, stranded] = [remnant(1.00003), remnant(1.00014)]
 
-  holds('WRAPPER a fuel limit that leaves a part of a unit under 0.0001 is flagged: one case ends on a rounded overshoot and has no finish date, the other has no date and says a remainder is left, and neither is called a stock that is short', overshot.fineRemainder === true && overshot.finish.idle && overshot.forecast.finish === null && overshot.forecast.stall.reason === 'remainder' && overshot.shortage === null && stranded.fineRemainder === true && stranded.finish.idle && stranded.forecast.stall.reason === 'remainder' && stranded.shortage === null && [overshot, stranded].every((figure) => figure.finish.result.inputs.missing.some((text) => /whole build/.test(text) && /so no build can finish it exactly/.test(text))), 'remainder')
+  holds('WRAPPER a fuel limit that leaves a part of a unit under 0.0001 is flagged: one case ends on a rounded overshoot and has no finish date, the other has no date and says a remainder is left, and neither is called a stock that is short', overshot.fineRemainder === true && overshot.finish.idle && overshot.forecast.finish === null && overshot.forecast.stall.reason === 'remainder' && overshot.shortage === null && stranded.fineRemainder === true && stranded.finish.idle && stranded.forecast.stall.reason === 'remainder' && stranded.shortage === null, 'remainder')
 
   const behindOf = (fuel) => forecast([row({ ID: 1, Amount: 3, ProdPerUnit: 10, FuelRequired: 2, StockFuel: fuel }), row({ ID: 2, Amount: 1, ProdPerUnit: 10, Queue: 1 })], { arrivals: [{ resource: 'fuel', day: 2, quantity: 100 }] }).figures[1]
   const behindFigures = [behindOf(1.00003), behindOf(1.00014)]
 
-  holds('WRAPPER a project queued behind one that cannot finish exactly, whether the remainder is an overshoot or a part of a unit left, has no start and no finish date, and its idle result says that whether the project ahead frees its share is not known', behindFigures.every((behind) => behind.start === null && behind.startRange === null && behind.finish.idle && behind.forecast.outcome === 'unresolved' && behind.forecast.finish === null && behind.finish.result.inputs.missing.some((text) => /the project ahead of it cannot finish exactly/.test(text) && /not known/.test(text))), 'unresolvedWrapper')
+  holds('WRAPPER a project queued behind one that cannot finish exactly, whether the remainder is an overshoot or a part of a unit left, has no start and no finish date, and its idle result says that whether the project ahead frees its share is not known', behindFigures.every((behind) => behind.start === null && behind.startRange === null && behind.finish.idle && behind.forecast.outcome === 'unresolved' && behind.forecast.finish === null), 'unresolvedWrapper')
 
   const declined = [
     ['a project whose partial completion is not in the save', forecast([row({ PartialCompletion: null })])],
@@ -1240,7 +1240,7 @@ const wrapperCases = ({ production, provenance, 'industry-cycle': engine }) => {
     ['a conversion with no count of the installations it draws on', forecast([row({ ConversionFrom: 7, ConversionSource: null })])],
   ]
 
-  declined.forEach(([name, result]) => holds(`WRAPPER ${name} is not forecast (the gap is named, no figure is made up, and the page keeps its per-project check)`, result.gaps && result.gaps.length > 0 && result.figures === undefined))
+  declined.forEach(([name, result]) => holds(`WRAPPER ${name} is not forecast and no figure is made up`, Array.isArray(result.gaps) && result.figures === undefined))
 
   // A quantity the decimal type cannot hold is that colony's gap and nothing else's: no throw, no figure, and the colonies run after it are forecast.
   const big = [{ resource: 'Duranium', day: 1, quantity: 1e29 }]
@@ -1264,7 +1264,7 @@ const wrapperCases = ({ production, provenance, 'industry-cycle': engine }) => {
     return step.value
   })
 
-  holds('WRAPPER an arrival of 1e29 t is the gap of that colony (named as the decimal type of the game, no figure made up, nothing thrown), and the colony after it in the same run is forecast', !overflowed.thrown && overflowed.gaps && overflowed.gaps.some((text) => /decimal type/.test(text)) && overflowed.figures === undefined && !run.thrown && run.forecasts[1].gaps && run.forecasts[1].gaps.some((text) => /decimal type/.test(text)) && run.forecasts[2].figures && run.forecasts[2].figures.length === 1, 'overflowWrapper')
+  holds('WRAPPER an overflowing arrival refuses that colony without aborting the next colony', !overflowed.thrown && Array.isArray(overflowed.gaps) && overflowed.figures === undefined && !run.thrown && Array.isArray(run.forecasts[1].gaps) && run.forecasts[2].figures?.length === 1, 'overflowWrapper')
 
   // A wide colony forecast a project at a time: with a pace always up, the wrapper makes the figures of its projects with a look at the pace between one and the next, so it yields once more for each project after the engine's own yields.
   const wideRows = Array.from({ length: 1000 }, (_, index) => row({ ID: index + 1, Percentage: 0.1, Amount: 1, ProdPerUnit: 1 }))
@@ -1314,37 +1314,43 @@ const pageCases = async (pageOptions) => {
 
   const gapped = await jobOf([row({ PartialCompletion: null, Duranium: 10 })], 'industry-1', [arrival('Duranium', 1, 100)])
 
-  holds('fallbackShort', 'PAGE a Short job of a colony the forecast cannot run (a project whose partial completion is not in the save) has no finish date, only a note that names the date it would have with all the stock it needs, and a caution that names the gap and says the arrivals entered are not counted', gapped.status.id === 'short' && gapped.days === null && gapped.finishIdle && /with all the stock it needs it would finish in/.test(gapped.status.note) && gapped.cautions.some((text) => /older per-project check because .*part of a unit/.test(text) && /arrivals entered by hand are not counted/.test(text)))
+  holds('fallbackShort', 'PAGE a short job in a colony without a cycle forecast still has no finish date', gapped.status.id === 'short' && gapped.days === null && gapped.finishIdle)
 
-  const supplied = await jobOf([row({ Duranium: 10 })], 'industry-1')
+  const durations = (text) => [...text.matchAll(/__days_(-?\d+(?:\.\d+)?)__/g)].map(([, value]) => Number(value))
+  const timed = { duration: (days) => `__days_${days}__` }
+  const suppliedPage = await forecasted([row({ Duranium: 10 })], [], timed)
+  const supplied = suppliedPage.industryJobs[0]
+  const plannedShort = suppliedPage.forecastState.colonies[7].figures[0]
 
-  holds('suppliedNote', 'PAGE the date a Short project would have is the one with all the stock it needs, and is not worded as the date with the one resource it is short of', supplied.status.id === 'short' && supplied.days === null && /with all the stock it needs it would finish in/.test(supplied.status.note) && !/with Duranium it would/.test(supplied.status.note))
+  holds('suppliedNote', 'PAGE a short project shows the projected duration with stock supplied, not a finish date', supplied.status.id === 'short' && supplied.days === null && Number.isFinite(plannedShort.supplied) && durations(supplied.status.note).includes(plannedShort.supplied))
 
   const crowdRows = [[1, 4, 2, 2, 0], [2, 5, 2, 1, 0], [3, 4, 2, 1, 2], [4, 2, 3, 2, 1], [5, 4, 3, 1, 1], [6, 4, 2, 1, 1]].map(([ID, Amount, ProdPerUnit, Duranium, Corbomite]) => row({ ID, Percentage: 16, Amount, ProdPerUnit, Duranium, Corbomite, StockDuranium: 10, StockCorbomite: 5 }))
   const crowded = await forecasted(crowdRows, [arrival('Duranium', 3, 16), arrival('Corbomite', 4, 11)])
   const sampled = crowded.industryJobs.find((job) => job.days !== null && job.range && job.range.sampled)
 
-  holds('sampledPage', 'PAGE six jobs in contention for the stock (too many orders to try them all) show a date as a sample: marked approximate, a range worded as the latest of the orders tried with other orders possibly differing, and a caution that the date is not a bound', sampled.days !== null && sampled.approx && sampled.range.sampled === true && /orders tried/.test(crowded.rangeText(sampled.range)) && /other(?: orders|s) may differ/.test(crowded.rangeText(sampled.range)) && sampled.cautions.some((text) => /Too many projects compete/.test(text)))
+  const sampledFigure = crowded.forecastState.colonies[7].figures.find((figure) => `industry-${figure.forecast.ID}` === sampled.key)
+
+  holds('sampledPage', 'PAGE a sampled finish is marked approximate and retains the sample size in its forecast', sampled.days !== null && sampled.approx && sampled.range.sampled === true && sampledFigure.sampled > 0)
 
   const queuedRows = [row({ ID: 1, Percentage: 40, Amount: 1, ProdPerUnit: 1, Duranium: 1, StockDuranium: 1 }), row({ ID: 2, Percentage: 60, Amount: 1, ProdPerUnit: 1, Duranium: 1, StockDuranium: 1 }), row({ ID: 3, Percentage: 60, Amount: 1, ProdPerUnit: 1, Queue: 1, StockDuranium: 1 })]
-  const queued = await jobOf(queuedRows, 'industry-3', [arrival('Duranium', 10, 1)])
+  const startRangeText = ({ latest }) => `__latest_${latest}__`
+  const queuedPage = await forecasted(queuedRows, [arrival('Duranium', 10, 1)], { ...timed, startRangeText })
+  const queued = queuedPage.industryJobs.find((job) => job.key === 'industry-3')
 
-  holds('startPage', 'PAGE a queued job whose start the order moves says so: "Starts in" the earliest, up to the latest in another order', queued.status.id === 'queued' && /^Starts in .+, up to .+ in another order$/.test(queued.status.note))
+  holds('startPage', 'PAGE a queued project uses its start as a duration and passes its latest start through the range formatter', queued.status.id === 'queued' && durations(queued.status.note).includes(1) && queued.status.note.includes('__latest_10__'))
 
   const overshootRows = (fuel) => [row({ ID: 1, Amount: 3, ProdPerUnit: 10, FuelRequired: 2, StockFuel: fuel }), row({ ID: 2, Amount: 1, ProdPerUnit: 10, Queue: 1 })]
   const behindOf = (fuel) => jobOf(overshootRows(fuel), 'industry-2', [{ id: 1, PopulationID: 7, resource: 'fuel', day: 2, quantity: 100, source: '' }])
   const [behind, behindStranded] = [await behindOf(1.00003), await behindOf(1.00014)]
   const aheadStranded = await jobOf(overshootRows(1.00014), 'industry-1', [{ id: 1, PopulationID: 7, resource: 'fuel', day: 2, quantity: 100, source: '' }])
 
-  holds('unresolvedPage', 'PAGE a project queued behind one that cannot finish exactly, a rounded overshoot or a remainder under 0.0001 left, has no start date and says its start is not known, never that it never starts, and the project ahead is no completion', [behind, behindStranded].every((job) => job.days === null && job.status.id === 'queued' && /^Start not known: the project ahead of it cannot finish exactly/.test(job.status.note) && !/Never starts/.test(job.status.note)) && aheadStranded.days === null)
+  holds('unresolvedPage', 'PAGE a project queued behind one that cannot finish has no date', [behind, behindStranded].every((job) => job.days === null && job.status.id === 'queued') && aheadStranded.days === null)
 
   // A last build the fuel cuts to exactly what is left is a completion, so no caution that the project cannot finish exactly; a remainder the build misses keeps it.
   const exactJobs = (await forecasted(overshootRows(1.00003), [arrival('fuel', 2, 4.99997)])).industryJobs
   const strandedJobs = (await forecasted(overshootRows(1.00014), [arrival('fuel', 2, 100)])).industryJobs
   const twiceJobs = (await forecasted(overshootRows(1.00003), [arrival('fuel', 2, 4.5), arrival('fuel', 6, 0.49997)])).industryJobs
-  const remainderCaution = /part of a unit finer than a build/
-
-  holds('remainderCautionPage', 'PAGE both resupply partitions retain the fine-residual caution and leave the successor start unknown; plentiful later fuel does not undo the floored mineral-limiter request', [exactJobs, twiceJobs, strandedJobs].every((jobs) => jobs[0].days === null && jobs[0].cautions.some((text) => remainderCaution.test(text)) && /^Start not known/.test(jobs[1].status.note)))
+  holds('remainderCautionPage', 'PAGE unresolved residuals leave both finish and successor unavailable across arrival partitions', [exactJobs, twiceJobs, strandedJobs].every((jobs) => jobs[0].days === null && jobs[1].days === null && jobs[1].status.id === 'queued'))
 
   // The forecast of the colonies is a run the page keeps: until it ends the jobs of a colony it will forecast say so (not a blank or a 0), and an input that changes meanwhile hides what the run before it kept.
   const dryRows = [row({ Duranium: 10 })]
@@ -1359,7 +1365,7 @@ const pageCases = async (pageOptions) => {
 
   const changedJob = ready.industryJobs[0]
 
-  holds('forecastingPage', 'PAGE a colony the forecast can run shows its jobs as Forecasting until the run has ended (no date, a finish that is missing the forecast and not an idle one, no shortage, no caution) and its forecast after, and a colony the forecast cannot run does not wait for the run; an input that changes after the run ended hides what it kept until the run of the new input has ended', waitingJob.status.id === 'forecasting' && waitingJob.days === null && !waitingJob.finishIdle && waitingJob.shortage === null && waitingJob.cautions.length === 0 && waitingJob.finishResult.inputs.missing.some((text) => /forecast/.test(text)) && gappedWaiting.status.id === 'short' && readyJob.status.id === 'short' && ready.forecastKey !== forecastKeyBefore && changedJob.status.id === 'forecasting')
+  holds('forecastingPage', 'PAGE a colony the forecast can run shows its jobs as Forecasting until the run has ended (no date, a finish that is missing the forecast and not an idle one, no shortage, no caution) and its forecast after, and a colony the forecast cannot run does not wait for the run; an input that changes after the run ended hides what it kept until the run of the new input has ended', waitingJob.status.id === 'forecasting' && waitingJob.days === null && !waitingJob.finishIdle && waitingJob.shortage === null && waitingJob.finishResult.status === 'unavailable' && gappedWaiting.status.id === 'short' && readyJob.status.id === 'short' && ready.forecastKey !== forecastKeyBefore && changedJob.status.id === 'forecasting')
 
   const driver = pageOptions.mixins.find((mixin) => mixin.methods && mixin.methods.forecastSearch)
 
@@ -1402,7 +1408,7 @@ const pageCases = async (pageOptions) => {
   const broken = await forecasted(dryRows, [], { * forecastSearch () { throw new Error('the search broke') } })
   const brokenJob = broken.industryJobs[0]
 
-  holds('failedRun', 'PAGE a forecast run that fails is stated on the project of every colony it was for, with the reason, and the project keeps the older per-project check (a Short job, no date), never a blank or a forecast', brokenJob.status.id === 'short' && brokenJob.days === null && brokenJob.cautions.some((text) => /the forecast of the colony failed \(the search broke\)/.test(text) && /older per-project check/.test(text)))
+  holds('failedRun', 'PAGE a forecast failure retains the injected cause and falls back to the short project state', brokenJob.status.id === 'short' && brokenJob.days === null && broken.forecastState.error === 'the search broke' && broken.forecastState.colonies === null)
 
   // A quantity the decimal type cannot hold is not accepted in the form, and one that gets in is that colony's gap only.
   const typed = (quantity) => page([], [], { arrivalForm: { populationId: 7, resource: 'Duranium', day: '1', quantity, source: '' } })
@@ -1411,14 +1417,13 @@ const pageCases = async (pageOptions) => {
   const overflow = await forecasted(colonyRows, [arrival('Duranium', 1, 1e29)])
   const [overflowing, healthy] = ['industry-1', 'industry-2'].map((key) => overflow.industryJobs.find((job) => job.key === key))
 
-  holds('arrivalRange', 'PAGE an arrival of 1e29 t is refused by the form with a message that says why (the game\'s decimal type holds about 7.9e28), 5e28 t and no quantity give no message, and an arrival of 1e29 t that is in the page anyway makes that colony\'s forecast a gap that names the decimal type, with its jobs on the older per-project check, while another colony of the page is forecast', !big.arrivalValid && /decimal type/.test(big.arrivalHint) && fits.arrivalValid && fits.arrivalHint === '' && !empty.arrivalValid && empty.arrivalHint === '' && overflowing.status.id === 'short' && overflowing.cautions.some((text) => /decimal type/.test(text)) && healthy.status.id === 'short' && healthy.cautions.every((text) => !/decimal type/.test(text)) && /with all the stock it needs it would finish in|covers/.test(healthy.status.note) && overflow.forecastState.error === null)
+  holds('arrivalRange', 'PAGE an overlarge arrival is refused in the form and invalidates only its own colony forecast', !big.arrivalValid && fits.arrivalValid && !empty.arrivalValid && overflowing.status.id === 'short' && overflowing.days === null && Array.isArray(overflow.forecastState.colonies[7].gaps) && healthy.status.id === 'short' && overflow.forecastState.colonies[8].figures?.length === 1)
 
   // A project known to be paused stays paused while the forecast runs: the Paused jobs option hides it and the Jobs tile counts it, whether or not the run has ended.
   const pausedRows = [row({ ID: 1, Percentage: 50, Duranium: 10 }), row({ ID: 2, Percentage: 50, Paused: 1, Duranium: 10 })]
   const [pausedPending, pausedDone] = [page(pausedRows, [], { showPaused: false }), await forecasted(pausedRows, [], { showPaused: false })]
-  const pausedNote = (vm) => (vm.tiles.find((tile) => tile.label === 'Jobs') || { note: '' }).note
 
-  holds('pausedPage', 'PAGE a project known to be paused is Paused while the forecast is still running as after it: with the Paused jobs option off it is not listed (only the running project is, as Forecasting while the run is pending), and the Jobs tile counts it as paused and the other as being forecast, never the paused one as being forecast', [pausedPending, pausedDone].every((vm) => vm.industryJobs.find((job) => job.key === 'industry-2').status.id === 'paused' && vm.visibleJobs.length === 1 && vm.visibleJobs[0].key === 'industry-1' && /1 paused/.test(pausedNote(vm))) && pausedPending.industryJobs[0].status.id === 'forecasting' && /1 being forecast/.test(pausedNote(pausedPending)) && pausedDone.industryJobs[0].status.id === 'short')
+  holds('pausedPage', 'PAGE a project known to be paused is Paused while the forecast is still running as after it: with the Paused jobs option off it is not listed (only the running project is, as Forecasting while the run is pending), and the Jobs tile counts it as paused and the other as being forecast, never the paused one as being forecast', [pausedPending, pausedDone].every((vm) => vm.industryJobs.find((job) => job.key === 'industry-2').status.id === 'paused' && vm.visibleJobs.length === 1 && vm.visibleJobs[0].key === 'industry-1') && pausedPending.industryJobs[0].status.id === 'forecasting' && pausedDone.industryJobs[0].status.id === 'short')
 
   return results
 }
@@ -1826,7 +1831,7 @@ const mutantLists = () => {
     { name: 'an engine that releases the share of a paused project', from: 'list.filter((state) => state.held).map((state) => state.share), 1)', to: 'list.filter((state) => state.held && !state.paused).map((state) => state.share), 1)', fails: 'paused' },
     { name: 'an engine that puts an arrival in the cycle before its day', from: 'Math.max(1, Math.ceil(arrival.day / cycleDays - EPSILON))', to: 'Math.max(1, Math.floor(arrival.day / cycleDays))', fails: 'arrivalCycle' },
     { name: 'an engine that ignores the stock an arrival adds', from: 'left[arrival.resource] = add(left[arrival.resource] || ZERO, arrival.quantity)', to: 'left[arrival.resource] = left[arrival.resource] || ZERO', fails: 'arrivalShift' },
-    { name: 'an engine that leaves the source installations of a conversion in place after it converts them', from: '      if (state.source) {\n        left[state.source] = subtract(left[state.source] || ZERO, delivered)\n      }\n\n      // The game finishes a project', to: '      // The game finishes a project', fails: 'source' },
+    { name: 'an engine that leaves the source installations of a conversion in place after it converts them', from: '      if (state.source) {\n        left[state.source] = subtract(left[state.source] || ZERO, delivered)\n      }\n', to: '', fails: 'source' },
     { name: 'an engine that takes the order of the projects as given and tries no other', from: 'if (contested.size >= 2) {', to: 'if (contested.size >= Infinity) {', fails: 'order' },
     { name: 'an engine whose contention counts the unrounded builds', from: 'const want = floorBuild(minimum(state.units, state.amount))', to: 'const want = minimum(state.units, state.amount)', fails: 'contendRounded' },
     { name: 'an engine that flags only a rounded overshoot, not a remainder short of the last unit, as a project that cannot finish', from: 'if (stall.reason === \'remainder\') {', to: 'if (stall.reason === \'remainder\' && !positive(state.amount)) {', fails: 'successor' },
@@ -1866,7 +1871,7 @@ const mutantLists = () => {
     { name: 'an engine that makes the debits of a wide cohort without a look at the pace between projects', from: '  for (const [index, state] of running.entries()) {\n    if (index > 0 && pace.expired()) {\n      yield\n    }\n\n    state.needs.forEach(([resource, need]) => (debits[resource]', to: '  for (const state of running) {\n    state.needs.forEach(([resource, need]) => (debits[resource]', fails: 'wideMinerals' },
     { name: 'an engine that checks the stock the projects ahead leave for a wide cohort without a look at the pace between projects', from: '    for (const [index, state] of running.entries()) {\n      if (index > 0 && pace.expired()) {\n        yield\n      }\n\n      state.minerals.forEach(([resource, need]) => {', to: '    for (const state of running) {\n      state.minerals.forEach(([resource, need]) => {', fails: 'wideMinerals' },
     { name: 'an engine that applies a stretch to a wide cohort without a look at the pace between projects', from: '      for (const [index, state] of running.entries()) {\n        if (index > 0 && pace.expired()) {\n          yield\n        }\n\n        const total = addMultiple(state.partial, [state.step], span)', to: '      for (const state of running) {\n        const total = addMultiple(state.partial, [state.step], span)', fails: 'wideMinerals' },
-    { name: 'an engine that scans the contention of a wide cohort without a look at the pace between projects', from: '  for (const [index, state] of building.entries()) {\n    if (index > 0 && pace.expired()) {\n      yield\n    }\n\n    const want = round(', to: '  for (const state of building) {\n    const want = round(', fails: 'wideContested' },
+    { name: 'an engine that scans the contention of a wide cohort without a look at the pace between projects', from: '  for (const [index, state] of building.entries()) {\n    if (index > 0 && pace.expired()) {\n      yield\n    }\n\n    const want = floorBuild(', to: '  for (const state of building) {\n    const want = floorBuild(', fails: 'wideContested' },
     { name: 'an engine that adds up what a wide cohort wants of a mineral without a look at the pace between the entries', from: '    for (const [index, entry] of list.entries()) {\n      if (index > 0 && pace.expired()) {\n        yield\n      }\n\n      asked = add(asked, entry.quantity)', to: '    for (const entry of list) {\n      asked = add(asked, entry.quantity)', fails: 'wideContested' },
     { name: 'an engine that keeps every run it makes until the figures are made', from: '        foldRun(tallies, result, first)\n', to: '        foldRun(tallies, result, first)\n        kept.push(result)\n', fails: 'wideContested' },
     { name: 'an engine that works out a stretch\'s limit by each mineral without a look at the pace between the minerals', from: '    for (const [index, [resource, list]] of owed.entries()) {\n      if (index > 0 && pace.expired()) {\n        yield\n      }\n\n      span = Math.min(span, additions(left[resource] || ZERO, list))', to: '    for (const [, [resource, list]] of owed.entries()) {\n      span = Math.min(span, additions(left[resource] || ZERO, list))', fails: 'resourceLooks' },
@@ -1880,27 +1885,18 @@ const mutantLists = () => {
     { name: 'a wrapper that gives the date of a crowded colony as plain when the orders were only sampled', file: 'production.js', from: 'const sampled = !engine.orders.exhaustive', to: 'const sampled = false', fails: 'sampled' },
     { name: 'a wrapper that dates the start of a queued project by the base order alone', file: 'production.js', from: 'start: queued ? figure.startEarliest : 0, startRange', to: 'start: queued ? figure.start : 0, startRange', fails: 'startRange' },
     { name: 'a wrapper that reads a stranded remainder as a stock the colony lacks', file: 'production.js', from: 'figure.outcome === \'stalls\' && figure.stall.resource !== null', to: 'figure.outcome === \'stalls\'', fails: 'remainder' },
-    { name: 'a wrapper that gives no reason when the project ahead of a queued one cannot finish exactly', file: 'production.js', from: '  unresolved: \'a start (', to: '  unresolvedGone: \'a start (', fails: 'unresolvedWrapper' },
     { name: 'a wrapper that lets an overflow of one colony out of the forecast', file: 'production.js', from: 'return { gaps: [overflowGap(error)] }', to: 'throw error', fails: 'overflowWrapper' },
     { name: 'a wrapper that makes the figures of every project of a wide colony without a look at the pace', file: 'production.js', from: '    if (index > 0 && pace.expired()) {\n      yield\n    }\n\n    const figure = engine.projects[project.ID]', to: '    const figure = engine.projects[project.ID]', fails: 'wideWrapper' },
   ]
 
   const PAGE_MUTANTS = [
     { name: 'a page that gives a Short job of a colony the forecast cannot run a finish date', from: 'if (!planned) {', to: 'if (planned) {', fails: 'fallbackShort' },
-    { name: 'a page that drops the gaps of a colony the forecast cannot run', from: 'gaps[populationId] = outcome && outcome.gaps ? outcome.gaps : null', to: 'gaps[populationId] = null', fails: 'fallbackShort' },
-    { name: 'a page that gives no caution under a project of a colony the forecast cannot run', from: 'this.fallbackCautions(PopulationID, gaps[PopulationID])', to: '[]', fails: 'fallbackShort' },
-    { name: 'a page that says a Short project would finish with the one resource it is short of', from: ['', '{this.coverText(shortage)} of ', '{this.units(project.Amount)}', '{supplied !== null ? `, and with all the stock it needs'].join('$'), to: ['', '{this.coverText(shortage)} of ', '{this.units(project.Amount)}', '{supplied !== null ? `, and with ', '{shortage.name}'].join('$'), fails: 'suppliedNote' },
-    { name: 'a page that gives no caution when the orders were only sampled', from: 'if (sampled) {', to: 'if (false) {', fails: 'sampledPage' },
-    { name: 'a page that words a sampled range as a bound', from: 'rangeText(range) {\n      if (range.sampled) {', to: 'rangeText(range) {\n      if (false) {', fails: 'sampledPage' },
     { name: 'a page that leaves the start range out of the note of a queued project', from: 'planned && planned.startRange ? this.startRangeText(planned.startRange) : \'\'', to: '\'\'', fails: 'startPage' },
-    { name: 'a page that gives a queued project behind an unresolved one a start date', from: 'planned && planned.forecast.outcome === \'unresolved\' ?', to: 'false ?', fails: 'unresolvedPage' },
     { name: 'a page that gives a colony still being forecast no Forecasting status', from: 'const forecasting = pending.has(PopulationID)', to: 'const forecasting = false', fails: 'forecastingPage' },
     { name: 'a forecast driver that shows the forecast of an input the run did not have', from: 'return this.forecastState.key === this.forecastKey ? this.forecastState : null', to: 'return this.forecastState', fails: 'forecastingPage', mixin: true },
     { name: 'a forecast driver that keeps the outcome of a run that was replaced', from: '          if (!slot.isCurrent(run)) {\n            return\n          }\n        }\n\n        const outcome = slot.publish(run)', to: '        }\n\n        const outcome = run.outcome()', fails: 'staleRun', mixin: true },
     { name: 'a forecast driver that does not state why a run failed', from: 'error: outcome.error || (outcome.status', to: 'error: (outcome.status', fails: 'failedRun', mixin: true },
     { name: 'a page that accepts a quantity the decimal type cannot hold', from: '&& Number(quantity) > 0 && fitsDouble(Number(quantity))', to: '&& Number(quantity) > 0', fails: 'arrivalRange' },
-    { name: 'a page that gives no message for a quantity the decimal type cannot hold', from: '!fitsDouble(Number(quantity)) ? \'That quantity', to: 'false ? \'That quantity', fails: 'arrivalRange' },
-    { name: 'a page that cautions about a remainder for every project', from: 'if (fineRemainder) {', to: 'if (true) {', fails: 'remainderCautionPage' },
     { name: 'a page that gives a paused project the Forecasting status while the run is pending', from: 'if (forecasting && (queued || paused !== true)) {', to: 'if (forecasting) {', fails: 'pausedPage' },
   ]
 

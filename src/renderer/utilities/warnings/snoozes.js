@@ -167,7 +167,7 @@ export const sameOptions = (a, b) => JSON.stringify(canonical(a || {})) === JSON
 // ---- Identity stamps -----------------------------------------------------------------------------------------------
 
 // The objects an ID of a row names, by the prefix of the row's id, whose identity is read from the save: what the game gives an ID to again for another object (after a rewind, or once the highest ID is gone) shows as another stamp. Every other prefix has no stamp, and a snooze of it is not trusted across a fork.
-export const STAMPED = Object.freeze({
+const STAMPED = Object.freeze({
   ship: Object.freeze({ table: 'FCT_Ship', key: 'ShipID', columns: Object.freeze(['ShipClassID', 'Constructed']) }),
   colony: Object.freeze({ table: 'FCT_Population', key: 'PopulationID', columns: Object.freeze(['SystemBodyID']) }),
   commander: Object.freeze({ table: 'FCT_Commander', key: 'CommanderID', columns: Object.freeze(['CareerStart', 'Female', 'SpeciesID']) }),

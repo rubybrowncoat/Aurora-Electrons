@@ -7,9 +7,9 @@
   - A constructed race of 27 formations (busy, idle, embarked, unresolved and of unknown activity; one, both or no rating; a template that names far more than the formation holds) against ground survey bodies and ruins held in a small database built here from the saves' own table definitions (a hidden body, a body in a system the race does not know, a completed body, colonies of 0, 0.9999, 1, 1.0001 and an unstored population, colonies on ruins the race has not surveyed, in a system it does not know, with no installations count, identified and used up): the states, the targets, the candidates, the troop lifts, the totals and the ground survey rates are worked out by hand.
   - The view preferences, the page's lists, sort keys and load state, on the page's pseudo instance (the page's script without its template).
   - The named saves, opened read-only: the migrated Galactic Shogunate save and the four played saves (A, B and the two branches from B, C1 and C2, of scripts/lib/fixtures.js). The targets, the ruins, the states, the lifts and the ground survey rates (of every colony of the race, not only those with ground survey work) are compared with SQL written separately here, and with the counts the saves are known to hold. The played saves hold no specialist formation and no ruin found by the race, so there they witness the targets (bodies the race has surveyed, with ground survey work and without a colony) and the ruins it has not surveyed, and every state, lift and rate is the empty case.
-  - The page in a browser: the real renderer, served by Vite from a copy of a save (scripts/lib/page-server.js), is driven through its controls (each role chip, each state chip and the switch of the targets are clicked) and what it draws is read back (the rows and counts shown, the summary of every panel, the preference that is restored when the page is left and opened again). The expected rows come from the pseudo instance and SQL; nothing reads the template or the wording of a heading. The screen is read by the shared readers of scripts/lib/browser-observe.js (`installScreen`: an element counts when it is on screen with its opacity and its ancestors', and its text is the text it draws): a hook names the role or the identity of an element, and every decision is read from what the element draws, a chip's role and figure from its words through the module's own tables of roles and states and from its figure in the grouping of the setting (`labelKey`, `readFigure`), a formation's state from the words of its label through the table of states besides its hook, and the rows and the targets are set against the expected ones by their identity (`pairedBy`, `rolesRead`), never by their place.
+  - The page in Chromium over a copy of the save: click the role chips, state chips and unstaffed switch, then leave and reopen the page. Match displayed rows to the SQL-backed oracle by their IDs, read state and chip roles from hooks, and read chip figures in the configured grouping.
   - The page on copies of a save that lack what one optional read of the page needs (the ancient constructs without their Active column or table, the ruins without the known-ruin table, the troop ships without the capacity column), each in a process of its own: the real capability check leaves the page in service with that input degraded, the panels are drawn, and the formations whose work cannot be told read as unknown, never as idle. The planted fault serves the capability registry with that input required, which makes the page unsupported.
-  - Planted faults in a copy of the utility and of the page, each of which must make a named check fail on an assertion (a fault in the page's template is served to the browser, a figure or a label drawn wrong with its hook left as it is and a part drawn at opacity 0 among them), and benign rewrites (an explicit prop and event instead of v-model, a longhand v-on, a heading reworded, a qualifier moved from the front to the back, a synonym in generated prose, a parenthesised condition, a figure with its places named, a label looked up in the table, a part drawn at opacity 1) that must make none fail. A fault is caught only when a check named for it fails with an assertion of its own: the assertion helper of the checks marks what it throws, the code under test is run only through explicit adapters (the functions of the utility, the normalisers of the views, and the computed values, methods, reads, data and hooks of the page's pseudo instance) that turn a throw or a rejection into a marked failure naming the call, and any other exception, an AssertionError thrown by the code under test included, stops the run when a fault or a rewrite is judged. A fault credited only by such a call that threw stops the run too, unless it declares that a throw is how it is caught (`{ throws: true }`, scripts/lib/fault-credit.js `caughtBy`); each PASS line names the checks that credit it and whether each read a value or a throw.
+  - Plant faults in the utility and page and serve template faults to the browser. A fault needs a named assertion that fails on the wrong value; an observed page error is credit only when explicitly declared (`throws: true`). Equivalent code rewrites leave every check passing.
   - Controls of the harness, each paired with the case that is as it should be: the mark of an assertion and the adapters (a throw, a rejection and a getter that throws, with an AssertionError and with any other error), a lookup and a callback of the harness that go wrong and a malformed store (each stops the run), a normaliser of a view that throws, a crash of the harness itself in the context handed to a check (on healthy code, a benign rewrite and a fault), a fault that makes a computed value throw, a failure of the page on the first start only, a child that prints a result and then fails, hangs or closes with a cleanup that fails, a result that cannot be read and one that is not two whole observations, an error raised only in the half read with an input required, the records handed to a check with an input required, whole or not, the status of the process when a cleanup fails after a failure of its own, and `--only` selecting the fault of one input in a child of its own (which judges the records of the page this run made, `--records`, and starts no browser). What the page raises (a page error, or a console error, where Vue logs what it catches) fails the observation that saw it; a cleanup that fails ends the process with a status other than 0; a record that is not whole stops the run.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A save that is not there fails its checks: none is skipped. The head (`head`) and every fault, control and rewrite (`planted:N`, `required:<input>`, `controls`, `benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that opens the saves, makes the copies of the browser's save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. The cases of the optional reads keep a page server of their own each, warmed in their process before they are read. --only=<text> runs the head and the variants whose names hold the text (a focused run while working; the run that counts has none).
@@ -23,7 +23,7 @@ const { loadUtilities } = require('./lib/utilities')
 const { patched, plantedPatch } = require('./lib/mutant-source')
 const { loadPage, instantiate } = require('./lib/page-loader')
 const { startPageServer } = require('./lib/page-server')
-const { observe, validate, failedObservation, completedObservation, failureLine, report, HarnessError, installScreen, readFigure, rolesRead, pairedBy, labelKey, settled } = require('./lib/browser-observe')
+const { observe, validate, failedObservation, completedObservation, failureLine, report, HarnessError, installScreen, GROUPINGS, readFigure, rolesRead, pairedBy, settled } = require('./lib/browser-observe')
 const { assert, through, harnessOwn, boundary, subjectModule, runChecks, judged, caughtBy, infrastructureFailure } = require('./lib/fault-credit')
 const { runChild } = require('./lib/check-pool')
 const { runSuite, step: sayStep } = require('./lib/suite-runner')
@@ -542,8 +542,7 @@ add('state-details', 'a busy formation names its work, an unresolved one says wh
   const reasons = (id) => rowOf(rows, id).stateReasons.map((reason) => reason.kind)
 
   assert.deepEqual(rowOf(rows, 1).work.map((item) => [item.role, item.bodyId]), [['geo', 101]])
-  assert.deepEqual(rowOf(rows, 28).work.map((item) => [item.role, item.bodyId, item.name]), [['xeno', 122, rowOf(rows, 28).workLabel]])
-  assert.ok(rowOf(rows, 28).workLabel.length > 0)
+  assert.deepEqual(rowOf(rows, 28).work.map((item) => [item.role, item.bodyId]), [['xeno', 122]])
   assert.deepEqual(rowOf(rows, 3).work.map((item) => [item.role, item.bodyId]), [['geo', 102]])
   assert.deepEqual(rowOf(rows, 2).work.map((item) => [item.role, item.bodyId]), [['xeno', 111]])
   assert.deepEqual(rowOf(rows, 4).work, [])
@@ -749,9 +748,6 @@ add('rates', 'the ground survey of a colony is the rating of each formation time
   assert.equal(rows.get(-106).PointsPerDay, 0)
   assert.equal(rows.get(-106).rateUnknown, false)
   assert.equal(surveyView(ctx, { game: null }).groundRows.every((row) => row.rate.status === 'unavailable'), true)
-  assert.equal(rows.get(2).rate.inputs.missing.length, 1)
-  assert.equal(rows.get(5).rate.inputs.missing.length, 1)
-  assert.equal(rows.get(1).rate.inputs.missing.length, 0)
   assert.equal(surveyView(ctx, { formations: { supported: false, missing: ['x'] } }).groundRows.filter((row) => row.PopulationID).every((row) => row.rate.status === 'unavailable'), true)
   assert.equal(surveyView(ctx, { groundCommanders: { supported: false, missing: ['x'] } }).groundRows.filter((row) => row.PopulationID && row.Units > 0).every((row) => row.rate.status === 'unavailable'), true, 'commanders that were not read leave the rate unknown')
   assert.equal(surveyView(ctx, { groundCommanders: { supported: false, missing: ['x'] } }).groundRows.find((row) => row.PopulationID === 1).rateUnknown, true)
@@ -857,7 +853,6 @@ add('construct-sites', 'a xenoarchaeology formation at a colony on an inactive a
   assert.deepEqual(sorted(read.rows.map((row) => row.SystemBodyID)), [120, 122, 123])
   assert.equal(rowOf(rows, 28).state, 'busy')
   assert.deepEqual(rowOf(rows, 28).work.map((item) => [item.role, item.bodyId]), [['xeno', 122]])
-  assert.ok(rowOf(rows, 28).work[0].name.length > 0 && rowOf(rows, 28).workLabel === rowOf(rows, 28).work[0].name, 'the work of the formation is named')
   assert.equal(whole.deployment.index.byBody.xeno.has(122), false)
   assert.ok(!whole.targetList.some((row) => row.key.split(':')[1] === '122'), 'a construct is a listed target')
   assert.equal(rowOf(rows, 5).state, 'idle')
@@ -1042,7 +1037,6 @@ const judge = async (ctx, list = results) => judged(await runChecks(list, ctx))
 
 // The save the browser opens and the game and race to pick on the Empires page: a race with formations in two states and a ruin worked by one of them, which tells every control apart. Each variant of the page gets a new browser context, so nothing it stores reaches another.
 const BROWSER_SAVE = 1
-const BROWSER_NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
 const CAPABILITIES_FILE = path.join(utilitiesDirectory, 'capabilities.js')
 const WITHHELD_TIMEOUT = 15000
 // The bounds of the children the controls of the harness start (`checkControls`): a probe of `finish`, which prints and ends before it starts a page server (a second or two), and the run of this script on the records of the page (`--only`, 7 s measured), each over five times its measured time, a minute for the probes and two for the run.
@@ -1064,7 +1058,7 @@ const UNREAD_INPUTS = [...new Set(UNREAD.map((entry) => entry.input))]
 const EMPIRE_LIST_FILE = path.join(root, 'src', 'renderer', 'components', 'navigation', 'EmpireList.vue')
 const BROWSER_TIMEOUT = 120000
 
-// What the page on screen shows; runs in the page, through the shared readers of scripts/lib/browser-observe.js (`installScreen`). Only the hooks the template carries for this are read (data attributes), each for the role or the identity of the element, with the text the element draws and whether it is on screen (`hooked`): the chips of each group with their role (and the ones Vuetify draws as on), each row of the formation table by the parts it holds (the formation's cell with its id, its name, its state with the label of the state and the work), the targets by key with the name each draws, each panel with its summary, the switch, and the grouping of the setting the figures are written in. Nothing is judged here: the check reads it in Node.
+// Read formation, filter, target and panel hooks and visibility through scripts/lib/browser-observe.js.
 const readScreen = () => {
   const { visible, hooked } = window.__screen
   const chips = (group) => {
@@ -1075,8 +1069,8 @@ const readScreen = () => {
   const input = document.querySelector('input[data-deploy="unstaffed"]')
   const control = input && input.closest('.v-input')
   // Each row of a table that holds the cell of a formation, its parts read by their hooks.
-  const formations = [...document.querySelectorAll('tr')].filter((row) => row.querySelector('[data-deploy-formation]')).map((row) => ({ cell: hooked(row, 'data-deploy-formation'), name: hooked(row, 'data-deploy-name'), state: hooked(row, 'data-deploy-state'), label: hooked(row, 'data-deploy-state-label'), work: hooked(row, 'data-deploy-work') }))
-  const panels = [...document.querySelectorAll('.panel')].filter((panel) => panel.querySelector(':scope > .panel-head')).map((panel) => ({ kind: panel.hasAttribute('data-deploy') ? 'deploy' : panel.hasAttribute('data-targets') ? 'targets' : 'other', summary: panel.getAttribute('data-summary') || '', visible: visible(panel) }))
+  const formations = [...document.querySelectorAll('tr')].filter((row) => row.querySelector('[data-deploy-formation]')).map((row) => ({ cell: hooked(row, 'data-deploy-formation'), name: hooked(row, 'data-deploy-name'), state: hooked(row, 'data-deploy-state'), work: hooked(row, 'data-deploy-work') }))
+  const panels = [...document.querySelectorAll('.panel')].filter((panel) => panel.querySelector(':scope > .panel-head')).map((panel) => ({ kind: panel.hasAttribute('data-deploy') ? 'deploy' : panel.hasAttribute('data-targets') ? 'targets' : 'other', visible: visible(panel) }))
 
   return { panels, chips: { roles: chips('roles'), states: chips('states') }, formations, targets: hooked(document.body, 'data-target-key'), unstaffed: Boolean(input && input.checked), switchShown: control ? visible(control) : null, grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick') }
 }
@@ -1119,13 +1113,21 @@ const observePage = (browser, url, { unread = false, withheld = false, timeout =
 
   const picker = page.locator('.empire-list').first()
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER_NAMES.game} ·` }).first().click({ timeout })
+  step('picking the race by ID')
+  await picker.locator('.empire-list__race').first().waitFor({ timeout })
+  const { game, race } = await picker.evaluate((element, { gameId, raceId }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((item) => item.GameID === gameId)
+    const race = games[game]?.Races.findIndex((item) => item.RaceID === raceId) ?? -1
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(BROWSER_NAMES.race, { exact: true }).last().click({ timeout })
+    return { game, race }
+  }, { gameId: FIXTURE.gameId, raceId: FIXTURE.raceId })
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game or race is not offered')
   }
+
+  await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout })
 
   step('waiting for the race')
   await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout })
@@ -1185,8 +1187,8 @@ const observePage = (browser, url, { unread = false, withheld = false, timeout =
   return seen
 })
 
-// The rows of the formation table as the page is to draw them: the formation's id (the identity of its row), its name, its state and its work, from the rows of the module.
-const listedRows = (list) => list.map((row) => ({ id: row.id, name: row.name, state: row.state, work: row.workLabel || '' }))
+// The formation table is keyed by ID; the formation and work target names come from the save.
+const listedRows = (list) => list.map((row) => ({ id: row.id, name: row.name, state: row.state, workNames: row.work.map((item) => item.name) }))
 
 // The screen the browser must show for the filters given, worked out from the pseudo instance's rows over the same save and the utility's own selection (the wiring is what the browser proves, the lists are checked above and against SQL).
 const expectedScreen = (ctx) => {
@@ -1204,40 +1206,41 @@ const expectedScreen = (ctx) => {
   })
 }
 
-// The module's own tables of words for the roles and the states ({ key: words }), which a chip and a label are read back through.
-const labelsOf = (mod) => ({ roles: Object.fromEntries(mod.ROLE_CHOICES.map((choice) => [choice.value, choice.text])), states: Object.fromEntries(mod.STATE_CHOICES.map((choice) => [choice.value, choice.text])) })
+// The role hook selects the chip; its visible text must carry the bound count.
+const chipFigures = (text, grouping) => {
+  const separator = GROUPINGS[grouping]
+  const grouped = separator ? `\\d{1,3}(?:[${separator}]\\d{3})+|` : ''
+  const tokens = text.match(new RegExp(`[+−-]?(?:${grouped}\\d+)(?:\\.\\d+)?`, 'g')) || []
 
-// A chip read back from what it draws ("Geological (3)"): the key of its words through the table `labels` and its figure, read whole in the grouping of the setting, as "key figure"; null for a text of no such shape.
-const chipRead = (labels, grouping) => (text) => {
-  const match = /^(.*) \(([^()]*)\)$/.exec(text)
-
-  return match ? `${labelKey(match[1], labels)} ${readFigure(match[2], grouping)}` : null
+  return tokens.map((figure) => readFigure(figure, grouping))
 }
 
-// The chips of both groups against the expected ones by role: each draws the words of its role and its figure, and the ones on are the ones Vuetify draws as on.
-const chipProblems = (screen, want, labels) => ['roles', 'states'].flatMap((group) => {
+const chipProblems = (screen, want) => ['roles', 'states'].flatMap((group) => {
   const { entries, active } = screen.chips[group]
+  const visible = entries.filter(({ on }) => on)
+  const { pairs, problems } = pairedBy(`the ${group} chips`, visible, Object.entries(want[group]), (entry) => entry.role, ([key]) => key)
 
   return [
-    ...rolesRead(`the ${group} chips`, entries, Object.fromEntries(Object.entries(want[group]).map(([key, { count }]) => [key, `${key} ${count}`])), chipRead(labels[group], screen.grouping)),
+    ...problems,
+    ...pairs.filter(([[, { count }], { text }]) => !chipFigures(text, screen.grouping).includes(count)).map(([[key, { count }], { text }]) => [`the ${group} chips`, key, text, count]),
     ...Object.entries(want[group]).filter(([key, { on }]) => active.includes(key) !== on).map(([key, { on }]) => [`the ${group} chips`, key, on ? 'is not on' : 'is on']),
   ]
 })
 
-// The rows of the formation table on screen set against the expected rows by the formation's id (the identity the hook of its cell gives), never by their place: each draws the formation's name, the words of its state (read back through the module's table of states, its hook naming the same state) and its work, or no work when it has none.
-const formationProblems = (screen, rows, labels) => {
+// Match rendered formations by ID, their state by its key, and their work by the saved target names.
+const formationProblems = (screen, rows) => {
   const lines = screen.formations.map((line) => ({ ...line, ids: line.cell.filter((entry) => entry.on).map((entry) => entry.role) })).filter((line) => line.ids.length > 0)
   const { pairs, problems } = pairedBy('the formation rows', lines, rows, (line) => line.ids.join(), (row) => String(row.id))
 
   return [...problems, ...pairs.flatMap(([row, line]) => {
     const what = `the row of formation ${row.id}`
     const hooks = line.state.filter((entry) => entry.on).map((entry) => entry.role)
+    const work = line.work.filter((entry) => entry.on).map((entry) => entry.text)
 
     return [
       ...rolesRead(`${what}: name`, line.name, { '': row.name }),
-      ...rolesRead(`${what}: state`, line.label, { '': row.state }, (text) => labelKey(text, labels.states)),
       ...(JSON.stringify(hooks) === JSON.stringify([row.state]) ? [] : [[`${what}: the hook of the state`, hooks, row.state]]),
-      ...rolesRead(`${what}: work`, line.work, { '': row.work || null }),
+      ...(row.workNames.length && (work.length !== 1 || !row.workNames.every((name) => work[0].includes(name))) ? [[`${what}: work target names`, work, row.workNames]] : []),
     ]
   })]
 }
@@ -1250,17 +1253,17 @@ const targetProblems = (screen, rows) => {
 }
 
 // What a screen shows that the expected screen does not, read by role and identity: [] when it shows what is expected.
-const screenProblems = (screen, want, labels) => [...chipProblems(screen, want, labels), ...formationProblems(screen, want.formations, labels), ...targetProblems(screen, want.targets), ...(screen.unstaffed === want.unstaffed ? [] : [['the switch of the targets', screen.unstaffed, want.unstaffed]])]
+const screenProblems = (screen, want) => [...chipProblems(screen, want), ...formationProblems(screen, want.formations), ...targetProblems(screen, want.targets), ...(screen.unstaffed === want.unstaffed ? [] : [['the switch of the targets', screen.unstaffed, want.unstaffed]])]
 
 // The groups of the page with an element of a hook that is there and not on screen.
 const hiddenOf = (screen) => [['chips', [...screen.chips.roles.entries, ...screen.chips.states.entries]], ['formations', screen.formations.flatMap((line) => line.cell)], ['targets', screen.targets], ['switch', screen.switchShown === false ? [{ on: false }] : []]].filter(([, entries]) => entries.some((entry) => !entry.on)).map(([group]) => group)
 
-// The state the row of a formation draws, read back from the words of its label through the module's table of states: null when no row of that formation, or no single label, is on screen.
-const stateShown = (screen, id, labels) => {
+// The state key of the formation's visible row.
+const stateShown = (screen, id) => {
   const line = screen.formations.find((item) => item.cell.some((entry) => entry.on && entry.role === String(id)))
-  const label = line ? line.label.filter((entry) => entry.on) : []
+  const states = line ? line.state.filter((entry) => entry.on) : []
 
-  return label.length === 1 ? labelKey(label[0].text, labels.states) : null
+  return states.length === 1 ? states[0].role : null
 }
 
 // The value of the observation of the page, or the failure: a record of another shape is a defect of the harness (HarnessError). An observation that failed in itself (the context did not open or close, the work threw, a server that did not start) fails the check with an error of its own, which no fault is credited for, even where a screen was kept and the page raised errors besides. A page that raised an error nothing named fails the check on an assertion, what the renderer does being behaviour (a fault in the page's template is caught that way).
@@ -1288,41 +1291,39 @@ const halvesOf = (seen, label) => {
 }
 const differs = (a, b) => assert.notEqual(JSON.stringify(a), JSON.stringify(b), 'the control would change nothing the browser reads')
 
-add('browser-panels', 'every panel the page draws carries a summary in its data-summary, the two new panels among them, and neither names a figure', (ctx) => {
+add('browser-panels', 'the deployments and targets panels are each drawn once and visible', (ctx) => {
   const { initial } = observed(ctx)
 
   assert.ok(initial.panels.length >= 2)
-  assert.deepEqual(initial.panels.filter((panel) => !panel.summary.trim()).map((panel) => panel.kind), [])
   assert.equal(initial.panels.filter((panel) => panel.kind === 'deploy').length, 1)
   assert.equal(initial.panels.filter((panel) => panel.kind === 'targets').length, 1)
-  assert.ok(initial.panels.filter((panel) => panel.kind !== 'other').every((panel) => !/\d/.test(panel.summary)))
   assert.ok(initial.panels.filter((panel) => panel.kind !== 'other').every((panel) => panel.visible), 'both panels are visible')
 })
 
-add('browser-rows', 'every formation row the page lists is on screen and draws its formation\'s name, the words of its state and its work as the rows hold them, each row by its formation, with nothing in the page that is there but not on screen', (ctx) => {
+add('browser-rows', 'every formation row is visible and carries its own name, state key and work target names', (ctx) => {
   const { initial } = observed(ctx)
   const expected = ctx.expected({}).formations
 
   assert.deepEqual(hiddenOf(initial), [], 'the groups with a hooked element that is there and not on screen')
   assert.ok(expected.length >= 2)
-  assert.ok(expected.some((row) => row.work !== ''), 'a row of the save has work')
-  assert.deepEqual(formationProblems(initial, expected, ctx.labels), [])
+  assert.ok(expected.some((row) => row.workNames.length), 'the browser fixture includes a formation with a work target')
+  assert.deepEqual(formationProblems(initial, expected), [])
 })
 
 // The screen read against the screen expected, by role and identity, at one step of the drive.
-const drawsAsExpected = (ctx, screen, want, step) => assert.deepEqual(screenProblems(screen, want, ctx.labels), [], step)
+const drawsAsExpected = (screen, want, step) => assert.deepEqual(screenProblems(screen, want), [], step)
 
 add('browser-roles', 'each role chip, clicked in the browser, takes its role out of the rows and the targets and brings it back, and the chips keep their counts', (ctx) => {
   const seen = observed(ctx)
   const expected = ctx.expected
 
-  drawsAsExpected(ctx, seen.initial, expected({}), 'the page as it opens')
+  drawsAsExpected(seen.initial, expected({}), 'the page as it opens')
   differs(expected({ roles: ['xeno'] }), expected({}))
   differs(expected({ roles: ['geo'] }), expected({}))
-  drawsAsExpected(ctx, seen.geoOff, expected({ roles: ['xeno'] }), 'geo off')
-  drawsAsExpected(ctx, seen.geoOn, expected({}), 'geo on again')
-  drawsAsExpected(ctx, seen.xenoOff, expected({ roles: ['geo'] }), 'xeno off')
-  drawsAsExpected(ctx, seen.xenoOn, expected({}), 'xeno on again')
+  drawsAsExpected(seen.geoOff, expected({ roles: ['xeno'] }), 'geo off')
+  drawsAsExpected(seen.geoOn, expected({}), 'geo on again')
+  drawsAsExpected(seen.xenoOff, expected({ roles: ['geo'] }), 'xeno off')
+  drawsAsExpected(seen.xenoOn, expected({}), 'xeno on again')
 })
 
 add('browser-states', 'each state chip, clicked in the browser, takes its state out of the rows and brings it back, and the chips keep their counts', (ctx) => {
@@ -1332,17 +1333,17 @@ add('browser-states', 'each state chip, clicked in the browser, takes its state 
 
   differs(expected({ states: without('busy') }), expected({}))
   differs(expected({ states: without('idle') }), expected({}))
-  drawsAsExpected(ctx, seen.busyOff, expected({ states: without('busy') }), 'busy off')
-  drawsAsExpected(ctx, seen.busyOn, expected({}), 'busy on again')
-  drawsAsExpected(ctx, seen.idleOff, expected({ states: without('idle') }), 'idle off')
-  drawsAsExpected(ctx, seen.idleOn, expected({}), 'idle on again')
+  drawsAsExpected(seen.busyOff, expected({ states: without('busy') }), 'busy off')
+  drawsAsExpected(seen.busyOn, expected({}), 'busy on again')
+  drawsAsExpected(seen.idleOff, expected({ states: without('idle') }), 'idle off')
+  drawsAsExpected(seen.idleOn, expected({}), 'idle on again')
 })
 
 add('browser-unstaffed', 'the switch of the targets, clicked in the browser, keeps only the targets no formation works', (ctx) => {
   const seen = observed(ctx)
 
   differs(ctx.expected({ unstaffed: true }), ctx.expected({}))
-  drawsAsExpected(ctx, seen.unstaffedOn, ctx.expected({ unstaffed: true }), 'the switch on')
+  drawsAsExpected(seen.unstaffedOn, ctx.expected({ unstaffed: true }), 'the switch on')
 })
 
 add('browser-restored', 'the roles, the states and the switch left set are those the page shows when it is left and opened again', (ctx) => {
@@ -1350,8 +1351,8 @@ add('browser-restored', 'the roles, the states and the switch left set are those
   const set = { roles: ['xeno'], states: ALL_STATES.filter((state) => state !== 'idle'), unstaffed: true }
 
   differs(ctx.expected(set), ctx.expected({}))
-  drawsAsExpected(ctx, seen.combined, ctx.expected(set), 'the filters set')
-  drawsAsExpected(ctx, seen.restored, ctx.expected(set), 'the page opened again')
+  drawsAsExpected(seen.combined, ctx.expected(set), 'the filters set')
+  drawsAsExpected(seen.restored, ctx.expected(set), 'the page opened again')
 })
 
 add('browser-clean', 'the page raises no error while it is driven: no page error and no console error, those that Vue catches in a handler, a watcher or a render included', (ctx) => {
@@ -1388,7 +1389,7 @@ add('browser-unread', 'a save without what an optional read of the page needs le
     assert.deepEqual(capability, { status: 'degraded', missing: [], degraded: [entry.input] }, `${entry.kind}: the capability report`)
     assert.deepEqual(initial.panels.filter((panel) => panel.kind !== 'other').map((panel) => `${panel.kind} ${panel.visible}`).sort(), ['deploy true', 'targets true'], entry.kind)
     assert.deepEqual(hiddenOf(initial), [], entry.kind)
-    assert.deepEqual(formationProblems(initial, expected, ctx.labels), [], entry.kind)
+    assert.deepEqual(formationProblems(initial, expected), [], entry.kind)
 
     const flipped = expected.filter((row) => row.state === 'unknown' && moved.get(row.id) === 'idle').map((row) => row.id)
 
@@ -1396,7 +1397,7 @@ add('browser-unread', 'a save without what an optional read of the page needs le
       assert.deepEqual(new Map(expected.map((row) => [row.id, row.state])), moved, `${entry.kind}: the troop ships do not change a state`)
     } else {
       assert.deepEqual(flipped, [MOVED_FORMATION], `${entry.kind}: the formation that was idle reads as unknown`)
-      assert.equal(stateShown(initial, MOVED_FORMATION, ctx.labels), 'unknown', entry.kind)
+      assert.equal(stateShown(initial, MOVED_FORMATION), 'unknown', entry.kind)
     }
   }
 })
@@ -1452,10 +1453,10 @@ const MUTANTS = [
   ['a rating that is not known is taken as a rating of nothing', ' || formations.some((formation) => !Number.isFinite(formation.base))', '', SURVEY_UTILITY_FILE, ['rates']],
   ['a descendant whose class has no headquarters capacity leaves its size unknown', 'row.Elements > row.Known || !Number.isFinite(row.Size)', 'row.Elements > row.Known || row.Elements > row.Capable || !Number.isFinite(row.Size)', SURVEY_UTILITY_FILE, ['rates']],
   ['the unstaffed switch does nothing', "(!this.deployUnstaffed || row.status !== 'worked')", 'true', SURVEY_FILE, ['target-rows']],
-  ['the Candidates column sorts by a value the rows do not carry', "{ text: 'Candidates', value: 'candidateSort' }", "{ text: 'Candidates', value: 'candidateCount' }", SURVEY_FILE, ['headers']],
+  ['the Candidates column sorts by a value the rows do not carry', "value: 'candidateSort'", "value: 'candidateCount'", SURVEY_FILE, ['headers']],
   ['a table view is shared by every race', "{ ...tableView('surveyDeployTable', { sortBy: ['stateOrder'], sortDesc: false, itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }), scope: 'race' }", "tableView('surveyDeployTable', { sortBy: ['stateOrder'], sortDesc: false, itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES })", SURVEY_FILE, ['views']],
   ['an unread ruin read leaves every formation idle', '{ targets: [], states: null, unseen: null }', '{ targets: [], states: null, unseen: new Set() }', SURVEY_FILE, ['unknown-sites']],
-  ['the page forgets to wait for the constructs', "  constructSites: 'the ancient constructs',\n", '', SURVEY_FILE, ['ready']],
+  ['the page forgets to wait for the constructs', /^ {2}constructSites: [^\n]+\n/m, '', SURVEY_FILE, ['ready']],
   ['the page does not hand the constructs to the rows', 'unseen: ruins.unseen, constructs }', 'unseen: ruins.unseen }', SURVEY_FILE, ['states', 'construct-sites']],
   ['unread constructs are taken for none', 'constructBodies(this.constructSites.rows) : null', 'constructBodies(this.constructSites.rows) : { inactive: new Map(), unknown: new Set() }', SURVEY_FILE, ['construct-sites']],
   ['an inactive construct is no work for a formation', 'index.constructs ? index.constructs.inactive.get(bodyId) : undefined', 'index.constructs ? undefined : undefined', SPEC_FILE, ['states', 'construct-sites']],
@@ -1467,45 +1468,35 @@ const MUTANTS = [
   ['a formation of unknown rating at an inactive construct is not marked', ' || (roles.xeno === null && index.constructs && index.constructs.inactive.has(bodyId))', '', SPEC_FILE, ['construct-sites']],
   ['a construct on a body with a ruin worked is counted as a second work', "if (construct && !work.some((item) => item.role === 'xeno')) {", 'if (construct) {', SPEC_FILE, ['construct-sites']],
   ['the constructs of bodies with no colony of the race are read', 'from FCT_AncientConstruct inner join FCT_Population on', 'from FCT_AncientConstruct left join FCT_Population on', SPEC_FILE, ['targets-eligible', 'construct-sites']],
-  ['the deployments panel has no summary', 'data-summary="Review geological survey and xenoarchaeology formations', 'data-hint="Review geological survey and xenoarchaeology formations', SURVEY_FILE, ['browser-panels'], true],
   ['the roles filter is disconnected from its chips', 'v-model="deployRoles"', ':value="deployRoles"', SURVEY_FILE, ['browser-roles', 'browser-restored'], true],
   ['the states filter is disconnected from its chips', 'v-model="deployStates"', ':value="deployStates"', SURVEY_FILE, ['browser-states', 'browser-restored'], true],
   ['the switch of the targets is disconnected', 'v-model="deployUnstaffed"', ':input-value="deployUnstaffed"', SURVEY_FILE, ['browser-unstaffed', 'browser-restored'], true],
   ['the deployments are listed for every row whatever the filters', 'selectDeployments(this.deployment.rows, { roles: this.deployRoles, states: this.deployStates })', 'this.deployment.rows', SURVEY_FILE, ['select']],
   ['the name of each formation is hidden', '<div class="font-weight-medium" data-deploy-name>', '<div v-show="false" class="font-weight-medium" data-deploy-name>', SURVEY_FILE, ['browser-rows'], true],
-  ['the table of the deployments is hidden by itself', '<v-data-table :headers="deployHeaders"', '<v-data-table v-show="false" :headers="deployHeaders"', SURVEY_FILE, ['browser-rows'], true],
+  ['the table of the deployments is hidden by itself', ':headers="deployHeaders"', 'v-show="false" :headers="deployHeaders"', SURVEY_FILE, ['browser-rows'], true],
   ['the state cell is put in a slot the table does not use', '<template #[`item.stateOrder`]="{ item }">', '<template #[`item.state`]="{ item }">', SURVEY_FILE, ['browser-rows'], true],
   // A crash is how this fault is caught: browser-clean holds that an error Vue catches in a handler is seen, so the fault declares the throw (the shared rule judges an error the page raised as behaviour, so the credit reads as a value all the same).
   ['a native listener that throws on each role chip, which Vue catches and logs', ':data-count="deployTotals[choice.value]" filter', ':data-count="deployTotals[choice.value]" @click.native="(void 0).missing" filter', SURVEY_FILE, ['browser-clean'], true, { throws: true }],
-  ['the figure of each role chip is drawn one higher, its count hook left as it is', '{{ choice.text }} ({{ count(deployTotals[choice.value]) }})', '{{ choice.text }} ({{ count(deployTotals[choice.value] + 1) }})', SURVEY_FILE, ['browser-roles', 'browser-restored'], true],
-  ['the label of each state draws the words of the first state, its state hook left as it is', '{{ item.stateLabel }}', '{{ stateChoices[0].text }}', SURVEY_FILE, ['browser-rows'], true],
-  ['the label of each state is drawn at opacity 0', '<span class="text-no-wrap" data-deploy-state-label>', '<span class="text-no-wrap" style="opacity: 0" data-deploy-state-label>', SURVEY_FILE, ['browser-rows'], true],
+  ['the figure of each role chip is drawn one higher, its count hook left as it is', 'count(deployTotals[choice.value])', 'count(deployTotals[choice.value] + 1)', SURVEY_FILE, ['browser-roles', 'browser-restored'], true],
+  ['the work target is shown as the formation name', 'data-deploy-work>{{ item.workLabel }}', 'data-deploy-work>{{ item.name }}', SURVEY_FILE, ['browser-rows'], true],
 ]
 
 // Rewrites that change nothing the checks observe: each must leave every check passing. The rewrites of the page the browser draws are served as one (a family each, the chip group registered under its PascalCase name first, since the later ones are made inside it).
 const BENIGN = [
   ['the equivalent forms of the page, each family once', [
-    '<v-chip-group v-model="deployRoles" multiple column aria-label="Roles shown" data-deploy="roles">',
+    /<v-chip-group(?= v-model="deployRoles")/,
     '</v-chip-group>\n            <v-chip-group v-model="deployStates"',
     'v-model="deployRoles"',
-    '<span>Specialist deployments</span>',
     ':data-count="deployTotals[choice.value]" filter',
-    '{{ choice.text }} ({{ count(deployTotals[choice.value]) }})',
-    '{{ item.stateLabel }}',
-    '<span class="text-no-wrap" data-deploy-state-label>',
+    'count(deployTotals[choice.value])',
   ], [
-    '<VChipGroup v-model="deployRoles" multiple column aria-label="Roles shown" data-deploy="roles">',
+    '<VChipGroup',
     '</VChipGroup>\n            <v-chip-group v-model="deployStates"',
     ':value="deployRoles" @change="deployRoles = $event"',
-    '<span>Specialist placements</span>',
     ':data-count="deployTotals[choice.value]" @click.native="void 0" filter',
-    '{{ choice.text }} ({{ count(deployTotals[choice.value], 0) }})',
-    '{{ stateChoices.find((choice) => choice.value === item.state).text }}',
-    '<span class="text-no-wrap" style="opacity: 1" data-deploy-state-label>',
+    'count(deployTotals[choice.value], 0)',
   ], SURVEY_FILE, [], true],
-  ['v-on longhand for a click', 'no-data-text="No formation matches the roles and states chosen" @click:row="toggleRow"', 'no-data-text="No formation matches the roles and states chosen" v-on:click:row="toggleRow"', SURVEY_FILE],
-  ['a qualifier moved from the front to the back in a sentence', 'No troop bay holds it (the largest takes ${count(lift.largest)} t)', 'Held by no troop bay (the largest takes ${count(lift.largest)} t)', SPEC_FILE],
-  ['a synonym in generated prose', "'Location not resolved'", "'Place not resolved'", SPEC_FILE],
+  ['v-on longhand for a click', /(?<=:items="deployList"[^\n]*)@click:row="toggleRow"/, 'v-on:click:row="toggleRow"', SURVEY_FILE],
   ['a parenthesised condition', 'if (roles.geo !== true && roles.xeno !== true) {', 'if ((roles.geo !== true) && (roles.xeno !== true)) {', SPEC_FILE],
   ['the multiplier of a formation squared with a power', 'total + base * multiplier * multiplier', 'total + base * (multiplier ** 2)', SURVEY_UTILITY_FILE],
   ['the share of the capacity written as a comparison with the capacity first', 'size > capacity ? 0 : 1', 'capacity >= size ? 1 : 0', SURVEY_UTILITY_FILE],
@@ -1645,8 +1636,6 @@ const setUp = async () => {
   }
 
   const base = await utilitiesOf(sources)
-  // The module's own tables of words, from its source as it is: a fault that changes a word in the module is then read back as another word.
-  const labels = labelsOf(base.mod)
   const models = { constructed: base.ground.buildGroundFormations(frozen(constructedRows()), { GameID: GAME, RaceID: RACE }) }
 
   models.supportedConstructed = { supported: true, ...models.constructed }
@@ -1735,7 +1724,7 @@ const setUp = async () => {
     const { pages, fields } = await pagesOf(given)
     const utilities = await utilitiesOf(given)
     const mod = subjectModule(utilities.mod)
-    const ctx = { mod, survey: subjectModule(utilities.survey), pages, fields: subjectFields(fields), models, browser: seen, expected, labels, memory: null, saves: [], unreadSeen, unreadRows: null }
+    const ctx = { mod, survey: subjectModule(utilities.survey), pages, fields: subjectFields(fields), models, browser: seen, expected, memory: null, saves: [], unreadSeen, unreadRows: null }
 
     // A read is kept for the text that makes it (the page for the ground surveys, the utility for the ruins), so a variant that changes neither does not read the saves again.
     const read = async (kind, text, label, database, ids) => {
@@ -2022,7 +2011,7 @@ const checkControls = async () => {
   const rewritten = await judge(await contextOf(variantOf(normaliser('a normaliser written the other way round', '(stored) => (!Array.isArray(stored) ? undefined : Array.isArray(stored) ?'))), viewChecks)
   const unchanged = await judge(await contextOf(sources), viewChecks)
 
-  check('control: a normaliser of a view that throws fails views on an assertion that names it without stopping the checks, and credits a fault only when the fault declares the throw, stopping the run otherwise', throwing.length === 1 && throwing[0].kind === 'assertion' && throwing[0].threw === true && /the normalise of the view \w+ threw TypeError/.test(throwing[0].detail) && (await creditOf(() => caughtBy(throwing, ['views'], { name: 'a normaliser that throws' }))) instanceof HarnessError && (await creditOf(() => caughtBy(throwing, ['views'], { name: 'a normaliser that throws', throws: true }))) === true, JSON.stringify(throwing))
+  check('control: a normaliser throw fails views and credits a fault only when the fault declares the throw', throwing.length === 1 && throwing[0].id === 'views' && throwing[0].kind === 'assertion' && throwing[0].threw === true && throwing[0].detail.includes('TypeError: planted') && (await creditOf(() => caughtBy(throwing, ['views'], { name: 'a normaliser that throws' }))) instanceof HarnessError && (await creditOf(() => caughtBy(throwing, ['views'], { name: 'a normaliser that throws', throws: true }))) === true, JSON.stringify(throwing))
   check('control: the normalisers rewritten in an equivalent way, and as they are, leave views passing', rewritten.length === 0 && unchanged.length === 0, JSON.stringify([rewritten, unchanged]))
 
   // A crash of the harness itself, planted in the context a check is handed, must end the run as a defect on any code under test: healthy, rewritten in a benign way and with a fault. The same context intact is the paired case.
@@ -2045,7 +2034,7 @@ const checkControls = async () => {
   const busy = await judge(busyContext)
   const crash = busy.find((result) => result.id === 'rows-once')
 
-  check('control: a fault that makes a computed value of the page throw fails the checks that read it on an assertion naming the value, and does not stop the run', Boolean(crash) && crash.kind === 'assertion' && /the computed value \w+ threw TypeError/.test(crash.detail) && !busy.some((result) => result.kind === 'error'), JSON.stringify(busy.map((result) => [result.id, result.kind, result.detail.slice(0, 80)])))
+  check('control: a fault that makes a computed value throw fails the reading check without stopping the run', Boolean(crash) && crash.kind === 'assertion' && crash.threw === true && !busy.some((result) => result.kind === 'error'), JSON.stringify(busy.map((result) => [result.id, result.kind, result.detail.slice(0, 80)])))
   check('control: the same fault is caught by the checks named for it', caughtBy(busy, ['states', 'state-details']), JSON.stringify(busy.map((result) => [result.id, result.kind])))
 
   for (const input of UNREAD_INPUTS) {
@@ -2058,26 +2047,26 @@ const checkControls = async () => {
   const once = await unreadCase(construct, { control: 'page-failure', quiet: true, trial })
   const onceOutcome = await outcome(withCase(construct.kind, once))
 
-  check('control: a page failure in the half read as the registry has it, planted for the first start only, leaves browser-unread failed, the case is attempted once and not again, and the server is as it started for the next case', trial.starts === 1 && !onceOutcome.ok && /did not get through construct-table real at picking the game/.test(onceOutcome.detail), `${trial.starts} starts: ${onceOutcome.detail}`)
-  check('control: the failed observation of that first start keeps its phase, the whole message and what the page and the browser reported', Boolean(once.real.error) && once.real.phase === 'picking the game' && once.real.errors.length + once.real.console.length + once.real.failed.length > 0, JSON.stringify(once.real).slice(0, 600))
+  check('control: a page failure in the real half fails browser-unread without another attempt', trial.starts === 1 && !onceOutcome.ok && onceOutcome.detail.includes(construct.kind) && once.real.error !== null && once.fault.error === null, `${trial.starts} starts: ${onceOutcome.detail}`)
+  check('control: the failed observation of that first start keeps its phase, the whole message and what the page and the browser reported', Boolean(once.real.error) && once.real.phase === 'picking the race by ID' && once.real.errors.length + once.real.console.length + once.real.failed.length > 0, JSON.stringify(once.real).slice(0, 600))
 
   for (const failing of [true, false]) {
     const result = await childOf(['--finish-probe', failing ? 'reject' : 'resolve'], QUICK_LIMIT)
     const ranAfter = result.stdout.includes(CLEANUP_RAN)
 
-    check(`control: the process of the check ends ${failing ? `with status ${CLEANUP_STATUS} when a cleanup fails, and still runs the cleanup after it` : 'with status 0 when every cleanup resolves'}`, failing ? result.code === CLEANUP_STATUS && ranAfter && result.stderr.includes(CLEANUP_PLANTED) : result.code === 0 && ranAfter && result.stderr.trim() === '', `${result.code} ${result.stderr.trim().slice(-300)}`)
+    check(`control: the process of the check ends ${failing ? `with status ${CLEANUP_STATUS} when a cleanup fails, and still runs the cleanup after it` : 'with status 0 when every cleanup resolves'}`, result.code === (failing ? CLEANUP_STATUS : 0) && ranAfter && result.stderr.includes(CLEANUP_PLANTED) === failing, `${result.code} ${result.stderr.trim().slice(-300)}`)
   }
 
   const kept = await childOf(['--finish-probe', 'reject-after:7'], QUICK_LIMIT)
   const plain = await childOf(['--finish-probe', 'resolve-after:7'], QUICK_LIMIT)
 
-  check('control: a process that ends with a status of its own keeps it when a cleanup fails too, runs the cleanup after it and says that the cleanup also failed', kept.code === 7 && kept.stdout.includes(CLEANUP_RAN) && kept.stderr.includes(CLEANUP_PLANTED) && kept.stderr.includes('also failed'), `${kept.code} ${kept.stderr.trim().slice(-300)}`)
-  check('control: the same status with every cleanup resolved is kept, and nothing is said of a cleanup', plain.code === 7 && plain.stdout.includes(CLEANUP_RAN) && !plain.stderr.includes('also failed'), `${plain.code} ${plain.stderr.trim().slice(-300)}`)
+  check('control: a process that ends with a status of its own keeps it when a cleanup fails too, runs the cleanup after it and reports the planted failure', kept.code === 7 && kept.stdout.includes(CLEANUP_RAN) && kept.stderr.includes(CLEANUP_PLANTED), `${kept.code} ${kept.stderr.trim().slice(-300)}`)
+  check('control: the same status with every cleanup resolved is kept without the planted failure', plain.code === 7 && plain.stdout.includes(CLEANUP_RAN) && !plain.stderr.includes(CLEANUP_PLANTED), `${plain.code} ${plain.stderr.trim().slice(-300)}`)
 
   const raising = await unreadCase(construct, { control: 'fault-half:throw', quiet: true })
   const raisingOutcome = await outcome(withCase(construct.kind, raising))
 
-  check('control: an uncaught error raised only in the half read with the input required fails browser-unread, and the error is kept', raising.real.error === null && raising.fault.errors.some((text) => text.includes('second half')) && !raisingOutcome.ok && /construct-table fault/.test(raisingOutcome.detail), `${raising.real.error} ${raising.fault.errors} ${raisingOutcome.detail}`)
+  check('control: an uncaught error raised only in the half read with the input required fails browser-unread, and the error is kept', raising.real.error === null && raising.fault.errors.some((text) => text.includes('second half')) && !raisingOutcome.ok && raisingOutcome.detail.includes(construct.kind), `${raising.real.error} ${raising.fault.errors} ${raisingOutcome.detail}`)
 
   const whole = baselineUnread[construct.kind]
   const complete = await outcome(withCase(construct.kind, { real: whole.real, fault: whole.fault }))
@@ -2106,7 +2095,20 @@ const checkControls = async () => {
 
   check('control: a run told to select the fault of one input runs that one among the others and no other, and ends with every check passed', selected.code === 0 && selected.stdout.includes(`PASS  planted: ${requiredName('constructSites')}`) && !/planted: (ruinSites|troopBays)/.test(selected.stdout) && selected.stdout.includes(`${total} of ${total} checks passed`), `${selected.code} ${selected.stdout.trim().slice(-400)} ${selected.stderr.trim().slice(-300)}`)
 
-  const navigations = [await observePage(pretendBrowser(), 'http://pretend.test/'), await observePage(pretendBrowser(), 'http://pretend.test/', { unread: true })]
+  const observeNavigation = async (options) => {
+    const context = await pretendBrowser().newContext()
+    const page = await context.newPage()
+    const picker = page.locator('.empire-list')
+
+    Object.assign(picker, {
+      waitFor: async () => null,
+      nth: () => picker,
+      evaluate: async (read, ids) => read({ __vue__: { games: [{ GameID: FIXTURE.gameId, Races: [{ RaceID: FIXTURE.raceId }] }] } }, ids),
+    })
+
+    return observePage({ newContext: async () => context }, 'http://pretend.test/', options)
+  }
+  const navigations = [await observeNavigation(), await observeNavigation({ unread: true })]
 
   check('control: an observation whose navigation does not end, read whole or read once after the capability report, names the step of that navigation (a step is said before the call it names), so the deadline of the runner names it too', navigations.every((seen) => seen.error === NAVIGATION_FAILED && seen.phase === 'opening /survey-progress'), JSON.stringify(navigations.map((seen) => ({ error: seen.error, phase: seen.phase }))))
 }

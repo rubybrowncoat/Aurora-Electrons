@@ -115,7 +115,7 @@ const isAvailable = (id) => (hasOwn(state.available, id) ? state.available[id] :
 const choice = () => ({ family: state.family, scale: state.scale })
 
 // A number that rises each time a face has loaded or a system face was looked up. A renderer that measures text keeps what it measured with the number it read, and measures again when it changes; reading it inside a computed property or a render makes that one depend on the load.
-export const fontRevision = () => state.revision
+const fontRevision = () => state.revision
 
 // The roots read in a render: the choice in force, resolved. Read inside a computed property, a render or a watcher, it makes that one depend on the choice, on what was found of the families and on the load of the bundled faces.
 export const fontRoles = (value = choice()) => {

@@ -1,0 +1,216 @@
+import { admitTopics, freezeContent } from './registration'
+
+export const LOGISTICS_TOPICS = admitTopics('logistics', [
+  {
+    id: 'logistics.fuel-balance',
+    title: 'Fuel balance per year',
+    subtitle: 'Compare yearly refinery and harvester fuel production against estimated fleet burn.',
+    cards: [
+      {
+        title: 'Production versus burn estimates',
+        body: 'Review combined yearly output from colony refineries and active harvesters against two ship-burn estimates: lifetime duty average and moving ships running at full power all year.',
+        detail: '[[ui:Lifetime average]] scales each class\'s full-power burn by each ship\'s distance travelled against its age at top speed; moving burn assumes every ship that moved in the last increment burns at full power all year. Harvester contribution counts only fuel that fits inside remaining tank room over one year.',
+      },
+    ],
+    terms: ['fuel-litres', 'sorium', 'estimated-output'],
+  },
+  {
+    id: 'logistics.burn',
+    title: 'Burn by class',
+    subtitle: 'Compare lifetime-average and full-power moving fuel burn across ship classes.',
+    cards: [
+      {
+        title: 'Burn series legend',
+        body: 'Compare the two burn bars per class using the series legend: [[ui:Lifetime average]] versus [[ui:Moving now, full power]].',
+        detail: 'The full-power figure is an upper bound: it assumes each moving ship burns at full power all year. Hover a bar to read its estimate in litres a year.',
+        anchor: 'logistics.burn.legend',
+      },
+    ],
+    terms: ['fuel-litres', 'estimated-output'],
+  },
+  {
+    id: 'logistics.refineries',
+    title: 'Colony fuel and refineries',
+    subtitle: 'See where refineries make fuel, how much Sorium remains, and how long stocks last.',
+    cards: [
+      {
+        title: 'Refinery output and Sorium runway',
+        body: 'Sort colonies by [[ui:Fuel]], [[ui:Refineries]], [[ui:Made / yr]], [[ui:Sorium (t)]], or [[ui:Sorium lasts]]; the icon beside a colony\'s name opens that colony in [[ui:Colony Outlook]].',
+        detail: 'Each whole refinery produces the racial fuel production rate per year multiplied by the colony\'s overall production modifier (governor and sector bonuses, species rate, economy, efficiency, radiation, stability, and political status), consuming one tonne of Sorium per 2,000 litres. Colonies appear when they hold at least one litre of fuel or any refineries.',
+        anchor: 'logistics.refineries.table',
+      },
+    ],
+    terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.tankers',
+    title: 'Tankers and fuel service',
+    subtitle: 'Separate total stored fuel from transferable surplus and keep local reserves per ship or class.',
+    cards: [
+      {
+        title: 'Fleet fuel totals bar',
+        body: 'Read combined stored fuel, eligible transferable surplus, how many ships can serve or are blocked, and empty tanker count above the table.',
+        anchor: 'logistics.tankers.totals',
+      },
+      {
+        title: 'Tanker service table',
+        body: 'Compare stored fuel, game class minimum, local reserve, transferable surplus, and service permission or block reason for every ship.',
+        detail: '[[ui:Stored fuel]] is all fuel currently aboard. [[ui:Eligible surplus]] is the whole litres above the larger of the class minimum and the local reserve, where a ship reserve record takes precedence over its class record. Service requires Tanker designation, an undamaged fuel transfer system, a transfer rate above zero, and fuel above the class minimum; ships with rates under 20,000 litres per hour are restricted to recipients of 20 hull spaces or smaller when a recipient is named. A ship without engines is a fixed service site with no range of its own, and ships that cannot serve always display a reason rather than zero.',
+        anchor: 'logistics.tankers.table',
+      },
+      {
+        title: 'Local fuel reserve records',
+        body: 'Click [[ui:New record]] to keep a local reserve for a ship or class, filter which scenarios apply, edit or clear saved records, or share records across campaign branches.',
+        detail: 'Local reserves are stored in scenario records without modifying the save. Leaving the field blank clears a reserve, while zero sets an explicit reserve of 0.',
+        anchor: 'logistics.tankers.reserves',
+      },
+    ],
+    terms: ['fuel-litres', 'estimated-output'],
+  },
+  {
+    id: 'logistics.harvesters',
+    title: 'Sorium harvesters',
+    subtitle: 'Compare yearly harvesting rates, tank fill time, deposit size, and obtainable fuel.',
+    cards: [
+      {
+        title: 'Horizon selector',
+        body: 'Choose how far ahead the Fits in column looks. The fuel it shows is limited by the free tank room and by the Sorium left in the gas giant.',
+        anchor: 'logistics.harvesters.horizon',
+      },
+      {
+        title: 'Harvester output and deposit table',
+        body: 'Compare working rate, fuel that fits over the chosen horizon, free tank room, fill time, deposit Sorium, and fuel donor role per harvester.',
+        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied.',
+        anchor: 'logistics.harvesters.table',
+      },
+    ],
+    terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.maintenance',
+    title: 'Maintenance locations',
+    subtitle: 'Spot colonies and supply-ship pools running short of maintenance supplies or capacity.',
+    cards: [
+      {
+        title: 'Show colonies without ships',
+        body: 'Toggle [[ui:Show colonies without ships]] to include idle maintenance facilities alongside active maintenance pools.',
+        anchor: 'logistics.maintenance.idle',
+      },
+      {
+        title: 'Pool table and row breakdown',
+        body: 'Inspect stocks, stock-only production, maintained tonnage against capacity, annual upkeep, net rate, and runway; click any row to inspect capacity sources, draw order, and ship demand.',
+        detail: 'Maintained ships draw one quarter of class cost per year, or full cost during overhaul. Commercial classes need no maintenance, and craft in a military hangar need none either, unless they are non-commercial supply ships. Ships draw at their location from the fullest colony stock first, then fullest supply ship with an undamaged cargo shuttle bay on either ship, then own stock. Where the tonnage is over capacity, every ship is still maintained, at a share equal to the capacity times the economic modifier over the maintained tonnage. Production uses whole facility units times four times racial maintenance rate times colony modifier; for supply gains including incoming minerals, see [[ui:Maintenance supplies with incoming minerals]].',
+        anchor: 'logistics.maintenance.table',
+      },
+    ],
+    terms: ['maintenance-supply', 'maintenance-capacity', 'maintenance-life', 'deployment-time', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.msp-supply',
+    title: 'Maintenance supplies with incoming minerals',
+    subtitle: 'Compare colony maintenance production when mined minerals, packets, and planned hauls arrive.',
+    cards: [
+      {
+        title: 'Delivery horizon selector',
+        body: 'Switch horizons in the header to set how many years of mining, packets, and freighter hauls count toward colony supply output and the pool breakdown above.',
+        anchor: 'logistics.msp-supply.horizon',
+      },
+      {
+        title: 'Colony output scenarios and deliveries',
+        body: 'Compare nominal capacity, stock-only output, and queue-idle or queue-active supply estimates; click a row to trace each incoming mineral source and excluded delivery.',
+        detail: 'Nominal production uses the weighted sum of maintenance facilities cut to a whole number; actual output also requires surface or orbital population. A colony\'s minerals are drawn in the game\'s order: industrial work first, then mass-driver exports of the stock above the reserve, then shipyard work, then maintenance supplies, which no reserve holds back. The queue-active figure has the industrial and shipyard queues draw what they still need as soon as stock allows; the queue-idle figure leaves both queues out. A colony gives a haul only what is left after its own demand. Each freighter serves one planned haul, in the planner\'s order. All mining on a body draws down the same deposit, and a colony keeps its own share of it, not the taxed or shipped civilian output.',
+        anchor: 'logistics.msp-supply.table',
+      },
+    ],
+    terms: ['maintenance-supply', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.supply-ships',
+    title: 'Supply ships',
+    subtitle: 'Review maintenance supply fleets and supplies held above their class minimums.',
+    cards: [
+      {
+        title: 'Supply fleet stocks',
+        body: 'Check each supply fleet location and supplies carried above class minimums; unlike [[ui:Maintenance locations]], which reports whole stocks, this table subtracts class minimums.',
+        anchor: 'logistics.supply-ships.table',
+      },
+    ],
+    terms: ['maintenance-supply'],
+  },
+  {
+    id: 'logistics.reserves',
+    title: 'Reserves and timed ledger: fuel and supplies',
+    subtitle: 'Simulate colony fuel and maintenance supply levels day by day against reserves and planned withdrawals.',
+    cards: [
+      {
+        title: 'Daily simulation, minimums, and records',
+        body: 'Pick horizons and active scenarios, add reserve or timed withdrawal records per colony, and expand rows to spot the day a withdrawal runs short against held reserves.',
+        detail: 'Game minimums track saved mineral reserves (fuel and supplies have none). Class minimums show reference stock retained by fuel tankers or supply ships. Local player reserves are app-stored scenario records that issue no game orders. Each day runs deliveries first, then withdrawals in scenario name order (only drawing above reserve), then refinery Sorium and maintenance mineral consumption. After the save changes, a record applies to a colony only once the colony is confirmed to be the same one.',
+      },
+    ],
+    terms: ['fuel-litres', 'maintenance-supply', 'estimated-output'],
+  },
+  {
+    id: 'logistics.empire-summary',
+    title: 'Empire summary',
+    subtitle: 'Read each colony\'s maintenance, fuel and services as the game\'s empire logistics list gives them, with warnings in colour.',
+    cards: [
+      {
+        title: 'Column sort order',
+        body: 'Use [[ui:Order by]] to choose which logistics column sorts the summary descending, keeping unknown figures at the bottom and equal figures in save storage order.',
+        anchor: 'logistics.empire-summary.order',
+      },
+      {
+        title: 'Logistics metrics and service flags',
+        body: 'Inspect capacity, orbital capacity, tonnage, annual need, stocks, production rates, and refuel, resupply, or ordnance services per colony.',
+        detail: 'The table lists every colony with capacity, tonnage, maintenance or fuel stock, maintenance or fuel production, any service, or an unknown figure. Capacity is the maintenance facilities, fractions included, times the racial capacity, the colony\'s modifiers and the economic modifier. Tonnage and annual need count only the ships exactly at the colony\'s body, not the grouped locations that [[ui:Maintenance locations]] lists. Production counts whole facilities and whole refineries, as the [[ui:Fuel]] and [[ui:Maintenance supplies]] tabs do. Those tabs differ where production is turned off, Sorium has run out, minerals are short or the colony has no people. Amber marks tonnage above capacity including orbital or active supply production below annual need; red marks maintenance supply or fuel production switched off despite capacity. Yes marks a refuelling point (a spaceport or refuelling station), a resupply point (a maintenance facility, a cargo shuttle station, a spaceport or a ship with maintenance modules near the colony) or an ordnance transfer point (a spaceport or ordnance transfer station).',
+        anchor: 'logistics.empire-summary.table',
+      },
+    ],
+    terms: ['maintenance-capacity', 'maintenance-supply', 'fuel-litres', 'estimated-output'],
+  },
+  {
+    id: 'logistics.fleet-stations',
+    title: 'Fleet stations and supply bases',
+    subtitle: 'Compare fleet positions against noted stations and supply bases with checklists of game actions.',
+    cards: [
+      {
+        title: 'Create station notes',
+        body: 'Click [[ui:New note]] to record a fleet\'s station (none, a body or a waypoint), an optional colony as its supply base and a note. The note is kept for this branch unless it is shared with every branch of the campaign.',
+        anchor: 'logistics.fleet-stations.new',
+      },
+      {
+        title: 'Show fleets without a note',
+        body: 'Toggle [[ui:Show fleets without a note]] to inspect noted fleets alone or include every fleet in the save.',
+        anchor: 'logistics.fleet-stations.show-all',
+      },
+      {
+        title: 'Station checks, following, and checklists',
+        body: 'Check whether each fleet is at its station and at its supply base, and expand a row to compare the note with where the fleet is now, its saved move orders and the steps to set in the game.',
+        detail: 'A note gives no order in the game. It applies only once the save or the player confirms that the fleet, the station and the base are the ones it named, so a reused ID never picks up a note unasked. A fleet in orbit of its station body stays on station as the body moves. A fleet that only sits at the station\'s coordinates, within the game\'s tolerance, counts as on station too but does not move with the body.',
+        anchor: 'logistics.fleet-stations.table',
+      },
+    ],
+    terms: ['deployment-time'],
+  },
+])
+
+export const LOGISTICS_ANCHORS = freezeContent({
+  'logistics.burn.legend': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab.' },
+  'logistics.refineries.table': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab.' },
+  'logistics.tankers.totals': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab once tanker data loads.' },
+  'logistics.tankers.table': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab once tanker data loads.' },
+  'logistics.tankers.reserves': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab once tanker data loads.' },
+  'logistics.harvesters.horizon': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
+  'logistics.harvesters.table': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
+  'logistics.maintenance.idle': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
+  'logistics.maintenance.table': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
+  'logistics.msp-supply.horizon': { component: 'components/logistics/MspSupply.vue', reason: 'Shown on the Maintenance supplies tab.' },
+  'logistics.msp-supply.table': { component: 'components/logistics/MspSupply.vue', reason: 'Shown on the Maintenance supplies tab once incoming minerals load.' },
+  'logistics.supply-ships.table': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab when supply fleets exist.' },
+  'logistics.empire-summary.order': { component: 'components/logistics/EmpireSummary.vue', reason: 'Shown on the Empire summary tab.' },
+  'logistics.empire-summary.table': { component: 'components/logistics/EmpireSummary.vue', reason: 'Shown on the Empire summary tab when colonies have summary rows.' },
+  'logistics.fleet-stations.new': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
+  'logistics.fleet-stations.show-all': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
+  'logistics.fleet-stations.table': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
+})

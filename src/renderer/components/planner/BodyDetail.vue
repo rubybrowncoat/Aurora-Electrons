@@ -7,11 +7,12 @@
     <div class="d-flex align-center flex-wrap mb-3">
       <span class="caption text--secondary mr-3">Species</span>
       <v-btn-toggle :value="shown.species.SpeciesID" mandatory dense @change="(id) => $emit('species', id)">
-        <v-btn v-for="evaluation in speciesOptions" :key="evaluation.species.SpeciesID" :value="evaluation.species.SpeciesID" small>
+        <v-btn v-for="evaluation in speciesOptions" :key="evaluation.species.SpeciesID" :value="evaluation.species.SpeciesID" small :aria-label="evaluation.species.SpeciesID === item.best.species.SpeciesID && item.best.strategy !== 'none' ? `${evaluation.species.SpeciesName}, best for the goal` : null">
           {{ evaluation.species.SpeciesName }}
-          <v-icon v-if="evaluation.species.SpeciesID === item.best.species.SpeciesID && item.best.strategy !== 'none'" x-small right title="Best for the goal">mdi-star</v-icon>
+          <v-icon v-if="evaluation.species.SpeciesID === item.best.species.SpeciesID && item.best.strategy !== 'none'" x-small right>mdi-star</v-icon>
         </v-btn>
       </v-btn-toggle>
+      <help-marker v-if="item.best.strategy !== 'none'" subject="Best for the goal" text="The species marked with a star is the best for the goal." />
       <v-chip v-if="assessment.cost.colonisable" small label class="ml-3" :color="tone(outcome.color)" outlined>{{ plan ? `Terraformed: ${outcome.label}` : outcome.label }}</v-chip>
       <span v-if="assessment.cost.colonisable" class="caption text--secondary ml-2">{{ outcome.description }}</span>
     </div>
@@ -27,7 +28,7 @@
           <div class="headline" data-detail="cost">
             <template v-if="plan"><span class="text--secondary">{{ cost(assessment.cost.worst) }}</span> → {{ cost(assessment.after.worst) }}</template>
             <template v-else>{{ cost(assessment.cost.worst) }}</template>
-            <span v-if="assessment.gravityClass" class="caption" :title="gravityText(assessment.gravityClass)" data-detail="gravity-class">{{ assessment.gravityClass }}</span>
+            <help-tooltip v-if="assessment.gravityClass" :text="gravityText(assessment.gravityClass)" dedicated><template #activator="{ on, attrs }"><span class="caption" data-detail="gravity-class" v-bind="attrs" v-on="on">{{ assessment.gravityClass }}</span></template></help-tooltip>
           </div>
           <div class="caption text--secondary">
             Now {{ cost(assessment.cost.current) }}<template v-if="swing(assessment.cost)"> · periapsis {{ cost(assessment.cost.periapsis) }} · apoapsis {{ cost(assessment.cost.apoapsis) }}</template><template v-if="rules.ColonizationSkill !== 1"> · skill ×{{ rules.ColonizationSkill }}</template>
@@ -56,7 +57,7 @@
           <template v-if="why">
             <div class="why-line"><span>People</span><span>{{ why.people }}</span></div>
             <div class="why-line"><span>Deposits</span><span>{{ why.mining }}</span></div>
-            <div class="why-line why-total"><span>Prize for the goal</span><span>{{ why.prize }}</span></div>
+            <div class="why-line why-total"><span>Goal score</span><span>{{ why.prize }}</span></div>
             <div class="why-line"><span>× colony cost {{ cost(shown.raw) }}</span><span>{{ why.cost }}</span></div>
             <div class="why-line"><span>× {{ time(shown.years, shown.yearsBasis) }} to terraform</span><span>{{ why.time }}</span></div>
             <div class="why-line"><span>× {{ distanceText }}</span><span>{{ why.distance }}</span></div>
@@ -80,12 +81,9 @@
                   Set {{ step.label }} to
                   <span class="target-value">
                     {{ round(step.set, 3) }}
-                    <v-tooltip top>
-                      <template #activator="{ on, attrs }">
-                        <v-btn icon x-small class="target-copy-btn" v-bind="attrs" v-on="on" @click.stop="copy(step.set)"><v-icon x-small>mdi-content-copy</v-icon></v-btn>
-                      </template>
-                      <span>Copy value</span>
-                    </v-tooltip>
+                    <help-tooltip prose="Copy value">
+                      <template #activator="{ on, attrs }"><v-btn icon x-small class="target-copy-btn" aria-label="Copy target atmosphere" v-bind="attrs" v-on="on" @click.stop="copy(step.set)"><v-icon x-small>mdi-content-copy</v-icon></v-btn></template>
+                    </help-tooltip>
                   </span>
                   maximum atm.
                 </v-list-item-title>
@@ -119,11 +117,11 @@
                 <td>{{ row.title }}<div v-if="row.change" class="caption text--secondary">{{ row.change }}</div></td>
                 <td class="text-right text-no-wrap">{{ row.cost }}<provenance-mark :result="row.result" /></td>
                 <td>
-                  <v-chip v-for="entry in row.limiting" :key="entry.key" x-small label outlined class="mr-1 my-1" :title="entry.title" data-limits="limiting"><v-icon v-if="entry.fixed" x-small left>mdi-lock-outline</v-icon>{{ entry.text }}</v-chip>
+                  <help-tooltip v-for="entry in row.limiting" :key="entry.key" :text="entry.title" data-limits="limiting" dedicated><template #activator="{ on, attrs }"><v-chip x-small label outlined class="mr-1 my-1" v-bind="attrs" v-on="on"><v-icon v-if="entry.fixed" x-small left>mdi-lock-outline</v-icon>{{ entry.text }}</v-chip></template></help-tooltip>
                   <span v-if="!row.limiting.length" class="text--secondary">None</span>
                 </td>
                 <td>
-                  <v-chip v-for="entry in row.next" :key="entry.key" x-small label outlined class="mr-1 my-1" :title="entry.title" data-limits="next"><v-icon v-if="entry.fixed" x-small left>mdi-lock-outline</v-icon>{{ entry.text }}</v-chip>
+                  <help-tooltip v-for="entry in row.next" :key="entry.key" :text="entry.title" data-limits="next" dedicated><template #activator="{ on, attrs }"><v-chip x-small label outlined class="mr-1 my-1" v-bind="attrs" v-on="on"><v-icon v-if="entry.fixed" x-small left>mdi-lock-outline</v-icon>{{ entry.text }}</v-chip></template></help-tooltip>
                   <span v-if="!row.next.length" class="text--secondary">None</span>
                 </td>
               </tr>
@@ -185,6 +183,8 @@
 </template>
 
 <script>
+import HelpMarker from '../help/HelpMarker.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { activeAppearance, toneColor } from '../../utilities/appearance'
@@ -215,7 +215,7 @@ const temperatureRange = (from, to) => rangeText(from, to, { format: (kelvin) =>
 
 export default {
   name: 'BodyDetail',
-  components: { PageLink, ProvenanceMark },
+  components: { HelpMarker, HelpTooltip, PageLink, ProvenanceMark },
   props: {
     item: { type: Object, required: true },
     shown: { type: Object, required: true },

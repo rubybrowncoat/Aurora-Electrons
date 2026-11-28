@@ -4,6 +4,7 @@
       <span>Desired routes</span>
       <v-chip v-if="read && !read.error && !repositoryError && scope" small data-desire-count><span><span data-desire-count-number>{{ rows.length }}</span> {{ rows.length === 1 ? 'route' : 'routes' }}</span></v-chip>
     </div>
+    <section-guide topic="hauling.desired" />
     <div v-if="state.loading || state.failed" class="px-4 py-2" data-desire-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
@@ -15,7 +16,7 @@
     </div>
     <div v-else-if="!scope" class="px-4 py-2 caption text--secondary" data-desire-waiting>The campaign of this save is not settled yet, so desired routes wait for it.</div>
     <template v-else>
-      <div class="px-4 py-2">
+      <div v-guide-anchor="'hauling.desired.actions'" class="px-4 py-2">
         <v-btn v-if="!draft.open" small depressed color="primary" :disabled="busy" data-desire-new @click="startNew">New desired route</v-btn>
       </div>
 
@@ -44,7 +45,7 @@
       </div>
       <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-desire-message>{{ message }}</v-alert>
 
-      <v-data-table :headers="headers" :items="rows" item-key="key" disable-sort :items-per-page.sync="desiresTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No desired route is kept." class="route-desires__table" data-desire-table>
+      <v-data-table v-guide-anchor="'hauling.desired.table'" :headers="headers" :items="rows" item-key="key" disable-sort :items-per-page.sync="desiresTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No desired route is kept." class="route-desires__table" data-desire-table>
         <template #[`item.nameText`]="{ item }">
           <div class="py-1" :data-desire-row="item.key">
             <div class="font-weight-medium" data-desire-name-text>{{ item.entry.name }}</div>
@@ -84,12 +85,14 @@
         </template>
       </v-data-table>
       <div v-for="note in read.notes" :key="note.uuid" class="px-4 py-1 caption text--secondary" data-desire-note-unlisted>{{ note.reason }}</div>
-      <div class="panel-foot caption text--secondary">Use it to decide which wanted routes still need a fleet added or more capacity. A desired route is the player's own record and gives the game no order. It is never derived from stock, reserves or production, and it changes nothing in the observed routes. Capacity counts what the capable fleets of the observed routes that carry the cargo between the two colonies deliver to the second colony. An unknown cycle is shown as not known, never as uncovered.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-desire-note><ui-prose text="Desired routes are local records that issue no game orders. An unknown cycle is shown as [[ui:Not known]], never as [[ui:No capable active fleet]]." /></div>
     </template>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
@@ -104,7 +107,7 @@ const NO_COVER = Object.freeze({ state: 'unknown', reason: 'the saved orders are
 // The desired routes of the player as local records (utilities/route-desires.js), each set against the observed routes. `read` is what the host's `desireRead` gives, `covers` the host's desires with their coverage (`coverDesires`); the read behind them is the host's, with its own loading, failure and Retry.
 export default {
   name: 'RouteDesires',
-  components: { LoadState },
+  components: { LoadState, SectionGuide, UiProse },
   mixins: [
     persistedView({
       desiresTable: tableView('haulingRouteDesiresTable', { itemsPerPage: 10, itemsPerPageOptions: PAGE_SIZES }),

@@ -6,7 +6,7 @@ import { STATUS, envelope, getRule, isAvailable, ofRule, registerRule, unavailab
 // The Designed page's component tables: which columns each research category shows, the figures derived from a component's stored values, and the tags a name carries. Columns are { text, value, numeric, format(item, f), note?(item, f), title?(item, f), none?(item), hint?, perHS?, compareOnly?, better?, skipZero?, showZero?, needs?, rule? }: `value` is the item key the table sorts by, `format` the cell's text and `note` a second line under it, `title` a tooltip, `none` marks a cell that reads "—" because the design has no such figure, `perHS` a column the table shows only when the page's per-hull-space toggle is on (Compare always has it), `compareOnly` a figure only Compare shows, `better` the side of the figure that is the better one (`'high'` or `'low'`, left out when neither is), `skipZero` that a zero is no value, so it takes no part in best and worst, `showZero` that a zero is a figure and reads 0, `needs` the other item keys the cell's text reads (a missing one makes the cell unknown), and `rule` the registered rule of a conversion the whole column makes, which its header marks. A cell whose figure or input is not stored reads "—" with an unavailable mark, which tells it from a design that has none. `f` is `{ count }`, the page's number formatter.
 
 export const TONS_PER_HULL_SPACE = 50
-export const TONS_PER_MSP = 2.5
+const TONS_PER_MSP = 2.5
 const KELVIN_TO_CELSIUS = 273
 
 export const HIGH = 'high'
@@ -26,7 +26,7 @@ const COMMERCIAL_JUMP_FUNCTION = 2
 
 const PROTOTYPES = { 1: 'Prototype', 2: 'Future prototype', 3: 'Research prototype' }
 
-const DESIGNED_VERSIONS = ['3.2.x']
+const DESIGNED_VERSIONS = ['3.3.x']
 const STORED = 'designedTech.stored'
 const MEASURE = 'designedTech.measure'
 const PER_SPACE = 'designedTech.perSpace'
@@ -87,7 +87,7 @@ registerRule({
   units: 'classes, ships, mounted per ship',
   verification: 'confirmed',
   structure: ['FCT_ClassComponent.ComponentID, ClassID, NumComponent', 'FCT_ShipClass.ClassName, Obsolete', 'FCT_Ship.ShipClassID, Destroyed'],
-  note: 'Per design: the classes of the race that mount it, how many it mounts per ship and the ships of each class still in service. A design on no class is a known 0 classes and 0 ships; a class mount without its count is not counted and is named as missing.',
+  note: 'Per design: the classes of the race that mount it, how many each mounts per ship and the ships of each class still in service. A design on no class is a known 0 classes and 0 ships; a class mount with no design or no class cannot be given to a design, so it is listed as missing and the counts are unknown.',
 })
 
 registerRule({
@@ -201,7 +201,7 @@ registerRule({
 
 registerRule({
   id: 'designedTech.reload',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'min or h',
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.RateOfFire'],
@@ -219,11 +219,11 @@ registerRule({
 
 registerRule({
   id: COMPARE_VERDICT,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'designs ranked',
   verification: 'confirmed',
   structure: ['the figures of the designs picked'],
-  note: 'The best and worst of a figure among the designs picked, which only designs of one component type can give. A design with no figure takes no part and is named as missing; with fewer than two figures there is no verdict.',
+  note: 'The [[ui:Best]] and [[ui:Worst]] of a figure among the designs picked, which only designs of one component type can give. A design with no figure takes no part and is named as missing; with fewer than two figures there is no verdict.',
 })
 
 const INPUT_NAMES = {
@@ -369,15 +369,17 @@ const materialsTitle = (item, f) => {
   return parts.length ? `Materials: ${parts.join(', ')}` : ''
 }
 
+const costCompareHint = 'Build points.'
+
 const sizeCostCrewHTK = [
   column('Size (t)', 'Size', (item, f) => f.count(item.Size * TONS_PER_HULL_SPACE, 2), { better: LOW, rule: TONNAGE, hint: 'Tons. One hull space is 50 tons.' }),
-  column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle, hint: 'Build points. Hover a cost for its materials.' }),
+  column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle, hint: 'Build points. Hover a cost for its materials.', compareHint: costCompareHint }),
   plain('Crew', 'Crew', 0, { better: LOW }),
-  plain('HTK', 'HTK', 0, { better: HIGH, hint: 'Hits to kill. A hit of at least this much damage destroys the component and spends that much of itself on it; a smaller hit destroys it with a chance of damage / HTK and goes no further. At 0 or 1 any hit destroys it, and at 0 the whole hit carries on to the next component.' }),
+  plain('HTK', 'HTK', 0, { better: HIGH, hint: 'Hits to kill. A hit of at least this much damage destroys the component and spends that much of itself on it; a smaller hit destroys it with a chance of damage / [[ui:HTK]] and goes no further. At 0 or 1 any hit destroys it, and at 0 the whole hit carries on to the next component.' }),
 ]
 
 const activeSensorColumns = [
-  column('Range (mKm)', 'MaxSensorRange', (item, f) => f.count(item.MaxSensorRange / 1e6, 2), { better: HIGH, rule: UNIT_CONVERSION, hint: 'Against a target of Resolution × 50 tons or larger. A smaller target is seen at a shorter range.' }),
+  column('Range (mKm)', 'MaxSensorRange', (item, f) => f.count(item.MaxSensorRange / 1e6, 2), { better: HIGH, rule: UNIT_CONVERSION, hint: 'Against a target of [[ui:Resolution]] × 50 tons or larger. A smaller target is seen at a shorter range.' }),
   plain('Resolution', 'Resolution'),
   plain('Strength', 'ComponentValue', 2, { better: HIGH, hint: 'The sensor strength of the whole component, its strength per hull space times its size.' }),
   perSpace('Strength / HS', 'MeasurePerHS', 2, 'Sensor strength per hull space: the strength of the sensor tech, the same at every size.'),
@@ -507,7 +509,7 @@ export const categoryColumnsMap = {
       compareValue: (item) => (item.HangarReloadOnly ? item.HangarReload * 60 : item.RateOfFire),
       needs: ['HangarReloadOnly'],
       note: (item, f) => (item.HangarReloadOnly ? 'Hangar only' : item.RateOfFire >= 60 ? `${f.count(item.RateOfFire)} s` : ''),
-      hint: 'A launcher marked hangar only reloads in a hangar deck.',
+      hint: 'A launcher marked [[ui:Hangar only]] reloads in a hangar deck.',
     }),
     ...sizeCostCrewHTK,
   ],
@@ -531,7 +533,7 @@ export const categoryColumnsMap = {
     column('ATG', 'ATG', (item, f) => `+${f.count((item.ATG - 1) * 100)}%`, { better: HIGH, rule: UNIT_CONVERSION, none: (item) => !(item.ATG > 1), hint: 'Active terminal guidance, shown as its bonus over 1.' }),
     { text: 'Retargeting', value: 'Retargeting', numeric: false, format: () => 'Yes', none: (item) => !item.Retargeting },
     missileValue('Radiation', 'RadDamage'),
-    column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle }),
+    column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle, compareHint: costCompareHint }),
     { text: 'Second stage', value: 'SecondStage', numeric: false, needs: ['SecondStageID', 'SecondStage'], gaps: (item) => (isKnownNumber(item.SecondStageID) ? [] : [inputName('SecondStageID')]), format: (item) => item.SecondStage, none: (item) => !item.SecondStageID },
   ],
   47: [
@@ -566,7 +568,7 @@ export const categoryColumnsMap = {
     perCost('Power / BP', 'MeasurePerCost', 'Missile engine power per build point.'),
     fuelPerPower,
     column('Size (MSP)', 'Size', unit('Size', 2), { better: LOW, rule: TONNAGE, note: (item, f) => `${f.count(item.Size * TONS_PER_MSP, 2)} t` }),
-    column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle, hint: 'Build points. Hover a cost for its materials.' }),
+    column('Cost', 'Cost', unit('Cost', 2), { better: LOW, title: materialsTitle, hint: 'Build points. Hover a cost for its materials.', compareHint: costCompareHint }),
   ],
   11: [...measureColumns('Capacity'), ...sizeCostCrewHTK],
   31: [...measureColumns('Capacity'), ...sizeCostCrewHTK],
@@ -579,26 +581,26 @@ export const columnsFor = (categoryId) => [nameColumn, ...(categoryColumnsMap[ca
 // What the rules say under a category's table, besides the general line.
 const CATEGORY_NOTES = {
   1: 'A ship\'s armour takes its armour volume divided by the strength of the armour, in hull spaces, so strength per hull space is the strength itself and strength per BP is how much armour a build point buys.',
-  13: 'An active sensor sees a target of Resolution × 50 tons or larger out to its range; a smaller one only closer in. Strength is the sensor tech\'s strength per hull space times the size, so strength per hull space is the same at every size of one tech. Range grows with the square root of strength, so range per hull space is not shown; a lower resolution sees smaller targets and a higher one holds its range on larger ones, so neither is better. Strength per BP prices the ECCM a design carries; under the current design rule electronic hardening adds nothing, and a design stored under an older rule shows the cost it was stored with.',
-  24: 'A missile fire control has twice the range of an active sensor of the same strength and size. Its range is for a target of Resolution × 50 tons or larger. Strength per hull space and per BP are worked out as for an active sensor, and resolution has no better side.',
-  34: 'A passive sensor sees a signature out to √(sensitivity × signature) × 250,000 km. Sensitivity is the sensor tech\'s sensitivity per hull space times the size, so sensitivity per hull space is the same at every size of one tech. Range grows with the square root of sensitivity, so range per hull space is not shown. Sensitivity per BP is the sensitivity over the stored cost of the sensor: under the current design rule electronic hardening does not raise it, and a design stored under an older rule shows the cost it was stored with.',
-  14: 'A passive sensor sees a signature out to √(sensitivity × signature) × 250,000 km. Sensitivity is the sensor tech\'s sensitivity per hull space times the size, so sensitivity per hull space is the same at every size of one tech. Range grows with the square root of sensitivity, so range per hull space is not shown. Sensitivity per BP is the sensitivity over the stored cost of the sensor: under the current design rule electronic hardening does not raise it, and a design stored under an older rule shows the cost it was stored with.',
+  13: 'An active sensor sees a target of [[ui:Resolution]] × 50 tons or larger out to its range; a smaller one only closer in. [[ui:Strength]] is the sensor tech\'s strength per hull space times the size, so strength per hull space is the same at every size of one tech. Range grows with the square root of strength, so range per hull space is not shown; a lower resolution sees smaller targets and a higher one holds its range on larger ones, so neither is better. Strength per BP prices the ECCM a design carries; under the current design rule electronic hardening adds nothing, and a design stored under an older rule shows the cost it was stored with.',
+  24: 'A missile fire control has twice the range of an active sensor of the same strength and size. Its range is for a target of [[ui:Resolution]] × 50 tons or larger. Strength per hull space and per BP are worked out as for an active sensor, and resolution has no better side.',
+  34: 'A passive sensor sees a signature out to √(sensitivity × signature) × 250,000 km. [[ui:Sensitivity]] is the sensor tech\'s sensitivity per hull space times the size, so sensitivity per hull space is the same at every size of one tech. Range grows with the square root of sensitivity, so range per hull space is not shown. Sensitivity per BP is the sensitivity over the stored cost of the sensor: under the current design rule electronic hardening does not raise it, and a design stored under an older rule shows the cost it was stored with.',
+  14: 'A passive sensor sees a signature out to √(sensitivity × signature) × 250,000 km. [[ui:Sensitivity]] is the sensor tech\'s sensitivity per hull space times the size, so sensitivity per hull space is the same at every size of one tech. Range grows with the square root of sensitivity, so range per hull space is not shown. Sensitivity per BP is the sensitivity over the stored cost of the sensor: under the current design rule electronic hardening does not raise it, and a design stored under an older rule shows the cost it was stored with.',
   7: 'Engine power is the engine tech times its size times its thrust modifier, so power per hull space is the tech and the thrust modifier together. The explosion chance is 10% per point of thrust modifier, and the largest explosion is a quarter of its power. An engine\'s cost is half its power, less with a thrust modifier under 1 and more with thermal signature reduction, so power per BP shows what a design pays for those. Fuel per engine-power-hour rises with the thrust modifier and falls as the engine grows.',
   5: 'Power per hull space is the power output over the size in hull spaces. A designed reactor\'s output is its tech times its size times √size times its boost, so a larger reactor gives more per hull space. Its cost is three times its output, so power per BP would not tell designed reactors apart and is not shown.',
   42: 'Capacity per hull space is the magazine capacity over its size in hull spaces. A magazine gives up capacity to its internal armour, which also adds cost; capacity per BP prices that.',
   22: 'A jump drive is commercial only if it is built as a commercial drive; any other kind is commercial when it is not a military system. Capacity per hull space is the ship size the drive jumps per hull space of drive (the game\'s max ship size against drive size ratio). A drive\'s size grows more slowly than the ship it moves, so larger drives give more per hull space.',
-  4: 'Total range is the first stage plus the second stage\'s own range; a second stage that has a stage of its own is not followed further. A missile is 2.5 tons per MSP. A missile or species is not mounted on a class, so it has no Used on figures. Warhead is the strength of all a missile\'s warheads together, so warhead per MSP and per BP rate the damage a missile carries by the magazine space and the cost it takes. A ship decoy\'s warhead is a signature, not damage, and has no such figure. The hit chance scenarios below the table set the missiles against a target speed, a missile jammer and a tactical modifier.',
+  4: '[[ui:Total range (mKm)]] is the first stage plus the second stage\'s own range; a second stage that has a stage of its own is not followed further. A missile is 2.5 tons per MSP. A missile or species is not mounted on a class, so it has no Used on figures. [[ui:Warhead]] is the strength of all a missile\'s warheads together, so warhead per MSP and per BP rate the damage a missile carries by the magazine space and the cost it takes. A ship decoy\'s warhead is a signature, not damage, and has no such figure. The hit chance scenarios below the table set the missiles against a target speed, a missile jammer and a tactical modifier.',
   47: 'A species lives within its ideal value plus or minus its deviation, which is the range shown under each figure. Temperatures are in °C, which is the Kelvin value minus 273. A species has no better side in any figure.',
   43: 'Shots per hull space counts the whole mount: the cannon, its turret, its fire control and its sensor.',
   41: 'A cloak rating is the share of a ship\'s signature that still shows under the cloak, so 0.07 hides 93% of it and a lower rating is better. Ship size per hull space is the cloak tech\'s efficiency; a device\'s cost grows with the square of its size.',
   3: 'A launcher\'s size is the missile size it takes times its size modifier, so missile size per hull space is one over that modifier. A box launcher (a modifier under 0.3) reloads only in a hangar deck. The largest missile a launcher takes has no better side: it is the missile the launcher is meant to fire.',
   51: 'A decoy launcher is sized as a box launcher, a tenth of a hull space per unit of decoy size, so decoy size per hull space is 10. The largest decoy it takes has no better side.',
-  12: 'A shield generator\'s strength is the tech times its size times √(size ÷ 10), so strength per hull space rises with size. Its cost is its strength plus its recharge rate, so strength per BP prices the recharge too. Per second is strength over recharge time.',
+  12: 'A shield generator\'s strength is the tech times its size times √(size ÷ 10), so strength per hull space rises with size. Its cost is its strength plus its recharge rate, so strength per BP prices the recharge too. [[ui:Per second]] is strength over recharge time.',
   48: 'A missile engine is sized in MSP (2.5 tons each), not hull spaces. Its power is the engine tech times its size times its thrust modifier, and its cost is half its power (less with a thrust modifier under 1).',
-  30: 'Output is the survey points a sensor gathers each hour.',
-  11: 'Capacity is in the unit each design names under it: litres of fuel, MSP of maintenance supplies, litres or MSP an hour for a transfer system, damage control. A design with no such figure shows —. Compare ranks designs only against designs of the same component type, so a fuel tank is never set against a transfer system.',
-  31: 'Capacity is in the unit each design names under it: tons of cargo, colonists or passengers, tons of craft for a hangar deck. A design with no such figure shows —. Compare ranks designs only against designs of the same component type.',
-  32: 'Capacity is the tons of troops a bay carries.',
+  30: '[[ui:Output]] is the survey points a sensor gathers each hour.',
+  11: '[[ui:Capacity]] is in the unit each design names under it: litres of fuel, MSP of maintenance supplies, litres or MSP an hour for a transfer system, damage control. A design with no such figure shows —. Compare ranks designs only against designs of the same component type, so a fuel tank is never set against a transfer system.',
+  31: '[[ui:Capacity]] is in the unit each design names under it: tons of cargo, colonists or passengers, tons of craft for a hangar deck. A design with no such figure shows —. Compare ranks designs only against designs of the same component type.',
+  32: '[[ui:Capacity]] is the tons of troops a bay carries.',
 }
 
 const BEAM_NOTE = 'A beam weapon\'s range is its fixed maximum when it has one, and otherwise its damage times its range modifier. It fires every ⌈power ÷ capacitor recharge⌉ steps of 5 seconds, or every step when it needs no power. Damage per hull space counts one firing. Damage per second is a firing\'s damage over the seconds between firings, at point-blank range, and is rated per hull space and per BP. The power a firing takes and the capacitor recharge have no better side: they are what the weapon pays for its damage.'
@@ -606,7 +608,7 @@ const GAUSS_NOTE = 'A gauss cannon fires its shots every 5 seconds. Its range is
 
 export const categoryNote = (categoryId) => (categoryId === 39 ? GAUSS_NOTE : BEAM_CATEGORY_IDS.includes(categoryId) ? BEAM_NOTE : CATEGORY_NOTES[categoryId] || '')
 
-export const isCommercial = (item) => (item.ComponentTypeID === JUMP_DRIVE_TYPE_ID ? item.SpecialFunction === COMMERCIAL_JUMP_FUNCTION : !item.MilitarySystem)
+const isCommercial = (item) => (item.ComponentTypeID === JUMP_DRIVE_TYPE_ID ? item.SpecialFunction === COMMERCIAL_JUMP_FUNCTION : !item.MilitarySystem)
 
 // Every component read from the save, with the figures its category derives from the stored values.
 export const augmentComponent = (component) => {
@@ -687,7 +689,7 @@ export const augmentSpecies = (species) => {
 }
 
 // Whether a component can be mounted on a class, which a missile type or a species cannot.
-export const isMountable = (item) => item.CategoryID !== MISSILE_CATEGORY_ID && item.CategoryID !== SPECIES_CATEGORY_ID
+const isMountable = (item) => item.CategoryID !== MISSILE_CATEGORY_ID && item.CategoryID !== SPECIES_CATEGORY_ID
 
 // What marks a design beyond its kind. Every ship component is military or commercial: the name's second line names only a commercial one, as the row's icon tells them apart, and `role` names a military one too.
 export const tagsOf = (item, { role = false } = {}) => {
@@ -888,7 +890,7 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
   const obsoleteNote = `Filters ignored · marked obsolete by the race${obsoleteKnown.length < total ? `; ${f.count(total - obsoleteKnown.length)} without a flag` : ''}`
 
   if (!mountable) {
-    const never = (rule) => unavailable({ rule, missing: ['a missile type or a species is never mounted on a class'] })
+    const never = (rule) => unavailable({ rule })
 
     return [designsTile, { label: 'In use', result: never('designedTech.inUse'), note: 'Not mounted on a class' }, { label: 'Unused', result: never('designedTech.unused'), note: 'Not mounted on a class' }, { label: 'Obsolete', result: obsolete, note: obsoleteNote }]
   }
@@ -896,8 +898,8 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
   const known = rows.filter((row) => row.classCount !== null)
   const used = known.filter((row) => row.classCount > 0)
   const unused = known.filter((row) => row.classCount === 0)
-  const inUse = counted('designedTech.inUse', known, used.length, 'the classes that mount it')
-  const unusedResult = counted('designedTech.unused', known, unused.length, 'the classes that mount it')
+  const inUse = counted('designedTech.inUse', known, used.length, 'the classes')
+  const unusedResult = counted('designedTech.unused', known, unused.length, 'the classes')
   const shipsByClass = new Map(used.flatMap((row) => row.classes.map((shipClass) => [shipClass.id, shipClass.ships])))
   const shipsKnown = [...shipsByClass.values()].filter((ships) => ships !== null)
   const shipTotal = shipsKnown.reduce((sum, ships) => sum + ships, 0)
@@ -917,7 +919,7 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
 
   return [
     designsTile,
-    { label: 'In use', result: inUse, results: [inUse, ships], note: `Filters ignored · on ${f.count(shipsByClass.size)} classes, ${shipsText} ships${shipGaps.length ? ` (${shipGaps.join(', ')} unknown)` : ''}` },
+    { label: 'In use', result: inUse, note: `Filters ignored · on ${f.count(shipsByClass.size)} classes, ${shipsText} ships${shipGaps.length ? ` (${shipGaps.join(', ')} unknown)` : ''}` },
     { label: 'Unused', result: unusedResult, note: `Filters ignored · ${f.count(unused.filter((row) => !row.Obsolete).length)} not obsolete` },
     { label: 'Obsolete', result: obsolete, note: `${obsoleteNote} · ${f.count(stillOn)} still on a class` },
   ]

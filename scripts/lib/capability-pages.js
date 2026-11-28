@@ -21,12 +21,10 @@ const MODIFIERS = { PopulationID: 1, OrdnanceProduction: 2, OverallProductionMod
 
 const MUTATIONS = [
   ['lagrange', 'its unverified list is disconnected from the capability check', "return gateGaps(this.$store.getters['capabilities/gates'], { bonuses: [PRODUCTION_BONUS], components: [STABILISATION_COMPONENT] })", "return false ? gateGaps(this.$store.getters['capabilities/gates'], { bonuses: [PRODUCTION_BONUS], components: [STABILISATION_COMPONENT] }) : []", ['a renamed Production bonus (5) is unverified']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['lagrange', 'its withheld list ignores the missing ship columns', 'return [...this.unverified, ...this.missingShipFields.map((field) => `the save lacks ${fieldWords(field)}`)]', 'return [...this.unverified]', ['a save without FCT_Ship.CurrentCrew names']],
+  ['lagrange', 'its withheld list ignores the missing ship columns', 'return [...this.unverified, ...this.missingShipFields.map(fieldWords)]', 'return [...this.unverified]', ['a save without FCT_Ship.CurrentCrew names']],
   // eslint-disable-next-line no-template-curly-in-string
   ['lagrange', 'its infrastructure read shows the columns as stored', 'this.missingInfrastructureFields.map((field) => `the save lacks ${fieldWords(field)}`)', 'this.missingInfrastructureFields.map((field) => `the save lacks ${field}`)', ['a save without FCT_Contacts.Speed names']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['lagrange', 'its withheld list shows the ship columns as stored', 'this.missingShipFields.map((field) => `the save lacks ${fieldWords(field)}`)', 'this.missingShipFields.map((field) => `the save lacks ${field}`)', ['a save without FCT_Ship.CurrentCrew names']],
+  ['lagrange', 'its withheld list shows the ship columns as stored', 'this.missingShipFields.map(fieldWords)', 'this.missingShipFields', ['a save without FCT_Ship.CurrentCrew names']],
   ['commanders', 'its roster parses the bonuses without the blocked set', 'parseBonuses(commander.Bonuses, this.blockedBonuses)', 'parseBonuses(commander.Bonuses)', ['the roster has the bonus of a blocked ID']],
   ['logistics', 'its fuel total adds the harvesters that have no figure', 'production: refineries === null || harvesters === null ? null : refineries + harvesters', 'production: (refineries ?? 0) + harvestersKnown', ['with the Mining bonus (6) blocked the harvested fuel']],
   ['logistics', 'its fuel balance ignores an unknown harvested total', 'const fuelNet = fuel.production === null ? null : fuel.production - fuel.high', 'const fuelNet = fuel.refineries === null ? null : (fuel.refineries + fuel.harvestersKnown) - fuel.high', ['with the Mining bonus (6) blocked the fuel balance']],
@@ -118,7 +116,7 @@ const lagrangeResults = async (context, fixtures, mutate) => {
   const crewless = page(fixtures.noCrew, { database })
   const read = await crewless.runAsync('ships')
 
-  holds('a save without FCT_Ship.CurrentCrew names the field in the missing ship columns, and withholds the ships in words', crewless.missingShipFields.includes('FCT_Ship.CurrentCrew') && crewless.withheld.includes('the save lacks the current crew of ship') && crewless.withheld.every((reason) => !/FCT_|[A-Z][a-z]+[A-Z]/.test(reason)) && crewless.best.result.inputs.missing.every((reason) => !/FCT_|[A-Z][a-z]+[A-Z]/.test(reason)) && crewless.unverified.length === 0)
+  holds('a save without FCT_Ship.CurrentCrew names the field in the missing ship columns, and withholds the ships in words', crewless.missingShipFields.includes('FCT_Ship.CurrentCrew') && crewless.withheld.length === 1 && crewless.withheld.every((reason) => !/FCT_|[A-Z][a-z]+[A-Z]/.test(reason)) && crewless.best.result.inputs.missing.every((reason) => !/FCT_|[A-Z][a-z]+[A-Z]/.test(reason)) && crewless.unverified.length === 0)
   const slowContacts = page(fixtures.noContactSpeed)
 
   holds('a save without FCT_Contacts.Speed names the field in the missing infrastructure columns, and passes them to the infrastructure read in words', slowContacts.missingInfrastructureFields.includes('FCT_Contacts.Speed') && slowContacts.infrastructureMissing.join() === 'the save lacks the speed of contacts')

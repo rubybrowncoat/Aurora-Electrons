@@ -7,7 +7,7 @@
 // The record. The hypothetical choices of a race on a branch are one record of kind 'planner.techChoice' (policy 'branch'): `payload.choices` maps a tech type to { techId, name, via, statusWhenChosen, pathRpWhenChosen }, and each choice is a link of type 'tech' whose fingerprint names the tech (its type, name, figures and development cost), so a reused ID reads as changed and a deleted one as missing, and neither is rebound. On every read the stored IDs are resolved against the open save.
 
 import { isKnownNumber } from './math'
-import { STATUS, envelope, registerRule, weakestStatus } from './provenance'
+import { STATUS, envelope, joinAssumptions, registerRule, weakestStatus } from './provenance'
 import { RACE_TECH_TYPES, TECH_FAMILIES, buildRaceTech, loadRaceTech } from './race-tech'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, LOCKED, QUEUED, STATUS_LABELS, buildTechGraph, evaluateResearch, researchState } from './research'
 
@@ -15,14 +15,14 @@ export const TECH_SCENARIO_KIND = 'planner.techChoice'
 export const TECH_LINK_TYPE = 'tech'
 export const HYPOTHETICAL_PREFIX = 'Hypothetical tech: '
 // The only way a choice enters a record: a level of the race's next research.
-export const NEXT_TECH = 'next-tech'
+const NEXT_TECH = 'next-tech'
 
-const SCENARIO_VERSIONS = ['3.2.x']
+const SCENARIO_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'tech.scenarioChoice',
   versions: SCENARIO_VERSIONS,
-  note: 'The figure of a tech level the player picked from the race\'s next research. A planner\'s own what-if, not a game rule: the race has not researched the level. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The figure of a tech level picked from the race\'s future research. It is a what-if: the race has not researched this level yet.',
   verification: STATUS.ASSUMED,
   structure: ['FCT_TechSystem', 'FCT_RaceTech.TechID', 'FCT_EligibleProjects.TechSystemID', 'FCT_ResearchProject.TechID', 'FCT_ResearchQueue.TechSystemID', 'FCT_PausedResearch'],
   assumptions: ['The race researches the level before the design is built'],
@@ -283,7 +283,7 @@ export const markHypothetical = (result, assumptions) => {
 
   const status = result.status === STATUS.UNAVAILABLE ? STATUS.UNAVAILABLE : weakestStatus([result.status, STATUS.ASSUMED])
 
-  return envelope({ value: result.value, status, rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: [...result.assumptions, ...assumptions] })
+  return envelope({ value: result.value, status, rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: joinAssumptions(result.assumptions, assumptions) })
 }
 
 // Every result of an object of results (a null one stays null) marked as built on hypothetical tech.

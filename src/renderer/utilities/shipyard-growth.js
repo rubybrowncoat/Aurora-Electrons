@@ -5,7 +5,7 @@ import { isAvailable, registerRule, unavailable } from './provenance'
 import { REFIT_TASK_TYPES, figure } from './refits'
 import { SHIPYARD_TYPE, growsInCapacity, isFullCapacityYard } from './shipyard-types'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const UNVERIFIED_STEPS = 'No yard activity of this step is stored in any save checked, so its price follows the pattern of the steps that are: the slipways times the same unit price times the step\'s multiple.'
 
 // The labels of the work a yard does. A shipyard task (`FCT_ShipyardTask.TaskTypeID`) is a ship made, repaired, refitted or scrapped; an upgrade activity (`FCT_Shipyard.TaskType`) is what the yard itself is being modified with, 0 being nothing.
@@ -63,7 +63,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID, AdditionalInfo'],
-  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels (tech type 158) it holds, 1 for the normal level and less for a better one. It multiplies the build points of every yard upgrade and retool. It reproduces the stored cost of every yard activity of types 1 to 6 in the two saves checked, 64 of 64 (one yard, of a race that holds a 0.8 level, stores 192 build points against 240 at a factor of 1). A race holding no level has no factor: none is assumed.',
+  note: 'The race\'s shipyard operations factor: the lowest multiplier among the Shipyard Operations levels the race holds, 1 for the base level and lower for further research. It multiplies the build points required for every shipyard upgrade and retool. When the race holds no Shipyard Operations level, the factor is unknown and none is assumed.',
 })
 
 registerRule({
@@ -90,7 +90,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: STRUCTURE,
-  note: 'The build points to add 500 or 2,000 tons of capacity: the same formula as the other steps, with the multiple 1 or 4. No save checked holds an activity of either step, so the price rests on the pattern of the steps that are stored.',
+  note: 'The build points to add 500 or 2,000 tons of capacity: the same formula as the other steps, with the multiple 1 or 4.',
   assumptions: [UNVERIFIED_STEPS],
 })
 
@@ -100,7 +100,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: STRUCTURE,
-  note: 'The build points of a continual upgrade to a target capacity: the tons added over 500 times the slipways times 120 times the race\'s shipyard operations, a tenth of it at a commercial or repair yard, which is the price per ton of the fixed steps. The game adds capacity each construction period until the target is passed, so the last period may overshoot. A stored continual activity carries no price to compare with. A light yard is offered no continual upgrade.',
+  note: 'The build points of a continual upgrade to a target capacity: the tons added over 500 times the slipways times 120 times the race\'s shipyard operations, a tenth of it at a commercial or repair yard, which is the price per ton of the fixed steps. The game adds capacity each construction period until the target is reached and then sets it to the target, so the build points spent can end above this price. A stored continual activity has no price to compare with. A light yard is offered no continual upgrade.',
   assumptions: ['The price per ton is the fixed steps\'; the game\'s own continual activity stores none.'],
 })
 

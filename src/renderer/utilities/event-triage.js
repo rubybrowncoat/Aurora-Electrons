@@ -1,6 +1,6 @@
 // Triage of the Game Log: the built-in categories of event types, and the presets (named keyword and type selections) the player saves. Everything here filters in memory over rows already read; no keyword or preset ever enters an SQL statement.
 
-// The categories in the order the type selector lists them, each with the EventTypeIDs of `DIM_EventType` it holds (.github/exports/DIM_EventType.csv, the Aurora 3.2.0 export). Every type of the export is listed once, and every type flagged `AttackEvent` is in Combat (scripts/check-event-triage.js checks both). A type the table has not listed, including one the open save's DIM_EventType lacks, belongs to `OTHER`.
+// The categories in the order the type selector lists them, each with the EventTypeIDs of `DIM_EventType` it holds (.github/exports/DIM_EventType.csv, the Aurora 3.3.0 export). Every type of the export is listed once, and every type flagged `AttackEvent` is in Combat (scripts/check-event-triage.js checks both). A type the table has not listed, including one the open save's DIM_EventType lacks, belongs to `OTHER`.
 export const CATEGORIES = Object.freeze([
   { id: 'combat', name: 'Combat', types: [11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 26, 27, 28, 52, 53, 75, 97, 119, 173, 174, 177, 178, 200, 219, 220, 221, 227, 237, 258, 294, 297, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 313, 314, 324, 326, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 351, 352, 354, 365, 366, 368] },
   { id: 'contacts', name: 'Contacts and intelligence', types: [55, 106, 139, 147, 157, 180, 181, 182, 183, 184, 186, 187, 191, 203, 204, 206, 207, 208, 209, 210, 232, 233, 285, 293, 298, 315, 356, 357, 362, 363, 364, 367, 377, 378, 379] },
@@ -43,9 +43,9 @@ export const toggledGroup = (selected, ids, on) => {
 // ---- Presets -------------------------------------------------------------------------------------------------------
 
 // The most presets kept, and the longest name and keyword.
-export const MAX_PRESETS = 50
-export const MAX_NAME = 60
-export const MAX_KEYWORD = 80
+const MAX_PRESETS = 50
+const MAX_NAME = 60
+const MAX_KEYWORD = 80
 
 const isId = (value) => Number.isInteger(value) && value >= 0
 

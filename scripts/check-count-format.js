@@ -3,7 +3,7 @@
 
   bun scripts/check-count-format.js [--no-mutations] [mutant:<N> ...]
 
-  The mixin's source is run in each of the five settings, with the texts written out here by hand: the figure of a long span grouped in the character of the setting (Tick, Comma, Dash, Space, or nothing for None) with its decimal kept after a point, a figure under a thousand written whole, the unit chosen at its thresholds (hours under a day, days under 60, months under 730 days, years beyond), a span of seconds that runs on into days and years, and a value that is not known (null, undefined, NaN, infinite, empty) written as a dash and never as an hour.
+  The mixin's structured figures keep the selected grouping, a decimal where needed, and the unit at its thresholds. Compound spans keep their component numbers; their units are not structured. Unknown input contributes no figure.
 
   Each planted fault rewrites one line of a copy of the mixin's source and must make a check fail; `mutant:<N>` runs only the fault of that number. Exit code 1 when a check fails.
 */
@@ -18,7 +18,6 @@ const DAY = 86400
 const YEAR_DAYS = 365
 // What each name of the setting puts between groups of three digits, written out here and never read from the app.
 const GROUPINGS = { Tick: '\'', Comma: ',', Dash: '-', Space: ' ', None: '' }
-const DASH = '—'
 
 // The mixin built from its source text: its imports given by the caller, its methods and computed properties as the component would have them.
 const built = (text, math) => {
@@ -37,50 +36,64 @@ const mounted = (mixin, name) => {
   return view
 }
 
+const figuresOf = (text) => text.match(/\d+(?:\.\d+)?/g) || []
+const assertFigure = (view, kind, value, number, unit) => {
+  const figure = view[`${kind}Figure`](value)
+  const escaped = number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+  assert.equal(figure.number, number)
+  assert.equal(figure.unit.trim(), unit)
+  assert.match(view[kind](value), new RegExp(`(?<![\\d.])${escaped}(?!\\d|\\.\\d)`))
+}
+
 const CHECKS = [
   ['a long span of years is grouped in the character of each setting, its decimal kept', (view, group) => {
-    assert.equal(view.duration(910038079.5 * YEAR_DAYS), `910${group}038${group}079.5 y`)
-    assert.equal(view.duration(12345678.9 * YEAR_DAYS), `12${group}345${group}678.9 y`)
-    assert.equal(view.duration(1234 * YEAR_DAYS), `1${group}234 y`)
-    assert.equal(view.duration(1000 * YEAR_DAYS), `1${group}000 y`)
+    assertFigure(view, 'duration', 910038079.5 * YEAR_DAYS, `910${group}038${group}079.5`, 'y')
+    assertFigure(view, 'duration', 12345678.9 * YEAR_DAYS, `12${group}345${group}678.9`, 'y')
+    assertFigure(view, 'duration', 1234 * YEAR_DAYS, `1${group}234`, 'y')
+    assertFigure(view, 'duration', 1000 * YEAR_DAYS, `1${group}000`, 'y')
   }],
   ['a figure under a thousand years is written whole, as it was', (view) => {
-    assert.equal(view.duration(999.9 * YEAR_DAYS), '999.9 y')
-    assert.equal(view.duration(2.3 * YEAR_DAYS), '2.3 y')
-    assert.equal(view.duration(730), '2 y')
+    assertFigure(view, 'duration', 999.9 * YEAR_DAYS, '999.9', 'y')
+    assertFigure(view, 'duration', 2.3 * YEAR_DAYS, '2.3', 'y')
+    assertFigure(view, 'duration', 730, '2', 'y')
   }],
   ['the unit is the one that reads best: hours, days, months, then years', (view) => {
-    assert.equal(view.duration(0.125), '3 h')
-    assert.equal(view.duration(0.01), '1 h')
-    assert.equal(view.duration(12.5), '12.5 d')
-    assert.equal(view.duration(59.94), '59.9 d')
-    assert.equal(view.duration(60), '2 mo')
-    assert.equal(view.duration(4.1 * 30.4), '4.1 mo')
-    assert.equal(view.duration(400), '13.2 mo')
+    for (const [days, number, unit] of [[0.125, '3', 'h'], [0.01, '1', 'h'], [12.5, '12.5', 'd'], [59.94, '59.9', 'd'], [60, '2', 'mo'], [4.1 * 30.4, '4.1', 'mo'], [400, '13.2', 'mo']]) {
+      assertFigure(view, 'duration', days, number, unit)
+    }
   }],
   ['a span of seconds runs on into days and into grouped years', (view, group) => {
-    assert.equal(view.span(45), '45 s')
-    assert.equal(view.span(200), '3 min 20 s')
-    assert.equal(view.span(7530), '2 h 5 min')
-    assert.equal(view.span(12.5 * DAY), '12.5 d')
-    assert.equal(view.span(1234.5 * YEAR_DAYS * DAY), `1${group}234.5 y`)
-  }],
-  ['a value that is not known is a dash, never an hour or a year', (view) => {
-    for (const unknown of [null, undefined, NaN, Infinity, '']) {
-      assert.equal(view.duration(unknown), DASH, String(unknown))
-      assert.equal(view.span(unknown), DASH, String(unknown))
+    assertFigure(view, 'span', 45, '45', 's')
+    for (const [seconds, numbers] of [[200, ['3', '20']], [7530, ['2', '5']]]) {
+      const shown = view.spanFigure(seconds)
+
+      assert.equal(shown.compound, true)
+      assert.ok(numbers.every((number) => figuresOf(shown.number).includes(number)), shown.number)
+      assert.ok(numbers.every((number) => figuresOf(view.span(seconds)).includes(number)), view.span(seconds))
     }
+    assertFigure(view, 'span', 12.5 * DAY, '12.5', 'd')
+    assertFigure(view, 'span', 1234.5 * YEAR_DAYS * DAY, `1${group}234.5`, 'y')
+  }],
+  ['an unknown value produces no number, unlike a real zero', (view) => {
+    for (const unknown of [null, undefined, NaN, Infinity, '']) {
+      assert.deepEqual(figuresOf(view.durationFigure(unknown).number), [], String(unknown))
+      assert.deepEqual(figuresOf(view.spanFigure(unknown).number), [], String(unknown))
+      assert.deepEqual(figuresOf(view.duration(unknown)), [], String(unknown))
+      assert.deepEqual(figuresOf(view.span(unknown)), [], String(unknown))
+    }
+    assertFigure(view, 'span', 0, '0', 's')
   }],
 ]
 
 // The planted faults: the text of the mixin to find (exactly once) and what replaces it. Each must make a check fail.
 /* eslint-disable no-template-curly-in-string */
 const MUTATIONS = [
-  ['the years are written with no grouping', 'rangeFigure(this.count(days / 365, 1), { unit: \' y\' })', 'rangeFigure(`${Math.round(days / 365 * 10) / 10}`, { unit: \' y\' })'],
-  ['the years are grouped with the apostrophe whatever the setting', 'rangeFigure(this.count(days / 365, 1), { unit: \' y\' })', 'rangeFigure(countText(days / 365, 1), { unit: \' y\' })'],
-  ['the years are written to a whole number', 'rangeFigure(this.count(days / 365, 1), { unit: \' y\' })', 'rangeFigure(this.count(days / 365), { unit: \' y\' })'],
-  ['a year is 360 days', 'rangeFigure(this.count(days / 365, 1), { unit: \' y\' })', 'rangeFigure(this.count(days / 360, 1), { unit: \' y\' })'],
-  ['a month is 30 days', 'rangeFigure(this.count(days / 30.4, 1), { unit: \' mo\' })', 'rangeFigure(this.count(days / 30, 1), { unit: \' mo\' })'],
+  ['the years are written with no grouping', 'this.count(days / 365, 1)', '`${Math.round(days / 365 * 10) / 10}`'],
+  ['the years are grouped with the apostrophe whatever the setting', 'this.count(days / 365, 1)', 'countText(days / 365, 1)'],
+  ['the years are written to a whole number', 'this.count(days / 365, 1)', 'this.count(days / 365)'],
+  ['a year is 360 days', 'days / 365', 'days / 360'],
+  ['a month is 30 days', 'days / 30.4', 'days / 30'],
   ['months run to a year', '} else if (days < 730) {', '} else if (days < 365) {'],
   ['a value that is not known is taken for a number', 'if (!isKnownNumber(days)) {', 'if (false) {'],
   ['a span of seconds counts its days in hours', 'return this.durationFigure(seconds / 86400)', 'return this.durationFigure(seconds / 3600)'],

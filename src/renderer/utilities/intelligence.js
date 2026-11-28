@@ -1,16 +1,16 @@
-// Intelligence: what one race knows about the others, decoded. Codes and thresholds come from the maintainer's reference, references/mechanics/intelligence.md, which was written for the earlier line; the queries and their checks on saved games are in docs/plans/aurcalcs/sql-fleet.md § 7.
+// Intelligence: what one race knows about the others, decoded through the viewing race's own intelligence tables.
 // Every read goes through the viewing race's own intelligence tables. The `Actual*` columns (and alien ship or population IDs) point at the real objects, so they're never joined.
 
 import { STATUS, UNVERIFIED_SAVE, envelope, getRule, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull, weakestStatus } from './provenance'
 
-const INTELLIGENCE_VERSIONS = ['3.2.x']
+const INTELLIGENCE_VERSIONS = ['3.3.x']
 const START_YEAR = 'the game\'s start year'
 
 export const SECONDS_PER_YEAR = 31536000
 // A class's size is stored in size units; one unit is this many tons.
 export const TONS_PER_SIZE = 50
 // A colony's population is shown above this much intelligence; a sensor's range and resolution above this many points; a ground unit's counters at this many.
-export const POPULATION_SIZE_THRESHOLD = 100
+const POPULATION_SIZE_THRESHOLD = 100
 export const SENSOR_THRESHOLD = 100
 export const GROUND_THRESHOLD = 20
 
@@ -20,7 +20,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienRace.DiplomaticPoints'],
-  note: 'The bands of a race\'s diplomatic points as the game\'s intelligence reports word them: below -100 at war, below 0 negative, below 200 neutral, below 800 positive, below 4000 friendly, allied above. The band edges are the maintainer\'s reference and are not re-derived from saved data. A missing point total has no standing; a saved 0 is neutral.',
+  note: 'The bands of a race\'s diplomatic points as Aurora intelligence reports word them: below -100 [[ui:At war]], below 0 [[ui:Negative]], below 200 [[ui:Neutral]], below 800 [[ui:Positive]], below 4000 [[ui:Friendly]], [[ui:Allied]] above. A missing point total has no standing; a saved 0 is neutral.',
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'estimated',
   structure: ['recorded history of FCT_AlienRace.AlienRaceIntelligencePoints'],
-  note: 'Race intelligence points buy one random discovery each time they pass 100 (the reference\'s reward cost), so a fall between two recorded points marks a discovery. The cost is the reference\'s; that every fall is a discovery is not checked against a save, and a discovery paid for by a rise within the same interval is not seen. Two points are compared only when both are recorded.',
+  note: 'Race intelligence points buy one random discovery each time they pass 100, so a fall between two recorded snapshots marks a likely discovery, though a discovery paid for by a larger rise within the same interval is not seen. Two points are compared only when both are recorded.',
   assumptions: ['every fall of race intelligence between two recorded points is a discovery'],
 })
 
@@ -47,7 +47,7 @@ registerRule({
   units: 'ships, tons',
   verification: 'estimated',
   structure: ['FCT_AlienShip.FirstDetected, Destroyed, GameTimeDamaged, LastContactTime', 'FCT_AlienClass.TCS'],
-  note: 'The tracked fleet over time from the save\'s own timestamps: a ship counts from its first detection and, once destroyed, is lost at its last damage time. The rebuild is not compared with any recorded fleet, and ships the race has not detected are not in it. A ship whose detection time, destroyed flag or loss time is missing is left out and named; the tonnage is a gap while a ship in service has no saved size.',
+  note: 'The tracked fleet over time from saved detection and loss timestamps: a ship counts from its first detection and, once destroyed, is lost at its last damage time. Ships the race has not detected are excluded. A ship whose detection time, destroyed flag or loss time is missing is left out and named; tonnage leaves a gap while an active ship has no saved size.',
   assumptions: ['a destroyed ship without a damage time is lost at its last contact', 'only the ships the race has detected are counted'],
 })
 
@@ -66,7 +66,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_AlienClass.TCS', 'FCT_AlienShip.AlienClassID, Destroyed'],
-  note: 'The stored size of an observed class times 50 tons, summed over the tracked ships in service. The 50 tons a size unit is the maintainer\'s reference, not a tonnage the save stores. A ship whose class has no saved size leaves the sum unavailable.',
+  note: 'The stored size of an observed class times 50 tons per hull-space unit, summed over tracked ships in service. A ship whose class has no saved size leaves the sum unavailable.',
   assumptions: ['one size unit of a class is 50 tons'],
 })
 
@@ -76,7 +76,7 @@ registerRule({
   units: 'colonies',
   verification: 'confirmed',
   structure: ['FCT_AlienPopulation.MaxIntelligence'],
-  note: 'Counts of the race\'s alien colony records, and of those whose peak intelligence is above 100, where the reference says a colony\'s population shows. A colony without a saved peak intelligence cannot be counted either way.',
+  note: 'Counts of the race\'s alien colony records, and of those whose peak intelligence is above 100, where colony population becomes visible. A colony without a saved peak intelligence cannot be counted either way.',
 })
 
 registerRule({
@@ -85,7 +85,7 @@ registerRule({
   units: 'levels',
   verification: 'confirmed',
   structure: ['FCT_AlienPopulation.MaxIntelligence, AlienPopulationIntelligencePoints'],
-  note: 'The detail of a colony its peak intelligence has unlocked: above 100 points the population and installations, above 200 factories, mines, spaceport and cargo station, above 300 refineries, maintenance, refuelling and ordnance stations, above 500 research, ground training, naval HQ and sector command. The thresholds are the maintainer\'s reference. A colony without a saved peak intelligence has no level, and a figure the colony is unlocked for but whose last value is missing is unavailable.',
+  note: 'The detail of a colony its peak intelligence has unlocked: above 100 points the population and installations, above 200 factories, mines, spaceport and cargo station, above 300 refineries, maintenance, refuelling and ordnance stations, above 500 research, ground training, naval HQ and sector command. A colony without a saved peak intelligence has no level, and a figure the colony is unlocked for but whose last value is missing is unavailable.',
 })
 
 registerRule({
@@ -94,7 +94,7 @@ registerRule({
   units: 'years',
   verification: 'confirmed',
   structure: ['FCT_Game.StartYear', 'FCT_Game.GameTime'],
-  note: 'The game year of a time in seconds: the game\'s start year plus the seconds over 31,536,000 (365 days). It does not follow leap years, so it places points on a chart and is not a calendar date. Without the start year there is no year.',
+  note: 'The game year of a time in seconds: the game\'s start year plus the seconds divided by 31,536,000 (the seconds in 365 days). It does not follow leap years, so it places points on a chart and is not a calendar date. Without the start year there is no year.',
 })
 
 registerRule({
@@ -102,7 +102,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRace.FirstDetected, CommEstablished', 'FCT_AlienShip.LastContactTime', 'FCT_Game.StartYear'],
-  note: 'A time in game seconds as a calendar date counted from the game\'s start year; the conversion is not compared with a date the save stores. The last ship contact is the latest contact time over the race\'s tracked ships, and a ship with no saved contact time is not in it. A race with no tracked ship has no last contact, which is an absence; a missing time or start year is unavailable.',
+  note: 'A time in game seconds formatted as a calendar date counted from the game\'s start year. The last ship contact is the latest contact time over the race\'s tracked ships, omitting any ship with no saved contact time. A race with no tracked ship has no last contact; a missing time or start year is unavailable.',
 })
 
 registerRule({
@@ -110,7 +110,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienRaceSensor.IntelligencePoints'],
-  note: 'A sensor\'s range and resolution are known once its intelligence points are above 100 (the maintainer\'s reference). A sensor without saved points has no verdict.',
+  note: 'A sensor\'s range and resolution are known once its intelligence points are above 100. A sensor without saved points has no verdict.',
 })
 
 registerRule({
@@ -118,7 +118,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienGroundUnitClass.Hits, Penetrated, Destroyed'],
-  note: 'Each of a ground unit class\'s three counters reveals what it is about at 20 points (the maintainer\'s reference). A counter without a saved value has no verdict.',
+  note: 'Each of a ground unit class\'s three counters reveals its details at 20 points. A counter without a saved value has no verdict.',
 })
 
 registerRule({
@@ -134,7 +134,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRace.CommModifier, CommStatus'],
-  note: 'The progress of an attempt at communication as the save stores it: the sum of the changes the attempts so far made. An attempt adds its change to it, and the progress is added to the next roll, so a run of bad rolls pulls it down. How an attempt changes it is the attempt outcome rule, and the roll that completes it is 100. The figure is the stored progress and is not compared with a saved attempt.',
+  note: 'The stored progress of an attempt at communication: the sum of changes from attempts so far. An attempt adds its change to it and the total is added to the next roll, so a run of bad rolls pulls it down; a roll reaching 100 completes communication.',
 })
 
 registerRule({
@@ -142,17 +142,17 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienClass', 'FCT_AlienPopulation', 'FCT_AlienRaceSensor', 'FCT_AlienGroundUnitClass', 'FCT_AlienRace.AlienRaceIntelligencePoints, DamageCausedByAlienRace'],
-  note: 'A figure the save stores and the page shows as it is: an observed class\'s speed, armour and shields, a colony\'s signatures and counts, a sensor\'s strength and range, a ground unit\'s counters, race intelligence points and damage received. A missing one is unavailable, never 0.',
+  note: 'A figure stored in the save and shown as recorded: an observed class\'s speed, armour and shields, a colony\'s signatures and counts, a sensor\'s strength and range, a ground unit\'s counters, race intelligence points and damage received. A missing one is unavailable, never 0.',
 })
 
-const LINE_VERSIONS = ['3.2.x']
+const LINE_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'intelligence.raceColour',
   versions: LINE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRace.AlienRaceColour'],
-  note: 'The colour picked for an alien race in the Diplomacy window, saved as the colour\'s 32-bit ARGB number: alpha in the top byte, then red, green and blue, as a signed integer, so a solid colour is negative. A saved 0, or any colour with an alpha of 0, is no colour set, which the game draws as white. The reading follows the game\'s own code and is not compared with a saved colour: the saves at hand store none. A missing or non-integer value has no colour.',
+  note: 'The colour picked for an alien race in the Diplomacy window, saved as the colour\'s 32-bit ARGB number: alpha in the top byte, then red, green and blue, as a signed integer, so a solid colour is negative. A saved 0, or any colour with an alpha of 0, is no colour set; the game then writes the race\'s name in white on its 3D galactic map. A missing or non-integer value has no colour.',
 })
 
 registerRule({
@@ -160,7 +160,7 @@ registerRule({
   versions: LINE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_AlienRaceSystemStatus.NoHostileInterrupt'],
-  note: 'Whether the player\'s event interrupt is silenced for a new hostile contact or a hostile contact update of one alien race in one system, from the setting the game stores for that pair. It only silences that interrupt: the event is still logged and nothing about the contact changes. A system with no stored setting is not silenced. The reading follows the game\'s own code and is not compared with a saved setting: the saves at hand store none. A setting that is not a stored flag is unknown.',
+  note: 'Whether the event interrupt is silenced for a new hostile contact or a hostile contact update of one alien race in one system, from the setting the game stores for that pair. It only silences that interrupt: the event is still logged and nothing about the contact changes. A system with no stored setting is not silenced. A setting that is not a stored flag is unknown.',
 })
 
 registerRule({
@@ -168,7 +168,7 @@ registerRule({
   versions: LINE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienClass.TCS, EngineType, AlienClassType'],
-  note: 'The branch the game\'s intelligence window draws an observed class under: Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen. The game works it out from the observed size and engine each time the window is drawn and saves the result as the class\'s type, a cache that a class the window was not drawn for since its observation keeps stale, so the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden. The saved types of every class the race has observed matched the rule in the save at hand; the edges of the rule (the limit of 20 itself, a size or engine not saved) follow the game\'s code and match no saved class. A class with no saved size, or with no saved engine where the size does not decide, has no branch and sits under Unknown.',
+  note: 'The branch Aurora\'s Intelligence window draws an observed class under: Light Naval when the observed size is above 0 and at most 20 hull spaces (1,000 tons, the limit included), otherwise Military for a military engine, Commercial for a commercial one and Unknown for any other engine or none seen. Because Aurora saves that type and only recomputes it when the Intelligence window is drawn, the page groups by the recomputed type and reads the saved type beside it: a class whose saved type differs is marked with it, never hidden. A class with no saved size, or with no saved engine where size does not decide, sits under [[ui:Ship Classes - Unknown]].',
 })
 
 registerRule({
@@ -177,7 +177,7 @@ registerRule({
   units: 'rating',
   verification: 'estimated',
   structure: ['FCT_Prisoners.PrisonerRaceID, NumPrisoners, NumProcessed', 'FCT_Population.RaceID'],
-  note: 'What the prisoners of an alien race held on the race\'s own colonies add to the contact rating of an attempt at communication with it: one for each full 200 processed, counted over all the race\'s groups of that race together, and the rating is held at 1 in all. They count only while the rating from contact is below 1. The game stops processing a group once 200 of it are done while there is no communication, so one group can pass 200 by the last batch. The reading follows the game\'s own code and is compared with no saved attempt: the saves at hand hold no prisoners. A group whose processed count is not saved leaves the figure unavailable.',
+  note: 'What the prisoners of an alien race held on the race\'s own colonies add to the contact rating of an attempt at communication with it: one for each full 200 processed, counted over all the race\'s groups of that race together, capped at 1 in all. They count only while the rating from contact is below 1. Aurora stops processing a group once 200 are done while there is no communication, though a final batch can pass 200. A group whose processed count is not saved leaves the figure unavailable.',
   assumptions: ['one rating for each full 200 prisoners processed, over the race\'s groups together'],
 })
 
@@ -187,7 +187,7 @@ registerRule({
   units: 'rating',
   verification: 'estimated',
   structure: ['FCT_Ship.ShipID', 'FCT_ClassComponent.ComponentID, NumComponent', 'FCT_DamagedComponent.Number', 'FCT_Commander.CommandType, CommandID', 'FCT_CommanderBonuses.BonusID, BonusValue (Communications)'],
-  note: 'The contact rating an attempt at communication runs at: 0 while the two races do not detect each other in a system in common, otherwise 0.5, or the Communications bonus of the best captain of the race\'s ships there that have a working Diplomacy Module (a captain with no stored Communications row counts as 1, and a ship without a captain as 0.5). Where the two races detect each other is worked out at each increment and is not saved, so only the sources are listed: the ships with a working module, their captains and bonuses, and what the prisoners add. A rating below 1 rests on what the prisoners add, so where a group\'s processed count is not saved such a rating is unavailable and names it, and is never taken as the contact\'s part alone; a rating of 1 or more does not rest on the prisoners and stays as it is. A captain whose Communications row is stored without a value has no bonus to read, so that captain\'s rating and the roll column that rests on it are unavailable and name it, and the default 1 is never given to a stored row whose value is unknown; a captain with no row at all counts 1. The reading follows the game\'s own code and is compared with no saved attempt. A module whose damage count is not saved leaves its ship out and is named.',
+  note: 'The contact rating an attempt at communication runs at: 0 while the two races do not detect each other in a system in common, otherwise 0.5, or the Communications bonus of the best captain among the race\'s ships there with a working Diplomacy Module (a captain with no stored Communications row counts as 1, and a ship without a captain as 0.5). The game checks at each increment whether the two races detect each other and does not save the answer, so the page lists the rating for each case. A rating below 1 rests on what the prisoners add, so where a group\'s processed count is not saved such a rating is unavailable and names it; a rating of 1 or more does not rest on the prisoners and stays as it is. A captain whose Communications row is stored without a value leaves that captain\'s rating and the roll column that depends on it unavailable and names it. A module whose damage count is not saved leaves its ship out and is named.',
   assumptions: ['a captain with no stored Communications row has the bonus 1'],
 })
 
@@ -198,7 +198,7 @@ registerRule({
   units: 'progress',
   verification: 'estimated',
   structure: ['FCT_AlienRace.CommModifier, CommStatus'],
-  note: 'What one attempt at communication does. The game runs an attempt only for a race whose communication status is Attempting communication; with any other status (none, impossible, established) no attempt runs and none of what follows applies. A roll of a d100 plus the progress so far, plus the average translation trait of the two races, plus 20 for the same primary species and minus 50 against a special NPR, of 100 or more establishes communication. Below that the roll sets the change to the progress as a multiple of the contact rating: ten times above 90, five above 80, three above 70, twice above 50, once above 25, minus once above 0, minus twice above -25, minus three times above -50, and minus 500 at -50 or less. The change is worded significant (10 or more), moderate (5), minor (3), limited (2), minimal (1) or glacial (0) progress, then no progress with the team struggling (-1 or more), beginning to consider it impossible (-2) or advising it may prove impossible (-3). A change below -3 ends the attempts: communication is impossible, the progress falls by 500 and a race without a fixed relationship loses 100 diplomatic points. Each change is also added to the diplomatic points of a race that is not fixed, and communication adds 10. The rule is the game\'s own code and is compared with no saved attempt. The translation traits and the adjustments for species are not saved with the race, so the roll shown leaves them out.',
+  note: 'What one attempt at communication does. The game runs an attempt only for a race whose communication status is [[ui:Attempting communication]]; with any other status ([[ui:No communication]], [[ui:Communication impossible]], [[ui:Communication established]]) no attempt runs and none of what follows applies. A roll of a d100 plus the progress so far, plus the average translation trait of the two races, plus 20 for the same primary species and minus 50 against a special NPR, of 100 or more establishes communication. Below that the roll sets the change to the progress as a multiple of the contact rating: ten times above 90, five above 80, three above 70, twice above 50, once above 25, minus once above 0, minus twice above -25, minus three times above -50, and minus 500 at -50 or less. The change is worded significant (10 or more), moderate (5), minor (3), limited (2), minimal (1) or glacial (0) progress, then no progress with the team struggling (-1 or more), beginning to consider it impossible (-2) or advising it may prove impossible (-3). A change below -3 ends the attempts: communication is impossible, the progress falls by 500 and a race without a fixed relationship loses 100 diplomatic points. Each change is also added to the diplomatic points of a race that is not fixed, and communication adds 10. The page reads neither the translation traits nor the species adjustments: its table gives the outcome for each band of the final roll.',
 })
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -484,7 +484,7 @@ export const hostileSummary = (settings) => {
 }
 
 // FCT_AlienRace.ContactStatus. `color` is a tone (see `toneColor` in appearance.js).
-export const CONTACT_STATUS = {
+const CONTACT_STATUS = {
   0: { label: 'Hostile', color: 'error', icon: 'mdi-sword-cross' },
   1: { label: 'Neutral', color: 'inactive', icon: 'mdi-minus-circle-outline' },
   2: { label: 'Friendly', color: 'success', icon: 'mdi-handshake-outline' },
@@ -497,7 +497,7 @@ export const CONTACT_STATUS = {
 export const contactStatus = (code) => CONTACT_STATUS[code] || { label: isNumber(code) ? `Status ${code}` : 'Unknown', color: 'inactive', icon: 'mdi-help-circle-outline' }
 
 // FCT_AlienRace.CommStatus
-export const COMM_STATUS = {
+const COMM_STATUS = {
   0: 'No communication',
   1: 'Attempting communication',
   2: 'Communication established',

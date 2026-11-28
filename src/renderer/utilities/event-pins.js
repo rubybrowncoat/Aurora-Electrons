@@ -5,7 +5,7 @@
 import { fingerprint, EVENT_FIELDS, eventFields } from './event-archive'
 import { isKnownNumber } from './math'
 
-export const PINS_VERSION = 1
+const PINS_VERSION = 1
 
 // The most pins a race keeps per branch.
 export const MAX_PINS = 500

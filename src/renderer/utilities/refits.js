@@ -6,23 +6,23 @@ import { commercialSizeFactor, finishDays, flagOf, shipRate, shipyardFinish, shi
 import { UNVERIFIED_SAVE, combine, envelope, getRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 import { SHIPYARD_TYPE } from './shipyard-types'
 
-const REFIT_VERSIONS = ['3.2.x']
+const REFIT_VERSIONS = ['3.3.x']
 // A refit adds 20% for the yard work, and the size change adds its own share of the added cost.
-export const REFIT_OVERHEAD = 0.2
+const REFIT_OVERHEAD = 0.2
 // The size window the Refits view lists its pairs by, so that a save with many classes shows the comparable ones: a filter on the screen, not a retool rule.
-export const SIZE_BAND = 0.2
+const SIZE_BAND = 0.2
 // The size band a yard with a tooled class admits a refit's source class by: the tooled class's size lies between 80% and 120% of the source's, the game's own ends of the band.
-export const SOURCE_BAND_LOW = 0.8
-export const SOURCE_BAND_HIGH = 1.2
+const SOURCE_BAND_LOW = 0.8
+const SOURCE_BAND_HIGH = 1.2
 // Retooling costs a half plus a quarter per slipway of the cheaper of the refit and the target class, times the race's shipyard operations.
-export const RETOOL_BASE = 0.5
-export const RETOOL_PER_SLIPWAY = 0.25
+const RETOOL_BASE = 0.5
+const RETOOL_PER_SLIPWAY = 0.25
 // A class's size is in hull spaces of 50 tons; a yard's capacity is in tons.
 const TONS_PER_HS = 50
 
 // FCT_ShipyardTask.TaskTypeID of a refit and of an automatic refit; FCT_Shipyard.TaskType of a retool.
 export const REFIT_TASK_TYPES = Object.freeze([2, 4])
-export const RETOOL_TASK_TYPE = 7
+const RETOOL_TASK_TYPE = 7
 
 registerRule({
   id: 'refit.cost',
@@ -30,7 +30,7 @@ registerRule({
   units: 'BP',
   verification: 'confirmed',
   structure: ['FCT_ClassComponent.ClassID, ComponentID, NumComponent', 'FCT_ShipDesignComponents.Cost', 'FCT_ShipClass.Size'],
-  note: 'The cost of refitting a ship from class A to class B: for each component of B, the count B has above A\'s (all of it when A lacks the component) times the component\'s cost, then times 1.2 plus the size change, the absolute size difference over A\'s size. Components B has fewer of, or lacks, earn no credit. A to B and B to A are two figures. Reproduced from the total of the stored refit tasks of saves.',
+  note: 'The cost of refitting a ship from class A to class B: for each component of B, the count B has above A\'s (all of it when A lacks the component) times the component\'s cost. These are added up, and the sum is multiplied by a factor of 1.2 plus the absolute size difference over A\'s size. Components B has fewer of, or lacks, earn no credit. A to B and B to A are two figures.',
 })
 
 registerRule({
@@ -57,7 +57,7 @@ registerRule({
   units: 'yes or no',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size, Cost', 'refit.cost'],
-  note: 'A yard tooled for a class builds, and refits to, that class alone without a retool; every other class needs a retool, which the retool rule prices. The game\'s list of the classes a yard offers adds the class it is tooled for, then adds the alternatives its own filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% size window and the fifth-of-the-cost test it would apply decide nothing at a yard with a tooled class. A Light yard has no tooled class and none of this test: it builds, and refits to, every class it lists without retooling, whatever the class\'s size and the refit\'s cost, and a refit to it is still priced with the size-change surcharge. It lists the classes of its race that are not obsolete, not a shipping line\'s or another race\'s and within its capacity, and it can be neither retooled nor given more capacity, so a class beyond its capacity is out of its reach. No stored task decides a retool: the rule is the game\'s code.',
+  note: 'A yard tooled for a class builds and refits to that class alone without a retool; any other class requires a retool. A Light yard has no tooling and builds or refits to any eligible race class fitting its capacity without retooling, though refits still carry any size-change surcharge. Light yards accept the race\'s classes except obsolete ones, shipping-line classes and captured designs not yet copied, and cannot be retooled or expanded.',
 })
 
 registerRule({
@@ -66,7 +66,7 @@ registerRule({
   units: 'BP',
   verification: 'estimated',
   structure: ['FCT_Shipyard.Slipways, BuildClassID', 'FCT_Race.ShipyardOperations', 'refit.cost', 'FCT_ShipClass.Cost'],
-  note: 'The cost of retooling a yard tooled for class A to class B: the lesser of the refit from A to B and B\'s own cost, times 0.5 plus 0.25 per slipway, times the race\'s shipyard operations. A yard with no class takes B at once, and so does a refit that costs nothing. The two stored retool activities found (2 and 3 slipways, operations 1 and 0.7) both sit on the target-cost side of the lesser, and the slipway and operations factor reproduces them exactly; no stored retool is priced by the refit, so that side rests on the documented rule.',
+  note: 'The cost of retooling a yard tooled for class A to class B: the lesser of the refit from A to B and B\'s own cost, times 0.5 plus 0.25 per slipway, times the race\'s shipyard operations. An untooled yard takes B at once and free, and so does a yard whose refit from A to B costs nothing.',
 })
 
 registerRule({
@@ -75,7 +75,7 @@ registerRule({
   units: '',
   verification: 'estimated',
   structure: ['FCT_Shipyard.SYType, Slipways, Capacity, BuildClassID, RetoolClassID, TaskType', 'FCT_ShipyardTask.ShipyardID', 'FCT_ShipClass.Size, Cost, Commercial, Obsolete, ClassShippingLineID, OtherRaceClassID', 'refit.noRetool'],
-  note: 'Whether a yard can take work on a class, for one operation. Build and refit at a naval or commercial yard: the class a yard is tooled for is always offered, and another class is never offered without a retool, so it needs one; a class that is obsolete, a shipping line\'s, has prototype components, is larger than the yard\'s capacity (50 tons to the size unit) or, at a commercial yard, is not commercial cannot be taken at all, retool or no retool. A yard with no tooled class takes the class it is tooled for at once and free. A refit also needs its source class within the capacity and, at a commercial yard, commercial, and costs something; at a yard with a tooled class a source class is listed only when the class tooled at the time of the refit has a size between 80% and 120% of the source\'s, the class the yard is tooled for now or, when a retool comes first, the target it is retooled for, so a source the target\'s band leaves out is refused after the retool too. A Light yard asks no band. A Light yard has no tooling: it offers every class of its race that is not obsolete, not a shipping line\'s or another race\'s, without prototype components and within its capacity (1,000 tons as built, never changed), asks nothing of a refit\'s source class but its capacity, and has neither retool nor capacity upgrade, so a class beyond its capacity cannot be taken at all. Repair: a ship of the class within the capacity at a naval, Light or repair yard, or a commercial class at a commercial yard, with no tooling. Every operation needs a free slipway (the yard\'s slipways less its tasks). Only the naval, commercial, repair and Light yard types are covered: another type stays unsupported. No stored task decides a retool: the alternative filters of the game\'s class list compare a candidate with itself, so only the tooled class is offered without one.',
+  note: 'Determines whether a yard can build, refit, or repair a class. On a naval or commercial yard, the currently tooled class needs no retool and still appears with a warning if marked obsolete, shipping-line, over capacity, or non-commercial at a commercial yard, whereas prototype components always block. Other classes require a retool and are blocked if obsolete, shipping-line, over capacity (50 tons per HS), prototype-equipped, or non-commercial at a commercial yard; an untooled naval or commercial yard accepts any eligible class at once and free. A refit also requires a non-zero cost, source capacity fit, commercial source at commercial yards, and the tooled class, or the target after a retool, sized at 80–120% of the source class. Light yards hold no tooling, skip the 80–120% band, accept eligible non-prototype classes within built capacity, and cannot retool or grow. Repair accepts classes within capacity at naval, Light, or repair yards, or commercial classes at commercial yards. Every task needs a free slipway, and only naval, commercial, repair, and Light yards are modelled.',
 })
 
 registerRule({
@@ -84,7 +84,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['refit.cost', 'production.shipRate'],
-  note: 'The days a refit takes: its cost over the build rate of one slipway at a yard that takes the target class (the colony\'s shipyard build rate times a factor for the target\'s size, the size counted at a quarter for a commercial class), as the production rate rule gives it. Minerals are not simulated. The rate is not compared with a saved figure of the job.',
+  note: 'The days a refit takes: its cost over the build rate of one slipway at a yard that takes the target class (the colony\'s shipyard build rate times a factor for the target\'s size, the size counted at a quarter for a commercial class). Minerals are not simulated. The rate is not compared with a saved figure of the job.',
   assumptions: ['one slipway works on the refit', 'the minerals are in stock'],
 })
 
@@ -429,6 +429,222 @@ const refitOf = (from, to, { components, version, cache }) => {
   return total
 }
 
+// A capacity comparison is unknown if either measurement is missing.
+const yardCapacityFit = (capacity, sizeHS) => (isNumber(capacity) && isNumber(sizeHS) ? sizeHS <= capacity / TONS_PER_HS : null)
+
+// Only commercial yards restrict the class's commercial flag.
+const yardCommercialFit = (yard, shipClass) => (yard.type === SHIPYARD_TYPE.COMMERCIAL ? shipClass.commercial : true)
+
+// Record size and type separately so a known blocker still counts alongside a gap.
+const recordSizeAndType = (yard, shipClass, role, blockers, gaps) => {
+  const { capacity } = yard
+  const { sizeHS } = shipClass
+  const subject = role === 'source' ? 'The source class' : 'The class'
+  const fits = yardCapacityFit(capacity, sizeHS)
+
+  if (fits === null) {
+    if (!isNumber(capacity)) {
+      gaps.push('the yard\'s capacity')
+    }
+
+    if (!isNumber(sizeHS)) {
+      gaps.push(`the size of ${classLabel(shipClass, role)}`)
+    }
+  } else if (fits === false) {
+    blockers.push(`${subject} (${Math.ceil(sizeHS * TONS_PER_HS)} t) is larger than the yard's capacity (${Math.round(capacity)} t)`)
+  }
+
+  const commercial = yardCommercialFit(yard, shipClass)
+
+  if (commercial === null) {
+    gaps.push(`the commercial flag of ${classLabel(shipClass, role)}`)
+  } else if (commercial === false) {
+    blockers.push(`${subject} is not commercial and a commercial yard takes commercial classes only`)
+  }
+
+  return fits
+}
+
+// Light yards list classes instead of using tooling. Already-tooled targets bypass the restrictions for new tooling.
+const targetToolingMode = (yard, target, restricted) => {
+  const light = yard.type === SHIPYARD_TYPE.LIGHT
+
+  if (light) {
+    return 'light'
+  }
+
+  if (yard.tooledId === target.id) {
+    return 'current'
+  }
+
+  if (restricted) {
+    return 'blocked'
+  }
+
+  return yard.tooledId === null ? 'unassigned' : 'different'
+}
+
+// Light yards cannot grow or retool to take an oversized class.
+const recordLightTooling = (fits, gaps, version, assessment) => {
+  const { blockers, info } = assessment
+
+  if (fits === false) {
+    blockers.push('A light yard can be neither retooled nor given more capacity')
+  }
+
+  if (blockers.length || gaps.length) {
+    return
+  }
+
+  assessment.tooling = { kind: 'listed', tooled: null, refit: null, check: listedNoRetool(version), failed: [] }
+  info.push('A light yard lists the class without tooling, of any size within its capacity')
+}
+
+// These reasons explain the need for a retool, not a refusal by the yard.
+const retoolReasons = (tooled, otherRace) => {
+  const failed = [`The yard is tooled for ${tooled.name}: only the class it is tooled for needs no retool`]
+
+  if (otherRace === true) {
+    failed.push('The class is another race\'s')
+  }
+
+  return failed
+}
+
+// A retool from an unknown class cannot supply a refit cost.
+const recordRetool = (tooled, target, label, context, version, assessment) => {
+  const { missing, info } = assessment
+
+  if (tooled === undefined) {
+    missing.push('the class the yard is tooled for')
+    assessment.tooling = { kind: 'unknown', tooled: undefined, refit: null, check: null, failed: [] }
+    return
+  }
+
+  const refit = refitOf(tooled, target, context)
+  const check = noRetoolCheck(tooled, target, version)
+  const otherRace = target.otherRace
+  const failed = retoolReasons(tooled, otherRace)
+
+  if (otherRace === null) {
+    missing.push(`whether ${label} is another race's`)
+  }
+
+  assessment.state = 'retool'
+  info.push(...failed)
+  assessment.tooling = { kind: 'retool', tooled, refit, check, failed }
+}
+
+// Size, type, obsolete and shipping-line restrictions become notes for an already-tooled target; the prototype restriction still applies.
+const recordTargetTooling = (yard, target, context, classesById, version, assessment) => {
+  const { blockers, missing, info, notes } = assessment
+  const label = classLabel(target, 'target')
+  const hard = []
+  const gaps = []
+
+  flagged(blockers, missing, target.prototype, 'The class has prototype components', `whether ${label} has prototype components`)
+  const fits = recordSizeAndType(yard, target, 'target', hard, gaps)
+  flagged(hard, gaps, target.obsolete, 'The class is obsolete', `whether ${label} is obsolete`)
+  flagged(hard, gaps, target.shippingLine, 'The class belongs to a shipping line', `whether ${label} belongs to a shipping line`)
+
+  if (yard.taskType === RETOOL_TASK_TYPE) {
+    const retooling = classesById[yard.retoolId]
+
+    notes.push(`The yard is being retooled${retooling ? ` for ${retooling.name}` : ''}; it keeps its tooled class until that completes`)
+  }
+
+  // Missing yard type or prototype data still goes into the verdict, but does not suppress a tooling assessment.
+  const mode = targetToolingMode(yard, target, blockers.length || hard.length || gaps.length)
+
+  if (mode === 'current') {
+    assessment.tooling = { kind: 'tooled', tooled: target, refit: null, check: null, failed: [] }
+    info.push('The yard is tooled for the class')
+
+    if (hard.length) {
+      notes.push(`The class is offered because the yard is tooled for it, whatever its other flags: ${hard.map((reason) => reason.charAt(0).toLowerCase() + reason.slice(1)).join('; ')}`)
+    }
+
+    return
+  }
+
+  if (mode === 'light') {
+    flagged(hard, gaps, target.otherRace, 'The class is another race\'s, which a light yard does not list', `whether ${label} is another race's`)
+  }
+
+  blockers.push(...hard)
+  missing.push(...gaps)
+
+  if (mode === 'light') {
+    recordLightTooling(fits, gaps, version, assessment)
+  } else if (mode === 'unassigned') {
+    assessment.state = 'retool'
+    assessment.tooling = { kind: 'unassigned', tooled: null, refit: null, check: null, failed: [] }
+    info.push('The yard has no tooled class: assigning one is free and immediate')
+  } else if (mode === 'different') {
+    recordRetool(tooledClassOf(yard, classesById), target, label, context, version, assessment)
+  }
+}
+
+// Judge the source against the class that will be tooled at the time of the refit, not necessarily the current one.
+const recordSourceBand = (yard, target, source, own, classesById, { blockers, missing, info }) => {
+  const afterRetool = yard.tooledId !== target.id
+  const tooled = afterRetool ? target : tooledClassOf(yard, classesById)
+  const role = afterRetool ? 'target' : 'tooled'
+
+  if (tooled === undefined) {
+    missing.push('the class the yard is tooled for')
+    return
+  }
+
+  const within = sourceWithinBand(tooled, source)
+
+  if (within === null) {
+    missing.push(afterRetool ? `the size of ${own} or of the class the yard would be tooled for after the retool` : `the size of ${own} or of the class the yard is tooled for`)
+    return
+  }
+
+  const label = classLabel(tooled, role)
+  const suffix = afterRetool ? ', the class the yard would be tooled for after the retool' : ''
+
+  if (within) {
+    info.push(`The source class is within the size band of ${label}${suffix}`)
+    return
+  }
+
+  blockers.push(`The source class (${Math.ceil(source.sizeHS * TONS_PER_HS)} t) is outside the size band of ${label} (${Math.ceil(tooled.sizeHS * TONS_PER_HS)} t)${suffix}, whose size must lie between 80% and 120% of the source's`)
+}
+
+// Source checks do not depend on whether the target already supplied a blocker or a gap.
+const recordRefitSource = (yard, target, source, context, classesById, assessment) => {
+  const { blockers, missing, notes } = assessment
+  const own = classLabel(source, 'source')
+
+  if (source.id === target.id) {
+    blockers.push('A refit needs a source class other than its target')
+  }
+
+  recordSizeAndType(yard, source, 'source', blockers, missing)
+  flagged(blockers, missing, source.shippingLine, 'The source class belongs to a shipping line', `whether ${own} belongs to a shipping line`)
+
+  if (yard.type !== null && yard.type !== SHIPYARD_TYPE.LIGHT) {
+    recordSourceBand(yard, target, source, own, classesById, assessment)
+  }
+
+  if (source.id !== target.id) {
+    const cost = refitOf(source, target, context)
+
+    if (valueOrNull(cost) === 0) {
+      blockers.push('A refit that costs nothing is not created')
+    } else if (valueOrNull(cost) === null) {
+      missing.push(...cost.inputs.missing)
+    }
+  }
+
+  if (source.commercial !== null && target.commercial !== null && source.commercial !== target.commercial) {
+    notes.push('The two classes differ in their commercial flag, which blocks no refit by itself: a commercial yard takes a commercial target alone, whatever the source')
+  }
+}
+
 // Whether `yard` can do `operation` ('build', 'refit' or 'repair') on `target`, with `source` the class being refitted from (only a refit has one): { operation, state (one of YARD_STATES), reasons (every blocker, every gap and the facts that decided it, as sentences), blockers, missing, notes (what does not change the state), slipways { total, tasks, free }, tooling, result }. `tooling` is { kind ('tooled', 'retool', 'unassigned', 'listed' (a Light yard's, which needs no tooling) or 'unknown'), tooled (the class record, null for none), refit (the total result of tooled to target), check (the no-retool check), failed (why a retool is needed) }, null for a repair or a class that cannot be taken. `result` is a result of 'refit.yardEligibility' whose value is the state, unavailable for 'unknown' (naming the gaps) and for 'unsupported'. A figure the save lacks never reads as a pass: it leaves the state unknown unless a known blocker decides it. A refit's source class is judged by its own selector: the yard's capacity, the class's flags and, at a yard with a tooled class, the size band of the tooled class (`sourceWithinBand`), which a Light yard does not ask. `context` is { classesById, components, version, cache (an optional Map for the refits between classes) }.
 export const yardEligibility = (yard, target, operation, context, source = null) => {
   if (!YARD_OPERATIONS.includes(operation)) {
@@ -440,12 +656,8 @@ export const yardEligibility = (yard, target, operation, context, source = null)
   const total = numberOf(yard.slipways)
   const tasks = numberOf(yard.tasks)
   const slipways = { total, tasks, free: total !== null && tasks !== null ? total - tasks : null }
-  const blockers = []
-  const missing = []
-  const info = []
-  const notes = []
-  let tooling = null
-  let state = 'capable'
+  const assessment = { blockers: [], missing: [], info: [], notes: [], tooling: null, state: 'capable' }
+  const { blockers, missing, info, notes } = assessment
 
   const finish = (final) => Object.freeze({
     operation,
@@ -455,7 +667,7 @@ export const yardEligibility = (yard, target, operation, context, source = null)
     missing: Object.freeze([...new Set(missing)]),
     notes: Object.freeze(notes),
     slipways: Object.freeze(slipways),
-    tooling: tooling && Object.freeze(tooling),
+    tooling: assessment.tooling && Object.freeze(assessment.tooling),
     result: final === 'unknown' ? unavailable({ rule, missing: [...new Set(missing)], units: '' }) : final === 'unsupported' ? unavailable({ rule, missing: [`the rules for yard type ${yard.type}`], units: '' }) : figure({ rule, value: final, present: ['the yard\'s type, slipways, tasks and capacity', 'the class\'s size and flags'], units: '', version }),
   })
 
@@ -477,157 +689,21 @@ export const yardEligibility = (yard, target, operation, context, source = null)
     return finish('ineligible')
   }
 
-  const whatOf = (role) => (role === 'source' ? 'The source class' : 'The class')
-
-  const sizeAndType = (shipClass, role, into, gaps) => {
-    if (!isNumber(yard.capacity)) {
-      gaps.push('the yard\'s capacity')
-    }
-
-    if (!isNumber(shipClass.sizeHS)) {
-      gaps.push(`the size of ${classLabel(shipClass, role)}`)
-    }
-
-    if (isNumber(yard.capacity) && isNumber(shipClass.sizeHS) && shipClass.sizeHS > yard.capacity / TONS_PER_HS) {
-      into.push(`${whatOf(role)} (${Math.ceil(shipClass.sizeHS * TONS_PER_HS)} t) is larger than the yard's capacity (${Math.round(yard.capacity)} t)`)
-    }
-
-    if (yard.type === SHIPYARD_TYPE.COMMERCIAL) {
-      if (shipClass.commercial === null) {
-        gaps.push(`the commercial flag of ${classLabel(shipClass, role)}`)
-      } else if (shipClass.commercial === false) {
-        into.push(`${whatOf(role)} is not commercial and a commercial yard takes commercial classes only`)
-      }
-    }
-  }
-
   if (yard.type === null) {
     missing.push('the yard\'s type')
   }
 
   if (operation === 'repair') {
-    sizeAndType(target, 'target', blockers, missing)
+    recordSizeAndType(yard, target, 'target', blockers, missing)
   } else {
-    const label = classLabel(target, 'target')
-    const hard = []
-    const gaps = []
-
-    flagged(blockers, missing, target.prototype, 'The class has prototype components', `whether ${label} has prototype components`)
-    sizeAndType(target, 'target', hard, gaps)
-    flagged(hard, gaps, target.obsolete, 'The class is obsolete', `whether ${label} is obsolete`)
-    flagged(hard, gaps, target.shippingLine, 'The class belongs to a shipping line', `whether ${label} belongs to a shipping line`)
-
-    if (yard.taskType === RETOOL_TASK_TYPE) {
-      const retooling = classesById[yard.retoolId]
-
-      notes.push(`The yard is being retooled${retooling ? ` for ${retooling.name}` : ''}; it keeps its tooled class until that completes`)
-    }
-
-    const light = yard.type === SHIPYARD_TYPE.LIGHT
-
-    // A Light yard has no tooling and lists the classes it can take: every class of the race within its capacity, less those whose stored flags exclude them.
-    if (light) {
-      const overCapacity = isNumber(yard.capacity) && isNumber(target.sizeHS) && target.sizeHS > yard.capacity / TONS_PER_HS
-
-      flagged(hard, gaps, target.otherRace, 'The class is another race\'s, which a light yard does not list', `whether ${label} is another race's`)
-      blockers.push(...hard)
-      missing.push(...gaps)
-
-      if (overCapacity) {
-        blockers.push('A light yard can be neither retooled nor given more capacity')
-      }
-
-      if (!blockers.length && !gaps.length) {
-        tooling = { kind: 'listed', tooled: null, refit: null, check: listedNoRetool(version), failed: [] }
-        info.push('A light yard lists the class without tooling, of any size within its capacity')
-      }
-    } else if (yard.tooledId === target.id) {
-      tooling = { kind: 'tooled', tooled: target, refit: null, check: null, failed: [] }
-      info.push('The yard is tooled for the class')
-
-      if (hard.length) {
-        notes.push(`The class is offered because the yard is tooled for it, whatever its other flags: ${hard.map((reason) => reason.charAt(0).toLowerCase() + reason.slice(1)).join('; ')}`)
-      }
-    } else {
-      blockers.push(...hard)
-      missing.push(...gaps)
-
-      if (!blockers.length && !gaps.length && yard.tooledId === null) {
-        state = 'retool'
-        tooling = { kind: 'unassigned', tooled: null, refit: null, check: null, failed: [] }
-        info.push('The yard has no tooled class: assigning one is free and immediate')
-      } else if (!blockers.length && !gaps.length) {
-        const tooled = tooledClassOf(yard, classesById)
-
-        if (tooled === undefined) {
-          missing.push('the class the yard is tooled for')
-          tooling = { kind: 'unknown', tooled: undefined, refit: null, check: null, failed: [] }
-        } else {
-          const refit = refitOf(tooled, target, context)
-          const check = noRetoolCheck(tooled, target, version)
-          const failed = [`The yard is tooled for ${tooled.name}: only the class it is tooled for needs no retool`]
-
-          if (target.otherRace === true) {
-            failed.push('The class is another race\'s')
-          } else if (target.otherRace === null) {
-            missing.push(`whether ${label} is another race's`)
-          }
-
-          state = 'retool'
-          info.push(...failed)
-          tooling = { kind: 'retool', tooled, refit, check, failed }
-        }
-      }
-    }
+    recordTargetTooling(yard, target, context, classesById, version, assessment)
 
     if (operation === 'refit' && source) {
-      const own = classLabel(source, 'source')
-
-      if (source.id === target.id) {
-        blockers.push('A refit needs a source class other than its target')
-      }
-
-      sizeAndType(source, 'source', blockers, missing)
-      flagged(blockers, missing, source.shippingLine, 'The source class belongs to a shipping line', `whether ${own} belongs to a shipping line`)
-
-      // A refit's source class is its own selector, not the target list: the size of the class tooled when the refit is made must lie between 80% and 120% of the source's. At the yard's current tooling that is the class the yard is tooled for; a yard that needs a retool first, or has no class and is given one, is tooled for the target by then, so the band is asked of the target instead, and a source outside it is refused after the retool too. A Light yard passes no tooled class and so asks no band.
-      if (yard.type !== null && yard.type !== SHIPYARD_TYPE.LIGHT) {
-        const afterRetool = yard.tooledId !== target.id
-        const tooled = afterRetool ? target : tooledClassOf(yard, classesById)
-        const role = afterRetool ? 'target' : 'tooled'
-
-        if (tooled === undefined) {
-          missing.push('the class the yard is tooled for')
-        } else {
-          const within = sourceWithinBand(tooled, source)
-
-          if (within === null) {
-            missing.push(afterRetool ? `the size of ${own} or of the class the yard would be tooled for after the retool` : `the size of ${own} or of the class the yard is tooled for`)
-          } else if (within) {
-            info.push(afterRetool ? `The source class is within the size band of ${classLabel(tooled, role)}, the class the yard would be tooled for after the retool` : `The source class is within the size band of ${classLabel(tooled, role)}`)
-          } else {
-            blockers.push(afterRetool ? `The source class (${Math.ceil(source.sizeHS * TONS_PER_HS)} t) is outside the size band of ${classLabel(tooled, role)} (${Math.ceil(tooled.sizeHS * TONS_PER_HS)} t), the class the yard would be tooled for after the retool, whose size must lie between 80% and 120% of the source's` : `The source class (${Math.ceil(source.sizeHS * TONS_PER_HS)} t) is outside the size band of ${classLabel(tooled, role)} (${Math.ceil(tooled.sizeHS * TONS_PER_HS)} t), whose size must lie between 80% and 120% of the source's`)
-          }
-        }
-      }
-
-      if (source.id !== target.id) {
-        const cost = refitOf(source, target, context)
-
-        if (valueOrNull(cost) === 0) {
-          blockers.push('A refit that costs nothing is not created')
-        } else if (valueOrNull(cost) === null) {
-          missing.push(...cost.inputs.missing)
-        }
-      }
-
-      if (source.commercial !== null && target.commercial !== null && source.commercial !== target.commercial) {
-        notes.push('The two classes differ in their commercial flag, which blocks no refit by itself: a commercial yard takes a commercial target alone, whatever the source')
-      }
+      recordRefitSource(yard, target, source, context, classesById, assessment)
     }
   }
 
-  let final = blockers.length ? 'ineligible' : missing.length ? 'unknown' : state
+  let final = blockers.length ? 'ineligible' : missing.length ? 'unknown' : assessment.state
 
   if (final === 'capable') {
     if (slipways.free === null) {

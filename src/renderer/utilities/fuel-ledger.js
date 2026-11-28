@@ -5,9 +5,9 @@
 import { LOW_RATE_RECIPIENT_HS, REASONS as DONOR_REASONS, fuelDonor, isLowRate, loadFuelDonors } from './fuel-donors'
 import { columnsOf } from './mine-bootstrap-data'
 import { capacitySum } from './mining-data'
-import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { UNVERIFIED_SAVE, joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
-const LEDGER_VERSIONS = ['3.2.x']
+const LEDGER_VERSIONS = ['3.3.x']
 const SECONDS_PER_HOUR = 3600
 
 registerRule({
@@ -16,7 +16,7 @@ registerRule({
   units: 'L',
   verification: 'estimated',
   structure: ['FCT_ShipClass.FuelEfficiency, EnginePower', 'FCT_ClassComponent', 'FCT_DamagedComponent', 'FCT_Ship.OverhaulFactor', 'FCT_Fleet.Speed'],
-  note: 'The fuel a ship burns on a leg of a run: the litres an hour it burns at the share of its power the fleet sails at, over the hours the leg takes at the fleet\'s speed. A leg completes when the ship holds at least that much; a ship that holds less runs dry part of the way along it and holds the fleet at 1 km/s from there. Carried and towed ships burn none. The burn is the rule of the fleet profile; the leg figure is arithmetic over it and is not compared with fuel the game stores.',
+  note: 'The fuel a ship burns on a leg of a run: the litres an hour it burns at the share of its power the fleet sails at, times the hours the leg takes at the fleet\'s speed. A leg completes when the ship holds at least that much; a ship that holds less runs dry part of the way along it and holds the fleet at 1 km/s from there. Carried and towed ships burn none. The hourly burn is the one worked out for the fleet; the leg figure multiplies it by the hours and is not compared with fuel the game stores.',
   assumptions: ['the burn is the rate of the fleet\'s speed over the whole leg, as a nebula that lowers the speed lowers the power in step'],
 })
 
@@ -36,7 +36,7 @@ registerRule({
   units: 'L',
   verification: 'estimated',
   structure: ['FCT_Fleet.LastMoveTime', 'FCT_Game.GameTime', 'FCT_MoveOrders', 'DIM_MoveAction.StationaryAction', 'FCT_Ship.Fuel, RefuelPriority', 'FCT_ShipClass.MinimumFuel, RefuellingRate, RefuelPriority, FuelCapacity'],
-  note: 'What a stationary tanker fleet gives a fleet at a stop: the fleet must not have moved in the last pulse and its first order must be a stationary one; its tankers give the fuel above the larger of the class minimum and the player\'s reserve through an undamaged Transfer - Fuel system, the one with the highest share of its tank first, to the recipients in the order of their refuelling priority, the class priority and the size of their tank. A tanker whose class rate is under 20,000 L/h serves recipients of 20 hull spaces or less only.',
+  note: 'What a stationary tanker fleet gives a fleet at a stop: the fleet must not have moved in the last pulse and must have either no orders or a stationary first order; its tankers give the fuel above the larger of the class minimum and the player\'s reserve through an undamaged Transfer - Fuel system, the one with the highest share of its tank first, to the recipients in the order of their refuelling priority, the class priority and the size of their tank. A tanker whose class rate is under 20,000 L/h serves recipients of 20 hull spaces or less only.',
   assumptions: ['a tanker\'s harvesting is not counted', 'the split between recipients when a tanker runs dry in the middle of one follows the priority order and may differ from the game\'s, which depends on the subpulse'],
 })
 
@@ -642,7 +642,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
   const tight = legResults.flatMap((leg) => leg.ships.filter((row) => row.litres > 0 && row.arrivalShare !== null).map((row) => ({ leg, row })))
   const worst = tight.reduce((best, item) => (!best || item.row.arrivalShare < best.row.arrivalShare || (item.row.arrivalShare === best.row.arrivalShare && item.row.shortfall > best.row.shortfall) ? item : best), null)
   const hours = sum(stopResults.map((stop) => (isNumber(stop.hours) ? stop.hours : 0)))
-  const allAssumptions = [...new Set([...assumptions, ...stopResults.flatMap((stop) => (stop.service ? stop.service.services.flatMap((part) => part.assumptions) : []))])]
+  const allAssumptions = joinAssumptions(assumptions, ...stopResults.flatMap((stop) => (stop.service ? stop.service.services.map((part) => part.assumptions) : [])))
 
   return {
     ...base,

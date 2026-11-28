@@ -8,22 +8,22 @@
 
         <v-card class="panel" data-summary="Explore known systems shaded by their number of stable Lagrange points." elevation="1">
           <div class="panel-head">
-            <span>Lagrange map<provenance-mark rule="lagrange.pointCounts" /></span>
-            <span class="legend">
+            <span>Lagrange map<provenance-mark rule="lagrange.pointCounts" /><provenance-mark rule="lagrange.mapScale" /></span>
+            <span v-guide-anchor="'lagrange.map.legend'" class="legend">
               <span v-for="item in mapLegend" :key="item.key" class="legend-item"><span class="dot" :style="{ background: item.color }" />{{ item.label }}</span>
               <span class="legend-item"><span class="dot dot-ring" :style="{ borderColor: theme.ink }" />Colonies</span>
             </span>
           </div>
-          <div class="panel-body">
+          <section-guide topic="lagrange.map" />
+          <div v-guide-anchor="'lagrange.map.canvas'" class="panel-body">
             <system-map :systems="mapNodes" :links="links" :selected="selectedSystemId" aria-label="Known systems coloured by their stable Lagrange points" @select="selectSystem" />
-            <div class="caption text--secondary">Positions as on the game's galactic map. Click a system to list its planets and moons below. Dot size and colour step with the number of stable points, a display scale.<provenance-mark rule="lagrange.mapScale" /></div>
           </div>
         </v-card>
 
         <v-card ref="bodiesPanel" class="panel" data-summary="Compare planets and moons with existing or potential stable Lagrange points and the time to stabilise each." elevation="1">
           <div class="panel-head">
             <span>Planets and moons<provenance-mark rule="lagrange.stabilisationDays" label /></span>
-            <span class="d-flex align-center flex-wrap controls">
+            <span v-guide-anchor="'lagrange.bodies.controls'" class="d-flex align-center flex-wrap controls">
               <v-chip v-if="selectedSystem" small close @click:close="selectedSystemId = null">{{ selectedSystem.Name }}</v-chip>
               <v-btn-toggle v-model="view" mandatory dense>
                 <v-btn v-for="option in viewOptions" :key="option.value" :value="option.value" small>{{ option.label }}</v-btn>
@@ -32,7 +32,8 @@
               <v-text-field v-model="search" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
             </span>
           </div>
-          <v-data-table :headers="bodyHeaders" :items="visibleBodies" item-key="SystemBodyID" :custom-sort="sortNullLast" :sort-by.sync="bodiesTable.sortBy" :sort-desc.sync="bodiesTable.sortDesc" :items-per-page.sync="bodiesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: bodyPageSizes }">
+          <section-guide topic="lagrange.bodies" />
+          <v-data-table v-guide-anchor="'lagrange.bodies.table'" :headers="bodyHeaders" :items="visibleBodies" item-key="SystemBodyID" :custom-sort="sortNullLast" :sort-by.sync="bodiesTable.sortBy" :sort-desc.sync="bodiesTable.sortDesc" :items-per-page.sync="bodiesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: bodyPageSizes }">
             <template #[`item.name`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div class="flex-grow-1">
@@ -43,11 +44,12 @@
                 <page-link :to="linkTo.map(item.SystemID)" :name="item.SystemName" />
               </div>
             </template>
+            <template #[`item.SystemName`]="{ item }"><span class="text-no-wrap">{{ item.SystemName }}</span></template>
             <template #[`item.Mass`]="{ item }">{{ mass(item.Mass) }}</template>
             <template #[`item.systemPoints`]="{ item }">
               <span class="text-no-wrap">
                 {{ item.systemPoints }}
-                <v-icon v-if="item.systemPoints >= 2" small :color="colors.many" title="Ships can jump between this system's Lagrange points">mdi-swap-horizontal</v-icon>
+                <help-tooltip v-if="item.systemPoints >= 2" prose="Ships can jump between this system's Lagrange points" dedicated><template #activator="{ on, attrs }"><v-icon small :color="colors.many" v-bind="attrs" v-on="on">mdi-swap-horizontal</v-icon></template></help-tooltip>
               </span>
             </template>
             <template #[`item.daysSort`]="{ item }">
@@ -66,16 +68,15 @@
               <span :class="{ 'text--secondary': !item.Colonies }">{{ item.Colonies }}</span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to choose which bodies to stabilise. A ship with a jump point stabilisation module takes 60 / √mass months (of 30 days) at the body, times 2 − its captain's Production bonus, and longer when under-crewed (class crew / crew aboard). In a fleet the quickest ship counts; ships don't add up. Planets and moons of 0.25 Earth masses or more qualify. {{ timesNote }} Systems are generated with a stable point at every super-jovian and every gas giant above 200 Earth masses.<provenance-mark :result="best.result" />
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ timesNote }}<provenance-mark :result="best.result" /></div>
         </v-card>
 
         <v-card v-if="shipRows.length" class="panel" data-summary="Review ships with jump point stabilisation modules, their captains, crews and current activity." elevation="1">
           <div class="panel-head">
             <span>Stabilisation ships<provenance-mark rule="lagrange.stabilisationMultiplier" label /></span>
           </div>
-          <v-data-table :headers="shipHeaders" :items="shipRows" item-key="ShipID" :sort-by.sync="shipsTable.sortBy" :sort-desc.sync="shipsTable.sortDesc" disable-pagination hide-default-footer>
+          <section-guide topic="lagrange.ships" />
+          <v-data-table v-guide-anchor="'lagrange.ships.table'" :headers="shipHeaders" :items="shipRows" item-key="ShipID" :sort-by.sync="shipsTable.sortBy" :sort-desc.sync="shipsTable.sortDesc" disable-pagination hide-default-footer>
             <template #[`item.ShipName`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div class="flex-grow-1">
@@ -99,9 +100,6 @@
               <span v-else class="text--secondary">{{ item.doingText }}</span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to compare the ships that carry a stabilisation module and see what each fleet is doing. Doing names the Lagrange point or the jump point a fleet is stabilising or on its way to, and where the save does not record whether an order has arrived, it names the order without a state. One order is named alone only when every order of the fleet has a recorded place in its queue and the lowest of them is held once; otherwise it names together every order that could be first, those with no recorded place and those at the lowest recorded place, in a sequence that does not depend on how the rows arrive. A jump point order gives no time left, as the Jump point infrastructure panel states, and Doing reads Unknown for every fleet where the save cannot give the jump point orders.
-          </div>
         </v-card>
 
         <v-card v-if="infrastructureRows.length" class="panel" data-jump-infrastructure data-summary="Review charted jump points, their gate status, stabilisation orders, mines, buoys and detected objects." elevation="1">
@@ -111,17 +109,18 @@
               <v-chip v-if="selectedSystem" small close @click:close="selectedSystemId = null">{{ selectedSystem.Name }}</v-chip>
             </span>
           </div>
-          <v-data-table data-jump-table :headers="infrastructureHeaders" :items="visibleInfrastructure" item-key="WarpPointID" :custom-sort="sortNullLast" :sort-by.sync="infrastructureTable.sortBy" :sort-desc.sync="infrastructureTable.sortDesc" :items-per-page.sync="infrastructureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: bodyPageSizes }">
+          <section-guide topic="lagrange.infrastructure" />
+          <v-data-table v-guide-anchor="'lagrange.infrastructure.table'" data-jump-table :headers="infrastructureHeaders" :items="visibleInfrastructure" item-key="WarpPointID" :custom-sort="sortNullLast" :sort-by.sync="infrastructureTable.sortBy" :sort-desc.sync="infrastructureTable.sortDesc" :items-per-page.sync="infrastructureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: bodyPageSizes }">
             <template #[`item.sortName`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div class="flex-grow-1">
                   <div class="font-weight-medium" data-jump-cell="name" :data-jump="item.WarpPointID">{{ item.name }}</div>
-                  <div class="caption text--secondary" data-jump-cell="beyond" :data-jump="item.WarpPointID"><template v-if="item.beyondName">Beyond: <span data-jump-name>{{ item.beyondName }}</span></template><template v-else>{{ item.beyond }}</template></div>
+                  <div class="caption text--secondary" data-jump-cell="beyond" :data-jump="item.WarpPointID"><template v-if="item.beyondName">Beyond: <span class="text-no-wrap" data-jump-name>{{ item.beyondName }}</span></template><template v-else>{{ item.beyond }}</template></div>
                 </div>
                 <page-link data-jump-cell="map" :data-jump="item.WarpPointID" :to="linkTo.map(item.SystemID, item.WarpPointID)" :name="`${item.name} in ${item.systemName}`" />
               </div>
             </template>
-            <template #[`item.systemName`]="{ item }"><span data-jump-cell="system" :data-jump="item.WarpPointID">{{ item.systemName }}</span></template>
+            <template #[`item.systemName`]="{ item }"><span class="text-no-wrap" data-jump-cell="system" :data-jump="item.WarpPointID">{{ item.systemName }}</span></template>
             <template #[`item.gateSort`]="{ item }"><span class="text-no-wrap" data-jump-cell="gate" :data-jump="item.WarpPointID">{{ item.gateText }}</span></template>
             <template #[`item.stabilisationSort`]="{ item }">
               <span v-if="item.stabilisationText" class="text-no-wrap" data-jump-cell="stabilisation" :data-jump="item.WarpPointID">{{ item.stabilisationText }}<provenance-mark :result="item.stabilisation" /></span>
@@ -141,9 +140,7 @@
             </template>
             <template #[`footer.page-text`]="{ pageStart, pageStop, itemsLength }">{{ pageStart }}-{{ pageStop }} of <span data-jump-total>{{ itemsLength }}</span></template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Find where the race holds and watches its jump points, or open a point on the map. A stabilised jump point is a gate. The save records no other state, so the Gate column shows both, and a builder the save does not give is not recorded. Stabilisation shows only the orders of the race's own fleets. Another race's work is not known, and no time left is given because the order's time has no known unit. Minefields and Buoys count the race's own stationary missile salvos within 1 km of the point in each coordinate, one for each salvo and not for the missiles in it. A salvo of a design with a second stage is taken as a mine, and another race's salvos are known only as contacts. Detected counts those detected now, once each. Neither their kind nor any that went undetected is known, so none detected is not none there. Probes are ordinary ships that the save does not mark, so no probe count is given. {{ unknownText }} is never 0.
-          </div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>None detected is not none there. {{ unknownText }} is never 0.</div>
         </v-card>
       </template>
     </v-container>
@@ -154,6 +151,8 @@
 import { mapGetters } from 'vuex'
 
 import { chartTheme, withAlpha } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -161,19 +160,21 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
 import { crewFraction } from '../utilities/crew'
 import { linkTo, place, queryId } from '../utilities/deep-links'
+import { LAGRANGE_TOPICS } from '../utilities/guide/lagrange'
 import { jumpLinks, loadJumpPoints } from '../utilities/jump-graph'
 import { arrivalOf, DETECTED_ZERO_TEXT, FAR_SIDE_TEXT, GATE_TEXT, infrastructureRows as readInfrastructure, loadJumpBuilders, loadJumpInfrastructure, STABILISATION_TEXT, UNKNOWN_TEXT } from '../utilities/jump-infrastructure'
 import { bestStabilisation, stabilisationDays, stabilisationMultiplier, timeLeft } from '../utilities/lagrange'
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { jumpPointLabel } from '../utilities/places'
-import { describeResult, describeRule, fieldWords, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, fieldWords, unavailable, valueOrNull } from '../utilities/provenance'
 import { gateGaps, loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
@@ -204,10 +205,11 @@ const BODY_PAGE_SIZES = [15, 30, -1]
 
 export default {
   name: 'LagrangePage',
-  components: { LoadState, PageLink, ProvenanceMark, StatTiles, SystemMap },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       view: { key: 'lagrangeView', default: 'candidates', valid: oneOf(VIEW_OPTIONS.map((option) => option.value)) },
@@ -220,6 +222,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: LAGRANGE_TOPICS,
       selectedSystemId: null,
       viewOptions: VIEW_OPTIONS,
       stateTexts: STATE_TEXTS,
@@ -336,7 +339,7 @@ export default {
 
     // Why the stabilisation ships and every figure built on them are left out: the unconfirmed lookup rows and the missing columns of the ships' read.
     withheld() {
-      return [...this.unverified, ...this.missingShipFields.map((field) => `the save lacks ${fieldWords(field)}`)]
+      return [...this.unverified, ...this.missingShipFields.map(fieldWords)]
     },
 
     // The quickest usable ship (`ship`, a ship row) and the multiplier the times use (`result`, unavailable when no ship can time a stabilisation).
@@ -441,32 +444,32 @@ export default {
       const untimed = candidates.length - timed.length
       const usable = this.shipRows.filter((ship) => ship.multiplier !== null)
       const unknownCrews = this.shipRows.filter((ship) => ship.state === 'unknown').length
-      const countsTitle = describeRule('lagrange.pointCounts')
+      const countsProse = describeRuleRuns('lagrange.pointCounts')
       const needs = this.best.result.inputs.missing.join(', ')
 
       return [
         {
           label: 'Stable Lagrange points',
           value: this.count(stable.length),
-          title: countsTitle,
+          titleProse: countsProse,
           note: `In ${systems} ${systems === 1 ? 'system' : 'systems'}; ${jumpSystems} with two or more, where ships can jump between them`,
         },
         {
           label: 'Planets and moons to stabilise',
           value: this.count(candidates.length),
-          title: countsTitle,
+          titleProse: countsProse,
           note: `${this.count(candidates.filter((body) => body.Colonies > 0).length)} in systems with colonies`,
         },
         {
           label: 'Quickest to stabilise',
           value: quickest ? this.duration(quickest.days) : '—',
-          title: quickest ? describeResult(quickest.daysResult) : candidates.length ? describeResult(candidates[0].daysResult) : describeRule('lagrange.stabilisationDays'),
+          titleProse: quickest ? describeResultRuns(quickest.daysResult) : candidates.length ? describeResultRuns(candidates[0].daysResult) : describeRuleRuns('lagrange.stabilisationDays'),
           note: quickest ? `${quickest.name}, ${this.mass(quickest.Mass)} Earth masses${untimed ? `; ${untimed} with no time given` : ''}` : candidates.length ? `No time is given: needs ${needs}` : 'Nothing left to stabilise',
         },
         {
           label: 'Stabilisation ships',
           value: this.withheld.length ? '—' : usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
-          title: describeResult(this.best.result),
+          titleProse: describeResultRuns(this.best.result),
           note: this.withheld.length ? `Not given: ${this.withheld.join('; ')}` : this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
         },
       ]

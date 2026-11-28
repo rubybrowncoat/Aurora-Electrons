@@ -17,7 +17,7 @@ import { checkLink, failure, mayWrite, resolveLink } from './history-milestones'
 export { bodyIdsOf, loadBodies, scopeOf } from './economy-notes'
 
 export const TAG_KIND = 'world.tag'
-export const TAG_SCHEMA = 1
+const TAG_SCHEMA = 1
 export const TAG_LENGTH = 40
 
 // The kinds of object a tag is about, in the shape the link check reads: the notes' own body, and no other.

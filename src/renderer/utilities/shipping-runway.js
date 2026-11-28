@@ -6,9 +6,9 @@
 
 import { CIVILIAN_USES, NPR_PAYOUT_MODIFIER, payoutEstimate, receiptOf } from './civilian-tariff'
 import { HISTORY_DAYS, SECONDS_PER_DAY, buildLedger, runwayOf } from './finances'
-import { STATUS, combine, envelope, isAvailable, ofRule, registerRule, ruleSupports, sumResults, unavailable, valueOrNull, weakestStatus } from './provenance'
+import { STATUS, combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, ruleSupports, sumResults, unavailable, valueOrNull, weakestStatus } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const WEALTH_STRUCTURE = ['FCT_WealthData.UseID, TimeUsed, Amount', 'DIM_WealthUse.Description, Income', 'FCT_Game.GameTime']
 
 export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY
@@ -20,7 +20,7 @@ export const DEFAULT_HORIZON = 25
 // How each civilian wealth use of the log (utilities/civilian-tariff.js `CIVILIAN_USES`) enters the treasury: 'contract' is what the race pays a shipping line for an installation delivery, 'tax' what the race takes of a delivery's fare, 'fuel' the race's share of a civilian harvester's fuel sale (income from the fuel, not a tax on a shipping fare), 'legacy' a use no current rule is found to book. The fuel sale is booked as one fifth of the sale value when the harvester's tanks cannot hold the fuel it drew, so it is counted apart from the shipping taxes and still in the civilian net.
 export const ROLES = Object.freeze({ 29: 'legacy', 32: 'tax', 34: 'tax', 42: 'legacy', 43: 'tax', 44: 'contract', 46: 'legacy', 47: 'fuel' })
 export const CONTRACT_USE = 44
-export const CONTRACT_TAX_USE = 32
+const CONTRACT_TAX_USE = 32
 
 const usesOf = (role) => Object.keys(ROLES).filter((id) => ROLES[id] === role).map(Number)
 const TAX_USES = usesOf('tax')
@@ -41,7 +41,7 @@ registerRule({
   units: 'fraction',
   verification: 'confirmed',
   structure: ['FCT_Race.ShippingLineTax'],
-  note: 'The shipping-line tax rate the race has set now, as saved: the share of a delivery\'s gross fare the race takes as tax. A save without the column, or with no value stored, gives no rate, never 0%. The save keeps only the present setting, so the rate earlier in the window is not known.',
+  note: 'Current shipping-line tax rate stored for the race. Aurora does not record historical tax rates.',
 })
 
 registerRule({
@@ -50,8 +50,8 @@ registerRule({
   units: 'fraction',
   verification: 'assumed',
   structure: ['FCT_Race.ShippingLineTax'],
-  note: 'The tax rate set now, taken to have held through the whole window. The log keeps no rate, so the logged contracts and taxes are split with this one; a rate changed within the window makes the split wrong, and a split that contradicts the logged taxes gives no figure.',
-  assumptions: ['the tax rate set now held through the window'],
+  note: 'Current tax rate applied backward across the selected window to split logged installation contracts and tax receipts; if the rate changed mid-window, the split is inaccurate.',
+  assumptions: ['current tax rate applied across the window'],
 })
 
 registerRule({
@@ -60,7 +60,7 @@ registerRule({
   units: 'fraction',
   verification: 'estimated',
   structure: ['FCT_Race.NPR'],
-  note: 'The factor on the receipt of a shipping line: 1 for a player\'s race and 0.5 for a computer-run empire, whose lines are paid half after the tax is taken. The factor comes from the public notes and the inspected rules, not from a saved figure.',
+  note: 'Shipping-line payout multiplier: 1.0 for player empires, 0.5 for computer-run empires after tax is deducted.',
 })
 
 registerRule({
@@ -69,7 +69,7 @@ registerRule({
   units: '',
   verification: 'assumed',
   structure: [],
-  note: 'A figure carried or entered for a scenario: the pause of the contracts, the future tax rate, the running cost of the government transports, the start of the new contracts. It is an assumption, not a figure of the save. A blank field is unknown and gives no scenario figure, never 0.',
+  note: 'Scenario input (pause duration, future tax, transport cost, or contract schedule). The future tax is the rate set now until it is edited. Blank fields leave dependent estimates blank rather than defaulting to 0.',
 })
 
 registerRule({
@@ -78,8 +78,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'A civilian use\'s logged amounts in the window scaled to a year by the time the window spans, as the Finances page scales every use (the Finances yearly rate). A use with no row in the window logged nothing there, which is 0 for the use; an amount missing from a logged row leaves the whole ledger without a figure. These are the actual flows of the window. The civilian fuel use is the race\'s fifth of a civilian harvester\'s fuel sale: income from the fuel, not a tax on a shipping fare, so it is shown apart from the shipping taxes and still counted in the civilian net.',
-  assumptions: ['the rate over the window holds for a year'],
+  note: 'What the wealth log holds for one use over the window, scaled to a year. The fuel income is the fifth the race takes of a civilian harvester\'s fuel sale. It is listed apart from the shipping taxes and still counts in the net of civilian shipping.',
+  assumptions: ['window rates continue for a year'],
 })
 
 registerRule({
@@ -88,8 +88,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['FCT_WealthData Civilian Contracts and the taxes on shipping', 'FCT_Race.ShippingLineTax'],
-  note: 'A shipping line that delivers installations to a colony of the race charges the race its receipt, the gross fare less the tax, under Civilian Contracts, and credits the race the tax, so the race\'s net on a delivery is the tax less the receipt: a fare of 100 at a tax of 20% takes 80 and gives 20, net -60. Trade goods, colonists and passengers carry the tax and no charge. The logged Civilian Contracts therefore imply the gross fare of the window (the receipt over one less the tax rate, a computer-run empire\'s receipt being halved), and with it the tax paired with them. The rule is the game\'s mechanics; it is compared with the saved flows only in that the logged tax on installation deliveries must cover the tax paired with the contracts.',
-  assumptions: ['Civilian Contracts holds only installation deliveries', 'the tax rate set now held through the window'],
+  note: 'The gross fares behind the logged Civilian Contracts payments, and the tax paired with them. Both are worked back from the payments: a payment is the fare less the tax at the rate set now, halved for a computer-run empire.',
+  assumptions: ['every Civilian Contracts payment is for an installation delivery', 'current tax rate applied across the window'],
 })
 
 registerRule({
@@ -98,8 +98,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['civilianTariff.payout', 'civilianTariff.receipt', 'FCT_Race.ShippingLineTax'],
-  note: 'The yearly effect on the treasury of a planned contract: the gross fare (quantity times the published rate times the one-way loaded distance in billion km, as the payout rule gives it, never halved) times the contracts a year; the race takes the tax on it, and for installation cargo it also pays the line\'s receipt, the fare less the tax (halved for a computer-run empire). Trade goods, colonists and passengers carry the tax only.',
-  assumptions: ['every unit is carried the whole route one way, loaded', 'the contracts recur at the same rate every year'],
+  note: 'Annual treasury impact of a planned contract from its published fare, tax share, and (for installation cargo) payout to the shipping line.',
+  assumptions: ['loaded cargo travels the stated one-way distance', 'contracts repeat at the annual rate'],
 })
 
 registerRule({
@@ -108,8 +108,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['finances.netPerYear', 'shippingRunway.windowFlow'],
-  note: 'The window\'s yearly net with the civilian shipping flows replaced as the scenario states: the logged contracts and the tax paired with them out, the scenario\'s flows in. Every other flow stays as logged. With nothing replaced it is the Finances net itself.',
-  assumptions: ['income and spending other than the contracts stay at the window\'s rate', 'the taxes on trade goods, colonists and passengers and the fuel sale income stay as logged'],
+  note: 'Total annual net budget under the scenario: replaces logged installation contracts and paired tax with the scenario\'s shipping flows while holding everything else constant. [[ui:Everything else, net]] is the [[ui:Finances]] net less civilian shipping. [[ui:Shipping net per year]] is the scenario\'s civilian shipping net, and [[ui:Change per year]] is the scenario net less the no-change net.',
+  assumptions: ['non-contract income and spending remain at the window rate', 'trade, colonist, passenger taxes and fuel sales remain as logged'],
 })
 
 registerRule({
@@ -118,8 +118,8 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Race.WealthPoints', ...WEALTH_STRUCTURE],
-  note: 'When the treasury is exhausted if the yearly net holds at the first figure up to the change and at the second after it: the treasury over the loss in each stretch, by the rule of the Finances runway (the Finances runway rule). A net that is not a loss never exhausts it, and an exhaustion past the horizon is reported as none within the horizon. With one net throughout it is that runway.',
-  assumptions: ['the nets hold from now on'],
+  note: 'Years until reserves reach zero at the scenario\'s initial and subsequent annual net rates; a net that is not a loss never runs the reserves out, and an exhaustion that falls after the chosen horizon is shown as none within the horizon.',
+  assumptions: ['projected net rates remain constant'],
 })
 
 registerRule({
@@ -128,8 +128,8 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['shippingRunway.contractFlow'],
-  note: 'The yearly running cost at which government transports of the contracts\' cargo leave the net as it is: the logged contracts less the tax paired with them, which a government transport neither pays nor earns. A running cost below it leaves more in the treasury than the contracts do, one above it less. The running cost itself is never assumed.',
-  assumptions: ['the transports carry the whole cargo of the logged contracts'],
+  note: 'The yearly running cost at which government transports would cost the treasury as much as the logged installation contracts do: what was paid for the contracts less the tax taken on them.',
+  assumptions: ['government transports haul the full contract cargo volume'],
 })
 
 registerRule({
@@ -138,8 +138,8 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'How the exhaustion moves with the window the yearly figures are scaled from: the scenario worked out again from each window the page offers. The spread is the visible part of the uncertainty of the cash flow, not an interval with a probability; unlogged changes, a rate changed within the window and later decisions are outside it.',
-  assumptions: ['each window\'s rate holds from now on'],
+  note: 'Earliest and latest exhaustion times produced by repeating the scenario across all four history windows; the spread shows how much the result depends on the window chosen, and it is not a probability.',
+  assumptions: ['each window rate holds from now on'],
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -524,7 +524,7 @@ export const windowSpread = (sets, id) => {
     status: weakestStatus(['estimated', ...known.map((row) => row.result.status)].filter((status) => status !== STATUS.UNAVAILABLE)),
     rule: 'shippingRunway.windowSpread',
     inputs: { present: known.map((row) => `${row.days} d window`), missing: unknown },
-    assumptions: [...new Set(known.flatMap((row) => row.result.assumptions))],
+    assumptions: joinAssumptions(...known.map((row) => row.result.assumptions)),
   })
 }
 

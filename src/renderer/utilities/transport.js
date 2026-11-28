@@ -3,7 +3,7 @@
 import { crewFraction } from './crew'
 import { bonusProvenance, factorCell, mergeFactors, officerFactors, stackFactors } from './handling-bonuses'
 import { reverseSteps, routeLegs } from './jump-graph'
-import { ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 import { handleEvent, nebulaGapOf, routeEvents, speedIn, timingGaps, walkEvents } from './route-time'
 
 export const SECONDS_PER_YEAR = 31536000
@@ -44,9 +44,9 @@ export const SHUTTLE_SERVICE_COLUMNS = 'coalesce(VIR_Service.ShuttleCapacity, 0)
 export const shuttleServiceJoin = (gameId, populationColumn) => `left join (select FCT_PopulationInstallations.PopID, sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) as ShuttleCapacity, group_concat(DIM_PlanetaryInstallation.Name, ', ') as ServiceNames from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${gameId} and FCT_PopulationInstallations.Amount > 0 and DIM_PlanetaryInstallation.CargoShuttleValue > 0 group by FCT_PopulationInstallations.PopID) as VIR_Service on VIR_Service.PopID = ${populationColumn}`
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js). Evidence: docs/plans/backlog/evidence/AE-080-01.md, AE-081-01.md and AE-082-01.md.
-const TRANSPORT_VERSIONS = ['3.2.x']
+const TRANSPORT_VERSIONS = ['3.3.x']
 // The loading rules the later line states: the colony's spaceport or cargo shuttle station joins the base of a ship's strength before any officer multiplies it, and a ship with no undamaged cargo shuttle bays counts one bay, so that no ship's bays keep it from loading at a colony.
-const LOADING_VERSIONS = ['3.2.x']
+const LOADING_VERSIONS = ['3.3.x']
 
 // The eligibility rule: the loaders of ship components, minerals, colonists and installations, and the unloaders of the same, proceed when the loading strength is not zero and do nothing otherwise; the strength is the ship's own term plus the colony's term times four Logistics multipliers, and an absent percentage bonus counts as 1 for a commander. The order list's move requirement (the ship's own shuttled cargo capacity) is the only test of bays at a colony with no spaceport or cargo shuttle station, and the loaders do not repeat it.
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   versions: LOADING_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size, Crew', 'FCT_Ship.CurrentCrew', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_DamagedComponent', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.CargoShuttleValue'],
-  note: 'A ship loads or unloads minerals, installations, colonists or ship components at a colony when its crew is aboard and its transfer multiplier is not zero. Every loader and unloader of the game proceeds on that test alone and does nothing otherwise. The multiplier is the ship\'s own term plus the colony\'s term, times the four officers\' Logistics multipliers. The own term is the race\'s cargo handling technology for a craft of 10 hull spaces or less and else the undamaged cargo shuttle bays\' strength times it, the sum of the bays counting as 1 for a ship with none undamaged, so a ship over 10 hull spaces with no bays, or with every bay damaged, has the technology as its own term. The multiplier is therefore positive whatever bays a ship has and whether or not the colony has a spaceport or cargo shuttle station (the technology is a whole number from 1 up and an officer\'s absent Logistics bonus counts as 1): a ship with its crew aboard loads and unloads at any colony, a bayless ship over 10 hull spaces at a colony with neither service at the technology alone, a craft of 10 hull spaces or less likewise, and a ship with bays at the technology times its bays. The game offers a cargo order at a colony with no spaceport or cargo shuttle station only to a fleet in which a ship has cargo shuttle bays in its class design or is of 10 hull spaces or less; the loaders do not repeat that test, so a stored order of a fleet of larger bayless ships at such a colony was not entered through the order list but is carried out like any other. That a ship with no crew aboard cannot load is inferred, not checked against saved data. Ground-unit loading and ship-to-ship transfers are separate rules and are not checked here.',
+  note: 'A ship loads or unloads minerals, installations, colonists or ship components at a colony when its crew is aboard and its transfer multiplier is not zero. Every loader and unloader of the game proceeds on that test alone and does nothing otherwise. The multiplier is the ship\'s own term plus the colony\'s term, times the four officers\' Logistics multipliers. The own term is the race\'s cargo handling technology for a craft of 10 hull spaces or less and else the undamaged cargo shuttle bays\' strength times it, the sum of the bays counting as 1 for a ship with none undamaged, so a ship over 10 hull spaces with no bays, or with every bay damaged, has the technology as its own term. The multiplier is therefore positive whatever bays a ship has and whether or not the colony has a spaceport or cargo shuttle station (the technology is a whole number from 1 up and an officer\'s absent Logistics bonus counts as 1): a ship with its crew aboard loads and unloads at any colony. At a colony with neither service, a ship over 10 hull spaces with no bays works at the technology alone, as does a craft of 10 hull spaces or less, and a ship with bays works at the technology times its bays. The game offers a cargo order at a colony with no spaceport or cargo shuttle station only to a fleet in which a ship has cargo shuttle bays in its class design or is of 10 hull spaces or less; the loaders do not repeat that test, so a stored order of a fleet of larger bayless ships at such a colony was not entered through the order list but is carried out like any other. That a ship with no crew aboard cannot load is inferred, not checked against saved data. Ground-unit loading and ship-to-ship transfers are separate rules and are not checked here.',
   assumptions: ['the colony\'s spaceports and cargo shuttle stations are the installations with a cargo shuttle value'],
 })
 
@@ -74,8 +74,8 @@ registerRule({
   units: '×',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Size', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_DamagedComponent'],
-  note: 'A ship\'s own loading strength: 1 for a craft of 10 hull spaces or less, whatever bays it has, else the strength of its undamaged cargo shuttle bays, which counts as 1 where there are none (a ship built without bays and a ship with every bay damaged alike), so a ship with no bays has a ship term of one.',
-  assumptions: ['the bays counted are the undamaged ones of the class lines'],
+  note: 'A ship\'s own loading strength: 1 for a craft of 10 hull spaces or less, whatever bays it has, else the strength of its undamaged cargo shuttle bays, which counts as 1 where there are none (a ship built without bays and a ship with every bay damaged alike).',
+  assumptions: ['the bays counted are the bays of the class design less the ship\'s damaged ones'],
 })
 
 registerRule({
@@ -103,7 +103,7 @@ registerRule({
   units: 's',
   verification: 'estimated',
   structure: ['FCT_ShipClass.CargoCapacity, ColonistCapacity, Crew', 'FCT_Ship.CurrentCrew'],
-  note: 'A stop takes the slowest ship\'s time: cargo x 20 s (colonists x 10 s) divided by its loading strength and its crew fraction, which applies once; a ship with no crew aboard cannot load and more crew than the class needs is no faster. The cargo of a load is the free capacity of the hold, which counts the ship components it holds as it counts minerals and installations; an unload takes what the ship holds of the kind. Reproduced consistently between Hauling and Transport, not compared with times the game stores.',
+  note: 'A stop takes the slowest ship\'s time: cargo x 20 s (colonists x 10 s) divided by its loading strength and its crew fraction, which applies once; a ship with no crew aboard cannot load and more crew than the class needs is no faster. The cargo of a load is the free capacity of the hold, which counts the ship components it holds as it counts minerals and installations; an unload takes what the ship holds of the kind. Reproduced consistently between [[ui:Hauling]] and [[ui:Transport]], not compared with times the game stores.',
   assumptions: ['every ship at the stop loads at once', 'a ship short of crew loads in proportion to the crew it has', 'a Logistics bonus the save cannot settle counts as 1'],
 })
 
@@ -114,7 +114,7 @@ registerRule({
   units: 's',
   verification: 'estimated',
   structure: ['FCT_ShipClass.CargoCapacity, Crew', 'FCT_Ship.CurrentCrew', 'FCT_ClassComponent', 'FCT_DamagedComponent', 'FCT_ShipDesignComponents.ComponentValue', 'FCT_Race.CargoShuttleLoadModifier'],
-  note: 'A component unload to a fleet has a handling timer: component tonnes times 20 seconds, divided by the crew fraction and by the ship transfer strength. Undamaged bay strength counts as one where there are no bays, times the technology and the ship commander and naval administration bonuses. The receiving fleet adds one after those bonuses if it has cargo shuttle bays or maintenance modules. This timer does not establish that a transfer succeeds or frees the hold.',
+  note: 'A component unload to a fleet has a handling timer: component tonnes times 20 seconds, divided by the crew fraction and by the ship transfer strength. The ship transfer strength is the strength of the undamaged bays, or one where there are none, times the technology and the bonuses of the ship\'s commander and its naval administration. The receiving fleet adds one after those bonuses if it has cargo shuttle bays or maintenance modules. This timer does not establish that a transfer succeeds or frees the hold.',
 })
 
 registerRule({
@@ -133,7 +133,7 @@ registerRule({
   units: 'L',
   verification: 'estimated',
   structure: ['FCT_ShipClass.EnginePower, FuelEfficiency, FuelCapacity'],
-  note: 'Engine power x fuel use per engine-power hour x hours under way. The burn rate matches the engine rule checked for the Propulsion page; refuelling is not counted.',
+  note: 'Engine power x fuel use per engine-power hour x hours under way. The burn rate matches the engine rule checked for the [[ui:Propulsion]] page; refuelling is not counted.',
   assumptions: ['full power for the whole trip'],
 })
 
@@ -145,6 +145,15 @@ registerRule({
   structure: ['FCT_ShipClass.CargoCapacity, ColonistCapacity'],
   note: 'Ships x capacity x round trips a year.',
   assumptions: ['full holds and berths on every trip'],
+})
+
+registerRule({
+  id: 'transport.tripsPerYear',
+  versions: TRANSPORT_VERSIONS,
+  units: 'trips/yr',
+  verification: 'estimated',
+  structure: ['FCT_Ship', 'FCT_ShipClass.MaxSpeed', 'the explored jump points'],
+  note: 'Ships x round trips a year.',
 })
 
 registerRule({
@@ -172,7 +181,7 @@ registerRule({
   units: 'km',
   verification: 'confirmed',
   structure: ['FCT_JumpPoint', 'FCT_LagrangePoint', 'FCT_RaceSysSurvey'],
-  note: 'The shortest route over the jump points the race has explored, jumps first; the search was checked against the game\'s own routes.',
+  note: 'The route with the fewest jumps over the jump points the race has explored, and the shortest of those; the search was checked against the game\'s own routes.',
 })
 
 export const UNVERIFIED_VERSION = 'the landing and shuttle rules, though the save does not state which game rules it was played under'
@@ -510,7 +519,7 @@ export const tripResult = (trip) => {
     const { inputs, assumptions } = bonusProvenance(trip)
     const unwaited = trip.jumps > 0 && !trip.waitCounted
 
-    return ofRule({ rule: 'transport.roundTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs: unwaited ? { present: inputs.present, missing: [...inputs.missing, 'the crew of the ships, which the wait after each jump needs'] } : inputs, assumptions: [...(trip.versionSupported ? [] : [UNVERIFIED_VERSION]), ...assumptions, ...(unwaited ? ['the time is the least the cycle takes: the waits for the jump shock are not added'] : [])] })
+    return ofRule({ rule: 'transport.roundTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs: unwaited ? { present: inputs.present, missing: [...inputs.missing, 'the crew of the ships, which the wait after each jump needs'] } : inputs, assumptions: joinAssumptions(trip.versionSupported ? [] : UNVERIFIED_VERSION, assumptions, unwaited ? 'the time is the least the cycle takes: the waits for the jump shock are not added' : []) })
   }
 
   return null

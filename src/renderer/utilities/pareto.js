@@ -32,7 +32,7 @@ const snap = (value) => {
   return step > 0 ? Math.sign(value) * Math.round(size / step) * step : value
 }
 
-export const PARETO_GOALS = Object.freeze(['min', 'max'])
+const PARETO_GOALS = Object.freeze(['min', 'max'])
 
 const GOAL_WORDS = Object.freeze({ min: 'least', max: 'most' })
 
@@ -255,7 +255,7 @@ export const createFront = (axes, { limit = FRONT_LIMIT, identityLimit = IDENTIT
 const joined = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 
 // The axes of a front in words: 'least propulsion tonnage and most speed'.
-export const describeAxes = (axes, catalogue = PARETO_AXES) => joined(axes.map(({ key, goal }) => `${GOAL_WORDS[goal]} ${catalogue[key].noun}`))
+const describeAxes = (axes, catalogue = PARETO_AXES) => joined(axes.map(({ key, goal }) => `${GOAL_WORDS[goal]} ${catalogue[key].noun}`))
 
 // What a front says and does not say, for the page: which sets it compared, whether a set beats these only if the search went on, and which sets took no part for want of a figure.
 export const describeFront = (front, format = String, catalogue = PARETO_AXES) => {

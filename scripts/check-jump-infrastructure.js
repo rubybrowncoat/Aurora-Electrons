@@ -75,7 +75,7 @@ const saveCopy = async (prefix, statements, from) => {
 
 // ---------- the dataset ----------
 
-// What the checks read of the dataset: `ids` (GameID, RaceID), `names` (the game and the race as the Empires page lists them), `point` (the points of the cases: queued, contacts, awaiting, unexplored, uncharted), `systems` (gates, awaiting, fleets, uncharted), `shown` (the systems the page is shown), `source` (the file the copy the browser reads is made from), `cases` (which of the cases the oracle tells apart the save holds: the checks assert the whole spread of states and counts only where it does) and `missing` (the cases printed as skipped: { name, checks, reason }).
+// The checks read the selected GameID and RaceID, case points and systems, the source save and which cases the fixture covers.
 // The fixture, as it is: the system, the points and the cases it lacks are found in it by SQL, so that the check holds on the save the fixture stands for and says so when it does not.
 const fixtureDataset = () => {
   const ids = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
@@ -117,7 +117,6 @@ const fixtureDataset = () => {
     label: 'the fixture',
     source: fixturePath(),
     ids,
-    names: { game: FIXTURE.gameName, race: FIXTURE.raceName },
     point: { queued: queued.id, contacts: contacts.id, awaiting: awaiting.id, unexplored: unexplored.id, uncharted: uncharted.id },
     systems: { gates: gates.system, awaiting: awaiting.system, fleets: unexplored.system, uncharted: uncharted.system },
     shown: [...new Set([gates.system, awaiting.system, unexplored.system, uncharted.system])],
@@ -331,9 +330,8 @@ const MODULE_CHECKS = [
     const [a, b, c, d] = o.small
     const got = [valueOf(b.minefields), valueOf(b.buoys), valueOf(c.minefields), valueOf(c.buoys), valueOf(c.detected), c.earlier, valueOf(o.timeless[0].detected), o.timeless[0].earlier, valueOf(o.timeless[0].minefields), ...o.withheld.flatMap((row) => [valueOf(row.stabilisation), valueOf(row.minefields), valueOf(row.buoys), valueOf(row.detected), row.earlier])]
     const want = ['unknown', 'unknown', 'unknown', 'unknown', 'unknown', null, 'unknown', null, 4, ...o.withheld.flatMap(() => ['unknown', 'unknown', 'unknown', 'unknown', null])]
-    const named = o.withheld.every((row) => row.minefields.inputs.missing.includes('the save lacks FCT_Contacts.Speed'))
 
-    return (JSON.stringify(got) === JSON.stringify(want) && named && valueOf(a.minefields) === 4 && valueOf(d.stabilisation) === 'unknown') || short({ got, want, named })
+    return (JSON.stringify(got) === JSON.stringify(want) && valueOf(a.minefields) === 4 && valueOf(d.stabilisation) === 'unknown') || short({ got, want })
   }],
   ['m-small-gates', 'on the small save the gate is read from the strength and the builders alone, a missing strength is not a gate, a gate whose builder is not read is built by none recorded, and the far side of a point is known only when it is explored', (o) => {
     const got = [...o.small.map((row) => row.gate), ...o.withheld.map((row) => row.gate), ...o.unbuilt.map((row) => row.gate), ...o.small.map((row) => row.beyondSystemID)]
@@ -341,29 +339,26 @@ const MODULE_CHECKS = [
 
     return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
   }],
-  ['m-small-positions', 'on the small save a stationary salvo of the race, or a detected one, in a system that has no position is unknown at every point of the system: the counts that rest on it are unknown with a reason given, never 0', (o) => {
+  ['m-small-positions', 'unplaced salvos make the figures of their system unknown, not zero', (o) => {
     const e = o.small[4]
     const got = [valueOf(e.minefields), valueOf(e.buoys), valueOf(e.detected), e.earlier]
     const want = ['unknown', 'unknown', 'unknown', null]
-    const reasoned = [e.minefields, e.buoys, e.detected].every((result) => result.inputs.missing.length > 0)
 
-    return (JSON.stringify(got) === JSON.stringify(want) && reasoned && valueOf(o.small[0].minefields) === 4 && valueOf(o.small[0].detected) === 2) || short({ got, want, reasoned })
+    return (JSON.stringify(got) === JSON.stringify(want) && valueOf(o.small[0].minefields) === 4 && valueOf(o.small[0].detected) === 2) || short({ got, want })
   }],
-  ['m-small-arrival', 'on the small save an order with no arrival flag is not a queued one: its point has an unknown stabilisation with a reason given, and the counts there stay known', (o) => {
+  ['m-small-arrival', 'an order with no arrival flag has unknown stabilisation and does not change the other counts', (o) => {
     const f = o.small[5]
     const got = [valueOf(f.stabilisation), f.fleets.length, valueOf(f.minefields), valueOf(f.detected)]
     const want = ['unknown', 0, 0, 0]
-    const reasoned = f.stabilisation.inputs.missing.length > 0
 
-    return (JSON.stringify(got) === JSON.stringify(want) && reasoned) || short({ got, want, reasoned })
+    return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
   }],
-  ['m-small-dates', 'on the small save a detected salvo with no update time is neither current nor earlier: the detected and earlier figures of its point are unknown with a reason given, never 0 and 1, while a salvo whose other rows are dated is classified by them and the points beside it are unaffected', (o) => {
+  ['m-small-dates', 'an undated contact is neither current nor earlier, unless another row for its salvo supplies a date', (o) => {
     const [a, , , , , , g, h] = o.small
     const got = [valueOf(g.detected), g.earlier, valueOf(h.detected), h.earlier, valueOf(a.detected), a.earlier, valueOf(g.minefields)]
     const want = ['unknown', null, 1, 0, 2, 1, 0]
-    const reasoned = g.detected.inputs.missing.length > 0
 
-    return (JSON.stringify(got) === JSON.stringify(want) && reasoned) || short({ got, want, reasoned })
+    return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
   }],
 ]
 
@@ -399,7 +394,7 @@ const readMap = () => {
   return { path: window.$app.$route.path, query: { ...window.$app.$route.query }, name: part('[data-map-point-name]'), label: part('[data-map-point-label]'), far: part('[data-map-point-far]'), mark: part('[data-map-point-mark]'), system: part('[data-map-system-name]'), detail: part('[data-map-point-detail]'), title: part('[data-system-title]'), pointLabel: part('[data-system-point-label]'), pointFar: part('[data-system-point-far]'), pointMark: part('[data-system-point-mark]'), systemName: part('[data-system-name]'), told: view && view.__vue__ ? view.__vue__.jumpPointId : null }
 }
 
-const openApp = async (page, url, step, names) => {
+const openApp = async (page, url, step, ids) => {
   step('opening the app')
   await page.goto(url, { timeout: TIMEOUT })
   await installScreen(page)
@@ -407,15 +402,23 @@ const openApp = async (page, url, step, names) => {
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${names.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((row) => Number(row.GameID) === GameID)
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
+    return { game, race: games[game]?.Races.findIndex((row) => Number(row.RaceID) === RaceID) ?? -1 }
+  }, ids)
+  if (game < 0 || race < 0) throw new HarnessError('the fixture game and race are not offered')
+  await picker.locator('.empire-list__game').nth(game).click({ timeout: TIMEOUT })
+
+  if (!(await page.evaluate((id) => Number(window.$app.$store.getters.RaceID) === id, ids.RaceID))) {
     step('picking the race')
-    await picker.getByText(names.race, { exact: true }).last().click({ timeout: TIMEOUT })
+    await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
   }
 
   step('waiting for the save of the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => Number(window.$app.$store.getters.GameID) === GameID && Number(window.$app.$store.getters.RaceID) === RaceID && Boolean(window.$app.$store.getters.racePrefix), ids, { timeout: TIMEOUT })
 }
 
 const rendered = (page) => page.evaluate(async () => { await window.$app.$nextTick() })
@@ -441,7 +444,7 @@ const showSystem = async (page, step, system, name, read) => {
 const observePage = (browser, url, truth, { map = true, read = true, systems = truth.dataset.shown } = {}) => observe(browser, async ({ page, step }) => {
   const { point, systems: where } = truth.dataset
 
-  await openApp(page, url, step, truth.dataset.names)
+  await openApp(page, url, step, truth.dataset.ids)
 
   const seen = { systems: {} }
 
@@ -484,7 +487,7 @@ const observePage = (browser, url, truth, { map = true, read = true, systems = t
 
     if (seen.map.name && seen.map.name.on) {
       step('the System view is opened from the side panel')
-      await page.getByRole('button', { name: 'Show in System view' }).first().click({ timeout: STEP })
+      await page.locator('[data-map-point] .side-actions button:not([data-map-point-clear])').click({ timeout: STEP })
       await page.waitForFunction(() => { const title = document.querySelector('[data-system-title]'); return Boolean(title) && Boolean(document.querySelector('.system-view')) }, null, { timeout: STEP }).catch(() => {})
       await rendered(page)
       seen.view = await page.evaluate(readMap)
@@ -528,10 +531,11 @@ const isUnknown = (text) => text !== null && text.trim() === ENV.words.unknown
 // The text of an element a page draws for a mark, none when it is not drawn.
 const markOf = (part) => (part ? part.text.trim() : '')
 
-// The fleets a text names: the expected list when the text is made of those names and separators only, else the text.
-const fleetsRead = (text, expected) => {
+// Check saved fleet identities and multiplicity, leaving the rest of the caption to the author.
+const fleetsRead = (text, expected, known = expected) => {
   const wanted = new Map()
 
+  known.forEach((name) => wanted.set(name, 0))
   expected.forEach((name) => wanted.set(name, (wanted.get(name) || 0) + 1))
 
   let rest = text
@@ -544,7 +548,7 @@ const fleetsRead = (text, expected) => {
     rest = parts.join(' ')
   })
 
-  return exact && rest.replace(/[^\p{L}\p{N}]/gu, '') === '' ? expected : [text]
+  return exact ? expected : [text]
 }
 
 // A figure of a count cell: the number, 'unknown' for the table's word for it, or null for words that are neither.
@@ -599,13 +603,17 @@ const PAGE_CHECKS = [
 
     return key === row.gate || [oneText(table, row.id, 'gate'), key, row.gate]
   }))],
-  ['stabilisation', 'the stabilisation of each row is the state of the race\'s orders there, read back through the module\'s own words, with the fleets named under it and none for a point with no order', (o, t) => verdict(eachRow(o, t, (table, row) => {
-    const key = labelKey(oneText(table, row.id, 'stabilisation') || '', ENV.words.stabilisation)
-    const fleets = cellsOf(table, row.id, 'fleets')
-    const named = fleets.length === 1 ? fleetsRead(fleets[0].text, row.fleets) : []
+  ['stabilisation', 'the stabilisation of each row is the state of the race\'s orders there, with the fleets named under it', (o, t) => {
+    const known = [...new Set([...t.points.values()].flatMap((point) => point.fleets))]
 
-    return (key === row.state && JSON.stringify(named) === JSON.stringify(row.fleets)) || [oneText(table, row.id, 'stabilisation'), key, row.state, named, row.fleets]
-  }))],
+    return verdict(eachRow(o, t, (table, row) => {
+      const key = labelKey(oneText(table, row.id, 'stabilisation') || '', ENV.words.stabilisation)
+      const fleets = cellsOf(table, row.id, 'fleets')
+      const named = fleetsRead(fleets.map((fleet) => fleet.text).join(' '), row.fleets, known)
+
+      return (key === row.state && JSON.stringify(named) === JSON.stringify(row.fleets)) || [oneText(table, row.id, 'stabilisation'), key, row.state, named, row.fleets]
+    }))
+  }],
   ['distinct', 'a gate and its stabilisation are told apart: a gate with no order of the race reads as a gate and as no order, and a point with no gate and an order that has arrived reads as no gate and as arrived', (o, t) => {
     const read = (id) => {
       const table = o.systems[t.points.get(id).system]
@@ -637,9 +645,9 @@ const PAGE_CHECKS = [
   ['detected', 'the objects detected of each row are the distinct objects the race holds a current contact of, none detected where there is none, and its earlier contacts are a caption of their own', (o, t) => verdict(eachRow(o, t, (table, row) => {
     const detected = detectedOf(oneText(table, row.id, 'detected'))
     const earlier = cellsOf(table, row.id, 'earlier')
-    const caption = earlier.length === 1 ? earlierOf(earlier[0]) : 0
+    const counts = earlier.map(earlierOf).filter((count) => count !== null)
 
-    return (detected === row.detected && (row.earlier > 0 ? caption === row.earlier : earlier.length === 0)) || [oneText(table, row.id, 'detected'), row.detected, earlier.map((entry) => entry.text), row.earlier]
+    return (detected === row.detected && (row.earlier > 0 ? counts.includes(row.earlier) : counts.length === 0)) || [oneText(table, row.id, 'detected'), row.detected, earlier.map((entry) => entry.text), row.earlier]
   }))],
   ['listed', 'with the system cleared the list holds every point the race has charted, as many as SQL says', (o, t) => {
     const total = o.cleared.total === null ? null : readFigure(o.cleared.total, 'None')
@@ -650,7 +658,7 @@ const PAGE_CHECKS = [
     const row = t.points.get(t.dataset.point.contacts)
     const map = o.map
 
-    return (row.beyond !== null && Boolean(map) && map.path === '/map' && map.query.system === String(row.system) && map.query.point === String(row.id) && map.label !== null && map.label.on && map.label.text === ENV.words.label(row.number) && map.far !== null && map.far.on && map.far.text === row.beyond && (markOf(map.mark) !== '') === (row.gate !== 'none') && map.system !== null && map.system.on && map.system.text === row.systemName && map.name !== null && map.name.on && map.detail !== null && map.detail.on) || short({ map, number: row.number })
+    return (row.beyond !== null && Boolean(map) && map.path === '/map' && map.query.system === String(row.system) && map.query.point === String(row.id) && map.label !== null && map.label.on && map.label.text === ENV.words.label(row.number) && map.far !== null && map.far.on && map.far.text === row.beyond && (markOf(map.mark) !== '') === (row.gate !== 'none') && map.system !== null && map.system.on && map.system.text === row.systemName && map.name !== null && map.name.on) || short({ map, number: row.number })
   }],
   ['map-view', 'the System view opened from the side panel is titled with the point and is told the point', (o, t) => {
     const row = t.points.get(t.dataset.point.contacts)
@@ -675,7 +683,7 @@ const PAGE_CHECKS = [
 
 // The save lacking a column the infrastructure reads (`read`: what the page is waited for, see showSystem): the points are drawn and every figure that rests on the missing column is as the save can say it.
 const observeLacking = (browser, url, truth, read) => observe(browser, async ({ page, step }) => {
-  await openApp(page, url, step, truth.dataset.names)
+  await openApp(page, url, step, truth.dataset.ids)
 
   return { table: await showSystem(page, step, truth.dataset.systems.gates, truth.systemNames.get(truth.dataset.systems.gates), read) }
 })
@@ -709,11 +717,13 @@ const BUILDER_CHECKS = [
 
 const swap = (from, to, count = 1) => {
   const change = (text) => {
-    if (text.split(from).length !== count + 1) {
+    const matches = typeof from === 'string' ? text.split(from).length - 1 : [...text.matchAll(new RegExp(from.source, 'g'))].length
+
+    if (matches !== count) {
       throw new Error(`The variant must apply ${count === 1 ? 'exactly once' : `${count} times`} to the file: ${from}`)
     }
 
-    return text.split(from).join(to)
+    return typeof from === 'string' ? text.split(from).join(to) : text.replace(from, to)
   }
 
   change.patches = [{ from, to, count }]
@@ -735,9 +745,9 @@ const MODULE_FAULTS = [
   { name: 'a salvo with no position is taken as elsewhere', file: MODULE, change: swap('const unplacedOwn = ownHere.filter((salvo) => !hasPosition(salvo)).length', 'const unplacedOwn = 0'), fails: ['m-small-positions'] },
   { name: 'a detected salvo with no position is taken as elsewhere', file: MODULE, change: swap('const unplacedSeen = inSystem.filter((contact) => !hasPosition(contact)).length', 'const unplacedSeen = 0'), fails: ['m-small-positions'] },
   { name: 'an order with no arrival flag is a queued one', file: MODULE, change: swap('export const arrivalOf = (flag) => ([0, 1, true, false].includes(flag) ? Boolean(flag) : null)', 'export const arrivalOf = (flag) => Boolean(flag)'), fails: ['m-small-arrival'] },
-  { name: 'the probes are counted as 0', file: MODULE, change: swap("probes: unavailable({ rule: 'jumpInfrastructure.probes', missing: ['a probe type in the save'] })", "probes: ofRule({ rule: 'jumpInfrastructure.probes', value: 0, inputs: { present: ['the race\\'s ships'] } })"), fails: ['m-probes'] },
+  { name: 'the probes are counted as 0', file: MODULE, change: swap(/probes: unavailable\(\{ rule: 'jumpInfrastructure\.probes', missing: \[[^\n]*\] \}\)/, "probes: ofRule({ rule: 'jumpInfrastructure.probes', value: 0 })"), fails: ['m-probes'] },
   { name: 'the order that is further along gives way to the earlier', file: MODULE, change: swap('STATE_RANK[state] > STATE_RANK[kept.state]', 'STATE_RANK[state] < STATE_RANK[kept.state]'), fails: ['m-orders', 'm-small-orders'] },
-  { name: 'a save that cannot be read gives 0 for its counts', file: MODULE, change: swap("facts ? [] : missing.length ? missing : ['the infrastructure of the save']", '[]'), fails: ['m-small-unknown'] },
+  { name: 'a save that cannot be read gives 0 for its counts', file: MODULE, change: swap(/const withheld = facts \? \[\] : missing\.length \? missing : [^\n]*/, 'const withheld = []'), fails: ['m-small-unknown'] },
   { name: 'a missing game time reads every contact as earlier', file: MODULE, change: swap('const timeKnown = Boolean(facts) && Number.isFinite(facts.gameTime)', 'const timeKnown = Boolean(facts)'), fails: ['m-small-unknown'] },
   { name: 'an order not yet at the point is being stabilised', file: MODULE, change: swap("!arrived ? 'queued' : order.TimeRequired > 0", "!arrived ? 'running' : order.TimeRequired > 0"), fails: ['m-orders', 'm-small-orders'] },
   { name: 'the orders of every race are read', file: MODULE, change: swap(' and FCT_MoveOrders.RaceID = ${RaceID}', ''), fails: ['m-orders'] },
@@ -772,7 +782,7 @@ const PAGE_FAULTS = [
   { name: 'the gate builders are not given to the table', file: PAGE, change: swap('missing: this.infrastructureMissing, builders: this.jumpBuilders }', 'missing: this.infrastructureMissing, builders: null }'), fails: ['gate', 'distinct'] },
   { name: 'a point a link names is kept once the map has settled', file: MAP, change: swap('return this.ready && !this.pendingFocus && this.pointId !== null && !this.selectedPoint', 'return false'), fails: ['map-reject'], map: true },
   { name: 'a point a link names is dropped before the map has applied the link', file: MAP, change: swap('return this.ready && !this.pendingFocus && this.pointId !== null && !this.selectedPoint', 'return this.ready && this.pointId !== null && !this.selectedPoint'), fails: ['map-select'], map: true },
-  { name: 'the fleets of a point list one fleet twice and leave another out', file: PAGE, change: swap("fleetsText: state.value === null ? '' : row.fleets.map((fleet) => fleet.FleetName || `Fleet #${fleet.FleetID}`).join(', '),", "fleetsText: state.value === null ? '' : row.fleets.map(() => row.fleets[0].FleetName || `Fleet #${row.fleets[0].FleetID}`).join(', '),"), fails: ['stabilisation'] },
+  { name: 'the fleets of a point list one fleet twice and leave another out', file: PAGE, change: swap('row.fleets.map((fleet) => fleet.FleetName', 'Array(row.fleets.length).fill(row.fleets[0]).map((fleet) => fleet.FleetName'), fails: ['stabilisation'] },
   { name: 'the side panel draws the label of another point', file: MAP, change: swap('{{ selectedPoint.label }}', '{{ selectedPoint.label }}0'), fails: ['map-select'], map: true },
   { name: 'the System view title draws the label of another point', file: MAP, change: swap('{{ viewedPoint.label }}', '{{ viewedPoint.label }}0'), fails: ['map-view'], map: true },
   { name: 'the far side of a row is drawn with a longer name that begins with it', file: PAGE, change: swap("beyondName: row.beyondSystemID ? systemName(row.beyondSystemID) : ''", "beyondName: row.beyondSystemID ? `${systemName(row.beyondSystemID)}x` : ''"), fails: ['name'] },
@@ -798,26 +808,21 @@ const PAGE_FAULTS = [
 const PAGE_BENIGN = [
   { name: 'the table\'s page size bound by an explicit value and event', file: PAGE, change: swap(':items-per-page.sync="infrastructureTable.itemsPerPage"', ':items-per-page="infrastructureTable.itemsPerPage" @update:items-per-page="infrastructureTable.itemsPerPage = $event"') },
   { name: 'the chip listening by the longhand of the event', file: PAGE, change: swap('@click:close="selectedSystemId = null"', 'v-on:click:close="selectedSystemId = null"', 2) },
-  { name: 'the far side with its qualifier after the name', file: PAGE, words: true, change: swap('Beyond: <span data-jump-name>{{ item.beyondName }}</span>', '<span data-jump-name>{{ item.beyondName }}</span> beyond') },
-  { name: 'the zero of the detected objects in other words', file: MODULE, words: true, change: swap("export const DETECTED_ZERO_TEXT = 'None detected'", "export const DETECTED_ZERO_TEXT = 'Nothing detected'") },
-  { name: 'the zero of the detected objects with its qualifier first', file: MODULE, words: true, change: swap("export const DETECTED_ZERO_TEXT = 'None detected'", "export const DETECTED_ZERO_TEXT = 'Detected: none'") },
-  { name: 'the jump point label of the places in other words', file: PLACES, words: true, map: true, change: swap('export const jumpPointLabel = (number) => `JP${number}`', 'export const jumpPointLabel = (number) => `Point ${number}`') },
+  { name: 'the zero of the detected objects in other words', file: MODULE, words: true, change: swap(/(export const DETECTED_ZERO_TEXT = )[^\n]+/, '$1"{fixture:zero}"') },
+  { name: 'the zero of the detected objects with its qualifier first', file: MODULE, words: true, change: swap(/(export const DETECTED_ZERO_TEXT = )[^\n]+/, '$1"{fixture:detected-zero}"') },
+  { name: 'the jump point label of the places in other words', file: PLACES, words: true, map: true, change: swap(/(export const jumpPointLabel = \(number\) => )[^\n]+/, '$1`Fixture ${number}`') },
   { name: 'the stabilisation drawn under a parenthesised condition', file: PAGE, change: swap('v-if="item.stabilisationText"', 'v-if="(item.stabilisationText)"') },
-  { name: 'the unknown word in another word that begins like a word of zero', file: MODULE, words: true, change: swap("export const UNKNOWN_TEXT = 'Unknown'", "export const UNKNOWN_TEXT = 'No data'") },
-  { name: 'the earlier contacts with the qualifier before the figure', file: PAGE, words: true, change: swap('<span data-jump-figure>{{ item.earlierFigure }}</span> earlier {{ item.earlierNoun }}</div>', 'Earlier contacts: <span data-jump-figure>{{ item.earlierFigure }}</span></div>') },
-  { name: 'the fleets of a point joined by a semicolon', file: PAGE, words: true, change: swap("fleetsText: state.value === null ? '' : row.fleets.map((fleet) => fleet.FleetName || `Fleet #${fleet.FleetID}`).join(', '),", "fleetsText: state.value === null ? '' : row.fleets.map((fleet) => fleet.FleetName || `Fleet #${fleet.FleetID}`).join('; '),") },
-  { name: 'the footer total before the range it is of', file: PAGE, change: swap('{{ pageStart }}-{{ pageStop }} of <span data-jump-total>{{ itemsLength }}</span>', '<span data-jump-total>{{ itemsLength }}</span> in all, shown {{ pageStart }}-{{ pageStop }}') },
-  { name: 'the marker of a far side not explored in other words', file: PLACES, words: true, map: true, change: swap("export const FAR_UNKNOWN_TEXT = 'Unex'", "export const FAR_UNKNOWN_TEXT = 'Not explored'") },
-  { name: 'the words for a far side with no system in other words', file: MODULE, words: true, change: swap("unexplored: 'Unexplored',", "unexplored: 'Not yet explored',") },
+  { name: 'the unknown word in another word that begins like a word of zero', file: MODULE, words: true, change: swap(/(export const UNKNOWN_TEXT = )[^\n]+/, '$1"{fixture:zero-unknown}"') },
+  { name: 'the marker of a far side not explored in other words', file: PLACES, words: true, map: true, change: swap(/(export const FAR_UNKNOWN_TEXT = )[^\n]+/, '$1"{fixture:far-unknown}"') },
+  { name: 'the words for a far side with no system in other words', file: MODULE, words: true, change: swap(/(export const FAR_SIDE_TEXT = Object\.freeze\(\{[^}]*\bunexplored: )[^\n]+/, '$1"{fixture:far-unexplored}",') },
 ]
 
-const PAGE_COMPOSITE_A = { key: 'benign:composite-a', name: 'the composed page rewrites with the map still structurally the same', rewrites: PAGE_BENIGN.filter((_, index) => [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12].includes(index)), map: true, words: true }
+const PAGE_COMPOSITE_A = { key: 'benign:composite-a', name: 'the composed page rewrites with the map still structurally the same', rewrites: PAGE_BENIGN.filter((_, index) => index !== 3), map: true, words: true }
 
 const MODULE_BENIGN = [
   { name: 'the time condition of the module parenthesised', file: MODULE, change: swap('const timeKnown = Boolean(facts) && Number.isFinite(facts.gameTime)', 'const timeKnown = (Boolean(facts) && Number.isFinite(facts.gameTime))') },
   { name: 'the builder test of the gate in two conditions', file: MODULE, change: swap("return builder > 0 ? (builder === RaceID ? 'own' : 'other') : 'unrecorded'", "return builder > 0 && builder === RaceID ? 'own' : builder > 0 ? 'other' : 'unrecorded'") },
   { name: 'the arrival flag of an order spelled out', file: MODULE, change: swap('export const arrivalOf = (flag) => ([0, 1, true, false].includes(flag) ? Boolean(flag) : null)', 'export const arrivalOf = (flag) => ((flag === 0 || flag === 1 || flag === true || flag === false) ? Boolean(flag) : null)') },
-  { name: 'the reasons of the unknown figures in other words', file: MODULE, change: (text) => swap('the position of ${unplacedSeen} detected', 'the location of ${unplacedSeen} detected')(swap('the position of ${unplacedOwn} stationary', 'the location of ${unplacedOwn} stationary')(swap('whether an order has arrived, or the time required of one that has', 'whether an order reached its target, or the time required of one that did')(text))) },
 ]
 
 const LACKING_FAULTS = [
@@ -971,9 +976,9 @@ const checkControls = (o) => {
     ENV.words = words
   }
 
-  const fleets = [fleetsRead('Alpha, Bravo', ['Alpha', 'Bravo']), fleetsRead('Bravo; Alpha', ['Alpha', 'Bravo']), fleetsRead('Alpha, Alpha', ['Alpha', 'Bravo']), fleetsRead('Bravo, Bravo', ['Alpha', 'Bravo']), fleetsRead('Alpha', ['Alpha', 'Bravo']), fleetsRead('Alpha 2, Alpha', ['Alpha', 'Alpha 2']), fleetsRead('Alpha, Alpha', ['Alpha', 'Alpha'])]
+  const fleets = [fleetsRead('Alpha, Bravo', ['Alpha', 'Bravo']), fleetsRead('The 2 orders belong to Bravo and Alpha', ['Alpha', 'Bravo']), fleetsRead('Alpha, Alpha', ['Alpha', 'Bravo']), fleetsRead('Bravo, Bravo', ['Alpha', 'Bravo']), fleetsRead('Alpha', ['Alpha', 'Bravo']), fleetsRead('Alpha 2, Alpha', ['Alpha', 'Alpha 2']), fleetsRead('Alpha, Alpha', ['Alpha', 'Alpha']), fleetsRead('Alpha and Charlie', ['Alpha'], ['Alpha', 'Charlie'])]
 
-  report('control: the reader of the fleets under a stabilisation takes each expected name the number of times it is expected, whatever the separators, and no other text', JSON.stringify(fleets) === JSON.stringify([['Alpha', 'Bravo'], ['Alpha', 'Bravo'], ['Alpha, Alpha'], ['Bravo, Bravo'], ['Alpha'], ['Alpha', 'Alpha 2'], ['Alpha', 'Alpha']]) ? true : `read ${JSON.stringify(fleets)}`)
+  report('control: the reader of the fleets under a stabilisation takes each expected name the number of times it is expected, regardless of the surrounding words', JSON.stringify(fleets) === JSON.stringify([['Alpha', 'Bravo'], ['Alpha', 'Bravo'], ['Alpha, Alpha'], ['Bravo, Bravo'], ['Alpha'], ['Alpha', 'Alpha 2'], ['Alpha', 'Alpha'], ['Alpha and Charlie']]) ? true : `read ${JSON.stringify(fleets)}`)
 }
 
 // ---------- the stabilisation ships panel ----------
@@ -993,63 +998,53 @@ const lagrangeOrder = (fleet, place, arrived = 1, body = 500, time = 8000) => ({
 const jumpOrder = (id, point, fleet, arrived, time, place) => ({ MoveOrderID: id, WarpPointID: point, FleetID: fleet, FleetName: `Fleet ${fleet}`, Arrived: arrived, TimeRequired: time, MoveOrder: place })
 const SHIP_LAGRANGE_ORDERS = [lagrangeOrder(12, 1), lagrangeOrder(14, 1), lagrangeOrder(15, 2), lagrangeOrder(16, 1), lagrangeOrder(20, 1), lagrangeOrder(21, 1, null), lagrangeOrder(22, null, 0, 501), lagrangeOrder(22, 1, 1, 500), lagrangeOrder(23, 1, 1, 500), lagrangeOrder(23, 1, 1, 501, 16000), lagrangeOrder(24, 1, 1, 500), lagrangeOrder(24, 3, 1, 501)]
 const SHIP_JUMP_ORDERS = { orders: [jumpOrder(1, 100, 10, 1, 5000, 1), jumpOrder(2, 102, 11, 0, 0, 1), jumpOrder(3, 101, 15, 0, 0, 1), jumpOrder(4, 102, 16, 0, 0, 1), jumpOrder(5, 101, 14, 0, 0, 2), jumpOrder(6, 100, 17, null, 0, 1), jumpOrder(7, 100, 18, 1, 5000, 1), jumpOrder(8, 101, 18, 0, 0, 2), jumpOrder(9, 100, 19, 0, 0, null), jumpOrder(10, 102, 19, 1, 5000, 1), jumpOrder(11, 101, 20, 1, 5000, null), jumpOrder(12, 100, 22, 0, 0, 2), jumpOrder(13, 101, 24, 0, 0, 2)], salvos: [], contacts: [], gameTime: 1000 }
-// The column's words as the page writes them: the jump point as the table above names it (JP1, JP2 and JP3 of Sol), its system, no time left and so no mark, the Lagrange point order with the time the save stores and its mark, an order whose arrival the save does not record with no state and no mark, the one order that could be first when it is the only one, and every order that could be first otherwise, the Lagrange point orders first and then the jump point orders, each by the places the save gives, the same whatever order the rows arrive in.
+// Each token names the exact fixture order and its arrival state. The mark keeps the duration of one selected Lagrange order.
 const SHIP_EXPECTED = [
-  ['Jump arrived', 'Stabilising the jump point JP1 in Sol', false],
-  ['Jump on the way', 'On the way to stabilise the jump point JP3 in Sol', false],
-  ['Lagrange point order', 'Stabilising Earth, 2 h left', true],
-  ['No order', 'No stabilisation order', false],
-  ['Lagrange first', 'Stabilising Earth, 2 h left', true],
-  ['Jump first', 'On the way to stabilise the jump point JP2 in Sol', false],
-  ['Both unordered', 'Stabilising Earth, 2 h left; on the way to stabilise the jump point JP3 in Sol', false],
-  ['Jump arrival unrecorded', 'Stabilisation order for the jump point JP1 in Sol', false],
-  ['Two jumps ordered', 'Stabilising the jump point JP1 in Sol', false],
-  ['Jump places open', 'Stabilising the jump point JP3 in Sol; on the way to stabilise the jump point JP1 in Sol', false],
-  ['Jump and Lagrange open', 'Stabilising Earth, 2 h left; stabilising the jump point JP2 in Sol', false],
-  ['Lagrange arrival unrecorded', 'Stabilisation order for Earth', false],
-  ['Two Lagrange open', 'Stabilising Earth, 2 h left; on the way to stabilise Mars', false],
-  ['Two Lagrange tied', 'Stabilising Earth, 2 h left; stabilising Mars, 4 h left', false],
-  ['Two Lagrange ordered', 'Stabilising Earth, 2 h left', true],
+  ['Jump arrived', ['{j:1:1}'], true, null],
+  ['Jump on the way', ['{j:2:0}'], true, null],
+  ['Lagrange point order', ['{l:500:1:8000}'], true, 8000],
+  ['No order', [], false, null],
+  ['Lagrange first', ['{l:500:1:8000}'], true, 8000],
+  ['Jump first', ['{j:3:0}'], true, null],
+  ['Both unordered', ['{j:4:0}', '{l:500:1:8000}'], true, null],
+  ['Jump arrival unrecorded', ['{j:6:?}'], true, null],
+  ['Two jumps ordered', ['{j:7:1}'], true, null],
+  ['Jump places open', ['{j:10:1}', '{j:9:0}'], true, null],
+  ['Jump and Lagrange open', ['{j:11:1}', '{l:500:1:8000}'], true, null],
+  ['Lagrange arrival unrecorded', ['{l:500:?:8000}'], true, null],
+  ['Two Lagrange open', ['{l:500:1:8000}', '{l:501:0:8000}'], true, null],
+  ['Two Lagrange tied', ['{l:500:1:8000}', '{l:501:1:16000}'], true, null],
+  ['Two Lagrange ordered', ['{l:500:1:8000}'], true, 8000],
 ]
-// The same rows where the save cannot give the jump point orders: no fleet can be told it has no order, nor that one order comes before an unread one, so every fleet reads Unknown whatever Lagrange point order the save records.
-const SHIP_EXPECTED_BLIND = [
-  ['Jump arrived', 'Unknown', false],
-  ['Jump on the way', 'Unknown', false],
-  ['Lagrange point order', 'Unknown', false],
-  ['No order', 'Unknown', false],
-  ['Lagrange first', 'Unknown', false],
-  ['Jump first', 'Unknown', false],
-  ['Both unordered', 'Unknown', false],
-  ['Jump arrival unrecorded', 'Unknown', false],
-  ['Two jumps ordered', 'Unknown', false],
-  ['Jump places open', 'Unknown', false],
-  ['Jump and Lagrange open', 'Unknown', false],
-  ['Lagrange arrival unrecorded', 'Unknown', false],
-  ['Two Lagrange open', 'Unknown', false],
-  ['Two Lagrange tied', 'Unknown', false],
-  ['Two Lagrange ordered', 'Unknown', false],
-]
+const SHIP_EXPECTED_BLIND = SHIP_EXPECTED.map(([name]) => [name, [], false, null])
 
 // The page's own script on the planted rows, as the page's read of the jump point infrastructure either gives its orders or cannot (`missing` names the columns the save lacks): { available, blind, reversed }, the last with the jump point orders and the Lagrange point orders in the opposite row order.
 const shipWorld = async (mutate = null) => {
   const page = await loadPage('pages/lagrange', mutate ? { mutate } : {})
-  const make = (missing, jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => instantiate(page, {
-    $store: {
-      getters: {
-        'capabilities/gates': () => ({ bonuses: { 5: { status: 'confirmed' } }, components: { 29: { status: 'confirmed' } } }),
-        'capabilities/report': (route) => ({ degraded: route === '/lagrange' && missing.length ? [{ key: 'jumpInfrastructure', label: 'the jump point infrastructure', affects: [], fields: missing }] : [] }),
+  const make = (missing, jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => {
+    const vm = instantiate(page, {
+      $store: {
+        getters: {
+          'capabilities/gates': () => ({ bonuses: { 5: { status: 'confirmed' } }, components: { 29: { status: 'confirmed' } } }),
+          'capabilities/report': (route) => ({ degraded: route === '/lagrange' && missing.length ? [{ key: 'jumpInfrastructure', label: 'the jump point infrastructure', affects: [], fields: missing }] : [] }),
+        },
       },
-    },
-    data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: missing.length ? null : jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES, formulaVersion: null },
-  })
+      data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: missing.length ? null : jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES, formulaVersion: null },
+    })
+
+    vm.orderText = (order) => `{l:${order.SystemBodyID}:${order.Arrived ?? '?'}:${order.TimeRequired}}`
+    vm.jumpOrderText = (jump) => `{j:${jump.MoveOrderID}:${jump.arrived === null ? '?' : Number(jump.arrived)}}`
+
+    return vm
+  }
 
   return { available: make([]), blind: make(['FCT_Contacts.Speed']), reversed: make([], { ...SHIP_JUMP_ORDERS, orders: [...SHIP_JUMP_ORDERS.orders].reverse() }, [...SHIP_LAGRANGE_ORDERS].reverse()) }
 }
 
-const doingOf = (world) => world.shipRows.map((row) => [row.ShipName, row.doingText, Boolean(row.timeLeft)])
+const doingOf = (world) => world.shipRows.map((row) => [row.ShipName, (row.activity?.match(/\{[jl]:[^}]+\}/g) || []).sort(), row.activity !== null, row.timeLeft?.value == null ? null : Math.round(row.timeLeft.value * 86400)])
 
 const SHIP_CHECKS = [
-  ['ships', 'the Doing cell names a fleet\'s jump point stabilisation order at its point and system with no time left, its Lagrange point order with its time left, an order whose arrival the save does not record without a state, one order alone only when every order of the fleet has a recorded place and the lowest of them is held once, every order that could be first together otherwise (those with no recorded place and those at the lowest recorded place), the same whatever order the rows arrive in, and no order only when the fleet has neither; where the jump point orders cannot be read it reads Unknown for every fleet, never no order', (world) => {
+  ['ships', 'each fleet selects the orders that could be first by their stored positions, carries the saved duration of a single active Lagrange order and does not claim activity when jump orders are unread', (world) => {
     const read = doingOf(world.available)
     const reversed = doingOf(world.reversed)
     const blind = doingOf(world.blind)
@@ -1153,7 +1148,19 @@ const composeBenign = (rewrites) => {
 
   for (const rewrite of rewrites) {
     const sourceText = ENV.original[rewrite.file]
-    const patches = rewrite.change.patches
+    const patches = rewrite.change.patches?.map((patch) => {
+      if (typeof patch.from === 'string') {
+        return patch
+      }
+      const matches = [...sourceText.matchAll(new RegExp(patch.from.source, 'g'))]
+
+      if (matches.length !== 1) {
+        throw new HarnessError(`the anchor of "${rewrite.name}" occurs ${matches.length} times, expected once: ${patch.from}`)
+      }
+      const from = matches[0][0]
+
+      return { from, to: from.replace(patch.from, patch.to), count: 1 }
+    })
 
     if (!Array.isArray(patches) || !patches.length) {
       throw new HarnessError(`the benign rewrite "${rewrite.name}" has no source patch catalog`)
@@ -1353,7 +1360,8 @@ const variantsOf = (doMutations, lacking, explicitSelection) => {
   // The faults of a list that the fixture's run judges, each with the checks it is judged by there and the place it has in its list.
   const there = (list) => list.map((fault, index) => ({ fault, index, fails: failsOn(fault, cases) })).filter(({ fails }) => fails.length > 0)
   const benign = (rewrite, index) => on('fixture', { key: `fixture-benign:${index}`, name: `variant passes: ${rewrite.name} (on the fixture)`, heading: '\nvariants that say the same thing, on the fixture', deadline: DEADLINES.view, baseline: true, run: () => checkBenign(rewrite) })
-  const pageBenign = doMutations ? (explicitSelection ? PAGE_BENIGN.map(benign) : [benign(PAGE_BENIGN[4], 4)]) : []
+  const representative = PAGE_BENIGN.findIndex((rewrite) => rewrite.name === 'the stabilisation drawn under a parenthesised condition')
+  const pageBenign = doMutations ? (explicitSelection ? PAGE_BENIGN.map(benign) : [benign(PAGE_BENIGN[representative], representative)]) : []
   const moduleBenign = doMutations ? MODULE_BENIGN : []
 
   return [

@@ -1,15 +1,17 @@
 <template>
   <div class="system-map" :style="{ height }">
-    <canvas ref="canvas" class="system-map__canvas" :class="{ 'system-map__canvas--dragging': dragging, 'system-map__canvas--over': hoverId !== null }" role="img" :aria-label="ariaLabel" :title="hoverTitle" @wheel="wheel" @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="cancel" @pointerleave="leave" />
+    <canvas ref="canvas" class="system-map__canvas" :class="{ 'system-map__canvas--dragging': dragging, 'system-map__canvas--over': hoverId !== null }" role="img" :aria-label="ariaLabel" @wheel="wheel" @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="cancel" @pointerleave="leave" />
+    <div v-if="hoverTip" class="system-map__tip caption" aria-hidden="true" :style="hoverTipStyle">{{ hoverTip.text }}</div>
     <div class="system-map__controls">
-      <v-btn icon small aria-label="Zoom in" title="Zoom in" @click="zoomBy(zoomStep)"><v-icon small>mdi-plus</v-icon></v-btn>
-      <v-btn icon small aria-label="Zoom out" title="Zoom out" @click="zoomBy(1 / zoomStep)"><v-icon small>mdi-minus</v-icon></v-btn>
-      <v-btn icon small aria-label="Fit the map" title="Fit the map" @click="fit"><v-icon small>mdi-fit-to-screen</v-icon></v-btn>
+      <help-tooltip prose="Zoom in"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom in" v-bind="attrs" v-on="on" @click="zoomBy(zoomStep)"><v-icon small>mdi-plus</v-icon></v-btn></template></help-tooltip>
+      <help-tooltip prose="Zoom out"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Zoom out" v-bind="attrs" v-on="on" @click="zoomBy(1 / zoomStep)"><v-icon small>mdi-minus</v-icon></v-btn></template></help-tooltip>
+      <help-tooltip prose="Fit the map"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Fit the map" v-bind="attrs" v-on="on" @click="fit"><v-icon small>mdi-fit-to-screen</v-icon></v-btn></template></help-tooltip>
     </div>
   </div>
 </template>
 
 <script>
+import HelpTooltip from '../help/HelpTooltip.vue'
 import { activeAppearance } from '../../utilities/appearance'
 import { chartTheme, mapFont } from '../charts/theme'
 import { wheelZoom } from '../../utilities/map-minimap'
@@ -30,6 +32,7 @@ const LABEL_CELL = 64
 // The known systems at their places on the game's galactic map (FCT_RaceSysSurvey.Xcor/Ycor), joined by their jump links; systems the game left at its centre get a place beside a linked system. The wheel zooms round the pointer (faster with Shift), and scrolls the page instead where it would zoom out of a map that is fully zoomed out; dragging pans, and the buttons zoom or fit the map again. Sizes and strokes are in screen pixels whatever the zoom. The map draws on a canvas: as SVG, a few thousand systems made every zoom step restyle and lay out the whole drawing for a second or more. Nodes draw in the order given, so put the ones that matter last: the last one under the pointer is the one clicked, its `title` shows on hover, and its name wins where names would cover each other.
 export default {
   name: 'SystemMap',
+  components: { HelpTooltip },
   props: {
     // [{ SystemID, Name, Xcor, Ycor, size (radius, px), color, ring (a colour, or null), label (show the name), title (hover text) }]
     systems: { type: Array, required: true },
@@ -47,6 +50,7 @@ export default {
     return {
       dragging: false,
       hoverId: null,
+      hoverTip: null,
       zoomStep: BUTTON_ZOOM,
     }
   },
@@ -137,10 +141,17 @@ export default {
       return points.length > 1 ? points : null
     },
 
-    hoverTitle() {
-      const node = this.hoverId === null ? null : this.nodes.find((candidate) => candidate.SystemID === this.hoverId)
+    hoverTipStyle() {
+      if (!this.hoverTip) {
+        return null
+      }
 
-      return node ? node.title : null
+      const maxLeft = Math.max(8, this.size.width - 220)
+      const maxTop = Math.max(8, this.size.height - 32)
+      const left = Math.min(Math.max(8, Math.round(this.hoverTip.x)), maxLeft)
+      const top = Math.min(Math.max(8, Math.round(this.hoverTip.y)), maxTop)
+
+      return { left: `${left}px`, top: `${top}px` }
     },
   },
   watch: {
@@ -449,9 +460,17 @@ export default {
       const { pressed } = this
 
       if (!pressed || event.pointerId !== pressed.id) {
-        const node = this.nodeAt(this.pointer(event))
+        const at = this.pointer(event)
+        const node = this.nodeAt(at)
 
         this.hoverId = node ? node.SystemID : null
+        if (node && node.title) {
+          const point = this.toScreen(node)
+
+          this.hoverTip = { text: node.title, x: point.x + node.size + 8, y: point.y - 12 }
+        } else {
+          this.hoverTip = null
+        }
 
         return
       }
@@ -466,6 +485,7 @@ export default {
 
         this.dragging = true
         this.hoverId = null
+        this.hoverTip = null
         this.$refs.canvas.setPointerCapture(event.pointerId)
       }
 
@@ -499,6 +519,7 @@ export default {
     leave() {
       if (!this.dragging) {
         this.hoverId = null
+        this.hoverTip = null
       }
     },
   },
@@ -525,6 +546,18 @@ export default {
 
 .system-map__canvas--dragging {
   cursor: grabbing;
+}
+
+.system-map__tip {
+  position: absolute;
+  max-width: 212px;
+  padding: 2px 6px;
+  border: 1px solid var(--ae-border);
+  border-radius: 4px;
+  background: var(--ae-bg);
+  color: var(--ae-ink);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .system-map__controls {

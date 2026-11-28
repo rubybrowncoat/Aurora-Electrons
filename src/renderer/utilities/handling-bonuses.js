@@ -18,11 +18,11 @@ export const CLASS_ONLY = Object.freeze({ mode: 'class' })
 
 registerRule({
   id: 'transport.logisticsBonuses',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: '×',
   verification: 'estimated',
   structure: ['FCT_CommanderBonuses.BonusValue (Logistics)', 'FCT_Commander.CommandType, CommandID', 'FCT_Fleet.ParentCommandID', 'FCT_NavalAdminCommand', 'DIM_NavalAdminCommandType.Logistics', 'FCT_RaceSysSurvey.SectorID'],
-  note: 'A ship\'s loading strength, the base transfer value (its own term plus the colony\'s spaceport or cargo shuttle station term), is multiplied by its commander\'s Logistics bonus, by the naval administration chain of the system where it loads (each command passes on its commander\'s bonus scaled by the command type\'s Logistics share), by the colony governor\'s bonus, and by a quarter of the excess of the sector commander\'s bonus. The colony\'s term joins the base before any officer multiplies, so the officers\' product applies to it as well. An officer with no Logistics bonus counts as 1. The stacking is read from the game\'s documented rules, not compared with a time the game stores.',
+  note: 'A ship\'s loading strength is its base transfer value (its own term plus the colony\'s spaceport or cargo shuttle station term) multiplied by its commander\'s Logistics bonus, by the naval administration chain of the system where it loads (each command passes on its commander\'s bonus scaled by the command type\'s Logistics share), by the colony governor\'s bonus, and by 1 plus a quarter of what the sector commander\'s bonus has above 1. The colony\'s term joins the base before any officer multiplies, so the officers\' product applies to it as well. An officer with no Logistics bonus counts as 1. The stacking is read from the game\'s documented rules, not compared with a time the game stores.',
   assumptions: ['the naval administration chain is the one of the fleet\'s command and, for a fleet with none, the race\'s top command', 'a bonus the save cannot name counts as 1 and the figure is an estimate that errs long'],
 })
 

@@ -6,6 +6,7 @@
         <v-btn v-for="span in horizons" :key="span" :value="span" small>{{ span }} y</v-btn>
       </v-btn-toggle>
     </div>
+    <section-guide topic="finances.shipping" />
     <div v-if="taxState.loading || taxState.failed" class="px-4 py-2">
       <load-state :failed="taxState.failed" :error="taxState.error" :loading="taxState.loading" @retry="$emit('retry')" />
     </div>
@@ -56,57 +57,59 @@
       </v-simple-table>
       <div v-if="model.taxRate.value === null" class="caption warning--text">{{ limitationText(model.taxRate) }}</div>
 
-      <div class="d-flex flex-wrap align-center mt-4 mb-2">
-        <v-chip small label color="warning" outlined class="mr-2">Estimated</v-chip>
-        <span class="subtitle-2">Scenario assumptions</span>
-      </div>
-      <v-row dense>
-        <v-col cols="12" sm="6" md="3">
-          <v-text-field :value="futureTaxShown" type="number" min="0" max="100" label="Future shipping tax, %" hint="Untouched: the rate set now carries on" persistent-hint dense outlined aria-label="Future shipping-line tax rate in percent" @input="setFutureTax" />
-        </v-col>
-        <v-col cols="12" sm="6" md="3">
-          <v-text-field v-model="pauseYears" type="number" min="0" label="Contracts paused, years" hint="Blank: the pause is not known" persistent-hint dense outlined aria-label="Years the contracts are paused" />
-        </v-col>
-        <v-col cols="12" sm="6" md="3">
-          <v-text-field v-model="governmentCost" type="number" min="0" label="Government transports, running cost per year" hint="Blank: not known, never taken as free" persistent-hint dense outlined aria-label="Yearly running cost of the government transports" />
-        </v-col>
-        <v-col cols="12" sm="6" md="3">
-          <v-text-field v-model="planStart" type="number" min="0" label="New contracts start after, years" hint="Blank: the start is not known" persistent-hint dense outlined aria-label="Years before the new contracts start" />
-        </v-col>
-      </v-row>
+      <div v-guide-anchor="'finances.shipping.assumptions'" class="mt-4">
+        <div class="d-flex flex-wrap align-center mb-2">
+          <v-chip small label color="warning" outlined class="mr-2">Estimated</v-chip>
+          <span class="subtitle-2">Scenario assumptions</span>
+        </div>
+        <v-row dense>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field :value="futureTaxShown" type="number" min="0" max="100" label="Future shipping tax, %" hint="Untouched: the rate set now carries on" persistent-hint dense outlined aria-label="Future shipping-line tax rate in percent" @input="setFutureTax" />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field v-model="pauseYears" type="number" min="0" label="Contracts paused, years" hint="Blank: the pause is not known" persistent-hint dense outlined aria-label="Years the contracts are paused" />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field v-model="governmentCost" type="number" min="0" label="Government transports, running cost per year" :hint="financeNotices.cost" persistent-hint dense outlined aria-label="Yearly running cost of the government transports" />
+          </v-col>
+          <v-col cols="12" sm="6" md="3">
+            <v-text-field v-model="planStart" type="number" min="0" label="New contracts start after, years" hint="Blank: the start is not known" persistent-hint dense outlined aria-label="Years before the new contracts start" />
+          </v-col>
+        </v-row>
 
-      <div class="caption font-weight-medium mt-2">New contracts<provenance-mark rule="shippingRunway.planLine" /></div>
-      <v-row v-for="line in lines" :key="line.id" dense align="center">
-        <v-col cols="12" sm="6" md="3">
-          <v-select v-model="line.category" :items="categoryItems" item-text="label" item-value="id" label="Category" aria-label="Category of the new contract" dense outlined hide-details />
-        </v-col>
-        <v-col cols="4" md="2">
-          <v-text-field v-model="line.quantity" type="number" min="0" label="Units carried" aria-label="Units carried" dense outlined hide-details />
-        </v-col>
-        <v-col cols="4" md="3">
-          <v-text-field v-model="line.distance" type="number" min="0" label="One-way loaded, billion km" aria-label="One-way loaded distance in billion km" dense outlined hide-details />
-        </v-col>
-        <v-col cols="4" md="2">
-          <v-text-field v-model="line.perYear" type="number" min="0" label="Contracts a year" aria-label="Contracts a year" dense outlined hide-details />
-        </v-col>
-        <v-col cols="12" md="2">
-          <v-btn small text :disabled="lines.length < 2 && !lineFilled(line)" @click="removeLine(line)">Remove</v-btn>
-        </v-col>
-      </v-row>
-      <v-btn small text class="mt-1" @click="addLine">Add a contract</v-btn>
+        <div class="caption font-weight-medium mt-2">New contracts<provenance-mark rule="shippingRunway.planLine" /></div>
+        <v-row v-for="line in lines" :key="line.id" dense align="center">
+          <v-col cols="12" sm="6" md="3">
+            <v-select v-model="line.category" :items="categoryItems" item-text="label" item-value="id" label="Category" aria-label="Category of the new contract" dense outlined hide-details />
+          </v-col>
+          <v-col cols="4" md="2">
+            <v-text-field v-model="line.quantity" type="number" min="0" label="Units carried" aria-label="Units carried" dense outlined hide-details />
+          </v-col>
+          <v-col cols="4" md="3">
+            <v-text-field v-model="line.distance" type="number" min="0" label="One-way loaded, billion km" aria-label="One-way loaded distance in billion km" dense outlined hide-details />
+          </v-col>
+          <v-col cols="4" md="2">
+            <v-text-field v-model="line.perYear" type="number" min="0" label="Contracts a year" aria-label="Contracts a year" dense outlined hide-details />
+          </v-col>
+          <v-col cols="12" md="2">
+            <v-btn small text :disabled="lines.length < 2 && !lineFilled(line)" @click="removeLine(line)">Remove</v-btn>
+          </v-col>
+        </v-row>
+        <v-btn small text class="mt-1" @click="addLine">Add a contract</v-btn>
+      </div>
 
       <div class="d-flex flex-wrap align-center mt-4 mb-2">
         <v-chip small label color="warning" outlined class="mr-2">Estimated</v-chip>
         <span class="subtitle-2">Reserves under each scenario, {{ horizon }}-year horizon</span>
       </div>
-      <v-simple-table dense class="shipping-table">
+      <v-simple-table v-guide-anchor="'finances.shipping.scenarios'" dense class="shipping-table">
         <thead>
           <tr>
             <th>Scenario</th>
             <th class="text-right">Shipping net per year</th>
             <th class="text-right">Net now per year</th>
             <th class="text-right">Net later per year</th>
-            <th>Reserves exhausted</th>
+            <th>Reserves exhausted<help-marker subject="Reserves exhausted" :text="exhaustionHelp" /></th>
             <th>Across the windows</th>
             <th class="text-right">Change per year</th>
           </tr>
@@ -126,11 +129,10 @@
           </tr>
         </tbody>
       </v-simple-table>
+      <div class="caption text--secondary mt-1" data-guide-notice>{{ financeNotices.cap }} {{ financeNotices.spread }}</div>
       <div v-for="row in rows.filter((item) => item.exhaustion.value === null)" :key="row.id" class="caption warning--text" data-scenario-gap>{{ row.label }}: {{ limitationText(row.exhaustion) }}</div>
-      <div class="caption text--secondary mt-1">The no-change row is the runway of the Finances tiles, from the same net and treasury. Net now is the net of the first stretch that lasts, so a pause or a start of 0 years leaves the net after it as the net now; net later is the last stretch. The shipping net and the change of New contracts are those once the contracts run.</div>
 
       <div class="mt-3">Break-even running cost of government transports: <span class="font-weight-medium">{{ money(model.breakEven.value) }}</span> a year<provenance-mark :result="model.breakEven" label /></div>
-      <div class="caption text--secondary">The logged contracts less the tax paired with them. A running cost below it leaves the treasury better off than the contracts do; the running cost itself is never assumed.</div>
 
       <div class="subtitle-2 mt-4 mb-1">Treasury balance over the horizon<provenance-mark :result="ledger.treasurySeries" /></div>
       <div class="d-flex flex-wrap align-center mb-1">
@@ -145,7 +147,6 @@
       </div>
       <template v-if="view === 'chart'">
         <chart-canvas type="line" :data="chart" :options="chartOptions" :height="300" label="Treasury balance in the past and under each shipping scenario over the horizon" />
-        <div class="caption text--secondary mt-1">A balance below zero is past the exhaustion.</div>
       </template>
       <v-simple-table v-else dense class="shipping-table" height="360" fixed-header>
         <thead>
@@ -188,9 +189,8 @@
       </v-simple-table>
       <div v-else class="caption text--secondary">No other use is logged in the window.</div>
 
-      <div class="caption text--secondary mt-3">The observed past rate of the treasury is the Stock rates panel of <router-link to="/history">Empire History</router-link>{{ historyRecorded ? '' : ', which is empty while history does not record the race' }}; it is not repeated here.</div>
+      <div class="caption text--secondary mt-3"><router-link to="/history">Stock rates in Empire History</router-link>{{ historyRecorded ? '' : ' (empty while history does not record the race)' }}</div>
     </div>
-    <div class="panel-foot caption text--secondary">Compare each scenario with the no-change runway and non-shipping budget obligations. Each scenario keeps the window's rates constant from now on, replaces the civilian shipping flows as stated and keeps every other logged flow. Logged amounts remain separate from scenario estimates. The calculation uses the current tax rate because the save keeps no earlier rate. A rate change within the window therefore gives an incorrect split of logged contracts. The civilian fuel sale's income is the race's fifth of a civilian harvester's fuel sale, not a levy on a shipping fare, so it is shown apart from the shipping taxes and still counts in the civilian net. Unlogged changes and the treasury cap of twice annual wealth are excluded, as shown in Treasury against the log. New contract fares come from the Civilian shipping-line payouts panel. Enter the running cost of government transports. They are not assumed to be free, and a blank cost gives no estimate. The spread shows how far the exhaustion moves with the window the rates are scaled from. It is not a probability.</div>
   </v-card>
 </template>
 
@@ -198,14 +198,17 @@
 import ChartCanvas from '../charts/ChartCanvas.vue'
 import SeriesKey from '../charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../charts/theme'
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpMarker from '../help/HelpMarker.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import { activeAppearance } from '../../utilities/appearance'
 import { CATEGORIES } from '../../utilities/civilian-tariff'
 import { statusText } from '../../utilities/finances'
+import { FINANCE_NOTICES } from '../../utilities/guide/finances'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
-import { isAvailable, valueOrNull } from '../../utilities/provenance'
+import { describeRule, isAvailable, valueOrNull } from '../../utilities/provenance'
 import { DEFAULT_HORIZON, HORIZONS, PLAN_CATEGORIES, balanceTimeline, buildShippingRunway, exhaustionTime, verdictOf, windowLedgers } from '../../utilities/shipping-runway'
 
 const VIEWS = ['chart', 'table']
@@ -231,7 +234,7 @@ const blankLine = () => ({ id: ++lineCount, category: PLAN_CATEGORIES[0], quanti
 
 export default {
   name: 'ShippingRunway',
-  components: { ChartCanvas, LoadState, ProvenanceMark, SeriesKey },
+  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SectionGuide, SeriesKey },
   mixins: [
     persistedView({
       horizon: { key: 'financesShippingHorizon', default: DEFAULT_HORIZON, valid: oneOf(HORIZONS) },
@@ -258,6 +261,8 @@ export default {
   },
   data() {
     return {
+      financeNotices: FINANCE_NOTICES,
+      exhaustionHelp: describeRule('shippingRunway.exhaustion'),
       horizons: HORIZONS,
       futureTax: null,
       pauseYears: '2',

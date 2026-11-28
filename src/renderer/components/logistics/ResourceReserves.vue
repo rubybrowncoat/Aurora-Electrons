@@ -4,6 +4,7 @@
       <span>{{ title }}</span>
       <v-chip v-if="view" small :color="view.ledger.shortfalls.length ? 'warning' : undefined" :text-color="view.ledger.shortfalls.length ? 'white' : undefined" data-reserve-count><span data-reserve-value="shortfalls">{{ count(view.ledger.shortfalls.length) }}</span> {{ view.ledger.shortfalls.length === 1 ? 'shortfall' : 'shortfalls' }}<provenance-mark rule="reserveLedger.shortfall" /></v-chip>
     </div>
+    <slot />
     <div v-if="!view" class="px-4 py-2" data-reserve-state>
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="retryReserves" />
       <v-alert v-if="!state.loading && !state.failed && repositoryError" type="info" outlined dense data-reserve-error>The scenario records are not available in this window, so reserves are not kept: {{ repositoryError }}</v-alert>
@@ -78,7 +79,7 @@
           </div>
         </v-alert>
       </div>
-      <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-reserve-message>{{ message }}</v-alert>
+      <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-reserve-message><ui-prose v-if="Array.isArray(message)" :text="message" /><template v-else>{{ message }}</template></v-alert>
 
       <v-data-table :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense :no-data-text="emptyText" class="resource-reserves__table" data-reserve-table>
         <template #[`item.name`]="{ item }">
@@ -92,15 +93,15 @@
           <span v-else class="text--secondary" data-reserve-stock>not recorded</span>
         </template>
         <template #[`item.game`]="{ item }">
-          <span v-if="!item.minimums.game.applies" class="text--secondary" data-reserve-game="none" :title="item.minimums.game.why">{{ minimumWords.game.none }}</span>
+          <help-tooltip v-if="!item.minimums.game.applies" :text="item.minimums.game.why" :disabled="!item.minimums.game.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.none }}</span></template></help-tooltip>
           <v-chip v-else-if="item.minimums.game.value !== null" x-small label outlined color="primary" class="text-no-wrap" data-reserve-game="saved"><span data-reserve-value="game">{{ figure(item.minimums.game.value) }}</span> {{ unitOf(item.resource) }}</v-chip>
-          <span v-else class="text--secondary" data-reserve-game="unknown" :title="item.minimums.game.why">{{ minimumWords.game.unknown }}</span>
+          <help-tooltip v-else :text="item.minimums.game.why" :disabled="!item.minimums.game.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-game="unknown" v-bind="attrs" v-on="on">{{ minimumWords.game.unknown }}</span></template></help-tooltip>
           <provenance-mark rule="reserveLedger.gameMinimum" />
         </template>
         <template #[`item.class`]="{ item }">
-          <span v-if="!item.minimums.class.applies" class="text--secondary" data-reserve-class="none" :title="item.minimums.class.why">{{ minimumWords.class.none }}</span>
-          <span v-else-if="item.minimums.class.value !== null" class="text-no-wrap" :data-reserve-class="item.minimums.class.unknown > 0 ? 'partial' : 'figure'"><span v-if="item.minimums.class.unknown > 0" class="caption text--secondary">at least </span><span data-reserve-value="class">{{ figure(item.minimums.class.value) }}</span> {{ unitOf(item.resource) }}<span v-if="item.minimums.class.className" class="caption text--secondary"> {{ item.minimums.class.className }}</span><span v-if="item.minimums.class.unknown > 0" class="caption text--secondary" :title="`${count(item.minimums.class.unknown)} more ${item.minimums.class.unknown === 1 ? 'class' : 'classes'} with ships record no minimum`"> (<span data-reserve-value="class-unknown">{{ count(item.minimums.class.unknown) }}</span> not recorded)</span></span>
-          <span v-else class="text--secondary" data-reserve-class="unknown" :title="item.minimums.class.why">{{ minimumWords.class.unknown }}</span>
+          <help-tooltip v-if="!item.minimums.class.applies" :text="item.minimums.class.why" :disabled="!item.minimums.class.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-class="none" v-bind="attrs" v-on="on">{{ minimumWords.class.none }}</span></template></help-tooltip>
+          <span v-else-if="item.minimums.class.value !== null" class="text-no-wrap" :data-reserve-class="item.minimums.class.unknown > 0 ? 'partial' : 'figure'"><span v-if="item.minimums.class.unknown > 0" class="caption text--secondary">at least </span><span data-reserve-value="class">{{ figure(item.minimums.class.value) }}</span> {{ unitOf(item.resource) }}<span v-if="item.minimums.class.className" class="caption text--secondary"> {{ item.minimums.class.className }}</span><help-tooltip v-if="item.minimums.class.unknown > 0" :text="`${count(item.minimums.class.unknown)} more ${item.minimums.class.unknown === 1 ? 'class' : 'classes'} with ships and no recorded minimum`" dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> (<span data-reserve-value="class-unknown">{{ count(item.minimums.class.unknown) }}</span> not recorded)</span></template></help-tooltip></span>
+          <help-tooltip v-else :text="item.minimums.class.why" :disabled="!item.minimums.class.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-class="unknown" v-bind="attrs" v-on="on">{{ minimumWords.class.unknown }}</span></template></help-tooltip>
           <provenance-mark rule="reserveLedger.classMinimum" />
         </template>
         <template #[`item.player`]="{ item }">
@@ -157,8 +158,8 @@
         <div v-for="entry in entries" :key="entry.uuid" class="resource-reserves__line" :data-reserve-record="entry.uuid" :data-reserve-applied="entry.applied ? 'yes' : 'no'">
           <span class="font-weight-medium">{{ entry.source.name }}</span><span v-if="entry.source.nowNamed" class="text--secondary"> (now {{ entry.source.nowNamed }})</span>
           <span class="text--secondary"> · {{ entry.scenario }} · {{ linesText(entry) }} · {{ entry.policy === 'branch' ? 'this branch only' : 'every branch' }}<template v-if="entry.otherBranch">, made on another branch</template></span>
-          <v-chip x-small outlined class="ml-1" :title="entry.source.verdict.reason" data-reserve-verdict>{{ verdictText(entry) }}</v-chip>
-          <v-chip v-if="!entry.applied" x-small color="warning" text-color="white" class="ml-1" :title="entry.reason">{{ entry.ahead ? 'Made after this save' : 'Not applied' }}</v-chip>
+          <help-tooltip :text="entry.source.verdict.reason" :disabled="!entry.source.verdict.reason" dedicated><template #activator="{ on, attrs }"><v-chip x-small outlined class="ml-1" data-reserve-verdict v-bind="attrs" v-on="on">{{ verdictText(entry) }}</v-chip></template></help-tooltip>
+          <v-chip v-if="!entry.applied" x-small color="warning" text-color="white" class="ml-1">{{ entry.ahead ? 'Made after this save' : 'Not applied' }}</v-chip>
           <div v-if="!entry.applied" class="caption" data-reserve-reason>{{ entry.reason }}</div>
           <div class="resource-reserves__actions">
             <v-btn x-small text :disabled="busy" data-reserve-edit @click="startEdit(entry)">Edit</v-btn>
@@ -175,14 +176,14 @@
 
       <div v-for="note in read.notes" :key="note.uuid" class="px-4 caption text--secondary mt-1" data-reserve-unreadable>{{ note.reason }}</div>
 
-      <div class="panel-foot caption text--secondary" data-reserve-limits>
-        Find the day a planned withdrawal would leave a colony short. The game minimum is the mineral reserve stored for a colony; fuel and maintenance supplies have no game minimum. The class minimum is what a ship class retains when supplying fuel or maintenance supplies. It is shown as at least the displayed amount when some classes have no recorded minimum. The player reserve is a local record, not a save value or game order. It does not stop ships or mass drivers from taking that stock. Events use daily ticks, so a delivery or withdrawal due on day 0 counts on day 1. Deliveries come first, then withdrawals in scenario-name order, then production. A withdrawal takes only stock above the reserve and is not retried. After the planned withdrawals, refineries consume the colony's Sorium and maintenance facilities consume its Duranium, Uridium and Gallicite. If a colony's production cannot be calculated, those minerals are marked as not known. Deliveries without a time and deliveries or withdrawals after the period are listed separately and excluded. A record applies to a colony only while its identity is established by the save or confirmed by the player.
-      </div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-reserve-note>The player reserve is a local record that issues no game order and does not stop ships or mass drivers from drawing stock. Game minimums apply to minerals only; deliveries without a time and events after the selected horizon are excluded, and a record applies only once the colony identity is confirmed.</div>
     </template>
   </v-card>
 </template>
 
 <script>
+import HelpTooltip from '../help/HelpTooltip.vue'
+import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
@@ -225,7 +226,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, colonyPick:
 // Local reserves and the timed resource ledger of one group of resources: `kind` 'supplies' (fuel and maintenance supplies) or 'minerals'. The panel reads its own saves, classes, packets and, for minerals, the colonies' supplies and production rates (the Hauling page reads neither), and keeps its records in the scenario repository (utilities/resource-reserves.js); the host passes the colonies it has read and, for minerals, the Hauling plan with the days of its hauls. The feeds of the other group run beside the ones shown, as support, so that the production of supplies and the plans on the minerals it draws on spend one stock.
 export default {
   name: 'ResourceReserves',
-  components: { LoadState, ProvenanceMark },
+  components: { HelpTooltip, LoadState, ProvenanceMark, UiProse },
   mixins: [
     countFormat,
     resourceReserves,
@@ -533,7 +534,7 @@ export default {
       const stored = draft.uuid ? this.entries.find((entry) => entry.uuid === draft.uuid) : null
 
       if (draft.uuid && !stored) {
-        this.say('This record is no longer kept, so the edit is not written. Cancel to start again.')
+        this.say([{ text: 'This record is no longer kept, so the edit is not written. ' }, { label: 'Cancel' }, { text: ' to start again.' }])
 
         return
       }

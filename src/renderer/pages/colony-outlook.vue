@@ -1,26 +1,31 @@
 <template>
   <div>
     <v-container fluid class="outlook-page">
-      <v-row dense align="center" class="mb-1">
-        <v-col cols="auto" class="d-flex align-center mr-4">
-          <span class="caption text--secondary mr-2">Horizon</span>
-          <v-btn-toggle v-model="horizon" mandatory dense>
-            <v-btn v-for="option in horizonOptions" :key="option" :value="option" small>{{ option }} y</v-btn>
-          </v-btn-toggle>
-        </v-col>
-        <v-col cols="auto" class="d-flex align-center mr-4">
-          <span class="caption text--secondary mr-2">Workers needed</span>
-          <v-btn-toggle v-model="workerBasis" mandatory dense>
-            <v-btn v-for="option in workerBases" :key="option.value" :value="option.value" small>{{ option.label }}</v-btn>
-          </v-btn-toggle>
-        </v-col>
-        <v-col cols="auto" class="mr-4">
-          <v-switch v-model="attentionOnly" label="Only colonies that need attention" dense hide-details class="mt-0" />
-        </v-col>
-        <v-col cols="12" sm="auto" class="search-field">
-          <v-text-field v-model="search" label="Search colonies" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
-        </v-col>
-      </v-row>
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'colony-outlook.toolbar.controls'">
+          <v-row dense align="center" class="mb-1">
+            <v-col cols="auto" class="d-flex align-center mr-4">
+              <span class="caption text--secondary mr-2">Horizon</span>
+              <v-btn-toggle v-model="horizon" mandatory dense>
+                <v-btn v-for="option in horizonOptions" :key="option" :value="option" small>{{ option }} y</v-btn>
+              </v-btn-toggle>
+            </v-col>
+            <v-col cols="auto" class="d-flex align-center mr-4">
+              <span class="caption text--secondary mr-2">Workers needed</span>
+              <v-btn-toggle v-model="workerBasis" mandatory dense>
+                <v-btn v-for="option in workerBases" :key="option.value" :value="option.value" small>{{ option.label }}</v-btn>
+              </v-btn-toggle>
+            </v-col>
+            <v-col cols="auto" class="mr-4">
+              <v-switch v-model="attentionOnly" label="Only colonies that need attention" dense hide-details class="mt-0" />
+            </v-col>
+            <v-col cols="12" sm="auto" class="search-field">
+              <v-text-field v-model="search" label="Search colonies" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
+            </v-col>
+          </v-row>
+        </div>
+        <section-guide topic="colony-outlook.toolbar" />
+      </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
 
@@ -33,7 +38,7 @@
               <span>Colonies<provenance-mark rule="colonies.populationProjection" label /></span>
               <v-chip v-if="focusId" small close class="ml-3" close-label="Show every colony" @click:close="focusId = null">{{ focusName }}</v-chip>
             </span>
-            <span class="legend">
+            <span v-guide-anchor="'colony-outlook.colonies.legend'" class="legend">
               <span class="legend-item">Workers<provenance-mark rule="colonies.workers" /></span>
               <span class="legend-item"><series-key :color="workerColors.service" />Services</span>
               <span class="legend-item"><series-key :color="workerColors.agriculture" />Agriculture</span>
@@ -42,12 +47,13 @@
               <span class="legend-item"><span class="swatch swatch-short" />Short</span>
             </span>
           </div>
-          <v-data-table :headers="headers" :items="visibleRows" item-key="PopulationID" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" :no-data-text="focusId ? 'This colony has no population, or does not belong to the race.' : undefined" class="colony-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <section-guide topic="colony-outlook.colonies" />
+          <v-data-table v-guide-anchor="'colony-outlook.colonies.table'" :headers="headers" :items="visibleRows" item-key="PopulationID" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" :no-data-text="focusId ? 'This colony has no population, or does not belong to the race.' : undefined" class="colony-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div>
                   <div class="font-weight-medium">
-                    <v-icon v-if="item.Capital" small class="mr-1" title="Capital">mdi-star</v-icon>{{ item.name }}
+                    <help-tooltip v-if="item.Capital" prose="Capital colony" dedicated><template #activator="{ on, attrs }"><v-icon small class="mr-1" aria-label="Capital colony" v-bind="attrs" v-on="on">mdi-star</v-icon></template></help-tooltip>{{ item.name }}
                   </div>
                   <div class="caption text--secondary">{{ item.place }}<span v-if="multiSpecies"> · {{ item.SpeciesName }}</span></div>
                 </div>
@@ -67,11 +73,15 @@
               <span class="text-no-wrap" :class="{ 'text--secondary': !(item.growth > 0) }">{{ percent(item.growth, 2) }}</span><provenance-mark :result="item.r.growth" />
             </template>
             <template #[`item.fillSort`]="{ item }">
-              <div class="fill-cell" :title="fillTitle(item)">
-                <div class="meter">
-                  <div v-if="item.fill !== null" class="meter-fill" :class="{ warning: item.fill > 1 / 3 }" :style="{ width: `${Math.min(100, item.fill * 100)}%` }" />
-                  <div class="meter-tick" />
-                </div>
+              <div class="fill-cell">
+                <help-tooltip :text="fillTitle(item)" dedicated>
+                  <template #activator="{ on, attrs }">
+                    <div class="meter" v-bind="attrs" v-on="on">
+                      <div v-if="item.fill !== null" class="meter-fill" :class="{ warning: item.fill > 1 / 3 }" :style="{ width: `${Math.min(100, item.fill * 100)}%` }" />
+                      <div class="meter-tick" />
+                    </div>
+                  </template>
+                </help-tooltip>
                 <span class="caption text-no-wrap">{{ fillCaption(item) }}<provenance-mark :result="item.r.fill" /></span>
               </div>
             </template>
@@ -84,9 +94,13 @@
             </template>
             <template #[`item.workersSort`]="{ item }">
               <div class="worker-cell">
-                <div v-if="item.workersNow" class="worker-bar" :title="workerTitle(item.workersNow)">
-                  <div v-for="segment in workerSegments(item.workersNow)" :key="segment.key" class="worker-segment" :class="segment.className" :style="segment.style" />
-                </div>
+                <help-tooltip v-if="item.workersNow" :text="workerTitle(item.workersNow)" dedicated>
+                  <template #activator="{ on, attrs }">
+                    <div class="worker-bar" v-bind="attrs" v-on="on">
+                      <div v-for="segment in workerSegments(item.workersNow)" :key="segment.key" class="worker-segment" :class="segment.className" :style="segment.style" />
+                    </div>
+                  </template>
+                </help-tooltip>
                 <span class="caption text-no-wrap" :class="{ 'error--text': item.shortNow }">{{ freeLabel(item.freeNow) }}<provenance-mark :result="item.r.workersNow" /></span>
               </div>
             </template>
@@ -132,7 +146,7 @@
                       </tbody>
                     </v-simple-table>
                     <div class="caption text--secondary mt-2">{{ workerNote(item) }}</div>
-                    <div v-if="committedView" class="caption text--secondary mt-1">{{ committedNote(item) }}<provenance-mark :result="item.committedResult" /></div>
+                    <div v-if="committedView" class="caption text--secondary mt-1"><ui-prose :text="committedNote(item)" /><provenance-mark :result="item.committedResult" /></div>
                   </v-col>
                 </v-row>
                 <v-row v-if="committedView && item.events.length">
@@ -164,9 +178,6 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Find colonies that will outgrow their bodies or lack workers. Population is a monthly-increment estimate: each step adds the annual rate times one twelfth of a year, with the temperature, colony costs, radiation and governor fixed at the snapshot. All races' surface residents count toward crowding: the selected race's colonies grow together, while other races' surface populations stay fixed at their snapshot values. Positive growth slows above a third of body capacity; an infrastructure shortfall causes shrinkage rather than a hard cap. Only ordinary infrastructure supplies support; low gravity doubles the requirement, not the balance. Agriculture takes surface people first, then services take a share of surface plus orbital people. Workers needed are today's installations and shipyards, apart from a shipyard aboard a ship, which needs none. With the queue counted, they also include the installations queued and the shipyard upgrades under way, each from the date the production forecast supports. The first figure counts only completions with a supported date. "At worst" counts every completion that could happen. A job with no date, a queued job the forecast may start in an order it did not try, and a continual upgrade add nothing to the first figure, and a paused or stalled job adds nothing certain. The figures for now and for the horizon are endpoints. A colony short of workers on the way is not counted in them but stays in the attention filter, and its row names the month the shortage starts. Orbital population stays fixed over the surface horizon. A dash is a figure the save cannot support, and the mark beside it names what is missing. Colonies short of workers today are also on the <router-link :to="linkTo.warnings({ check: 'low-efficiency-populations' })">Warnings</router-link> page.
-          </div>
         </v-card>
 
         <v-card v-if="ark.ships.length" class="panel" data-summary="Review the population and species aboard Ark ships at colonies, along with their empty berths." elevation="1">
@@ -174,7 +185,8 @@
             <span>Ark population<provenance-mark rule="arks.occupied" label /></span>
             <span class="caption text--secondary">{{ arkHeadline }}<provenance-mark :result="ark.totals.occupied" /></span>
           </div>
-          <v-data-table :headers="arkHeaders" :items="arkRows" item-key="SystemBodyID" :expanded.sync="arkExpanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="arkTable.sortBy" :sort-desc.sync="arkTable.sortDesc" :items-per-page.sync="arkTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" no-data-text="No Ark ship of the race is at a colony." class="ark-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <section-guide topic="colony-outlook.ark" />
+          <v-data-table v-guide-anchor="'colony-outlook.ark.table'" :headers="arkHeaders" :items="arkRows" item-key="SystemBodyID" :expanded.sync="arkExpanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="arkTable.sortBy" :sort-desc.sync="arkTable.sortDesc" :items-per-page.sync="arkTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" no-data-text="No Ark ship of the race is at a colony." class="ark-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.name }}</div>
@@ -236,9 +248,6 @@
               </tbody>
             </v-simple-table>
           </div>
-          <div class="panel-foot caption text--secondary">
-            Use it to see where orbital population sits and how much room is left for more. Membership is evaluated separately from the saved fleet coordinates, strictly within 1 unit on each axis, with no move orders and no civilian function. Systems do not restrict the match: coincident bodies can each count the same ship. An assignment to another colony on the same body holds the fleet there; no assignment, a proven absent target or one on another body permits reassignment. Several possible receiving colonies on one body retain attribution alternatives, without guessing an order. A figure remains available when every alternative gives the same contribution, including zero people aboard an empty ship. Body rows and the headline count each applicable ship once, even when its colony attribution is unresolved; the headline keeps the same fleet assignment across bodies rather than treating their alternatives independently. Body censuses at coincident coordinates are not additive ship inventories. Empty standard berths are room, not people, and people beyond the berths are not counted. Orbital people count toward services and manufacturing workers but not surface growth or agriculture. Saved positions, assignments and orbital numbers stay fixed over the horizon; orbital growth and surface transfers are not forecast. An unknown cargo category or other relevant input leaves dependent figures unavailable rather than empty. The mark beside a dash names what is missing.
-          </div>
         </v-card>
 
         <colonist-floor :key="`${GameID}-${RaceID}`" :colonies="rows" :sources="colonistSources" :committed-view="committedView" :loading="colonistState.loading" :failed="colonistState.failed" :error="colonistState.error" @retry="retryColonistSources" />
@@ -247,53 +256,55 @@
           <div class="panel-head">
             <span>Mine bootstrap<provenance-mark rule="mineBootstrap.localBuild" label /></span>
           </div>
-          <v-row dense class="px-4 pt-2">
-            <v-col cols="12" sm="6" md="3">
-              <v-autocomplete v-model="bootstrapColonyId" :items="bootstrapColonyItems" item-text="text" item-value="value" label="Colony to gain mining" aria-label="Colony to gain mining" dense outlined hide-details clearable />
-            </v-col>
-            <v-col cols="12" sm="6" md="3">
-              <v-autocomplete :value="bootstrapType ? bootstrapType.PlanetaryInstallationID : null" :items="bootstrapTypeItems" item-text="text" item-value="value" label="Mine type" aria-label="Mine type" dense outlined hide-details :disabled="!bootstrapColonyId" @change="bootstrapTypeId = $event" />
-            </v-col>
-            <v-col cols="12" sm="6" md="2">
-              <v-text-field v-model="bootstrapQuantity" label="Number of mines" aria-label="Number of mines" type="number" min="1" dense outlined hide-details :disabled="!bootstrapColonyId" :error="bootstrapColonyId !== null && bootstrapCount === null" />
-            </v-col>
-            <v-col cols="12" sm="6" md="4">
-              <v-autocomplete :value="bootstrapBuilders.length ? (bootstrapBuilders.find((option) => option.colony.PopulationID === bootstrapBuilderId) || bootstrapBuilders[0]).colony.PopulationID : null" :items="bootstrapBuilderItems" item-text="text" item-value="value" label="Builder for the import" aria-label="Builder for the import" dense outlined hide-details :disabled="!bootstrapColonyId" @change="bootstrapBuilderId = $event" />
-            </v-col>
-          </v-row>
+          <section-guide topic="colony-outlook.bootstrap" />
+          <div v-guide-anchor="'colony-outlook.bootstrap.controls'" class="px-4 pt-2">
+            <v-row dense>
+              <v-col cols="12" sm="6" md="3">
+                <v-autocomplete v-model="bootstrapColonyId" :items="bootstrapColonyItems" item-text="text" item-value="value" label="Colony to gain mining" aria-label="Colony to gain mining" dense outlined hide-details clearable />
+              </v-col>
+              <v-col cols="12" sm="6" md="3">
+                <v-autocomplete :value="bootstrapType ? bootstrapType.PlanetaryInstallationID : null" :items="bootstrapTypeItems" item-text="text" item-value="value" label="Mine type" aria-label="Mine type" dense outlined hide-details :disabled="!bootstrapColonyId" @change="bootstrapTypeId = $event" />
+              </v-col>
+              <v-col cols="12" sm="6" md="2">
+                <v-text-field v-model="bootstrapQuantity" label="Number of mines" aria-label="Number of mines" type="number" min="1" dense outlined hide-details :disabled="!bootstrapColonyId" :error="bootstrapColonyId !== null && bootstrapCount === null" />
+              </v-col>
+              <v-col cols="12" sm="6" md="4">
+                <v-autocomplete :value="bootstrapBuilders.length ? (bootstrapBuilders.find((option) => option.colony.PopulationID === bootstrapBuilderId) || bootstrapBuilders[0]).colony.PopulationID : null" :items="bootstrapBuilderItems" item-text="text" item-value="value" label="Builder for the import" aria-label="Builder for the import" dense outlined hide-details :disabled="!bootstrapColonyId" @change="bootstrapBuilderId = $event" />
+              </v-col>
+            </v-row>
+          </div>
           <div v-if="bootstrapState.loading || bootstrapState.failed" class="px-4 py-2" data-bootstrap-state>
             <load-state :failed="bootstrapState.failed" :error="bootstrapState.error" :loading="bootstrapState.loading" @retry="retryBootstrapSources" />
           </div>
           <template v-else>
-            <div v-if="bootstrapSources.problems.length" class="px-4 pb-2 caption text--secondary" data-bootstrap-problems>Not read: {{ bootstrapSources.problems.map((problem) => problem.text).join('; ') }}.<v-btn v-if="bootstrapRetryable" x-small text color="primary" class="ml-2" data-bootstrap-retry @click="retryBootstrapSources">Retry</v-btn></div>
-            <div v-if="!bootstrapTarget" class="px-4 py-3 caption text--secondary">Pick the colony that should gain mining capacity to compare the three routes.</div>
-            <div v-else-if="!bootstrapRoutes.length" class="px-4 py-3 caption text--secondary">The comparison needs a mine type the race can build and a position for the colony.</div>
-            <v-row v-else dense class="px-4 pb-2">
-              <v-col v-for="route in bootstrapRoutes" :key="route.id" cols="12" md="4">
-                <div class="route-card" :data-route="route.id">
-                  <div class="d-flex align-center mb-1">
-                    <span class="font-weight-medium">{{ route.title }}</span>
-                    <v-chip small label class="ml-2" :color="routeColor(route.status)">{{ routeStatus[route.status] }}</v-chip>
+            <div v-guide-anchor="'colony-outlook.bootstrap.routes'">
+              <div v-if="bootstrapSources.problems.length" class="px-4 pb-2 caption text--secondary" data-bootstrap-problems>Not read: {{ bootstrapSources.problems.map((problem) => problem.text).join('; ') }}.<v-btn v-if="bootstrapRetryable" x-small text color="primary" class="ml-2" data-bootstrap-retry @click="retryBootstrapSources">Retry</v-btn></div>
+              <div v-if="!bootstrapTarget" class="px-4 py-3 caption text--secondary">Pick the colony that should gain mining capacity to compare the three routes.</div>
+              <div v-else-if="!bootstrapRoutes.length" class="px-4 py-3 caption text--secondary">The comparison needs a mine type the race can build and a position for the colony.</div>
+              <v-row v-else dense class="px-4 pb-2">
+                <v-col v-for="route in bootstrapRoutes" :key="route.id" cols="12" md="4">
+                  <div class="route-card" :data-route="route.id">
+                    <div class="d-flex align-center mb-1">
+                      <span class="font-weight-medium">{{ route.title }}</span>
+                      <v-chip small label class="ml-2" :color="routeColor(route.status)">{{ routeStatus[route.status] }}</v-chip>
+                    </div>
+                    <table v-if="routeFigures(route).length" class="route-figures caption">
+                      <tr v-for="figure in routeFigures(route)" :key="figure.label">
+                        <td class="text--secondary">{{ figure.label }}</td>
+                        <td>{{ figure.text }}<provenance-mark v-if="figure.result" :result="figure.result" /></td>
+                      </tr>
+                    </table>
+                    <div v-if="route.worksNow.length" class="chart-title mt-2">Works now</div>
+                    <ul v-if="route.worksNow.length" class="route-list caption"><li v-for="line in route.worksNow" :key="line">{{ line }}</li></ul>
+                    <div v-if="route.limits.length" class="chart-title mt-2">Limits</div>
+                    <ul v-if="route.limits.length" class="route-list caption"><li v-for="line in route.limits" :key="line">{{ line }}</li></ul>
+                    <div v-if="route.missing.length" class="chart-title mt-2">Missing inputs</div>
+                    <ul v-if="route.missing.length" class="route-list caption text--secondary"><li v-for="line in route.missing" :key="line">{{ line }}</li></ul>
                   </div>
-                  <table v-if="routeFigures(route).length" class="route-figures caption">
-                    <tr v-for="figure in routeFigures(route)" :key="figure.label">
-                      <td class="text--secondary">{{ figure.label }}</td>
-                      <td>{{ figure.text }}<provenance-mark v-if="figure.result" :result="figure.result" /></td>
-                    </tr>
-                  </table>
-                  <div v-if="route.worksNow.length" class="chart-title mt-2">Works now</div>
-                  <ul v-if="route.worksNow.length" class="route-list caption"><li v-for="line in route.worksNow" :key="line">{{ line }}</li></ul>
-                  <div v-if="route.limits.length" class="chart-title mt-2">Limits</div>
-                  <ul v-if="route.limits.length" class="route-list caption"><li v-for="line in route.limits" :key="line">{{ line }}</li></ul>
-                  <div v-if="route.missing.length" class="chart-title mt-2">Missing inputs</div>
-                  <ul v-if="route.missing.length" class="route-list caption text--secondary"><li v-for="line in route.missing" :key="line">{{ line }}</li></ul>
-                </div>
-              </v-col>
-            </v-row>
+                </v-col>
+              </v-row>
+            </div>
           </template>
-          <div class="panel-foot caption text--secondary">
-            Use it to decide how to bring mining to a colony: pick the Colony to gain mining and the Number of mines, then read what each route needs. Each route builds the same number of mines of one type and shows what works now, what limits it and what the save does not say. Import builds them at another colony of the race, with the build time of that colony's idle construction capacity, and carries them by freighter; the freight deficit is the tonnage beyond one lift of the class and the labour deficit is the workers the manned mines need beyond the colony's free workers. A freighter class crosses a jump point not stabilised on both sides only with jump drives that cover its size, else it takes a route over stabilised jump points when one exists, and otherwise needs a jump-capable tender. Local industry uses the colony's own idle construction capacity at its saved efficiency, so a colony short of workers builds slower. Ground-force assistance adds the construction rating of engineer formations at other colonies, weighted by their commanders' Production bonus, and a formation travels whole in one troop ship. It is unavailable where the save lacks the columns, and the figure is an upper bound because the assignment of engineers to fortification work is not saved. Mines already installed elsewhere, free freighters and troop ships, the move time of troops and mineral stock beyond the colony's own are not counted. A dash is a figure the save cannot support, and the mark beside it names what is missing.
-          </div>
         </v-card>
       </template>
     </v-container>
@@ -307,11 +318,15 @@ import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import ColonistFloor from '../components/colonies/ColonistFloor.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, patternImage, seriesIdentity, withAlpha } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers, { capacityResult } from '../mixins/production-modifiers'
@@ -322,11 +337,12 @@ import { populationName } from '../utilities/aurora'
 import { WORKER_TOLERANCE, attentionResult, outlookColonies, people as peopleOf, totalResult } from '../utilities/colonies'
 import { loadColonyEnvironments, orbitalPopulationResult, withColonyEnvironment } from '../utilities/colony-environment'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { COLONY_OUTLOOK_TOPICS } from '../utilities/guide/colony-outlook'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
 import { industryUsage, prepareForecast } from '../utilities/production'
-import { describeResult, valueOrNull } from '../utilities/provenance'
+import { describeResultsRuns, valueOrNull } from '../utilities/provenance'
 import { FULL_CAPACITY_YARD_SQL } from '../utilities/shipyard-types'
 import { committedSplitResult, committedWorkforce, workforceNeeds } from '../utilities/workforce-demand'
 import { loadFormulaVersion } from '../utilities/capabilities'
@@ -379,9 +395,10 @@ const COLONY_PAGE_SIZES = [25, 50, -1]
 
 export default {
   name: 'ColonyOutlookPage',
-  components: { ChartCanvas, ColonistFloor, LoadState, PageLink, ProvenanceMark, SeriesKey, StatTiles },
+  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     productionModifiers,
     queueForecast,
@@ -396,6 +413,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: COLONY_OUTLOOK_TOPICS,
       horizonOptions: HORIZONS,
       workerBases: WORKER_BASES,
       colonyPageSizes: COLONY_PAGE_SIZES,
@@ -703,7 +721,7 @@ export default {
       const unknownWorkers = rows.filter((row) => !row.workersNow || !row.workersLater).length
       const unknownGrowth = Math.max(capped.unknown, crowded.unknown)
       const unknownInfrastructure = Math.max(needed.unknown, cost.unknown)
-      const tile = (value, parts, fields) => ({ ...fields, value, title: `${value}. ${parts.map(describeResult).join('. ')}` })
+      const tile = (value, parts, fields) => ({ ...fields, value, titleProse: [{ text: `${value}. ` }, ...describeResultsRuns(parts)] })
       let neededNote = 'Infrastructure needed is unavailable'
       let neededText = '—'
 
@@ -1111,7 +1129,7 @@ export default {
     },
     committedNote(row) {
       if (!row.committed) {
-        return `What the queue and the shipyard upgrades add is unavailable, ${this.missingText(row.committedResult)}.`
+        return [{ text: `What the queue and the shipyard upgrades add is unavailable, ${this.missingText(row.committedResult)}.` }]
       } else if (!row.events.length) {
         return 'No queued installation or shipyard upgrade changes the workers needed.'
       }
@@ -1119,10 +1137,10 @@ export default {
       const during = row.duringNote ? ` ${row.duringNote}.` : ''
 
       if (row.laterRange) {
-        return `The first figure counts only the completions the forecast supports; "At worst" counts every completion that could happen by then${row.mayBeShortLater ? ', and the colony is not certain to be short of workers but may be' : ''}.${during}`
+        return [{ text: 'The first figure counts only the completions the forecast supports; ' }, { label: 'At worst' }, { text: ` counts every completion that could happen by then${row.mayBeShortLater ? ', and the colony is not certain to be short of workers but may be' : ''}.${during}` }]
       }
 
-      return `Every completion the forecast supports is counted at its date.${during}`
+      return [{ text: `Every completion the forecast supports is counted at its date.${during}` }]
     },
     duringNote(row) {
       const { committed } = row

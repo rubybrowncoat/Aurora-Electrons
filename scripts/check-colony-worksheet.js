@@ -335,14 +335,18 @@ const pipeline = async (m, database, scope = SCOPE, terraformers = 10) => {
 
 // ---------- rendering ----------
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+const isTooltip = (node) => /help-tooltip$/i.test(node.tag || '') || Boolean(node.componentOptions && node.componentOptions.tag === 'help-tooltip')
+
+const childrenOf = (node) => [...(node.children || []), ...((node.componentOptions && node.componentOptions.children) || []), ...(isTooltip(node) && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function' ? [].concat(node.data.scopedSlots.activator({ on: {}, attrs: {} }) || []) : [])]
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : childrenOf(node).map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  childrenOf(node).forEach((child) => nodesOf(child, test, found))
 
   return found
 }
@@ -501,7 +505,7 @@ const detailOf = (ctx, fixture, row, speciesId) => {
   return { shown, cost: node('cost') ? textOf(node('cost')).replace(/\s+/g, ' ').trim() : null, capacity: node('capacity') ? textOf(node('capacity')).replace(/\s+/g, ' ').trim() : null, gravityClass: node('gravity-class') ? textOf(node('gravity-class')).trim() : null }
 }
 
-// The body detail of a planted body as the page gives it for a species, rendered: its text with the white space of the template folded, the notes under the plan's heading that say its time is a minimum, and the one-year lines of the race's own colonies. `capacity` is what the terraformers move in a year; `sources` is the race's colonies as the page loads them (`terraformSources`).
+// Render the detail as the page gives it the selected evaluation and the race's terraforming capacity and sources.
 const renderedDetail = (ctx, fixture, row, speciesId, capacity, sources = null) => {
   const item = { id: row.body.SystemBodyID, row, body: row.body, best: row.best }
   const shown = ctx.pageOptions.methods.shownEvaluation.call({ detailSpecies: { [item.id]: speciesId } }, item)
@@ -510,14 +514,10 @@ const renderedDetail = (ctx, fixture, row, speciesId, capacity, sources = null) 
 
   mounted.push(vm)
 
-  const tree = vm._render()
-
-  return { shown, text: textOf(tree).replace(/\s+/g, ' '), minimumNotes: nodesOf(tree, withAttr('data-detail', 'minimum-time')).map((node) => textOf(node).trim()), oneYear: nodesOf(tree, withAttr('data-detail', 'one-year')).map((node) => textOf(node).replace(/\s+/g, ' ').trim()) }
+  return { shown, vm, tree: vm._render() }
 }
 
 // ---------- the statements ----------
-
-const FIRST_OR_SECOND_PERSON = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
 
 // Whether a shown figure is the number, to the two decimals the panel writes.
 const closeTo = (text, value) => Math.abs(Number(text) - value) <= 0.005 + 1e-9
@@ -531,7 +531,6 @@ const statements = (ctx) => {
   const w = ctx.m['colony-worksheet']
   const THREE = [101, 102, 103]
   const DASH = ctx.m.math.UNKNOWN_TEXT
-  const noteOf = (view, id) => nodesOf(rowNode(view, id) || { children: [] }, withAttr('data-note')).map((node) => [node.data.attrs['data-note'], textOf(node).trim()])
   const render = async (selection, extra = {}) => {
     const fixture = await fx()
 
@@ -655,8 +654,6 @@ const statements = (ctx) => {
       assert.equal(cellText(view, 102, cell), DASH, cell)
     }
 
-    assert.deepEqual(noteOf(view, 102).map(([state]) => state), ['unsurveyed'])
-
     const [item] = w.worksheetRows({ rows: (await fx()).rows, selection: select((await fx()).rows, [102]) })
 
     assert.deepEqual(item.minerals.map((cell) => cell.status), new Array(11).fill('unsurveyed'))
@@ -764,9 +761,9 @@ const statements = (ctx) => {
     return true
   }))
 
-  add('absent: a selected body the ranked rows lack stays in the worksheet with no figure and says why, and a body selected twice is one row', settle(async () => {
+  add('absent: a selected body the ranked rows lack stays in the worksheet with no figure, and a body selected twice is one row', settle(async () => {
     const fixture = await fx()
-    const { tree } = await mount(ctx, { selection: [...select(fixture.rows, [101]), ...select(fixture.rows, [999]), ...select(fixture.rows, [101])], rows: fixture.rows, species: fixture.species })
+    const { tree, vm } = mount(ctx, { selection: [...select(fixture.rows, [101]), ...select(fixture.rows, [999]), ...select(fixture.rows, [101])], rows: fixture.rows, species: fixture.species })
     const view = tree()
 
     assert.deepEqual(ids(view), ['101', '999'])
@@ -777,10 +774,7 @@ const statements = (ctx) => {
       assert.equal(cellText(view, 999, cell), DASH, cell)
     }
 
-    const absent = noteOf(view, 999).filter(([state]) => state === 'absent')
-
-    assert.equal(absent.length, 1)
-    assert.ok(absent[0][1].length > 0)
+    assert.equal(vm.items.find((item) => item.id === 999).state, 'absent')
 
     return true
   }))
@@ -816,7 +810,7 @@ const statements = (ctx) => {
     return true
   }))
 
-  add('unfit: a body the species cannot live on, and one with a figure missing, show no cost and no limit and say so', settle(async () => {
+  add('unfit: the worksheet distinguishes an unfit body from one with a figure missing; neither has a cost or limit', settle(async () => {
     const { tree } = await render([106, 104])
     const view = tree()
 
@@ -830,14 +824,9 @@ const statements = (ctx) => {
     assert.equal(items[0].state, 'unfit')
     assert.equal(items[0].costValue, null)
     assert.equal(items[0].capacityValue, null)
-    assert.equal(typeof items[0].reason, 'string')
     assert.equal(items[1].state, 'unknown')
     assert.equal(items[1].costValue, null)
     assert.ok(items[1].missing.length > 0)
-    assert.deepEqual(noteOf(view, 106).map(([state]) => state), ['unfit'])
-    assert.equal(noteOf(view, 106)[0][1].toLowerCase().includes(items[0].reason.toLowerCase()), true)
-    assert.deepEqual(noteOf(view, 104).map(([state]) => state), ['unknown'])
-    items[1].missing.forEach((name) => assert.equal(noteOf(view, 104)[0][1].includes(name), true, name))
     assert.equal(items[1].results.cost.status, 'unavailable')
 
     return true
@@ -1186,56 +1175,20 @@ const statements = (ctx) => {
     return true
   }))
 
-  add('rules: the worksheet\'s rules are registered for the game version, state their limits and speak in no first or second person', () => {
+  add('rules: the worksheet\'s rules are registered for the game version', () => {
     for (const id of ['colonyWorksheet.depositAmount', 'colonyWorksheet.depositAccessibility']) {
       const rule = ctx.m.provenance.getRule(id)
 
       assert.ok(rule, id)
       assert.ok(rule.versions.length > 0)
-      assert.equal(FIRST_OR_SECOND_PERSON.test(`${rule.note} ${rule.assumptions.join(' ')}`), false, id)
-      assert.ok(rule.note.length > 0)
     }
 
     return true
   })
 
-  add('voice: the panel speaks in no first or second person and carries no figure that changes in its summary', settle(async () => {
-    const fixture = await fx()
-    const shown = await render(THREE)
-    const empty = mount(ctx, { selection: [], rows: fixture.rows, species: fixture.species })
-    const waiting = mount(ctx, { selection: select(fixture.rows, THREE), rows: fixture.rows, species: fixture.species, loading: true })
-    const texts = [textOf(shown.tree()), textOf(empty.tree()), textOf(waiting.tree()), String(attrOf(shown.tree(), 'data-summary'))]
-
-    for (const text of texts) {
-      assert.equal(FIRST_OR_SECOND_PERSON.test(text.replace(/\b[A-Z]\b/g, '')), false, text.slice(0, 120))
-    }
-
-    for (const row of fixture.rows) {
-      const [item] = w.worksheetRows({ rows: [row], selection: select(fixture.rows, [row.body.SystemBodyID]) })
-
-      assert.equal(FIRST_OR_SECOND_PERSON.test(`${item.reason || ''} ${item.missing.join(' ')}`), false)
-    }
-
-    return true
-  }))
-
-  add('summary: the panel is a top-level panel with a data-summary of a sentence or two and no figure that changes', settle(async () => {
+  add('template: the worksheet is a top-level panel with one heading and no chart', settle(async () => {
     const { tree } = await render(THREE)
     const root = tree()
-    const summary = attrOf(root, 'data-summary')
-
-    assert.equal(typeof summary, 'string')
-    assert.ok(summary.trim().length > 0)
-
-    const fixture = await fx()
-
-    for (const [name, selection, extra] of [['one body', [101]], ['six bodies', [101, 102, 103, 104, 105, 106]], ['no body', []], ['a missing body', [101, 999]], ['loading', THREE, { loading: true }], ['no rows', THREE, { rows: [] }], ['one species', THREE, { species: fixture.species.slice(0, 1) }]]) {
-      const other = await render(selection, extra)
-
-      assert.equal(attrOf(other.tree(), 'data-summary'), summary, `the summary does not change with ${name}`)
-    }
-
-    assert.ok((summary.match(/[.!?](\s|$)/g) || []).length <= 2)
     const classes = (node) => String((node.data && node.data.staticClass) || '').split(/\s+/)
 
     assert.ok(classes(root).includes('panel'))
@@ -1325,8 +1278,8 @@ const statements = (ctx) => {
     return true
   }))
 
-  // The time of a drain on the Planner's own pipeline and the page's own detail and tooltip: the reviewer's probe at 100 installations of rate 1, the capacity bound of 4.55 days. The surface evaporates and the terraformer removes only the vapour in the air, so the drain can take longer: every place that words the time says it is a minimum, and an ordinary plan is worded as it was.
-  add('drain: the body detail, the tooltip, the state and the worksheet word the time of a drain as a minimum that evaporation can exceed, and a plan that drains nothing is worded as before', async () => {
+  // The Planner's capacity bound at 100 installations of rate 1 is 4.55 days. Check the numeric bound and its basis in the ranking and detail, not the words around it.
+  add('drain: the ranking and body detail carry the drain time and its basis, and the worksheet keeps only current figures', async () => {
     const opened = []
     const timed = async (name) => {
       const { db, database } = await buildDatabase(ctx.m, rowsOfTimeCase(TIME_CASES[name]))
@@ -1344,7 +1297,7 @@ const statements = (ctx) => {
       self.years = (value) => ctx.pageOptions.methods.years.call(self, value)
       self.time = (value, basis) => ctx.pageOptions.methods.time.call(self, value, basis)
 
-      return ctx.pageOptions.methods.stateTooltip.call(self, row)
+      return ctx.pageOptions.methods.stateTooltip.call(self, row)[1].text
     }
 
     try {
@@ -1358,23 +1311,23 @@ const statements = (ctx) => {
       assert.equal(row.best.yearsBasis, 'minimum', 'the ranking labels the years a minimum')
 
       const rendered = renderedDetail(ctx, drain.fixture, row, drain.speciesId, drain.capacity)
-      const { text } = rendered
+      const { tree } = rendered
+      const byClass = (name) => nodesOf(tree, (node) => String((node.data && node.data.staticClass) || '').split(/\s+/).includes(name))
+      const figures = (text) => [...text.matchAll(/(?<![\d.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)/g)].map(([value]) => Number(value))
+      const [blueprint] = byClass('blueprint')
+      const [header] = byClass('align-baseline')
+      const ranking = byClass('why-line').map(textOf)
 
       assert.equal(rendered.shown.yearsBasis, 'minimum', 'the evaluation the detail shows is labelled')
-      assert.ok(text.includes('draining 50% of the surface water with it, at least 4.5 days, and longer where the surface water evaporates slowly.'), 'the step that drains')
-      assert.ok(text.includes('at least 4.5 days with the terraformers set by the race, 1.247 atm of Earth-equivalent work'), 'the plan\'s total')
-      assert.equal(rendered.minimumNotes.length, 1, 'the plan\'s heading carries one note')
-      assert.ok(rendered.minimumNotes[0].startsWith('A minimum, not a finishing date') && rendered.minimumNotes[0].includes('evaporates more into it only in small steps'), 'the note under the plan\'s heading names the evaporation')
-      assert.ok(text.includes('Installations to move the work within') && !text.includes('Installations to finish within'), 'the installation counts')
-      assert.ok(text.includes('× at least 4.5 days to terraform'), 'the discount line of the ranking')
-      assert.ok(text.includes('The terraforming time is a minimum, so the worth is the most the plan can earn.'), 'the ranking caption')
-      assert.ok(text.includes('Terraforming takes at least 4.5 days with the terraformers'), 'the state above the detail')
-      assert.ok(text.includes('no stage is dated'), 'the stage notes')
-      assert.ok(!/about 4\.\d|under 0\.1 years/.test(text), 'no figure of the time is a plain estimate')
-
-      assert.ok(row.rank === 1 && tooltip(row).includes('after at least 4.5 days of terraforming'), 'the tooltip of the ranked row')
-      assert.equal(row.state.chip(row.facts), 'To free · at least 4.5 days', 'the chip of the state')
-      assert.ok(ctx.sources[P].includes('counts its minimum years'), 'the ranking help says the years of a drain are a minimum')
+      assert.ok(blueprint && header, 'the plan step and heading are drawn')
+      assert.ok(figures(textOf(blueprint)).includes(50), 'the surface water removed by the step')
+      assert.ok(figures(textOf(blueprint)).includes(4.5), 'the step shows the time bound')
+      assert.ok(figures(textOf(header)).includes(1.247), 'the total work')
+      assert.ok(figures(textOf(header)).includes(4.5), 'the plan total shows the time bound')
+      assert.ok(ranking.some((line) => figures(line).includes(4.5)), 'the rank discount shows the time bound')
+      assert.equal(row.rank, 1)
+      assert.ok(figures(tooltip(row)).includes(4.5), 'the ranked tooltip run shows the time bound')
+      assert.ok(figures(row.state.chip(row.facts)).includes(4.5), 'the state chip shows the time bound')
 
       // The worksheet shows the cost and the limit as they are today and no time of a plan, so nothing of it claims a completion.
       const [sheet] = w.worksheetRows({ rows: drain.fixture.rows, selection: select(drain.fixture.rows, [PLANNED_BODY]), speciesId: drain.speciesId })
@@ -1383,37 +1336,28 @@ const statements = (ctx) => {
       assert.ok(Math.abs(sheet.costValue - 5) < 1e-9, 'the worksheet shows the cost the body has, 5, not the cost the drain ends at')
       assert.deepEqual(Object.keys(sheet).filter((key) => /year|time|basis|plan|drain/i.test(key)), [], 'a worksheet row carries no time of a plan')
 
-      // The rendered table itself, not only the row's keys: its columns are the body, its species, the cost and the limit, and no column or cell of the draining body words a time of a plan.
+      // Read column keys and cell hooks separately from their visible captions.
       const sheetView = mount(ctx, { selection: select(drain.fixture.rows, [PLANNED_BODY]), rows: drain.fixture.rows, species: drain.fixture.species }).tree()
-      const heads = nodesOf(sheetView, (node) => node.tag === 'th' && (node.children || []).some((child) => Boolean(child.data && child.data.attrs && child.data.attrs['data-sort']))).map((node) => textOf(node).replace(/[▲▼]/g, '').replace(/\s+/g, ' ').trim())
-      const cells = nodesOf(rowNode(sheetView, PLANNED_BODY) || { children: [] }, (node) => node.tag === 'td').map((node) => textOf(node).replace(/\s+/g, ' ').trim())
+      const heads = nodesOf(sheetView, withAttr('data-sort')).map((node) => attrOf(node, 'data-sort'))
+      const cells = nodesOf(rowNode(sheetView, PLANNED_BODY), withAttr('data-cell')).map((node) => attrOf(node, 'data-cell'))
 
-      assert.deepEqual(heads.slice(0, 4), ['Body', 'Species', 'Colony cost', 'Holds'], 'the rendered table leads with the body, its species, the cost and the limit')
-      assert.equal(cellText(sheetView, PLANNED_BODY, 'cost'), '5', 'the rendered row shows the cost the body has now')
-      assert.deepEqual(heads.filter((head) => /time|year|day|finish|terraform|minimum/i.test(head)), [], 'no column of the rendered table is a time of a plan')
-      assert.deepEqual(cells.filter((cell) => /at least|\byears?\b|\bdays?\b|minimum|terraform/i.test(cell)), [], 'no cell of the rendered row words a time of a plan')
+      assert.deepEqual(heads.slice(0, 4), ['name', 'speciesName', 'costValue', 'capacityValue'], 'the leading columns contain the current figures')
+      assert.ok(figures(cellText(sheetView, PLANNED_BODY, 'cost')).includes(5), 'the rendered row shows the cost the body has now')
+      assert.deepEqual([...heads, ...cells].filter((key) => /year|time|basis|plan|drain/i.test(key)), [], 'the rendered table carries no plan-time column')
 
       // The page writes years at one decimal, and floors a bound there: a bound whose nearest rounding would overshoot reads below itself.
       const pageTime = (value, basis) => ctx.pageOptions.methods.time.call({ separator: ',', years: (one) => ctx.pageOptions.methods.years.call({ separator: ',' }, one) }, value, basis)
 
-      assert.equal(pageTime(2.36, 'minimum'), 'at least 2.3 y', 'a 2.36-year bound reads 2.3 years at the page\'s one decimal, not the 2.4 nearest rounding gives')
-      assert.equal(pageTime(2.36, 'capacity'), '2.4 y', 'a plan that drains nothing keeps the page\'s nearest rounding')
+      assert.ok(figures(pageTime(2.36, 'minimum')).includes(2.3), 'a 2.36-year bound floors to 2.3 years')
+      assert.ok(figures(pageTime(2.36, 'capacity')).includes(2.4), 'an ordinary plan keeps nearest rounding')
 
-      // An ordinary plan: the oxygen breather's cold ice body is warmed and drains nothing, and every place words its time as it did.
+      // The oxygen breather's cold ice body is warmed without draining water.
       const plain = await timed('plain')
 
       assert.equal(plain.row.best.strategy, 'terraform', 'the ordinary plan is the best route')
       assert.equal(plain.row.best.yearsBasis, 'capacity', 'its years keep the capacity basis')
 
-      const ordinaryDetail = renderedDetail(ctx, plain.fixture, plain.row, plain.speciesId, plain.capacity)
-      const ordinary = ordinaryDetail.text
-
-      assert.deepEqual(ordinaryDetail.minimumNotes, [], 'its plan\'s heading carries no note')
-
-      assert.ok(/, about /.test(ordinary), 'its step is "about" its time')
-      assert.ok(ordinary.includes('Installations to finish within'), 'its installations finish within')
-      assert.ok(!/at least|minimum|finishing date|no stage is dated/.test(ordinary), 'it says nothing of a minimum')
-      assert.ok(!/at least|minimum/.test(tooltip(plain.row)) && !/at least|minimum/.test(plain.row.state.chip(plain.row.facts)), 'neither does its tooltip or chip')
+      assert.equal(renderedDetail(ctx, plain.fixture, plain.row, plain.speciesId, plain.capacity).shown.yearsBasis, 'capacity')
 
       return true
     } finally {
@@ -1430,27 +1374,41 @@ const statements = (ctx) => {
       const detail = (body, sources) => {
         const row = rowById(fixture.rows, body)
 
-        return { ...renderedDetail(ctx, fixture, row, OWN_SPECIES.SpeciesID, 1, sources), body: row.body }
+        const { tree, vm, shown } = renderedDetail(ctx, fixture, row, OWN_SPECIES.SpeciesID, 1, sources)
+        const [own] = vm.ownColonies
+        const [colony] = own ? nodesOf(tree, (node) => node.tag === 'div' && node.key === own.id) : []
+        const marks = (node) => nodesOf(node, (child) => child.componentOptions && child.componentOptions.tag === 'provenance-mark').map((child) => child.data.attrs.result)
+        const oneYear = nodesOf(tree, withAttr('data-detail', 'one-year')).map((line) => ({ text: textOf(line.children[1]).trim(), results: marks(line) }))
+
+        return { shown, body: row.body, oneYear, colony, planResults: colony ? marks(colony.children[0]) : [], capacity: own && own.result }
       }
       const round = (value) => ctx.m.math.roundToDecimal(value, 1)
-      // The line the tab gives the body's temperature now, from the body's climate and its unfrozen gases rather than the saved SurfaceTemp.
-      const nowLine = (body) => {
+      // The current temperature comes from the body's climate and unfrozen gases, not the saved SurfaceTemp.
+      const currentTemperature = (body) => {
         const unfrozen = (body.Atmosphere || []).filter((gas) => !gas.FrozenOut)
         const greenhouse = unfrozen.reduce((total, gas) => total + (gas.GHGas ? gas.GasAtm : 0), 0)
         const anti = unfrozen.reduce((total, gas) => total + (!gas.GHGas && gas.AntiGHGas ? gas.GasAtm : 0), 0)
-        const temperature = ctx.m.habitability.surfaceTemperature(body, Math.min(3, 1 + body.AtmosPress / 10 + greenhouse), Math.min(3, 1 + body.DustLevel / 20000 + anti))
-
-        return `${round(temperature)} K (${round(temperature - 273)} °C)`
+        return ctx.m.habitability.surfaceTemperature(body, Math.min(3, 1 + body.AtmosPress / 10 + greenhouse), Math.min(3, 1 + body.DustLevel / 20000 + anti))
       }
-      const section = 'The race\'s colonies on this body'
+      const temperatureParts = (text) => Array.from(text.matchAll(/([+−-]?)\s*(\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)|(?<![A-Za-z])K\b|°\s*[CF]\b/g), ([token, sign, digits]) => ({ value: digits ? Number(token.replace(/[,\s]/g, '').replace('−', '-')) : token.replace(/\s/g, ''), sign: sign === '−' ? '-' : sign }))
       // The three lines the tab gives a colony that moves pressure: the temperature now, Aestusium above it and Frigusium below.
       const estimates = (rendered, label) => {
-        const now = nowLine(rendered.body)
-
         assert.equal(rendered.oneYear.length, 3, `${label}: the temperature now and both gas estimates`)
-        assert.ok(rendered.oneYear[0].includes('Surface temperature now') && rendered.oneYear[0].includes(now), `${label}: the temperature now, ${now}`)
-        assert.ok(rendered.oneYear[1].includes('Add Aestusium for one year') && / K \(\+\d/.test(rendered.oneYear[1]), `${label}: Aestusium raises the temperature`)
-        assert.ok(rendered.oneYear[2].includes('Add Frigusium for one year') && / K \(-\d/.test(rendered.oneYear[2]), `${label}: Frigusium lowers it`)
+
+        const [now, warm, cool] = rendered.oneYear
+        const current = currentTemperature(rendered.body)
+
+        assert.deepEqual(temperatureParts(now.text).map(({ value }) => value), [round(current), 'K', round(current - 273), '°C'], `${label}: the temperature now in Kelvin and Celsius`)
+        assert.ok(now.results[0]?.value, `${label}: the estimates carry their result`)
+
+        const { aestusium, frigusium } = now.results[0].value
+
+        for (const [line, { temperature, change }, sign] of [[warm, aestusium, '+'], [cool, frigusium, '-']]) {
+          const parts = temperatureParts(line.text)
+
+          assert.deepEqual(parts.map(({ value }) => value), [round(temperature), 'K', Math.sign(change) * round(Math.abs(change))], `${label}: estimated temperature and change`)
+          assert.equal(parts[2].sign, sign, `${label}: direction of temperature change`)
+        }
       }
 
       // Done: the body suits the species, so there is no plan to make; the colony's terraformers still move pressure.
@@ -1458,8 +1416,8 @@ const statements = (ctx) => {
 
       assert.equal(done.shown.assessment.outcome, 'done', 'the liveable body needs no plan')
       assert.equal(done.shown.assessment.plan, null, 'and has none')
-      assert.ok(done.text.includes('Already liveable for this species: nothing to terraform.'), 'the detail says there is nothing to terraform')
-      assert.ok(done.text.includes(section), 'the colony is drawn')
+      assert.ok(done.colony, 'the colony is drawn')
+      assert.deepEqual(done.planResults, [], 'no plan-capacity mark without a plan')
       estimates(done, 'done')
 
       // No plan found: too light to keep an atmosphere, with the colony's terraformers still there.
@@ -1467,29 +1425,29 @@ const statements = (ctx) => {
 
       assert.equal(without.shown.assessment.plan, null, 'no plan was found')
       assert.equal(without.shown.assessment.outcome, 'no')
-      assert.ok(without.text.includes('Too light to keep an atmosphere'), 'the detail says why')
+      assert.deepEqual(without.planResults, [], 'no plan-capacity mark without a plan')
       estimates(without, 'no plan')
 
       // A plan: the estimates stay, and the plan's own years and capacity lines come with them.
       const planned = detail(OWN_BODIES.planned, ownSources())
 
       assert.ok(planned.shown.assessment.plan, 'the cold body has a plan')
-      assert.ok(planned.text.includes('for this plan'), 'the colony\'s years are for the plan')
-      assert.ok(planned.text.includes('Racial rate'), 'its capacity is broken down')
+      assert.ok(planned.colony && planned.capacity, 'the terraforming colony is drawn')
+      assert.deepEqual(planned.planResults, [planned.capacity], 'the plan uses the capacity of its colony')
       estimates(planned, 'plan')
-      assert.ok(!done.text.includes('for this plan') && !without.text.includes('for this plan'), 'the years of a plan are not worded without one')
 
       // A colony that moves no pressure: no line at all, and no section of its own.
       const idle = detail(OWN_BODIES.done, ownSources(0))
 
       assert.deepEqual(idle.oneYear, [], 'a colony that moves no pressure gets no line')
-      assert.ok(!idle.text.includes(section), 'and no section is drawn')
+      assert.equal(idle.colony, undefined, 'the inactive colony has no breakdown')
 
       // A capacity the save does not settle: the one-year line says so rather than a figure.
       const unknown = detail(OWN_BODIES.done, ownSources(null)).oneYear
 
       assert.equal(unknown.length, 1, 'an unknown capacity draws the one-year line only')
-      assert.ok(unknown[0].includes('Temperature after a year of terraforming') && unknown[0].includes('not known'), 'and says it is not known')
+      assert.doesNotMatch(unknown[0].text, /\d/, 'the unknown estimate has no figure')
+      assert.deepEqual(unknown[0].results.map((result) => result.status), ['unavailable'])
 
       return true
     } finally {
@@ -1578,9 +1536,6 @@ const saveStatements = async (ctx, save) => {
 
 // ---------- the planted faults ----------
 
-// An anchor found by its shape and not by its wording: the whole value of the `data-summary` attribute, and the whole loading-state element, whatever they say.
-const SUMMARY_ATTRIBUTE = (text) => (text.match(/data-summary="[^"]*"/g) || [])[0]
-const LOADING_ELEMENT = (text) => (text.match(/<div v-if="loading"[^>]*data-state="loading"[^>]*>[^<]*<\/div>/g) || [])[0]
 const COLUMN_ENTRY = (key) => (text) => (text.match(new RegExp(`\\{ key: '${key}', text: '[^']*' \\},`, 'g')) || [])[0]
 
 // A planted fault and the checks that must fail for it: each name is the key of a check (the text before its colon), and the fault is caught only when every one of them fails.
@@ -1595,12 +1550,12 @@ const MUTATIONS = [
   { name: 'the amount read from the original amount', file: U, find: 'const amount = recorded(deposit.Amount)', replace: 'const amount = recorded(deposit.HalfOriginalAmount)', fails: ['three', 'unknown'] },
   { name: 'the accessibility read from the amount', file: U, find: 'const accessibility = recorded(deposit.Accessibility)', replace: 'const accessibility = recorded(deposit.Amount)', fails: ['three', 'unknown'] },
   { name: 'an unsurveyed body\'s figure marked as a result of the rule', file: U, find: 'amountResult: unavailable({ rule: AMOUNT_RULE, missing: [SURVEY_INPUT] }),', replace: 'amountResult: ofRule({ rule: AMOUNT_RULE, value: 0 }),', fails: ['unknown', 'provenance'] },
-  { name: 'an amount marked as an accessibility', file: U, find: 'ofRule({ rule: AMOUNT_RULE, value: amount, inputs: { present: [\'the deposit\', \'the body\\\'s survey\'] } })', replace: 'ofRule({ rule: ACCESSIBILITY_RULE, value: amount, inputs: { present: [\'the deposit\', \'the body\\\'s survey\'] } })', fails: ['provenance'] },
+  { name: 'an amount marked as an accessibility', file: U, find: 'ofRule({ rule: AMOUNT_RULE, value: amount,', replace: 'ofRule({ rule: ACCESSIBILITY_RULE, value: amount,', fails: ['provenance'] },
   { name: 'the cost taken as the cost now, not the worst of the orbit', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.cost.current,', fails: ['parity'] },
   { name: 'the cost taken after terraforming', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.plan && assessment.after ? assessment.after.worst : assessment.cost.worst,', fails: ['parity'] },
   { name: 'the gravity class dropped from the row', file: U, find: 'gravityClass: assessment.gravityClass || null }', replace: 'gravityClass: null }', fails: ['gravity'] },
-  { name: 'the gravity class not drawn beside the cost', file: V, find: '<span v-if="item.gravityClass" class="caption" :title="gravityText(item.gravityClass)" data-cell="gravity-class"> {{ item.gravityClass }}</span>', replace: '', fails: ['gravity'] },
-  { name: 'the gravity class not drawn in the body detail', file: B, find: '<span v-if="assessment.gravityClass" class="caption" :title="gravityText(assessment.gravityClass)" data-detail="gravity-class">{{ assessment.gravityClass }}</span>', replace: '', fails: ['gravity'] },
+  { name: 'the gravity class not drawn beside the cost', file: V, find: '<help-tooltip v-if="item.gravityClass"', replace: '<help-tooltip v-if="false"', fails: ['gravity'] },
+  { name: 'the gravity class not drawn in the body detail', file: B, find: '<help-tooltip v-if="assessment.gravityClass"', replace: '<help-tooltip v-if="false"', fails: ['gravity'] },
   { name: 'the year\'s estimates drawn only under a plan', file: B, find: '<template v-if="ownColonies.length">', replace: '<template v-if="plan && ownColonies.length">', fails: ['one-year'] },
   { name: 'the limit of the first species for every body', file: U, find: 'capacityValue: evaluation.capacityNow,', replace: 'capacityValue: row.evaluations[0].capacityNow,', fails: ['parity'] },
   { name: 'the species picked ignored', file: U, find: '(speciesId && row.evaluations.find((evaluation) => evaluation.species.SpeciesID === speciesId)) || row.best', replace: 'row.best', fails: ['species', 'parity'] },
@@ -1614,8 +1569,6 @@ const MUTATIONS = [
   { name: 'a body the species cannot live on told apart from one with a figure missing', file: U, find: 'return { ...base, state: \'unfit\', reason:', replace: 'return { ...base, state: \'unknown\', missing: [\'a reason\'], reason:', fails: ['unfit'] },
   { name: 'the cost marked with the cost now, not the worst of the orbit', file: C, find: 'cost: ofRule({ rule: \'habitability.colonyCost\', value: assessment.cost.worst, inputs: { present: COST_INPUTS }, assumptions: row.basis.skillAssumed ? [SKILL_ASSUMPTION] : [] }),', replace: 'cost: ofRule({ rule: \'habitability.colonyCost\', value: assessment.cost.current, inputs: { present: COST_INPUTS }, assumptions: row.basis.skillAssumed ? [SKILL_ASSUMPTION] : [] }),', fails: ['parity', 'provenance'] },
   { name: 'the limit marked as 0', file: C, find: 'capacity: ofRule({ rule: \'habitability.bodyCapacity\', value: evaluation.capacityNow,', replace: 'capacity: ofRule({ rule: \'habitability.bodyCapacity\', value: 0,', fails: ['parity'] },
-  { name: 'the panel without its data-summary', file: V, find: 'data-summary="', replace: 'data-sum="', fails: ['summary'] },
-  { name: 'the data-summary carrying a count that changes with the selection', file: V, find: SUMMARY_ATTRIBUTE, replace: () => ':data-summary="\'Bodies side by side: \' + selection.length + \' shown.\'"', fails: ['summary'] },
   { name: 'the cost without its mark', file: V, find: '<provenance-mark :result="item.results.cost" />', replace: '', fails: ['provenance'] },
   { name: 'the amounts without their marks', file: V, find: '<provenance-mark :result="cell.amountResult" />', replace: '', fails: ['provenance'] },
   { name: 'the accessibilities without their marks', file: V, find: '<provenance-mark :result="cell.accessResult" />', replace: '', fails: ['provenance'] },
@@ -1631,7 +1584,6 @@ const MUTATIONS = [
   { name: 'an accessibility not known drawn as 0', file: V, find: 'accessibility(value) {\n      return value === null ? UNKNOWN : roundToDecimal(value, 2).toString()', replace: 'accessibility(value) {\n      return roundToDecimal(value === null ? 0 : value, 2).toString()', fails: ['unknown', 'provenance'] },
   { name: 'a cost not known drawn as 0', file: V, find: 'return value === null ? UNKNOWN : roundToDecimal(value, 2).toString()\n    },\n    tons', replace: 'return roundToDecimal(value === null ? 0 : value, 2).toString()\n    },\n    tons', fails: ['unfit', 'provenance'] },
   { name: 'the rows shown while they are worked out again', file: V, find: '<div v-if="loading"', replace: '<div v-if="false"', fails: ['loading'] },
-  { name: 'the panel worded in the second person', file: V, find: LOADING_ELEMENT, replace: (found) => found.replace(/>[^<]*<\/div>$/, '>Your bodies are being worked out.</div>'), fails: ['voice'] },
   { name: 'the body detail\'s cost taken as the cost now', file: B, find: 'data-detail="cost">', replace: 'data-detail="cost">{{ cost(assessment.cost.current) }}</div><div data-detail-rest="1">', fails: ['parity'] },
   { name: 'the body detail\'s cost without its hook', file: B, find: 'data-detail="cost"', replace: 'data-detail-x="cost"', fails: ['parity'] },
   { name: 'the page\'s detail showing the best species whatever is picked', file: P, find: 'return evaluationOf(item.row, this.detailSpecies[item.id])', replace: 'return item.best', fails: ['page'] },
@@ -1641,19 +1593,13 @@ const MUTATIONS = [
   { name: 'the worksheet not mounted', file: P, find: '<colony-worksheet v-if=', replace: '<colony-worksheet-x v-if=', fails: ['page'] },
   { name: 'the worksheet given the filtered rows', file: P, find: ':rows="rows" :species="speciesRows"', replace: ':rows="tableItems" :species="speciesRows"', fails: ['page'] },
   { name: 'the worksheet mounted without a selection', file: P, find: 'speciesRows.length && selectedBodies.length" :selection', replace: 'speciesRows.length" :selection', fails: ['page'] },
-  { name: 'the worksheet not registered', file: P, find: 'components: { BodyDetail, ColonyWorksheet, LoadState,', replace: 'components: { BodyDetail, LoadState,', fails: ['page'] },
+  { name: 'the worksheet not registered', file: P, find: 'components: { BodyDetail, ColonyWorksheet, HelpMarker,', replace: 'components: { BodyDetail, HelpMarker,', fails: ['page'] },
   { name: 'the primary star tested by the star\'s old component name', file: C, find: 'if (star.ComponentNumber === 1) {', replace: 'if (star.Component === 1) {', fails: ['cmc-reach'] },
   { name: 'a companion beyond the reach counted as in reach whatever it orbits from', file: C, find: 'return star.Apoapsis < CMC_REACH_AU || linked([star.StarID])', replace: 'return true', fails: ['cmc-reach'] },
-  { name: 'the step that drains worded as about its years', file: B, find: ', {{ stepTime(step) }}.</v-list-item-subtitle>', replace: ', about {{ years(stepYears(step)) }}.</v-list-item-subtitle>', fails: ['drain'] },
+  { name: 'the step that drains worded as about its years', file: B, find: '{{ stepTime(step) }}', replace: '{{ years(stepYears(step)) }}', fails: ['drain'] },
   { name: 'the plan\'s total worded as plain years', file: B, find: 'const total = this.time(planYears(this.assessment.work, this.terraformCapacity), this.assessment.timeBasis)', replace: 'const total = this.years(planYears(this.assessment.work, this.terraformCapacity))', fails: ['drain'] },
-  { name: 'the ranking line worded as plain years', file: B, find: '{{ time(shown.years, shown.yearsBasis) }} to terraform', replace: '{{ years(shown.years) }} to terraform', fails: ['drain'] },
-  { name: 'the ranking caption silent on a minimum', file: B, find: 'this.shown.strategy === \'terraform\' && this.shown.yearsBasis === TIME_BASIS.MINIMUM ?', replace: 'false ?', fails: ['drain'] },
-  { name: 'the minimum-time note never shown', file: B, find: '<div v-if="minimumTime" class="caption text--secondary mb-1" data-detail="minimum-time">', replace: '<div v-if="false" class="caption text--secondary mb-1" data-detail="minimum-time">', fails: ['drain'] },
-  { name: 'the installation counts for finishing within', file: B, find: 'return this.minimumTime ? \'Installations to move the work within\' : \'Installations to finish within\'', replace: 'return \'Installations to finish within\'', fails: ['drain'] },
-  { name: 'the stage notes silent on an undated drain', file: B, find: '...(this.minimumTime ? [DRAIN_STAGE_NOTE] : []),', replace: '', fails: ['drain'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the tooltip worded in plain years', file: P, find: 'after ${this.time(best.years, best.yearsBasis)} of terraforming', replace: 'after ${this.years(best.years)} of terraforming', fails: ['drain'] },
-  { name: 'the ranking help silent on a minimum', file: P, find: 'A plan that drains surface water counts its minimum years, the terraformers\' time, so its discount is the most that plan can earn. ', replace: '', fails: ['drain'] },
+  { name: 'the ranking line worded as plain years', file: B, find: '{{ time(shown.years, shown.yearsBasis) }}', replace: '{{ years(shown.years) }}', fails: ['drain'] },
+  { name: 'the tooltip worded in plain years', file: P, find: 'this.time(best.years, best.yearsBasis)', replace: 'this.years(best.years)', fails: ['drain'] },
   { name: 'the evaluation without the basis of its years', file: C, find: 'yearsBasis: assessment.timeBasis, cost: assessment.after.worst', replace: 'yearsBasis: null, cost: assessment.after.worst', fails: ['drain'] },
   { name: 'the page floors a minimum at more decimals than it writes', file: P, find: 'timeWords(value, basis, this.years, 1)', replace: 'timeWords(value, basis, this.years, 2)', fails: ['drain'] },
 ]

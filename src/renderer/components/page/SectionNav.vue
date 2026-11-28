@@ -8,18 +8,36 @@
       <div v-if="card" ref="card" class="section-nav__card" :style="{ top: `${cardTop}px` }" aria-hidden="true">
         <div class="section-nav__title">{{ card.title }}</div>
         <div v-if="card.meta" class="section-nav__meta">{{ card.meta }}</div>
-        <div v-if="card.summary" class="section-nav__summary">{{ card.summary }}</div>
+        <div v-if="card.summary" class="section-nav__summary"><ui-prose :text="card.summary" /></div>
       </div>
     </nav>
 
-    <help-panel />
+    <help-popover v-if="pageIndex" class="section-nav__help" :style="helpStyle" :label="`About ${pageIndex.title}`" :title="pageIndex.title" :term-ids="pageIndex.terms || []" :max-width="480">
+      <div class="page-index">
+        <p class="page-index__overview"><ui-prose :text="overview" /></p>
+        <template v-if="usage.length">
+          <div class="page-index__title">Using this page</div>
+          <ul class="page-index__usage"><li v-for="line in usage" :key="line"><ui-prose :text="line" /></li></ul>
+        </template>
+        <div v-if="legendShown" class="page-index__title page-index__title--legend">Help marks</div>
+        <dl v-if="legendShown" class="page-index__legend">
+          <div><dt><v-icon x-small>mdi-help-circle-outline</v-icon> Help button</dt><dd>Explains what it follows. In a section head it opens the guide of that section.</dd></div>
+          <div><dt><span class="page-index__term">Dotted word</span></dt><dd>Has a definition. Point at it or focus it to read it.</dd></div>
+          <div><dt>Status mark</dt><dd>States how far a figure holds: confirmed, estimated, assumed or unavailable.</dd></div>
+          <div><dt><span class="page-index__number">1</span></dt><dd>Marks the part that the matching item of an open guide explains.</dd></div>
+        </dl>
+      </div>
+    </help-popover>
   </div>
 </template>
 
 <script>
-import HelpPanel from './HelpPanel.vue'
+import HelpPopover from '../help/HelpPopover.vue'
+import UiProse from '../help/UiProse.vue'
+import { publishOverview } from '../../utilities/guide/registration'
 
-// A column of ticks at the right edge of the window, one for each section of the page, that scrolls to a section when one is clicked and shows its title, figures and summary when one is hovered. A section is a `.panel` with a `.panel-head` (styles/page-chrome.scss): its title is the text of the head's first element, its figures the chips and secondary notes in the head and the size of its table, and its summary the panel's `data-summary` attribute, shown in full. The ticks show once a page has two sections and is too long for the window. The page's help (HelpPanel) is mounted beside them, so every page of the navigation gets one, whatever its sections.
+// Section ticks scroll to existing panels. The help button opens the page index: what the page is for, how it is worked and what the help marks mean. The index reads the page overview from the store like any other guide copy, under an owner of its own; it never changes page state.
+const OVERVIEW_OWNER = 'page-overview'
 
 const SCAN_DELAY = 200
 
@@ -80,12 +98,12 @@ const describe = (panel) => {
   return {
     title: titleOf(head),
     meta: [...figures, ...rowsOf(panel, figures)].join(' · '),
-    summary: squash(panel.dataset.summary || ''),
+    summary: (panel.dataset.summary || '').trim(),
   }
 }
 
 export default {
-  components: { HelpPanel },
+  components: { HelpPopover, UiProse },
   data () {
     return {
       sections: [],
@@ -97,6 +115,12 @@ export default {
     }
   },
   computed: {
+    pageIndex () { return this.$store.getters['guide/topicsOf'](OVERVIEW_OWNER)[0] || null },
+    overview () { return this.pageIndex.cards[0].body },
+    usage () { return this.pageIndex.cards.slice(1).map(({ body }) => body) },
+    // What the help marks mean is said once, in the index of the Empires page, where a save is opened.
+    legendShown () { return this.$route.path === '/' },
+    helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
     visible () {
       return this.sections.length > 1 && this.scrolls
     },
@@ -116,6 +140,7 @@ export default {
       this.pin = null
       this.sections = []
       this.show(null)
+      this.$nextTick(this.registerFallbackGuide)
       this.$nextTick(this.scan)
     },
   },
@@ -146,6 +171,7 @@ export default {
     }
 
     this.scan()
+    this.registerFallbackGuide()
   },
   beforeDestroy () {
     this.observer.disconnect()
@@ -163,6 +189,9 @@ export default {
     cancelAnimationFrame(this.trackFrame)
   },
   methods: {
+    registerFallbackGuide () {
+      publishOverview(this.$store, { owner: OVERVIEW_OWNER, key: this.$route.path })
+    },
     scanSoon () {
       if (!this.scanTimer) {
         this.scanTimer = setTimeout(this.scan, SCAN_DELAY)
@@ -272,6 +301,20 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.section-nav__help { position: fixed; z-index: 7; }
+.section-nav__help ::v-deep .ae-help-popover__trigger { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
+// A definite width keeps the popover from being squeezed against the right edge of the window; the popover itself scrolls when the index is taller than the window.
+.page-index { width: min(440px, calc(100vw - 96px)); }
+.page-index__overview { margin: 0 0 8px; white-space: normal; }
+.page-index__title { margin: 8px 0 2px; font-weight: 600; }
+.page-index__usage { margin: 0 0 8px; padding-left: 18px; white-space: normal; }
+.page-index__usage li { margin-bottom: 4px; }
+.page-index__title--legend { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--ae-border); }
+.page-index__legend { display: grid; gap: 4px; margin: 4px 0 0; white-space: normal; }
+.page-index__legend dt { font-weight: 600; }
+.page-index__legend dd { margin: 0; color: var(--ae-muted); }
+.page-index__term { border-bottom: 1px dotted currentColor; }
+.page-index__number { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--help-accent-text, var(--ae-primary)); color: var(--ae-on-fill); font-size: calc(11px * var(--ae-font-scale)); font-weight: 700; }
 .section-nav-root {
   display: contents;
 }

@@ -24,7 +24,7 @@
       <tbody>
         <tr v-for="row in participants" :key="row.key" :data-participant="row.key" :data-role="row.role" :data-limiting="row.limiting ? 'true' : 'false'">
           <td class="caption">
-            <div>{{ row.ship }}<v-icon v-if="row.limiting" x-small class="ml-1" title="Sets the speed of the fleet" data-limiting-ship>mdi-speedometer-slow</v-icon></div>
+            <div>{{ row.ship }}<help-tooltip v-if="row.limiting" prose="Sets the speed of the fleet" dedicated><template #activator="{ on, attrs }"><v-icon x-small class="ml-1" data-limiting-ship v-bind="attrs" v-on="on">mdi-speedometer-slow</v-icon></template></help-tooltip></div>
             <div class="text--secondary">{{ row.className }}</div>
           </td>
           <td class="caption">{{ row.roleText }}</td>
@@ -49,6 +49,7 @@
 
 <script>
 import countFormat from '../../mixins/count-format'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import HandlingBreakdown from './HandlingBreakdown.vue'
 import ProvenanceMark from './ProvenanceMark.vue'
 
@@ -69,7 +70,7 @@ const HOLD_TEXT = {
 // What a fleet sails with: every ship as a participant (under its own power, in a hangar or under tow), the speed each could make and the share of it the fleet sails at, what each burns, and the holds that count. `participants` as `participantRows` (utilities/fleet-profile.js) gives them; `speeds` the profile's saved speed, effective maximum and the ship that holds it apart; `reasons` why the fleet is not profiled; `conditions` what holds for it without stopping the profile; `handlingRows` the loading strength at each stop of a trip as `handlingRows` (utilities/transport.js) gives them.
 export default {
   name: 'FleetProfile',
-  components: { HandlingBreakdown, ProvenanceMark },
+  components: { HandlingBreakdown, HelpTooltip, ProvenanceMark },
   mixins: [countFormat],
   props: {
     participants: { type: Array, required: true },

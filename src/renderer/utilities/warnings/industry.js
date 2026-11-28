@@ -115,7 +115,7 @@ export const checks = checksOf([
     rule: 'A colony has construction factories while the industrial projects it is building (not queued) take under 100% of its construction capacity.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: FREE_CAPACITY_STRUCTURE,
       note: freeCapacityNote('construction'),
       assumptions: ['A free share of more than 0.00006% of the capacity counts as free; smaller remainders are rounding.'],
@@ -137,7 +137,7 @@ export const checks = checksOf([
     rule: 'A colony has ordnance factories while the ordnance projects it is building (not queued) take under 100% of its ordnance capacity.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: FREE_CAPACITY_STRUCTURE,
       note: freeCapacityNote('ordnance'),
     },
@@ -158,7 +158,7 @@ export const checks = checksOf([
     rule: 'A colony has light naval factories while the light naval projects it is building (not queued) take under 100% of its light naval capacity.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: FREE_CAPACITY_STRUCTURE,
       note: freeCapacityNote('light naval'),
     },
@@ -179,9 +179,9 @@ export const checks = checksOf([
     rule: 'A colony with people has a positive whole ground force construction complex count, scaled by efficiency, while its nonqueued training tasks leave capacity unallocated.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['FCT_PopulationInstallations.Amount', 'FCT_Population.Efficiency, Population', 'FCT_GroundUnitTraining.TaskPercentage'],
-      note: 'Only ground force construction complexes (installation type 17) count. Their installed amount is converted to decimal and floored before multiplying by efficiency and the unallocated share. Raw fractional inventory is shown separately and does not imply productive capacity. Missing count, efficiency, population or task share leaves the condition unevaluated.',
+      note: 'Only ground force construction complexes count. Their installed amount is floored before multiplying by efficiency and the unallocated share. Raw fractional inventory is shown separately and does not add productive capacity. Missing count, efficiency, population or task share leaves the condition unevaluated.',
       assumptions: ['The warning uses efficiency-scaled complex equivalents, not a full build-point rate; a remainder above 0.005 equivalents is idle, and a colony with no people is excluded.'],
     },
     columns: [

@@ -27,6 +27,7 @@ const BROWSER_SCRIPTS = new Set([
   'check-formation-observations.js',
   'check-fuel-donors.js',
   'check-history-clear.js',
+  'check-help-browser.js',
   'check-jump-infrastructure.js',
   'check-log-diagnostics.js',
   'check-maintenance-pools.js',
@@ -49,7 +50,7 @@ const GROUPS_SCRIPTS = new Set(['check-elapsed-time-pages.js', 'check-log-diagno
 const drivesBrowser = (name) => BROWSER_SCRIPTS.has(name)
 const supportsGroups = (name) => GROUPS_SCRIPTS.has(name)
 // The slowest scripts start first, so the longest one does not begin last and run on alone.
-const FIRST = ['check-event-archive.js', 'check-section-accents.js', 'check-history-backup.js', 'check-map-hierarchy.js', 'check-warning-snoozes.js', 'check-legacy-consumption.js']
+const FIRST = ['check-light-naval-officers.js', 'check-orbit-two-saves.js', 'check-cmc-longevity.js', 'check-intelligence-classes.js', 'check-help-coverage.js', 'check-glossary.js', 'check-history-backup.js', 'check-sensor-sizing.js', 'check-mine-bootstrap.js', 'check-mineral-supply.js', 'check-event-archive.js', 'check-section-accents.js', 'check-map-hierarchy.js', 'check-warning-snoozes.js', 'check-legacy-consumption.js']
 const ARGS = { 'check-design-rules.js': ['--fixtures'] }
 // The scripts whose gate is several invocations of the same script, one per entry, each printed on its own line and each able to fail the gate: the two-save witness reads one ancestral pair per run and resolves its forced-update count from fixture calibration, and check-harvesters.js reads the played saves A and B and the pair B to C1, whose end tanks reproduce the rule exactly (docs/plans/backlog/evidence/AE-301-08.md § 5), each run about 0.5 s. A-B carries the three original mutants; the other four orbit pairs are head-only even in the full gate. Quick mode is head-only for all five orbit pairs; the harvester runs plant no fault.
 const PAIRS = {
@@ -83,47 +84,71 @@ const main = async () => {
   const quick = process.argv.includes('--quick')
   const browser = process.argv.includes('--browser')
   const budget = count('jobs', cores())
-  const side = Math.min(count('scripts', 3), budget)
+  const side = Math.min(count('scripts', quick ? budget : 3), budget)
   const scripts = fs.readdirSync(__dirname).filter((name) => /^check-.+\.js$/.test(name) && name !== 'check-all.js' && !SKIPPED.has(name) && (browser || !BROWSER.has(name)) && (!only || only.has(name)) && (!quick || only || (!SWEEP_EXCLUDED.has(name) && !drivesBrowser(name)))).sort((a, b) => (FIRST.includes(a) ? FIRST.indexOf(a) : FIRST.length) - (FIRST.includes(b) ? FIRST.indexOf(b) : FIRST.length) || a.localeCompare(b))
+  const hasHelpCoverage = scripts.includes('check-help-coverage.js')
   const jobs = String(Math.floor(budget / side))
   const started = Date.now()
 
-  const run = async (name, cap) => {
+  const runOne = async ({ name, extra = [] }, cap) => {
     const source = fs.readFileSync(path.join(__dirname, name), 'utf8')
     // The pre-commit sweep runs heads only; so does the full gate for a script that drives Chromium, because a browser fault costs 10 to 50 s and the gate's displayed-binding credit is the grouped e2e pass (owner, 2026-11-01, D1 option B: the full gate keeps a grouped pass rather than one fault per binding).
     const heads = quick || drivesBrowser(name)
     // A browser script that declares groups runs them in the full gate: the grouped pass is the gate's displayed-binding credit, one page open for every member of a group (owner, 2026-11-01, D1 option B).
     const groups = !quick && heads && supportsGroups(name)
+    const args = [...(ARGS[name] || []), ...extra, ...(groups ? ['--groups'] : heads && source.includes('--no-mutations') ? ['--no-mutations'] : [])]
     const begun = Date.now()
-    const runs = []
+    const { code, stdout, stderr } = await runChild(path.join(__dirname, name), args, { env: { CHECK_JOBS: cap, ...(heads && !groups ? { CHECK_NO_MUTATIONS: '1' } : {}), ...(name === 'check-glossary.js' && hasHelpCoverage && !quick ? { CHECK_SKIP_COVERAGE_MUTATIONS: '1' } : {}) } })
+    const ended = Date.now()
+    const lines = `${stdout}\n${stderr}`.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    const summary = lines.filter((line) => /\bchecks?\b.*\b(passed|ok|failed)\b|\bpassed\b/i.test(line)).pop() || lines.pop() || ''
+    const seconds = (ended - begun) / 1000
+    const label = extra.length ? ` ${extra.join(' ')}` : ''
 
-    for (const extra of PAIRS[name] || [[]]) {
-      const args = [...(ARGS[name] || []), ...extra, ...(groups ? ['--groups'] : heads && source.includes('--no-mutations') ? ['--no-mutations'] : [])]
-      const started = Date.now()
-      const { code, stdout, stderr } = await runChild(path.join(__dirname, name), args, { env: { CHECK_JOBS: cap, ...(heads && !groups ? { CHECK_NO_MUTATIONS: '1' } : {}) } })
-      const lines = `${stdout}\n${stderr}`.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-      const summary = lines.filter((line) => /\bchecks?\b.*\b(passed|ok|failed)\b|\bpassed\b/i.test(line)).pop() || lines.pop() || ''
-      const seconds = (Date.now() - started) / 1000
-      const label = extra.length ? ` ${extra.join(' ')}` : ''
+    console.log(`${code === 0 ? 'ok  ' : 'FAIL'}  ${seconds.toFixed(1).padStart(7)} s  ${name}${label}  ${summary.slice(0, 140)}`)
 
-      console.log(`${code === 0 ? 'ok  ' : 'FAIL'}  ${seconds.toFixed(1).padStart(7)} s  ${name}${label}  ${summary.slice(0, 140)}`)
-
-      if (code !== 0) {
-        console.log(lines.filter((line) => /^FAIL|^\s*FAIL|Error/.test(line)).slice(0, 10).map((line) => `        ${line.slice(0, 200)}`).join('\n'))
-      }
-
-      runs.push({ code, summary })
+    if (code !== 0) {
+      console.log(lines.filter((line) => /^FAIL|^\s*FAIL|Error/.test(line)).slice(0, 10).map((line) => `        ${line.slice(0, 200)}`).join('\n'))
     }
 
-    const failed = runs.find((entry) => entry.code !== 0)
-
-    return { name, seconds: (Date.now() - begun) / 1000, code: failed ? failed.code : 0, summary: (failed || runs[runs.length - 1]).summary }
+    return { name, begun, ended, seconds, code, summary }
   }
 
-  const results = await inParallel(scripts.filter((name) => !ALONE.has(name)), (name) => run(name, jobs), side)
+  const pooledNames = scripts.filter((name) => !ALONE.has(name))
+  const pooledTasks = pooledNames.flatMap((name) => (PAIRS[name] || [[]]).map((extra) => ({ name, extra })))
+  const rawResults = await inParallel(pooledTasks, (task) => runOne(task, jobs), side)
+  const rawErrors = rawResults.filter((result) => result instanceof Error)
+  const byName = new Map(pooledNames.map((name) => [name, []]))
+
+  rawResults.filter((result) => !(result instanceof Error)).forEach((result) => byName.get(result.name).push(result))
+
+  const results = [
+    ...pooledNames.flatMap((name) => {
+      const entries = byName.get(name)
+
+      if (!entries.length) {
+        return []
+      }
+
+      const failed = entries.find((entry) => entry.code !== 0)
+      const seconds = (Math.max(...entries.map((entry) => entry.ended)) - Math.min(...entries.map((entry) => entry.begun))) / 1000
+
+      return [{ name, seconds, code: failed ? failed.code : 0, summary: (failed || entries[entries.length - 1]).summary }]
+    }),
+    ...rawErrors,
+  ]
 
   for (const name of scripts.filter((name) => ALONE.has(name))) {
-    results.push(await run(name, String(budget)))
+    const entries = []
+
+    for (const extra of PAIRS[name] || [[]]) {
+      entries.push(await runOne({ name, extra }, String(budget)))
+    }
+
+    const failed = entries.find((entry) => entry.code !== 0)
+    const seconds = entries.reduce((total, entry) => total + entry.seconds, 0)
+
+    results.push({ name, seconds, code: failed ? failed.code : 0, summary: (failed || entries[entries.length - 1]).summary })
   }
 
   const done = results.filter((result) => !(result instanceof Error))

@@ -4,92 +4,95 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div class="toolbar">
-          <div class="tool tool--hull">
-            <div class="tool__label caption text--secondary">Hull without engines and fuel</div>
-            <v-text-field :value="hullTonsField" :type="selectedClass ? 'text' : 'number'" min="1" suffix="tons" :disabled="!!selectedClass" aria-label="Hull in tons" dense outlined hide-details @input="setHullTons" />
-          </div>
-          <div class="tool tool--class">
-            <div class="tool__label caption text--secondary">Saved class</div>
-            <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Saved class to take the hull from" clearable dense outlined hide-details @change="pickClass" />
-          </div>
-          <div class="tool tool--speed">
-            <div class="tool__label caption text--secondary">Speed at least</div>
-            <v-text-field :value="speed" type="number" min="1" suffix="km/s" aria-label="Speed in km/s" dense outlined hide-details @input="setSpeed" />
-          </div>
-          <div class="tool">
-            <div class="tool__label caption text--secondary">Goal</div>
-            <v-btn-toggle v-model="rangeMode" mandatory dense>
-              <v-btn value="range" small>Range</v-btn>
-              <v-btn value="endurance" small>Endurance</v-btn>
-            </v-btn-toggle>
-          </div>
-          <div class="tool tool--goal">
-            <div class="tool__label caption text--secondary">{{ rangeMode === 'range' ? 'Range at least' : 'Endurance at least' }}</div>
-            <v-text-field :value="range[rangeMode]" type="number" min="0" :suffix="rangeMode === 'range' ? 'bn km' : 'days'" :aria-label="rangeMode === 'range' ? 'Range in billions of km' : 'Endurance in days'" dense outlined hide-details @input="setGoal" />
-          </div>
-          <div class="tool tool--cruise">
-            <div class="tool__label caption text--secondary">Cruise power</div>
-            <v-text-field :value="Math.round(fraction * 100)" type="number" min="1" max="100" suffix="%" aria-label="Cruise power as a share of full power" dense outlined hide-details @input="setCruise" />
-          </div>
-          <div class="tool tool--actions">
-            <div class="tool__buttons">
-              <v-menu offset-y left :close-on-content-click="false" max-width="440">
-                <template #activator="{ on, attrs }">
-                  <v-btn outlined :color="sweepHasErrors ? 'error' : undefined" aria-label="Engine options" v-bind="attrs" v-on="on"><v-icon small left>mdi-engine-outline</v-icon><span class="tool__btn-label">Engines</span><span v-if="engineOptionCount">&nbsp;({{ engineOptionCount }})</span></v-btn>
-                </template>
-                <v-card class="pa-4">
-                  <div class="subtitle-2">Engines</div>
-                  <v-btn-toggle :value="engineOptions.kind" mandatory dense class="mt-2" :disabled="!!existingEngine" @change="(value) => setEngineOption('kind', value)">
-                    <v-btn v-for="option in kinds" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
-                  </v-btn-toggle>
-                  <v-row dense class="mt-2">
-                    <v-col cols="4"><v-text-field :value="engineFieldText('min')" type="number" min="1" label="Fewest" aria-label="Fewest engines" :error-messages="sweepFields.errors.min" dense outlined hide-details="auto" @input="(value) => setEngineNumber('min', value)" /></v-col>
-                    <v-col cols="4"><v-text-field :value="engineFieldText('max')" type="number" min="1" label="Most" aria-label="Most engines" :error-messages="sweepFields.errors.max" dense outlined hide-details="auto" @input="(value) => setEngineNumber('max', value)" /></v-col>
-                    <v-col cols="4"><v-text-field :value="engineFieldText('share')" type="number" min="1" max="100" suffix="%" label="Share" aria-label="Most of the ship the engines and fuel may take, in percent" :error-messages="sweepFields.errors.share" dense outlined hide-details="auto" @input="(value) => setEngineNumber('share', value)" /></v-col>
-                  </v-row>
-                  <div class="caption text--secondary mt-1">The share is the most of the finished ship the engines and their fuel tanks may take.</div>
-                  <v-autocomplete :value="engineId" :items="engineItems" item-text="text" item-value="value" label="Engine" placeholder="Design new engines" prepend-inner-icon="mdi-engine-outline" clearable dense outlined hide-details class="mt-3" @change="(value) => (engineId = value || null)" />
-                  <div class="caption text--secondary mt-1">An engine of the race's own fixes the size, thrust and fuel of the set, and only its count is searched.</div>
-                  <div v-if="sweepPreview" class="sweep-detail mt-3" data-sweep="detail">
-                    <div class="d-flex align-center justify-space-between">
-                      <div class="subtitle-2">Sweep</div>
-                      <v-btn-toggle v-model="sweepUnit" mandatory dense>
-                        <v-btn value="hs" small aria-label="Show engine sizes in HS">HS</v-btn>
-                        <v-btn value="tons" small aria-label="Show engine sizes in tons">Tons</v-btn>
-                      </v-btn-toggle>
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'propulsion.toolbar.inputs'" class="toolbar">
+            <div class="tool tool--hull">
+              <div class="tool__label caption text--secondary">Hull without engines and fuel</div>
+              <v-text-field :value="hullTonsField" :type="selectedClass ? 'text' : 'number'" min="1" suffix="tons" :disabled="!!selectedClass" aria-label="Hull in tons" dense outlined hide-details @input="setHullTons" />
+            </div>
+            <div class="tool tool--class">
+              <div class="tool__label caption text--secondary">Saved class</div>
+              <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Saved class to take the hull from" clearable dense outlined hide-details @change="pickClass" />
+            </div>
+            <div class="tool tool--speed">
+              <div class="tool__label caption text--secondary">Speed at least</div>
+              <v-text-field :value="speed" type="number" min="1" suffix="km/s" aria-label="Speed in km/s" dense outlined hide-details @input="setSpeed" />
+            </div>
+            <div class="tool">
+              <div class="tool__label caption text--secondary">Goal</div>
+              <v-btn-toggle v-model="rangeMode" mandatory dense>
+                <v-btn value="range" small>Range</v-btn>
+                <v-btn value="endurance" small>Endurance</v-btn>
+              </v-btn-toggle>
+            </div>
+            <div class="tool tool--goal">
+              <div class="tool__label caption text--secondary">{{ rangeMode === 'range' ? 'Range at least' : 'Endurance at least' }}</div>
+              <v-text-field :value="range[rangeMode]" type="number" min="0" :suffix="rangeMode === 'range' ? 'bn km' : 'days'" :aria-label="rangeMode === 'range' ? 'Range in billions of km' : 'Endurance in days'" dense outlined hide-details @input="setGoal" />
+            </div>
+            <div class="tool tool--cruise">
+              <div class="tool__label caption text--secondary">Cruise power</div>
+              <v-text-field :value="Math.round(fraction * 100)" type="number" min="1" max="100" suffix="%" aria-label="Cruise power as a share of full power" dense outlined hide-details @input="setCruise" />
+            </div>
+            <div class="tool tool--actions">
+              <div class="tool__buttons">
+                <v-menu offset-y left :close-on-content-click="false" max-width="440">
+                  <template #activator="{ on, attrs }">
+                    <v-btn v-guide-anchor="'propulsion.toolbar.engines'" outlined :color="sweepHasErrors ? 'error' : undefined" aria-label="Engine options" v-bind="attrs" v-on="on"><v-icon small left>mdi-engine-outline</v-icon><span class="tool__btn-label">Engines</span><span v-if="engineOptionCount">&nbsp;({{ engineOptionCount }})</span></v-btn>
+                  </template>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">Engines</div>
+                    <v-btn-toggle :value="engineOptions.kind" mandatory dense class="mt-2" :disabled="!!existingEngine" @change="(value) => setEngineOption('kind', value)">
+                      <v-btn v-for="option in kinds" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
+                    </v-btn-toggle>
+                    <v-row dense class="mt-2">
+                      <v-col cols="4"><v-text-field :value="engineFieldText('min')" type="number" min="1" label="Fewest" aria-label="Fewest engines" :error-messages="sweepFields.errors.min" dense outlined hide-details="auto" @input="(value) => setEngineNumber('min', value)" /></v-col>
+                      <v-col cols="4"><v-text-field :value="engineFieldText('max')" type="number" min="1" label="Most" aria-label="Most engines" :error-messages="sweepFields.errors.max" dense outlined hide-details="auto" @input="(value) => setEngineNumber('max', value)" /></v-col>
+                      <v-col cols="4"><v-text-field :value="engineFieldText('share')" type="number" min="1" max="100" suffix="%" label="Share" aria-label="Most of the ship the engines and fuel may take, in percent" :error-messages="sweepFields.errors.share" dense outlined hide-details="auto" @input="(value) => setEngineNumber('share', value)" /></v-col>
+                    </v-row>
+                    <div class="caption text--secondary mt-1"><ui-prose text="The [[ui:Share]] is the most of the finished ship the engines and their fuel tanks may take." /></div>
+                    <v-autocomplete :value="engineId" :items="engineItems" item-text="text" item-value="value" label="Engine" placeholder="Design new engines" prepend-inner-icon="mdi-engine-outline" clearable dense outlined hide-details class="mt-3" @change="(value) => (engineId = value || null)" />
+                    <div class="caption text--secondary mt-1">An engine of the race's own fixes the size, thrust and fuel of the set, and only its count is searched.</div>
+                    <div v-if="sweepPreview" class="sweep-detail mt-3" data-sweep="detail">
+                      <div class="d-flex align-center justify-space-between">
+                        <div class="subtitle-2">Sweep</div>
+                        <v-btn-toggle v-model="sweepUnit" mandatory dense>
+                          <v-btn value="hs" small aria-label="Show engine sizes in HS">HS</v-btn>
+                          <v-btn value="tons" small aria-label="Show engine sizes in tons">Tons</v-btn>
+                        </v-btn-toggle>
+                      </div>
+                      <template v-if="sweepPreview.ok">
+                        <div v-for="line in sweepPreview.lines" :key="line.key" class="caption mt-1"><span class="font-weight-medium">{{ line.label }}</span> {{ line.detail }}</div>
+                        <div class="caption mt-1"><span class="font-weight-medium">Combinations</span> up to {{ count(sweepPreview.combinations) }}, before the counts that cannot reach the speed or fit the share are dropped.</div>
+                      </template>
+                      <div v-for="problem in sweepPreview.problems" :key="problem" class="caption error--text mt-1">{{ problem }}</div>
+                      <v-checkbox :input-value="!!engineOptions.exactLimits" label="Try a researched limit between two steps" :disabled="!!existingEngine" dense hide-details class="mt-1" @change="(value) => setEngineOption('exactLimits', !!value)" />
+                      <div class="caption text--secondary">Sizes step by 0.1 HS to 10 HS, by 0.25 HS to 20 HS and by 1 HS above; thrust steps by 0.05. A researched least or greatest limit that falls between two steps is left out. With this on it is tried once, as the first or last value.</div>
                     </div>
-                    <template v-if="sweepPreview.ok">
-                      <div v-for="line in sweepPreview.lines" :key="line.key" class="caption mt-1"><span class="font-weight-medium">{{ line.label }}</span> {{ line.detail }}</div>
-                      <div class="caption mt-1"><span class="font-weight-medium">Combinations</span> up to {{ count(sweepPreview.combinations) }}, before the counts that cannot reach the speed or fit the share are dropped.</div>
-                    </template>
-                    <div v-for="problem in sweepPreview.problems" :key="problem" class="caption error--text mt-1">{{ problem }}</div>
-                    <v-checkbox :input-value="!!engineOptions.exactLimits" label="Try a researched limit between two steps" :disabled="!!existingEngine" dense hide-details class="mt-1" @change="(value) => setEngineOption('exactLimits', !!value)" />
-                    <div class="caption text--secondary">Sizes step by 0.1 HS to 10 HS, by 0.25 HS to 20 HS and by 1 HS above; thrust steps by 0.05. A researched least or greatest limit that falls between two steps is left out. With this on it is tried once, as the first or last value.</div>
-                  </div>
-                </v-card>
-              </v-menu>
-              <v-menu offset-y left :close-on-content-click="false" max-width="560" max-height="640">
-                <template #activator="{ on, attrs }">
-                  <v-btn outlined aria-label="Tech levels" v-bind="attrs" v-on="on"><v-icon small left>mdi-flask-outline</v-icon><span class="tool__btn-label">Tech</span><span v-if="techChoiceCount">&nbsp;({{ techChoiceCount }})</span></v-btn>
-                </template>
-                <v-card class="pa-4">
-                  <div class="subtitle-2">Tech levels designed with</div>
-                  <div class="caption text--secondary mb-2">Each line starts at the level the game designs with. A lower level shows what an engine built before the latest research would be. The next tech choice is a hypothetical level the race has not researched: every result built on it is marked hypothetical, and a level with a missing prerequisite says so.</div>
-                  <div v-if="scenarioNotice" class="caption warning--text mb-2" data-tech="notice">{{ scenarioNotice }}</div>
-                  <div v-for="line in techLines" :key="line.type" class="mt-3" :data-tech-line="line.type">
-                    <v-autocomplete :value="line.selected" :items="line.items" item-text="text" item-value="value" :label="line.label" :disabled="!line.items.length" dense outlined hide-details @change="(id) => setTech(line.type, id)" />
-                    <v-autocomplete v-if="line.candidates.length" :value="line.candidate" :items="line.candidates" item-text="text" item-value="value" :label="`${line.label}: next tech (hypothetical)`" clearable dense outlined hide-details class="mt-1" @change="(id) => chooseNextTech(line.type, id)" />
-                    <div v-if="line.hypothetical" class="caption warning--text pt-1 pl-3" data-tech="hypothetical-line">Hypothetical: the results use a level the race has not researched.</div>
-                    <div v-if="line.unresolved" class="caption warning--text pt-1 pl-3" data-tech="unresolved-line">{{ line.unresolvedText }}<v-btn x-small text class="ml-1" @click="forgetChoice(line.type)">Forget the choice</v-btn></div>
-                    <div v-if="line.next" class="d-flex align-center caption text--disabled pt-1 pl-3">Next: {{ line.nextText }}<page-link :to="linkTo.techTree({ tech: line.next.id })" :name="line.next.name" class="ml-1" /></div>
-                    <div v-else-if="line.candidates.length" class="caption text--disabled pt-1 pl-3">No further level is researchable now.</div>
-                    <div v-else-if="!line.items.length" class="caption text--disabled pt-1 pl-3">Not researched</div>
-                  </div>
-                </v-card>
-              </v-menu>
+                  </v-card>
+                </v-menu>
+                <v-menu offset-y left :close-on-content-click="false" max-width="560" max-height="640">
+                  <template #activator="{ on, attrs }">
+                    <v-btn v-guide-anchor="'propulsion.toolbar.tech'" outlined aria-label="Tech levels" v-bind="attrs" v-on="on"><v-icon small left>mdi-flask-outline</v-icon><span class="tool__btn-label">Tech</span><span v-if="techChoiceCount">&nbsp;({{ techChoiceCount }})</span></v-btn>
+                  </template>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">Tech levels designed with</div>
+                    <div class="caption text--secondary mb-2">Each line starts at the level the game designs with. A lower level shows what an engine built before the latest research would be. The next tech choice is a hypothetical level the race has not researched: every result built on it is marked hypothetical, and a level with a missing prerequisite says so.</div>
+                    <div v-if="scenarioNotice" class="caption warning--text mb-2" data-tech="notice">{{ scenarioNotice }}</div>
+                    <div v-for="line in techLines" :key="line.type" class="mt-3" :data-tech-line="line.type">
+                      <v-autocomplete :value="line.selected" :items="line.items" item-text="text" item-value="value" :label="line.label" :disabled="!line.items.length" dense outlined hide-details @change="(id) => setTech(line.type, id)" />
+                      <v-autocomplete v-if="line.candidates.length" :value="line.candidate" :items="line.candidates" item-text="text" item-value="value" :label="`${line.label}: next tech (hypothetical)`" clearable dense outlined hide-details class="mt-1" @change="(id) => chooseNextTech(line.type, id)" />
+                      <div v-if="line.hypothetical" class="caption warning--text pt-1 pl-3" data-tech="hypothetical-line">Hypothetical: the results use a level the race has not researched.</div>
+                      <div v-if="line.unresolved" class="caption warning--text pt-1 pl-3" data-tech="unresolved-line">{{ line.unresolvedText }}<v-btn x-small text class="ml-1" @click="forgetChoice(line.type)">Forget the choice</v-btn></div>
+                      <div v-if="line.next" class="d-flex align-center caption text--disabled pt-1 pl-3">Next: {{ line.nextText }}<page-link :to="linkTo.techTree({ tech: line.next.id })" :name="line.next.name" class="ml-1" /></div>
+                      <div v-else-if="line.candidates.length" class="caption text--disabled pt-1 pl-3">No further level is researchable now.</div>
+                      <div v-else-if="!line.items.length" class="caption text--disabled pt-1 pl-3">Not researched</div>
+                    </div>
+                  </v-card>
+                </v-menu>
+              </div>
             </div>
           </div>
+          <section-guide topic="propulsion.toolbar" />
         </div>
 
         <div v-if="sweepPreview && sweepPreview.ok" class="sweep-summary caption text--secondary mt-2" data-sweep="summary">
@@ -115,13 +118,13 @@
           <div>{{ result.run.text }}</div>
           <div v-if="result.output.omitted > 0">The best {{ count(result.output.listed) }} are listed; {{ count(result.output.omitted) }} more meet the targets.</div>
         </div>
-        <v-alert v-if="hypotheticalNotice" type="warning" outlined dense class="mt-3" data-tech="hypothetical">{{ hypotheticalNotice }}</v-alert>
+        <v-alert v-if="hypotheticalNotice" type="warning" outlined dense class="mt-3" data-tech="hypothetical">Hypothetical results: {{ hypotheticalNotice }}<ui-prose text=". Each figure built on it is marked [[ui:Assumed]]." /></v-alert>
         <v-alert v-for="item in unresolvedChoices" :key="item.type" type="warning" outlined dense class="mt-3" data-tech="unresolved">{{ item.text }}</v-alert>
         <v-alert v-if="scenarioNotice" type="info" outlined dense class="mt-3" data-tech="scenario-notice">{{ scenarioNotice }}</v-alert>
 
         <stat-tiles :tiles="tiles" class="mt-1" :class="{ 'is-searching': searching }" />
 
-        <v-card class="panel" data-summary="Compare propulsion sets meeting the hull's speed and range targets, ranked by the share of the ship they occupy." elevation="1">
+        <v-card class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -130,7 +133,8 @@
               <v-btn small text :disabled="!rows.length" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
             </span>
           </div>
-          <v-data-table :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
+          <section-guide topic="propulsion.sets" />
+          <v-data-table v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
             <template #[`item.name`]="{ item }">
               <div class="py-2">
@@ -150,7 +154,9 @@
             <template #[`item.speed`]="{ item }">
               <span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span>
               <provenance-mark :result="item.provenance.speed" />
-              <v-icon v-if="item.check && !item.check.matches" x-small color="warning" class="ml-1" :title="`The save stores ${count(item.check.stored)} km/s for this class.`">mdi-alert-circle-outline</v-icon>
+              <help-tooltip v-if="item.check && !item.check.matches" :text="`The save stores ${count(item.check.stored)} km/s for this class.`" dedicated>
+                <template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" aria-label="Stored speed mismatch" v-bind="attrs" v-on="on"><v-icon x-small color="warning">mdi-alert-circle-outline</v-icon></button></template>
+              </help-tooltip>
             </template>
             <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ item.burn === null ? '—' : litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
             <template #[`item.rangeBn`]="{ item }"><span class="text-no-wrap">{{ item.rangeBn === null ? '—' : count(item.rangeBn, 2) }}</span><provenance-mark :result="item.provenance.rangeBn" /></template>
@@ -223,16 +229,14 @@
               </td>
             </template>
           </v-data-table>
-          <div v-if="selectedRow" class="panel-body provenance-basis caption text--secondary">
+          <div v-if="selectedRow" v-guide-anchor="'propulsion.sets.basis'" class="panel-body provenance-basis caption text--secondary">
             <div class="provenance-basis__legend">
               <span v-for="status in statuses" :key="status" class="provenance-basis__legend-item"><provenance-mark :status="status" label />{{ statusMeaning(status) }}</span>
             </div>
             <div class="mt-2">Basis of the figures of {{ selectedSetLabel }}:</div>
-            <div v-for="line in basisRows" :key="line.label" class="provenance-basis__line"><provenance-mark :result="line.result" label /><span class="font-weight-medium">{{ line.label }}</span> {{ basisText(line.result) }}</div>
+            <div v-for="line in basisRows" :key="line.label" class="provenance-basis__line"><provenance-mark :result="line.result" label /><span class="font-weight-medium">{{ line.label }}</span> <ui-prose :text="basisRuns(line.result)" /></div>
           </div>
-          <div class="panel-foot caption text--secondary">
-            Use it to pick the set that suits the hull and to open a row for the engine and tanks behind it. A row opens to the engine as the game would build it and the tanks that hold its fuel. A mark beside speed, burn, range, endurance and BP says whether the figure is confirmed, estimated, assumed or unavailable, and the CSV keeps it. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed is the total power over the ship's size in HS, times 1,000, cut to a whole number and capped at 270,000 km/s, and the fuel tanks are part of that size. The engines are tried over a grid of sizes, thrusts and counts that fit the share, with steps that widen with the size, so a size or thrust between two steps is not tried; a researched limit that falls between two steps is not tried unless the Engines menu says so. Sets rank by the least HS the engines and tanks take, then the least cost, then the higher speed. The saved class is worked out from the engines it mounts, and its speed is confirmed when the save stores the same speed. A figure with nothing to work from, such as the range of a class without engines, shows a dash and is unavailable, never 0.
-          </div>
+          <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="A size or thrust between two steps of the grid is not tried, except a researched limit when [[ui:Try a researched limit between two steps]] is on in [[ui:Engines]]; a figure with nothing to work from shows a dash and is unavailable, never 0." /></div>
         </v-card>
 
         <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
@@ -240,7 +244,7 @@
         <v-card class="panel" data-summary="Compare efficient trade-offs between propulsion's share of the finished ship and speed or range." elevation="1">
           <div class="panel-head">
             <span>Trade-off</span>
-            <span class="d-flex align-center flex-wrap">
+            <span v-guide-anchor="'propulsion.trade-off.controls'" class="d-flex align-center flex-wrap">
               <v-btn-toggle v-model="tradeMetric" mandatory dense class="mr-2">
                 <v-btn value="speed" small>Speed</v-btn>
                 <v-btn value="range" small>Range</v-btn>
@@ -251,7 +255,8 @@
               </v-btn-toggle>
             </span>
           </div>
-          <div class="panel-body">
+          <section-guide topic="propulsion.trade-off" />
+          <div v-guide-anchor="'propulsion.trade-off.view'" class="panel-body">
             <div v-if="!tradeRows.length && !tradeSaved" class="caption text--secondary">No sets to compare yet.</div>
             <template v-else-if="tradeView === 'chart'">
               <div class="legend">
@@ -270,15 +275,15 @@
               <template #[`item.cost`]="{ item }"><span class="text-no-wrap">{{ item.cost === null ? '—' : count(item.cost, 1) }}</span><provenance-mark :result="item.provenance.cost" /></template>
             </v-data-table>
           </div>
-          <div class="panel-foot caption text--secondary">Use it to see what extra speed or range costs in hull. A set is listed when no other set takes a smaller share of the finished ship and also goes faster (or farther). Every set already meets the speed and range targets, so the range column mostly shows the rounding of whole tanks. The table lists the same sets for reading off exact figures, with the saved class first, and the mark beside each figure keeps its status: a saved class's figures are observed, a designed set's BP is an estimate.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Compare propulsion sets that meet the targets and that no other set beats on every selected axis." data-pareto="panel" elevation="1">
           <div class="panel-head">
             <span>Efficient sets<v-chip v-if="efficientProvisional && !searching" x-small color="warning" outlined class="ml-2" data-pareto="provisional-chip">Provisional</v-chip></span>
           </div>
+          <section-guide topic="propulsion.efficient" />
           <div class="panel-body">
-            <div class="d-flex flex-wrap">
+            <div v-guide-anchor="'propulsion.efficient.axes'" class="d-flex flex-wrap">
               <div v-for="axis in paretoChoices" :key="axis.key" class="mr-4 mb-2">
                 <div class="caption text--secondary">{{ axis.label }}</div>
                 <v-btn-toggle :value="axis.pick" mandatory dense :data-pareto-axis="axis.key" @change="setParetoAxis(axis.key, $event)">
@@ -296,7 +301,7 @@
               <div v-else class="caption text--secondary mt-2" data-pareto="note">{{ efficientNote }}</div>
             </template>
           </div>
-          <v-data-table v-if="efficientAxes.length && !searching && efficient" :headers="efficientHeaders" :items="efficientRows" item-key="key" show-expand :expanded.sync="paretoExpanded" :custom-sort="sortRows" :items-per-page="15" :footer-props="{ itemsPerPageOptions: setPageSizes }" :no-data-text="efficientEmpty" dense class="clickable-rows" data-pareto="table" @click:row="(row, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-if="efficientAxes.length && !searching && efficient" v-guide-anchor="'propulsion.efficient.table'" :headers="efficientHeaders" :items="efficientRows" item-key="key" show-expand :expanded.sync="paretoExpanded" :custom-sort="sortRows" :items-per-page="15" :footer-props="{ itemsPerPageOptions: setPageSizes }" :no-data-text="efficientEmpty" dense class="clickable-rows" data-pareto="table" @click:row="(row, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">{{ item.name }}</template>
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
             <template #[`item.cost`]="{ item }"><span class="text-no-wrap">{{ item.cost === null ? '—' : count(item.cost, 1) }}</span><provenance-mark :result="item.provenance.cost" /></template>
@@ -317,57 +322,59 @@
               </td>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">Use it to choose the axes that matter and read off the sets worth considering. The axes are BP, propulsion tonnage, speed, range, endurance and payload. Each axis is taken as least or most as picked, and no score is added up. A set is listed when no other set that meets the targets is as good on every axis picked and better on one. A set with a figure that is not known on a picked axis takes no part and is counted above. The comparison covers every set the search evaluated that meets the targets, not only the sets the table above lists. It stays provisional while the search has stopped early or when more sets are efficient than the comparison holds. Sets with the same figures on every axis picked are kept under the first found, and a row opens to show them. Payload is the hull, the same for every set of one search, so it never tells two sets apart. Changing an axis runs the search again.</div>
         </v-card>
 
         <v-row>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel in the fewest HS." elevation="1">
+            <v-card class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel." elevation="1">
               <div class="panel-head">
                 <span>Fuel tanks</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
               </div>
-              <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
-              <div v-else-if="!selectedRow.tanks.length" class="panel-body caption text--secondary">The set carries no fuel.</div>
-              <v-simple-table v-else dense>
-                <thead>
-                  <tr>
-                    <th>Tank</th>
-                    <th class="text-right">Count</th>
-                    <th class="text-right">HS</th>
-                    <th class="text-right">Litres</th>
-                    <th class="text-right">BP</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="tank in selectedRow.tanks" :key="tank.id">
-                    <td>{{ tank.name }}</td>
-                    <td class="text-right">{{ count(tank.count) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(tank.sizeHS * tank.count, 3) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(tank.litres * tank.count) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(tank.cost * tank.count, 2) }}</td>
-                  </tr>
-                  <tr class="font-weight-medium">
-                    <td>Total</td>
-                    <td />
-                    <td class="text-right text-no-wrap">{{ count(selectedRow.tankHS, 3) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(selectedRow.litres) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(selectedRow.tankCost, 2) }}</td>
-                  </tr>
-                </tbody>
-              </v-simple-table>
-              <div v-if="selectedRow && selectedRow.tankPackage" class="panel-body pt-3 caption text--secondary"><provenance-mark :result="selectedRow.provenance.tanks" label /><span class="ml-2">{{ tankPackageText(selectedRow) }}</span></div>
-              <div class="panel-foot caption text--secondary">Use it to fit the fuel a range or endurance target needs. Each pick shows its litres and cost. Tanks are picked from the stock tanks the race holds: the package with the fewest HS that holds the litres the set needs, then the fewest BP, then the fewest tanks. Two tanks of a smaller size can beat one of a larger size, so the choice is never greedy by size. A package meets the litres within a relative 1e-9. The spare litres are what the whole tanks add. When the table behind the search runs out on a very large request, the package is marked not proved. The game has no packing rule, so this is the planner's own. A range target is met at the speed the finished ship reaches with the tanks aboard.</div>
+              <section-guide topic="propulsion.fuel-tanks" />
+              <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
+              <div v-else v-guide-anchor="'propulsion.fuel-tanks.table'">
+                <div v-if="!selectedRow.tanks.length" class="panel-body caption text--secondary">The set carries no fuel.</div>
+                <v-simple-table v-else dense>
+                  <thead>
+                    <tr>
+                      <th>Tank</th>
+                      <th class="text-right">Count</th>
+                      <th class="text-right">HS</th>
+                      <th class="text-right">Litres</th>
+                      <th class="text-right">BP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="tank in selectedRow.tanks" :key="tank.id">
+                      <td>{{ tank.name }}</td>
+                      <td class="text-right">{{ count(tank.count) }}</td>
+                      <td class="text-right text-no-wrap">{{ count(tank.sizeHS * tank.count, 3) }}</td>
+                      <td class="text-right text-no-wrap">{{ count(tank.litres * tank.count) }}</td>
+                      <td class="text-right text-no-wrap">{{ count(tank.cost * tank.count, 2) }}</td>
+                    </tr>
+                    <tr class="font-weight-medium">
+                      <td>Total</td>
+                      <td />
+                      <td class="text-right text-no-wrap">{{ count(selectedRow.tankHS, 3) }}</td>
+                      <td class="text-right text-no-wrap">{{ count(selectedRow.litres) }}</td>
+                      <td class="text-right text-no-wrap">{{ count(selectedRow.tankCost, 2) }}</td>
+                    </tr>
+                  </tbody>
+                </v-simple-table>
+                <div v-if="selectedRow.tankPackage" class="panel-body pt-3 caption text--secondary"><provenance-mark :result="selectedRow.provenance.tanks" label /><span class="ml-2"><ui-prose :text="tankPackageRuns(selectedRow)" /></span></div>
+              </div>
             </v-card>
           </v-col>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and the cruise share." elevation="1">
+            <v-card class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and [[ui:Cruise power]]." elevation="1">
               <div class="panel-head">
                 <span>Burn and endurance</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
               </div>
-              <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
-              <v-simple-table v-else dense>
+              <section-guide topic="propulsion.burn" />
+              <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
+              <v-simple-table v-else v-guide-anchor="'propulsion.burn.table'" dense>
                 <thead>
                   <tr>
                     <th>Power</th>
@@ -387,20 +394,20 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="panel-foot caption text--secondary">See what a slower cruise buys. The engines burn their power times the fuel per engine power hour every hour, scaled by the share of power in use, so a slower cruise lengthens the endurance and leaves the range as it is. The range is the fuel over the burn at full power, times the speed, times 3,600.</div>
             </v-card>
           </v-col>
         </v-row>
 
         <v-card class="panel" data-summary="Compare military and commercial jump drives the game would add to the finished hull." elevation="1">
           <div class="panel-head">
-            <span>Jump drive</span>
+            <span>Jump drive<provenance-mark rule="design.selfJumpDrive" /></span>
             <v-chip v-if="selectedRow" small>Hull with the propulsion: {{ count(jumpHullHS, 2) }} HS</v-chip>
           </div>
-          <div v-if="!selectedRow" class="panel-body caption text--secondary">No set to show yet. Click a row of the table to choose the set shown here.</div>
+          <section-guide topic="propulsion.jump-drive" />
+          <div v-if="!selectedRow" class="panel-body caption text--secondary"><ui-prose text="No set to show yet. Click a row of [[ui:Propulsion sets]] to choose the set shown here." /></div>
           <div v-else-if="!jumpDrives" class="panel-body caption text--secondary">The race has no jump drive efficiency tech researched.</div>
           <template v-else>
-            <v-simple-table dense>
+            <v-simple-table v-guide-anchor="'propulsion.jump-drive.table'" dense>
               <thead>
                 <tr>
                   <th>Drive</th>
@@ -427,13 +434,12 @@
               </tbody>
             </v-simple-table>
             <div class="panel-body pt-3 caption text--secondary">
-              <div>Squadron limits of the automatic design: {{ jumpSquadron }}.</div>
-              <div>The race's own techs, as reference: {{ jumpReference }}.</div>
-              <div v-if="selectedClass && selectedClass.drives.length">The saved class already mounts {{ driveList }}; the figures above are for the hull without them.</div>
+              <div data-guide-notice>Squadron limits of the automatic design: {{ jumpSquadron }}.</div>
+              <div data-guide-notice>The race's own techs, as reference: {{ jumpReference }}.</div>
+              <div v-if="selectedClass && selectedClass.drives.length" data-guide-notice>The saved class already mounts {{ driveList }}; the figures above are for the hull without them.</div>
               <div v-if="jumpAssumptions.length" class="warning--text" data-tech="jump-hypothetical">{{ jumpAssumptions.join('; ') }}. The figures above rest on it and are not the race's today.</div>
             </div>
           </template>
-          <div class="panel-foot caption text--secondary">Use it to decide which drive to put on the hull and how many ships it moves through a jump. Each drive shows its size, cost, crew and the ships it moves. A drive for a ship of S HS is S over (efficiency × the larger of 1 and (S / 20) to the power 0.25) HS. Its cost is S over the efficiency, times the squadron size and radius cost multipliers, times 5; its crew is twice its size, rounded; its HTK is the square root of its size, cut to a whole number. A commercial drive is five times the size and moves five times the ships. The game's automatic design starts from the hull's size, rounded up (a fifth of it for a commercial drive), and grows the drive by 1 HS until it moves the hull with the drive aboard. It uses the race's highest efficiency tech and the default squadron size and radius techs, whatever else the race has researched, and it leaves the armour as it is.</div>
         </v-card>
       </template>
     </v-container>
@@ -446,6 +452,9 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -453,11 +462,13 @@ import StatTiles from '../components/page/StatTiles.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
 import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
 import { engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
@@ -465,7 +476,7 @@ import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
-import { STATUS, STATUSES, STATUS_MARKS, combine, describeResult, envelope, exportFields, isAvailable, ofRule, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
 import { RESPONSIVENESS, TERMINATION, countText, createRunSlot, describeOutcome } from '../utilities/search-run'
@@ -650,10 +661,11 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, LoadState, MissionBriefPanel, PageLink, ProvenanceMark, SeriesKey, StatTiles },
+  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     persistedView({
       target: { key: 'propulsionTarget', default: { kind: 'tonnage', value: 5000 }, scope: 'race', valid: (value) => value && ['tonnage', 'class'].includes(value.kind) && Number(value.value) > 0 },
@@ -673,6 +685,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: PROPULSION_TOPICS,
       // The race's own engine a link or the menu named, whose count alone is searched; null to design engines.
       engineId: null,
       // The search: its latest result, whether it runs, and how far.
@@ -726,6 +739,10 @@ export default {
 
     appearance() {
       return activeAppearance()
+    },
+
+    guideState() {
+      return { rangeMode: this.rangeMode }
     },
 
     theme() {
@@ -843,7 +860,7 @@ export default {
     hypotheticalNotice() {
       const assumptions = unique([this.propulsionAssumptions, this.jumpAssumptions])
 
-      return assumptions.length ? `Hypothetical results: ${assumptions.join('; ')}. Each figure built on it is marked assumed.` : ''
+      return assumptions.join('; ')
     },
 
     // Why a record's choices are not all applied or kept: a write that failed, a file that cannot be read or made at another game time or by another version.
@@ -898,9 +915,13 @@ export default {
     },
 
     briefNotice() {
-      const parts = [this.briefMessage, this.records && this.records.error ? `The scenario records are not available (${this.records.error}), so a brief cannot be kept.` : '', this.briefRead.error ? `The briefs cannot be read (${this.briefRead.error.message}).` : '', ...this.briefRead.notes.map((note) => note.reason)]
+      const details = [this.records && this.records.error ? `The scenario records are not available (${this.records.error}), so a brief cannot be kept.` : '', this.briefRead.error ? `The briefs cannot be read (${this.briefRead.error.message}).` : '', ...this.briefRead.notes.map((note) => note.reason)].filter(Boolean).join(' ')
 
-      return parts.filter(Boolean).join(' ')
+      if (Array.isArray(this.briefMessage)) {
+        return details ? [...this.briefMessage, { text: ` ${details}` }] : this.briefMessage
+      }
+
+      return [this.briefMessage, details].filter(Boolean).join(' ')
     },
 
     techLines() {
@@ -999,15 +1020,15 @@ export default {
       const add = (key, label, noun, domain, unit, wrap) => {
         const described = describeSweep(domain, { unit, format })
 
-        lines.push({ key, label, detail: described.text, notes: described.notes, count: described.count, summary: `${this.count(described.count)} ${noun} (${wrap(rangeText(described.first, described.last, { format: (value) => rangeFigure(format(value), { unit: described.unit ? ` ${described.unit}` : '' }) }))})` })
+        lines.push({ key, label, detail: described.text, notes: described.notes, count: described.count, summary: `${this.count(described.count)} ${noun}${described.count === 1 ? '' : 's'} (${wrap(rangeText(described.first, described.last, { format: (value) => rangeFigure(format(value), { unit: described.unit ? ` ${described.unit}` : '' }) }))})` })
       }
 
       if (sweep.sizes) {
-        add('sizes', 'Engine sizes', 'engine sizes', sweep.sizes, this.sweepUnit === 'tons' ? 'tons' : undefined, (text) => text)
-        add('thrusts', 'Engine thrust', 'thrust modifiers', sweep.thrusts, undefined, (text) => `× ${text}`)
+        add('sizes', 'Engine sizes', 'engine size', sweep.sizes, this.sweepUnit === 'tons' ? 'tons' : undefined, (text) => text)
+        add('thrusts', 'Engine thrust', 'thrust modifier', sweep.thrusts, undefined, (text) => `× ${text}`)
       }
 
-      add('counts', 'Engine counts', 'engine counts', sweep.counts, undefined, (text) => text)
+      add('counts', 'Engine counts', 'engine count', sweep.counts, undefined, (text) => text)
 
       return { ok: true, problems: [], lines, notes: lines.flatMap((line) => line.notes), combinations: sweep.combinations }
     },
@@ -1250,7 +1271,7 @@ export default {
       if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
 
-        Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, title: `${cheapest.value}. ${describeResult(cost)}`, note: `${cheapest.note} · cost ${cost.status}` })
+        Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, titleProse: [{ text: `${cheapest.value}. ` }, ...describeResultRuns(cost)], note: `${cheapest.note} · cost ${cost.status}` })
       }
 
       return [
@@ -1727,26 +1748,31 @@ export default {
       return !row.tankPackage ? '' : row.tankPackage.status === 'optimal' ? 'proved lightest' : `not proved: ${row.tankPackage.reason}`
     },
 
-    tankPackageText(row) {
+    tankPackageRuns(row) {
       const { status, requestedLitres, excessLitres } = row.tankPackage
       const litres = `${this.count(requestedLitres)} L`
 
-      return status === 'optimal' ? `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads assumed because the game has no packing rule.` : `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads estimated. The basis above names why.`
+      if (status === 'optimal') {
+        return [{ text: `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
+      }
+
+      return [{ text: `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
     },
 
-    // A result's rule note, assumptions and missing inputs on one line.
-    basisText(result) {
-      const parts = [result.rule.note]
+    // A result's rule note, assumptions and missing inputs on one line, as runs whose registered labels stay marked.
+    basisRuns(result) {
+      const { note, assumptions, missing } = resultDescription(result)
+      const parts = [note]
 
-      if (result.assumptions.length) {
-        parts.push(`assumes ${result.assumptions.join('; ')}`)
+      if (assumptions.length) {
+        parts.push([{ text: 'assumes ' }, ...assumptions])
       }
 
-      if (result.inputs.missing.length) {
-        parts.push(`missing ${result.inputs.missing.join(', ')}`)
+      if (missing.length) {
+        parts.push([{ text: 'missing ' }, ...missing])
       }
 
-      return parts.join(' · ')
+      return parts.flatMap((part, index) => [...(index ? [{ text: ' · ' }] : []), ...part])
     },
 
     // The saved class and every set listed, with the status beside each figure and the rules, assumptions and missing inputs of the row, so a copy keeps what the table showed. An unavailable figure is left empty, never 0.
@@ -1937,7 +1963,8 @@ export default {
       const outcome = applyPreview(this.briefDraft, this.briefPreview, this.briefAccepted)
 
       this.briefDraft = outcome.draft
-      this.briefMessage = outcome.applied.length ? `${outcome.applied.length} ${outcome.applied.length === 1 ? 'field' : 'fields'} of the ${this.briefPreview.label} preset applied to the draft. The saved brief stays as it is until Save.` : 'No field was ticked, so the draft is unchanged.'
+      const applied = outcome.applied.length
+      this.briefMessage = applied ? [{ text: `${applied} ${applied === 1 ? 'field' : 'fields'} of the ` }, { label: this.briefPreview.label }, { text: ' preset applied to the draft. The saved brief stays as it is until ' }, this.briefEntry ? { label: 'Save' } : { text: 'Save' }, { text: '.' }] : 'No field was ticked, so the draft is unchanged.'
       this.briefPreview = null
       this.briefAccepted = []
     },

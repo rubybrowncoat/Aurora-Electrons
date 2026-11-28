@@ -9,7 +9,7 @@ import { fileSlug } from './file-slug'
 
 export const FORMAT = 'aurora-electrons-preferences'
 export const VERSION = 1
-export const BACKUP_FORMAT = 'aurora-electrons-preferences-backup'
+const BACKUP_FORMAT = 'aurora-electrons-preferences-backup'
 
 // The largest file an import reads. An export of everything an empire remembers is a few kilobytes.
 export const MAX_BYTES = 1024 * 1024
@@ -22,7 +22,7 @@ export const CATEGORIES = [
 ]
 
 // What is left out, and why. None of it can be selected: each is either kept elsewhere, kept per campaign row, or not stored by the app yet.
-export const EXCLUDED = [
+const EXCLUDED = [
   { id: 'histories', title: 'Empire History', reason: 'Kept in files of its own, one per game; a record of a campaign, not a preference.' },
   { id: 'mutes', title: 'Warnings mutes and exclusions', reason: "Mutes, what each check listed at the last visit and the maintenance exclusions name one campaign's rows and ships; not supported." },
   { id: 'lastSeen', title: 'What was new at the last visit', reason: "The Game Log's last event seen belongs to one save; not supported." },
@@ -396,7 +396,7 @@ export const parseBundle = (text, schema) => {
 const present = (value) => value !== null && value !== undefined && value !== ''
 
 // How the bundle's source relates to the empire it is imported into. `confirm` is true for a source that cannot be told from the target's campaign: a bundle without ids (an older or hand-made one), ids that match a campaign of another name, or a name that matches under other ids. Aurora's ids repeat between saves and names are not unique, so only a match of both is called the same campaign.
-export const assessIdentity = (source, target) => {
+const assessIdentity = (source, target) => {
   const known = isObject(source) && present(source.gameId) && present(source.raceId)
 
   if (!known) {

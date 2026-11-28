@@ -12,7 +12,7 @@ import { UNKNOWN_TEXT, countText, isKnownNumber } from './math'
 import { MINERALS } from './minerals'
 import { combine, exportFields, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
-const STOCK_VERSIONS = ['3.2.x']
+const STOCK_VERSIONS = ['3.3.x']
 
 // A game year as the history's time axis counts it (utilities/history.js `history.timeAxis`).
 export const YEAR_SECONDS = 31536000
@@ -59,7 +59,7 @@ registerRule({
   units: '% per game year',
   verification: 'confirmed',
   structure: ['the rate of a stock', 'its first observation in the window'],
-  note: 'The rate of a stock as a percentage of the size of its first observation in the window per game year. It is unknown where the rate is and undefined where the first observation is 0, which no percentage is taken of.',
+  note: 'The rate of a stock as a percentage of the size of its first observation in the window per game year. It is unknown where the rate is unknown, and undefined where the first observation is 0, which no percentage is taken of.',
 })
 
 registerRule({
@@ -68,7 +68,7 @@ registerRule({
   units: 'game years',
   verification: 'estimated',
   structure: ['the rate of a stock over the window', 'its last observation'],
-  note: 'The game years after the last observation at which the stock would reach 0 if it went on changing at the rate observed over the window: the last observed stock over the rate of decline. It is an estimate from the snapshots taken and is given only for a series that declines over at least three observations without a step far larger than its other changes, without both a large rise and a large fall that cancel, and ends within 1,000 game years. It is not a prediction that the stock will run out.',
+  note: 'The game years after the last observation at which the stock would reach 0 if it went on changing at the rate observed over the window: the last observed stock over the rate of decline. It is an estimate from the snapshots taken and is given only for a series that declines over at least three observations without a step far larger than its other changes, without both a large rise and a large fall, and only if the stock would reach 0 within 1,000 game years. It is not a prediction that the stock will run out.',
   assumptions: ['the stock keeps changing at the average rate observed over the window', 'no delivery, transfer or spending other than those already seen in the window changes the stock', 'the estimate comes from observations only and is not a guarantee that the stock runs out'],
 })
 

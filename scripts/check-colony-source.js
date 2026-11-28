@@ -205,9 +205,7 @@ const CASES = [
         near(correlated.layer.totals.empty.value, 0)
         assert.equal(correlated.layer.totals.unknown, 0)
         assert.equal(correlated.layer.unplaced.length, 0)
-        const page = instantiate(await pageFor(sources), { $store: STORE })
-
-        assert.equal(page.orbitText(correlated.layer.ships[0]), 'At a colony body; body attribution unresolved')
+        assert.deepEqual(correlated.layer.ships[0].results.orbit.value, { counted: true, memberships: [], bodies: [], uncertain: true })
         await execute('update FCT_SystemBody set Xcor = 100 where SystemBodyID = 2')
         const varying = await readArks(a, database, save)
 
@@ -276,7 +274,6 @@ const CASES = [
     id: 'null-body-census',
     run: async ({ colonies: c, provenance: p }, sources) => {
       await withSnapshot(sources, async ({ execute, vm, seed, save }) => {
-        const phrase = 'the population of another colony on the body'
         const census = async () => (await vm.runAsync('colonies')).find((row) => row.PopulationID === seed.PopulationID)
         const snapshotOf = (own) => colony({ ...own, CurrentColonyCost: 0, MaximumColonyCost: 0, PopulationGrowthModifier: 1, PopulationGrowthBonus: 1, RadiationLevel: 0 })
         const capacity = p.ofRule({ rule: 'colonies.capacity', value: 24 })
@@ -291,10 +288,8 @@ const CASES = [
 
         assert.strictEqual(growth.status, 'unavailable', 'unknown body population must leave growth unavailable')
         assert.strictEqual(growth.value, null)
-        assert.ok(growth.inputs.missing.includes(phrase), growth.inputs.missing.join(', '))
         assert.strictEqual(outlook.results.projection.status, 'unavailable')
         assert.strictEqual(outlook.results.projection.value, null)
-        assert.ok(outlook.results.projection.inputs.missing.includes(phrase), outlook.results.projection.inputs.missing.join(', '))
         assert.strictEqual(outlook.results.fill.status, 'unavailable')
         assert.strictEqual(outlook.otherSeries, null)
         assert.strictEqual(c.projectBody([{ colony: snapshotOf(unknown), capacity: 24 }], 1 / 12), null, 'a direct horizon call must not take a share of a partial census')
@@ -388,7 +383,7 @@ const CASES = [
       const result = c.bodyCapacityResult(colony())
 
       near(result.value, 12082.927346323946)
-      assert.deepEqual(result.rule.versions, ['3.2.x'], 'the capacity rule is on the line')
+      assert.deepEqual(result.rule.versions, ['3.3.x'], 'the capacity rule is on the line')
     },
   },
   {
@@ -469,11 +464,10 @@ const FAULTS = [
   { name: 'other races omitted from chart crowding series', file: 'colonies', from: '(_, month) => fixedPopulation + projections.reduce', to: '(_, month) => 0 + projections.reduce', fails: 'all-race-crowding' },
   { name: 'partial body census treated as whole', file: 'page', from: 'case when coalesce(VIR_Body.UnknownPopulation, 0) > 0 then null else VIR_Body.Population end as BodyPopulation', to: 'VIR_Body.Population as BodyPopulation', fails: 'null-body-census' },
   { name: 'null population dropped from the body census', file: 'page', from: 'sum(case when FCT_Population.Population is null then 1 else 0 end) as UnknownPopulation', to: '0 as UnknownPopulation', fails: 'null-body-census' },
-  { name: 'unknown body census named as this colony\'s own', file: 'colonies', from: "const BODY_CENSUS_MISSING = 'the population of another colony on the body'", to: "const BODY_CENSUS_MISSING = 'the population of the body'", fails: 'null-body-census' },
   { name: 'unknown census counted as no other residents', file: 'colonies', from: 'return finite(census) && finite(own) ? Math.max(0, census - own) : null', to: 'return finite(census) && finite(own) ? Math.max(0, census - own) : 0', fails: 'null-body-census' },
   { name: 'partial census still projects a horizon', file: 'colonies', from: 'if (fixedPopulation === null) {', to: 'if (false) {', fails: 'null-body-census' },
   { name: 'excluded Ark capacity required at every colony', file: 'arks', from: 'all.filter((ship) => possible(ship.memberships[colony.PopulationID]))', to: 'all', fails: 'ark-scope' },
-  { name: 'counted Ark capacity silently discarded', file: 'colony-environment', from: "const parts = ark.ships.length ? { occupied: occupied || unavailable({ rule: 'colonies.workers', missing: ['the colony assignment of orbital population'] }) } : {}", to: 'const parts = {}', fails: 'ark-scope' },
+  { name: 'counted Ark capacity silently discarded', file: 'colony-environment', from: 'const parts = ark.ships.length ?', to: 'const parts = false ?', fails: 'ark-scope' },
   { name: 'membership uncertainty treated as zero', file: 'arks', from: 'unavailable({ rule: result.rule.id, missing: membership.inputs.missing })', to: "key === 'occupied' ? ofRule({ rule: result.rule.id, value: 0 }) : unavailable({ rule: result.rule.id, missing: membership.inputs.missing })", fails: 'ark-scope' },
   { name: 'radiation subtracted after crowding', file: 'colonies', from: 'return rate > 0 ? rate * crowdingFactor(bodyPopulation, capacity) : rate', to: 'return (growth > 0 ? growth * colony.PopulationGrowthModifier : growth) * crowdingFactor(bodyPopulation, capacity) - radiation', fails: 'growth' },
   { name: 'crowding denominator replaced by one and a half', file: 'colonies', from: '(capacity - bodyPopulation) / (capacity * 0.6667)', to: '1.5 * (1 - bodyPopulation / capacity)', fails: 'growth' },

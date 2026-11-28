@@ -16,7 +16,7 @@ import { isKnownNumber } from './math'
 import { MINERALS } from './minerals'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
-const DIGEST_VERSIONS = ['3.2.x']
+const DIGEST_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'digest.installations',
@@ -24,7 +24,7 @@ registerRule({
   units: 'installations',
   verification: 'confirmed',
   structure: ['FCT_PopulationInstallations.Amount', 'two snapshots of the app\'s history file'],
-  note: 'The installations of one type over the race\'s colonies in the open save less those at the acknowledged boundary, as the two snapshots hold them. A rise is installations the save shows and the boundary did not; the game does not say they were built, and a build started and finished between the two is one net change. A type the boundary lists without an amount, or a snapshot with no installations, leaves the change unknown.',
+  note: 'Total installations of each type across the race\'s colonies compared against the baseline snapshot. Only net differences between the baseline and open saves are reported.',
 })
 
 registerRule({
@@ -33,7 +33,7 @@ registerRule({
   units: 'ships',
   verification: 'confirmed',
   structure: ['FCT_Ship, FCT_ShipClass.Commercial', 'two snapshots of the app\'s history file'],
-  note: 'The race\'s military or commercial ships of non-shipping-line fleets in the open save less those at the boundary. A rise is ships the save shows and the boundary did not, however they came to be; ships gained and lost between the two cancel.',
+  note: 'Total military or commercial ships (excluding shipping lines) compared against the baseline snapshot. Only net differences are reported.',
 })
 
 registerRule({
@@ -42,7 +42,7 @@ registerRule({
   units: 'as the stockpile',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelStockpile, MaintenanceStockpile, Duranium to Gallicite', 'two snapshots of the app\'s history file'],
-  note: 'The stockpile of one fuel, maintenance supply or mineral over the race\'s colonies, summed, in the open save less the boundary. It is a bottleneck only in the sense that the sum is none: one colony may hold stock while the rest run dry, and a sum with a colony\'s amount missing is unknown, never 0. A stock that emptied and refilled between the two saves leaves no trace.',
+  note: 'Empire-wide fuel, maintenance supply, or mineral stockpiles compared against the baseline snapshot. A change is listed when the combined total runs out or is above zero again; individual colonies may still run empty while total stock stays positive.',
 })
 
 registerRule({
@@ -51,7 +51,7 @@ registerRule({
   units: 'wealth',
   verification: 'confirmed',
   structure: ['FCT_Race.WealthPoints', 'two snapshots of the app\'s history file'],
-  note: 'The race\'s stored treasury in the open save less the boundary. A treasury below nothing is read as overdrawn; what the game does about one is not checked here, and the snapshots do not show what moved the treasury.',
+  note: 'Stored wealth balance compared against the baseline snapshot. A change is listed when the balance drops below zero or is back at zero or more.',
 })
 
 registerRule({
@@ -60,7 +60,7 @@ registerRule({
   units: 'as the stockpile',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelStockpile, MaintenanceStockpile, Duranium to Gallicite', 'the colony series of the app\'s history'],
-  note: 'One followed colony\'s stockpile in the open save less its stockpile at the boundary, both observed. A stock that emptied and refilled between the two saves leaves no trace, and a colony that was not followed at the boundary has no earlier figure.',
+  note: 'A followed colony\'s stockpile compared against the baseline snapshot. Empties and refills between observed saves leave no trace.',
 })
 
 registerRule({
@@ -69,7 +69,7 @@ registerRule({
   units: 'states',
   verification: 'confirmed',
   structure: ['FCT_Population.RaceID, SystemBodyID', 'the colony series of the app\'s history'],
-  note: 'Whether the followed colony was the race\'s observed colony at the boundary and is in the open save: 1 for a colony that is no longer in the save, is another race\'s or is on another body, and -1 for one that is observed again. A colony not read in either save has no state.',
+  note: 'Reports a followed colony that was observed at the baseline and is not in the open save: it is gone, held by another race, or not the colony that was chosen. It also reports a colony that is observed again.',
 })
 
 registerRule({
@@ -78,7 +78,7 @@ registerRule({
   units: 'fields',
   verification: 'confirmed',
   structure: ['the race\'s project notes in the app\'s scenario records'],
-  note: 'How many of a note\'s title, status, next action and linked object differ from the note kept at the boundary; 1 for a note added or removed. Notes are the player\'s own records, compared as stored, and are not read from the save.',
+  note: 'Changes to project notes (title, status, next action, or linked target) compared against the baseline snapshot. Notes live in app storage only.',
 })
 
 registerRule({
@@ -87,7 +87,7 @@ registerRule({
   units: 's',
   verification: 'confirmed',
   structure: ['snapshot game times', 'the ledger witness of two snapshots'],
-  note: 'The game time between two saves the app observed and how many saves it observed between them. The longest stretch without a save is the widest interval over which a change is known only by its net result; nothing in it is inferred.',
+  note: 'Elapsed game time and the saves observed between the baseline and the open save. The longest unobserved gap is the widest span where only net change is visible.',
 })
 
 export const DIGEST_FOLDER = 'economy-digest'
@@ -307,7 +307,7 @@ export const pickSnapshot = (snapshot) => JSON.parse(JSON.stringify(Object.fromE
 export const snapshotAt = (snapshots, t) => snapshots.find((snapshot) => snapshot.t === t) || null
 
 // The followed colonies' rows `{ [PopulationID]: [state, ...values] }` of the colony series at game time `t`, or null when the series holds no snapshot then or holds one of another ledger (`n`, the increments of the empire snapshot's ledger witness, null when it has none).
-export const colonyRowsAt = (colonyRecord, t, n) => {
+const colonyRowsAt = (colonyRecord, t, n) => {
   const snapshot = colonyRecord && Array.isArray(colonyRecord.snapshots) ? colonyRecord.snapshots.find((candidate) => candidate.t === t) : null
 
   if (!snapshot || !Array.isArray(snapshot.colonies) || (n !== null && snapshot.n !== n)) {
@@ -336,17 +336,17 @@ export const noteBaseline = (entries) => (Array.isArray(entries) && entries.leng
 // - the series holds a snapshot at the boundary's time with another witness: what was recorded there is not what was acknowledged.
 export const judgeBoundary = ({ from, to, snapshots }) => {
   if (to.t < from.t) {
-    return { ok: false, state: STATES.REWOUND, reason: 'The open save lies before the acknowledged boundary, so the changes since it are not comparable here. They show again once the game passes the boundary.' }
+    return { ok: false, state: STATES.REWOUND, reason: 'The open save is earlier than the baseline, so changes cannot be compared here. They will appear again once the game passes the baseline time.' }
   }
 
   if (from.chain && to.chain && (to.chain.n < from.chain.n || (to.chain.n === from.chain.n && to.chain.digest !== from.chain.digest))) {
-    return { ok: false, state: STATES.DIVERGED, reason: 'The ledger of the open save does not continue the ledger of the acknowledged boundary, so the two are not one history and no comparison is made.' }
+    return { ok: false, state: STATES.DIVERGED, reason: 'The open save comes from a different branch of history than the baseline, so no comparison is shown.' }
   }
 
   const recorded = snapshotAt(snapshots, from.t)
 
   if (recorded && recorded.chain && from.chain && (recorded.chain.n !== from.chain.n || recorded.chain.digest !== from.chain.digest)) {
-    return { ok: false, state: STATES.DIVERGED, reason: 'The history recorded at the acknowledged boundary is not the save that was acknowledged, so no comparison is made.' }
+    return { ok: false, state: STATES.DIVERGED, reason: 'The history saved at the baseline time does not match the save used for the baseline, so no comparison is shown.' }
   }
 
   return { ok: true }
@@ -571,7 +571,7 @@ const TYPE_ORDER = Object.freeze({ empire: 0, colony: 1, body: 2, fleet: 3, tech
 const FIELD_ORDER = Object.freeze(['title', 'status', 'next', 'link'])
 
 // The groups of a digest's items: a followed colony's group takes the notes about it and about its body (`colonies`, `[{ id, name, bodyId }]`, the colonies the History page follows), but only a note whose link the Notebook finds intact; a note whose link is stale or not checked, or that was removed, is about an object the ID may no longer name, so it has a group of its own marked `stale`. Any other note is grouped by the object it is about, and what is summed over the race has a group of its own. Items of a group are in the order production, bottleneck, colony and note.
-export const groupItems = (items, colonies) => {
+const groupItems = (items, colonies) => {
   const byBody = new Map(colonies.filter((colony) => isKnownNumber(colony.bodyId)).map((colony) => [Number(colony.bodyId), colony]))
   const groups = new Map()
 
@@ -592,9 +592,9 @@ export const groupItems = (items, colonies) => {
   return [...groups.values()].map((group) => ({ ...group, items: group.items.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label) || (a.key < b.key ? -1 : 1)) })).sort((a, b) => (TYPE_ORDER[a.type] === undefined ? 9 : TYPE_ORDER[a.type]) - (TYPE_ORDER[b.type] === undefined ? 9 : TYPE_ORDER[b.type]) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1))
 }
 
-export const noteFieldOrder = (changes) => [...changes].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field))
+const noteFieldOrder = (changes) => [...changes].sort((a, b) => FIELD_ORDER.indexOf(a.field) - FIELD_ORDER.indexOf(b.field))
 
-export const fieldLabel = (field) => FIELD_LABELS[field] || field
+const fieldLabel = (field) => FIELD_LABELS[field] || field
 
 // ---- The digest --------------------------------------------------------------------------------------------------------
 
@@ -621,7 +621,7 @@ export const buildDigest = ({ record, snapshots, gameTime, colonyRecord = null, 
   }
 
   if (!to) {
-    return emptyDigest(STATES.UNRECORDED, 'The open save has no recorded snapshot yet, so nothing can be compared with it. The app records one each time a save is read while it is open.')
+    return emptyDigest(STATES.UNRECORDED, 'The open save has no recorded snapshot yet. The app records one automatically whenever a save is read while open.')
   }
 
   const rows = colonyRowsAt(colonyRecord, to.t, to.chain ? to.chain.n : null)
@@ -629,7 +629,7 @@ export const buildDigest = ({ record, snapshots, gameTime, colonyRecord = null, 
   const base = { ...emptyDigest(STATES.NONE), to: { t: to.t }, now }
 
   if (!record) {
-    return { ...base, reason: 'No acknowledgment was made on this branch, so there is nothing to compare the open save with. Acknowledging records the open save as the boundary; the changes after it show here.' }
+    return { ...base, reason: 'No baseline is set for this branch yet. Set the open save as the baseline to track changes from this point forward.' }
   }
 
   const from = record.snapshot
@@ -699,21 +699,21 @@ export const itemText = (item, count, status = (value) => value) => {
 // What the observation covers as data, in the order it is told: [{ kind, text, ...figures }], `duration(seconds)` writing a span. 'boundary' when the open save is the boundary itself (no game time passed). Otherwise 'observed' (the saves observed strictly between, the game time apart and the widest stretch without one, as the gap it is), 'ledger' (the increments the two witnesses span, null when either save lacks one), 'net' (only the net change over each stretch is shown, nothing inside one), and 'thinning' when the history was or may have been thinned.
 export const coverageParts = (coverage, duration) => {
   if (coverage.seconds === 0) {
-    return [{ kind: 'boundary', seconds: 0, text: 'The open save is the acknowledged boundary itself: no game time has passed since it, so only a change to the project notes can show.' }]
+    return [{ kind: 'boundary', seconds: 0, text: 'The open save matches the baseline time, so only changes to project notes can appear.' }]
   }
 
-  const saves = coverage.observed === 0 ? 'No save was observed between the boundary and the open save' : `${coverage.observed} ${coverage.observed === 1 ? 'save was' : 'saves were'} observed between the boundary and the open save`
+  const saves = coverage.observed === 0 ? 'No intermediate save was observed between the baseline and open save' : `${coverage.observed} intermediate ${coverage.observed === 1 ? 'save was' : 'saves were'} observed between the baseline and open save`
   const widest = coverage.gaps.find((gap) => gap.seconds === coverage.largest) || null
   const parts = [
-    { kind: 'observed', observed: coverage.observed, seconds: coverage.seconds, widest, text: `${saves}, ${duration(coverage.seconds)} of game time apart; the longest stretch without an observation is ${duration(coverage.largest)}.` },
-    { kind: 'ledger', increments: coverage.increments, text: `${coverage.increments === null ? 'The ledger increments between them are not known, and the two saves are not shown to be one history' : `The ledger advanced ${coverage.increments} ${coverage.increments === 1 ? 'increment' : 'increments'} between them`}.` },
-    { kind: 'net', text: 'Only the net change over each stretch is shown; anything that began and ended inside one is not.' },
+    { kind: 'observed', observed: coverage.observed, seconds: coverage.seconds, widest, text: `${saves}, spanning ${duration(coverage.seconds)} of game time (longest gap ${duration(coverage.largest)}).` },
+    { kind: 'ledger', increments: coverage.increments, text: `${coverage.increments === null ? 'Ledger increments between them could not be verified' : `The ledger advanced ${coverage.increments} ${coverage.increments === 1 ? 'increment' : 'increments'}`}.` },
+    { kind: 'net', text: 'Only net changes over each gap are shown.' },
   ]
 
   if (coverage.thinning === 'unknown') {
-    parts.push({ kind: 'thinning', status: 'unknown', text: 'Whether the history was thinned over this stretch is not known.' })
+    parts.push({ kind: 'thinning', status: 'unknown', text: 'History thinning status over this span is unknown.' })
   } else if (coverage.thinning === 'thinned' || coverage.thinning === 'partial') {
-    parts.push({ kind: 'thinning', status: coverage.thinning, text: 'The history was thinned, so some saves of this stretch may have been observed and dropped.' })
+    parts.push({ kind: 'thinning', status: coverage.thinning, text: 'History was thinned over this span, so some earlier observations were dropped.' })
   }
 
   return parts
@@ -755,4 +755,4 @@ const RECORDING_CAUSES = Object.freeze({
 })
 
 // Why the open save's figures are not taken as recorded, for the `recordingStateOf` answer `stage`.
-export const recordingText = (stage) => `The figures of the open save are not recorded: ${RECORDING_CAUSES[stage] || 'the recorder reported a failure for it'}. Nothing is compared and nothing can be acknowledged until the open save is recorded.`
+export const recordingText = (stage) => `The open save has not been recorded yet: ${RECORDING_CAUSES[stage] || 'the recorder reported a failure'}. Comparison and baseline updates stay disabled until recording succeeds.`

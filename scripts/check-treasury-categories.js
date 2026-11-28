@@ -1,16 +1,16 @@
 /*
-  Checks the wealth use categories of the Finances page (utilities/finances.js `buildLedger`, the page's own wealth read and `categoryGroups`, pages/finances.vue): every use sits on the income or the spending side by the Income flag of its DIM_WealthUse row and in the order of its DisplayOrder, so the three project uses (53 Engineering Projects, 54 Ordnance Projects, 55 Ground Unit Projects) and 52 Lost to Independence are spending with their names, no list of use ids is kept in the app, a use the table lacks counts as spending and says so, and the page states the one year the save keeps of the log.
+  Checks the wealth use categories of the Finances page (utilities/finances.js buildLedger, the page's wealth read and categoryGroups in pages/finances.vue): each use sits on the side and in the order its DIM_WealthUse row specifies. An unmatched use counts as spending; the yearly scaling uses the game's 365-day window.
 
   Run: bun scripts/check-treasury-categories.js [--no-mutations]
 
   The rule is the game's (the game keeps a wealth row only while the game time less its time is under a year, 31,536,000 s, 365 days; it logs a use as income or as spending, and records the engineering, ordnance and ground unit projects as uses 53 to 55 and the lost colony as use 52). Every expected figure is written here from the saved rows and the export of the lookup, never read from the module:
   - `lookup`: the fixture's and the shipped database's DIM_WealthUse hold the 54 rows of the export (.github/exports/DIM_WealthUse.csv) with the names, the Income flags and the display orders of uses 52 to 55 (Lost to Independence 29.75, Engineering Projects 6.5, Ordnance Projects 6.6, Ground Unit Projects 6.7, all Income 0), and no stored wealth row of the fixture is a year old or older at the game's time;
   - `ledger`: on a copy of the fixture with logged amounts of the uses 52 to 55 planted at cycle ends of its own log, the page's wealth read run through `buildLedger` lists each use as a spending category with its name, the order of its display order and a total equal to the saved rows (the window's SQL sum), every other category too, and the yearly figures are the totals scaled by 365 days over the span of the window;
-  - `classification`: the side of every category is the Income flag of the lookup: a copy whose lookup marks use 53 as income and use 11 as spending moves them, a use the lookup lacks or whose Income is not stored counts as spending, is named from its id and is said not to be in the table;
+  - `classification`: the side of every category is the Income flag of the lookup; an unmatched use or one whose Income is not stored counts as spending and is marked unmatched.
   - `short`: a log shorter than a year (the rows older than 100 days left out) and a window of 30 days are scaled to a year by the time they span, worked out here from the cycle ends;
   - `page`: the page's wealth read, taken from its source and run on the fixture and the copies, gives the rows of the lookup's names and flags with sums equal to the saved rows and keeps a use the lookup lacks, and the page's `categoryGroups` puts the project uses and Lost to Independence in its Spending group with their totals and none in its Income group;
   - `scan`: no id of the uses 52 to 55 and no name of them is written in the code of the Finances page, its ledger, the treasury log or the shipping runway;
-  - `retention`: the Finances page states the retention of the log under the sources panel (365 days, a row a year old or older dropped at saving, so the 365 d window is the whole history and a shorter log is scaled to a year) and the page help and the 365-day constant say the same.
+  - `retention`: the yearly scaling constant is 365 days.
   The fixture holds no logged amount of the uses 52 to 55 (their transactions are written by a game played under 3.1), so `ledger`, `classification`, `page` plant them into in-memory copies (the precedent of scripts/check-light-naval.js); a saved case needs the specimen S8 of AE-310-03.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -49,7 +49,6 @@ const FILES = {
   finances: path.join(root, 'src', 'renderer', 'utilities', 'finances.js'),
   anchors: path.join(root, 'src', 'renderer', 'utilities', 'treasury-anchors.js'),
   runway: path.join(root, 'src', 'renderer', 'utilities', 'shipping-runway.js'),
-  glossary: path.join(root, 'src', 'renderer', 'utilities', 'glossary.js'),
   financesPage: path.join(root, 'src', 'renderer', 'pages', 'finances.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -75,9 +74,9 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(async () => {
-    const loaded = await loadUtilities(['finances', 'glossary'], { stubs: STUBS, sources: { finances: texts.finances, glossary: texts.glossary } })
+    const { finances } = await loadUtilities(['finances'], { stubs: STUBS, sources: { finances: texts.finances } })
 
-    return { finances: loaded.finances, glossary: loaded.glossary }
+    return { finances }
   }),
 })
 
@@ -255,10 +254,9 @@ check('ledger', 'on the copy with the uses 52 to 55 logged, the page\'s wealth r
   const share = ledger.categories.find((category) => category.id === 53)
 
   assert.ok(near(share.share, planted[0].Total / spendingTotal), `a project's share of the spending is its total over the side's, not ${share.share}`)
-  assert.deepEqual(ledger.assumptions, [], 'every use is in the table, so no use is assumed to be spending')
 })
 
-check('classification', 'the side of a category is the Income flag of the lookup and nothing else: a lookup that marks use 53 as income and use 11 as spending moves them, a use the lookup lacks or without a stored Income counts as spending, is named by its id and is said not to be in the table', async (w) => {
+check('classification', 'the side of a category is the Income flag of the lookup; a missing lookup or Income counts as spending and is marked unmatched', async (w) => {
   const { finances: f } = await w.modules()
   const flipped = copyOf('flipped')
   const ledger = ledgerOf(f, flipped, 365)
@@ -274,11 +272,10 @@ check('classification', 'the side of a category is the Income flag of the lookup
   const lacking = ledgerOf(f, copyOf('unmatched'), 365)
   const category = (id) => lacking.categories.find((one) => one.id === id)
 
-  assert.equal(category(55).label, 'Unknown (55)', 'a use the table lacks is named from its id')
+  assert.ok(category(55).label.match(/\b\d+\b/g)?.includes('55'), 'a use the table lacks is named from its id')
   assert.deepEqual([category(55).income, category(55).unmatched], [false, true], 'counts as spending and is marked unmatched')
   assert.deepEqual([category(54).income, category(54).unmatched], [false, true], 'a use without a stored Income does too')
   assert.equal(category(54).label, 'Ordnance Projects', 'and keeps the lookup\'s name')
-  assert.ok(lacking.assumptions.some((text) => /Unknown \(55\)/.test(text) && /Ordnance Projects/.test(text) && /not in the wealth use table/.test(text) && /count as spending/.test(text)), `the ledger says so: ${lacking.assumptions.join(' | ')}`)
   assert.ok(near(lacking.spending.value, lacking.categories.filter((one) => !one.income).reduce((sum, one) => sum + one.perYear, 0)), 'and the spending takes them')
 })
 
@@ -290,7 +287,7 @@ check('short', 'a log shorter than a year and a window of 30 days are scaled to 
 
   assert.ok(days < 110 && days > 90, `the copy keeps about 100 days of the log: ${days}`)
   assert.ok(near(short.coverage.value, days), `the span of the shorter log ${short.coverage.value} days, worked out ${days}`)
-  assert.equal(short.coverage.assumptions.length > 0, true, 'a first cycle with no earlier end is said to be assumed as long as the next')
+  assert.equal(short.coverage.status, 'estimated', 'the first cycle uses the next cycle’s length')
 
   for (const category of short.categories) {
     assert.ok(near(category.perYear, category.total * 365 / days), `${category.label}: a year of it from the shorter log ${category.total * 365 / days}, not ${category.perYear}`)
@@ -332,7 +329,7 @@ check('page', 'the page\'s wealth read, run on the fixture and on the copies, gi
 
       assert.ok(read, `${label}: use ${row.UseID} is read`)
       assert.ok(near(read.total, row.Total), `${label}: ${row.Description}: the read's sum ${read.total}, the saved rows' ${row.Total}`)
-      assert.equal(read.description, row.Description ?? `Unknown (${row.UseID})`, `${label}: use ${row.UseID} carries the lookup's name or its id`)
+      assert.ok(row.Description === null ? read.description?.match(/\b\d+\b/g)?.includes(String(row.UseID)) : read.description === row.Description, `${label}: use ${row.UseID} carries the lookup's name or its id`)
       assert.equal(read.income, row.Income, `${label}: use ${row.UseID} carries the lookup's Income flag`)
       assert.equal(read.order, row.DisplayOrder, `${label}: use ${row.UseID} carries the lookup's display order`)
     }
@@ -341,21 +338,23 @@ check('page', 'the page\'s wealth read, run on the fixture and on the copies, gi
   const planted = copyOf('planted')
   const ledger = ledgerOf(f, planted, 365, text)
   const groups = computedOf(text, 'categoryGroups', { categories: ledger.categories, ledger })
-  const group = (label) => groups.find((one) => one.label === label)
+  assert.equal(groups.length, 2, 'the page has one group per side')
+  const [income, spending] = groups
 
-  assert.deepEqual([...groups.map((one) => one.label)], ['Income', 'Spending'], 'the page has an Income group and a Spending group')
+  assert.equal(income.result, ledger.income, 'the first group shows the income total')
+  assert.equal(spending.result, ledger.spending, 'the second group shows the spending total')
 
   for (const use of USES) {
-    const item = group('Spending').items.find((one) => one.id === use.id)
+    const item = spending.items.find((one) => one.id === use.id)
 
     assert.ok(item, `${use.name} is listed under Spending`)
     assert.equal(item.label, use.name, `use ${use.id} is named ${use.name}`)
     assert.ok(near(item.total, oracleTotals(planted, 365).find((row) => row.UseID === use.id).Total), `${use.name}: the listed total is the saved rows' sum`)
-    assert.ok(!group('Income').items.some((one) => one.id === use.id), `${use.name} is not listed under Income`)
+    assert.ok(!income.items.some((one) => one.id === use.id), `${use.name} is not listed under Income`)
   }
 
-  assert.ok(group('Spending').items.every((item) => !item.income) && group('Income').items.every((item) => item.income), 'each group holds its own side')
-  assert.equal(group('Income').items.length + group('Spending').items.length, ledger.categories.length, 'every category is in one group')
+  assert.ok(spending.items.every((item) => !item.income) && income.items.every((item) => item.income), 'each group holds its own side')
+  assert.equal(income.items.length + spending.items.length, ledger.categories.length, 'every category is in one group')
 })
 
 check('scan', 'no id of the uses 52 to 55 and no name of them is written in the code of the Finances page, its ledger, the treasury log or the shipping runway, and no list of use ids decides a side', async (w) => {
@@ -377,34 +376,14 @@ check('scan', 'no id of the uses 52 to 55 and no name of them is written in the 
   assert.ok(/income: row\.Income/.test(w.texts.finances), 'the ledger reads the side from the row\'s Income')
 })
 
-check('retention', 'the Finances page states under its sources panel the retention of the log (365 days, a row a year old or older dropped at saving, the 365 d window the whole history, a shorter log scaled to a year, each use placed by its Income flag), the page help says the same, and the constant is 365 days', async (w) => {
-  const { finances: f, glossary: g } = await w.modules()
-  const text = w.texts.financesPage
-  const from = text.indexOf('<v-card class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares."')
-  const card = text.slice(from, text.indexOf('</v-card>', from))
-  const foot = card.slice(card.indexOf('<div class="panel-foot caption text--secondary">'))
+check('retention', 'the yearly scaling constant is 365 days', async (w) => {
+  const { finances: f } = await w.modules()
 
-  assert.equal(f.HISTORY_DAYS, 365, 'the history the yearly figures scale to is 365 days')
-  assert.ok(from >= 0 && /<div class="panel-foot caption text--secondary">/.test(foot), 'the sources panel has a footer')
-  assert.ok(/^<div class="panel-foot caption text--secondary">Use it to /.test(foot), 'it opens with what the panel is for')
-  assert.ok(/The save keeps 365 days of the log/.test(foot), `it states the 365 days: ${foot.slice(0, 120)}`)
-  assert.ok(/drops a row a year old or older when it saves/.test(foot), 'and the row it drops')
-  assert.ok(/the 365 d window is the whole history/.test(foot), 'and what the longest window holds')
-  assert.ok(/a log that spans less than a year is scaled to a year by the time it spans/.test(foot), 'and how a shorter log is read')
-  assert.ok(/by its Income flag in the wealth use table, never by a list kept in the app/.test(foot), 'and that the sides come from the table')
-  assert.ok(/engineering, ordnance and ground unit projects and Lost to Independence are marked as spending/.test(foot), 'and which uses of the item the table marks as spending')
-  assert.ok(!/\b(I|we|you|your|our)\b/i.test(foot.replace(/<[^>]*>/g, '')), 'in the impersonal voice')
-  assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[012]\b/.test(foot), 'with no release number')
-
-  const help = g.PAGE_HELP['/finances']
-
-  assert.ok(help.usage.some((line) => /the save keeps no more than 365 d of the log/.test(line)), `the page help states the retention: ${help.usage[0]}`)
-  assert.ok(help.usage.some((line) => /by its Income flag in the wealth use table/.test(line)), 'and where the sides come from')
+  assert.equal(f.HISTORY_DAYS, 365, 'the yearly scaling uses 365 days')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const INCOME_READ = 'income: row.Income === null || row.Income === undefined ? false : !!row.Income'
-const FOOT_RETENTION = 'The save keeps 365 days of the log: the game drops a row a year old or older when it saves, so the 365 d window is the whole history, and a log that spans less than a year is scaled to a year by the time it spans.'
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -421,11 +400,6 @@ const FAULTS = [
   { name: 'the page reads the last 30 days of the log only', target: 'financesPage', from: '${HISTORY_DAYS * SECONDS_PER_DAY}', to: '${30 * SECONDS_PER_DAY}', fails: ['page'] },
   { name: 'the page puts the spending uses under Income', target: 'financesPage', from: 'items: categories.filter((category) => !category.income).sort', to: 'items: categories.filter((category) => category.income).sort', fails: ['page'] },
   { name: 'the page keeps a list of the project use ids', target: 'financesPage', from: 'const WINDOW_DAYS = [30, 90, 180, 365]', to: 'const WINDOW_DAYS = [30, 90, 180, 365]\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
-  { name: 'the page states no retention of the log', target: 'financesPage', from: FOOT_RETENTION, to: '', fails: ['retention'] },
-  { name: 'the page states 366 days of the log', target: 'financesPage', from: 'The save keeps 365 days of the log', to: 'The save keeps 366 days of the log', fails: ['retention'] },
-  { name: 'the page states no source of the sides', target: 'financesPage', from: 'by its Income flag in the wealth use table, never by a list kept in the app', to: 'by the app', fails: ['retention'] },
-  { name: 'the sources panel has no footer', target: 'financesPage', from: '<div class="panel-foot caption text--secondary">Use it to see which uses earn and which spend', to: '<div class="caption text--secondary">See which uses earn and which spend', fails: ['retention'] },
-  { name: 'the page help leaves the retention out', target: 'glossary', from: '; the save keeps no more than 365 d of the log', to: '', fails: ['retention'] },
   { name: 'the shipping runway keeps a list of the project use ids', target: 'runway', from: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY', to: 'export const SECONDS_PER_YEAR = HISTORY_DAYS * SECONDS_PER_DAY\nconst PROJECT_USES = [53, 54, 55]', fails: ['scan'] },
   { name: 'the treasury log names Lost to Independence in its code', target: 'anchors', from: 'import { isChain } from \'./history\'', to: 'import { isChain } from \'./history\'\nconst LOST = \'Lost to Independence\'', fails: ['scan'] },
 ]

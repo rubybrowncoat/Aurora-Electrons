@@ -115,11 +115,11 @@ order by TotalPopulation desc`)
 
 registerRule({
   id: 'habitability.speciesPopulation',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'M people',
   verification: 'confirmed',
   structure: ['FCT_Population.Population, SpeciesID, RaceID'],
-  note: 'The sum of the stored population over the race\'s colonies of the species, as saved; no calculation beyond the sum.',
+  note: 'The sum of the stored population over the race\'s colonies of the species.',
 })
 
 // A species' population (millions) as a result: unavailable when any of its colonies has no recorded population (the sum would be partial), never 0. A species whose colonies hold no people is a real 0.

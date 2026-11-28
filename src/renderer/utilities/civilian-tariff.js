@@ -6,7 +6,7 @@ import { countText } from './math'
 import { isAvailable, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
 export const KM_PER_BILLION = 1e9
-const TARIFF_VERSIONS = ['3.2.x']
+const TARIFF_VERSIONS = ['3.3.x']
 
 // The factor a computer-run empire's shipping line is paid of what is left of the fare after the race takes its shipping-line tax; a player's race's line is paid all of what is left.
 export const NPR_PAYOUT_MODIFIER = 0.5
@@ -26,7 +26,7 @@ registerRule({
   units: 'wealth per unit per billion km',
   verification: 'estimated',
   structure: ['the published payout rates by category'],
-  note: 'What a shipping line is paid per unit carried and per billion km travelled, as published: 0.00015 for a colonist and for a cargo point, 0.006 for a passenger and 0.375 for a trade good (the Aurora patch notes, post on updates to shipping lines). A public statement, not checked against the save: it stores each payout but not the quantity carried, so no rate can be recomputed from it. Fuel carries no shipping-line rate: a civilian fuel purchase is paid at a rate per litre, with no distance in it, so no fare is worked out for fuel. No per-system tariff is used, and a save whose game rules are not known gets no rate.',
+  note: 'Published payout per unit per billion km: 0.00015 (colonists, cargo points), 0.006 (passengers), and 0.375 (trade goods). Fuel transfers are priced per litre without distance tariffs.',
 })
 
 registerRule({
@@ -35,8 +35,8 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['civilianTariff.rates', 'the route distance'],
-  note: 'The quantity carried times the category\'s published rate times the distance in billion km: the fare the trip is charged at the published rates, before the race\'s shipping-line tax. That tax comes out of the whole fare, and a computer-run empire\'s line is paid half of what is left, so the line\'s receipt is this fare less the tax on it (the receipt rule takes both). The wealth log holds no use that is stored as carrying a payout, so no cost to the race is claimed here; the plan line of the treasury runway takes the tax and the receipt out.',
-  assumptions: ['every unit is carried the whole distance', 'the distance is the route travelled loaded'],
+  note: 'Gross fare calculated as quantity times published category rate times loaded one-way distance in billion km, before deducting shipping-line tax.',
+  assumptions: ['full quantity travels the loaded route one way'],
 })
 
 registerRule({
@@ -45,8 +45,8 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['civilianTariff.payout', 'the race\'s shipping-line tax', 'the race\'s kind'],
-  note: 'What the line is paid for the trip: the fare less the race\'s shipping-line tax, halved (0.5) for a computer-run empire\'s line, which is paid half of what is left. The tax comes out of the whole fare before the halving, so the halving never applies to a fare that already has it. The rate is the one the save holds now, so a rate changed since the trip makes the figure an estimate; a save without the rate, or without the race\'s kind, gives no figure, never the whole fare.',
-  assumptions: ['the shipping-line tax rate set now held for the trip'],
+  note: 'Amount received by the shipping line: gross fare minus shipping-line tax, halved (0.5) for computer-run empires.',
+  assumptions: ['current shipping-line tax rate held during the trip'],
 })
 
 registerRule({
@@ -55,7 +55,7 @@ registerRule({
   units: 'wealth',
   verification: 'estimated',
   structure: ['FCT_WealthData.UseID, Amount', 'DIM_WealthUse.Description, Income', 'the civilian use table'],
-  note: 'The window\'s logged amounts of the uses that carry shipping-line payouts, less the logged taxes on them. It exists only when every civilian use is placed in the table as a payout, a tax or unrelated; no source places them, so the shipped table has none placed and no net cost is given.',
+  note: 'Logged shipping payouts minus paired tax receipts; stays blank because Aurora\'s wealth log does not map every payout unambiguously.',
 })
 
 // The wealth uses (DIM_WealthUse ids) whose names touch civilian shipping lines, with the side of the ledger they sit on. `role` places a use against a shipping-line payout: 'payout' (the use carries it), 'tax' (a levy on the flow it belongs to) or 'other'; null while no source says. Civilian mining and its mineral purchases are not shipping-line payouts and are left out.

@@ -42,6 +42,7 @@
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
           <v-card class="panel flex-grow-1" data-summary="Open links to report bugs, follow updates and discuss the app." elevation="1">
             <div class="panel-head"><span>Links</span></div>
+            <section-guide topic="about.links" />
             <v-list dense>
               <v-list-item>
                 <v-list-item-icon><v-icon>mdi-github</v-icon></v-list-item-icon>
@@ -75,16 +76,16 @@
                 </v-list-item-content>
               </v-list-item>
             </v-list>
-            <div class="panel-foot caption text--secondary">Report bugs in the GitHub issues. Ideas, questions and feedback go in the GitHub discussions. Updates are posted in the GitHub releases.</div>
           </v-card>
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Locate the current save, settings and Empire History files." elevation="1">
+          <v-card class="panel flex-grow-1" data-summary="Locate the current save, [[ui:Settings]] and [[ui:Empire History]] files." elevation="1">
             <div class="panel-head">
               <span>Data</span>
               <v-btn v-if="dataFolder" small outlined @click="openDataFolder"><v-icon small left>mdi-folder-open-outline</v-icon>Open folder</v-btn>
             </div>
+            <section-guide topic="about.data" />
             <div class="panel-body body-2">
               <div class="font-weight-medium">Save shown</div>
               <div class="path" :class="{ 'path--missing': !savePath }" data-save-path>{{ savePath || 'No save yet' }}</div>
@@ -98,7 +99,6 @@
                 <div class="path">{{ historyFile }}</div>
               </template>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to check which of these files the app changes. The app only reads the save. The one exception is the Galaxy Map's Save Positions button, which writes system positions back to it. Settings can reset the views the pages remember.</div>
           </v-card>
         </v-col>
 
@@ -116,6 +116,7 @@
         <v-col cols="12" class="py-0">
           <v-card class="panel" data-summary="Review the fonts, icons and community themes used by the app, with their authors and licenses." elevation="1" data-credits>
             <div class="panel-head"><span><v-btn icon x-small class="mr-1" :aria-label="creditsOpen ? 'Hide the credits' : 'Show the credits'" :aria-expanded="String(creditsOpen)" aria-controls="about-credits" data-about-toggle="credits" @click="creditsOpen = !creditsOpen"><v-icon small>{{ creditsOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>Credits</span></div>
+            <section-guide topic="about.credits" />
             <div v-show="creditsOpen" id="about-credits">
               <v-simple-table class="credits-table">
                 <thead>
@@ -149,7 +150,6 @@
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="panel-foot caption text--secondary">Open a notice to read the license text as it comes with the asset's package, or with the community themes the presets are adapted from, bundled into the app. Bundled files ship with the app. Visual inspiration copies no code, image or font, and its notice is shown for provenance. Code libraries carry their licenses in their own packages and are listed under Built with. Material not listed here, such as the game's flags and portraits, is read from the Aurora install and not shipped.</div>
             </div>
           </v-card>
         </v-col>
@@ -198,8 +198,11 @@ import { shell } from 'electron'
 import { mapActions, mapGetters } from 'vuex'
 
 import ExternalLink from '../components/ExternalLink.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import guideTopics from '../mixins/guide-topics'
 import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
+import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
 import { FORUMS_NOTE_URL } from '../utilities/navigation'
 import { version } from '../../../package.json'
@@ -217,9 +220,12 @@ export default {
   name: 'AboutPage',
   components: {
     ExternalLink,
+    SectionGuide,
   },
+  mixins: [guideTopics],
   data() {
     return {
+      guideTopics: ABOUT_TOPICS,
       version,
       auroraLine: READ_SAVES,
       forumsNoteUrl: FORUMS_NOTE_URL,

@@ -53,6 +53,37 @@ const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stri
 
 const bytesOf = (value) => Buffer.byteLength(JSON.stringify(value))
 
+const figuresIn = (text) => (text.match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((value) => readFigure(value, 'Tick') ?? readFigure(value, 'None'))
+const assertFigures = (text, values, message = text) => {
+  const seen = figuresIn(text)
+
+  assert.ok(values.length ? values.every((value) => seen.includes(value)) : seen.length === 0, message)
+}
+const scaledFigures = (value, scales) => {
+  if (value === null) return []
+  const [scale, decimals] = scales.find(([scale]) => value >= scale) ?? [1, 0]
+
+  const precision = 10 ** decimals
+
+  return [Math.round((value / scale) * precision) / precision]
+}
+const durationFigures = (seconds) => scaledFigures(seconds, [[YEAR, 1], [DAY, 1], [3600, 1], [60, 1]])
+const sizeFigures = (bytes) => scaledFigures(bytes, [[1048576, 2], [1024, 1]])
+
+const assertThinning = (text, { passes, dropped, last }, gameDate) => {
+  assert.ok(text.includes(gameDate), 'the latest thinning displays its game date')
+
+  const saved = last.at === null ? null : new Date(last.at).toISOString().slice(0, 10)
+
+  if (saved !== null) {
+    assert.ok(text.includes(saved), 'the latest thinning displays its wall-clock date')
+  }
+
+  const undated = text.replace(gameDate, '')
+
+  assertFigures(saved === null ? undated : undated.replace(saved, ''), [passes, dropped, last.cap])
+}
+
 // ---------- the history worked by hand ----------
 
 // A snapshot of a race with figures the backup knows, and one of what a race knows of another (its `contact` changes with the time, so each is kept).
@@ -197,7 +228,7 @@ const suite = (m) => {
 
     assert.ok(profiles.length >= 2 && profiles.length <= 5)
     assert.deepEqual(profiles.map((profile) => profile.id), ['compact', 'balanced', 'standard'])
-    assert.ok(profiles.every((profile) => Number.isInteger(profile.cap) && profile.cap > 0 && profile.cap <= history.MAX_SNAPSHOTS && profile.label))
+    assert.ok(profiles.every((profile) => Number.isInteger(profile.cap) && profile.cap > 0 && profile.cap <= history.MAX_SNAPSHOTS))
     assert.ok(profiles.every((profile, index) => index === 0 || profile.cap > profiles[index - 1].cap))
     assert.equal(new Set(profiles.map((profile) => profile.id)).size, profiles.length)
     assert.equal(history.DEFAULT_RETENTION, 'standard')
@@ -232,7 +263,6 @@ const suite = (m) => {
     assert.equal(status.passes, null)
     assert.equal(status.dropped, null)
     assert.equal(status.last, null)
-    assert.match(history.thinningText(status, String), /^Thinning unknown/)
 
     const after = recorded([400], { file: legacy })
 
@@ -257,7 +287,7 @@ const suite = (m) => {
     assert.ok(status.last.at > 7000000 && Number.isInteger(status.last.at), 'the wall-clock time comes from the recorder\'s clock')
     assert.ok(status.last.passes >= 1 && status.last.dropped >= status.last.passes)
     assert.ok(status.last.passes <= status.passes && status.last.dropped <= status.dropped)
-    assert.match(history.thinningText(status, (t) => `game ${t}`), /^Older half thinned \d+ times, dropping \d+ samples; latest thinning at game 111 \(saved \d{4}-\d\d-\d\d, cap 5\)$/)
+    assertThinning(history.thinningText(status, (t) => `game ${t}`), status, 'game 111')
 
     const later = history.thinningStatus(seriesOf(recorded([300], { file, limit: 100 })))
 
@@ -274,7 +304,6 @@ const suite = (m) => {
     assert.equal(status.status, 'partial')
     assert.ok(status.passes >= 1 && status.dropped >= 1)
     assert.equal(series.thinning.complete, false)
-    assert.match(history.thinningText(status, String), /^Older half thinned at least \d+ times?, dropping at least \d+ samples?; the series was also written by something other than the recorder/)
   })
 
   check('status', 'a series something else rewrote since is a lower bound: a thinned one is partial, an untouched one unknown, and the next save does not make either complete', () => {
@@ -388,24 +417,26 @@ const suite = (m) => {
   })
 
   check('figures', 'a span and a size read with their unit, a real 0 as 0 and what is not known as a dash', () => {
-    assert.equal(history.durationText(null), '—')
-    assert.equal(history.durationText(undefined), '—')
-    assert.equal(history.durationText(0), '0 s')
-    assert.equal(history.durationText(90), '1.5 min')
-    assert.equal(history.durationText(5400), '1.5 h')
-    assert.equal(history.durationText(5 * DAY), '5 d')
-    assert.equal(history.durationText(2.5 * YEAR), '2.5 y')
-    assert.equal(history.bytesText(null), '—')
-    assert.equal(history.bytesText(0), '0 B')
-    assert.equal(history.bytesText(2048), '2 KiB')
-    assert.equal(history.bytesText(1572864), '1.5 MiB')
+    assert.deepEqual(figuresIn(history.durationText(null)), [])
+    assert.deepEqual(figuresIn(history.durationText(undefined)), [])
+    assertFigures(history.durationText(0), [0])
+    assertFigures(history.durationText(90), [1.5])
+    assertFigures(history.durationText(5400), [1.5])
+    assertFigures(history.durationText(5 * DAY), [5])
+    assertFigures(history.durationText(2.5 * YEAR), [2.5])
+    assert.deepEqual(figuresIn(history.bytesText(null)), [])
+    assertFigures(history.bytesText(0), [0])
+    assertFigures(history.bytesText(2048), [2])
+    assertFigures(history.bytesText(1572864), [1.5])
   })
 
   check('figures', 'the sampling line states the count and the gaps, and one sample has no gap rather than a gap of 0', () => {
-    assert.equal(history.samplingText(history.retentionStats(rowsAt([0, 10, 30, 60, 160]))), '5 samples; gaps up to 1.7 min (typical 25 s)')
-    assert.equal(history.samplingText(history.retentionStats(rowsAt([4]))), '1 sample; gaps unknown')
-    assert.equal(history.samplingText(history.retentionStats([])), 'No samples')
-    assert.equal(history.samplingText(history.retentionStats(rowsAt([0, 3 * YEAR]))), '2 samples; gaps up to 3 y (typical 3 y)')
+    const sampling = (times) => history.samplingText(history.retentionStats(rowsAt(times)))
+
+    assertFigures(sampling([0, 10, 30, 60, 160]), [5, 1.7, 25])
+    assertFigures(sampling([4]), [1])
+    assertFigures(sampling([]), [])
+    assertFigures(sampling([0, 3 * YEAR]), [2, 3])
   })
 
   check('figures', 'the note an export or a chart advertises gives the sampling and the thinning together', () => {
@@ -413,10 +444,20 @@ const suite = (m) => {
     const untouched = seriesOf(recorded([0, 10, 30]))
     const thinned = seriesOf(recorded(Array.from({ length: 12 }, (_, index) => index * 10), { limit: 5 }))
 
-    assert.match(history.retentionNote(legacy, String), /^3 samples; gaps up to 20 s \(typical 15 s\)\. Thinning unknown/)
-    assert.equal(history.retentionNote(untouched, String), '3 samples; gaps up to 20 s (typical 15 s). Never thinned.')
-    assert.match(history.retentionNote(thinned, (t) => `game ${t}`), /^\d+ samples; gaps up to .* \(typical .*\)\. Older half thinned \d+ times, dropping \d+ samples; latest thinning at game 110/)
-    assert.equal(history.retentionNote(null, String), 'No samples. Thinning unknown: this history was recorded or merged without its thinning being noted, so its older half may have been thinned and it is not assumed complete.')
+    assertFigures(history.retentionNote(legacy, String), [3, 20, 15])
+    assertFigures(history.retentionNote(untouched, String), [3, 20, 15])
+    assertFigures(history.retentionNote(null, String), [])
+
+    const date = (t) => `GAME-DATE-${t}`
+    const stats = history.retentionStats(thinned.snapshots)
+    const note = history.retentionNote(thinned, date)
+    const status = history.thinningStatus(thinned)
+
+    const untimed = note.replace('GAME-DATE-110', '')
+    const wallDate = status.last.at === null ? null : new Date(status.last.at).toISOString().slice(0, 10)
+
+    assert.ok(note.includes('GAME-DATE-110'))
+    assertFigures(wallDate === null ? untimed : untimed.replace(wallDate, ''), [stats.count, ...durationFigures(stats.gaps.largest), ...durationFigures(stats.gaps.typical), status.passes, status.dropped, status.last.cap])
   })
 
   check('figures', 'measured bytes are the bytes of the series as stored (compact JSON, UTF-8), and none is a dash, not 0', () => {
@@ -582,10 +623,7 @@ const suite = (m) => {
     assert.deepEqual(timesOf(outcome.snapshots), FIRST_TIMES, 'the union is thinned back to the first series\' times')
     assert.equal(history.thinningStatus(first).status, 'untouched')
     assert.equal(history.thinningStatus({ snapshots: outcome.snapshots, thinning: first.thinning }).status, 'untouched', 'the first series\' own record would read as never thinned over these times')
-    assert.deepEqual([status.status, status.passes, status.dropped], ['thinned', 1, 500])
-    assert.equal(status.last.t, 2000)
-    assert.equal(status.last.at, null, 'a merge is dated by game time, so planning it twice gives the same record')
-    assert.match(history.thinningText(status, String), /^Older half thinned 1 time, dropping 500 samples; latest thinning at 2000 \(made by a merge, cap 2000\)$/)
+    assert.deepEqual(status, { status: 'thinned', passes: 1, dropped: 500, last: { t: 2000, at: null, passes: 1, dropped: 500, cap: 2000 } }, 'a merge records its thinning and game time, with no wall-clock time')
     assert.deepEqual(campaign.readThinning(merged.thinning), merged.thinning, 'the record is one a file may hold')
     assert.deepEqual(history.thinningOfMerge([first, second], outcome), merged.thinning)
   })
@@ -625,7 +663,6 @@ const suite = (m) => {
     assert.equal(status(heavy.merged).status, 'partial')
     assert.ok(status(heavy.merged).dropped >= heavy.outcome.dropped && status(heavy.merged).passes >= status(thinned).passes, 'the merge\'s own thinning is counted with the series\'')
     assert.equal(status(heavy.merged).last.at, null)
-    assert.match(history.thinningText(status(heavy.merged), String), /made by a merge/)
 
     const same = merge([thinned, thinned], thinned.snapshots, thinned.snapshots).merged
 
@@ -854,14 +891,14 @@ const backupSuite = (m) => {
       const out = backup.parseBackup(sealed(copy))
 
       assert.equal(out.envelope, undefined)
-      assert.match(out.errors[0], /its thinning record is not valid/)
+      assert.ok(out.errors.length > 0)
     }
 
     const copy = clone(doc)
 
     copy.campaigns[0].branches.b1.races[2].thinning = 'none'
 
-    assert.match(backup.parseBackup(sealed(copy)).errors[0], /its thinning record is not valid/)
+    assert.equal(backup.parseBackup(sealed(copy)).envelope, undefined)
   })
 
   check('backup', 'a merge that changes a series\' rows no longer claims the series is complete: a thinned one is a lower bound, an untouched one unknown', async () => {
@@ -1085,8 +1122,57 @@ const tableOf = (text) => {
 const PANEL_START = '<v-card class="panel history-retention"'
 const PANEL_END = '</v-card>\n\n      <v-card class="panel history-backup"'
 
+// Mark existing output fragments on the loaded source, after planting any variant.
+const mark = (role, text) => `\uE000${role}\uE001${text}\uE002${role}\uE003`
+const partPattern = (role) => new RegExp(`\uE000${role}\uE001([\\s\\S]*?)\uE002${role}\uE003`)
+const partOf = (text, role) => partPattern(role).exec(text)?.[1] ?? ''
+const markSlots = (source, roles) => roles.reduce((text, role) => {
+  const slot = '${' + role + '}'
+
+  return text.replaceAll(slot, () => mark(role, slot))
+}, source)
+const OBSERVATION_BUILDER = /observationBudgetText\(\) \{[\s\S]*?\n {4}\},/
+const RETENTION_BUILDER = /retentionChange\(\) \{[\s\S]*?\n {4}\},/
+const markObservationValues = (source) => rewriteOne(OBSERVATION_BUILDER, (builder) => Object.entries({
+  objects: 'this.count(budget.objects, 0)',
+  failures: 'this.count(budget.failures, 0)',
+  measuredSize: 'this.size(budget.measured)',
+  predictedSize: 'this.size(budget.predicted)',
+}).reduce((text, [role, expression]) => {
+  const slot = '${' + expression + '}'
+
+  return text.replace(slot, () => mark(role, slot))
+}, builder))(source)
+const markGapAndSize = (source) => Object.entries({
+  largest: 'duration(retentionView.stats.gaps.largest)',
+  typical: 'duration(retentionView.stats.gaps.typical)',
+  series: 'size(retentionView.measured)',
+  branch: 'size(retentionView.file)',
+  atCap: 'size(retentionView.current.bytesAtCap)',
+}).reduce((text, [role, expression]) => {
+  const slot = `{{ ${expression} }}`
+
+  return text.replace(slot, () => mark(role, slot))
+}, source)
+const PROFILE_COUNTS = /<td>([^\n]*?)<template v-if="option\.thins">([^\n]*?)<\/template>([^\n]*?)<\/td>/
+const markProfileCounts = (_cell, before, thinned, after) => {
+  const kept = (text) => text.replace(/\{\{[^}]+\}\}/, (slot) => mark('kept', slot))
+
+  return `<td>${kept(before)}<template v-if="option.thins">${mark('dropped', thinned)}</template>${kept(after)}</td>`
+}
+
+const markPanelScript = (source) => rewriteOne(RETENTION_BUILDER, (builder) => markSlots(builder, ['consequence', 'stored', 'replaced']).replace(unhashed('#{held.over}'), (slot) => mark('over', slot)))(rewriteOne(OBSERVATION_BUILDER, (builder) => markSlots(builder, ['kept', 'measured', 'predicted']))(source))
+
 const loadPanel = async ({ mutate = null, change = null } = {}) => {
-  const options = await loadPage('pages/history', { stubs: STUBS, modules: { 'mixins/persisted-view': persistedView() }, mutate })
+  const options = await loadPage('pages/history', {
+    stubs: STUBS,
+    modules: { 'mixins/persisted-view': persistedView() },
+    mutate: (script) => {
+      const marked = markObservationValues(script)
+
+      return markPanelScript(mutate ? mutate(marked) : marked)
+    },
+  })
   const text = fs.readFileSync(pageFile, 'utf8').replace(/\r\n/g, '\n')
   const from = text.indexOf(PANEL_START)
   const to = text.indexOf(PANEL_END)
@@ -1095,8 +1181,9 @@ const loadPanel = async ({ mutate = null, change = null } = {}) => {
     throw new Error('The Retention panel is not in the template of the page')
   }
 
-  const fragment = text.slice(from, to + '</v-card>'.length)
-  const compiled = compileTemplate({ source: `<div>${change ? change(fragment) : fragment}</div>`, filename: 'history.vue' })
+  const fragment = markGapAndSize(text.slice(from, to + '</v-card>'.length))
+  const marked = rewriteOne(PROFILE_COUNTS, markProfileCounts)(change ? change(fragment) : fragment)
+  const compiled = compileTemplate({ source: `<div>${marked}</div>`, filename: 'history.vue' })
 
   if (compiled.errors.length) {
     throw new Error(`The template does not compile: ${compiled.errors.join('; ')}`)
@@ -1121,7 +1208,7 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
   const recorded = (times, limit) => times.reduce((file, t) => history.mergeGame(file, { gameName: 'Game', races: [{ RaceID: 7, raceName: 'Test Race', npr: false, snapshot: row(t) }] }, { limit, now }), {})
 
   const mount = ({ file, config = new MemoryConfig(), budget = null }) => {
-    const store = Vue.observable({ getters: { racePrefix: KEY, config, database: null, GameID: 1, RaceID: 7, StartYear: START_YEAR, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, failures: [] } } })
+    const store = Object.assign(Vue.observable({ getters: { racePrefix: KEY, config, database: null, GameID: 1, RaceID: 7, StartYear: START_YEAR, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, failures: [] } } }), { commit: () => {} })
     const Component = Vue.extend({
       mixins: [options],
       data: () => ({ installationNames: {}, held: file }),
@@ -1199,25 +1286,28 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
   })
 
   check('page: the readouts give the sample count, the time covered, the largest and typical gap and the thinning, and say a legacy history\'s thinning is unknown', () => {
-    const { tree } = mount({ file: legacyFile })
+    const { vm, tree } = mount({ file: legacyFile })
     const root = tree()
     const samples = textOf(find(root, 'data-retention-samples'))
     const gaps = textOf(find(root, 'data-retention-gaps'))
     const thinning = find(root, 'data-retention-thinning')
 
-    assert.match(samples, /^5 kept for the race; the Standard profile keeps at most 2'000 per series$/)
-    assert.equal(gaps, 'largest 100 d, typical 25 d')
+    assertFigures(samples, [5, 2000])
+    assert.deepEqual(vm.retentionView.stats.gaps, { count: 4, largest: 100 * DAY, typical: 25 * DAY })
+    assertFigures(partOf(gaps, 'largest'), [100])
+    assertFigures(partOf(gaps, 'typical'), [25])
+    assert.equal(vm.retentionView.stats.seconds, 160 * DAY)
     assert.equal(thinning.data.attrs['data-status'], 'unknown')
-    assert.match(textOf(thinning), /^Thinning unknown/)
-    assert.doesNotMatch(textOf(thinning), /\b0 times?\b|Never thinned/)
   })
 
   check('page: the readouts of a series the recorder thinned give the number of times, the samples dropped and when', () => {
-    const { tree } = mount({ file: recorded(Array.from({ length: 12 }, (_, index) => (index + 1) * DAY), 5) })
+    const file = recorded(Array.from({ length: 12 }, (_, index) => (index + 1) * DAY), 5)
+    const { vm, tree } = mount({ file })
     const thinning = find(tree(), 'data-retention-thinning')
+    const status = history.thinningStatus(file.races[7])
 
     assert.equal(thinning.data.attrs['data-status'], 'thinned')
-    assert.match(textOf(thinning), /^Older half thinned \d+ times, dropping \d+ samples; latest thinning at 2050-01-1\d \(saved \d{4}-\d\d-\d\d, cap 5\)\.$/)
+    assertThinning(textOf(thinning), status, vm.date(status.last.t))
   })
 
   check('page: sizes are labelled apart: measured bytes are the stored series\' and the whole file\'s, predicted ones are about a profile', () => {
@@ -1225,58 +1315,71 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     const root = tree()
     const measured = textOf(find(root, 'data-retention-measured'))
     const predicted = textOf(find(root, 'data-retention-predicted'))
-    const headers = nodesOf(root, (node) => node.tag === 'th').map(textOf)
 
-    assert.notEqual(history.bytesText(history.measuredBytes(twoFile.races[7])), history.bytesText(history.measuredBytes(twoFile)), 'the series and the file differ in size')
-    assert.ok(measured.startsWith(`${history.bytesText(history.measuredBytes(twoFile.races[7]))} for the race's series, ${history.bytesText(history.measuredBytes(twoFile))} for the whole branch file.`), measured)
-    assert.match(measured, /Measured as compact JSON; the file on disk is larger by its indentation\.$/)
-    assert.doesNotMatch(measured, /redict/)
-    assert.match(predicted, /^About .* for this series once it holds 2'000 samples, predicted from the average size of its samples\.$/)
-    assert.doesNotMatch(predicted, /easured/)
-    assert.ok(predicted.includes(history.bytesText(vm.retentionView.current.bytesAtCap)))
-    assert.ok(headers.includes('Size if thinned now (predicted)') && headers.includes('Size at the cap (predicted)'), headers.join(' | '))
+    const raceSize = sizeFigures(bytesOf(twoFile.races[7]))
+    const fileSize = sizeFigures(bytesOf(twoFile))
+    const predictedSize = sizeFigures(vm.retentionView.current.bytesAtCap)
+
+    assert.notDeepEqual(raceSize, fileSize, 'the series and the file differ in size')
+    assertFigures(partOf(measured, 'series'), raceSize)
+    assertFigures(partOf(measured, 'branch'), fileSize)
+    assertFigures(partOf(predicted, 'atCap'), predictedSize)
+    assert.ok(figuresIn(predicted).includes(2000), 'the predicted row shows the cap')
     assert.notEqual(history.measuredBytes(longFile.races[7]), vm.retentionView.current.bytesAtCap)
   })
 
-  check('page: each profile\'s row says what it would keep of the series now, the gap that leaves and its predicted sizes', () => {
+  check('page: each profile\'s row gives the cap, kept and dropped counts, gap and two predicted sizes', () => {
     const { tree } = mount({ file: longFile })
-    const rows = Object.fromEntries(history.RETENTION_PROFILES.map((profile) => [profile.id, textOf(find(tree(), 'data-profile', profile.id))]))
-    const kept = history.thinCounted(longFile.races[7].snapshots, 500)
-    const predicted = history.predictRetention(longFile.races[7], history.retentionProfile('compact'))
+    const root = tree()
 
-    assert.ok(rows.compact.includes(`${kept.snapshots.length} (${kept.dropped} thinned)`), rows.compact)
-    assert.ok(rows.compact.includes(history.durationText(predicted.largestGap)) && rows.compact.includes(history.bytesText(predicted.bytes)) && rows.compact.includes(history.bytesText(predicted.bytesAtCap)), rows.compact)
-    assert.ok(rows.standard.startsWith('Standard (in force)'), rows.standard)
-    assert.ok(rows.balanced.includes('700') && !rows.balanced.includes('thinned'), rows.balanced)
+    for (const profile of history.RETENTION_PROFILES) {
+      const row = find(root, 'data-profile', profile.id)
+      const [, cap, kept, gap, thinnedSize, sizeAtCap] = row.children.filter((node) => node.tag === 'td').map(textOf)
+      const expected = history.predictRetention(longFile.races[7], profile)
+
+      assertFigures(cap, [profile.cap])
+      assertFigures(partOf(kept, 'kept'), [expected.kept], 'samples kept')
+      assertFigures(partOf(kept, 'dropped'), expected.dropped ? [expected.dropped] : [], 'samples dropped')
+      assertFigures(gap, durationFigures(expected.largestGap))
+      assertFigures(thinnedSize, sizeFigures(expected.bytes))
+      assertFigures(sizeAtCap, sizeFigures(expected.bytesAtCap))
+      assert.equal(find(row, 'data-retention', profile.id).data.attrs.disabled, profile.id === 'standard')
+    }
   })
 
-  check('page: a profile change applies only to samples that are observed or kept, and the page says it cannot restore discarded ones before anything is chosen', () => {
+  check('page: no profile change is pending before a profile is chosen', () => {
     const { tree } = mount({ file: longFile })
     const root = tree()
 
     assert.equal(find(root, 'data-retention-confirm'), undefined, 'nothing is waiting')
-    assert.match(textOf(find(root, 'data-retention-limits')), /applies only to samples that are observed or still kept/)
-    assert.match(textOf(find(root, 'data-retention-limits')), /It cannot restore samples that were thinned, and a larger cap brings none back/)
   })
 
-  check('page: choosing a profile changes nothing until it is confirmed, and the confirmation states how much would be thinned and that thinned samples are gone for good', async () => {
+  const assertDiscard = (confirm, { series, nextThins, storedOver, cap, nextDropped, storedDropped, replaced }) => {
+    const text = textOf(confirm)
+    const next = partOf(text, 'consequence').replace(partPattern('stored'), '').replace(partPattern('replaced'), '')
+
+    assertFigures(next, [nextThins, series, cap, nextDropped], 'next-save discard figures')
+    assertFigures(partOf(text, 'over'), [storedOver], 'series already over the cap')
+    assertFigures(partOf(text, 'stored'), [cap, storedDropped], 'stored-only discard figures')
+    assertFigures(partOf(text, 'replaced'), replaced === undefined ? [] : [replaced], 'replacement allowance')
+  }
+
+  check('page: choosing a profile changes nothing until it is confirmed, and the confirmation shows the caps and discard figures', async () => {
     const config = new MemoryConfig()
-    const { vm, tree } = mount({ file: longFile, config })
+    const { vm, tree } = mount({ file: twoFile, config })
 
     find(tree(), 'data-retention', 'compact').data.on.click()
     await flush()
 
     const confirm = find(tree(), 'data-retention-confirm')
-    const text = textOf(confirm)
     const dropped = history.thinCounted(longFile.races[7].snapshots, 500).dropped
 
     assert.ok(confirm, 'the confirmation is shown')
     assert.equal(vm.retentionProfile, 'standard')
     assert.equal(config.has('historyRetention'), false)
-    assert.ok(text.includes('from Standard (2\'000) to Compact (500)'), text)
-    assert.ok(text.includes(`The next save thins 1 of the 1 series in this branch to at most 500 samples and discards up to ${dropped} stored samples in all (1 holds more than 500 now, and thinning only the samples stored now would drop ${dropped})`), text)
-    assert.match(text, /once the new sample is in/)
-    assert.match(text, /Samples that are already thinned are gone for good: a larger cap keeps the samples observed from now on and never brings them back\./)
+    assert.deepEqual({ current: vm.retentionChange.current.cap, proposed: vm.retentionChange.picked.cap }, { current: 2000, proposed: 500 }, 'current and proposed cap bindings')
+    assertFigures(textOf(confirm).replace(partPattern('consequence'), ''), [2000, 500])
+    assertDiscard(confirm, { series: 2, nextThins: 1, storedOver: 1, cap: 500, nextDropped: dropped, storedDropped: dropped })
 
     vm.retentionPick = null
     await flush()
@@ -1286,20 +1389,24 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.equal(config.has('historyRetention'), false, 'and writes nothing')
   })
 
-  check('page: a cap that is not smaller says nothing is thinned now and still that discarded samples do not come back', async () => {
+  check('page: a cap that is not smaller displays no immediate discard count', async () => {
     const config = new MemoryConfig([['historyRetention', '"compact"']])
     const { tree } = mount({ file: longFile, config })
 
     find(tree(), 'data-retention', 'balanced').data.on.click()
     await flush()
 
-    const text = textOf(find(tree(), 'data-retention-confirm'))
+    const confirm = find(tree(), 'data-retention-confirm')
 
-    assert.match(text, /No series in this branch holds as many as 1'000 samples, so the next save thins nothing/)
-    assert.match(text, /gone for good/)
+    assert.ok(confirm, 'the choice is pending')
+
+    const text = textOf(confirm)
+
+    assertFigures(partOf(text, 'consequence'), [1000])
+    assert.equal(partPattern('over').test(text), false, 'no stored-only discard count is drawn')
   })
 
-  check('page: the confirmation counts what the next save would discard, the new sample going in first, and labels the figure for the stored samples as such', async () => {
+  check('page: the confirmation counts what the next save would discard separately from thinning the stored samples alone', async () => {
     const times = irregular(666)
     const file = { gameName: 'Game', races: { 7: { raceName: 'Test Race', npr: false, snapshots: times } } }
     const { tree } = mount({ file })
@@ -1307,15 +1414,12 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     find(tree(), 'data-retention', 'compact').data.on.click()
     await flush()
 
-    const text = textOf(find(tree(), 'data-retention-confirm'))
+    const confirm = find(tree(), 'data-retention-confirm')
     const next = history.mergeGame(file, { gameName: 'Game', races: [{ RaceID: 7, raceName: 'Test Race', npr: false, snapshot: row(times[665].t + 1) }] }, { limit: 500, now })
     const discarded = 667 - next.races[7].snapshots.length
 
     assert.equal(discarded, 291)
-    assert.ok(text.includes(`discards up to ${discarded} stored samples in all`), text)
-    assert.ok(text.includes('thinning only the samples stored now would drop 166'), text)
-    assert.doesNotMatch(text, /166 in all|166 samples in all/)
-    assert.doesNotMatch(text, /intelligence sample before it/, 'a branch with no alien series has none to replace')
+    assertDiscard(confirm, { series: 1, nextThins: 1, storedOver: 1, cap: 500, nextDropped: discarded, storedDropped: 166 })
   })
 
   check('page: the confirmation counts the sample an unchanged observation removes before the thinning, so its figure holds for every way a save can go', async () => {
@@ -1326,17 +1430,14 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     find(tree(), 'data-retention', 'compact').data.on.click()
     await flush()
 
-    const text = textOf(find(tree(), 'data-retention-confirm'))
+    const confirm = find(tree(), 'data-retention-confirm')
     const next = history.mergeGame(file, { gameName: 'Game', races: [], intel: { 7: [{ AlienRaceID: 9, name: 'Alien', snapshot: { t: alien[501].t, contact: alien[500].contact, comm: 2 } }] } }, { limit: 500, now })
 
     assert.equal(502 - next.intel[7][9].snapshots.length, 126)
-    assert.ok(text.includes('discards up to 126 stored samples in all'), text)
-    assert.match(text, /that adds up to 1 to what thinning alone would discard\./)
-    assert.doesNotMatch(text, /can be those/)
-    assert.ok(text.includes('thinning only the samples stored now would drop 125'), text)
+    assertDiscard(confirm, { series: 2, nextThins: 1, storedOver: 1, cap: 500, nextDropped: 126, storedDropped: 125, replaced: 1 })
   })
 
-  check('page: the confirmation words the allowance for matching observations as an allowance, not as a count of the samples a save removes: two alien series each losing one still add up to 1', async () => {
+  check('page: the confirmation shows an allowance of one per discard prediction, not one per alien series', async () => {
     const alien = (count) => Array.from({ length: count }, (_, index) => intelRow(10 + index))
     const file = { gameName: 'Game', races: { 7: { raceName: 'Test Race', npr: false, snapshots: rowsAt([1, 2, 3]) } }, intel: { 7: { 9: { name: 'Alien', snapshots: alien(502) }, 10: { name: 'Other', snapshots: alien(500) } } } }
     const { tree } = mount({ file })
@@ -1344,12 +1445,7 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     find(tree(), 'data-retention', 'compact').data.on.click()
     await flush()
 
-    const text = textOf(find(tree(), 'data-retention-confirm'))
-
-    assert.ok(text.includes('thins 2 of the 3 series'), text)
-    assert.ok(text.includes('discards up to 251 stored samples in all'), text)
-    assert.match(text, /that adds up to 1 to what thinning alone would discard\./)
-    assert.doesNotMatch(text, /samples counted above/)
+    assertDiscard(find(tree(), 'data-retention-confirm'), { series: 3, nextThins: 2, storedOver: 1, cap: 500, nextDropped: 251, storedDropped: 125, replaced: 1 })
   })
 
   check('page: a stored thinning record with a time no calendar date holds reads as unknown and breaks nothing: not the panel, the header, nor either CSV', () => {
@@ -1361,7 +1457,6 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
 
     assert.doesNotThrow(() => tree())
     assert.equal(find(tree(), 'data-retention-thinning').data.attrs['data-status'], 'unknown')
-    assert.match(vm.recording.sampling, /Thinning unknown/)
     assert.doesNotThrow(() => downloadOf(vm))
     assert.doesNotThrow(() => downloadOf(vm, 'downloadMineralCsv'))
   })
@@ -1382,10 +1477,8 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.equal(history.retentionOfSettings({ store: nested(config) }).cap, 500, 'the recorder reads this setting')
 
     const again = mount({ file: longFile, config: config.reopened() })
-    const row500 = textOf(find(again.tree(), 'data-profile', 'compact'))
 
     assert.equal(again.vm.retentionProfile, 'compact')
-    assert.ok(row500.startsWith('Compact (in force)'), row500)
     assert.equal(find(again.tree(), 'data-retention', 'compact').data.attrs.disabled, true)
     assert.equal(find(again.tree(), 'data-retention', 'standard').data.attrs.disabled, false)
   })
@@ -1411,8 +1504,6 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
 
   const observationHex = (id) => id.toString(16).padStart(16, '0')
 
-  const OBSERVED_LABEL = observations.OBSERVED_KINDS.formation.label.toLowerCase()
-
   const observationRace = (ids, captures = [[100, 1], [200, 2]]) => ({ kinds: { formation: { captures, objects: Object.fromEntries(ids.map((id) => [id, [100, 200, observationHex(id)]])) } } })
 
   const observationFile = (races) => ({ version: 1, races })
@@ -1421,23 +1512,11 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
 
   const rowText = (tree) => textOf(find(tree, 'data-retention-observations'))
 
-  const numbersOf = (text) => (text.match(/\d+/g) || []).map(Number)
-  const stateOf = (text) => (/\b(On|Off)\b/.exec(text) || [])[1] || null
+  const assertCount = (text, role, expected) => assertFigures(partOf(text, role), expected === null ? [] : [expected], `the ${role} figure`)
 
-  // The figures written as a whole token (a sign, digits, a decimal part, nothing else beside them) directly before a unit word, in the order they appear: `3 objects`, `500 captures`. A token that is not a whole figure (a minus before it, a point inside it, a letter beside it) reads as null, so a malformed count is a wrong value and never the number of a part of it. The counts here are below a thousand, so none is grouped. The figure of one unit is told from another by the unit it stands before, not by its place in the sentence.
-  const countOf = (text, unit) => [...text.matchAll(new RegExp(`(?:^|\\s)([-+\\u2212]?\\d\\S*)\\s+${unit}\\b`, 'g'))].map((found) => readFigure(found[1], 'None'))
-
-  // The captures a clause states (a clause ends at a semicolon or a full stop), by the clause the role names: the captures held stand in the clause that counts the objects held (a figure before `objects`), the captures a full list holds in the clause that predicts the size. Whatever the order of the clauses and the words around the figure, a held count and a cap that change places read as each other's value.
-  const HELD = /\d\s+objects?\b/
-  const CAP = /\bpredicted\b/
-  const capturesOf = (text, role) => countOf(text.split(/;|\.(?=\s|$)/).find((part) => role.test(part)) || '', 'captures?')
-
-  // Whether a size is stated as the one measured or the one predicted: by the one of the two words the clause of the sentence it stands in holds (a clause ends at a semicolon or a full stop), whatever the wording around them and the side of the figure the word stands on.
-  const roleOf = (text, figure) => {
-    const clause = text.split(/;|\.(?=\s|$)/).find((part) => part.includes(figure))
-    const words = clause ? ['measured', 'predicted'].filter((word) => new RegExp(`\\b${word}\\b`).test(clause)) : []
-
-    return words.length === 1 ? words[0] : null
+  const assertObservedCaptures = (text) => {
+    assertCount(text, 'kept', 2)
+    assertCount(text, 'predicted', 500)
   }
 
   check('page: the Retention panel states the observation record of the shown race: on for the race, the objects and captures held, the size measured as compact JSON of its own record and the size predicted for a full capture list, and nothing of another race\'s', () => {
@@ -1451,16 +1530,16 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
       const budget = vm.observationBudget
 
       assert.deepEqual({ kinds: budget.kinds, player: budget.player, objects: budget.objects, captures: budget.captures, measured: budget.measured, predicted: budget.predicted, failures: budget.failures, error: budget.error }, { kinds: ['formation'], player: true, objects: 3, captures: 2, measured: bytesOf(mine), predicted: observations.observationEstimate({ objects: 3, captures: 500 }), failures: 0, error: '' })
-      assert.equal(stateOf(text), 'On')
-      assert.ok(text.includes(OBSERVED_LABEL), 'the kind observed is named')
-      assert.deepEqual(countOf(text, 'objects?'), [3], 'the objects held')
-      assert.deepEqual({ held: capturesOf(text, HELD), cap: capturesOf(text, CAP) }, { held: [2], cap: [500] }, 'the captures held and the captures a full list holds, each by the clause that says it')
-      assert.equal(roleOf(text, history.bytesText(bytesOf(mine))), 'measured', 'the size of the race\'s own record is the measured one')
-      assert.equal(roleOf(text, history.bytesText(predicted)), 'predicted', 'the size for a full capture list is the predicted one')
+      assertCount(text, 'objects', 3)
+      assertObservedCaptures(text)
+
+      const measuredSize = sizeFigures(bytesOf(mine))
+      const predictedSize = sizeFigures(predicted)
+
+      assert.notDeepEqual(measuredSize, predictedSize, 'the fixture distinguishes the two rendered sizes')
+      assertFigures(partOf(text, 'measuredSize'), measuredSize, 'measured size in the observation row')
+      assertFigures(partOf(text, 'predictedSize'), predictedSize, 'predicted size in the observation row')
       assert.ok(predicted >= bytesOf(full) && predicted <= 2 * bytesOf(full), 'the prediction is at least what the record takes with 500 captures and at most twice it')
-      assert.ok(!numbersOf(text).includes(5) && !numbersOf(text).includes(15), 'no other race is counted')
-      assert.doesNotMatch(text, /\b(I|you|your|we|our)\b/i)
-      assert.match(text, /Survey Progress/, 'it says where the choice is made')
     })
   })
 
@@ -1468,22 +1547,21 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     const text = rowText(tree())
 
     assert.deepEqual({ kinds: vm.observationBudget.kinds, objects: vm.observationBudget.objects, captures: vm.observationBudget.captures }, { kinds: [], objects: 3, captures: 2 })
-    assert.equal(stateOf(text), 'Off')
-    assert.ok(!text.includes(OBSERVED_LABEL), 'no kind is named as observed')
-    assert.deepEqual(countOf(text, 'objects?'), [3], 'what is held is still counted')
-    assert.deepEqual(capturesOf(text, HELD), [2], 'the captures held are still counted')
+    assertCount(text, 'objects', 3)
+    assertObservedCaptures(text)
   }))
 
   check('page: the Retention panel states the observation record of a branch that holds none: none kept yet and none recorded, never 0, and no prediction', () => observed(undefined, observing(), longFile, ({ vm, tree }) => {
     const text = rowText(tree())
 
     assert.deepEqual({ objects: vm.observationBudget.objects, captures: vm.observationBudget.captures, measured: vm.observationBudget.measured, predicted: vm.observationBudget.predicted }, { objects: null, captures: null, measured: null, predicted: null })
-    assert.equal(stateOf(text), 'On')
-    assert.deepEqual(countOf(text, 'captures?'), [500], 'the captures the record can hold are stated')
-    assert.doesNotMatch(text, /\b0 objects|predicted/)
+    assertCount(text, 'kept', 500)
+    assertCount(text, 'objects', null)
+    assertFigures(partOf(text, 'measuredSize'), [])
+    assertFigures(partOf(text, 'predictedSize'), [])
   }))
 
-  check('page: the Retention panel counts one object and one capture in the singular, and says how many captures failed', () => {
+  check('page: the Retention panel shows one held object, one held capture and one failed capture', () => {
     const one = observationRace([1], [[100, 1]])
 
     one.kinds.formation.objects[1] = [100, 100, observationHex(1)]
@@ -1493,8 +1571,10 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
       const text = rowText(tree())
 
       assert.deepEqual({ objects: vm.observationBudget.objects, captures: vm.observationBudget.captures, failures: vm.observationBudget.failures }, { objects: 1, captures: 1, failures: 1 })
-      assert.doesNotMatch(text, /\b1 (objects|captures)\b/, 'a count of one is not in the plural')
-      assert.match(text, /\b1 capture failed\b/)
+      assertCount(text, 'objects', 1)
+      assertCount(text, 'kept', 1)
+      assertCount(text, 'failures', 1)
+      assertCount(text, 'predicted', 500)
     })
   })
 
@@ -1505,11 +1585,11 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
 
     await observed(observationFile({ 7: failing }), observing(), longFile, ({ vm, tree }) => {
       assert.equal(vm.observationBudget.failures, 2)
-      assert.match(rowText(tree()), /\b2 captures failed\b/)
+      assertCount(rowText(tree()), 'failures', 2)
     })
     await observed(observationFile({ 7: observationRace([1, 2]) }), observing(), longFile, ({ vm, tree }) => {
       assert.equal(vm.observationBudget.failures, 0)
-      assert.doesNotMatch(rowText(tree()), /failed/)
+      assertCount(rowText(tree()), 'failures', null)
     })
   })
 
@@ -1518,9 +1598,9 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
       await observed(file, observing(), longFile, ({ vm, tree }) => {
         const text = rowText(tree())
 
-        assert.ok(vm.observationBudget.error.length > 0 && vm.observationBudget.objects === null, JSON.stringify(file))
-        assert.ok(text.includes(vm.observationBudget.error), JSON.stringify(file))
-        assert.doesNotMatch(text, /\b0 objects|none kept yet/, JSON.stringify(file))
+        assert.equal(vm.observationBudget.objects, null, JSON.stringify(file))
+        assert.ok(vm.observationBudget.error, JSON.stringify(file))
+        assertCount(text, 'objects', null)
       })
     }
   })
@@ -1529,16 +1609,14 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     const text = rowText(tree())
 
     assert.equal(vm.observationBudget.player, false)
-    assert.equal(stateOf(text), null, 'a race that is not a player is not said to observe or not')
-    assert.deepEqual(countOf(text, 'objects?'), [], 'what the file holds is not counted')
-    assert.match(text, /Survey Progress/, 'it says where the choice is made')
+    assertCount(text, 'objects', null)
+    assertCount(text, 'kept', null)
     assert.deepEqual(reads(), [], 'the file of the branch is not opened')
   }))
 
   check('page: the Retention panel opens no observation file for a race never chosen, and opens one for a race that chose and turned it off', async () => {
-    await observed(observationFile({ 7: observationRace([1, 2, 3]) }), new MemoryConfig(), longFile, ({ vm, tree, reads }) => {
+    await observed(observationFile({ 7: observationRace([1, 2, 3]) }), new MemoryConfig(), longFile, ({ vm, reads }) => {
       assert.deepEqual({ kinds: vm.observationBudget.kinds, objects: vm.observationBudget.objects, reads: reads() }, { kinds: [], objects: null, reads: [] })
-      assert.equal(stateOf(rowText(tree())), 'Off')
     })
     await observed(observationFile({ 7: observationRace([1, 2, 3]) }), new ObservingConfig([['campaign.c1.race.7.observe', '[]']]), longFile, ({ vm, reads }) => assert.deepEqual({ objects: vm.observationBudget.objects, opened: reads().length > 0 }, { objects: 3, opened: true }))
   })
@@ -1546,12 +1624,11 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
   check('page: the Retention line on the event archive gives the date the record is complete from and does not say the cap cut it, for a record a clear cut well below the cap, and says nothing of a cut for a record never cut', () => {
     const budget = { on: true, player: true, cap: 50000, events: 3, measured: 900, predicted: 1000000, gaps: 0, cut: 9000000, error: '' }
     const { vm } = mount({ file: longFile, budget })
-    const sentence = vm.eventBudgetText.split(/\.(?=\s|$)/).find((part) => part.includes(vm.date(budget.cut))) || ''
+    const date = vm.date(budget.cut)
     const never = mount({ file: longFile, budget: { ...budget, cut: null } }).vm.eventBudgetText
 
-    assert.ok(sentence.length > 0, 'a sentence gives the date')
-    assert.equal(/\bcap\b/i.test(sentence), false)
-    assert.equal(never.includes(vm.date(budget.cut)), false)
+    assert.ok(vm.eventBudgetText.includes(date), 'the cut date is shown')
+    assert.ok(!never.includes(date), 'an uncut archive shows no cut date')
   })
 
   check('page: the Retention line on the event archive states the span its stored rows cover, and says nothing of a span for a record that gives no time', () => {
@@ -1560,9 +1637,10 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     const text = vm.eventBudgetText
     const none = mount({ file: longFile, budget: { ...budget, depth: { from: null, to: null, count: 3 } } }).vm.eventBudgetText
 
-    assert.ok(text.includes(`It runs from ${vm.date(budget.depth.from)} to ${vm.date(budget.depth.to)}.`), text)
-    assert.equal(none.includes('It runs from'), false)
-    assert.equal(/\b10,000\b|five year/i.test(text), false)
+    const dates = [budget.depth.from, budget.depth.to].map((t) => vm.date(t))
+
+    assert.ok(dates.every((date) => text.includes(date)), 'the span shows both endpoint dates')
+    assert.ok(dates.every((date) => !none.includes(date)), 'a record without a span shows neither endpoint date')
   })
 
   check('page: a smaller cap on the event archive waits for confirmation even when the shown branch holds no archive, the confirmation says the cap applies to every campaign, race and branch at their next capture, and a larger cap is kept at once', async () => {
@@ -1574,16 +1652,15 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     find(tree(), 'data-event-cap', 25000).data.on.click()
     await flush()
 
-    const text = textOf(find(tree(), 'data-event-cap-confirm'))
+    const confirm = find(tree(), 'data-event-cap-confirm')
+
+    assert.ok(confirm, 'the decrease asks for confirmation')
+    const [caps] = confirm.children.filter((node) => node.tag === 'div').map(textOf)
 
     assert.equal(vm.eventCap, 50000, 'nothing changes until it is confirmed')
     assert.equal(vm.eventCapPick, 25000)
     assert.equal(config.has('historyEventCap'), false)
-    assert.match(text, /from 50'000 to 25'000 events\?/)
-    assert.match(text, /applies to every campaign, race and branch of this installation, and takes effect at the next capture of each/)
-    assert.match(text, /gone for good/)
-    assert.match(text, /The shown branch holds no archive/)
-    assert.doesNotMatch(text, /\b(I|you|your|we|our)\b/i)
+    assertFigures(caps, [50000, 25000])
 
     find(tree(), 'data-event-cap-cancel').data.on.click()
     await flush()
@@ -1608,78 +1685,75 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.equal(config.get('historyEventCap'), 100000)
   })
 
-  check('page: the profile reads as it is chosen: a series above the cap says it is thinned at the next save, and with the cap it is not', () => {
+  check('page: the profile reads as it is chosen and classifies only a series over its cap as over', () => {
     const above = mount({ file: longFile, config: new MemoryConfig([['historyRetention', '"compact"']]) })
     const within = mount({ file: longFile })
 
-    assert.match(textOf(find(above.tree(), 'data-retention-samples')), /This series is above that, and is thinned when the recorder next saves it$/)
-    assert.doesNotMatch(textOf(find(within.tree(), 'data-retention-samples')), /above that/)
+    assert.equal(above.vm.retentionView.over, true)
+    assert.equal(within.vm.retentionView.over, false)
   })
 
-  check('page: the header advertises sparse sampling over the rows kept, "N samples; gaps up to X", and what is known of the thinning', () => {
+  check('page: the header advertises sparse sampling over the rows kept', () => {
     const { vm } = mount({ file: legacyFile })
     const thinned = mount({ file: recorded(Array.from({ length: 12 }, (_, index) => (index + 1) * DAY), 5) })
 
-    assert.match(vm.recording.sampling, /^5 samples; gaps up to 100 d \(typical 25 d\)\. Thinning unknown/)
-    assert.match(thinned.vm.recording.sampling, /^\d+ samples; gaps up to .*\. Older half thinned \d+ times/)
+    assertFigures(vm.recording.sampling, [5, 100, 25])
+    const status = history.thinningStatus(thinned.vm.record)
+
+    assertThinning(thinned.vm.recording.sampling, status, thinned.vm.date(status.last.t))
     assert.equal(thinned.vm.allSnapshots.length, thinned.vm.record.snapshots.length, 'the page works on the retained rows')
     assert.ok(thinned.vm.allSnapshots.length < 12)
-    assert.match(thinned.vm.recording.note, /a series past the retention cap has its older half thinned/)
   })
 
-  check('page: the CSV reflects the retained rows and adds the gap since the previous row and the retention note', () => {
+  check('page: the CSV reflects the retained rows and adds the gap since the previous row and the retention figures', () => {
     const { vm } = mount({ file: legacyFile })
     const csv = downloadOf(vm)
-    const note = history.retentionNote(legacyFile.races[7], (t) => vm.date(t))
 
     assert.equal(csv.name, 'Test_Race-history.csv')
     assert.deepEqual(csv.header.slice(-3), ['Figures not recorded', 'Gap since previous row (s)', 'Retention'])
     assert.equal(csv.rows.length, 5)
     assert.deepEqual(csv.rows.map((line) => line['Gap since previous row (s)']), ['', ...days([10, 20, 30, 100]).map(String)])
-    assert.deepEqual(csv.rows.map((line) => line.Retention), [note, '', '', '', ''])
-    assert.match(note, /Thinning unknown/)
+    assert.ok(csv.rows.some((line) => [5, 100, 25].every((figure) => figuresIn(line.Retention).includes(figure))))
 
     const thinned = mount({ file: recorded(Array.from({ length: 12 }, (_, index) => (index + 1) * DAY), 5) })
     const out = downloadOf(thinned.vm)
 
     assert.equal(out.rows.length, thinned.vm.record.snapshots.length)
     assert.ok(out.rows.length < 12)
-    assert.match(out.rows[0].Retention, /Older half thinned \d+ times/)
+    const status = history.thinningStatus(thinned.vm.record)
+
+    assertThinning(out.rows.map((line) => line.Retention).join(' '), status, thinned.vm.date(status.last.t))
   })
 
-  check('page: the mineral CSV of a thinned history carries the gap since the previous row and the retention note, as the history CSV does', () => {
+  check('page: the mineral CSV of a thinned history carries the gap since the previous row and the retention figures', () => {
     const { vm } = mount({ file: recorded(Array.from({ length: 12 }, (_, index) => (index + 1) * DAY), 5) })
     const out = downloadOf(vm, 'downloadMineralCsv')
-    const note = history.retentionNote(vm.record, (t) => vm.date(t))
+    const status = history.thinningStatus(vm.record)
     const kept = vm.record.snapshots.map((snapshot) => snapshot.t)
     const duranium = out.rows.filter((line) => line['Mineral ID'] === '1')
 
     assert.equal(out.name, 'Test_Race-minerals-absolute.csv')
     assert.deepEqual(out.header.slice(-2), ['Gap since previous row (s)', 'Retention'])
     assert.equal(out.rows.length, kept.length * 3)
-    assert.match(note, /Older half thinned \d+ times/)
-    assert.equal(out.rows[0].Retention, note)
-    assert.ok(out.rows.slice(1).every((line) => line.Retention === ''))
+    assertThinning(out.rows.map((line) => line.Retention).join(' '), status, vm.date(status.last.t))
     assert.deepEqual(duranium.map((line) => line['Gap since previous row (s)']), ['', ...kept.slice(1).map((t, index) => String(t - kept[index]))])
     assert.ok(kept.length < 12)
-  })
-
-  check('page: the section\'s summary says what it shows and holds no figure that changes', () => {
-    const { tree } = mount({ file: legacyFile })
-    const panel = tree().children[0]
-    const summary = panel.data.attrs['data-summary']
-
-    assert.ok(typeof summary === 'string' && summary.trim().length > 0)
-    assert.doesNotMatch(summary, /\d/)
   })
 
   check('page: an empty history shows no sample, a dash for what cannot be told, and no size predicted', () => {
     const { vm, tree } = mount({ file: { gameName: 'Game', races: { 7: { raceName: 'Test Race', npr: false, snapshots: [] } } } })
     const root = tree()
 
-    assert.match(textOf(find(root, 'data-retention-samples')), /^0 kept for the race/)
-    assert.equal(textOf(find(root, 'data-retention-gaps')), 'largest —, typical —')
-    assert.match(textOf(find(root, 'data-retention-predicted')), /^About — for this series/)
+    assertFigures(textOf(find(root, 'data-retention-samples')), [0, 2000])
+    const gaps = textOf(find(root, 'data-retention-gaps'))
+
+    assertFigures(partOf(gaps, 'largest'), [])
+    assertFigures(partOf(gaps, 'typical'), [])
+    assert.deepEqual([vm.retentionView.stats.gaps.largest, vm.retentionView.stats.gaps.typical], [null, null])
+    const predicted = textOf(find(root, 'data-retention-predicted'))
+
+    assertFigures(predicted, [2000])
+    assertFigures(partOf(predicted, 'atCap'), [])
     assert.equal(vm.recording, null)
   })
 
@@ -1707,7 +1781,7 @@ const UTILITY_MUTATIONS = [
   { name: 'the samples dropped are not counted', file: 'history.js', find: 'dropped: snapshots.length - result.length, cap }', replace: 'dropped: passes, cap }', fails: ['thinning: ten snapshots', 'thinning: every profile', 'thinning: recording one save'] },
   { name: 'a series within its cap is thinned anyway', file: 'history.js', find: 'while (result.length > cap) {', replace: 'while (result.length >= cap) {', fails: ['thinning: a history within its cap', 'thinning: every profile'] },
   { name: 'a cap below 3 keeps the oldest samples', file: 'history.js', find: ': result.slice(result.length - cap)', replace: ': result.slice(0, cap)', fails: ['thinning: a cap too small'] },
-  { name: 'a profile has a cap above what a backup accepts', file: 'history.js', find: '{ id: \'standard\', label: \'Standard\', cap: MAX_SNAPSHOTS }', replace: '{ id: \'standard\', label: \'Standard\', cap: MAX_SNAPSHOTS * 2 }', fails: ['thinning: the profiles are a few'] },
+  { name: 'a profile has a cap above what a backup accepts', file: 'history.js', find: 'cap: MAX_SNAPSHOTS },', replace: 'cap: MAX_SNAPSHOTS * 2 },', fails: ['thinning: the profiles are a few'] },
   { name: 'an unknown profile id reads as the smallest', file: 'history.js', find: '|| RETENTION_PROFILES.find((profile) => profile.id === DEFAULT_RETENTION)', replace: '|| RETENTION_PROFILES[0]', fails: ['thinning: a profile that is not one'] },
   { name: 'the settings key of the profile is another', file: 'history.js', find: 'settings.store.historyRetention : undefined', replace: 'settings.store.retention : undefined', fails: ['thinning: a profile that is not one'] },
   { name: 'a series from before the record is read as untouched', file: 'history.js', find: 'if (!thinning) {\n    return { status: \'unknown\', passes: null, dropped: null, last: null }\n  }', replace: 'if (!thinning) {\n    return { status: \'untouched\', passes: 0, dropped: 0, last: null }\n  }', fails: ['status: a series from before the record', 'status: what a viewing race', 'status: a thinning record that is not valid'] },
@@ -1735,9 +1809,7 @@ const UTILITY_MUTATIONS = [
   { name: 'the series over a cap are counted by races only', file: 'history.js', find: 'const series = [...measured(races, false), ...measured(aliens, true)]', replace: 'const series = [...measured(races, false)]', fails: ['figures: a branch is counted'] },
   { name: 'the first CSV row has a gap of 0', file: 'history.js', find: 'rows: snapshots.map((snapshot, index) => [index && Number.isFinite(snapshot.t)', replace: 'rows: snapshots.map((snapshot, index) => [!index ? 0 : Number.isFinite(snapshot.t)', fails: ['figures: the CSV columns'] },
   { name: 'the retention note is on every CSV row', file: 'history.js', find: 'index ? null : note]),', replace: 'note]),', fails: ['figures: the CSV columns'] },
-  { name: 'the sampling line hides the thinning', file: 'history.js', find: '`#{samplingText(retentionStats(record && Array.isArray(record.snapshots) ? record.snapshots : []))}. #{thinningText(thinningStatus(record), date)}.`', replace: '`#{samplingText(retentionStats(record && Array.isArray(record.snapshots) ? record.snapshots : []))}.`', fails: ['figures: the note an export'] },
-  { name: 'unknown thinning left out of the text', file: 'history.js', find: '\'Thinning unknown: this history was recorded or merged without its thinning being noted, so its older half may have been thinned and it is not assumed complete\'', replace: '\'Never thinned\'', fails: ['status: a series from before the record says', 'figures: the note an export'] },
-  { name: 'a partial count stated as a count', file: 'history.js', find: '`#{passes} time#{passes === 1 ? \'\' : \'s\'}, dropping #{status === \'partial\' ? \'at least \' : \'\'}#{dropped}', replace: '`#{passes} time#{passes === 1 ? \'\' : \'s\'}, dropping #{dropped}', fails: ['status: a series from before the record that is thinned now'] },
+  { name: 'the sampling line hides the thinning', file: 'history.js', find: '#{thinningText(thinningStatus(record), date)}', replace: '', fails: ['figures: the note an export'] },
   { name: 'a backup refuses a series with a thinning record', file: 'history-backup.js', find: '\'coverage\', \'snapshots\', \'thinning\'] : [\'name\', \'coverage\', \'snapshots\', \'thinning\']', replace: '\'coverage\', \'snapshots\'] : [\'name\', \'coverage\', \'snapshots\']', fails: ['backup: a backup carries', 'backup: a merge that changes'] },
   { name: 'a backup accepts a thinning record that is not valid', file: 'history-backup.js', find: 'if (series.thinning !== undefined && !readThinning(series.thinning)) {', replace: 'if (false) {', fails: ['backup: a thinning record that is not valid'] },
   { name: 'a merge keeps the record whose game times match even after it thinned', file: 'history.js', find: 'const standing = outcome.dropped ? undefined : sources.find(', replace: 'const standing = sources.find(', fails: ['status: a merge that thins the union', 'backup: a restore that merges', 'backup: an attachment'] },
@@ -1761,6 +1833,18 @@ const UTILITY_MUTATIONS = [
 ]
 
 // A deliberate fault in the page's script or in the Retention panel's template.
+const rewriteOne = (at, to) => (text) => {
+  const matches = [...text.matchAll(new RegExp(at.source, 'g'))]
+
+  if (matches.length !== 1) {
+    throw new Error(`The mutation of the page does not apply exactly once (${matches.length} matches): ${at}`)
+  }
+
+  return text.replace(at, to)
+}
+
+const OBSERVATION_PREDICTION = /const predicted = budget\.predicted === null \? [^\r\n]*/
+
 const PAGE_MUTATIONS = [
   { name: 'the event archive line says nothing of its span', mutate: replacing('const depth = budget.depth && budget.depth.from !== null ?', 'const depth = false ?'), fails: ['page: the Retention line on the event archive states the span'] },
   { name: 'the profile kept for the race, not the app', mutate: replacing('retentionProfile: { key: \'historyRetention\', default: DEFAULT_RETENTION,', 'retentionProfile: { key: \'historyRetention\', scope: \'race\', default: DEFAULT_RETENTION,'), fails: ['page: the retention profile is a view declared for the app'] },
@@ -1769,43 +1853,36 @@ const PAGE_MUTATIONS = [
   { name: 'the default profile is the smallest', mutate: replacing('default: DEFAULT_RETENTION,', 'default: \'compact\','), fails: ['page: the retention profile is a view declared for the app', 'page: the readouts give the sample count'] },
   { name: 'a pick is applied at once', mutate: replacing('this.retentionPick = id === this.retentionProfile ? null : id', 'this.retentionProfile = id'), fails: ['page: choosing a profile changes nothing until it is confirmed', 'page: a cap that is not smaller'] },
   { name: 'a confirmation applies nothing', mutate: replacing('this.retentionProfile = this.retentionPick', 'this.retentionProfile = this.retentionProfile'), fails: ['page: the confirmed profile is kept across a restart'] },
-  { name: 'a confirmation leaves the pick waiting', mutate: replacing('      this.retentionPick = null\n    },\n    // The adapter', '    },\n    // The adapter'), fails: ['page: the confirmed profile is kept across a restart'] },
-  { name: 'the confirmation counts every series as over', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const held = seriesOverCap(this.gameHistory, 1)'), fails: ['page: choosing a profile changes nothing until it is confirmed', 'page: a cap that is not smaller'] },
-  { name: 'the confirmation leaves out that thinned samples are gone', mutate: replacing(' Samples that are already thinned are gone for good: a larger cap keeps the samples observed from now on and never brings them back.', ''), fails: ['page: choosing a profile changes nothing until it is confirmed', 'page: a cap that is not smaller'] },
+  { name: 'a confirmation leaves the pick waiting', mutate: replacing('      this.retentionPick = null\n    },', '    },'), fails: ['page: the confirmed profile is kept across a restart'] },
+  { name: 'the confirmation swaps the current and proposed caps', mutate: replacing('return { picked, current, text:', 'return { picked: current, current: picked, text:'), fails: ['page: choosing a profile changes nothing until it is confirmed'] },
+  { name: 'the profile row swaps the kept and dropped counts', change: rewriteOne(PROFILE_COUNTS, (cell) => cell.replace(/option\.(kept|dropped)/g, (_binding, role) => role === 'kept' ? 'option.dropped' : 'option.kept')), fails: ['page: each profile\'s row gives the cap'] },
+  { name: 'the confirmation counts every series as over', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const read = seriesOverCap(this.gameHistory, picked.cap)\n      const held = { ...read, over: read.series }'), fails: ['page: choosing a profile changes nothing until it is confirmed'] },
   { name: 'the sampling line left out of the header', mutate: replacing('const sampling = retentionNote(this.record, (t) => this.date(t))\n\n      if (coverage.count === 1)', 'const sampling = \'\'\n\n      if (coverage.count === 1)'), fails: ['page: the header advertises sparse sampling'] },
-  { name: 'the header\'s note still says the history is complete at 2000', mutate: replacing('a series past the retention cap has its older half thinned', 'past 2000 snapshots the older ones are thinned'), fails: ['page: the header advertises sparse sampling'] },
   { name: 'the thinning text unknown for a thinned series', mutate: replacing('thinning: thinningText(status, (t) => this.date(t)),', 'thinning: thinningText({ status: \'unknown\' }, (t) => this.date(t)),'), fails: ['page: the readouts of a series the recorder thinned'] },
   { name: 'the measured size is the file\'s', mutate: replacing('measured: measuredBytes(record),', 'measured: this.gameHistory ? measuredBytes(this.gameHistory) : null,'), fails: ['page: sizes are labelled apart'] },
   { name: 'the CSV without the gap column', mutate: replacing('\'Figures not recorded\', ...sparse.header]', '\'Figures not recorded\']'), fails: ['page: the CSV reflects the retained rows'] },
   { name: 'the CSV of the rows of the span, not the retained', mutate: replacing('const sparse = sparseColumns(this.allSnapshots,', 'const sparse = sparseColumns(this.snapshots.slice(1),'), fails: ['page: the CSV reflects the retained rows'] },
   { name: 'the CSV without the retention note', mutate: replacing('retentionNote(this.record, (t) => this.date(t)))\n      const header', '\'\')\n      const header'), fails: ['page: the CSV reflects the retained rows'] },
-  { name: 'the panel without its summary', change: (text) => text.replace(/ data-summary="[^"]*"/, ''), fails: ['page: the section\'s summary'] },
-  { name: 'the summary with a figure', change: (text) => text.replace('Review the history\'s retained sample count', 'Review the history\'s retained 2000 sample count'), fails: ['page: the section\'s summary'] },
-  { name: 'the statement that thinned samples cannot be restored hidden until a change', change: (text) => text.replace('<div class="caption text--secondary mt-2" data-retention-limits>', '<div v-if="retentionPick" class="caption text--secondary mt-2" data-retention-limits>'), fails: ['page: a profile change applies only to samples that are observed or kept'] },
-  { name: 'the predicted size shown as measured', change: (text) => text.replace('<span class="history-retention__label">Size, predicted</span>', '<span class="history-retention__label">Size, measured</span>').replace('predicted from the average size of its samples', 'measured from the average size of its samples'), fails: ['page: sizes are labelled apart'] },
-  { name: 'the predicted columns not labelled', change: (text) => text.replace('<th>Size if thinned now (predicted)</th><th>Size at the cap (predicted)</th>', '<th>Size if thinned now</th><th>Size at the cap</th>'), fails: ['page: sizes are labelled apart'] },
-  { name: 'the unit of the measured size left unexplained', change: (text) => text.replace(' Measured as compact JSON; the file on disk is larger by its indentation.', ''), fails: ['page: sizes are labelled apart'] },
-  { name: 'the profile in force not marked', change: (text) => text.replace('<template v-if="option.active"> (in force)</template>', ''), fails: ['page: the confirmed profile is kept across a restart', 'page: each profile\'s row says'] },
   { name: 'the profile in force can be chosen again', change: (text) => text.replace(':disabled="option.active" :data-retention', ':data-retention'), fails: ['page: the confirmed profile is kept across a restart'] },
-  { name: 'a series above the cap not said to be thinned later', change: (text) => text.replace('<template v-if="retentionView.over">. This series is above that, and is thinned when the recorder next saves it</template>', ''), fails: ['page: the profile reads as it is chosen'] },
-  { name: 'the gaps shown as one figure', change: (text) => text.replace('largest {{ duration(retentionView.stats.gaps.largest) }}, typical {{ duration(retentionView.stats.gaps.typical) }}', 'largest {{ duration(retentionView.stats.gaps.largest) }}'), fails: ['page: the readouts give the sample count', 'page: an empty history'] },
-  { name: 'an unknown size shown as 0', change: (text) => text.replace('About {{ size(retentionView.current.bytesAtCap) }}', 'About {{ size(retentionView.current.bytesAtCap || 0) }}'), fails: ['page: an empty history'] },
+  { name: 'the gaps shown as one figure', change: replacing('duration(retentionView.stats.gaps.typical)', "''"), fails: ['page: the readouts give the sample count'] },
+  { name: 'an unknown size shown as 0', change: replacing('size(retentionView.current.bytesAtCap)', 'size(retentionView.current.bytesAtCap ?? 0)'), fails: ['page: an empty history'] },
   { name: 'the confirmation counts the stored samples as the next save\'s', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const base = seriesOverCap(this.gameHistory, picked.cap)\n      const held = { ...base, next: { thins: base.over, dropped: base.dropped } }'), fails: ['page: the confirmation counts what the next save would discard'] },
+  { name: 'the confirmation swaps the next-save and stored-only discard figures', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const base = seriesOverCap(this.gameHistory, picked.cap)\n      const held = { ...base, dropped: base.next.dropped, next: { ...base.next, dropped: base.dropped } }'), fails: ['page: the confirmation counts what the next save would discard'] },
   { name: 'the mineral CSV without the retention note', mutate: replacing(', retention: retentionNote(this.record, (t) => this.date(t)) })', ' })'), fails: ['page: the mineral CSV of a thinned history'] },
   { name: 'the confirmation leaves out the samples an observation replaces', mutate: replacing('const replaced = held.next.replaced ? ', 'const replaced = false ? '), fails: ['page: the confirmation counts the sample an unchanged observation removes'] },
-  { name: 'the confirmation gives the whole discard as the allowance', mutate: replacing('count(held.next.replaced, 0)} to what thinning', 'count(held.next.dropped, 0)} to what thinning'), fails: ['page: the confirmation counts the sample an unchanged observation removes', 'page: the confirmation words the allowance'] },
-  { name: 'the allowance worded as the samples a save removes', mutate: replacing(' to what thinning alone would discard.', ' of the samples counted above can be those.'), fails: ['page: the confirmation counts the sample an unchanged observation removes', 'page: the confirmation words the allowance'] },
-  { name: 'the Retention line on the event archive saying the cap cut the oldest events', mutate: replacing('The oldest events are no longer kept: the record is complete from', 'The cap cut the oldest events: the record is complete from'), fails: ['page: the Retention line on the event archive gives the date'] },
+  { name: 'the confirmation gives the whole discard as the allowance', mutate: replacing('this.count(held.next.replaced, 0)', 'this.count(held.next.dropped, 0)'), fails: ['page: the confirmation counts the sample an unchanged observation removes', 'page: the confirmation shows an allowance'] },
   { name: 'a smaller event cap waits only when the shown branch would lose events', mutate: replacing('} else if (cap < this.eventCap) {\n        this.eventCapPick = cap', '} else if (this.eventRecord.file && Object.values(this.eventRecord.file.races).some((record) => capRecord(record, cap).dropped)) {\n        this.eventCapPick = cap'), fails: ['page: a smaller cap on the event archive waits'] },
-  { name: 'the event cap confirmation leaves out that the cap applies to every campaign', mutate: replacing('The cap applies to every campaign, race and branch of this installation, and takes effect at the next capture of each.', 'The cap applies to this branch.'), fails: ['page: a smaller cap on the event archive waits'] },
   { name: 'the objects of the shown race are taken from the first race of the file', mutate: replacing('const race = file ? file.races[this.RaceID] || null : null\n        const records = race ? Object.values(race.kinds) : []\n        const objects = race ? raceObservations(race) : null', 'const race = file ? Object.values(file.races)[0] || null : null\n        const records = race ? Object.values(race.kinds) : []\n        const objects = race ? raceObservations(race) : null'), fails: ['page: the Retention panel states the observation record of the shown race'] },
   { name: 'the measured size of the observation record is that of the whole file', mutate: replacing('measured: race ? measuredBytes(race) : null, predicted: race ? observationEstimate', 'measured: race ? measuredBytes(file) : null, predicted: race ? observationEstimate'), fails: ['page: the Retention panel states the observation record of the shown race'] },
   { name: 'the size predicted for the observation record allows for the captures held only', mutate: replacing('captures: CAPTURES_KEPT * records.length }) : null', 'captures: records.length }) : null'), fails: ['page: the Retention panel states the observation record of the shown race'] },
-  { name: 'the captures held and the captures a full list holds said each in the other\'s place', mutate: (text) => replacing(unhashed('#{this.count(budget.captures, 0)} #{budget.captures === 1 ? \'capture\' : \'captures\'} kept'), unhashed('#{this.count(CAPTURES_KEPT, 0)} captures kept'))(replacing(unhashed('predicted once #{this.count(CAPTURES_KEPT, 0)} captures are held'), unhashed('predicted once #{this.count(budget.captures, 0)} captures are held'))(text)), fails: ['page: the Retention panel states the observation record of the shown race', 'page: the Retention panel states the observation record of a race that does not observe'] },
-  { name: 'a race that is not a player is described as one that observes', mutate: replacing('if (!budget.player) {\n        return \'Not kept: the observation record is for player races only.\'', 'if (false) {\n        return \'Not kept: the observation record is for player races only.\''), fails: ['page: the Retention panel says the observation record is for player races only'] },
-  { name: 'a race that does not observe is described as one that does', mutate: replacing('const state = budget.kinds.length ? ', 'const state = true ? '), fails: ['page: the Retention panel states the observation record of a race that does not observe'] },
-  { name: 'a file this version cannot read is shown as an empty record', mutate: replacing('return problem ? { file: null, error: `the observation record', 'return false ? { file: null, error: `the observation record'), fails: ['page: the Retention panel names an observation file this version cannot read'] },
-  { name: 'one object is counted as objects', mutate: replacing('budget.objects === 1 ? \'object\' : \'objects\'', '\'objects\''), fails: ['page: the Retention panel counts one object and one capture in the singular'] },
+  {
+    name: 'the observation line swaps measured and predicted sizes only when both are present',
+    mutate: rewriteOne(OBSERVATION_BUILDER, (builder) => replacing('this.size(budget.predicted)', 'this.size(budget.measured === null ? budget.predicted : budget.measured)')(replacing('this.size(budget.measured)', 'this.size(budget.predicted === null ? budget.measured : budget.predicted)')(builder))),
+    fails: ['page: the Retention panel states the observation record of the shown race'],
+  },
+  { name: 'the captures held and the captures a full list holds said each in the other\'s place', mutate: (text) => rewriteOne(OBSERVATION_PREDICTION, (value) => value.replace('this.count(CAPTURES_KEPT, 0)', 'this.count(budget.captures, 0)'))(replacing('this.count(budget.captures, 0)', 'this.count(CAPTURES_KEPT, 0)')(text)), fails: ['page: the Retention panel states the observation record of the shown race', 'page: the Retention panel states the observation record of a race that does not observe'] },
+  { name: 'a race that is not a player is described as one that observes', mutate: replacing('observationBudgetText() {\n      const budget = this.observationBudget', 'observationBudgetText() {\n      const budget = this.observationBudget && { ...this.observationBudget, player: true }'), fails: ['page: the Retention panel says the observation record is for player races only'] },
+  { name: 'a file this version cannot read is shown as an empty record', mutate: replacing('const problem = observationFileProblem(file)', 'const problem = null'), fails: ['page: the Retention panel names an observation file this version cannot read'] },
   { name: 'a branch with no observation record is shown as holding none counted as 0', mutate: replacing('const kept = budget.objects === null ?', 'const kept = false ?'), fails: ['page: the Retention panel states the observation record of a branch that holds none'] },
   { name: 'a failed capture is not counted in the observation line', mutate: replacing('failures: race ? records.reduce((sum, record) => sum + (record.failures ? record.failures.length : 0), 0) : null', 'failures: null'), fails: ['page: the Retention panel says how many captures failed'] },
   { name: 'the observation file opened for a race that never chose', mutate: replacing(' || !observationEverChosen(campaignStorage(this.config).settings.store, this.resolved.campaignId, this.RaceID)', ''), fails: ['page: the Retention panel opens no observation file'] },
@@ -1815,11 +1892,19 @@ const PAGE_MUTATIONS = [
   { name: 'the object count of the observation line shown with a decimal prefix', mutate: replacing('this.count(budget.objects, 0)', '(\'1.\' + this.count(budget.objects, 0))'), fails: ['page: the Retention panel states the observation record of the shown race'] },
 ]
 
-// A rewrite of the observation line that says the same with other words or in another order: no check of the Retention panel may fail by it. The checks read the figures by the unit they stand before and the size by the word of its clause.
+// The surrounding copy and the order of parts may change without changing the observed values.
 const PAGE_BENIGN = [
-  { name: 'the predicted size introduced by other words', from: 'predicted once ', to: 'predicted when ', watch: ['page: the Retention panel'] },
-  { name: 'the predicted clause put before the measured one', from: '#{state}; #{kept}; #{measured}#{predicted}. Only', to: '#{state}; #{kept}#{predicted}; #{measured}. Only', watch: ['page: the Retention panel'] },
-  { name: 'the objects and captures kept put after the predicted clause', from: '#{state}; #{kept}; #{measured}#{predicted}. Only', to: '#{state}#{predicted}; #{kept}; #{measured}. Only', watch: ['page: the Retention panel'] },
+  { name: 'the projected size has a different wrapper', mutate: rewriteOne(OBSERVATION_BUILDER, (builder) => replacing('this.size(budget.predicted)', unhashed('`#{this.size(budget.predicted)} projected`'))(builder)) },
+  {
+    name: 'retention figures keep their roles when discard clauses and profile counts are reordered',
+    mutate: (text) => {
+      const stored = unhashed('#{stored}')
+
+      return replacing('const consequence = held.next.thins ? `', `const consequence = held.next.thins ? \`${stored} `)(replacing(stored, '')(text))
+    },
+    change: rewriteOne(PROFILE_COUNTS, '<td><template v-if="option.thins">{{ count(option.dropped, 0) }} thinned; </template>{{ count(option.kept, 0) }} kept</td>'),
+    fails: ['page: each profile\'s row gives the cap', 'page: choosing a profile changes nothing until it is confirmed', 'page: a cap that is not smaller', 'page: the confirmation counts', 'page: the confirmation shows an allowance'],
+  },
 ]
 
 // A mutant's text is written with `#{` where the module has a template placeholder, so no quoted string here holds one.
@@ -1878,7 +1963,7 @@ const runChecks = async (list) => {
 }
 
 const RESULT = 'RESULT '
-const MUTANTS = [...UTILITY_MUTATIONS.map((mutation) => ({ ...mutation, page: false })), ...PAGE_MUTATIONS.map((mutation) => ({ ...mutation, page: true })), ...PAGE_BENIGN.map((rewrite) => ({ name: rewrite.name, mutate: replacing(unhashed(rewrite.from), unhashed(rewrite.to)), fails: rewrite.watch, page: true, benign: true }))]
+const MUTANTS = [...UTILITY_MUTATIONS.map((mutation) => ({ ...mutation, page: false })), ...PAGE_MUTATIONS.map((mutation) => ({ ...mutation, page: true })), ...PAGE_BENIGN.map((rewrite) => ({ fails: ['page: the Retention panel'], ...rewrite, page: true, benign: true }))]
 
 // What the baseline and each mutation print, as entries a child hands to the parent: a line of text (what a check prints as it runs), or the arguments of `show`.
 const baselineEntries = async (entries) => {

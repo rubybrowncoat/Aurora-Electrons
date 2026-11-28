@@ -20,7 +20,7 @@ import { combinationCount, describeSweep, sweepDomain } from './sweep-domain'
 import { hypotheticalOf, markHypothetical } from './tech-scenarios'
 
 // What a run may spend: the candidates it evaluates and the milliseconds it runs for. A candidate costs the missile accounting and the hit chance, about a tenth of a millisecond.
-export const MISSILE_BUDGET = Object.freeze({ candidates: 200000, ms: 30000 })
+const MISSILE_BUDGET = Object.freeze({ candidates: 200000, ms: 30000 })
 
 export const KEEP_DEFAULT = 10
 export const KEEP_MAX = 1000
@@ -42,7 +42,7 @@ const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ?
 const axisOf = (label, noun, goal, read) => Object.freeze({ label, noun, goal, read })
 
 // The axes of the efficient front, in the form pareto.js takes for a design family. A figure that is not known (the hit chance of a missile with no speed, BP per warhead of a missile with none, the deviation from a reference there is none of) is null, and the set takes no part on that axis.
-export const MISSILE_AXES = Object.freeze({
+const MISSILE_AXES = Object.freeze({
   damage: axisOf('Damage', 'damage per warhead', 'max', (set) => finite(set.figures.damage)),
   speed: axisOf('Speed', 'speed', 'max', (set) => finite(set.figures.speed)),
   range: axisOf('Range', 'range', 'max', (set) => finite(set.figures.maxRange)),
@@ -126,7 +126,7 @@ export const SWEEP_AXES = Object.freeze({
 
 export const AXIS_ORDER = Object.freeze(Object.keys(SWEEP_AXES))
 
-export const OPTION_MODES = Object.freeze(['off', 'on', 'either'])
+const OPTION_MODES = Object.freeze(['off', 'on', 'either'])
 
 export const OPTION_LABELS = Object.freeze({ eccm: 'ECCM', terminal: 'Terminal guidance', laser: 'Laser warhead' })
 
@@ -216,7 +216,7 @@ export const missileSweep = ({ fields, tech }) => {
 export const candidateId = ({ engineMsp, thrust, engines, warheadMsp, warheads, eccm, terminal, laser, fuelMsp }) => `m:${Math.round(engineMsp * 1000)}:${Math.round(thrust * 1000)}:${engines}:${Math.round(warheadMsp * 1000)}:${warheadMsp > 0 ? warheads : 0}:${eccm}:${Math.round(terminal * 1000)}:${laser ? 1 : 0}:${Math.round(fuelMsp * 1000)}`
 
 // What a run of the search explores, from its sweep: `total`, the order the loops run in, each swept figure as the preview states it, and a `signature` that is the same for the same domain.
-export const missileDomain = (plan) => {
+const missileDomain = (plan) => {
   if (!plan.ok) {
     return Object.freeze({ kind: 'missile-grid', total: null, order: [], axes: {}, signature: plan.signature, idFormat: null })
   }
@@ -247,7 +247,7 @@ const numberField = (value, label, { whole = false, above = null, min = 0 } = {}
 }
 
 // The base a domain is searched around, from the draft of the designer the missile is made from: its sensors, decoys and size limit as numbers. A figure that is not one is an error of the field, never 0.
-export const baseOfDraft = (draft, tech) => {
+const baseOfDraft = (draft, tech) => {
   const errors = {}
   const read = (field, label, options) => {
     const found = numberField(draft[field], label, options)
@@ -273,7 +273,7 @@ export const baseOfDraft = (draft, tech) => {
   return { ok: Object.keys(errors).length === 0, errors, base: { decoys, activeMsp, thermalMsp, emMsp, geoMsp, sizeLimit, resolution, retarget, lurker, shipDecoy: Boolean(carried.shipDecoy), enhancedRadiation: Boolean(carried.enhancedRadiation), stages: Number(carried.stages) > 0 ? Number(carried.stages) : 0 } }
 }
 
-export const NO_BASE = Object.freeze({ decoys: 0, activeMsp: 0, thermalMsp: 0, emMsp: 0, geoMsp: 0, sizeLimit: 0, resolution: null, retarget: 0, lurker: false, shipDecoy: false, enhancedRadiation: false, stages: 0 })
+const NO_BASE = Object.freeze({ decoys: 0, activeMsp: 0, thermalMsp: 0, emMsp: 0, geoMsp: 0, sizeLimit: 0, resolution: null, retarget: 0, lurker: false, shipDecoy: false, enhancedRadiation: false, stages: 0 })
 
 // The second stage of a seeded draft as the search reads it: null for a draft with none, the stage of the fixture when the save is open, or a missing marker (its figures are unknown) when it is not.
 export const stageOfDraft = (fixture, draft) => {
@@ -289,7 +289,7 @@ export const stageOfDraft = (fixture, draft) => {
 const FIELD_TEXT = Object.freeze({ goal: 'warhead', keep: '10', maxMsp: '20', maxBp: '', minRangeKm: '', minSpeed: '', hitChance: '50' })
 
 // The form as it starts: each swept figure as { min, max, step } of text, each option as a mode, the limits as text and `axes` null for the goal's own front.
-export const DEFAULT_FIELDS = Object.freeze({
+const DEFAULT_FIELDS = Object.freeze({
   ...FIELD_TEXT,
   engineMsp: Object.freeze({ min: '1', max: '4', step: '1' }),
   thrust: Object.freeze({ min: '1', max: '2', step: '0.5' }),
@@ -499,7 +499,7 @@ export const readRequest = ({ fields, scenario, tech, reference = null, baseDraf
 // ---- Candidates ----------------------------------------------------------------------------------------------------
 
 // A candidate of the designer's `evaluateMissile` from the figures of an entry and the request it is for: the missile of a draft, with the engine designed by the rule from the tech lines.
-export const candidateOfEntry = (input, values) => {
+const candidateOfEntry = (input, values) => {
   const { tech, base } = input
 
   return {
@@ -527,7 +527,7 @@ export const candidateOfEntry = (input, values) => {
 const evaluations = new WeakMap()
 
 // The missile rules' own evaluation of an entry of a result (design-rules.js `evaluateMissile`, against the limits of the request and its scenario), worked out when first read.
-export const evaluateEntry = (input, entry) => {
+const evaluateEntry = (input, entry) => {
   if (!evaluations.has(entry)) {
     const scenario = input.scenario.targetSpeed === null || input.scenario.jammer === null || input.scenario.modifier === null ? null : { targetSpeed: input.scenario.targetSpeed, jammer: input.scenario.jammer, modifier: input.scenario.modifier, version: input.version }
 
@@ -941,7 +941,7 @@ export const missileRun = (input, { budget = MISSILE_BUDGET, now, slice = SLICE_
 const numberText = (value) => (typeof value === 'number' && Number.isFinite(value) ? String(Number(value.toPrecision(12))) : '')
 
 // The draft of the designer an entry is: the figures of the entry as text over the draft the base was read from (a copy of it, with the sensors, decoys and what it carries), designed with the page's tech lines.
-export const nominationDraft = (entry, { baseDraft = null, name = '' } = {}) => {
+const nominationDraft = (entry, { baseDraft = null, name = '' } = {}) => {
   const draft = JSON.parse(JSON.stringify(baseDraft || emptyDraft('')))
   const { values } = entry
   const options = { eccm: values.eccm > 0, terminal: values.terminal > 1, retarget: Boolean(draft.options && draft.options.retarget), lurker: Boolean(draft.options && draft.options.lurker), laser: values.laser }

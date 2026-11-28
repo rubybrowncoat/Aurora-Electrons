@@ -4,48 +4,53 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div class="toolbar">
-          <div class="tool tool--types">
-            <div class="tool__label caption text--secondary">Show</div>
-            <v-chip-group v-model="shownTypes" multiple column active-class="type-chip--on" class="type-chips">
-              <v-chip v-for="type in typeOptions" :key="type.id" :value="type.id" small outlined filter>
-                <span class="dot" :style="{ background: type.color }" />{{ type.label }}&nbsp;<span class="text--secondary">{{ type.count }}</span>
-              </v-chip>
-            </v-chip-group>
-          </div>
-          <div class="tool tool--rows">
-            <div class="tool__label caption text--secondary">Rows</div>
-            <v-btn-toggle :value="groupByColony ? 'colony' : 'job'" mandatory dense @change="setGroupBy">
-              <v-btn value="job" small>Jobs</v-btn>
-              <v-btn value="colony" small>By colony</v-btn>
-            </v-btn-toggle>
-          </div>
-          <div class="tool tool--actions">
-            <v-menu offset-y left :close-on-content-click="false" max-width="420">
-              <template #activator="{ on, attrs }">
-                <v-btn outlined aria-label="Production options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
-              </template>
-              <v-card class="pa-4">
-                <div class="subtitle-2">Jobs in the table and the chart</div>
-                <v-checkbox v-model="showQueued" dense hide-details>
-                  <template #label>
-                    <div>
-                      <div class="body-2">Queued jobs</div>
-                      <div class="caption text--secondary">Industrial projects and research waiting for the job ahead of them.</div>
-                    </div>
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'production.toolbar.controls'">
+            <div class="toolbar">
+              <div class="tool tool--types">
+                <div class="tool__label caption text--secondary">Show</div>
+                <v-chip-group v-model="shownTypes" multiple column active-class="type-chip--on" class="type-chips">
+                  <v-chip v-for="type in typeOptions" :key="type.id" :value="type.id" small outlined filter>
+                    <span class="dot" :style="{ background: type.color }" />{{ type.label }}&nbsp;<span class="text--secondary">{{ type.count }}</span>
+                  </v-chip>
+                </v-chip-group>
+              </div>
+              <div class="tool tool--rows">
+                <div class="tool__label caption text--secondary">Rows</div>
+                <v-btn-toggle :value="groupByColony ? 'colony' : 'job'" mandatory dense @change="setGroupBy">
+                  <v-btn value="job" small>Jobs</v-btn>
+                  <v-btn value="colony" small>By colony</v-btn>
+                </v-btn-toggle>
+              </div>
+              <div class="tool tool--actions">
+                <v-menu offset-y left :close-on-content-click="false" max-width="420">
+                  <template #activator="{ on, attrs }">
+                    <v-btn outlined aria-label="Production options" v-bind="attrs" v-on="on"><v-icon small left>mdi-tune-variant</v-icon>Options<span v-if="activeOptionCount">&nbsp;({{ activeOptionCount }})</span></v-btn>
                   </template>
-                </v-checkbox>
-                <v-checkbox v-model="showPaused" dense hide-details>
-                  <template #label>
-                    <div>
-                      <div class="body-2">Paused jobs</div>
-                      <div class="caption text--secondary">They keep their labs, slipway or share of capacity but make no progress.</div>
-                    </div>
-                  </template>
-                </v-checkbox>
-              </v-card>
-            </v-menu>
+                  <v-card class="pa-4">
+                    <div class="subtitle-2">Jobs in the table and the chart</div>
+                    <v-checkbox v-model="showQueued" dense hide-details>
+                      <template #label>
+                        <div>
+                          <div class="body-2">Queued jobs</div>
+                          <div class="caption text--secondary">Industrial projects and research waiting for the job ahead of them.</div>
+                        </div>
+                      </template>
+                    </v-checkbox>
+                    <v-checkbox v-model="showPaused" dense hide-details>
+                      <template #label>
+                        <div>
+                          <div class="body-2">Paused jobs</div>
+                          <div class="caption text--secondary">They keep their labs, slipway or share of capacity but make no progress.</div>
+                        </div>
+                      </template>
+                    </v-checkbox>
+                  </v-card>
+                </v-menu>
+              </div>
+            </div>
           </div>
+          <section-guide topic="production.toolbar" />
         </div>
 
         <stat-tiles class="mt-1" :tiles="tiles" />
@@ -56,9 +61,10 @@
               <span>Work in progress<provenance-mark rule="production.jobCount" /></span>
               <v-chip v-if="focusId" small close class="ml-3" close-label="Show every colony" @click:close="focusId = null">{{ focusName }}</v-chip>
             </span>
-            <v-text-field v-model="search" label="Search" placeholder="Job or colony" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
+            <v-text-field v-model="search" v-guide-anchor="'production.jobs.search'" label="Search" placeholder="Job or colony" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
-          <v-data-table :headers="jobHeaders" :items="visibleJobs" item-key="key" :group-by="groupByColony ? 'colonyName' : []" :custom-sort="sortNullLast" :sort-by.sync="jobTable.sortBy" :sort-desc.sync="jobTable.sortDesc" :items-per-page.sync="jobTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: jobPageSizes }" :no-data-text="jobs.length ? 'No jobs match the filters.' : 'Nothing is being built, researched, trained or terraformed.'">
+          <section-guide topic="production.jobs" />
+          <v-data-table v-guide-anchor="'production.jobs.table'" :headers="jobHeaders" :items="visibleJobs" item-key="key" :group-by="groupByColony ? 'colonyName' : []" :custom-sort="sortNullLast" :sort-by.sync="jobTable.sortBy" :sort-desc.sync="jobTable.sortDesc" :items-per-page.sync="jobTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: jobPageSizes }" :no-data-text="jobs.length ? 'No jobs match the filters.' : 'Nothing is being built, researched, trained or terraformed.'">
             <template #[`group.header`]="{ group, items, headers, isOpen, toggle }">
               <td :colspan="headers.length">
                 <v-btn icon small :aria-label="isOpen ? `Collapse ${group}` : `Expand ${group}`" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
@@ -77,7 +83,7 @@
             </template>
             <template #[`item.colonyName`]="{ item }">
               <div class="py-2">
-                <div>{{ item.colonyName }}<v-btn v-if="!focusId" icon x-small class="ml-1" title="Show only this colony" aria-label="Show only this colony" @click.stop="focusId = item.PopulationID"><v-icon small>mdi-filter-outline</v-icon></v-btn></div>
+                <div>{{ item.colonyName }}<help-tooltip v-if="!focusId" prose="Show only this colony"><template #activator="{ on, attrs }"><v-btn icon x-small class="ml-1" aria-label="Show only this colony" v-bind="attrs" v-on="on" @click.stop="focusId = item.PopulationID"><v-icon small>mdi-filter-outline</v-icon></v-btn></template></help-tooltip></div>
                 <div class="caption text--secondary">{{ item.place }}</div>
               </div>
             </template>
@@ -100,12 +106,12 @@
             </template>
             <template #[`item.rate`]="{ item }">
               <div class="py-2 text-no-wrap">
-                <v-tooltip v-if="item.breakdown && item.breakdown.length" bottom max-width="420">
+                <help-tooltip v-if="item.breakdown && item.breakdown.length" placement="bottom" :max-width="420" dedicated>
                   <template #activator="{ on, attrs }">
                     <div v-bind="attrs" v-on="on">{{ item.rateText }}<provenance-mark :result="item.rateResult" /></div>
                   </template>
                   <div v-for="line in item.breakdown" :key="line.key" class="d-flex justify-space-between"><span class="mr-4">{{ line.label }}</span><span>{{ line.text }}</span></div>
-                </v-tooltip>
+                </help-tooltip>
                 <div v-else>{{ item.rateText }}<provenance-mark :result="item.rateResult" /></div>
                 <div class="caption text--secondary">{{ item.rateNote }}</div>
               </div>
@@ -122,18 +128,18 @@
               </div>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to spot stalled work and shortages. An industrial project builds cycle by cycle at its share of the colony's construction, ordnance or light naval capacity, from one stock of minerals and fuel shared by every project at that colony, so a project builds only as far as what is left goes. Each mineral-limited request is floored to four decimals before the separate fuel and conversion limits. An Engineering, Ordnance or Ground Unit Project develops a component, missile or ground unit class the race designed, for twice its stored development cost, and draws on construction capacity (ordnance capacity for an Ordnance Project); the line under the job gives the item, its cost and its minerals. A Light Naval or Space Station project takes the components in the colony's stock when it is made, a whole batch of each; the lines under it give what they credited a unit against the class's cost, the minerals they took off, what that saves at the project's rate and what the credit says of the Use Components box, which an industrial project does not store, while a construction, refit or automatic refit task shows its box as stored. A project the stock cannot finish has no date until arrivals are entered. Where the order the game serves the colony's projects in would change the outcome, the date is the earliest of the orders tried, with the latest beside it. A queued project starts in the cycle after a project of the same kind at that colony finishes, in queue order, if the share left is enough for it, and paused jobs keep their share and build nothing. A colony with an input not known, or a production type the forecast does not cover, keeps the older check of each project against the whole stock. ~ marks estimates. A dash in Finishes means the job has no date, because it is paused, has nothing to work with, never starts or never finishes, or because an input is not known; its mark says which.
-            <p class="mt-2 mb-0">Terraforming has no completion while body gravity stays below 0.1 g; unknown gravity leaves the finish unknown. Eligible jobs finish at the end of an assumed minimum construction increment: addition must pass a positive target, while a target of 0 means unlimited addition and has no finish date. Ordinary gas pressure is updated each increment, with no date if it does not finish within 100,000 increments. Gravity and the rate are held. Water vapour is forecast with condensation only at or below 369 K, followed by evaporation and terraforming. Temperature, water phase, albedo and gas freezing are recalculated each water increment; orbital distance, dust and other gas amounts are held at their present values. A water job not finishing within 200 years has no date under those assumptions.</p>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
+            <ui-prose text="~ marks an approximate figure: the earliest of a range of orders, a terraforming forecast, or a continual upgrade. A dash in [[ui:Finishes]] means the job has no date; its mark explains why. Terraforming has no completion below 0.1 g, and its forecast gives no date beyond 100,000 increments for an ordinary gas or 200 years for water vapour." />
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Enter assumed stock arrivals at a colony on specified days." elevation="1">
+        <v-card class="panel" data-summary="Enter assumed stock arrivals at a colony." elevation="1">
           <div class="panel-head">
             <span>Assumed arrivals</span>
             <v-btn small text :disabled="!arrivals.length" @click="arrivals = []">Remove all</v-btn>
           </div>
-          <div class="arrival-form">
+          <section-guide topic="production.arrivals" />
+          <div v-guide-anchor="'production.arrivals.form'" class="arrival-form">
             <v-autocomplete v-model="arrivalForm.populationId" :items="arrivalColonies" item-text="colonyName" item-value="PopulationID" label="Colony" dense outlined hide-details style="max-width: 240px" />
             <v-select v-model="arrivalForm.resource" :items="arrivalResources" label="Stock" dense outlined hide-details style="max-width: 160px" />
             <v-text-field v-model="arrivalForm.day" label="Days from now" type="number" min="0" dense outlined hide-details style="max-width: 140px" />
@@ -142,14 +148,11 @@
             <v-btn small color="primary" :disabled="!arrivalValid" @click="addArrival">Add arrival</v-btn>
           </div>
           <p v-if="arrivalHint" class="caption error--text mb-2">{{ arrivalHint }}</p>
-          <v-data-table v-if="arrivalRows.length" :headers="arrivalHeaders" :items="arrivalRows" item-key="id" dense hide-default-footer :items-per-page="-1">
+          <v-data-table v-if="arrivalRows.length" v-guide-anchor="'production.arrivals.list'" :headers="arrivalHeaders" :items="arrivalRows" item-key="id" dense hide-default-footer :items-per-page="-1">
             <template #[`item.actions`]="{ item }">
               <v-btn icon small aria-label="Remove arrival" @click="removeArrival(item.id)"><v-icon small>mdi-close</v-icon></v-btn>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Test which of the colony's projects the stock releases. Nothing is read from the save, and nothing is shipped automatically. An arrival adds its quantity to the colony's stock from the first cycle that ends on or after its day. These are assumptions, never observed stock. Removing them restores the colony's own stock, and nothing is kept when the race changes.
-          </div>
         </v-card>
 
         <v-row>
@@ -157,19 +160,20 @@
             <v-card class="panel" data-summary="Track the number of jobs finishing in each upcoming period, by kind." elevation="1">
               <div class="panel-head">
                 <span>Completions<provenance-mark rule="production.timeline" /></span>
-                <v-btn-toggle v-model="horizon" mandatory dense>
+                <v-btn-toggle v-model="horizon" v-guide-anchor="'production.completions.horizon'" mandatory dense>
                   <v-btn v-for="option in horizons" :key="option.years" :value="option.years" small>{{ option.label }}</v-btn>
                 </v-btn-toggle>
               </div>
-              <div class="panel-body">
+              <section-guide topic="production.completions" />
+              <div v-guide-anchor="'production.completions.chart'" class="panel-body">
                 <div v-if="timeline.total" class="legend mb-2">
                   <span v-for="series in timeline.series" :key="series.id" class="legend-item"><series-key :color="series.color" />{{ series.label }}</span>
                 </div>
                 <chart-canvas v-if="timeline.total" type="bar" :data="timelineChart" :options="timelineOptions" :height="240" :label="`Jobs finishing per ${timeline.option.unit} over the next ${timeline.option.label}, by kind`" />
                 <div v-else class="caption text--secondary">None of the jobs shown finishes in the next {{ timeline.option.label }}.</div>
-              </div>
-              <div class="panel-foot caption text--secondary">
-                Plan around coming completions. The jobs in the table are counted per {{ timeline.option.unit }} they finish in. Paused jobs, jobs that never start and jobs the colony's stock cannot finish are left out<span v-if="timeline.later">, and {{ timeline.later }} {{ timeline.later === 1 ? 'finishes' : 'finish' }} later</span>. Short of minerals counts only jobs at a colony the cycle forecast cannot cover, at the time they would finish if the minerals arrive.<span v-if="timeline.skipped.unknown"> {{ timeline.skipped.unknown }} {{ timeline.skipped.unknown === 1 ? 'job has' : 'jobs have' }} no finish time known and {{ timeline.skipped.unknown === 1 ? 'is' : 'are' }} not counted<provenance-mark :result="timeline.result" />.</span><span v-else><provenance-mark :result="timeline.result" /></span>
+                <div class="caption text--secondary mt-2" data-guide-notice>
+                  Paused jobs, jobs that never start, and jobs the colony's stock cannot finish are left out<span v-if="timeline.later">, and {{ timeline.later }} {{ timeline.later === 1 ? 'finishes' : 'finish' }} later</span>.<span v-if="timeline.skipped.unknown"> {{ timeline.skipped.unknown }} {{ timeline.skipped.unknown === 1 ? 'job has' : 'jobs have' }} no finish time known and {{ timeline.skipped.unknown === 1 ? 'is' : 'are' }} not counted<provenance-mark :result="timeline.result" />.</span><span v-else><provenance-mark :result="timeline.result" /></span>
+                </div>
               </div>
             </v-card>
           </v-col>
@@ -182,11 +186,12 @@
                 </span>
                 <v-chip small>{{ capacityRows.length }} {{ capacityRows.length === 1 ? 'colony' : 'colonies' }}</v-chip>
               </div>
-              <v-data-table :headers="capacityHeaders" :items="capacityRows" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="capacityTable.sortBy" :sort-desc.sync="capacityTable.sortDesc" :items-per-page.sync="capacityTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: capacityPageSizes }" :no-data-text="focusId ? 'This colony has no idle capacity.' : 'Every colony is using all its capacity.'">
+              <section-guide topic="production.idle-capacity" />
+              <v-data-table v-guide-anchor="'production.idle-capacity.table'" :headers="capacityHeaders" :items="capacityRows" item-key="PopulationID" :custom-sort="sortNullLast" :sort-by.sync="capacityTable.sortBy" :sort-desc.sync="capacityTable.sortDesc" :items-per-page.sync="capacityTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: capacityPageSizes }" :no-data-text="focusId ? 'This colony has no idle capacity.' : 'Every colony is using all its capacity.'">
                 <template #[`item.colonyName`]="{ item }">
                   <div class="py-2">
                     <div class="font-weight-medium">
-                      {{ item.colonyName }}<v-btn v-if="!focusId" icon x-small class="ml-1" title="Show only this colony" aria-label="Show only this colony" @click.stop="focusId = item.PopulationID"><v-icon small>mdi-filter-outline</v-icon></v-btn>
+                      {{ item.colonyName }}<help-tooltip v-if="!focusId" prose="Show only this colony"><template #activator="{ on, attrs }"><v-btn icon x-small class="ml-1" aria-label="Show only this colony" v-bind="attrs" v-on="on" @click.stop="focusId = item.PopulationID"><v-icon small>mdi-filter-outline</v-icon></v-btn></template></help-tooltip>
                       <span class="text-no-wrap">
                         <page-link :to="linkTo.colonyOutlook(item.PopulationID)" :name="item.colonyName" />
                         <page-link v-if="item.body" :to="linkTo.planner({ bodies: [item.body] })" :name="item.place" />
@@ -207,9 +212,6 @@
                   </div>
                 </template>
               </v-data-table>
-              <div class="panel-foot caption text--secondary">
-                Find where more work can start. Idle capacity is what each colony leaves unused, of its total. It is build points a year for construction, ordnance, light naval units and ground training (whole GFCCs only), and research facilities and slipways not assigned to a project or task. A paused job's share counts as idle. Colonies using everything they have are left out. None means the colony has none of that capacity. A dash means the figure is not known, and its mark names what is missing.
-              </div>
             </v-card>
           </v-col>
         </v-row>
@@ -227,6 +229,9 @@ import { mapGetters, mapState } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -235,6 +240,7 @@ import ComponentCalculator from '../components/production/ComponentCalculator.vu
 import ProcurementManifest from '../components/production/ProcurementManifest.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
@@ -245,6 +251,7 @@ import { sourcesOf } from '../utilities/component-calc'
 import { fitsDouble } from '../utilities/decimal'
 import { bodyReference, linkTo, queryId } from '../utilities/deep-links'
 import { NO_DEVELOPMENT_ITEMS, developmentTerms, loadDevelopmentItems } from '../utilities/development-projects'
+import { PRODUCTION_TOPICS } from '../utilities/guide/production'
 import { climateBaseTemp } from '../utilities/habitability'
 import { tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, isKnownNumber, rangeFigure, rangeText as measureRange } from '../utilities/math'
@@ -252,7 +259,7 @@ import { MINERALS } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { GFCC_INSTALLATION, boxLineShown, boxLines, categoryOf, completionBins, componentCredit, creditLines, finishDays, flagOf, freeCapacity, idleFacilities, industryFigures, industryUsage, jobStatus, prepareForecast, queuedRemaining, queuedResearch, researchRate, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, shortageOf, sortNullLast, taskUseComponents, terraformFinish, totalOf, trainingCapacity, trainingRate, trainingUsage, undecidedStarts, unknownKindCapacity } from '../utilities/production'
 import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmentType, loadedProject } from '../utilities/production-types'
-import { describeResult, describeRule, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES } from '../utilities/refits'
 import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
 import { SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES } from '../utilities/shipyard-growth'
@@ -342,10 +349,11 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'ProductionPage',
-  components: { ChartCanvas, ComponentCalculator, LoadState, PageLink, ProcurementManifest, ProvenanceMark, SeriesKey, StatTiles },
+  components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     productionModifiers,
     queueForecast,
@@ -362,6 +370,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: PRODUCTION_TOPICS,
       focusId: null,
       arrivals: [],
       arrivalCount: 0,
@@ -824,8 +833,8 @@ export default {
 
       // The idle and the installed figure of one capacity summed over the colonies that have one, with how many do not.
       const sums = (key, freeRule, totalRule) => ({
-        free: totalOf(freeRule, rows.map((row) => row.results[key].free), 'colonies'),
-        total: totalOf(totalRule, rows.map((row) => row.results[key].total), 'colonies'),
+        free: totalOf(freeRule, rows.map((row) => row.results[key].free), ['colony', 'colonies']),
+        total: totalOf(totalRule, rows.map((row) => row.results[key].total), ['colony', 'colonies']),
       })
 
       const note = (key, sum, ifAny, none) => {
@@ -844,25 +853,25 @@ export default {
           label: 'Jobs',
           value: this.count(active.length),
           note: jobNotes.length ? jobNotes.join(', ') : active.length ? 'All running' : 'Nothing under way',
-          title: describeRule('production.jobCount'),
+          titleProse: describeRuleRuns('production.jobCount'),
         },
         {
           label: 'Construction free',
           value: isAvailable(construction.free.result) ? `${this.bp(construction.free.result.value)} BP/yr` : UNKNOWN_TEXT,
           note: note('construction', construction, 'Every colony is building', 'No construction capacity'),
-          title: describeResult(construction.free.result),
+          titleProse: describeResultRuns(construction.free.result),
         },
         {
           label: 'Research labs idle',
           value: isAvailable(research.free.result) && isAvailable(research.total.result) ? `${this.count(research.free.result.value)} of ${this.count(research.total.result.value)}` : UNKNOWN_TEXT,
           note: note('research', research, 'All researching', 'No research facilities'),
-          title: describeResult(research.free.result),
+          titleProse: describeResultRuns(research.free.result),
         },
         {
           label: 'Slipways idle',
           value: isAvailable(slipways.free.result) && isAvailable(slipways.total.result) ? `${this.count(slipways.free.result.value)} of ${this.count(slipways.total.result.value)}` : UNKNOWN_TEXT,
           note: note('slipways', slipways, 'All building', 'No shipyards'),
-          title: describeResult(slipways.free.result),
+          titleProse: describeResultRuns(slipways.free.result),
         },
       ]
     },

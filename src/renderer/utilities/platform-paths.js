@@ -7,9 +7,9 @@ import { ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { refitRate, retoolCost, retoolTime, yardEligibility } from './refits'
 import { yardWorkers } from './workforce-demand'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 // The versions the rules hold for: the components a station project takes from the colony's stock for the whole batch, and the floor of a platform's cost.
-const LINE_VERSIONS = ['3.2.x']
+const LINE_VERSIONS = ['3.3.x']
 const DAYS_PER_YEAR = 365
 const EPSILON = 1e-9
 // The share of a colony's construction capacity, as a percentage, that a project may take at most.
@@ -31,7 +31,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_ShipClass.NoArmour, Obsolete', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.Prototype'],
-  note: 'Whether a colony\'s industry can build a class as a Space station project: the class is on the race\'s own list (the class read is scoped to the race, and a class copied or captured from another race is the race\'s own once copied), not obsolete, has no armour (the class\'s No Armour setting) and mounts no prototype component. The game states no size limit, no hull type and no shipyard for it; what the project takes from the colony\'s stock is the industry rule\'s. Read from the game\'s rules and seen in the Space station projects stored in the saves examined, all of armourless classes; a refused class is not tried in a played game.',
+  note: 'Whether a colony\'s industry can build a class as a Space station project: only classes on the race\'s list are included (a copied or captured foreign design becomes the race\'s own once copied), and the class must not be obsolete, must have no armour (its No Armour setting), and must mount no prototype component. No shipyard is needed, and no hull type or size limit applies. What the project takes from the colony\'s stored components follows the rule for industry projects.',
   assumptions: ['The component called a structural shell is part of an armourless class and is no armour.', 'A component with no research row of the race is not researched.'],
 })
 
@@ -51,7 +51,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['refit.yardEligibility', 'production.shipRate', 'refit.retool', 'FCT_PopComponent.Amount', 'FCT_Shipyard.Slipways, Capacity, SYType'],
-  note: 'The days a shipyard takes to build the platforms: one task for each, each at the yard\'s full rate for the class (the colony\'s shipbuilding rate times a factor for the class\'s size), a task for each free slipway at a time, the tasks started in turn as slipways free. A task takes the colony\'s stored components of the class first, at most what the class mounts, which lowers its build points and minerals. A yard that needs a retool adds the retool\'s days first. The time of work already on the slipways is not known, so a yard with no free slipway has no time.',
+  note: 'The days a shipyard takes to build the platforms: each platform is a task of its own, built at the yard\'s full rate for the class (the colony\'s shipbuilding rate times a factor for the class\'s size). Each free slipway takes one task at a time, and the next task starts when a slipway frees up. A task takes the colony\'s stored components of the class first, at most what the class mounts, which lowers its build points and minerals. A yard that needs a retool adds the retool\'s days first. The time of work already on the slipways is not counted, so a yard with no free slipway has no time.',
   assumptions: ['The tasks start at once, one platform each, and the colony\'s rates do not change while they run.', 'The stored components credit the first tasks made and are used up in turn.', 'The retool\'s own mineral draw is not counted.'],
 })
 
@@ -62,7 +62,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['production.populationCapacity', 'FCT_IndustrialProjects.Queue, Percentage, ProductionType', 'platformPaths.stationClass', 'platformPaths.spaceport', 'FCT_PopComponent.Amount, ComponentID', 'FCT_RaceTech.TechID', 'FCT_ClassComponent.NumComponent', 'FCT_ShipDesignComponents.Cost and the mineral columns', 'the game\'s project creation (the whole batch)'],
-  note: 'The days a colony\'s industry takes to build the platforms as one Space station project: the platforms\' build points over the construction capacity at the share the colony\'s projects out of the queue (running or paused) leave free. Making the project takes the stored components the whole batch needs from the colony\'s stock, each only where the colony holds the whole batch of it: a component of technology the race has not researched must be there or the project is refused, and one it has researched is taken only where the Use Components box is ticked, which a project stores nowhere, so the forecast takes it. Each component taken lowers the build points and the minerals of a platform by its own, and a platform costs at least 1 BP. The project takes no shipyard slipway; its minerals are charged as it progresses and each platform is made when its share is complete. Capacity uses the colony\'s production modifiers, which the save may not hold.',
+  note: 'The days a colony\'s industry takes to build the platforms as one Space station project: the platforms\' build points over the construction capacity at the share the colony\'s projects out of the queue (running or paused) leave free. Making the project takes the stored components the whole batch needs from the colony\'s stock, each only where the colony holds the whole batch of it: a component of technology the race has not researched must be there or the project is refused, and one it has researched is taken only where the Use Components box is ticked, which no project stores, so the forecast assumes it is ticked. Each component taken lowers the build points and the minerals of a platform by its own, and a platform costs at least 1 BP. The project takes no shipyard slipway; its minerals are charged as it progresses and each platform is made when its share is complete. Capacity uses the colony\'s production modifiers, which the save may not hold.',
   assumptions: ['The project takes the whole free share from the start and the shares and rates do not change while it runs.', 'The Use Components box is ticked for the components of researched technology the colony\'s stock covers the whole batch of.', 'The colony\'s minerals are not held up by its other projects.'],
 })
 
@@ -72,7 +72,7 @@ registerRule({
   units: 'M workers',
   verification: 'confirmed',
   structure: ['FCT_Shipyard.Slipways, Capacity, SYType', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.Workers, ConstructionValue'],
-  note: 'The workers the capacity a path draws on already holds, in millions: a yard\'s slipways times its capacity, a quarter-thousandth of a worker per ton at a naval or light yard and a tenth of that at a commercial or repair yard, and a colony\'s construction factories times the workers each needs. They are held whether or not the capacity is building, so a platform adds none; a colony short of workers lowers the output of both paths through its efficiency.',
+  note: 'The workers already employed by the capacity that a path uses, in millions: a yard\'s slipways times its capacity, 250 workers per ton at a naval or light yard and a tenth of that at a commercial or repair yard, and a colony\'s construction factories times the workers each needs. They are held whether or not the capacity is building, so a platform adds none; a colony short of workers lowers the output of both paths through its efficiency.',
 })
 
 // What a class is as a station: { state ('capable' or 'ineligible' or 'unknown'), blockers, missing }. `shipClass`: a class record of utilities/refits.js (obsolete, prototype); `noArmour`: true, false or null when the save has no such setting. The class list is already the race's own, so where a class came from (`otherRace`) decides nothing here.
@@ -404,7 +404,7 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
 }
 
 // One colony's industry as a path for `quantity` platforms, a Space station project: { path: 'industry', state ('capable', 'busy' when the colony's projects hold the whole capacity, 'ineligible' or 'unknown'), reasons, missing, notes, bp (the platforms' build points after the stored components), minerals, short, credit ({ bp, minerals } the whole batch's stored components are worth, before the 1 BP a platform floor, null while unknown), days, firstDays, share (the share taken, %), capacity (BP a year at the whole share), labour, timeResult }. `colony`: { populationId, name, capacity (a 'production.populationCapacity' result), projects, stock, spaceports (a number, null when not read), factories ({ workers } in millions, null when not read), minerals }.
-export const industryPath = ({ shipClass, components, researched = null, recipe, quantity, colony, station }) => {
+const industryPath = ({ shipClass, components, researched = null, recipe, quantity, colony, station }) => {
   const rule = 'platformPaths.industry'
   const labour = labourOf(colony.factories && isNumber(colony.factories.workers) ? colony.factories.workers : null, 'the colony\'s construction factories and their workers')
   const base = { path: 'industry', key: `industry-${colony.populationId}`, yardId: null, where: 'Construction factories', populationId: colony.populationId, colony: colony.name, reasons: [], missing: [], notes: ['Takes no shipyard slipway.'], labour, credit: null, share: null, capacity: null, timeResult: unavailable({ rule, missing: ['a colony that can make the class'], units: 'days' }) }

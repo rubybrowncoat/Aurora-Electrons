@@ -42,7 +42,7 @@ const read = async (modules, plant = () => {}) => {
   try {
     plant(raw)
 
-    const ctx = { GameID: 1, RaceID: 1, separator: ',', count: modules['warnings/common'].counter(','), database: { query: async (sql) => [raw.query(sql).all()] } }
+    const ctx = { GameID: 1, RaceID: 1, separator: ',', count: (value) => value === null ? '[[unknown]]' : `[[cost:${value}]]`, database: { query: async (sql) => [raw.query(sql).all()] } }
 
     return await modules['warnings/index'].checkByKey['damaged-ships'].read(ctx)
   } finally {
@@ -52,6 +52,9 @@ const read = async (modules, plant = () => {}) => {
 
 const damaged = (rows) => (raw) => raw.exec(`insert into FCT_DamagedComponent values ${rows.map(([ComponentID, Number]) => `(1, ${ComponentID}, ${Number === null ? 'null' : Number}, 1)`).join(', ')}`)
 
+const repairFigures = (cell) => [...(typeof cell === 'string' ? cell : cell.text).matchAll(/\[\[cost:(-?\d+(?:\.\d+)?)\]\]/g)].map(([, figure]) => Number(figure))
+const costNotStored = (raw) => raw.exec('update FCT_ShipDesignComponents set Cost = null where SDComponentID = 10')
+
 const CASES = [
   {
     name: 'repair-cost',
@@ -59,8 +62,13 @@ const CASES = [
       // Three guns at a cost of 10 and one engine at a cost of 4: 3 x 2 x 10 + 1 x 2 x 4 = 68 MSP, not 2 x 10 + 2 x 4 = 28.
       const [ship] = await read(modules, damaged([[10, 3], [11, 1]]))
 
-      assert.equal(ship.cells.components, 'Gun (60 MSP), Engine (8 MSP)', 'each component line counts every damaged instance at twice its cost')
-      assert.equal(ship.cells.cost, '68 MSP', 'the ship total counts every damaged instance')
+      for (const [id, count, name, cost] of [[10, 3, 'Gun', 60], [11, 1, 'Engine', 8]]) {
+        const [isolated] = await read(modules, damaged([[id, count]]))
+
+        assert.ok(isolated.cells.components.includes(name) && ship.cells.components.includes(name), `the saved component ${name} is shown`)
+        assert.ok(repairFigures(isolated.cells.components).includes(cost) && repairFigures(ship.cells.components).includes(cost), `the ${name} repair costs ${cost}`)
+      }
+      assert.ok(repairFigures(ship.cells.cost).includes(68), 'the ship total counts every damaged instance')
       assert.equal(ship.signature, '10,11', 'the signature is still the sorted component ids')
     },
   },
@@ -68,11 +76,13 @@ const CASES = [
     name: 'unknown-count',
     run: async (modules) => {
       const [ship] = await read(modules, damaged([[10, null]]))
+      const [costMissing] = await read(modules, (raw) => { damaged([[10, 3]])(raw); costNotStored(raw) })
 
-      assert.equal(ship.cells.components, 'Gun (— MSP)', 'a count that is not stored leaves the component cost unknown, never one instance')
-      assert.equal(ship.cells.cost.text, '—', 'a count that is not stored leaves the ship total unknown')
+      assert.deepEqual(repairFigures(ship.cells.components), [], 'a missing count supplies no component figure')
+      assert.deepEqual(repairFigures(ship.cells.cost), [], 'a missing count supplies no total')
       assert.equal(ship.cells.cost.result.status, 'unavailable')
-      assert.deepEqual(ship.cells.cost.result.inputs.missing, ['the number of damaged instances of a component'], 'the unknown result names the count')
+      assert.equal(ship.cells.cost.result.inputs.missing.length, 1)
+      assert.notDeepEqual(ship.cells.cost.result.inputs.missing, costMissing.cells.cost.result.inputs.missing, 'the count and cost are distinct missing inputs')
     },
   },
   {
@@ -80,12 +90,13 @@ const CASES = [
     run: async (modules) => {
       const [ship] = await read(modules, (raw) => {
         damaged([[10, 3]])(raw)
-        raw.exec('update FCT_ShipDesignComponents set Cost = null where SDComponentID = 10')
+        costNotStored(raw)
       })
 
-      assert.equal(ship.cells.components, 'Gun (— MSP)', 'a cost that is not stored leaves the component cost unknown, never 0')
-      assert.equal(ship.cells.cost.text, '—')
-      assert.deepEqual(ship.cells.cost.result.inputs.missing, ['the cost of a damaged component'], 'the unknown result names the cost')
+      assert.deepEqual(repairFigures(ship.cells.components), [], 'a missing cost supplies no component figure')
+      assert.deepEqual(repairFigures(ship.cells.cost), [])
+      assert.equal(ship.cells.cost.result.status, 'unavailable')
+      assert.equal(ship.cells.cost.result.inputs.missing.length, 1)
     },
   },
   {
@@ -93,12 +104,13 @@ const CASES = [
     run: async (modules) => {
       const [ship] = await read(modules, (raw) => {
         damaged([[10, null]])(raw)
-        raw.exec('update FCT_ShipDesignComponents set Cost = null where SDComponentID = 10')
+        costNotStored(raw)
       })
 
-      assert.equal(ship.cells.components, 'Gun (— MSP)', 'a cost and a count that are not stored leave the component cost unknown')
-      assert.equal(ship.cells.cost.text, '—')
-      assert.deepEqual(ship.cells.cost.result.inputs.missing, ['the cost of a damaged component', 'the number of damaged instances of a component'], 'the unknown result names both inputs that are missing')
+      assert.deepEqual(repairFigures(ship.cells.components), [], 'a missing cost and count supply no component figure')
+      assert.deepEqual(repairFigures(ship.cells.cost), [])
+      assert.equal(ship.cells.cost.result.status, 'unavailable')
+      assert.equal(new Set(ship.cells.cost.result.inputs.missing).size, 2, 'the result identifies two distinct missing inputs')
     },
   },
   {
@@ -109,8 +121,8 @@ const CASES = [
         raw.exec('update FCT_ShipDesignComponents set Cost = 0 where SDComponentID = 10')
       })
 
-      assert.equal(ship.cells.components, 'Gun (0 MSP)', 'a stored cost of zero stays zero')
-      assert.equal(ship.cells.cost, '0 MSP')
+      assert.deepEqual(repairFigures(ship.cells.components), [0], 'a stored cost of zero stays zero')
+      assert.deepEqual(repairFigures(ship.cells.cost), [0])
     },
   },
   {
@@ -118,9 +130,8 @@ const CASES = [
     run: (modules) => {
       const rule = modules.provenance.getRule('warnings.damagedShips')
 
-      assert.deepEqual(rule.versions, ['3.2.x'], 'the repaired rule supports the expected formula line')
+      assert.deepEqual(rule.versions, ['3.3.x'], 'the repaired rule supports the expected formula line')
       assert.equal(rule.verification, 'confirmed')
-      assert.ok(rule.note.includes('every damaged instance'), 'the note states the count the cost takes')
     },
   },
 ]

@@ -3,7 +3,7 @@
 import { MINERALS, wholeCapacity } from './minerals'
 import { combine, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
-const COLONY_VERSIONS = ['3.2.x']
+const COLONY_VERSIONS = ['3.3.x']
 
 // The rules of a colony's mineral figures, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 registerRule({
@@ -21,7 +21,7 @@ registerRule({
   units: 'state',
   verification: 'confirmed',
   structure: ['FCT_Population.<mineral>', 'FCT_Population.Reserve<mineral>', 'the colony\'s queue needs', 'FCT_Population.MassDriverDest', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'The state of a colony\'s mineral, most pressing first: short when the queue needs a tonne or more than the stock, then stock the mass driver would ship that the queue needs, below the reserve, free to move above it, all reserved, and nothing held. Thresholds of 1 t on stored values, as differences under a tonne are rounding. The state needs the stock, the reserve and the queue needs: with any unknown, it is unknown. An unread driver or destination leaves the state unknown only when export could change it; a known shortage, no whole driver or no destination remains decisive. It is as certain as the queue needs it reads.',
+  note: 'The state of a colony\'s mineral, most pressing first: [[ui:Short for queue]] when the queue needs at least a tonne more than the stock, then [[ui:Driver ships queue stock]], [[ui:Below reserve]], [[ui:Free to move]] above it, [[ui:All reserved]], and [[ui:Nothing held]]. Thresholds of 1 t on stored values, as differences under a tonne are rounding. The state needs the stock, the reserve and the queue needs: with any unknown, it is [[ui:Unknown]]. An unread driver or destination leaves the state unknown only when export could change it; a known shortage, no whole driver or no destination remains decisive. It is no more certain than the queue\'s needs, which are an estimate.',
 })
 
 registerRule({

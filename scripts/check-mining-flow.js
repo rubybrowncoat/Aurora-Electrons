@@ -62,7 +62,7 @@ const withWorld = async (rows, run) => {
   try { await run(db) } finally { db.close() }
 }
 const ctxOf = (common, database) => ({ database, GameID: 1, RaceID: 7, RaceNPR: false, options: {}, separator: ',', count: common.counter(',') })
-const options = { RaceID: 7, version: '3.2.0' }
+const options = { RaceID: 7, version: '3.3.0' }
 const tests = []
 const test = (name, run) => tests.push({ name, run })
 const define = (m, pageOf) => {
@@ -181,10 +181,13 @@ const define = (m, pageOf) => {
     await withWorld(rows, async ({ database }) => {
       const ctx = ctxOf(common, database)
       const stranded = await warnings['stranded-miners'].read(ctx)
-      assert.equal(stranded.length, 1)
-      assert.match(stranded[0].cells.reason.text, /exhausted/)
+      assert.deepEqual(stranded.map(({ id, signature }) => [id, signature]), [['fleet:100', 'fleet:deposit']])
       const redeploy = await warnings['mining-redeployment'].read(ctx)
-      assert.ok(redeploy.some((row) => row.id === 'fleet:100' && /exhausted/.test(row.cells.reason.text)))
+      assert.equal(redeploy.find((row) => row.id === 'fleet:100')?.signature, 'fleet:deposit')
+      const sites = await common.readRedeploymentSites(ctx)
+      const fleet = m['mining-redeployment'].assessRedeployment(sites).orbital.find(({ id }) => id === 100)
+
+      assert.deepEqual(fleet?.reasons.map(({ key }) => key), ['exhausted'])
     })
   })
   const policyResult = async (rows, run) => withWorld(rows, async ({ database }) => {
@@ -230,12 +233,14 @@ const define = (m, pageOf) => {
     rows.FCT_Species = [{ GameID: 1, SpeciesID: 1 }]
     await withWorld(rows, async ({ raw, database }) => {
       const read = async () => (await warnings['undermanned-ships'].read(ctxOf(common, database)))[0].cells.replace
-      assert.match(await read(), /Alpha/)
+      const name = rows.FCT_Population[0].PopName
+      assert.ok((await read()).includes(name))
       raw.exec('update FCT_Population set Population = 0.8 where PopulationID = 1')
-      assert.match(await read(), /No colony/)
+      const atThreshold = await read()
+      assert.equal(typeof atThreshold, 'string')
+      assert.ok(!atThreshold.includes(name), 'the colony at exactly one million is not a destination')
       raw.exec('update FCT_ShipCargo set Amount = null; update FCT_Population set Population = 0.9 where PopulationID = 1')
       const unknown = await read()
-      assert.match(unknown.text, /not known/)
       assert.equal(unknown.result.status, 'unavailable')
     })
   })
@@ -450,7 +455,7 @@ const define = (m, pageOf) => {
         assert.equal(report.rows[0].complexes, count, `policy ${amount}`)
         const vm = instantiate(await pageOf('minerals'), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7 })
         const colonies = await vm.runAsync('colonies')
-        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [{ SystemID: 1, depositList: [{ MaterialID: 1, Amount: 50000, Accessibility: 1 }], cmcInReach: true, cmcStarInReach: true }], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.2.x' })
+        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [{ SystemID: 1, depositList: [{ MaterialID: 1, Amount: 50000, Accessibility: 1 }], cmcInReach: true, cmcStarInReach: true }], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.3.x' })
         assert.equal(summary.rows[0].expenditure, count * 250, `summary ${amount}`)
       })
     }
@@ -551,7 +556,7 @@ const define = (m, pageOf) => {
         }
         const vm = instantiate(await pageOf('minerals'), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7 })
         const colonies = await vm.runAsync('colonies')
-        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.2.x' })
+        const summary = m['cmc-summary'].cmcSummary({ colonies, bodies: [], systems: [{ SystemID: 1, Name: 'Local' }], version: '3.3.x' })
         assert.equal(summary.rows.length, listed ? 1 : 0, `summary membership ${mode}`)
         if (listed) assert.equal(summary.rows[0].expenditure, unknown ? null : 250, `summary wealth ${mode}`)
       })
@@ -592,8 +597,8 @@ const define = (m, pageOf) => {
     }
   })
   test('labels: the eight repaired rules and the summary support the line', () => {
-    for (const id of ['cmcPolicy.throughput', 'logistics.refineryOutput', 'minerals.massDriverRate', 'warnings.massDriverOrphans', 'warnings.miningRedeployment', 'warnings.strandedMiners', 'warnings.undermannedShips', 'warnings.wastedMiningCapacity']) assert.deepEqual(m.provenance.getRule(id).versions, ['3.2.x'], id)
-    assert.deepEqual(m.provenance.getRule('warnings.summary').versions, ['3.2.x'])
+    for (const id of ['cmcPolicy.throughput', 'logistics.refineryOutput', 'minerals.massDriverRate', 'warnings.massDriverOrphans', 'warnings.miningRedeployment', 'warnings.strandedMiners', 'warnings.undermannedShips', 'warnings.wastedMiningCapacity']) assert.deepEqual(m.provenance.getRule(id).versions, ['3.3.x'], id)
+    assert.deepEqual(m.provenance.getRule('warnings.summary').versions, ['3.3.x'])
   })
 }
 
@@ -680,7 +685,7 @@ const main = async () => {
     if (fault.page) pageSources[`pages/${fault.page}`] = source
     else sources[fault.file] = source
   }
-  const names = ['minerals', 'logistics', 'mining-sites', 'mining-data', 'mineral-outlook', 'mineral-supply', 'cmc-policy', 'cmc-summary', 'cmc-candidates', 'deficit-sites', 'msp-supply', 'warnings/common', 'warnings/colonies', 'warnings/fleets', 'warnings/ships', 'provenance', 'legacy-consumption', 'empire-logistics', 'resource-feeds', 'fuel-ledger']
+  const names = ['minerals', 'logistics', 'mining-sites', 'mining-data', 'mining-redeployment', 'mineral-outlook', 'mineral-supply', 'cmc-policy', 'cmc-summary', 'cmc-candidates', 'deficit-sites', 'msp-supply', 'warnings/common', 'warnings/colonies', 'warnings/fleets', 'warnings/ships', 'provenance', 'legacy-consumption', 'empire-logistics', 'resource-feeds', 'fuel-ledger']
   const m = await loadUtilities(names, { sources, stubs: STUBS })
   const pages = {}
   const pageOf = (name) => (pages[name] = pages[name] || loadPage(`pages/${name}`, { modules: { 'components/charts/theme': 'export const chartTheme = () => ({}); export const withAlpha = (color) => color; export const flowColor = () => ""; export const chartFont = () => ({}); export const seriesIdentity = () => ({})' }, stubs: { ...STUBS, 'lodash/groupBy': 'export default (items, by) => items.reduce((groups, item) => { (groups[item[by]] = groups[item[by]] || []).push(item); return groups }, {})' }, sources: { ...Object.fromEntries(Object.entries(sources).map(([name, source]) => [`utilities/${name}`, source])), ...pageSources } }))

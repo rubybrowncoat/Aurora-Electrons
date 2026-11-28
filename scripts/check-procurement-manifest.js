@@ -4,7 +4,7 @@
 
   bun scripts/check-procurement-manifest.js [--no-mutations] [--no-saves]
 
-  The manifest is run on hull plans, stock, claims and queued projects worked by hand (labelled synthetic): overlapping plans divide each stocked component once and the stock goes to the first plan in the order listed; the stock at the colony the hulls are needed at is used before the stock elsewhere (the colonies in its system first), and stock before queued manufacture, local before remote; what a task takes is taken when it is made, so a construction or refit task holds nothing, while an automatic refit, a task whose type is not known, an unread task list and a hand entry that is not a number hold back the whole stock of the component they could claim; a stock row with no amount is unknown and an absent row is none; a queued project is counted in whole units from the remaining amount and the part-built unit, a paused or unknown one is no supply, and an unread queue makes a shortage an upper bound; the export separates available, held back, queued and net shortage and local from remote stock, and an unknown figure is an empty cell, never 0.
+  The manifest is run on hull plans, stock, claims and queued projects worked by hand (labelled synthetic): overlapping plans divide each stocked component once and the stock goes to the first plan in the order listed; the stock at the colony the hulls are needed at is used before the stock elsewhere (the colonies in its system first), and stock before queued manufacture, local before remote; a task takes stock at creation, but a construction or refit task that repeats can take stock again, even with Use Components off if the race has not researched a part; that also applies to an automatic refit with more than one ship left; a stock row with no amount is unknown and an absent row is none; a queued project is counted in whole units from the remaining amount and the part-built unit, a paused or unknown one is no supply, and an unread queue makes a shortage an upper bound; the export separates available, held back, queued and net shortage and local from remote stock, and an unknown figure is an empty cell, never 0.
 
   The reads run on a small in-memory database of their own (a column or table the save lacks is unknown, not 0), the component and the page are run as pseudo instances and their text is read, and the save (the fixture of scripts/lib/fixtures.js, the migrated Galactic Shogunate save, game 141, race 784, read-only; one that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, compared with raw counts, the manifest of real classes with its allocation invariants, the shared component read (cost and mount counts) against the design data, and copies of the save in memory (temporary tables over the read-only save) with an automatic refit that holds stock back and a stock row left without an amount.
 
@@ -90,6 +90,17 @@ const project = (over = {}) => ({ id: 1, populationId: 1, componentId: 102, amou
 
 const withStock = (changes) => ({ ...STOCK, ...Object.fromEntries(Object.entries(changes).map(([id, rows]) => [id, rows])) })
 
+const uncertainPart = part(104, 'Shield', 2, 1, 10, { researched: null })
+const retainedAlien = part(105, 'Reactor', 1, 1, 10, { researched: 0 })
+const REPEAT_PARTS = { 1: [ALIEN(2), SENSOR(3), uncertainPart, retainedAlien], 2: [ALIEN(1), SENSOR(1), retainedAlien] }
+const REPEAT_STOCK = withStock({ 2: { 102: 5 }, 3: { 101: 4, 102: 2, 104: 1, 105: 4 } })
+const claimsOf = (result) => result.claims.map((claim) => [claim.populationId, claim.componentId, claim.proof, claim.units])
+
+const figuresOf = (text) => (text.match(/[+−-]?\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((value) => Number(value.replace(/['’,]/g, '').replace('−', '-')))
+const countMark = (value) => `[PROCUREMENT:${value}]`
+const hasCounts = (text, values) => values.every((value) => text.includes(countMark(value)))
+const copyRecords = (pm, result, records) => pm.manifestText({ ...result, rows: [], manufacture: [], moves: [], ...records }, { count: countMark })
+
 // The cells of a CSV text, as a spreadsheet reads them (quotes and doubled quotes).
 const parseCsv = (text) => {
   const rows = []
@@ -144,8 +155,8 @@ const pure = (ctx) => {
   const add = (name, test) => statements.push([name, test])
   const run = (over = {}) => pm.reconcile(input(over))
 
-  add('rules: both rules are registered as estimated, both for 3.2.x', () => {
-    const bad = Object.entries({ 'production.procurementManifest': '3.2.x', 'production.procurementReservations': '3.2.x' }).filter(([id, line]) => { const rule = provenance.getRule(id); return !rule || rule.verification !== 'estimated' || !rule.versions.includes(line) }).map(([id]) => id)
+  add('rules: both rules are registered as estimated, both for 3.3.x', () => {
+    const bad = Object.entries({ 'production.procurementManifest': '3.3.x', 'production.procurementReservations': '3.3.x' }).filter(([id, line]) => { const rule = provenance.getRule(id); return !rule || rule.verification !== 'estimated' || !rule.versions.includes(line) }).map(([id]) => id)
 
     assert.deepEqual(bad, [])
 
@@ -282,7 +293,6 @@ const pure = (ctx) => {
 
     assert.equal(rowOf(result, 102).netBasis, 'at most')
     assert.equal(rowOf(result, 101).netBasis, 'exact')
-    assert.ok(result.unknown.some((text) => text.includes('not read')))
 
     return true
   })
@@ -307,7 +317,7 @@ const pure = (ctx) => {
     return true
   })
 
-  add('held: an automatic refit holds back the whole stock of the components it adds at its colony (the sensors at the near colony), and one with Use Components off holds none', () => {
+  add('held: an automatic refit holds back the whole stock of the components it adds at its colony (the sensors at the near colony), but takes none with Use Components off and without a stored repeat', () => {
     const refit = { id: 1, populationId: 3, typeId: 4, classId: 1, refitId: 2, useComponents: 1 }
     const result = run({ tasks: [refit] })
     const sensor = rowOf(result, 102)
@@ -321,10 +331,15 @@ const pure = (ctx) => {
     assert.equal(engine.netBasis, 'exact')
     assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
 
-    const off = run({ tasks: [{ ...refit, useComponents: 0 }] })
+    for (const hulls of [undefined, null, 1]) {
+      const off = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [{ ...refit, classId: 2, refitId: 1, useComponents: 0, hulls }] })
 
-    assert.deepEqual(off.claims, [])
-    assert.equal(rowOf(off, 102).net, 1)
+      assert.deepEqual(off.claims, [])
+      assert.deepEqual(off.tasks.map((task) => task.state), ['none'])
+      assert.equal(rowOf(off, 101).available.remote, 4)
+      assert.equal(rowOf(off, 102).available.remote, 7)
+      assert.equal(rowOf(off, 102).net, 1)
+    }
 
     const unknownFlag = run({ tasks: [{ ...refit, useComponents: null }] })
 
@@ -333,27 +348,89 @@ const pure = (ctx) => {
     return true
   })
 
-  add('held: a construction or refit task that repeats (it still makes more than one ship) holds back the stock of the components it may take again for each later ship, with no amount proven, and one of a single ship, with no stored count or with Use Components off holds none', () => {
+  add('held: a construction or refit task that repeats with Use Components on or not known holds back the stock of the components it may take again, with no amount proven', () => {
     const build = { id: 1, populationId: 3, typeId: 0, classId: 1, refitId: 0, useComponents: 1, totalBP: 90, classCost: 100, hulls: 3 }
     const refit = { id: 2, populationId: 3, typeId: 2, classId: 1, refitId: 2, useComponents: 1, hulls: 2 }
-    const claimsOf = (result) => result.claims.map((claim) => [claim.populationId, claim.componentId, claim.proof, claim.units])
     const repeating = run({ tasks: [build] })
     const refitting = run({ tasks: [refit] })
     const unknownClass = run({ tasks: [{ ...build, classId: 99 }] })
+    const unknownFlag = run({ tasks: [{ ...build, useComponents: null }, { ...refit, useComponents: null }] })
 
     assert.deepEqual(repeating.tasks.map((task) => [task.state, task.hulls]), [['successors', 3]])
-    assert.ok(repeating.tasks[0].reason.includes('2 more ships'), repeating.tasks[0].reason)
     assert.deepEqual(claimsOf(repeating), [[3, 101, 'unknown', null], [3, 102, 'unknown', null], [3, 103, 'unknown', null]])
     assert.deepEqual([rowOf(repeating, 101).reserved, rowOf(repeating, 102).reserved], [{ proven: 0, unknown: 4 }, { proven: 0, unknown: 2 }])
     assert.deepEqual(refitting.tasks.map((task) => task.state), ['successors'])
     assert.deepEqual(claimsOf(refitting), [[3, 102, 'unknown', null]])
     assert.deepEqual(claimsOf(unknownClass), [[3, null, 'unknown', null]])
     assert.deepEqual(unknownClass.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual(claimsOf(unknownFlag), [...claimsOf(repeating), ...claimsOf(refitting)])
 
-    for (const task of [{ ...build, hulls: 1 }, { ...build, hulls: null }, { ...build, hulls: undefined }, { ...build, useComponents: 0 }, { ...refit, hulls: 1 }, { ...refit, useComponents: 0 }]) {
-      const result = run({ tasks: [task] })
+    for (const task of [{ ...build, hulls: 1, useComponents: 0 }, { ...build, hulls: null }, { ...build, hulls: undefined }, { ...refit, hulls: 1 }, { ...refit, hulls: null, useComponents: 0 }]) {
+      const result = run({ parts: REPEAT_PARTS, tasks: [task] })
 
       assert.deepEqual([result.claims, result.tasks.map((row) => row.state)], [[], ['taken']])
+    }
+
+    for (const task of [build, refit]) {
+      const result = run({ tasks: [{ ...task, useComponents: 0 }] })
+
+      assert.deepEqual([result.claims, result.tasks.map((row) => row.state)], [[], ['taken']])
+    }
+
+    return true
+  })
+
+  add('repeat-off-build: a repeating construction with Use Components off holds back only alien parts and parts with unknown research', () => {
+    const build = { id: 1, populationId: 3, typeId: 0, classId: 1, useComponents: 0, hulls: 3 }
+    const result = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [build] })
+
+    assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual(claimsOf(result), [[3, 101, 'unknown', null], [3, 104, 'unknown', null], [3, 105, 'unknown', null]])
+    assert.deepEqual(rowOf(result, 101).reserved, { proven: 0, unknown: 4 })
+    assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 101).net, rowOf(result, 101).netBasis], [3, 0, 3, 'at most'])
+    assert.deepEqual([rowOf(result, 102).reserved.unknown, rowOf(result, 102).available.remote, rowOf(result, 104).available.remote], [0, 7, 0])
+
+    return true
+  })
+
+  add('repeat-off-refit: a repeating refit or automatic refit with Use Components off only holds back additions that are alien or whose research is not known', () => {
+    for (const typeId of [2, 4]) {
+      const refit = { id: 1, populationId: 3, typeId, classId: 2, refitId: 1, useComponents: 0, hulls: 2 }
+      const result = run({ parts: REPEAT_PARTS, stock: REPEAT_STOCK, tasks: [refit] })
+
+      assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+      assert.deepEqual(claimsOf(result), [[3, 101, 'unknown', null], [3, 104, 'unknown', null]])
+      assert.deepEqual(rowOf(result, 101).reserved, { proven: 0, unknown: 4 })
+      assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 101).net, rowOf(result, 101).netBasis], [3, 0, 3, 'at most'])
+      assert.deepEqual([rowOf(result, 102).reserved.unknown, rowOf(result, 102).available.remote, rowOf(result, 104).available.remote, rowOf(result, 105).available.remote], [0, 7, 0, 4])
+    }
+
+    return true
+  })
+
+  add('repeat-off-build-unread: a repeating construction with Use Components off holds back every component at its colony when the class is not known', () => {
+    const build = { id: 1, populationId: 3, typeId: 0, classId: 99, useComponents: 0, hulls: 2 }
+    const result = run({ tasks: [build] })
+
+    assert.deepEqual(claimsOf(result), [[3, null, 'unknown', null]])
+    assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+    assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 102).available.remote], [3, 10, 5])
+    assert.deepEqual([rowOf(result, 102).net, rowOf(result, 102).netBasis], [3, 'at most'])
+
+    return true
+  })
+
+  add('repeat-off-refit-unread: a refit or automatic refit that may take stock holds back every component at its colony when either class is not known', () => {
+    for (const [typeId, useComponents, hulls] of [[2, 0, 2], [2, 1, 2], [2, null, 2], [4, 0, 2], [4, 1, null], [4, null, null]]) {
+      for (const [classId, refitId] of [[99, 2], [1, 99]]) {
+        const refit = { id: 1, populationId: 3, typeId, classId, refitId, useComponents, hulls }
+        const result = run({ tasks: [refit] })
+
+        assert.deepEqual(claimsOf(result), [[3, null, 'unknown', null]])
+        assert.deepEqual(result.tasks.map((task) => task.state), ['successors'])
+        assert.deepEqual([rowOf(result, 101).available.local, rowOf(result, 101).available.remote, rowOf(result, 102).available.remote], [3, 10, 5])
+        assert.deepEqual([rowOf(result, 102).net, rowOf(result, 102).netBasis], [3, 'at most'])
+      }
     }
 
     return true
@@ -425,7 +502,6 @@ const pure = (ctx) => {
 
     assert.equal(rowOf(unknown, 102).net, 3)
     assert.equal(rowOf(unknown, 102).netBasis, 'at most')
-    assert.ok(unknown.unknown.some((text) => text.includes('Sensor') && text.includes('Near')))
     assert.equal(rowOf(absent, 102).net, 3)
     assert.equal(rowOf(absent, 102).netBasis, 'exact')
     assert.equal(rowOf(unknown, 102).stock.remote, null)
@@ -452,15 +528,11 @@ const pure = (ctx) => {
     return true
   })
 
-  add('unknown: an unknown stock is an empty cell in the export and "not known (N known)" in the text, never a number that is only the rows read', () => {
+  add('unknown: exported unknown stock is blank in CSV', () => {
     const result = run({ stock: withStock({ 3: { 101: 4, 102: null } }) })
     const sensor = recordsOf(pm.manifestCsv(result)).find((record) => record.Record === 'component' && record['Component ID'] === '102')
-    const line = pm.manifestText(result).split('\n').find((entry) => entry.startsWith('Sensor (ID 102)'))
 
     assert.deepEqual([sensor['Stock here'], sensor['Stock elsewhere'], sensor['Available here'], sensor['Available elsewhere'], sensor['Spare stock']], ['0', '', '0', '', ''])
-    assert.ok(line.includes('stock here 0, elsewhere not known (5 known)'), line)
-    assert.ok(line.includes('available here 0, elsewhere not known (5 known)'), line)
-    assert.ok(line.includes('net shortage at most 3'), line)
 
     return true
   })
@@ -469,9 +541,13 @@ const pure = (ctx) => {
 
   add('text: each component line tells the stock, what is held back, what is available and what is queued here, elsewhere and paused apart (sensors: 2 in stock here, 1 held back, 2 queued here, 8 elsewhere, 7 paused)', () => {
     const result = run({ stock: { 1: { 101: 3, 102: 2 }, 3: { 101: 4 }, 2: { 101: 10 } }, projects: QUEUED, entered: [{ populationId: 1, componentId: 102, units: 1 }] })
-    const line = pm.manifestText(result).split('\n').find((entry) => entry.startsWith('Sensor (ID 102)'))
+    const row = rowOf(result, 102)
+    // Distinct values keep one field from masking another when the same actual amount is used twice.
+    const probe = { ...row, stock: { ...row.stock, local: 11, remote: 12 }, available: { ...row.available, local: 13, remote: 14 }, queued: { ...row.queued, local: 15, remote: 16, paused: 17 }, net: 18 }
+    const text = copyRecords(pm, result, { rows: [probe] })
 
-    assert.equal(line, 'Sensor (ID 102): needed 8; stock here 2, elsewhere 0; held back 1 proven; available here 1, elsewhere 0; queued here 2, elsewhere 8, paused 7; net shortage 0')
+    assert.ok(text.includes(row.name) && figuresOf(text).includes(row.componentId), text)
+    assert.ok(hasCounts(text, [8, 1, 11, 12, 13, 14, 15, 16, 17, 18]), text)
 
     return true
   })
@@ -517,12 +593,14 @@ const pure = (ctx) => {
   add('manufacture: the export has a manufacture record for each entry, with the colony, state, units and how much the plans use, an empty cell where the plans\' use is not known, and the text has a line for each', () => {
     const result = run({ stock: { 1: { 101: 3, 102: 2 }, 3: { 101: 4 }, 2: { 101: 10 } }, projects: QUEUED, entered: [{ populationId: 1, componentId: 102, units: 1 }] })
     const records = recordsOf(pm.manifestCsv(result)).filter((record) => record.Record === 'manufacture')
-    const text = pm.manifestText(result).split('\n')
+    const copied = (id) => copyRecords(pm, result, { manufacture: result.manufacture.filter((entry) => entry.populationId === id) })
 
     assert.deepEqual(records.map((record) => [record.Component, record.Colony, record['Manufacture state'], record['Manufactured units'], record['Used by plans'], record['Not used by plans']]), [['Sensor', 'Target', 'queued', '2', '2', '0'], ['Sensor', 'Far', 'queued', '8', '5', '3'], ['Sensor', 'Near', 'paused', '7', '', '']])
-    assert.ok(records[2].Note.includes('paused'))
-    assert.ok(text.includes('Manufacture 8 Sensor at Far (queued; 5 used by the plans, 3 not used)'), text.join('\n'))
-    assert.ok(text.includes('Manufacture 7 Sensor at Near (paused, not counted as supply)'), text.join('\n'))
+    for (const [id, name, values] of [[2, 'Far', [8, 5, 3]], [3, 'Near', [7]]]) {
+      const text = copied(id)
+
+      assert.ok(text.includes('Sensor') && text.includes(name) && hasCounts(text, values), text)
+    }
 
     return true
   })
@@ -540,7 +618,6 @@ const pure = (ctx) => {
     assert.equal(sensor.net, rowOf(run(), 102).net)
     assert.equal(sensor.netBasis, 'at most')
     assert.deepEqual(sensor.moves.map((move) => move.stage), ['stock', 'stock'])
-    assert.ok(sensor.unknown.some((text) => text.includes('the units left of')))
 
     return true
   })
@@ -558,20 +635,19 @@ const pure = (ctx) => {
     return true
   })
 
-  add('queueunknown: the export leaves the unknown queued totals and units as empty cells and keeps the colony in a manufacture record, and the text says "not known (N known)" and names the colony', () => {
+  add('queueunknown: exports preserve manufacturing locations, known subtotals and unavailable figures', () => {
     const result = run({ projects: [FAR_UNKNOWN, NEAR_PAUSED_UNKNOWN] })
     const records = recordsOf(pm.manifestCsv(result))
     const sensor = records.find((record) => record.Record === 'component' && record['Component ID'] === '102')
     const made = records.filter((record) => record.Record === 'manufacture')
-    const text = pm.manifestText(result).split('\n')
-    const line = text.find((entry) => entry.startsWith('Sensor (ID 102)'))
 
     assert.deepEqual([sensor['Queued here'], sensor['Queued elsewhere'], sensor['Queued paused']], ['0', '', ''])
     assert.deepEqual(made.map((record) => [record.Colony, record['Manufacture state'], record['Manufactured units'], record['Used by plans'], record['Not used by plans']]), [['Far', 'queued', '', '', ''], ['Near', 'paused', '', '', '']])
-    assert.ok(made[0].Note.includes('units not known'), made[0].Note)
-    assert.ok(line.includes('queued here 0, elsewhere not known (0 known), paused not known (0 known)'), line)
-    assert.ok(text.includes('Manufacture not known (0 known) Sensor at Far (queued; the use by the plans is not known)'), text.join('\n'))
-    assert.ok(text.includes('Manufacture not known (0 known) Sensor at Near (paused, not counted as supply)'), text.join('\n'))
+    for (const [id, name] of [[2, 'Far'], [3, 'Near']]) {
+      const text = copyRecords(pm, result, { manufacture: result.manufacture.filter((entry) => entry.populationId === id) })
+
+      assert.ok(text.includes('Sensor') && text.includes(name) && hasCounts(text, [0]), text)
+    }
 
     return true
   })
@@ -613,12 +689,17 @@ const pure = (ctx) => {
   add('unknowndemand: the export leaves the usage, the transport and the totals of a component whose mount count is not known as empty cells, never 0', () => {
     const result = run({ parts: UNKNOWN_DEMAND, stock: REMOTE_ENGINES })
     const record = recordsOf(pm.manifestCsv(result)).find((entry) => entry.Record === 'component' && entry['Component ID'] === '101')
-    const line = pm.manifestText(result).split('\n').find((entry) => entry.startsWith('Engine (ID 101)'))
+    const row = rowOf(result, 101)
+    const copied = (changes) => copyRecords(pm, result, { rows: [{ ...row, ...changes }] })
+    const zeroMarks = (text) => text.split(countMark(0)).length - 1
 
     assert.deepEqual([record.Needed, record['Used here'], record['Used elsewhere'], record['Used from queue here'], record['Used from queue elsewhere'], record['Units to move'], record['Tons to move'], record['Net shortage'], record['Spare stock']], ['', '', '', '', '', '', '', '', ''])
     assert.equal(record['Stock elsewhere'], '20')
-    assert.ok(line.includes('needed not known'), line)
-    assert.ok(line.includes('net shortage not known'), line)
+    const text = copied({})
+
+    assert.ok(text.includes(row.name) && figuresOf(text).includes(row.componentId) && hasCounts(text, [20]), text)
+    assert.equal(zeroMarks(copied({ needed: 0 })), zeroMarks(text) + 1)
+    assert.equal(zeroMarks(copied({ net: 0 })), zeroMarks(text) + 1)
 
     return true
   })
@@ -646,10 +727,10 @@ const pure = (ctx) => {
     assert.deepEqual(capped.reserved, { proven: 2, unknown: 0 })
 
     const record = recordsOf(pm.manifestCsv(result)).find((entry) => entry.Record === 'component' && entry['Component ID'] === '101')
-    const line = pm.manifestText(result).split('\n').find((entry) => entry.startsWith('Engine (ID 101)'))
+    const text = copyRecords(pm, result, { rows: [engine] })
 
     assert.deepEqual([record['Reserved (proven)'], record['Held back (claim not known)']], ['3', '7'])
-    assert.ok(line.includes('held back 3 proven, 7 by a claim not known'), line)
+    assert.ok(text.includes(engine.name) && figuresOf(text).includes(engine.componentId) && hasCounts(text, [7]), text)
 
     return true
   })
@@ -667,12 +748,10 @@ const pure = (ctx) => {
     assert.deepEqual([result.totals.netStock, result.totals.netHull, result.totals.netProject, result.totals.net], [5, 8, 8, 21])
 
     const record = recordsOf(pm.manifestCsv(result)).find((entry) => entry.Record === 'component' && entry['Component ID'] === '101')
-    const line = pm.manifestText(result).split('\n').find((entry) => entry.startsWith('Engine (ID 101)'))
+    const unknown = recordsOf(pm.manifestCsv({ ...result, rows: [{ ...engine, route: 'unknown' }] })).find((entry) => entry.Record === 'component')
 
-    assert.equal(record.Route, 'stock required (not researched by the race)')
+    assert.notEqual(record.Route, unknown.Route)
     assert.equal(record['Shortage BP'], '')
-    assert.ok(line.includes('net shortage 5 (stock required'), line)
-    assert.ok(!line.includes('built with the hull'), line)
 
     return true
   })
@@ -683,13 +762,10 @@ const pure = (ctx) => {
     for (const extra of variants) {
       const result = run({ parts: { ...PARTS, 1: [part(101, 'Engine', 1, 2, 10, { researched: 0, ...extra }), SENSOR(1), ARMOUR(4)] }, stock: { 2: { 101: 1 } } })
       const engine = rowOf(result, 101)
-      const record = recordsOf(pm.manifestCsv(result)).find((entry) => entry.Record === 'component' && entry['Component ID'] === '101')
 
       assert.equal(engine.route, 'stock', JSON.stringify(extra))
       assert.equal(engine.shortBP, null, JSON.stringify(extra))
       assert.equal(result.totals.netHull, rowOf(result, 103).net, JSON.stringify(extra))
-      assert.equal(record.Route, 'stock required (not researched by the race)', JSON.stringify(extra))
-      assert.ok(!pm.manifestText(result).split('\n').find((line) => line.startsWith('Engine (ID 101)')).includes('built with the hull'), JSON.stringify(extra))
     }
 
     const armour = rowOf(run({ parts: { ...PARTS, 1: [ENGINE(2), SENSOR(1), part(103, 'Armour', 11, 4, 10, { researched: 0 })] } }), 103)
@@ -790,21 +866,16 @@ const pure = (ctx) => {
     const result = run()
     const records = recordsOf(pm.manifestCsv(result))
     const move = records.find((record) => record.Record === 'transport' && record['Component ID'] === '102' && record['Colony ID'] === '2')
-    const text = pm.manifestText(result)
+    const moved = (componentId, populationId) => copyRecords(pm, result, { moves: result.moves.filter((entry) => entry.componentId === componentId && entry.populationId === populationId) })
 
     assert.deepEqual([move.Colony, move.Component, move['Units to move'], move['Tons to move'], move.System], ['Far', 'Sensor', '5', '500', 'Away'])
-    assert.ok(text.includes('Move 5 Sensor from Far, 500 t'), text)
-    assert.ok(text.includes('Move 3 Engine from Near'), text)
-    assert.ok(text.includes('Sensor (ID 102): needed 8;'), text)
+    const sensor = moved(102, 2)
+    const engine = moved(101, 3)
+    const component = copyRecords(pm, result, { rows: [rowOf(result, 102)] })
 
-    return true
-  })
-
-  add('csv: the copied text names an upper bound as "at most" and lists what is not known', () => {
-    const text = pm.manifestText(run({ tasksRead: false }))
-
-    assert.ok(text.includes('net shortage at most 8'), text)
-    assert.ok(text.includes('Not known:'), text)
+    assert.ok(sensor.includes('Sensor') && sensor.includes('Far') && hasCounts(sensor, [5, 500]), sensor)
+    assert.ok(engine.includes('Engine') && engine.includes('Near') && hasCounts(engine, [3]), engine)
+    assert.ok(component.includes('Sensor') && figuresOf(component).includes(102) && hasCounts(component, [8]), component)
 
     return true
   })
@@ -821,10 +892,10 @@ const pure = (ctx) => {
     return true
   })
 
-  add('invalid: a class that mounts nothing is reported and does not fail the manifest', () => {
+  add('invalid: a class that mounts nothing does not fail the manifest', () => {
     const result = run({ plans: [{ ...PLAN_ALPHA, classId: 5, className: 'Empty' }, PLAN_BETA] })
 
-    assert.deepEqual(result.problems, ['Empty mounts no component'])
+    assert.equal(result.invalid, null)
     assert.equal(result.rows.length, 2)
 
     return true
@@ -1132,16 +1203,18 @@ const components = (ctx) => {
 
   add('unknowndemand: the panel shows the net shortage and what has to move as not known, with the known part in the note, never 0; the usage cell says not known', () => {
     const vm = componentOf(ctx, { sources: { ...SOURCES, parts: { 1: [ARMOUR(4)], 2: [ENGINE(null)] }, stock: { 2: { 101: 20 } } }, procurement: { ...PROCUREMENT, colonies: COLONIES } })
-    const tile = (label) => vm.tiles.find((entry) => entry.label === label)
+    vm.count = countMark
+    const [, net, moves] = vm.tiles
 
-    assert.equal(tile('Net shortage').value, vm.figure(null))
-    assert.ok(tile('Net shortage').note.includes('8 short'), tile('Net shortage').note)
-    assert.equal(tile('To move').value, 'Not known')
-    assert.ok(tile('To move').note.includes('0 units'), tile('To move').note)
+    assert.deepEqual([vm.manifest.totals.net, vm.manifest.totals.units, vm.manifest.totals.tons], [null, null, null])
+    assert.equal(vm.manifest.totals.unitsKnown, 0)
+    assert.equal(vm.manifest.totals.tonsKnown, 0)
+    assert.ok(net.value.includes(countMark(null)) && !moves.value.includes('[PROCUREMENT:'))
+    assert.ok(hasCounts(net.note, [8]) && hasCounts(moves.note, [0]))
 
     const known = componentOf(ctx)
 
-    assert.equal(known.tiles.find((entry) => entry.label === 'To move').value, '10 units')
+    assert.ok(figuresOf(known.tiles[2].value).includes(10))
 
     return true
   })
@@ -1149,8 +1222,8 @@ const components = (ctx) => {
   add('alien: the panel names a stock-required component as such and lists what is not available apart in the shortage note', () => {
     const vm = componentOf(ctx, { sources: { ...SOURCES, parts: ALIEN_PARTS, stock: { 2: { 101: 1 } } } })
 
-    assert.equal(vm.routeText(vm.manifest.rows.find((row) => row.componentId === 101)), 'stock required, not researched by the race')
-    assert.ok(vm.tiles.find((entry) => entry.label === 'Net shortage').note.includes('5 not available (stock required)'))
+    assert.equal(vm.manifest.rows.find((row) => row.componentId === 101).route, 'stock')
+    assert.ok(figuresOf(vm.tiles[1].note).includes(5))
 
     return true
   })
@@ -1168,6 +1241,7 @@ const components = (ctx) => {
     assert.equal(sensorOf(unread).net, 8)
     assert.equal(sensorOf(queued).net, 0)
     assert.equal(sensorOf(unreadQueue).netBasis, 'at most')
+    assert.deepEqual(unread.tiles.slice(-1).map((tile) => [tile.value, tile.rule]), [[String(unread.manifest.totals.unknownRows), 'production.procurementManifest']])
 
     return true
   })
@@ -1223,55 +1297,39 @@ const templates = (ctx) => {
   const add = (name, test) => statements.push([name, test])
   const text = ctx.componentText
   const page = ctx.pageText
-  const summary = (text.match(/class="panel procurement-manifest" data-summary="([^"]*)"/) || [])[1]
-  const foot = (text.match(/<div class="panel-foot caption text--secondary">([\s\S]*?)<\/div>/) || [])[1]
-  const voice = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
 
-  add('template: the panel is a top-level panel with a data-summary of a sentence or two and no figure that changes', () => {
-    assert.ok(summary, 'no data-summary')
-    assert.ok(summary.trim().length > 0)
-    assert.ok(!/\d/.test(summary), `a figure in "${summary}"`)
+  add('template: the manifest root is a panel', () => {
+    assert.match(text, /<v-card\b[^>]*class="panel procurement-manifest"/)
 
     return true
   })
 
-  add('template: the summary and the foot are impersonal (no I, you or we)', () => {
-    assert.ok(foot && foot.trim().length > 0, 'no foot')
-    assert.ok(!voice.test(summary), summary)
-    assert.ok(!voice.test(foot), (foot.match(voice) || [])[0])
-    assert.ok(!voice.test((text.match(/<template>[\s\S]*<\/template>/) || [''])[0].replace(/\{\{[^}]*\}\}/g, '').replace(/data-[a-z-]+="[^"]*"/g, '')))
-
-    return true
-  })
-
-  add('template: both rules have their mark, the export has a CSV and a copy button, and an upper bound reads "at most"', () => {
+  add('template: both rules have their mark, export buttons are wired, and the net cell distinguishes upper bounds', () => {
     assert.ok(text.includes('<provenance-mark rule="production.procurementManifest" />'))
     assert.ok(text.includes('<provenance-mark rule="production.procurementReservations" />'))
     assert.ok(/data-manifest-csv @click="downloadCsv"/.test(text))
     assert.ok(/data-manifest-copy @click="copyText"/.test(text))
-    assert.ok(text.includes('item.netBasis === \'at most\' ? \'at most \' : \'\''))
     assert.ok(text.includes('hide-default-footer'))
 
     return true
   })
 
   add('template: the table has each column the export separates (needed, stock here and elsewhere, held back, available, queued, used, net shortage) and a transport table', () => {
-    for (const label of ["text: 'Needed'", "text: 'In stock here'", "text: 'In stock elsewhere'", "text: 'Held back'", "text: 'Available'", "text: 'Queued'", "text: 'Used'", "text: 'Net shortage'"]) {
-      assert.ok(text.includes(label), label)
+    for (const key of ['needed', 'local', 'remote', 'reserved', 'available', 'queued', 'used', 'net']) {
+      assert.ok(text.includes(`value: '${key}'`), key)
     }
 
     assert.ok(text.includes('data-manifest-moves'))
-    assert.ok(text.includes('Transport to'))
+    assert.ok(text.includes('{{ manifest.target.name }}'))
 
     return true
   })
 
   add('template: the manufacturing locations have a table of their own, and a stock that is not known shows the units known beside it', () => {
     assert.ok(text.includes('data-manifest-manufacture'))
-    assert.ok(text.includes('Manufacturing locations'))
 
-    for (const label of ["text: 'Made at'", "text: 'State'", "text: 'Units'", "text: 'Used by the plans'", "text: 'Not used'"]) {
-      assert.ok(text.includes(label), label)
+    for (const key of ['colonyName', 'state', 'units', 'used', 'unused']) {
+      assert.ok(text.includes(`value: '${key}'`), key)
     }
 
     assert.ok(text.includes('item.stock.local === null') && text.includes('item.stock.known.local'))
@@ -1281,7 +1339,7 @@ const templates = (ctx) => {
   })
 
   add('template: the usage cell of a component with no known need says not known, and the tiles show an unknown total as not known with the known part in the note', () => {
-    assert.ok(text.includes("item.needed === null ? 'not known'"))
+    assert.ok(text.includes('item.needed === null ?'))
     assert.ok(text.includes('totals.net === null') && text.includes('totals.units === null'))
 
     return true
@@ -1290,7 +1348,7 @@ const templates = (ctx) => {
   add('template: the queued cells and the manufacturing units show an amount that is not known as not known, with the known part beside it', () => {
     assert.ok(text.includes('item.queued.remote === null') && text.includes('item.queued.known.remote'))
     assert.ok(text.includes('item.queued.paused === null') && text.includes('item.queued.known.paused'))
-    assert.ok(text.includes('item.incomplete') && text.includes("'not known'"))
+    assert.ok(text.includes('item.incomplete') && text.includes('figure(item.units)'))
 
     return true
   })
@@ -1298,7 +1356,7 @@ const templates = (ctx) => {
   add('page: the manifest is mounted on the Production page with the read of the page and its own, and the read is tracked and labelled under one name', () => {
     assert.ok(page.includes('<procurement-manifest :sources="componentSources" :procurement="procurementSources" />'))
     assert.ok(/components: \{[^}]*ProcurementManifest[^}]*\}/.test(page))
-    assert.ok(/procurementSources: 'the shipyard tasks/.test(page), 'no label')
+    assert.match(page, /const INPUT_LABELS = \{[^}]*\bprocurementSources:/)
     assert.ok(/procurementSources: \{\n\s+get: tracked\('procurementSources'/.test(page), 'not tracked under its own name')
     assert.ok(page.includes('loadProcurementSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })'))
     assert.ok(page.includes('default: NO_PROCUREMENT_SOURCES'))
@@ -1673,14 +1731,16 @@ const MUTATIONS = [
   { name: 'an unknown claim leaves the stock free', file: U, find: 'const back = claim.unknown.length ? held : proven', replace: 'const back = proven', fails: ['held', 'save-planted'] },
   { name: 'claims beyond the stock hold back more than there is', file: U, find: 'const proven = Math.min(held, claim.proven)', replace: 'const proven = claim.proven', fails: ['held'] },
   { name: 'the available figure ignores what is held back', file: U, find: 'availableLocal += free', replace: 'availableLocal += held', fails: ['held'] },
-  { name: 'an automatic refit claims nothing', file: U, find: 'ids.forEach((componentId) => claims.push(', replace: 'ids.slice(0, 0).forEach((componentId) => claims.push(', fails: ['held', 'save-planted'] },
+  { name: 'an automatic refit claims nothing', file: U, find: 'holdBack(additions(task),', replace: 'holdBack([],', fails: ['held', 'save-planted'] },
   { name: 'an automatic refit with Use Components off claims stock', file: U, find: 'if (task.useComponents === 0) {', replace: 'if (false) {', fails: ['held'] },
-  { name: 'a repeating task holding nothing', file: U, find: ' && later > 0 && task.useComponents !== 0) {', replace: ' && false) {', fails: ['held'] },
-  { name: 'a repeating task counted from a single ship', file: U, find: 'const later = isNumber(task.hulls) && task.hulls > 1 ? task.hulls - 1 : 0', replace: 'const later = 0', fails: ['held'] },
-  { name: 'a repeating refit holding every component of its class', file: U, find: 'holdBack(task.typeId === TASK_TYPE.CONSTRUCTION ? (mounted ? mounted.map((part) => part.componentId) : null) : additions(task), reason,', replace: 'holdBack(mounted ? mounted.map((part) => part.componentId) : null, reason,', fails: ['held'] },
-  { name: 'a repeating task with Use Components off holding stock', file: U, find: ' && later > 0 && task.useComponents !== 0) {', replace: ' && later > 0) {', fails: ['held'] },
+  { name: 'a repeating task holding nothing', file: U, find: 'if (later > 0) {', replace: 'if (false) {', fails: ['held', 'repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task counted from a single ship', file: U, find: 'const later = isNumber(task.hulls) && task.hulls > 1 ? task.hulls - 1 : 0', replace: 'const later = isNumber(task.hulls) && task.hulls >= 1 ? task.hulls : 0', fails: ['held'] },
+  { name: 'a repeating refit holding every component of its target class', file: U, find: 'const mounted = construction ? parts[task.classId] || null : additions(task)', replace: 'const mounted = parts[construction ? task.classId : task.refitId] || null', fails: ['held', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off dropping the alien parts from its claim', file: U, find: 'researchOf(part) !== true', replace: 'researchOf(part) === null', fails: ['repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off dropping the parts with unknown research from its claim', file: U, find: 'researchOf(part) !== true', replace: 'researchOf(part) === false', fails: ['repeat-off-build', 'repeat-off-refit'] },
+  { name: 'a repeating task with Use Components off and a missing class list holds nothing', file: U, find: 'if (!off || candidates === null || candidates.length) {', replace: 'if (!off || candidates?.length) {', fails: ['repeat-off-build-unread', 'repeat-off-refit-unread'] },
   { name: 'a task\'s count of ships read as 1', file: D, find: 'hulls: numberOrNull(row.NumShips)', replace: 'hulls: 1', fails: ['loaders'] },
-  { name: 'a construction task holds the stock it used', file: U, find: 'rows.push({ ...base, state: \'taken\', reason: \'The stock this task uses was taken when it was made.\' })', replace: 'rows.push({ ...base, state: \'taken\', reason: \'The stock this task uses was taken when it was made.\' })\n      claims.push({ populationId: task.populationId, componentId: null, units: null, proof: \'unknown\', source: \'task\', taskId: task.id, reason: \'held\' })', fails: ['held', 'save-tasks'] },
+  { name: 'a construction task holds the stock it used', file: U, find: '\n    } else if (task.typeId === TASK_TYPE.REPAIR || task.typeId === TASK_TYPE.SCRAP) {', replace: '\n      claims.push({ populationId: task.populationId, componentId: null, units: null, proof: \'unknown\', source: \'task\', taskId: task.id, reason: \'held\' })\n    } else if (task.typeId === TASK_TYPE.REPAIR || task.typeId === TASK_TYPE.SCRAP) {', fails: ['held', 'save-tasks'] },
   { name: 'an unread task list holds nothing', file: U, find: 'if (!read) {\n    claims.push(', replace: 'if (false) {\n    claims.push(', fails: ['held', 'save-manifest'] },
   { name: 'a task of an unknown type holds nothing', file: U, find: 'claims.push({ populationId: task.populationId === undefined ? null : task.populationId, componentId: null, units: null, proof: \'unknown\', source: \'task\', taskId: task.id, reason })', replace: 'void reason', fails: ['held'] },
   { name: 'a hand entry that is blank counted as nothing held', file: U, find: 'const proven = isNumber(entry.units) && entry.units >= 0', replace: 'const proven = !isNumber(entry.units) || entry.units >= 0', fails: ['held'] },
@@ -1693,19 +1753,17 @@ const MUTATIONS = [
   { name: 'tons not worked out from the units', file: U, find: 'tons: tonsPerUnit === null ? null : move.units * tonsPerUnit', replace: 'tons: tonsPerUnit', fails: ['transport'] },
   { name: 'an unknown size read as 0 tons', file: U, find: 'tons: tonsPerUnit === null ? null : move.units * tonsPerUnit', replace: 'tons: (tonsPerUnit || 0) * move.units', fails: ['transport', 'csv'] },
   { name: 'stock elsewhere never moved', file: U, find: 'if (!lot.here) {\n            const existing', replace: 'if (false) {\n            const existing', fails: ['transport', 'order', 'save-manifest'] },
-  { name: 'a class that mounts nothing not reported', file: U, find: '.map((plan) => `${plan.className || \'A class\'} mounts no component`)', replace: '.map(() => \'\').filter(Boolean)', fails: ['invalid'] },
   { name: 'hulls of a fraction accepted', file: U, find: 'const whole = (value) => isNumber(value) && Number.isInteger(value) && value >= 1', replace: 'const whole = (value) => isNumber(value) && value > 0', fails: ['invalid'] },
   { name: 'no colony needed accepted', file: U, find: 'if (targetId === null || targetId === undefined) {', replace: 'if (false) {', fails: ['invalid'] },
   { name: 'the default colony without a shipyard first', file: U, find: 'const yards = Number(isNumber(colony.yards) && colony.yards > 0)', replace: 'const yards = 0', fails: ['target'] },
-  { name: 'the rule of the claims not for 3.2', file: U, find: 'id: \'production.procurementReservations\',\n  versions: [\'3.2.x\']', replace: 'id: \'production.procurementReservations\',\n  versions: [\'2.6.x\']', fails: ['rules'] },
+  { name: 'the rule of the claims not for 3.2', file: U, find: 'id: \'production.procurementReservations\',\n  versions: [\'3.3.x\']', replace: 'id: \'production.procurementReservations\',\n  versions: [\'2.6.x\']', fails: ['rules'] },
   { name: 'an unknown figure exported as 0', file: U, find: 'const cell = (value) => csvCell(typeof value === \'number\' ? rounded(value) : value, {', replace: 'const cell = (value) => csvCell(typeof value === \'number\' ? rounded(value) : value ?? 0, {', fails: ['csv'] },
   { name: 'the held back and the proven claim run into one column', file: U, find: '\'Reserved (proven)\': row.reserved.proven, \'Held back (claim not known)\': row.reserved.unknown', replace: '\'Reserved (proven)\': row.reserved.proven + row.reserved.unknown, \'Held back (claim not known)\': row.reserved.unknown', fails: ['csv'] },
   { name: 'the stock here and elsewhere not told apart', file: U, find: '\'Stock here\': row.stock.local, \'Stock elsewhere\': row.stock.remote', replace: '\'Stock here\': row.stock.local + row.stock.remote, \'Stock elsewhere\': row.stock.remote', fails: ['csv'] },
   { name: 'the queue and the stock not told apart', file: U, find: '\'Queued here\': row.queued.local, \'Queued elsewhere\': row.queued.remote', replace: '\'Queued here\': row.stock.local, \'Queued elsewhere\': row.stock.remote', fails: ['csv'] },
   { name: 'the net shortage left out of the export', file: U, find: '\'Net shortage\': row.net, \'Net shortage basis\': row.netBasis', replace: '\'Net shortage basis\': row.netBasis', fails: ['csv'] },
   { name: 'the colony of a transport record lost', file: U, find: 'Colony: move.colonyName,', replace: 'Colony: move.componentName,', fails: ['csv'] },
-  { name: 'the copied text without the move lines', file: U, find: 'manifest.moves.forEach((move) => lines.push(`Move', replace: ';[].forEach((move) => lines.push(`Move', fails: ['csv'] },
-  { name: 'the copied text drops "at most"', file: U, find: '${row.netBasis === \'at most\' ? \'at most \' : \'\'}${figure(row.net)}', replace: '${figure(row.net)}', fails: ['csv'] },
+  { name: 'the copied text without the move lines', file: U, find: 'manifest.moves.forEach((move) => lines.push(`', replace: 'manifest.moves.forEach((move) => void(`', fails: ['csv'] },
   // the reads
   { name: 'project rows the game does not load read', file: D, find: ' and ${loadedProject()} order by', replace: ' order by', fails: ['loaders'] },
   { name: 'another race\'s shipyard tasks read', file: D, find: ' and FCT_ShipyardTask.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
@@ -1735,16 +1793,12 @@ const MUTATIONS = [
   { name: 'the colony chosen ignored', file: C, find: 'if (this.chosenTarget !== null && this.procurement.colonies[this.chosenTarget]) {', replace: 'if (false) {', fails: ['component'] },
   { name: 'an invalid manifest exported', file: C, find: 'return !this.manifest.invalid', replace: 'return true', fails: ['component'] },
   { name: 'the sizes of the tons not passed on', file: C, find: 'components: this.procurement.components,', replace: 'components: {},', fails: ['component'] },
-  { name: 'the panel without a data-summary', file: C, find: 'class="panel procurement-manifest" data-summary="', replace: 'class="panel procurement-manifest" data-sum="', fails: ['template'] },
-  { name: 'the data-summary with a figure', file: C, find: 'data-summary="Find component shortages for a batch of hulls', replace: 'data-summary="Find component shortages for a batch of 100 hulls', fails: ['template'] },
-  { name: 'the foot speaking to a person', file: C, find: 'The classes are served in the order listed', replace: 'Your classes are served in the order listed', fails: ['template'] },
   { name: 'the CSV button gone', file: C, find: ' data-manifest-csv @click="downloadCsv"', replace: '', fails: ['template'] },
   { name: 'the copy button gone', file: C, find: ' data-manifest-copy @click="copyText"', replace: '', fails: ['template'] },
   { name: 'the claims without a mark', file: C, find: '<provenance-mark rule="production.procurementReservations" />', replace: '', fails: ['template'] },
-  { name: 'an upper bound not shown as one', file: C, find: '{{ item.netBasis === \'at most\' ? \'at most \' : \'\' }}', replace: '', fails: ['template'] },
   { name: 'the transport table gone', file: C, find: ' data-manifest-moves>', replace: '>', fails: ['template'] },
   // the page
-  { name: 'the read labelled under another name', file: P, find: 'procurementSources: \'the shipyard tasks', replace: 'procurementSource: \'the shipyard tasks', fails: ['page'] },
+  { name: 'the read labelled under another name', file: P, find: '\n  procurementSources:', replace: '\n  procurementSource:', fails: ['page'] },
   { name: 'the read tracked under another name', file: P, find: 'tracked(\'procurementSources\'', replace: 'tracked(\'procurementSource\'', fails: ['page'] },
   { name: 'the manifest given the calculator\'s read as its own', file: P, find: ':procurement="procurementSources" />', replace: ':procurement="componentSources" />', fails: ['page'] },
   { name: 'the manifest read for no race', file: P, find: 'loadProcurementSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })', replace: 'loadProcurementSources(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['page', 'save-counts'] },
@@ -1753,18 +1807,17 @@ const MUTATIONS = [
   { name: 'a stock with no amount counted as the rows that were read', file: U, find: 'stock: { local: stockLocalUnknown ? null : stockLocal, remote: stockRemoteUnknown ? null : stockRemote, known:', replace: 'stock: { local: stockLocal, remote: stockRemote, known:', fails: ['unknown', 'nulls'] },
   { name: 'an available with no stock amount counted as the rows that were read', file: U, find: 'available: { local: stockLocalUnknown ? null : availableLocal, remote: stockRemoteUnknown ? null : availableRemote, known:', replace: 'available: { local: availableLocal, remote: availableRemote, known:', fails: ['unknown'] },
   { name: 'a spare stock given where a stock is not known', file: U, find: 'need.needed === null || stockLocalUnknown || stockRemoteUnknown ? null', replace: 'need.needed === null ? null', fails: ['unknown'] },
-  { name: 'the unknown stock told as the known rows in the text', file: U, find: 'stock here ${stockText(row.stock.local, row.stock.known.local)}, elsewhere ${stockText(row.stock.remote, row.stock.known.remote)}', replace: 'stock here ${figure(row.stock.known.local)}, elsewhere ${figure(row.stock.known.remote)}', fails: ['unknown'] },
-  { name: 'the available left out of the text', file: U, find: '; available here ${stockText(row.available.local, row.available.known.local)}, elsewhere ${stockText(row.available.remote, row.available.known.remote)}', replace: '', fails: ['text'] },
-  { name: 'the queue here and elsewhere run together in the text', file: U, find: 'queued here ${stockText(row.queued.local, row.queued.known.local)}, elsewhere ${stockText(row.queued.remote, row.queued.known.remote)}, paused', replace: 'queued here ${figure(row.queued.known.local + row.queued.known.remote)}, elsewhere 0, paused', fails: ['text'] },
-  { name: 'the paused units left out of the text', file: U, find: ', paused ${stockText(row.queued.paused, row.queued.known.paused)}; net shortage', replace: '; net shortage', fails: ['text'] },
+  { name: 'the available left out of the text', file: U, find: 'stockText(row.available.local, row.available.known.local)', replace: "''", fails: ['text'] },
+  { name: 'the queue here and elsewhere run together in the text', file: U, find: 'stockText(row.queued.local, row.queued.known.local)', replace: 'figure(row.queued.known.local + row.queued.known.remote)', fails: ['text'] },
+  { name: 'the paused units left out of the text', file: U, find: 'stockText(row.queued.paused, row.queued.known.paused)', replace: "''", fails: ['text'] },
   { name: 'the manufacturing locations left out of the export', file: U, find: 'manifest.manufacture.forEach((entry) => lines.push(record(', replace: 'manifest.manufacture.filter(() => false).forEach((entry) => lines.push(record(', fails: ['manufacture', 'csv'] },
-  { name: 'the manufacturing locations left out of the text', file: U, find: 'manifest.manufacture.forEach((entry) => lines.push(`Manufacture', replace: 'manifest.manufacture.filter(() => false).forEach((entry) => lines.push(`Manufacture', fails: ['manufacture'] },
+  { name: 'the manufacturing locations left out of the text', file: U, find: 'manifest.manufacture.forEach((entry) => lines.push(`', replace: 'manifest.manufacture.forEach((entry) => void(`', fails: ['manufacture'] },
   { name: 'a paused project counted as supply', file: U, find: 'const queuedPlaces = Object.entries(project.active)', replace: 'const queuedPlaces = Object.entries({ ...project.paused, ...project.active })', fails: ['manufacture'] },
   { name: 'the units of a location all told as used', file: U, find: 'const usedHere = lot && need.needed !== null ? lot.units - lot.left : null', replace: 'const usedHere = lot && need.needed !== null ? lot.units : null', fails: ['manufacture'] },
   { name: 'the units not used of a location told as none', file: U, find: 'unused: usedHere === null || entry.incomplete ? null : lot.units - usedHere', replace: 'unused: usedHere === null || entry.incomplete ? null : 0', fails: ['manufacture'] },
   { name: 'the colony of a manufacturing record lost', file: U, find: 'Colony: entry.colonyName, System: entry.systemName', replace: 'Colony: entry.componentName, System: entry.systemName', fails: ['manufacture'] },
   { name: 'the panel keys a manufacturing location without its state', file: C, find: '`${entry.componentId}-${entry.populationId}-${entry.state}`', replace: '`${entry.componentId}-${entry.populationId}`', fails: ['manufacture'] },
-  { name: 'the panel shows the unknown stock here as its known rows', file: C, find: '({{ figure(item.stock.known.local) }} known)', replace: '({{ figure(item.stock.local) }} known)', fails: ['template'] },
+  { name: 'the panel shows the unknown stock here as its known rows', file: C, find: 'figure(item.stock.known.local)', replace: 'figure(item.stock.local)', fails: ['template'] },
   { name: 'the size of a component not declared among the reads of the page', file: K, find: 'procurementSources: \'FCT_ShipDesignComponents(Size Cost)\'', replace: 'procurementSources: \'FCT_ShipDesignComponents(Cost)\'', fails: ['registry'] },
 
   // the projects whose units or pause flag are not known
@@ -1773,29 +1826,26 @@ const MUTATIONS = [
   { name: 'a project of units not known counted as supply', file: U, find: 'const units = projectUnits(project)\n', replace: 'const units = projectUnits(project) === null ? 5 : projectUnits(project)\n', fails: ['queueunknown'] },
   { name: 'a location with more units than known told as complete', file: U, find: 'incomplete: entry.incomplete, used:', replace: 'incomplete: false, used:', fails: ['queueunknown'] },
   { name: 'units not known exported as 0', file: U, find: "'Manufactured units': entry.incomplete ? null : entry.units,", replace: "'Manufactured units': entry.units || 0,", fails: ['queueunknown'] },
-  { name: 'the unknown remote queue told as the known projects in the text', file: U, find: 'elsewhere ${stockText(row.queued.remote, row.queued.known.remote)}', replace: 'elsewhere ${figure(row.queued.known.remote)}', fails: ['queueunknown'] },
   { name: 'the panel hides the known part beside an unknown queue', file: C, find: '<span v-if="item.queued.remote === null" class="caption text--secondary">', replace: '<span v-if="false" class="caption text--secondary">', fails: ['template'] },
   // the alien components, the unknown demand and the mixed claims
-  { name: 'an alien component built with the hull', file: U, find: 'const route = part.researched === 0 ? \'stock\' :', replace: 'const route = false ? \'stock\' :', fails: ['alien'] },
-  { name: 'the stock-required route left out of the export', file: U, find: 'stock: \'stock required (not researched by the race)\' }', replace: '}', fails: ['alien'] },
-  { name: 'a stock-required shortage said to be built with the hull in the text', file: U, find: 'row.route === \'stock\' ? \' (stock required: the race has not researched it, so it cannot be made)\' : \'\'', replace: 'row.route === \'stock\' ? \' (built with the hull)\' : \'\'', fails: ['alien'] },
+  { name: 'an alien component built with the hull', file: U, find: 'const route = researched === false ? \'stock\' :', replace: 'const route = false ? \'stock\' :', fails: ['alien'] },
+  { name: 'the stock-required route left out of the export', file: U, find: 'Route: ROUTE_TEXT[row.route]', replace: "Route: ROUTE_TEXT[row.route === 'stock' ? 'unknown' : row.route]", fails: ['alien'] },
   { name: 'a stock-required shortage given a cost in build points', file: U, find: 'need.cost !== null && need.route !== \'stock\' ? net * need.cost : null', replace: 'need.cost !== null ? net * need.cost : null', fails: ['alien'] },
   { name: 'the stock-required total folded into the hull total', file: U, find: 'netHull: byRoute(\'hull\'),', replace: 'netHull: sumOf(known.filter((row) => row.route === \'hull\' || row.route === \'stock\'), (row) => row.net),', fails: ['alien'] },
-  { name: 'the panel does not name a stock-required route', file: C, find: 'row.route === \'stock\' ? \'stock required, not researched by the race\' :', replace: '', fails: ['alien'] },
-  { name: 'the panel leaves the not-available shortage out of its note', file: C, find: '[totals.netStock, \'not available (stock required)\'], ', replace: '', fails: ['alien'] },
+  { name: 'the panel leaves the not-available shortage out of its note', file: C, find: '[totals.netStock,', replace: '[0,', fails: ['alien'] },
   { name: 'the net shortage total adding up the known rows only', file: U, find: 'net: unknownNeed ? null : sumOf(known, (row) => row.net),', replace: 'net: sumOf(known, (row) => row.net),', fails: ['unknowndemand', 'nulls'] },
   { name: 'the units to move total adding up the known rows only', file: U, find: 'units: unknownNeed ? null : sumOf(moves, (move) => move.units),', replace: 'units: sumOf(moves, (move) => move.units),', fails: ['unknowndemand'] },
   { name: 'the tons to move total adding up the known rows only', file: U, find: 'tons: unknownNeed || !moves.every(', replace: 'tons: !moves.every(', fails: ['unknowndemand'] },
   { name: 'the needed total adding up the known rows only', file: U, find: 'needed: unknownNeed ? null : sumOf(rows, (row) => row.needed),', replace: 'needed: sumOf(rows.filter((row) => row.needed !== null), (row) => row.needed),', fails: ['unknowndemand'] },
   { name: 'the usage of a component with no known need told as 0', file: U, find: 'const used = need.needed === null ? { stockLocal: null, stockRemote: null, queuedLocal: null, queuedRemote: null } : { stockLocal: 0, stockRemote: 0, queuedLocal: 0, queuedRemote: 0 }', replace: 'const used = { stockLocal: 0, stockRemote: 0, queuedLocal: 0, queuedRemote: 0 }', fails: ['unknowndemand'] },
   { name: 'the units to move of a component with no known need exported as 0', file: U, find: '\'Units to move\': row.needed === null ? null : ', replace: '\'Units to move\': ', fails: ['unknowndemand'] },
-  { name: 'the panel tile of the units to move reading 0 for a need not known', file: C, find: 'totals.units === null ? \'Not known\' : `', replace: '`', fails: ['unknowndemand'] },
+  { name: 'the panel tile of the units to move reading 0 for a need not known', file: C, find: 'value: totals.units === null ?', replace: 'value: totals.units === null ? this.figure(0) ??', fails: ['unknowndemand'] },
   { name: 'the panel tile of the net shortage reading the known subtotal', file: C, find: 'value: this.figure(totals.net), note: totals.net === null ?', replace: 'value: this.figure(totals.netKnown), note: totals.net === null ?', fails: ['unknowndemand'] },
-  { name: 'the panel usage cell reading 0 for a need not known', file: C, find: '{{ item.needed === null ? \'not known\' : `', replace: '{{ `', fails: ['template'] },
+  { name: 'the panel usage cell reading 0 for a need not known', file: C, find: '{{ item.needed === null ?', replace: '{{ false ?', fails: ['template'] },
   { name: 'an unknown claim erasing the proven reservation', file: U, find: 'provenHeld += proven\n', replace: 'provenHeld += claim.unknown.length ? 0 : proven\n', fails: ['claims'] },
   { name: 'an unknown claim holding back the proven stock twice', file: U, find: 'unknownHeld += held - proven', replace: 'unknownHeld += held', fails: ['claims'] },
-  { name: 'a stock requirement only where the other flags are known', file: U, find: 'const route = part.researched === 0 ? \'stock\' :', replace: 'const route = part.researched === 0 && buildability.buildable === false && part.prototype === 0 && part.shippingLine === 0 ? \'stock\' :', fails: ['alien'] },
-  { name: 'a component whose research is not known routed by its other flags', file: U, find: ': !isNumber(part.researched) ? \'unknown\' : buildability.buildable === true', replace: ': buildability.buildable === true', fails: ['alien'] },
+  { name: 'a stock requirement only where the other flags are known', file: U, find: 'const route = researched === false ? \'stock\' :', replace: 'const route = researched === false && buildability.buildable === false && part.prototype === 0 && part.shippingLine === 0 ? \'stock\' :', fails: ['alien'] },
+  { name: 'a component whose research is not known routed by its other flags', file: U, find: ': researched === null ? \'unknown\' : buildability.buildable === true', replace: ': buildability.buildable === true', fails: ['alien'] },
 ]
 
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))

@@ -26,18 +26,19 @@
 
     <div class="reference__label caption text--secondary">Provenance</div>
     <div class="caption">
-      Inspired by the <external-link :href="source.repository">{{ source.name }}</external-link> by {{ source.author }}, revision <code>{{ source.revision.slice(0, 7) }}</code> of {{ source.revisionDate }}. License: {{ source.license }}. {{ source.inspected }} {{ source.copied }} {{ source.note }} The notice is in About, under Credits.
+      Inspired by the <external-link :href="source.repository">{{ source.name }}</external-link> by {{ source.author }}, revision <code>{{ source.revision.slice(0, 7) }}</code> of {{ source.revisionDate }}. License: {{ source.license }}. {{ source.inspected }} {{ source.copied }} {{ source.note }} <ui-prose text="The notice is in [[ui:About]], under [[ui:Credits]]." />
     </div>
   </section>
 </template>
 
 <script>
 import ExternalLink from '../ExternalLink.vue'
+import UiProse from '../help/UiProse.vue'
 
 // The explanation of a preset that adapts a reference: what it looks like, which reference values it takes and where it puts them, what the adaptation changes and where the reference comes from. `appearance` is a resolved appearance with a `reference` (`resolveAppearance`); everything shown is that preset's own metadata, so nothing here is written twice.
 export default {
   name: 'PresetReference',
-  components: { ExternalLink },
+  components: { ExternalLink, UiProse },
   props: {
     appearance: { type: Object, required: true },
   },

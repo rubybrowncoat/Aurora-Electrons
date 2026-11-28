@@ -111,7 +111,7 @@ export const checks = checksOf([
     rule: 'A colony has whole research facilities left after its stored assignments and, where research is processed, automatic allocation to projects set to take new labs automatically up to their scientists\' administration limits. A race that starts no research projects is not checked.',
     evidence: {
       verification: 'estimated',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['the shared surface and orbital population census and the race\'s research-processing settings', 'the amount and research value of the colony\'s installations', 'the assigned labs and automatic-assignment settings of its projects', 'the assigned scientists and their administration ratings'],
       note: 'The whole weighted research-facility total is compared with stored assignments. For a colony with surface or orbital people whose race is neither non-player-controlled nor Ancient, free facilities are allocated to projects set to take new labs automatically up to each scientist\'s whole Research Administration rating before unused facilities are counted. A colony skipped by research processing receives no predicted allocation, and its free labs remain idle. The figures apply that allocation to the stored snapshot, including paused projects, not a forecast of later changes. Missing installation, assignment or processing inputs that could change the allocation are listed apart, as not evaluated. A race whose No Research Projects setting is on is not checked, and a colony of a race whose setting is not stored is listed apart, as not evaluated.',
       assumptions: getRule('population.orbitalCensus').assumptions,
@@ -227,7 +227,7 @@ export const checks = checksOf([
     rule: 'A research project that is not paused sits at a colony with less than one whole research facility of effective capacity, so it cannot advance with the stored capacity. Paused projects and projects with no labs assigned at a colony with whole capacity are listed apart. A race that starts no research projects is not checked.',
     evidence: {
       verification: 'confirmed',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['whether the project is paused and its assigned labs', 'the amount and research value of the colony\'s installations'],
       note: 'Research is processed only with a positive whole weighted sum of installation amounts times their research value; fractional capacity below one supplies no whole facility. A nonpaused project at a colony with zero whole capacity cannot advance with that capacity, regardless of its assigned labs. Missing paused flags or installation data that could change the zero-capacity verdict are listed apart, as not evaluated. A race whose No Research Projects setting is on is not checked, and a project of a race whose setting is not stored is listed apart, as not evaluated.',
     },
@@ -264,7 +264,7 @@ export const checks = checksOf([
     rule: 'The stored snapshot has a paused research project, or a project with no labs assigned at a colony with whole lab capacity. This is an assignment inventory, not a claim that player action is required: the game can assign free labs automatically before research advances. A nonpaused project with zero whole capacity is a dead project instead.',
     evidence: {
       verification: 'confirmed',
-      versions: ['3.2.x'],
+      versions: ['3.3.x'],
       structure: ['whether the project is paused and its assigned labs', 'the amount and research value of the colony\'s installations'],
       note: 'The paused flag and assigned facilities are stored inventory facts; colony capacity is counted in whole facilities. Free labs are allocated to projects set to accept them before progress, so zero stored assignment does not establish a need for player action. A project whose paused flag or assigned labs are missing, or whose missing installation data could change the capacity-presence verdict, is listed apart, as not evaluated.',
     },

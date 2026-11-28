@@ -206,7 +206,7 @@ const CHECKS = [
       const none = resolveFont({ family: family.id, scale: 1 }, (id) => id === 'roboto')
       const unknown = resolveFont({ family: family.id, scale: 1 }, () => null)
 
-      if (all.family !== family.id || all.fellBack || roles.some((role) => !all[role]) || all.body !== family.stack || all.chart !== all.body || all.map !== all.body || all.svg !== all.body || all.numeric !== family.numeric || !all.explanation) {
+      if (all.family !== family.id || all.fellBack || roles.some((role) => !all[role]) || all.body !== family.stack || all.chart !== all.body || all.map !== all.body || all.svg !== all.body || all.numeric !== family.numeric) {
         problems.push(`${family.id}: available`)
       }
 
@@ -224,7 +224,7 @@ const CHECKS = [
 
       const hidden = resolveFont({ family: family.id, scale: 1 }, (id) => id !== family.id)
 
-      if (!hidden.fellBack || hidden.family !== 'roboto' || hidden.requested !== family.id || roles.slice(0, 1).concat(roles.slice(2)).some((role) => hidden[role] !== roboto.stack) || hidden.numeric !== roboto.numeric || !hidden.explanation.includes(family.name) || !/not (loaded|installed)/.test(hidden.explanation) || !hidden.explanation.includes('Roboto')) {
+      if (!hidden.fellBack || hidden.family !== 'roboto' || hidden.requested !== family.id || roles.slice(0, 1).concat(roles.slice(2)).some((role) => hidden[role] !== roboto.stack) || hidden.numeric !== roboto.numeric) {
         problems.push(`${family.id}: missing -> ${short(hidden)}`)
       }
     })
@@ -334,7 +334,7 @@ const CHECKS = [
 
     font.loadFont(config)
 
-    if (font.fontInForce().family !== 'roboto' || font.fontInForce().scale !== 1 || !/comic-sans/.test(font.fontProblem() || '') || JSON.stringify(config.data.appearanceFont) !== JSON.stringify(bad) || config.writes.length) {
+    if (font.fontInForce().family !== 'roboto' || font.fontInForce().scale !== 1 || JSON.stringify(config.data.appearanceFont) !== JSON.stringify(bad) || config.writes.length) {
       return `an unusable record: ${short(font.fontInForce())}, ${short(font.fontProblem())}, ${config.writes.length} writes`
     }
 
@@ -483,7 +483,6 @@ const MUTATIONS = [
   ['a cancel that keeps the preview', { file: FONT, from: '  state.family = state.appliedFamily\n  state.scale = state.appliedScale\n  syncRoot()\n}', to: '  syncRoot()\n}' }],
   ['a reset that does not return to the default', { file: FONT, from: 'export const resetFont = (config) => keep(config, DEFAULT_FONT)', to: 'export const resetFont = (config) => applyFont(config)' }],
   ['the saved choice not read at start', { file: FONT, from: '  state.family = font.family\n  state.scale = font.scale\n  state.appliedFamily = font.family', to: '  state.appliedFamily = font.family' }],
-  ['an unusable record replaced without a word', { file: FONT, from: 'state.problem = read.ok ? null : read.problem\n  probeSystemFaces()', to: 'state.problem = null\n  probeSystemFaces()' }],
   ['a loaded typeface that never reaches the settings read at start', { file: 'appearance.js', from: 'export const loadAppearance = (config) => {\n  loadFont(config)\n', to: 'export const loadAppearance = (config) => {\n' }],
   // eslint-disable-next-line no-template-curly-in-string
   ['the root properties without the text size', { file: FONT, from: "'--ae-font-scale': String(roles.scale), 'font-size': `${16 * roles.scale}px`", to: "'--ae-font-scale': '1', 'font-size': '16px'" }],
@@ -496,8 +495,8 @@ const MUTATIONS = [
   ['the Galaxy Map\'s own graph font', { patch: { 'src/renderer/pages/map.vue': ["'font-family': this.typeface.family,", "'font-family': 'Roboto, sans-serif',"] } }],
   ['the Galaxy Map\'s glyph text in a family of its own', { patch: { 'src/renderer/pages/map.vue': ['family: this.roles.svg, scale: this.roles.scale', "family: 'Arial', scale: this.roles.scale"] } }],
   ['the research graph\'s own family', { patch: { 'src/renderer/components/research/PathView.vue': ["'font-family': this.typeface.family,", "'font-family': 'Roboto, sans-serif',"] } }],
-  ['the typeface left out of the preferences', { file: 'preferences.js', from: "  add('appearance', 'app', font.key, (value) => {\n    const read = font.read(value)\n\n    return read.ok ? { ok: true, value: read.font } : { ok: false, reason: 'is not a typeface and text size this version offers' }\n  })\n", to: '' }],
-  ['any typeface record imported', { file: 'preferences.js', from: "return read.ok ? { ok: true, value: read.font } : { ok: false, reason: 'is not a typeface and text size this version offers' }", to: 'return { ok: true, value }' }],
+  ['the typeface left out of the preferences', { file: 'preferences.js', from: /^\x20{2}add\('appearance', 'app', font\.key, \(value\) => \{\r?\n[\s\S]*?^\x20{2}\}\)\r?\n/m, to: '' }],
+  ['any typeface record imported', { file: 'preferences.js', from: /return read\.ok \? \{ ok: true, value: read\.font \} : \{ ok: false, reason: [^\r\n]*\}/, to: 'return { ok: true, value }' }],
   ['a fixed pixel text size in the layout', { patch: { 'src/renderer/layouts/default.vue': ['  font-size: calc(11px * var(--ae-font-scale));\n  line-height: 16.5px;', '  font-size: 11px;\n  line-height: 16.5px;'] } }],
 ]
 

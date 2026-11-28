@@ -206,3 +206,32 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
     margin-left: 0;
   }
 }
+
+.ae-label-ref { font-weight: 600; }
+
+// Shared help tooltip (components/help/HelpTooltip.vue). Compact, readable, themed.
+.ae-help-tooltip.v-tooltip__content {
+  background: rgb(from var(--ae-card) r g b / 1);
+  color: var(--ae-ink);
+  border: 1px solid var(--ae-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  padding: 6px 10px;
+  font-size: calc(12px * var(--ae-font-scale));
+  line-height: calc(17px * var(--ae-font-scale));
+  max-width: 320px;
+  pointer-events: auto;
+  opacity: 1;
+}
+
+// Guide locate highlight.
+.guide-located { outline: 3px solid var(--help-accent, var(--ae-primary)); outline-offset: 2px; }
+.guide-located.guide-located--framed { outline: none; }
+
+.ae-help-popover.v-menu__content {
+  background: rgb(from var(--ae-card) r g b / 1);
+  color: var(--ae-ink);
+  border: 1px solid var(--ae-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}

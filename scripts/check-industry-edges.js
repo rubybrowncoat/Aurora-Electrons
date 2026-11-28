@@ -47,7 +47,7 @@ const cases = [
     const capacity = m.provenance.ofRule({ rule: 'production.industryRate', value: 1 })
     const result = m.production.industryForecast({ projects: [project], capacities: { construction: capacity, ordnance: capacity, fighter: capacity }, modifiers: { MinConstructionPeriod: 31536000 } }).figures[0]
     assert.equal(result.covers.value, 0)
-    assert.deepEqual(result.covers.rule.versions, ['3.2.x'])
+    assert.deepEqual(result.covers.rule.versions, ['3.3.x'])
   }],
   ['decimal-build', (m) => {
     const job = (ID, Percentage = 100, needs = {}) => ({ ID, Percentage, Amount: 1, PartialCompletion: 0, ProdPerUnit: 1, Queue: 0, Paused: false, category: 'construction', needs })

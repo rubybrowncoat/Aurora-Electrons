@@ -24,11 +24,11 @@ export const SOURCES = Object.freeze({ SAVED: 'saved', RESEARCHED: 'researched',
 
 export const SOURCE_LABELS = Object.freeze({ saved: 'Saved design', researched: 'Researched tech', hypothetical: 'Hypothetical tech', manual: 'Manual figures' })
 
-export const PLANNER_FIGURE = 'Planner figure'
-export const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
-export const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed), per warhead. PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength and the hit chance are those of one warhead and are not multiplied by the number of warheads.'
+const PLANNER_FIGURE = 'Planner figure'
+const PLANNER_FIGURE_FORMULA = 'warhead × hit chance × (1 − PD / speed)'
+const PLANNER_FIGURE_HINT = 'A planner figure, not a game statistic: the warhead strength times the capped hit chance times (1 − PD / speed). PD is a point-defence attenuation in km/s, the units of speed, and no verified model of interception. It needs a finite PD of 0 or more, not above the missile speed. The strength is that of all the missile\'s warheads together and the hit chance is that of one warhead; the figure is not multiplied by the number of warheads.'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 export const DESIGNER_RULES = Object.freeze({ plannerFigure: 'missileDesigner.plannerFigure', manualTech: 'missileDesigner.manualTech', overboost: 'missileDesigner.overboost', size: 'missileDesigner.sizeUnits' })
 
@@ -38,8 +38,8 @@ registerRule({
   units: 'damage',
   verification: STATUS.ASSUMED,
   structure: ['FCT_MissileType.WarheadStrength, Speed, ATG, ECCM, MultipleWarheads', 'the target speed, missile jammer, tactical modifier and point-defence figure (entered)'],
-  assumptions: ['The point-defence figure is a planning attenuation in km/s, not a verified interception model', 'The figure is per warhead: the warhead strength and the capped hit chance are those of one warhead, and neither is multiplied by the number of warheads; the chance of the missile being shot down is not applied'],
-  note: 'The planner figure: the warhead strength times the capped hit chance (as a fraction) times one less the point-defence figure over the missile speed. It is the planner\'s own heuristic and is no game statistic. Valid only for a finite point-defence figure of 0 or more that is not above the missile speed, with a speed above 0; elsewhere it is unavailable, never negative.',
+  assumptions: ['The [[ui:Point-defence figure (planner)]] is a planning attenuation in km/s, not a verified interception model', 'The warhead strength is that of all the missile\'s warheads together and the capped hit chance is that of one warhead; the figure is not multiplied by the number of warheads; the chance of the missile being shot down is not applied'],
+  note: 'The planner figure: the warhead strength times the capped hit chance (as a fraction) times one less the [[ui:Point-defence figure (planner)]] over the missile speed. It is the planner\'s own heuristic and is no game statistic. Valid only for a finite point-defence figure of 0 or more that is not above the missile speed, with a speed above 0; elsewhere it is unavailable, never negative.',
 })
 
 registerRule({
@@ -147,7 +147,7 @@ export const plannerFigure = ({ warhead, hitChance, speed, pd }) => {
 // ---- Overboost and the saved engine --------------------------------------------------------------------------------
 
 // The overboost of a missile engine: `thrust` against `maxThrust` (the race's greatest thrust modifier) through the missile engine rule, never through a ship's limits. { over, excess, factor }: the factor is the fuel use at the thrust over the fuel use with no overboost, 1 when the thrust is not over. Null while a figure is not known.
-export const overboostOf = ({ sizeMsp, thrust, engineTech, fuelTech, maxThrust }) => {
+const overboostOf = ({ sizeMsp, thrust, engineTech, fuelTech, maxThrust }) => {
   const known = [sizeMsp, thrust, engineTech, fuelTech, maxThrust].every((value) => typeof value === 'number' && Number.isFinite(value) && value > 0)
 
   if (!known) {
@@ -194,11 +194,11 @@ export const INPUT_ROWS = Object.freeze([
   Object.freeze({ id: 'engines', label: 'Engines', unit: '', digits: 0, hint: 'The number of engines of the missile. A missile with none has no speed.' }),
   Object.freeze({ id: 'engineMsp', label: 'Engine size, each', unit: 'MSP', digits: 4, size: true, hint: 'The size of one engine. The engines together are counted to 4 decimals.' }),
   Object.freeze({ id: 'thrust', label: 'Missile thrust modifier', unit: '×', digits: 4, hint: 'The thrust modifier the missile engine is designed at. A ship engine\'s thrust limits do not apply to it.' }),
-  Object.freeze({ id: 'maxThrust', label: 'Greatest thrust modifier', unit: '×', digits: 4, hint: 'The race\'s greatest thrust modifier (tech type 130): above it the fuel use of a missile engine is boosted. For a saved design it is the level that reproduces its stored fuel use.' }),
-  Object.freeze({ id: 'overboost', label: 'Overboost fuel multiplier', unit: '×', digits: 4, hint: 'The fuel use at the thrust over the fuel use with no overboost: 1 at or below the greatest thrust modifier.' }),
+  Object.freeze({ id: 'maxThrust', label: 'Greatest thrust modifier', unit: '×', digits: 4, hint: 'The race\'s greatest thrust modifier tech: above it the fuel use of a missile engine is boosted. For a saved design it is the level that reproduces its stored fuel use.' }),
+  Object.freeze({ id: 'overboost', label: 'Overboost fuel multiplier', unit: '×', digits: 4, hint: 'The fuel use at this thrust divided by the fuel use with no overboost: 1 at or below the greatest thrust modifier.' }),
   Object.freeze({ id: 'fuelMsp', label: 'Fuel', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to fuel: 2,500 litres to the MSP, the litres cut to a whole number.' }),
   Object.freeze({ id: 'warheadMsp', label: 'Warhead', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to the warhead.' }),
-  Object.freeze({ id: 'warheads', label: 'Warheads', unit: '', digits: 0, hint: 'Each warhead after the first adds 0.1 MSP to the size and cost.' }),
+  Object.freeze({ id: 'warheads', label: 'Warheads', unit: '', digits: 0, hint: 'Each warhead after the first adds 0.1 MSP to the size and 0.1 BP to the cost.' }),
   Object.freeze({ id: 'decoys', label: 'ECM decoys', unit: '', digits: 0, hint: 'Each decoy adds 0.5 MSP.' }),
   Object.freeze({ id: 'activeMsp', label: 'Active sensor', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to an active sensor. Under 0.25 MSP a sensor has no strength.' }),
   Object.freeze({ id: 'thermalMsp', label: 'Thermal sensor', unit: 'MSP', digits: 4, size: true, hint: 'The size allotted to a thermal sensor.' }),
@@ -208,8 +208,8 @@ export const INPUT_ROWS = Object.freeze([
   Object.freeze({ id: 'sizeLimit', label: 'Size limit', unit: 'MSP', digits: 4, size: true, hint: 'The designer\'s limit on the missile\'s size, 0 for none. A save does not store it.' }),
   Object.freeze({ id: 'eccm', label: 'ECCM', unit: 'level', digits: 0, hint: 'The ECCM level of the missile, 0.25 MSP.' }),
   Object.freeze({ id: 'terminal', label: 'Terminal guidance', unit: '×', digits: 2, hint: 'The multiplier on the hit chance, 0.25 MSP; 1 for none.' }),
-  Object.freeze({ id: 'retarget', label: 'Retargeting', unit: 'level', digits: 0, hint: 'Retargeting, 0.5 MSP at level 1. A higher level has no saved design to check its size and cost against.' }),
-  Object.freeze({ id: 'lurker', label: 'Lurker', unit: '', digits: 0, hint: 'A lurking missile holds its place until a sensor sees a target. It adds 0.5 MSP, 0.5 BP and 0.5 Boronide.' }),
+  Object.freeze({ id: 'retarget', label: 'Retargeting', unit: 'level', digits: 0, hint: 'Retargeting adds 0.5 MSP at every level above 0 (0.5 BP and 0.5 Uridium verified at level 1). Higher levels lack a saved design to check cost against.' }),
+  Object.freeze({ id: 'lurker', label: 'Lurker', unit: '', digits: 0, hint: 'A lurking missile stays dormant where launched or deployed. It adds 0.5 MSP, 0.5 BP and 0.5 Boronide.' }),
   Object.freeze({ id: 'laser', label: 'Laser warhead', unit: '', digits: 0, hint: 'A laser warhead keeps the share of the strength its efficiency gives, 0.25 MSP.' }),
 ])
 
@@ -219,13 +219,13 @@ export const FIGURE_ROWS = Object.freeze([
   Object.freeze({ id: 'speed', label: 'Speed', unit: 'km/s', digits: 1, saved: 'Speed', precision: 'Engine power over the size in HS, times 1,000, to 0.1 km/s (half to even), never over 270,000.', hint: 'The speed of the missile at full power.' }),
   Object.freeze({ id: 'maxRange', label: 'Range', unit: 'km', digits: 0, saved: 'MaxRange', precision: 'The speed times the endurance, not rounded.', hint: 'The distance the fuel carries the missile.' }),
   Object.freeze({ id: 'endurance', label: 'Endurance', unit: 's', digits: 1, saved: 'Endurance', precision: 'The fuel over the burn per hour, in seconds, to 0.1 s (half to even).', hint: 'The seconds the fuel lasts at full power.' }),
-  Object.freeze({ id: 'fuelRequired', label: 'Fuel', unit: 'L', digits: 0, saved: 'FuelRequired', precision: '2,500 litres to the MSP, cut down to a whole litre.', hint: 'The litres of fuel the missile carries.' }),
+  Object.freeze({ id: 'fuelRequired', label: 'Fuel', unit: 'L', digits: 0, saved: 'FuelRequired', precision: '2,500 litres to the MSP, cut down to a whole litre, including any carried second-stage fuel.', hint: 'The litres of fuel the missile carries.' }),
   Object.freeze({ id: 'damage', label: 'Warhead damage', unit: 'damage', digits: 3, saved: 'WarheadStrength', precision: 'The warhead MSP times the warhead tech, to 3 decimals (a laser warhead keeps its efficiency share).', hint: 'The strength of the warhead.' }),
   Object.freeze({ id: 'sensorRange', label: 'Active sensor range', unit: 'km', digits: 0, saved: 'SensorRange', precision: 'From the sensor strength, the EM sensitivity and the resolution, to a whole km.', hint: 'How far the missile\'s own active sensor sees.' }),
   Object.freeze({ id: 'signature', label: 'Signature', unit: 'HS', digits: 4, saved: null, precision: 'The size over 20 MSP, never below 0.3 HS.', hint: 'The size another active sensor sees the missile by.' }),
   Object.freeze({ id: 'reach', label: 'Sensor reach against the target', unit: 'km', digits: 0, saved: null, precision: 'The sensor range cut by the square of the target\'s signature over the sensor\'s resolution when the target is under it.', hint: 'The range at which the missile\'s own active sensor sees a target of the signature entered above.' }),
   Object.freeze({ id: 'cost', label: 'Cost', unit: 'BP', digits: 4, saved: 'Cost', precision: 'The contributions added up, each to 3 or 4 decimals.', hint: 'The build cost of the missile.' }),
-  Object.freeze({ id: 'hitChance', label: 'Hit chance', unit: '%', digits: 2, saved: null, precision: 'The capped chance of one warhead against the target speed, jammer and modifier of the scenario.', hint: 'The shared combat hit chance, limited to 100.' }),
+  Object.freeze({ id: 'hitChance', label: 'Hit chance', unit: '%', digits: 2, saved: null, precision: 'The capped chance of one warhead against the target speed, jammer and modifier of the scenario.', hint: 'The hit chance, limited to 100.' }),
   Object.freeze({ id: 'planner', label: PLANNER_FIGURE, unit: 'damage', digits: 3, saved: null, precision: PLANNER_FIGURE_FORMULA, hint: PLANNER_FIGURE_HINT }),
 ])
 
@@ -295,7 +295,7 @@ export const savedAlternative = (savedId, name = '') => ({ kind: 'saved', key: '
 const copyOf = (value) => JSON.parse(JSON.stringify(value))
 
 // The draft a saved design seeds: its own sizes, counts and options as text, designed with the page's tech lines. What it keeps that the designer cannot change (a second stage, a decoy warhead, an enhanced radiation warhead) is carried. A ground pod a stored row records is not: the game's own previous-design selection has no pod to copy, so the draft is the missile without it. Nothing the save did not store is invented: a thrust the design does not store and its engine does not imply is left blank.
-export const seedDraft = (saved, name = '') => {
+const seedDraft = (saved, name = '') => {
   const { row, engine } = saved
   const draft = emptyDraft(name || `${row.Name} (reoptimised)`)
   const thrust = engine && engine.thrust ? engine.thrust : null
@@ -322,7 +322,7 @@ export const seedDraft = (saved, name = '') => {
 const FIELD_LABELS = Object.freeze({ engines: 'Engines', engineMsp: 'Engine size', thrust: 'Thrust modifier', fuelMsp: 'Fuel', warheadMsp: 'Warhead', warheads: 'Warheads', decoys: 'ECM decoys', activeMsp: 'Active sensor', thermalMsp: 'Thermal sensor', emMsp: 'EM sensor', geoMsp: 'Geo sensor', resolution: 'Sensor resolution', sizeLimit: 'Size limit' })
 
 // A draft as numbers, or the field errors that stop it: `values` is every field read (null where blank and allowed to be), `errors` { field: message } for a field that is not a figure it can be. A figure is never filled in: a blank thrust of an engine that is counted is an error, not a thrust of 1.
-export const readDraft = (draft) => {
+const readDraft = (draft) => {
   const errors = {}
   const values = {}
   const number = (field, { min = 0, above = false, whole = false, blank = false, label = FIELD_LABELS[field] } = {}, source = draft, target = values) => {
@@ -486,7 +486,7 @@ const NO_FIGURE = (rule, missing, units) => unavailable({ rule, missing: [missin
 // ---- Saved designs -------------------------------------------------------------------------------------------------
 
 // What the rules rebuild a saved design from: its levels (resolved from the levels the race holds), its engine and its stage, and the size limit the design was made under when the stored size shows one. `limited` is true when the contributions add up to more than the stored size by exactly the rounding of the engine's size and the design's speed is reproduced at the stored size: the game allots the fuel as the remainder of the size and caps the size there.
-export const savedDesign = (fixture, design) => {
+const savedDesign = (fixture, design) => {
   const row = design.row
   const { lines, tech } = resolveMissileLevels(row, heldMissileLevels(fixture, design.race))
   const engine = missileEngineOf(fixture, row)
@@ -827,7 +827,7 @@ const cellText = (cell, digits, unit) => (cell.value === null ? `unknown (${cell
 // The comparison as plain text for a note or a message: one block a column, the figures with their units and status, the planner figure named as such with its formula and the point-defence figure it used, and what could not be worked out with the reason.
 export const summaryText = (comparison, scenario) => {
   const settings = scenarioOf(scenario)
-  const lines = [`Missile designer comparison. ${PLANNER_FIGURE}: ${PLANNER_FIGURE_FORMULA}, a planner figure and not a game statistic, per warhead (not multiplied by the number of warheads). Point-defence figure ${settings.pd} km/s; target speed ${settings.targetSpeed} km/s, missile jammer ${settings.jammer}, tactical modifier ${settings.modifier}.`]
+  const lines = [`Missile designer comparison. ${PLANNER_FIGURE}: ${PLANNER_FIGURE_FORMULA}, a planner figure and not a game statistic, not multiplied by the number of warheads. Point-defence figure ${settings.pd} km/s; target speed ${settings.targetSpeed} km/s, missile jammer ${settings.jammer}, tactical modifier ${settings.modifier}.`]
 
   comparison.columns.forEach((column) => {
     lines.push('', `${column.role === BASELINE ? 'Baseline (pinned)' : 'Alternative'}: ${column.name} (${SOURCE_LABELS[column.source]})`)
@@ -995,7 +995,7 @@ export const problemsOf = (payload) => {
 }
 
 // The designs a record names, as the rows its links are fingerprinted from and resolved against: `known` by id.
-export const knownDesigns = (designs) => Object.fromEntries((designs.fixture ? designs.fixture.designs.filter((design) => !design.stageOnly) : []).map((design) => [design.id, { id: design.id, name: design.row.Name, size: design.row.Size, speed: design.row.Speed, cost: design.row.Cost, warhead: design.row.WarheadStrength }]))
+const knownDesigns = (designs) => Object.fromEntries((designs.fixture ? designs.fixture.designs.filter((design) => !design.stageOnly) : []).map((design) => [design.id, { id: design.id, name: design.row.Name, size: design.row.Size, speed: design.row.Speed, cost: design.row.Cost, warhead: design.row.WarheadStrength }]))
 
 const idsOf = (payload) => [...new Set([payload.baselineId, ...payload.alternatives.filter((entry) => entry.kind === 'saved').map((entry) => entry.savedId), ...payload.alternatives.filter((entry) => entry.kind === 'designed' && entry.seededFrom).map((entry) => entry.seededFrom)].filter(savedIdOk))]
 

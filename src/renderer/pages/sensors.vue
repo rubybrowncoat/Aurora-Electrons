@@ -4,94 +4,97 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div class="toolbar">
-          <div class="tool tool--mode">
-            <div class="tool__label caption text--secondary">Mode</div>
-            <v-btn-toggle :value="mode" mandatory dense aria-label="Sensor mode" data-sensors="mode" @change="setMode">
-              <v-btn v-for="entry in modes" :key="entry.value" :value="entry.value" small :data-sensors-mode="entry.value">{{ entry.text }}</v-btn>
-            </v-btn-toggle>
-          </div>
-          <template v-if="mode === 'active'">
-            <div class="tool tool--kind">
-              <div class="tool__label caption text--secondary">Target</div>
-              <v-btn-toggle v-model="targetKind" mandatory dense aria-label="What the sensor is sized against" data-sensors="target-kind">
-                <v-btn v-for="entry in targetKinds" :key="entry.value" :value="entry.value" small :data-sensors-target="entry.value">{{ entry.text }}</v-btn>
+        <div data-guide-host="toolbar">
+          <div v-guide-anchor="'sensors.toolbar.inputs'" class="toolbar">
+            <div v-guide-anchor="'sensors.toolbar.mode'" class="tool tool--mode">
+              <div class="tool__label caption text--secondary">Mode</div>
+              <v-btn-toggle :value="mode" mandatory dense aria-label="Sensor mode" data-sensors="mode" @change="setMode">
+                <v-btn v-for="entry in modes" :key="entry.value" :value="entry.value" small :data-sensors-mode="entry.value">{{ entry.text }}</v-btn>
               </v-btn-toggle>
             </div>
-            <div v-if="targetKind === 'tons'" class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Target size</div>
-              <v-text-field v-model="targetTons" type="text" suffix="t" placeholder="Unknown" aria-label="Target size in tons, blank when unknown" dense outlined hide-details data-sensors="target-tons" />
+            <template v-if="mode === 'active'">
+              <div class="tool tool--kind">
+                <div class="tool__label caption text--secondary">Target</div>
+                <v-btn-toggle v-model="targetKind" mandatory dense aria-label="What the sensor is sized against" data-sensors="target-kind">
+                  <v-btn v-for="entry in targetKinds" :key="entry.value" :value="entry.value" small :data-sensors-target="entry.value">{{ entry.text }}</v-btn>
+                </v-btn-toggle>
+              </div>
+              <div v-if="targetKind === 'tons'" class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Target size</div>
+                <v-text-field v-model="targetTons" type="text" suffix="t" placeholder="Unknown" aria-label="Target size in tons, blank when unknown" dense outlined hide-details data-sensors="target-tons" />
+              </div>
+              <div v-else-if="targetKind === 'class'" class="tool tool--class">
+                <div class="tool__label caption text--secondary">Target class</div>
+                <v-autocomplete :value="targetClass ? targetClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class the sensor is sized against" clearable dense outlined hide-details data-sensors="target-class" @change="targetClassId = Number.isInteger($event) ? $event : null" />
+              </div>
+              <div v-else class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Missile size</div>
+                <v-text-field v-model="targetMsp" type="text" suffix="MSP" placeholder="Unknown" aria-label="Missile size in MSP, blank when unknown" dense outlined hide-details data-sensors="target-msp" />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Wanted range</div>
+                <v-text-field v-model="wantedRange" type="text" suffix="km" placeholder="Unknown" aria-label="Range the sensor must reach in km, blank when unknown" dense outlined hide-details data-sensors="wanted-range" />
+              </div>
+              <div class="tool tool--resolution">
+                <div class="tool__label caption text--secondary">Resolution</div>
+                <v-select v-model="resolutionPick" :items="resolutionItems" item-text="text" item-value="value" aria-label="Resolution of the sensor, or the best" dense outlined hide-details data-sensors="resolution" />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Jammer<v-chip v-if="jammerIdle" x-small outlined class="ml-1" data-sensors="jammer-idle">Not applied</v-chip><help-marker v-if="jammerIdle" subject="Jammer on missile target" prose="A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target, and [[ui:Range curve]], whose targets are ship sizes, still uses it." /></div>
+                <v-text-field v-model="jammer" type="text" placeholder="None" :aria-label="jammerIdle ? 'Jammer level of the target, not applied to a missile target' : 'Jammer level of the target, blank for none'" dense outlined hide-details data-sensors="jammer" />
+              </div>
+            </template>
+            <template v-else-if="mode === 'beam'">
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Wanted range</div>
+                <v-text-field v-model="beamRange" type="text" suffix="km" placeholder="Unknown" aria-label="Range the fire control must reach in km, blank when unknown" dense outlined hide-details data-sensors="beam-range" />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Wanted tracking speed</div>
+                <v-text-field v-model="beamTracking" type="text" suffix="km/s" placeholder="Unknown" aria-label="Tracking speed the fire control must reach in km/s, blank when unknown" dense outlined hide-details data-sensors="beam-tracking" />
+              </div>
+              <div v-if="techInput.singleWeapon.offersSingle" class="tool tool--switch">
+                <v-switch v-model="beamSingle" label="Single weapon" dense hide-details class="mt-0 pt-2" data-sensors="beam-single" />
+              </div>
+            </template>
+            <template v-else>
+              <div class="tool tool--shares">
+                <div class="tool__label caption text--secondary">Speed shares</div>
+                <v-text-field v-model="shares" type="text" suffix="%" placeholder="50" aria-label="Shares of top speed in percent, separated by commas" dense outlined hide-details />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Enemy thermal sensitivity</div>
+                <v-text-field v-model="enemyThermal" type="text" placeholder="Unknown" aria-label="Enemy thermal sensor sensitivity, blank when unknown" dense outlined hide-details />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Enemy EM sensitivity</div>
+                <v-text-field v-model="enemyEm" type="text" placeholder="Unknown" aria-label="Enemy EM sensor sensitivity, blank when unknown" dense outlined hide-details />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Enemy active range</div>
+                <v-text-field v-model="enemyRange" type="text" suffix="km" placeholder="Unknown" aria-label="Enemy active sensor range in km at its resolution, blank when unknown" dense outlined hide-details />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Enemy resolution</div>
+                <v-text-field v-model="enemyResolution" type="text" suffix="HS" placeholder="Unknown" aria-label="Enemy active sensor resolution in HS, blank when unknown" dense outlined hide-details />
+              </div>
+              <div class="tool tool--figure">
+                <div class="tool__label caption text--secondary">Proposed sensor size</div>
+                <v-text-field v-model="passiveSize" type="text" suffix="HS" placeholder="Unknown" aria-label="Size of the proposed thermal and EM sensors in HS, blank when unknown" dense outlined hide-details data-sensors="passive-size" />
+              </div>
+              <div class="tool tool--class">
+                <div class="tool__label caption text--secondary">Class for the speed and reduction panels</div>
+                <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class for the speed and thermal reduction panels" clearable dense outlined hide-details @change="pickClass" />
+              </div>
+            </template>
+            <div class="tool tool--switch">
+              <v-switch v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-0 pt-2" />
             </div>
-            <div v-else-if="targetKind === 'class'" class="tool tool--class">
-              <div class="tool__label caption text--secondary">Target class</div>
-              <v-autocomplete :value="targetClass ? targetClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class the sensor is sized against" clearable dense outlined hide-details data-sensors="target-class" @change="targetClassId = Number.isInteger($event) ? $event : null" />
+            <div v-guide-anchor="'sensors.toolbar.tech'" class="tool tool--switch">
+              <sensor-tech-levels :lines="modeTechLines" :notice="scenarioNotice" :changed="modeChangedCount" @tech="setTech" @next="chooseNextTech" @forget="forgetChoice" />
             </div>
-            <div v-else class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Missile size</div>
-              <v-text-field v-model="targetMsp" type="text" suffix="MSP" placeholder="Unknown" aria-label="Missile size in MSP, blank when unknown" dense outlined hide-details data-sensors="target-msp" />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Wanted range</div>
-              <v-text-field v-model="wantedRange" type="text" suffix="km" placeholder="Unknown" aria-label="Range the sensor must reach in km, blank when unknown" dense outlined hide-details data-sensors="wanted-range" />
-            </div>
-            <div class="tool tool--resolution">
-              <div class="tool__label caption text--secondary">Resolution</div>
-              <v-select v-model="resolutionPick" :items="resolutionItems" item-text="text" item-value="value" aria-label="Resolution of the sensor, or the best" dense outlined hide-details data-sensors="resolution" />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Jammer<v-chip v-if="jammerIdle" x-small outlined class="ml-1" data-sensors="jammer-idle">Not applied</v-chip></div>
-              <v-text-field v-model="jammer" type="text" placeholder="None" :aria-label="jammerIdle ? 'Jammer level of the target, not applied to a missile target' : 'Jammer level of the target, blank for none'" :title="jammerIdle ? 'A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target.' : ''" dense outlined hide-details data-sensors="jammer" />
-            </div>
-          </template>
-          <template v-else-if="mode === 'beam'">
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Wanted range</div>
-              <v-text-field v-model="beamRange" type="text" suffix="km" placeholder="Unknown" aria-label="Range the fire control must reach in km, blank when unknown" dense outlined hide-details data-sensors="beam-range" />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Wanted tracking speed</div>
-              <v-text-field v-model="beamTracking" type="text" suffix="km/s" placeholder="Unknown" aria-label="Tracking speed the fire control must reach in km/s, blank when unknown" dense outlined hide-details data-sensors="beam-tracking" />
-            </div>
-            <div v-if="techInput.singleWeapon.offersSingle" class="tool tool--switch">
-              <v-switch v-model="beamSingle" label="Single weapon" dense hide-details class="mt-0 pt-2" data-sensors="beam-single" />
-            </div>
-          </template>
-          <template v-else>
-            <div class="tool tool--shares">
-              <div class="tool__label caption text--secondary">Speed shares</div>
-              <v-text-field v-model="shares" type="text" suffix="%" placeholder="50" aria-label="Shares of top speed in percent, separated by commas" dense outlined hide-details />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Enemy thermal sensitivity</div>
-              <v-text-field v-model="enemyThermal" type="text" placeholder="Unknown" aria-label="Enemy thermal sensor sensitivity, blank when unknown" dense outlined hide-details />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Enemy EM sensitivity</div>
-              <v-text-field v-model="enemyEm" type="text" placeholder="Unknown" aria-label="Enemy EM sensor sensitivity, blank when unknown" dense outlined hide-details />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Enemy active range</div>
-              <v-text-field v-model="enemyRange" type="text" suffix="km" placeholder="Unknown" aria-label="Enemy active sensor range in km at its resolution, blank when unknown" dense outlined hide-details />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Enemy resolution</div>
-              <v-text-field v-model="enemyResolution" type="text" suffix="HS" placeholder="Unknown" aria-label="Enemy active sensor resolution in HS, blank when unknown" dense outlined hide-details />
-            </div>
-            <div class="tool tool--figure">
-              <div class="tool__label caption text--secondary">Proposed sensor size</div>
-              <v-text-field v-model="passiveSize" type="text" suffix="HS" placeholder="Unknown" aria-label="Size of the proposed thermal and EM sensors in HS, blank when unknown" dense outlined hide-details data-sensors="passive-size" />
-            </div>
-            <div class="tool tool--class">
-              <div class="tool__label caption text--secondary">Class for the speed and reduction panels</div>
-              <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class for the speed and thermal reduction panels" clearable dense outlined hide-details @change="pickClass" />
-            </div>
-          </template>
-          <div class="tool tool--switch">
-            <v-switch v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-0 pt-2" />
           </div>
-          <div class="tool tool--switch">
-            <sensor-tech-levels :lines="modeTechLines" :notice="scenarioNotice" :changed="modeChangedCount" @tech="setTech" @next="chooseNextTech" @forget="forgetChoice" />
-          </div>
+          <section-guide topic="sensors.toolbar" />
         </div>
 
         <v-alert v-for="problem in shownProblems" :key="problem" type="warning" outlined dense class="mt-3" data-sensors="input-problem">{{ problem }}</v-alert>
@@ -101,16 +104,17 @@
         <v-alert v-if="mode === 'passive' && !classes.length" type="info" outlined dense class="mt-3" data-sensors="no-classes">The race has no ship classes.</v-alert>
         <v-alert v-if="handoffProblemText" type="warning" outlined dense dismissible class="mt-3" data-planner-link="unreadable" @input="dismissHandoffProblems">{{ handoffProblemText }}</v-alert>
         <v-alert v-if="focusNotice" type="warning" outlined dense dismissible class="mt-3" data-planner-link="design" @input="dismissFocusNotice">{{ focusNotice }}</v-alert>
-        <v-card v-if="handoffResolution" class="panel" data-summary="Review the missile imported from Missile Designer, including the scenario and tech used to evaluate it." elevation="1" data-planner-link="handoff">
+        <v-card v-if="handoffResolution" class="panel" data-summary="Review the missile imported from [[ui:Missile Designer]], including the scenario and tech used to evaluate it." elevation="1" data-planner-link="handoff">
           <div class="panel-head">
             <span>Missile from the Missile Designer<v-chip x-small outlined class="ml-2" data-planner-link="source">{{ handoffSourceText }}</v-chip><v-chip v-if="handoffResolution.applies" x-small outlined class="ml-2" :color="handoffHeld ? undefined : 'warning'" data-planner-link="state">{{ handoffHeld ? 'In the sizing' : 'Edited since' }}</v-chip></span>
           </div>
+          <section-guide topic="sensors.handoff" />
           <div class="panel-body">
             <div class="d-flex align-baseline"><span class="font-weight-medium handoff-name" data-planner-link="name">{{ handoffName }}</span><span v-if="handoff.missile !== null" class="caption text--secondary ml-2 text-no-wrap">Design {{ handoff.missile }}</span></div>
             <v-alert v-if="!handoffResolution.applies" type="warning" outlined dense class="mt-2 mb-0" data-planner-link="not-applied">{{ handoffNotAppliedText }}</v-alert>
             <template v-else>
               <v-alert v-if="!handoffHeld" type="info" outlined dense class="mt-2 mb-0" data-planner-link="edited">The sizing inputs were edited after the handover, so the target is the one typed above and no longer carries the missile's provenance. Entering the figures below again restores it.</v-alert>
-              <v-simple-table dense class="mt-2" data-planner-link="figures">
+              <v-simple-table v-guide-anchor="'sensors.handoff.figures'" dense class="mt-2" data-planner-link="figures">
                 <tbody>
                   <tr v-for="row in handoffFigures" :key="row.key" :data-figure="row.key">
                     <th scope="row" class="text-left">{{ row.label }}</th>
@@ -124,14 +128,13 @@
                 <div v-for="level in handoffResolution.tech" :key="`${level.type}-${level.id}`" class="d-flex align-center" :data-tech-state="level.state">{{ level.text }}<page-link v-if="level.known" :to="linkTo.techTree({ tech: level.id })" :name="level.name" class="ml-1" /></div>
               </div>
             </template>
-            <div class="d-flex align-center caption text--secondary mt-2">
-              <span>Back to the Missile Designer</span><page-link :to="handoffBackLink" :name="handoffLabel" class="ml-1" data-planner-link="back" />
+            <div v-guide-anchor="'sensors.handoff.links'" class="d-flex align-center caption text--secondary mt-2">
+              <span><ui-prose text="Back to the [[ui:Missile Designer]]" /></span><page-link :to="handoffBackLink" :name="handoffLabel" class="ml-1" data-planner-link="back" />
               <template v-if="handoffDesignedTech">
-                <span class="ml-4">Row in Designed Tech</span><page-link :to="handoffDesignedTech" :name="handoffLabel" class="ml-1" data-planner-link="designed-tech" />
+                <span class="ml-4"><ui-prose text="Row in [[ui:Designed Tech]]" /></span><page-link :to="handoffDesignedTech" :name="handoffLabel" class="ml-1" data-planner-link="designed-tech" />
               </template>
             </div>
           </div>
-          <div class="panel-foot caption text--secondary">Use it to check that the sizing below starts from the missile and scenario intended. The size and the range are those the Missile Designer evaluated, with the range being the wanted range of the sizing. A saved missile is checked against the save and keeps the detection rule's own status while its stored size and range are the ones handed over. A candidate, a hypothetical or typed tech level, or a saved missile that changed since is marked assumed in every figure the target feeds. The signature and resolution are the scenario of the Missile Designer. The jammer is listed as carried but is not applied. A missile target takes no jammer, so the sizing does not read it, and the jammer typed in the toolbar is left as it was. Editing a sizing input ends the handover.</div>
         </v-card>
 
         <template v-if="mode === 'passive'">
@@ -142,13 +145,14 @@
                 <v-chip small outlined class="mr-2">{{ signatureRows.length }} of {{ classes.length }} classes</v-chip>
               </span>
             </div>
+            <section-guide topic="sensors.signatures" />
             <div class="panel-body">
               <div class="legend mb-2">
                 <span v-for="status in statuses" :key="status" class="legend-item mr-4"><provenance-mark :status="status" label /><span class="caption text--secondary ml-1">{{ statusMeaning(status) }}</span></span>
               </div>
               <div class="subtitle-2">Signatures of the classes</div>
             </div>
-            <v-data-table :headers="signatureHeaders" :items="signatureRows" item-key="id" :sort-by.sync="signaturesTable.sortBy" :sort-desc.sync="signaturesTable.sortDesc" :items-per-page.sync="signaturesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No class to show." data-sensors="signatures">
+            <v-data-table v-guide-anchor="'sensors.signatures.table'" :headers="signatureHeaders" :items="signatureRows" item-key="id" :sort-by.sync="signaturesTable.sortBy" :sort-desc.sync="signaturesTable.sortDesc" :items-per-page.sync="signaturesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No class to show." data-sensors="signatures">
               <template #[`item.name`]="{ item }">
                 <div class="py-1">
                   <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -158,17 +162,17 @@
               <template #[`item.sizeHS`]="{ item }"><div class="text-no-wrap">{{ shown(item.size, 2) }} HS<provenance-mark :result="item.size" /></div><div class="caption text--secondary text-no-wrap">{{ shown(item.tonsResult, 0) }} tons<provenance-mark :result="item.tonsResult" /></div></template>
               <template #[`item.cross`]="{ item }">
                 <span class="text-no-wrap" data-sensors="cross-effective">{{ shown(item.sig.crossSection.effective, 2) }}</span><provenance-mark :result="item.sig.crossSection.effective" />
-                <v-icon v-if="item.sig.crossSection.agrees === false" x-small color="warning" class="ml-1" :title="disagreement(item.sig.crossSection.stored, item.sig.crossSection.rebuilt, 'cross-section')">mdi-alert-circle-outline</v-icon>
+                <help-tooltip v-if="item.sig.crossSection.agrees === false" :text="disagreement(item.sig.crossSection.stored, item.sig.crossSection.rebuilt, 'cross-section')" dedicated><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" aria-label="Stored cross-section mismatch" v-bind="attrs" v-on="on"><v-icon x-small color="warning">mdi-alert-circle-outline</v-icon></button></template></help-tooltip>
                 <div v-if="item.sig.crossSection.cloaked" class="caption text--secondary">Cloaked</div>
               </template>
               <template #[`item.uncloaked`]="{ item }"><span class="text-no-wrap" data-sensors="cross-uncloaked">{{ shown(item.sig.crossSection.uncloaked, 2) }}</span><provenance-mark :result="item.sig.crossSection.uncloaked" /></template>
               <template v-for="column in shareColumns" #[`item.${column.key}`]="{ item }">
                 <span :key="column.key" class="text-no-wrap" :data-sensors="`thermal-${column.index}`">{{ shown(item.sig.thermal.byFraction[column.index].result, 1) }}</span><provenance-mark :key="`${column.key}-mark`" :result="item.sig.thermal.byFraction[column.index].result" />
-                <v-icon v-if="column.full && item.sig.thermal.agrees === false" :key="`${column.key}-agree`" x-small color="warning" class="ml-1" :title="disagreement(item.sig.thermal.stored, item.sig.thermal.aggregate, 'thermal signature')">mdi-alert-circle-outline</v-icon>
+                <help-tooltip v-if="column.full && item.sig.thermal.agrees === false" :key="`${column.key}-agree`" :text="disagreement(item.sig.thermal.stored, item.sig.thermal.aggregate, 'thermal signature')" dedicated><template #activator="{ on, attrs }"><button type="button" class="ae-help-marker" aria-label="Stored thermal signature mismatch" v-bind="attrs" v-on="on"><v-icon x-small color="warning">mdi-alert-circle-outline</v-icon></button></template></help-tooltip>
               </template>
               <template #[`item.shields`]="{ item }"><span class="text-no-wrap" data-sensors="em-shields">{{ shown(item.sig.em.shields, 0) }}</span><provenance-mark :result="item.sig.em.shields" /></template>
               <template #[`item.active`]="{ item }">
-                <span class="text-no-wrap" data-sensors="em-active" :title="activeEmText(item)">{{ shown(item.sig.em.strongestActive, 0) }}</span><provenance-mark :result="item.sig.em.strongestActive" />
+                <span class="text-no-wrap" data-sensors="em-active">{{ shown(item.sig.em.strongestActive, 0) }}</span><provenance-mark :result="item.sig.em.strongestActive" /><help-marker v-if="item.sig.em.activeSensors.length" subject="Active sensor EM" :text="activeEmText(item)" />
                 <div v-if="item.sig.em.activeSensors.length > 1" class="caption text--secondary text-no-wrap">{{ item.sig.em.activeSensors.length }} sensors, each alone</div>
               </template>
             </v-data-table>
@@ -176,7 +180,7 @@
             <div class="panel-body pt-4">
               <div class="subtitle-2">Reach of the enemy sensors (million km)</div>
             </div>
-            <v-data-table :headers="reachHeaders" :items="signatureRows" item-key="id" :sort-by.sync="reachTable.sortBy" :sort-desc.sync="reachTable.sortDesc" :items-per-page.sync="reachTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No class to show." data-sensors="reach">
+            <v-data-table v-guide-anchor="'sensors.signatures.reach'" :headers="reachHeaders" :items="signatureRows" item-key="id" :sort-by.sync="reachTable.sortBy" :sort-desc.sync="reachTable.sortDesc" :items-per-page.sync="reachTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No class to show." data-sensors="reach">
               <template #[`item.name`]="{ item }"><div class="font-weight-medium text-no-wrap py-1">{{ item.name }}</div></template>
               <template v-for="column in shareColumns" #[`item.reach${column.key}`]="{ item }">
                 <span :key="column.key" class="text-no-wrap" :data-sensors="`reach-thermal-${column.index}`">{{ shown(item.reach.thermal[column.index], 2, MILLION) }}</span><provenance-mark :key="`${column.key}-mark`" :result="item.reach.thermal[column.index]" />
@@ -186,20 +190,19 @@
               <template #[`item.reachCross`]="{ item }"><span class="text-no-wrap" data-sensors="reach-active-effective">{{ shown(item.reach.cross, 2, MILLION) }}</span><provenance-mark :result="item.reach.cross" /></template>
               <template #[`item.reachUncloaked`]="{ item }"><span class="text-no-wrap" data-sensors="reach-active-uncloaked">{{ shown(item.reach.uncloaked, 2, MILLION) }}</span><provenance-mark :result="item.reach.uncloaked" /></template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">
-              Use it to decide which class to hide with a cloak, a quieter engine or a slower cruise. At rest a class shows a twentieth of its size in HS as thermal signature; moving, it shows the larger of that and the engines' summed power times thermal rating times the share of top speed, unless the mounted power gives a top speed of 0, when it shows nothing. The sum is compared with the signature the save stores for the class, and a warning icon names a stored figure the rule does not reproduce. The cross-section is the one the save stores; where the save stores none, it is the class size times the rating of the last cloak that fits the class, never under 0.3, and an active sensor sees the size instead when the cloak is damaged. EM is estimated from the shield strength and the active sensors switched on, since the saves store no emission. The enemy figures are typed assumptions: a blank one is unknown and never 0, and nothing of another empire is read from the save. The EM figure assumes shields at full strength and the thermal figure comes from the class's engines at the chosen share, so shields below full strength, damaged engines, overhaul, towing and nebulae change the real figures; a hypothetical cloak is not sized here. <div class="mt-2">The speed shares are percentages of top speed typed in the toolbar, separated by commas; idle and full speed are always shown beside them.</div>
-            </div>
+            <div class="panel-body pt-2 caption text--secondary" data-guide-notice>A blank enemy figure is unknown, never 0. EM assumes full shields and thermal assumes undamaged engines without towing; a hypothetical cloak is not sized here.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare the selected class's thermal signature and enemy detection range from rest to full speed." elevation="1">
             <div class="panel-head">
               <span>Speed and detection<v-chip v-if="selectedClass" x-small outlined class="ml-2">{{ selectedClass.name }}</v-chip></span>
-              <v-btn-toggle v-model="speedView" mandatory dense>
+              <v-btn-toggle v-model="speedView" v-guide-anchor="'sensors.speed.view'" mandatory dense>
                 <v-btn value="chart" small aria-label="Chart"><v-icon small>mdi-chart-line</v-icon></v-btn>
                 <v-btn value="table" small aria-label="Table"><v-icon small>mdi-table</v-icon></v-btn>
               </v-btn-toggle>
             </div>
-            <div class="panel-body">
+            <section-guide topic="sensors.speed" />
+            <div v-guide-anchor="'sensors.speed.plot'" class="panel-body">
               <div v-if="!selectedClass" class="caption text--secondary" data-sensors="speed-none">No class to show.</div>
               <template v-else-if="speedView === 'chart'">
                 <div class="legend">
@@ -225,8 +228,8 @@
                   </tr>
                 </tbody>
               </v-simple-table>
+              <div class="caption text--secondary mt-2" data-guide-notice>A class with no engine, or with a top speed of 0, shows a twentieth of its size in HS at rest and 0 when it moves.</div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to pick a cruise speed that keeps the class out of an enemy sensor's reach. The share is the part of top speed the fleet moves at. Idle, with no move orders, is the floor of a twentieth of the class size, and a share too low to rise above the floor shows the floor. A class with no engine shows the floor at rest and 0 when it moves, and a class whose mounted power gives a top speed of 0 shows nothing even with move orders. The reach is that of a passive thermal sensor of the typed sensitivity against each signature; with no sensitivity typed the reach is unknown, and the table says so. The chart and the table list the same points.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare passive thermal and EM detection ranges for the entered target signatures." elevation="1">
@@ -237,46 +240,50 @@
                 <v-btn value="table" small aria-label="Table"><v-icon small>mdi-table</v-icon></v-btn>
               </v-btn-toggle>
             </div>
+            <section-guide topic="sensors.passive-range" />
             <div class="panel-body">
-              <v-row dense>
+              <v-row v-guide-anchor="'sensors.passive-range.targets'" dense>
                 <v-col cols="12" md="6"><v-text-field v-model="targetThermal" type="text" label="Target thermal signatures" suffix="thermal" :error-messages="targetThermalRead.error" aria-label="Thermal signatures of targets, separated by commas" dense outlined hide-details="auto" /></v-col>
                 <v-col cols="12" md="6"><v-text-field v-model="targetEm" type="text" label="Target EM signatures" suffix="EM" :error-messages="targetEmRead.error" aria-label="EM signatures of targets, separated by commas" dense outlined hide-details="auto" /></v-col>
               </v-row>
-              <div v-for="set in passiveSets" :key="set.kind" class="mt-4" :data-sensors="`passive-${set.kind}`">
-                <div class="subtitle-2">{{ set.title }}</div>
-                <div v-if="!set.sensitivities.length" class="caption text--secondary" :data-sensors="`passive-${set.kind}-none`">No {{ set.sensorName }} is researched by the race and no enemy sensitivity is typed.</div>
-                <div v-else-if="!set.curve.rows.length" class="caption text--secondary">No target signature is typed.</div>
-                <template v-else-if="passiveView === 'chart'">
-                  <div class="legend">
-                    <span v-for="(series, index) in set.chartSeries" :key="series.key" class="legend-item"><series-key :color="seriesColor(index)" kind="line" />{{ series.name }}</span>
-                  </div>
-                  <div v-if="set.skipped" class="caption text--secondary mt-1">A signature of 0 is listed in the table only: a logarithmic axis has no 0.</div>
-                  <chart-canvas type="line" :data="set.chart.data" :options="set.chart.options" :height="300" :label="`Range of ${set.sensorName}s against target ${set.kind} signature`" />
-                </template>
-                <v-simple-table v-else dense :data-sensors="`passive-${set.kind}-table`">
-                  <thead>
-                    <tr>
-                      <th class="text-right">Signature</th>
-                      <th v-for="series in set.curve.series" :key="series.key" class="text-right">{{ series.name }} (million km)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in set.curve.rows" :key="row.signature">
-                      <td class="text-right text-no-wrap">{{ count(row.signature, 2) }}<provenance-mark :result="typedSignature(row.signature)" /></td>
-                      <td v-for="range in row.ranges" :key="range.key" class="text-right text-no-wrap">{{ shown(range.result, 3, MILLION) }}<provenance-mark :result="range.result" /></td>
-                    </tr>
-                  </tbody>
-                </v-simple-table>
+              <div v-guide-anchor="'sensors.passive-range.curves'">
+                <div v-for="set in passiveSets" :key="set.kind" class="mt-4" :data-sensors="`passive-${set.kind}`">
+                  <div class="subtitle-2">{{ set.title }}</div>
+                  <div v-if="!set.sensitivities.length" class="caption text--secondary" :data-sensors="`passive-${set.kind}-none`">No {{ set.sensorName }} is researched by the race and no enemy sensitivity is typed.</div>
+                  <div v-else-if="!set.curve.rows.length" class="caption text--secondary">No target signature is typed.</div>
+                  <template v-else-if="passiveView === 'chart'">
+                    <div class="legend">
+                      <span v-for="(series, index) in set.chartSeries" :key="series.key" class="legend-item"><series-key :color="seriesColor(index)" kind="line" />{{ series.name }}</span>
+                    </div>
+                    <div v-if="set.hidden" class="caption text--secondary mt-1" data-guide-notice>The chart draws the first eight sensors of the table and any typed enemy sensor; the table lists the other {{ set.hidden }}.</div>
+                    <div v-if="set.skipped" class="caption text--secondary mt-1" data-guide-notice>A signature of 0 is listed in the table only: a logarithmic axis has no 0.</div>
+                    <chart-canvas type="line" :data="set.chart.data" :options="set.chart.options" :height="300" :label="`Range of ${set.sensorName}s against target ${set.kind} signature`" />
+                  </template>
+                  <v-simple-table v-else dense :data-sensors="`passive-${set.kind}-table`">
+                    <thead>
+                      <tr>
+                        <th class="text-right">Signature</th>
+                        <th v-for="series in set.curve.series" :key="series.key" class="text-right">{{ series.name }} (million km)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="row in set.curve.rows" :key="row.signature">
+                        <td class="text-right text-no-wrap">{{ count(row.signature, 2) }}<provenance-mark :result="typedSignature(row.signature)" /></td>
+                        <td v-for="range in row.ranges" :key="range.key" class="text-right text-no-wrap">{{ shown(range.result, 3, MILLION) }}<provenance-mark :result="range.result" /></td>
+                      </tr>
+                    </tbody>
+                  </v-simple-table>
+                </div>
               </div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to decide what size of passive sensor a target of a given signature calls for. A passive sensor detects a target out to 250,000 km times the square root of its sensitivity times the target's signature, so four times the sensitivity doubles the range. A sensor size typed in the toolbar adds a proposed thermal and an EM sensor of that size at the levels in use, ahead of the rest, and a hypothetical level marks its ranges. The sensors are the thermal and EM designs the race has researched, strongest first; the chart draws the strongest eight of each kind and the typed enemy sensor, and the table holds the rest. The number fitted to a ship does not add, and a target's cloak and jammer do not change a passive range. The target signatures and the enemy sensitivity are typed, in the game's thermal or EM figures, and are assumed. The axes are logarithmic.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare engine cost and thermal signature when the selected class is redesigned at each researched thermal reduction level." elevation="1">
             <div class="panel-head">
               <span>Thermal reduction<v-chip v-if="selectedClass" x-small outlined class="ml-2">{{ selectedClass.name }}</v-chip></span>
             </div>
-            <div class="panel-body">
+            <section-guide topic="sensors.thermal-reduction" />
+            <div v-guide-anchor="'sensors.thermal-reduction.table'" class="panel-body">
               <div v-if="!selectedClass" class="caption text--secondary">No class to show.</div>
               <div v-else-if="!selectedClass.engines.length" class="caption text--secondary" data-sensors="reduction-no-engine">The class mounts no engine.</div>
               <div v-else-if="!reductionRows.length" class="caption text--secondary" data-sensors="reduction-none">The race has researched no thermal reduction level.</div>
@@ -302,8 +309,8 @@
                   </tr>
                 </tbody>
               </v-simple-table>
+              <div class="panel-body pt-2 caption text--secondary" data-guide-notice>A thermal reduction level changes an engine's cost and the share of its power that shows as heat, not its size.</div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to weigh the cost of a quieter engine against the signature it saves. Each engine of the class is designed again from its own engine and fuel techs at the level's multiplier, which is the share of the engine's power that shows as heat. The cost factor is read from the level's tech and multiplies the engine's BP only when the multiplier is under 1. The thermal signature at a share is worked out as in the signatures panel from the engines at that level. The current level is the one every engine of the class was designed at. An engine whose tech rows are missing leaves the level unavailable, naming them.</div>
           </v-card>
         </template>
 
@@ -314,11 +321,10 @@
             <div class="panel-head">
               <span>Sizing<v-chip x-small outlined class="ml-2">{{ target.label }}</v-chip></span>
             </div>
-            <div class="panel-body">
+            <section-guide topic="sensors.active-sizing" />
+            <div v-guide-anchor="'sensors.active-sizing.table'" class="panel-body">
               <active-sizing-panel :scenarios="sizingScenarios" />
-            </div>
-            <div class="panel-foot caption text--secondary">
-              <div>Use it to decide whether to build at the best resolution or at another that suits the hull. The best resolution is the pair with the lowest BP, then the smaller HS. When no cost is known, the smallest pair is best. A size beyond the largest legal one is reported as such, never as 0.</div> <div class="mt-2">The cross-section of a typed size is the size over 50 t per HS, never under 0.3 HS. A missile is seen by its size over 20 MSP per HS, never under 0.3 HS, by the search sensor, and by its size in MSP, never under 0.33, by the missile fire control. No jammer applies to a missile, so the Jammer figure is not applied to a missile target. A class with a working cloak has a second table with the cloak damaged. A hypothetical tech level is marked assumed in every figure that reads it.</div>
+              <div class="caption text--secondary mt-2" data-guide-notice>Sizes beyond the largest legal design are reported as such, never 0. When no cost is known, the smallest pair is best.</div>
             </div>
           </v-card>
 
@@ -330,87 +336,93 @@
                 <v-btn value="table" small aria-label="Table"><v-icon small>mdi-table</v-icon></v-btn>
               </v-btn-toggle>
             </div>
+            <section-guide topic="sensors.range-curve" />
             <div class="panel-body">
-              <v-row dense>
+              <v-row v-guide-anchor="'sensors.range-curve.sizes'" dense>
                 <v-col cols="12" md="6"><v-text-field v-model="curveTonsText" type="text" label="Target sizes" suffix="t" placeholder="Default sizes" aria-label="Target sizes in tons, separated by commas" dense outlined hide-details data-sensors="curve-tons" /></v-col>
               </v-row>
-              <div v-if="!curve.series.length" class="caption text--secondary mt-2" data-sensors="curve-none">The race has no active sensor and no pair is proposed.</div>
-              <template v-else-if="curveView === 'chart'">
-                <div class="legend mt-2">
-                  <span v-for="(series, index) in curveChart.series" :key="series.key" class="legend-item"><series-key :color="seriesColor(index)" kind="line" />{{ series.name }}</span>
-                </div>
-                <div v-if="curveChart.hidden" class="caption text--secondary mt-1">The chart draws the first {{ curveChart.series.length }} sensors; the table lists the other {{ curveChart.hidden }}.</div>
-                <chart-canvas type="line" :data="curveChart.data" :options="curveChart.options" :height="300" label="Range of the proposed pair and the saved active sensors against target size" />
-              </template>
-              <v-simple-table v-else dense class="mt-2" data-sensors="curve-table">
-                <thead>
-                  <tr>
-                    <th class="text-right">Target size (t)</th>
-                    <th v-for="series in curve.series" :key="series.key" class="text-right">{{ series.name }} (million km)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in curve.rows" :key="row.tons">
-                    <td class="text-right text-no-wrap">{{ count(row.tons, 0) }}<provenance-mark :result="typedSize(row.tons)" /></td>
-                    <td v-for="range in row.ranges" :key="range.key" class="text-right text-no-wrap">{{ shown(range.result, 3, MILLION) }}<provenance-mark :result="range.result" /></td>
-                  </tr>
-                </tbody>
-              </v-simple-table>
-            </div>
-            <div class="panel-foot caption text--secondary">Use it to find how small a target each sensor can still pick up. The curve is the effective range of each sensor against a target of each size, at the sensor's own resolution and ECCM and against the jammer typed in the toolbar. A target size is typed and assumed; the cross-section is the size over 50 t per HS, never under 0.3 HS. A sensor with no stored range or resolution has no point, never 0. The proposed pair comes first, then the saved sensors; the chart draws the first eight and the table lists all. The chart and the table hold the same points.</div>
-          </v-card>
-
-          <v-card class="panel" data-summary="Compare a saved search sensor and missile fire control against the target with the best replacement pair to design." elevation="1">
-            <div class="panel-head">
-              <span>Saved pair</span>
-            </div>
-            <div class="panel-body">
-              <v-row dense>
-                <v-col cols="12" md="6"><v-autocomplete :value="pairSearch ? pairSearch.id : null" :items="searchItems" item-text="text" item-value="value" label="Search sensor" clearable placeholder="None" aria-label="Saved search sensor" dense outlined hide-details data-sensors="pair-search" @change="pickSearch" /></v-col>
-                <v-col cols="12" md="6"><v-autocomplete :value="pairFireControl ? pairFireControl.id : null" :items="fireControlItems" item-text="text" item-value="value" label="Missile fire control" clearable placeholder="None" aria-label="Saved missile fire control" dense outlined hide-details data-sensors="pair-fire-control" @change="pickFireControl" /></v-col>
-              </v-row>
-              <div v-if="!pairChecks.length" class="caption text--secondary mt-3" data-sensors="pair-none">Pick a search sensor and a missile fire control to check them against the target.</div>
-              <div v-for="entry in pairChecks" :key="entry.key" class="mt-4" :data-sensors-pair="entry.key">
-                <div v-if="pairChecks.length > 1" class="subtitle-2 mb-1">{{ entry.label }}</div>
-                <v-simple-table dense data-sensors="pair-table">
+              <div v-guide-anchor="'sensors.range-curve.plot'">
+                <div v-if="!curve.series.length" class="caption text--secondary mt-2" data-sensors="curve-none">The race has no active sensor and no pair is proposed.</div>
+                <template v-else-if="curveView === 'chart'">
+                  <div class="legend mt-2">
+                    <span v-for="(series, index) in curveChart.series" :key="series.key" class="legend-item"><series-key :color="seriesColor(index)" kind="line" />{{ series.name }}</span>
+                  </div>
+                  <div v-if="curveChart.hidden" class="caption text--secondary mt-1" data-guide-notice>The chart draws the first {{ curveChart.series.length }} sensors; the table lists the other {{ curveChart.hidden }}.</div>
+                  <chart-canvas type="line" :data="curveChart.data" :options="curveChart.options" :height="300" label="Range of the proposed pair and the saved active sensors against target size" />
+                </template>
+                <v-simple-table v-else dense class="mt-2" data-sensors="curve-table">
                   <thead>
                     <tr>
-                      <th>Member</th>
-                      <th>Design</th>
-                      <th class="text-right">Reach (million km)</th>
-                      <th>Verdict</th>
+                      <th class="text-right">Target size (t)</th>
+                      <th v-for="series in curve.series" :key="series.key" class="text-right">{{ series.name }} (million km)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="item in entry.members" :key="item.key">
-                      <td>{{ item.label }}<v-chip v-if="entry.check.limiting === item.key" x-small outlined class="ml-2" data-sensors="pair-limiting">Limits the pair</v-chip></td>
-                      <td>{{ item.member ? item.member.row.name : 'None picked' }}</td>
-                      <td class="text-right text-no-wrap">{{ item.member ? shown(item.member.reach, 3, MILLION) : 'Unknown' }}<provenance-mark v-if="item.member" :result="item.member.reach" /></td>
-                      <td>{{ item.member ? meetsText(item.member.meets) : 'Unknown' }}</td>
-                    </tr>
-                    <tr>
-                      <td class="font-weight-medium">Pair</td>
-                      <td />
-                      <td class="text-right text-no-wrap" data-sensors="pair-reach">{{ shown(entry.check.reach, 3, MILLION) }}<provenance-mark :result="entry.check.reach" /></td>
-                      <td data-sensors="pair-verdict">{{ meetsText(entry.check.meets) }}</td>
+                    <tr v-for="row in curve.rows" :key="row.tons">
+                      <td class="text-right text-no-wrap">{{ count(row.tons, 0) }}<provenance-mark :result="typedSize(row.tons)" /></td>
+                      <td v-for="range in row.ranges" :key="range.key" class="text-right text-no-wrap">{{ shown(range.result, 3, MILLION) }}<provenance-mark :result="range.result" /></td>
                     </tr>
                   </tbody>
                 </v-simple-table>
-                <div v-if="entry.alternative.length" class="mt-3">
-                  <div class="caption text--secondary">Pair to design instead: the best one at {{ entry.basis }}.</div>
-                  <active-sizing-panel :scenarios="entry.alternative" />
+              </div>
+              <div class="caption text--secondary mt-2" data-guide-notice>A sensor with no stored range or resolution is omitted rather than plotted as 0.</div>
+            </div>
+          </v-card>
+
+          <v-card class="panel" data-summary="Check a saved search sensor and missile fire control against the target, with the best pair to design instead." elevation="1">
+            <div class="panel-head">
+              <span>Saved pair</span>
+            </div>
+            <section-guide topic="sensors.saved-pair" />
+            <div class="panel-body">
+              <v-row v-guide-anchor="'sensors.saved-pair.pickers'" dense>
+                <v-col cols="12" md="6"><v-autocomplete :value="pairSearch ? pairSearch.id : null" :items="searchItems" item-text="text" item-value="value" label="Search sensor" clearable placeholder="None" aria-label="Saved search sensor" dense outlined hide-details data-sensors="pair-search" @change="pickSearch" /></v-col>
+                <v-col cols="12" md="6"><v-autocomplete :value="pairFireControl ? pairFireControl.id : null" :items="fireControlItems" item-text="text" item-value="value" label="Missile fire control" clearable placeholder="None" aria-label="Saved missile fire control" dense outlined hide-details data-sensors="pair-fire-control" @change="pickFireControl" /></v-col>
+              </v-row>
+              <div v-guide-anchor="'sensors.saved-pair.results'">
+                <div v-if="!pairChecks.length" class="caption text--secondary mt-3" data-sensors="pair-none">Pick a search sensor and a missile fire control to check them against the target.</div>
+                <div v-for="entry in pairChecks" :key="entry.key" class="mt-4" :data-sensors-pair="entry.key">
+                  <div v-if="pairChecks.length > 1" class="subtitle-2 mb-1">{{ entry.label }}</div>
+                  <v-simple-table dense data-sensors="pair-table">
+                    <thead>
+                      <tr>
+                        <th>Member</th>
+                        <th>Design</th>
+                        <th class="text-right">Reach (million km)</th>
+                        <th>Verdict</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="item in entry.members" :key="item.key">
+                        <td>{{ item.label }}<v-chip v-if="entry.check.limiting === item.key" x-small outlined class="ml-2" data-sensors="pair-limiting">Limits the pair</v-chip></td>
+                        <td>{{ item.member ? item.member.row.name : 'None picked' }}</td>
+                        <td class="text-right text-no-wrap">{{ item.member ? shown(item.member.reach, 3, MILLION) : 'Unknown' }}<provenance-mark v-if="item.member" :result="item.member.reach" /></td>
+                        <td>{{ item.member ? meetsText(item.member.meets) : 'Unknown' }}</td>
+                      </tr>
+                      <tr>
+                        <td class="font-weight-medium">Pair</td>
+                        <td />
+                        <td class="text-right text-no-wrap" data-sensors="pair-reach">{{ shown(entry.check.reach, 3, MILLION) }}<provenance-mark :result="entry.check.reach" /></td>
+                        <td data-sensors="pair-verdict">{{ meetsText(entry.check.meets) }}</td>
+                      </tr>
+                    </tbody>
+                  </v-simple-table>
+                  <div v-if="entry.alternative.length" class="mt-3">
+                    <div class="caption text--secondary">Pair to design instead: the best one at {{ entry.basis }}.</div>
+                    <active-sizing-panel :scenarios="entry.alternative" />
+                  </div>
+                  <div v-else class="caption text--secondary mt-3" data-sensors="pair-no-alternative">No pair of legal sizes reaches the range, so none is proposed.</div>
                 </div>
-                <div v-else class="caption text--secondary mt-3" data-sensors="pair-no-alternative">No pair of legal sizes reaches the range, so none is proposed.</div>
               </div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to judge whether a saved pair is worth keeping and which member falls short. Each member is measured at its stored range, resolution and ECCM against the target and the jammer. A missile target takes no jammer. The pair reaches as far as the shorter member. A search sensor that falls short limits the pair whatever the fire control reaches, and the reverse. When both fall short, the member that reaches less is named. The pair to design instead is the best one at the saved resolution of the search sensor when one reaches the range, else the best overall.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare the proposed pair's cost and ability to reach the target range against the jammer at each hardening and ECCM level." elevation="1">
             <div class="panel-head">
               <span>Hardening and ECCM</span>
             </div>
-            <div class="panel-body">
+            <section-guide topic="sensors.hardening-eccm" />
+            <div v-guide-anchor="'sensors.hardening-eccm.table'" class="panel-body">
               <div v-if="!tradeoff.rows.length" class="caption text--secondary" data-sensors="tradeoff-none">No pair reaches the range at the chosen resolution, so there is nothing to price.</div>
               <v-simple-table v-else dense data-sensors="tradeoff-table">
                 <thead>
@@ -426,7 +438,7 @@
                 </thead>
                 <tbody>
                   <tr v-for="(row, index) in tradeoff.rows" :key="index" :class="{ 'is-current-level': row.current }">
-                    <td class="text-no-wrap">{{ row.hardening.level.name }}<v-chip v-if="row.hardening.hypothetical" x-small outlined class="ml-2">Hypothetical</v-chip></td>
+                    <td class="text-no-wrap">{{ row.hardening.level.name }}<v-chip v-if="row.hardening.hypothetical" x-small outlined class="ml-2">Hypothetical</v-chip><v-chip v-if="row.current" x-small outlined class="ml-2">Current</v-chip></td>
                     <td class="text-no-wrap">{{ row.eccm.level.name }}<v-chip v-if="row.eccm.hypothetical" x-small outlined class="ml-2">Hypothetical</v-chip></td>
                     <td class="text-right text-no-wrap">{{ shown(row.cost, 1) }}<provenance-mark :result="row.cost" /></td>
                     <td class="text-right text-no-wrap">{{ shown(row.uridium, 1) }}<provenance-mark :result="row.uridium" /></td>
@@ -436,8 +448,8 @@
                   </tr>
                 </tbody>
               </v-simple-table>
+              <div class="caption text--secondary mt-2" data-guide-notice>Electronic hardening sets resistance to electronic damage without changing BP cost.</div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to choose the hardening and ECCM levels a jammed target calls for. The sizes stay those of the proposed pair at the chosen resolution. The ECCM level changes the cost and the ECCM the pair meets the jammer with: it sets the Corbomite on top of the sensor's Uridium. Under the current design rule hardening does not change the cost; it sets the chance the pair's electronics are destroyed by electronic damage. The tinted row is the level the tech lines are set to. The jammer is the target's sensor jamming, lowered by the ECCM of the pair. A missile target takes no jammer, so the ECCM changes no reach against it.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Review researched active sensors and missile fire controls, with their stored figures and detection ranges." elevation="1">
@@ -445,7 +457,8 @@
               <span>Existing designs</span>
               <v-chip small outlined>{{ existingItems.length }} designs</v-chip>
             </div>
-            <v-data-table :headers="existingHeaders" :items="existingItems" item-key="id" :sort-by.sync="existingTable.sortBy" :sort-desc.sync="existingTable.sortDesc" :items-per-page.sync="existingTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="The race has no active sensor." data-sensors="existing">
+            <section-guide topic="sensors.existing-designs" />
+            <v-data-table v-guide-anchor="'sensors.existing-designs.table'" :headers="existingHeaders" :items="existingItems" item-key="id" :sort-by.sync="existingTable.sortBy" :sort-desc.sync="existingTable.sortDesc" :items-per-page.sync="existingTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="The race has no active sensor." data-sensors="existing">
               <template #[`item.name`]="{ item }">
                 <div class="py-1 text-no-wrap">
                   <span class="font-weight-medium">{{ item.name }}</span><page-link :to="linkTo.designedTech({ design: item.id })" :name="item.name" class="ml-1" />
@@ -461,7 +474,6 @@
                 <span :key="scenario.key" class="text-no-wrap" :data-sensors="`existing-reach-${scenario.key}`">{{ shown(item.reaches.find((entry) => entry.key === scenario.key).reach, 3, MILLION) }}</span><provenance-mark :key="`${scenario.key}-mark`" :result="item.reaches.find((entry) => entry.key === scenario.key).reach" />
               </template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">Use it to find an existing design that already reaches the target. The figures are as the save stores them. The reach is the stored range cut by the resolution against the target and, for a ship, shortened by the jammer over the ECCM, so a design the stored figures do not give a reach for shows Unknown. A missile target takes no jammer. A missile fire control reaches as far as its own stored range. The links open the design in Designed Tech and its research in the Tech Tree.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare the proposed pair's detection range against each class with its cloak working and damaged." elevation="1">
@@ -469,7 +481,8 @@
               <span>Classes against the proposed pair</span>
               <v-chip small outlined>{{ visibleClasses.length }} of {{ classes.length }} classes</v-chip>
             </div>
-            <div class="panel-body">
+            <section-guide topic="sensors.class-reach" />
+            <div v-guide-anchor="'sensors.class-reach.table'" class="panel-body">
               <div v-if="!classReachRows.length" class="caption text--secondary" data-sensors="class-reach-none">No pair is proposed, or the race has no class to show.</div>
               <v-simple-table v-else dense data-sensors="class-reach">
                 <thead>
@@ -492,19 +505,19 @@
                 </tbody>
               </v-simple-table>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to judge which classes rely on a working cloak to stay out of the proposed pair's reach. Each class is seen at its cross-section: the class size times the rating of the last cloak that fits, never under 0.3 HS, and the size alone where the cloak is damaged. The reach is that of the proposed search sensor and missile fire control at the chosen resolution, against the jammer typed in the toolbar. A class with no known cross-section shows Unknown.</div>
           </v-card>
         </template>
 
         <template v-else>
           <stat-tiles :tiles="beamTileList" class="mt-3" data-sensors="beam-tiles" />
 
-          <v-card class="panel" data-summary="Find beam fire control sizes for the required range and tracking speed, calculated independently." elevation="1">
+          <v-card class="panel" data-summary="Find the multipliers a beam fire control needs for the required range and tracking speed, calculated independently." elevation="1">
             <div class="panel-head">
               <span>Requirement<v-chip x-small outlined class="ml-2" data-sensors="beam-restriction">{{ beam.restriction.label }}</v-chip></span>
             </div>
+            <section-guide topic="sensors.beam-requirement" />
             <div class="panel-body">
-              <v-simple-table dense data-sensors="beam-axes">
+              <v-simple-table v-guide-anchor="'sensors.beam-requirement.axes'" dense data-sensors="beam-axes">
                 <thead>
                   <tr>
                     <th>Requirement</th>
@@ -524,8 +537,8 @@
                   </tr>
                 </tbody>
               </v-simple-table>
+              <div class="caption text--secondary mt-2" data-guide-notice>Beam fire control range is capped at 1,400,000 km; a wanted range above the cap is reported as beyond it.</div>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to see whether a wanted range and tracking speed are within reach of a beam fire control, and at what multipliers. The range of a beam fire control is its range multiplier times the distance rating, never above 1,400,000 km, and its tracking speed is its tracking multiplier times the speed rating. The two are sized separately, each at the smallest legal multiplier that reaches what is wanted; a range above the cap is reported as beyond it, not as met. A single weapon control is offered only where the race has researched or hypothetically chose the single weapon tech, and the restriction in the heading says which kind is sized: an unrestricted control is never taken for a single weapon one.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare beam fire controls at each combination of range and tracking multipliers." elevation="1">
@@ -533,8 +546,9 @@
               <span>Multipliers</span>
               <v-chip small outlined>{{ beamMultiplierRows.length }} designs</v-chip>
             </div>
+            <section-guide topic="sensors.beam-multipliers" />
             <div class="panel-body">
-              <v-simple-table dense data-sensors="beam-multipliers">
+              <v-simple-table v-guide-anchor="'sensors.beam-multipliers.table'" dense data-sensors="beam-multipliers">
                 <thead>
                   <tr>
                     <th class="text-right">Range multiplier</th>
@@ -563,7 +577,6 @@
                 </tbody>
               </v-simple-table>
             </div>
-            <div class="panel-foot caption text--secondary">Use it to choose the multipliers that give the range and tracking speed wanted without more size and cost than needed. Each row designs the fire control at the two multipliers from the distance and speed ratings, the weapon number of the restriction and the hardening and ECCM levels in use. A row whose range multiplier takes the range past the cap of 1,400,000 km is flagged: the range stays at the cap and the rest of the multiplier only adds size and cost. A figure the tech lines do not give shows Unknown, naming the line.</div>
           </v-card>
 
           <v-card class="panel" data-summary="Compare researched beam fire controls' stored range and tracking speed with the requirements." elevation="1">
@@ -571,7 +584,8 @@
               <span>Existing beam fire controls</span>
               <v-chip small outlined>{{ existingBeamItems.length }} designs</v-chip>
             </div>
-            <v-data-table :headers="beamHeaders" :items="existingBeamItems" item-key="id" :sort-by.sync="beamTable.sortBy" :sort-desc.sync="beamTable.sortDesc" :items-per-page.sync="beamTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="The race has no beam fire control." data-sensors="existing-beam">
+            <section-guide topic="sensors.beam-existing" />
+            <v-data-table v-guide-anchor="'sensors.beam-existing.table'" :headers="beamHeaders" :items="existingBeamItems" item-key="id" :sort-by.sync="beamTable.sortBy" :sort-desc.sync="beamTable.sortDesc" :items-per-page.sync="beamTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="The race has no beam fire control." data-sensors="existing-beam">
               <template #[`item.name`]="{ item }">
                 <div class="py-1 text-no-wrap">
                   <span class="font-weight-medium">{{ item.name }}</span><page-link :to="linkTo.designedTech({ design: item.id })" :name="item.name" class="ml-1" />
@@ -585,7 +599,7 @@
               <template #[`item.meets`]="{ item }">{{ meetsText(item.meets) }}</template>
               <template #[`item.limiting`]="{ item }">{{ limitingText(item) }}</template>
             </v-data-table>
-            <div class="panel-foot caption text--secondary">Use it to find a researched beam fire control that already meets the requirement and to see which axis limits one that does not. The range and the tracking speed are as the save stores them, each held to the wanted one on its own. A stored range above the cap of 1,400,000 km that designing allows (a control made outside the game's design window) is marked Above cap and kept as stored, not cut to the cap: a shot is held to the stored range, so the verdict uses it as it is. A control that meets both is marked as meeting; one that falls short names the axis that limits it, range, tracking speed or both. With no range or tracking speed typed the answer is Unknown. The links open the design in Designed Tech.</div>
+            <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="A stored range above the 1,400,000 km design cap is marked [[ui:Above cap]] and kept as stored; with no requirement typed, verdicts show [[ui:Unknown]]." /></div>
           </v-card>
         </template>
       </template>
@@ -600,6 +614,10 @@ import ActiveSizingPanel from '../components/sensors/ActiveSizingPanel.vue'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -607,6 +625,7 @@ import StatTiles from '../components/page/StatTiles.vue'
 import SensorTechLevels from '../components/sensors/SensorTechLevels.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import techLevels, { TECH_INPUT_LABELS, techChoiceField } from '../mixins/tech-levels'
@@ -614,6 +633,7 @@ import { activeAppearance } from '../utilities/appearance'
 import { cutText, linkTo, queryId, queryMissileTarget } from '../utilities/deep-links'
 import { NO_SIGNATURE_CLASSES, NO_THERMAL_REDUCTION, SENSOR_COMPONENT_TYPES, loadSignatureClasses, loadThermalReduction, ownedActiveSensors, ownedBeamFireControls, ownedPassiveSensors } from '../utilities/design-data'
 import { SENSOR_RESOLUTIONS_HS, SENSOR_RULES, TONS_PER_HS } from '../utilities/design-rules'
+import { SENSORS_TOPICS } from '../utilities/guide/sensors'
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { entered } from '../utilities/missile-hit'
@@ -705,10 +725,11 @@ const storedFigure = (value, name, rule, units) => (Number.isFinite(value) ? ofR
 // A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels.
 export default {
   name: 'SensorsPage',
-  components: { ActiveSizingPanel, ChartCanvas, LoadState, PageLink, ProvenanceMark, SensorTechLevels, SeriesKey, StatTiles },
+  components: { ActiveSizingPanel, ChartCanvas, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     techLevels({ lines: TECH_LINES }),
     persistedView({
@@ -748,6 +769,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: SENSORS_TOPICS,
       linkTo,
       pageSizes: PAGE_SIZES,
       statuses: STATUSES,
@@ -775,6 +797,10 @@ export default {
 
     appearance() {
       return activeAppearance()
+    },
+
+    guideState() {
+      return { mode: this.mode }
     },
 
     theme() {
@@ -1204,7 +1230,7 @@ export default {
     // ---------- beam mode ----------
 
     beam() {
-      return beamSizing({ rangeKm: this.beamRange, trackingKmS: this.beamTracking, tech: this.techInput, singleWeapon: this.beamSingle && this.techInput.singleWeapon.offersSingle })
+      return beamSizing({ rangeKm: this.beamRange, trackingKmS: this.beamTracking, tech: this.techInput, singleWeapon: this.beamSingle && this.techInput.singleWeapon.offersSingle, format: this.count })
     },
 
     beamTileList() {

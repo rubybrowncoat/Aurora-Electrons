@@ -33,8 +33,8 @@ export const EVENT_COVERAGE_VERSION = 3
 // The first version whose campaigns say they record the observation file of every branch (`observationCoverage`) and may hold `observations`. A backup of an earlier version never does, and a restore of it never removes an observation record.
 export const OBSERVATION_COVERAGE_VERSION = 4
 export const POLICIES = ['merge', 'replace', 'keep']
-export const ANNOTATION_POLICIES = ['merge', 'keep']
-export const ASSOCIATION_POLICIES = ['merge', 'keep']
+const ANNOTATION_POLICIES = ['merge', 'keep']
+const ASSOCIATION_POLICIES = ['merge', 'keep']
 // The largest file a restore reads, in bytes. A campaign of years is a few megabytes.
 export const MAX_BYTES = 50 * 1024 * 1024
 // The pre-restore backups kept, newest first.
@@ -82,7 +82,7 @@ export const INTEL_UNITS = Object.freeze({
   sensors: 'sensors',
 })
 
-export const EXCLUDES = Object.freeze(['unattached legacy history', 'migration records', 'settings of races'])
+const EXCLUDES = Object.freeze(['unattached legacy history', 'migration records', 'settings of races'])
 
 const ID = /^[A-Za-z0-9_-]+$/
 const BRANCH = /^b[1-9]\d*$/

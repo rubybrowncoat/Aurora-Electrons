@@ -6,7 +6,7 @@ import { CMC_PURCHASE_COST, CMC_TAX_INCOME } from './cmc-policy'
 import { CMC_MINERAL_IDS, depositReadable, qualifiesForCmc, wholeCapacity } from './minerals'
 import { ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 
-const SUMMARY_VERSIONS = ['3.2.x']
+const SUMMARY_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'cmcSummary.system',
@@ -14,7 +14,7 @@ registerRule({
   units: 'bodies',
   verification: 'confirmed',
   structure: ['FCT_MineralDeposit.Amount, Accessibility', 'FCT_SystemBody.BodyClass, BodyTypeID, OrbitalDistance, Eccentricity', 'FCT_Star.ComponentNumber, OrbitingComponent, OrbitalDistance, Eccentricity', 'FCT_LagrangePoint.StarID, PlanetID', 'FCT_SystemBodySurveys.SystemBodyID', 'FCT_BannedBodies.SystemBodyID', 'FCT_Population.Population, SystemBodyID', 'FCT_PopulationInstallations.PlanetaryInstallationID, Amount', 'the undamaged orbital mining modules of the fleets'],
-  note: 'The bodies of a system that could host a civilian mining complex. A system is listed, and its bodies are eligible, as the game\'s civilian mining tab lists them: every surveyed body with more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better within reach of its star, carrying no complex of the race. The split into the bodies free to host one and those a colony keeps off follows the founding rule the page and the Planner share, not the tab\'s own body test: a colony with people, an automated mine, a civilian or ex-civilian complex, a mass driver or orbital miners at work keeps the complex off its body, and a body the race has banned is kept off too. A body whose civilian mining complexes are not fully recorded, or whose Duranium or Gallicite deposit has no recorded amount or accessibility though it could still meet the rule, is counted in neither and listed apart.',
+  note: 'Eligible bodies with over 10,000 t of Duranium or Gallicite at 0.7+ accessibility within star range, counted as [[ui:Available]] or [[ui:Blocked]]. A body is blocked by a colony that has people, an automated mine, a civilian or ex-civilian mining complex or a mass driver, by orbital miners at work there, or by a ban on the body.',
 })
 
 registerRule({
@@ -23,7 +23,7 @@ registerRule({
   units: 'race',
   verification: 'confirmed',
   structure: ['FCT_RaceSysSurvey.ControlRaceID', 'FCT_AlienRace.AlienRaceID, AlienRaceName, ViewRaceID'],
-  note: 'The other race that controls a system, as the race\'s survey of the system records it and as the race\'s intelligence names that race. A system the race itself controls, or one no other race controls, has none.',
+  note: 'Controlling alien race recorded in the race\'s system survey.',
 })
 
 registerRule({
@@ -32,7 +32,7 @@ registerRule({
   units: 'million people',
   verification: 'confirmed',
   structure: ['FCT_Population.Population, SystemID'],
-  note: 'The largest population of the race\'s colonies in a system, in millions, as stored; a system with no colony of the race has none. The game founds a civilian mining complex only in a system where a colony of the race holds more than 10 million people.',
+  note: 'Largest colony population in the system (civilian complexes only spawn in systems with a colony over 10 million people).',
 })
 
 registerRule({
@@ -41,7 +41,7 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.CivilianInstallation, MiningProductionValue', 'FCT_Population.PurchaseCivilianMinerals', 'the civilian mining rates'],
-  note: 'A year\'s wealth the complexes of a system move: 250 for each complex whose output the colony buys, 125 collected for each complex it taxes. The tab shows the full year at these rates whatever the complexes dig; the wealth ledger records the amounts actually charged, which are less while a complex produces only part of a year. Unknown while the number of complexes on a colony is not recorded, or for a save whose game rules are not known.',
+  note: 'Full-year rate per complex: 250 wealth/yr spent buying output or 125 wealth/yr collected in tax (actual ledger entries only accrue while a complex produces).',
 })
 
 const known = (value) => typeof value === 'number' && Number.isFinite(value)

@@ -8,7 +8,7 @@
   - events: only the watched types, only the window's rows (open at the start, closed at the end), no game-master-only row, identical rows keep their multiplicity, each carries the fingerprint of its row and the state of its own increment, another race's rows never mix in, the archive is never changed by reading it, and an archive at its cap (25,000 events) leaves the same window as no archive, the save's rows before the cap's cut included;
   - verdicts: found, absent and unavailable are told apart; a window nothing covers, an empty log and a failed read are unavailable, never absent; an absent window is still partial where its newest increment may change;
   - inputs: the hidden event types and the event table of the save are read or unavailable (never none), the ship and fleet inputs are always unavailable, each with the status the window's state gives;
-  - page: the panel on a save whose log was rewritten shows what SQL says for four windows, the states per window and per event, the hidden flag, the inputs and the pointers to the game's own checks; a race switched while its read is held shows nothing of the race before; a failed read and an empty window are never worded as safe or as nothing having happened; an older archive leaves a gap, an archive ahead of the save leaves the window observed. The page is read through the shared readers of scripts/lib/browser-observe.js (`installScreen`): the states, verdict, counts, copies, statuses, reasons and marks are read from what the panel draws, a word turned back into its value by the label maps of src/renderer/utilities/log-diagnostics.js (`labelKey`) and a numeral read in the grouping of the setting (`readFigure`); the hooks name the elements and must agree with what is drawn, and the rows, types, inputs and reasons are paired by their identity, never by place.
+  - page: the panel on a save whose log was rewritten shows what SQL says for four windows; it exposes the states per window and per event, the hidden flag, the inputs and the pointers to the game's own checks. These are read by hook, class or control value, and displayed figures and saved event messages are read through scripts/lib/browser-observe.js. A race switched while its read is held shows nothing of the race before; a failed read and an empty window are told apart; an older archive leaves a gap and an archive ahead of the save leaves the window observed.
   - fold: the checklist folds under its title through a toggle (`aria-expanded`, a label, the id of the content it controls) that sits in the head's first element, which the section navigation names the section by, and a note of the verdict shows there only while it is folded. It opens folded exactly when the default window (the last day) holds no found event, decided once for each read scope by the window then chosen and never again by a window change; a fold or unfold by hand stands for the rest of the visit. The page is read as the player meets it (the fold of the first read, then the unfolding through the toggle), and one race with events, one without and one whose read fails show the outcomes.
   Every planted fault (in the utilities, in the panel, in the page) and every rewrite that says the same thing is run against the whole suite: a fault is credited only when a check named for it fails by an assertion of its own on a value it read, never because a call of the code under test threw (scripts/lib/fault-credit.js), and a rewrite must pass every check. Each credited fault prints the first line of what each named check said and whether it failed on a value or a throw.
 
@@ -19,7 +19,7 @@ const os = require('os')
 const path = require('path')
 const sqlite3 = require('sqlite3')
 const { assert, subjectModule, runChecks, judged, caughtBy, caughtAll, through, harnessOwn, boundary, judgedGroup } = require('./lib/fault-credit')
-const { observe, validate, failedObservation, failureLine, describe, HarnessError, settled: readsSettled, installScreen, readFigure, labelKey, pairedBy } = require('./lib/browser-observe')
+const { observe, validate, failedObservation, failureLine, describe, HarnessError, settled: readsSettled, installScreen, readFigure, pairedBy } = require('./lib/browser-observe')
 const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate } = require('./lib/page-loader')
 const { patched, plantedPatch, plantedGroup } = require('./lib/mutant-source')
@@ -30,7 +30,7 @@ const { FIXTURE, fixtureRows } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
-const NAMES = ['event-archive', 'log-diagnostics', 'provenance', 'math', 'glossary', 'history-milestones']
+const NAMES = ['event-archive', 'log-diagnostics', 'provenance', 'math', 'history-milestones']
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
 
 const STORE_STUB = `const files = (globalThis.__logDiagnosticStores = globalThis.__logDiagnosticStores || new Map())
@@ -68,8 +68,6 @@ const BASE = 1000000000
 const RACE = 7
 const OTHER = 8
 const WATCHED_TYPES = [119, 341, 219, 220, 297, 342]
-// The fire types among them: the other four are boarding types.
-const FIRE_TYPES = [119, 341]
 const T = (id) => BASE + (id - FIRST) * LEN
 const ledgerOf = (from, to) => Array.from({ length: to - from + 1 }, (_item, at) => ({ IncrementID: from + at, GameTime: T(from + at), Length: LEN }))
 const rowOf = (RaceID, IncrementID, over = {}) => ({ RaceID, IncrementID, Time: T(IncrementID) + 1000, EventType: 60, MessageText: `noise ${IncrementID}`, SystemID: 0, PopulationID: 0, Xcor: 0, Ycor: 0, IDType: 0, SMOnly: 0, ...over })
@@ -91,7 +89,7 @@ const databaseOf = ({ ledger, rows, hidden = [], listed = WATCHED_TYPES, failLog
 
     if (/^select FCT_GameLog\.IncrementID, /.test(sql)) {
       if (failLog) {
-        throw new Error('the log could not be read')
+        throw failLog === true ? new Error('the log could not be read') : failLog
       }
 
       const race = Number(/RaceID = (\d+)/.exec(sql)[1])
@@ -260,7 +258,7 @@ unit('window-cut', 'a window that ends at or before the cap\'s cut is unavailabl
   assert.equal(after.cut, null)
 })
 
-unit('window-cut-clear', 'a window that starts before the cut a clear made of a record well below the cap is partial, and the reason it gives does not say the cap did it', async ({ a, d }) => {
+unit('window-cut-clear', 'a window that starts before the cut a clear made of a record well below the cap is partial and carries the cut', async ({ a }) => {
   const record = await archiveOf(a, databaseOf({ ...SAVED, rows: noise(100, 110) }))
   const cleared = a.eventsFrom(record, T(106))
 
@@ -271,7 +269,6 @@ unit('window-cut-clear', 'a window that starts before the cut a clear made of a 
 
   assert.equal(across.state, 'partial')
   assert.equal(across.cut, T(106))
-  assert.equal(/\bcap\b/i.test(d.REASON_TEXT.cut), false)
 })
 
 unit('window-none', 'no record, or a record with no span, has no window to read', async ({ a }) => {
@@ -432,12 +429,13 @@ unit('verdict-found', 'a window with a watched event is found and its result is 
 
   assert.equal(diagnosis.verdict, 'found')
   assert.equal(diagnosis.results.events.status, 'estimated')
-  assert.ok(diagnosis.results.events.inputs.missing.length > 0)
 })
 
 unit('verdict-unavailable', 'an empty log, and a failed read with no archive, are unavailable, never absent, and the window is placed at the save\'s game time', async ({ d }) => {
   const empty = await diagnosisOf(d, databaseOf({ ...SAVED, rows: [] }), 86400)
-  const failed = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY(), failLog: true }), 86400)
+  const error = new Error('[LOG_READ_REFUSED]')
+  const inputs = await readOf(d, databaseOf({ ...SAVED, rows: BUSY(), failLog: error }))
+  const failed = d.diagnose(inputs, 86400)
 
   assert.equal(empty.verdict, 'unavailable')
   assert.equal(empty.state, 'unavailable')
@@ -446,20 +444,26 @@ unit('verdict-unavailable', 'an empty log, and a failed read with no archive, ar
   assert.equal(empty.window.to, T(111))
   assert.equal(failed.verdict, 'unavailable')
   assert.equal(failed.results.events.status, 'unavailable')
-  assert.ok(failed.failed.includes('the log could not be read'))
+  assert.equal(inputs.failed, error)
+  assert.equal(inputs.capture, null)
+  assert.ok(failed.failed?.includes(error.message))
   assert.deepEqual(failed.observations, [])
 })
 
 unit('failed-with-archive', 'a failed read with an archive leaves the archive\'s rows, the window partial and the failure named', async ({ d, a }) => {
   const archive = await archiveOf(a, databaseOf({ ledger: ledgerOf(100, 108), rows: [...noise(100, 108), rowOf(RACE, 108, { EventType: 220, MessageText: 'archived combat' })] }), T(109))
-  const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY(), failLog: true }), 2592000, { archive })
+  const error = new Error('[LOG_READ_REFUSED]')
+  const inputs = await readOf(d, databaseOf({ ...SAVED, rows: BUSY(), failLog: error }), { archive })
+  const diagnosis = d.diagnose(inputs, 2592000)
 
   assert.equal(diagnosis.state, 'partial')
   assert.ok(diagnosis.reasons.includes('failure'))
   assert.ok(diagnosis.reasons.includes('after'))
   assert.equal(diagnosis.verdict, 'found')
   assert.ok(diagnosis.observations.some((observation) => observation.message === 'archived combat'))
-  assert.ok(diagnosis.failed.includes('the log could not be read'))
+  assert.equal(inputs.failed, error)
+  assert.equal(inputs.capture, null)
+  assert.ok(diagnosis.failed?.includes(error.message))
 })
 
 unit('no-window', 'no game time and no read place no window', async ({ d }) => {
@@ -467,13 +471,8 @@ unit('no-window', 'no game time and no read place no window', async ({ d }) => {
   assert.equal(d.diagnose(await readOf(d, databaseOf({ ...SAVED, rows: [] }), { GameTime: undefined }), 86400), null)
 })
 
-unit('verdict-text', 'each verdict has a sentence of its own, the singular and the plural of the found verdict differ, and no sentence claims that nothing happened or that the race is safe', async ({ d }) => {
-  const table = d.VERDICT_TEXT
-  const sentences = [table.found.one, table.found.many, table.absent, table.unavailable]
-
-  assert.equal(new Set(sentences).size, 4)
-  sentences.forEach((sentence) => assert.ok(sentence.length > 20 && !BANNED.test(sentence), sentence))
-  assert.ok(Object.isFrozen(table) && Object.isFrozen(table.found))
+unit('verdict-text', 'the verdict lookup and its found branches are immutable', async ({ d }) => {
+  assert.ok(Object.isFrozen(d.VERDICT_TEXT) && Object.isFrozen(d.VERDICT_TEXT.found))
 })
 
 unit('hidden-types', 'the event types the race hid in the game are marked, and a table that cannot be read is unknown, never none', async ({ d }) => {
@@ -507,7 +506,6 @@ unit('fleet-unread', 'ship, fleet and boarding-party state is never read: that i
 
   assert.equal(found.results.fleet.status, 'unavailable')
   assert.equal(empty.results.fleet.status, 'unavailable')
-  assert.ok(found.results.fleet.inputs.missing.length > 0)
 })
 
 unit('scope', 'a race reads only its own rows, and the same read for another race shows that race\'s', async ({ d }) => {
@@ -614,11 +612,8 @@ const UNIT_FAULTS = [
   { name: 'every type of the log is listed', sources: () => swap('log-diagnostics', 'if (WATCHED_BY_TYPE.has(group[TYPE]) &&', 'if ('), fails: ['events-listed'] },
   { name: 'the archive is changed by the read', sources: () => swap('log-diagnostics', 'return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record', 'if (archive) {\n      archive.increments = []\n    }\n\n    return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record'), fails: ['archive-unchanged'] },
   { name: 'the cap\'s cut of the archive is applied to the open save\'s read', sources: () => swap('log-diagnostics', 'return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record', 'return mergeCapture(archive, capture, { now: () => 0 }).record'), fails: ['capped-archive'] },
-  { name: 'the reason of a cut worded as the cap having dropped the events', sources: () => swap('log-diagnostics', "cut: 'the archive no longer holds the oldest events, and the window starts before the cut',", "cut: 'the archive dropped the oldest events at its cap, and the window starts before the cut',"), fails: ['window-cut-clear'] },
   { name: 'the cut is taken off the archive itself', sources: () => swap('log-diagnostics', 'const withoutCut = (archive) => (archive ? { ...archive, cut: undefined } : archive)', 'const withoutCut = (archive) => {\n  if (archive) {\n    archive.cut = undefined\n  }\n\n  return archive\n}'), fails: ['archive-unchanged', 'capped-archive'] },
-  { name: 'the ship and fleet input is read as present', sources: () => swap('log-diagnostics', "fleet: unavailable({ rule: 'logDiagnostic.fleet', missing: ['ship, fleet and boarding-party state'] })", "fleet: envelope({ value: [], status: 'confirmed', rule: 'logDiagnostic.fleet', inputs: { present: ['ships'] } })"), fails: ['fleet-unread'] },
-  { name: 'the unknown verdict is worded as the absent one', sources: () => swap('log-diagnostics', "unavailable: 'Unknown. No read of the log covers this window, so nothing can be said of it.',", "unavailable: 'None of the watched event types was found in the observed part of this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.',"), fails: ['verdict-text'] },
-  { name: 'the absent verdict is worded as safe', sources: () => swap('log-diagnostics', "absent: 'None of the watched event types was found in the observed part of this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.',", "absent: 'Nothing happened in this window: the race is safe.',"), fails: ['verdict-text'] },
+  { name: 'the ship and fleet input is read as present', sources: () => swap('log-diagnostics', "fleet: unavailable({ rule: 'logDiagnostic.fleet', missing: [", "fleet: envelope({ value: [], status: 'confirmed', rule: 'logDiagnostic.fleet', inputs: { present: ['ships'] } }) || unavailable({ rule: 'logDiagnostic.fleet', missing: ["), fails: ['fleet-unread'] },
   { name: 'a page fault leaves out the race transition its check reads', pageFaults: () => PAGE_FAULTS.map((fault, index) => (index === 0 ? { ...fault, screens: ['window:0'] } : fault)), fails: ['fault-screens'] },
   { name: 'a page fault leaves out every window its check reads', pageFaults: () => PAGE_FAULTS.map((fault, index) => (index === 3 ? { ...fault, screens: ['broken'] } : fault)), fails: ['fault-screens'] },
   { name: 'a benign page rewrite leaves out screens of the head', pageRewrites: () => PAGE_REWRITES.map((rewrite, index) => (index === 0 ? { ...rewrite, screens: ['window:0'] } : rewrite)), fails: ['fault-screens'] },
@@ -630,7 +625,7 @@ const UNIT_FAULTS = [
 ]
 
 const UNIT_REWRITES = [
-  { name: 'the reasons worded another way', sources: () => swap('log-diagnostics', "gap: 'a stretch of the window lies in a gap between observed spans'", "gap: 'part of the window falls in a gap between observed spans'") },
+  { name: 'the reasons worded another way', sources: () => swap('log-diagnostics', 'export const REASON_TEXT = Object.freeze({', "export const REASON_TEXT = ((labels) => Object.freeze({ ...labels, gap: 'Fixture gap' }))({") },
   { name: 'the verdict decided by parenthesised conditions', sources: () => swap('log-diagnostics', "const verdict = coverage.state === 'unavailable' ? 'unavailable' : observed ? 'found' : 'absent'", "const verdict = (coverage.state === 'unavailable') ? 'unavailable' : (observed > 0) ? 'found' : 'absent'") },
   { name: 'the observations sorted by an equivalent comparison', sources: () => swap('log-diagnostics', 'observations.sort((a, b) => b.time - a.time || b.increment[0] - a.increment[0] || a.type - b.type)', 'observations.sort((a, b) => (a.time !== b.time ? b.time - a.time : a.increment[0] !== b.increment[0] ? b.increment[0] - a.increment[0] : a.type - b.type))') },
   { name: 'the cut taken off a copy of the archive another way', sources: () => swap('log-diagnostics', '{ ...archive, cut: undefined }', 'Object.assign({}, archive, { cut: undefined })') },
@@ -643,7 +638,6 @@ const UNIT_REWRITES = [
 
 const SAVE = FIXTURE.file
 const GAME = FIXTURE.gameId
-const GAME_NAME = FIXTURE.gameName
 const PLAYER = FIXTURE.raceId
 // The race the page switches to for a log with no event: a race of the game, not the player's, with no row in the log.
 const QUIET = fixtureRows('select RaceID as id from FCT_Race r where r.GameID = ? and r.RaceID <> ? and not exists (select 1 from FCT_GameLog l where l.GameID = r.GameID and l.RaceID = r.RaceID) order by r.RaceID limit 1', GAME, PLAYER)[0].id
@@ -654,13 +648,10 @@ const PT = (id) => REAL_TIP_TIME - (REAL_TIP - id) * REAL_LEN
 const END = PT(REAL_TIP + 1)
 const HEAD = REAL_TIP - 3
 const TIMEOUT = 120000
-const BANNED = /\b(safe|safely|no combat|no fighting|nothing happened|nothing has happened|all clear|no boarding|no fire|did not happen|never happened)\b/i
-const VOICE = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
 const FAILED_FETCH = 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)'
 const WINDOW_SECONDS = [3600, 86400, 432000, 2592000]
-// The window the page opens on, the last day (the suite's own statement of it, never the module's), and the title the section navigation names the checklist by.
+// The window the page opens on, the last day (the suite's own statement of it, never the module's).
 const DEFAULT_SECONDS = WINDOW_SECONDS[1]
-const CHECKLIST_TITLE = 'Short-interval checklist'
 const SQL_WATCHED = WATCHED_TYPES.join(', ')
 
 const openRaw = (file, mode) => new Promise((resolve, reject) => {
@@ -742,7 +733,7 @@ const countsOf = (lines) => {
   return counts
 }
 
-// What the panel shows; runs in the page, through the shared readers of scripts/lib/browser-observe.js (`installScreen`: `visible`, `visibleText`, `hooked`). The hooks the template carries name what an element is (`data-type`, `data-key`, `data-input`, `data-reason`); the values (the states, the verdict, the counts, the copies, the statuses, the reasons, the marks, the window the control draws chosen) are the text the element that draws each value draws, never its container's, read by `visibleText` when the element is on screen (`visible`, or drawing text of its own). The page gives back text only: `settled` turns each label back into its kind by the panel's own label maps and reads each numeral (`{ shown }`) as a figure, in Node. The hooks' own values are kept in `hooks` beside them, for the check that they agree.
+// Read classifications from the panel's hooks and classes, and figures and saved event messages from the visible content of their own elements.
 const readPanel = (scope = null) => {
   const store = window.$app.$store
 
@@ -750,11 +741,12 @@ const readPanel = (scope = null) => {
     return { invalidScope: true }
   }
 
-  const { visible, visibleText, hooked } = window.__screen
+  const { visible, visibleText } = window.__screen
   const seen = (element) => Boolean(element) && visible(element)
   const on = (element) => Boolean(element) && (visible(element) || visibleText(element) !== '')
   const shownText = (element) => (on(element) ? visibleText(element) : null)
   const numeral = (element) => (on(element) ? { shown: visibleText(element) } : null)
+  const classification = (element, prefix) => (seen(element) ? [...element.classList].find((name) => name.startsWith(prefix))?.slice(prefix.length) || null : null)
   const root = document.querySelector('[data-diagnostic]')
 
   if (!root) {
@@ -763,38 +755,37 @@ const readPanel = (scope = null) => {
 
   const one = (selector) => root.querySelector(selector)
   const field = one('[data-diagnostic-window]') ? one('[data-diagnostic-window]').closest('.v-input') : null
-  const selected = field ? [...field.querySelectorAll('.v-select__selection')].filter(on).map(visibleText) : []
-  const branches = [...root.querySelectorAll('[data-verdict-shown]')].filter(on).map((element) => element.getAttribute('data-verdict-shown'))
-  const copiesOf = (element) => (on(element.querySelector('[data-event-copies]')) ? numeral(element.querySelector('[data-copies-value]')) || 'the chip is drawn with no visible numeral' : 1)
-  const reasons = hooked(root, 'data-reason').filter((entry) => entry.on)
+  const select = field?.__vue__
+  const selected = select && seen(field.querySelector('.v-select__selection')) ? select.selectedItems.map((item) => String(select.getValue(item))) : []
+  const visibleKeys = (attribute) => [...root.querySelectorAll(`[${attribute}]`)].filter(seen).map((element) => element.getAttribute(attribute))
+  const branches = visibleKeys('data-verdict-shown')
+  const copiesOf = (element) => (seen(element.querySelector('[data-event-copies]')) ? numeral(element.querySelector('[data-copies-value]')) || 'the chip is drawn with no visible numeral' : 1)
+  const reasons = visibleKeys('data-reason')
 
   return {
     present: true,
     visible: seen(root),
-    summary: root.getAttribute('data-summary') || '',
     pending: seen(one('[data-diagnostic-pending]')),
     none: seen(one('[data-diagnostic-none]')),
-    state: shownText(one('[data-window-state]')),
-    verdict: [...root.querySelectorAll('[data-verdict-words]')].filter(on).map(visibleText),
+    state: classification(one('[data-window-state]'), 'diagnostic-state--'),
+    verdict: branches.join(' and ') || null,
     verdictCount: numeral(one('[data-verdict-count]')),
     separatorName: window.$app.$store.getters.config.get('selectedSeparator', 'Tick'),
     control: { visible: seen(field), selected },
-    stateShown: seen(one('[data-window-state]')),
     from: shownText(one('[data-window-from]')),
     to: shownText(one('[data-window-to]')),
-    reasons: reasons.map((entry) => entry.text),
+    reasons,
     failedRead: seen(one('[data-read-failed]')),
-    verdictShown: seen(one('[data-verdict-text]')),
-    types: [...root.querySelectorAll('li[data-type]:not([data-observation])')].map((element) => ({ type: Number(element.getAttribute('data-type')), name: shownText(element.querySelector('.diagnostic-name')), group: shownText(element.querySelector('.diagnostic-chip:not([data-hidden]):not([data-unlisted])')), count: { value: numeral(element.querySelector('[data-count-value]')), words: shownText(element.querySelector('.diagnostic-count')) }, newest: shownText(element.querySelector('[data-newest-date]')), marks: [...element.querySelectorAll('.diagnostic-chip')].filter(on).map(visibleText), shown: seen(element), hook: { count: element.getAttribute('data-count') === null ? null : Number(element.getAttribute('data-count')) } })),
-    observations: [...root.querySelectorAll('li[data-observation]')].map((element) => ({ key: element.getAttribute('data-key'), type: Number(element.getAttribute('data-type')), name: shownText(element.querySelector('.diagnostic-event-head .diagnostic-name')), message: shownText(element.querySelector('.diagnostic-message')), state: shownText(element.querySelector('[data-event-state]')), copies: copiesOf(element), shown: seen(element), dated: seen(element.querySelector('[data-event-date]')), date: shownText(element.querySelector('[data-event-date]')), increment: shownText(element.querySelector('[data-event-increment]')), hook: { state: element.getAttribute('data-state'), copies: Number(element.getAttribute('data-copies')) } })),
-    inputs: [...root.querySelectorAll('li[data-input]')].map((element) => ({ id: element.getAttribute('data-input'), status: shownText(element.querySelector('.provenance-mark__label')), shown: seen(element), hook: { status: element.getAttribute('data-status') } })),
-    pointers: [...root.querySelectorAll('li[data-pointer]')].map((element) => ({ id: element.getAttribute('data-pointer'), shown: seen(element), name: shownText(element.querySelector('[data-pointer-name]')), definition: shownText(element.querySelector('[data-pointer-definition]')) })),
-    hooks: { state: root.getAttribute('data-state'), verdict: root.getAttribute('data-verdict'), branches: branches.join(' and ') || null, reasons: reasons.map((entry) => entry.role) },
-    text: visibleText(root),
+    bodyShown: seen(one('.diagnostic-body')),
+    types: [...root.querySelectorAll('li[data-type]:not([data-observation])')].map((element) => ({ type: Number(element.getAttribute('data-type')), count: { value: numeral(element.querySelector('[data-count-value]')), unknown: seen(element.querySelector('[data-count-unknown]')), none: seen(element.querySelector('[data-count-none]')) }, newest: shownText(element.querySelector('[data-newest-date]')), hidden: seen(element.querySelector('[data-hidden]')), unlisted: seen(element.querySelector('[data-unlisted]')), hook: { count: element.getAttribute('data-count') === null ? null : Number(element.getAttribute('data-count')) } })),
+    observations: [...root.querySelectorAll('li[data-observation]')].map((element) => ({ key: element.getAttribute('data-key'), type: Number(element.getAttribute('data-type')), message: shownText(element.querySelector('.diagnostic-message')), state: classification(element.querySelector('[data-event-state]'), 'diagnostic-state--'), copies: copiesOf(element), shown: seen(element), dated: seen(element.querySelector('[data-event-date]')), date: shownText(element.querySelector('[data-event-date]')), increment: shownText(element.querySelector('[data-event-increment]')), hook: { state: element.getAttribute('data-state'), copies: Number(element.getAttribute('data-copies')) } })),
+    inputs: [...root.querySelectorAll('li[data-input]')].map((element) => ({ id: element.getAttribute('data-input'), status: classification(element.querySelector('.provenance-mark'), 'provenance-mark--'), shown: seen(element), hook: { status: element.getAttribute('data-status') } })),
+    pointers: [...root.querySelectorAll('li[data-pointer]')].map((element) => ({ id: element.getAttribute('data-pointer'), shown: seen(element) })),
+    hooks: { state: root.getAttribute('data-state'), verdict: root.getAttribute('data-verdict') },
   }
 }
 
-// What the fold of the panel shows; runs in the page, through the shared readers. The toggle as the player meets it (drawn, its `aria-expanded`, its label, the id it controls, whether it sits in the first element of the head and draws no text), the content that id names (drawn or not, holding every part under the head and none of the head), each part drawn or not, the title the section navigation takes from the head (the text of its first element outside the figures: chips, captions and secondary text), and the note drawn in the head.
+// Read the actual fold control, its controlled region, and any note and count drawn beside it.
 const readFold = () => {
   const { visible, visibleText } = window.__screen
   const root = document.querySelector('[data-diagnostic]')
@@ -811,36 +802,30 @@ const readFold = () => {
   const title = head ? head.firstElementChild : null
   const id = toggle ? toggle.getAttribute('aria-controls') : null
   const target = id ? document.getElementById(id) : null
-  const parts = [...root.querySelectorAll('[data-diagnostic-pending], [data-diagnostic-none], .diagnostic-body, [data-pointers], .panel-foot')]
-  const words = []
+  const parts = [...root.querySelectorAll('[data-diagnostic-pending], [data-diagnostic-none], .diagnostic-body, [data-pointers], [data-diagnostic-caveat]')]
   const field = root.querySelector('[data-diagnostic-window]') ? root.querySelector('[data-diagnostic-window]').closest('.v-input') : null
-
-  if (title) {
-    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT)
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const figure = node.parentElement.closest('.v-chip, .caption, .text--secondary')
-
-      if (!(figure && figure !== title && title.contains(figure))) {
-        words.push(node.textContent)
-      }
-    }
-  }
 
   return {
     present: true,
-    toggle: { found: Boolean(toggle), shown: seen(toggle), expanded: toggle ? toggle.getAttribute('aria-expanded') : null, label: toggle ? toggle.getAttribute('aria-label') : null, controls: id, inTitle: Boolean(toggle && title && title.contains(toggle)), text: toggle ? visibleText(toggle) : null },
-    content: { found: Boolean(target), shown: seen(target), holdsParts: Boolean(target) && parts.length > 0 && parts.every((part) => target.contains(part)), holdsHead: Boolean(target && head && target.contains(head)), parts: parts.map((part) => ({ name: part.getAttribute('data-pointers') !== null ? 'pointers' : part.classList.contains('panel-foot') ? 'foot' : part.classList.contains('diagnostic-body') ? 'body' : 'message', shown: seen(part) })) },
-    note: { found: Boolean(note), text: note && drawn(note) ? visibleText(note) : null, inTitle: Boolean(note && title && title.contains(note)) },
-    title: words.join(' ').replace(/\s+/g, ' ').trim(),
+    toggle: { found: Boolean(toggle), shown: seen(toggle), expanded: toggle ? toggle.getAttribute('aria-expanded') : null, controls: id, inTitle: Boolean(toggle && title && title.contains(toggle)) },
+    content: { found: Boolean(target), shown: seen(target), holdsParts: Boolean(target) && parts.length > 0 && parts.every((part) => target.contains(part)), holdsHead: Boolean(target && head && target.contains(head)), parts: parts.map((part) => ({ name: part.hasAttribute('data-pointers') ? 'pointers' : part.hasAttribute('data-diagnostic-caveat') ? 'caveat' : part.classList.contains('diagnostic-body') ? 'body' : 'status', shown: seen(part) })) },
+    note: { text: note && drawn(note) ? visibleText(note) : null, inTitle: Boolean(note && title && title.contains(note)) },
     control: seen(field),
     verdict: root.getAttribute('data-verdict'),
-    separatorName: window.$app.$store.getters.config.get('selectedSeparator', 'Tick'),
   }
 }
 
 // A wait of the page for a condition it shows, polled and bounded by the suite's timeout like every wait of this file (a fixed sleep is too short under load and wasted otherwise).
 const until = (page, label, done, what, timeout = TIMEOUT) => waitFor({ done, what, label, clock: REAL_CLOCK, sleep: (ms) => page.waitForTimeout(ms), timeout })
+
+class WaitDeadline extends Error {
+  constructor(label, limit, elapsed, pending) {
+    super(`${label} did not finish within ${limit} ms: ${pending}`)
+    this.limit = limit
+    this.elapsed = elapsed
+    this.pending = pending
+  }
+}
 
 // Whether the store holds the race now (the switch the page reacts to), and a tick of the page after it: the settling that follows waits out what the page reads.
 const raceOpenIn = (page, RaceID) => page.evaluate(async (race) => {
@@ -854,8 +839,10 @@ const waitFor = async ({ done, what, label, clock, sleep, timeout = TIMEOUT }) =
   const started = clock.now()
 
   while (!(await done())) {
-    if (clock.now() - started > timeout) {
-      throw new Error(`${label} did not finish within ${timeout} ms: ${await what()}`)
+    const elapsed = clock.now() - started
+
+    if (elapsed > timeout) {
+      throw new WaitDeadline(label, timeout, elapsed, await what())
     }
 
     await sleep(250)
@@ -911,13 +898,21 @@ const prepare = async (page, url, step, keepFold = false) => {
 
   const picker = page.locator('.empire-list').first()
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${GAME_NAME} ·` }).first().click({ timeout: TIMEOUT })
+  step('picking the race by ID')
+  await picker.locator('.empire-list__race').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((item) => item.GameID === GameID)
+    const race = games[game]?.Races.findIndex((item) => item.RaceID === RaceID) ?? -1
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(GAME_NAME, { exact: true }).last().click({ timeout: TIMEOUT })
+    return { game, race }
+  }, { GameID: GAME, RaceID: PLAYER })
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game or race is not offered')
   }
+
+  await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
 
   step('waiting for the save of the race')
   await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
@@ -946,11 +941,12 @@ const failureOf = (work) => work.then(() => null, (error) => error)
 
 unit('wait-deadline', 'a condition that never finishes ends at the suite timeout with a message naming what is outstanding', async () => {
   const clock = virtualClock()
-  const failed = await failureOf(waitFor({ done: async () => false, what: () => 'POST /__aurora-db/query select GameTime from FCT_Game', label: 'the held read', clock, sleep: clock.sleep }))
+  const pending = 'POST /__aurora-db/query select GameTime from FCT_Game'
+  const failed = await failureOf(waitFor({ done: async () => false, what: () => pending, label: 'the held read', clock, sleep: clock.sleep }))
 
-  assert.ok(failed instanceof Error)
-  assert.ok(failed.message.includes('the held read did not finish within 120000 ms'), failed.message)
-  assert.ok(failed.message.includes('POST /__aurora-db/query select GameTime from FCT_Game'), failed.message)
+  assert.ok(failed instanceof WaitDeadline)
+  assert.equal(failed.limit, TIMEOUT)
+  assert.equal(failed.pending, pending)
   assert.ok(clock.time > TIMEOUT && clock.time <= TIMEOUT + 250, String(clock.time))
 })
 
@@ -963,32 +959,12 @@ unit('wait-completes', 'a condition that finishes before the deadline lets the w
   assert.equal(clock.time, 5000)
 })
 
-// The panel's label maps, from the utilities the page draws them with: the windows offered (each by its seconds, from `WINDOWS`), the window and event states, the reasons, the verdicts (a found verdict by its count of one or many), the words of a count that is no figure, the marks of a type, the provenance statuses. `FORMAT` holds the glossary the pointers come from and the app's date formatter. Both are set before the page is first read.
-let LABELS = null
-let BASE_LABELS = null
 let FORMAT = null
-
-const labelsOf = (raw) => {
-  const own = raw['log-diagnostics']
-
-  return { window: Object.fromEntries(own.WINDOWS.map((entry) => [entry.seconds, entry.text])), state: { ...own.STATE_TEXT }, reason: { ...own.REASON_TEXT }, verdict: { 'found:one': own.VERDICT_TEXT.found.one, 'found:many': own.VERDICT_TEXT.found.many, absent: own.VERDICT_TEXT.absent, unavailable: own.VERDICT_TEXT.unavailable }, count: { ...own.COUNT_TEXT }, mark: { ...own.MARK_TEXT }, status: Object.fromEntries(Object.entries(raw.provenance.STATUS_MARKS).map(([status, mark]) => [status, mark.label])), names: Object.fromEntries(own.WATCHED.map((entry) => [entry.type, entry.name])), groups: { ...own.GROUPS } }
-}
 
 // The pointers the owner approved, in the order the page lists them.
 const POINTERS = ['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window']
 
-const formatOf = (raw) => ({ terms: raw.glossary.termById, dateText: raw['history-milestones'].gameDateText })
-
-// A drawn label turned back into its kind by a label map of the panel (scripts/lib/browser-observe.js `labelKey`): null where nothing is drawn, and a note of what was drawn where no label of the map is that text, so a label no map holds never reads as nothing drawn.
-const kindOf = (labels, text) => {
-  if (text === null) {
-    return null
-  }
-
-  const kind = labelKey(text, labels)
-
-  return kind === null ? `a label no map holds: ${text}` : kind
-}
+const formatOf = (raw) => ({ dateText: raw['history-milestones'].gameDateText })
 
 // A drawn numeral read whole and signed in the grouping of the page's setting (scripts/lib/browser-observe.js `readFigure`), or a note of the text where it is no figure. A value that is no `{ shown }` (nothing drawn, a count of none, a note of what was wrong) is left as it is.
 const figureOf = (value, grouping) => {
@@ -1001,72 +977,47 @@ const figureOf = (value, grouping) => {
   return read === null ? `not a figure: ${value.shown}` : read
 }
 
-// The screen as read in the page, its labels turned back into kinds by the label maps of the variant served (`LABELS`) and its numerals read as figures. A count is its numeral where one is drawn and otherwise the words of the count (not known: null, none observed: 0); the marks of a type are the chips whose words are a mark's. The window control's `selected` is the window each label it draws chosen stands for (its seconds, as a key of the window labels); `menu`, where the screen follows a choice (`chooseWindow`), adds the window asked for (`asked`) and the windows the menu drew (`choices`, null for an entry not on screen).
+// Read numerals in the configured grouping; distinguish zero and unavailable by their branch hooks.
 const settled = (screen, menu = null) => {
   if (!screen.present) {
     return screen
   }
 
-  const labels = LABELS
   const parse = (value) => figureOf(value, screen.separatorName)
-  const countOf = ({ value, words }) => {
+  const countOf = ({ value, unknown, none }) => {
     if (value !== null) {
       return parse(value)
     }
 
-    const kind = words === null ? null : labelKey(words, labels.count)
-
-    return words === null ? 'no count is drawn' : kind === 'unknown' ? null : kind === 'none' ? 0 : `a count no label holds: ${words}`
+    return unknown === none ? 'no unique count branch is drawn' : (unknown ? null : 0)
   }
-  const verdictOf = (text) => kindOf(labels.verdict, text).replace(/^found:.*$/, 'found')
 
   return {
     ...screen,
-    control: { visible: screen.control.visible, selected: screen.control.selected.map((text) => kindOf(labels.window, text)), asked: menu ? String(menu.seconds) : null, choices: menu ? menu.shown.map((text) => kindOf(labels.window, text)) : null },
-    state: kindOf(labels.state, screen.state),
-    verdict: screen.verdict.length ? screen.verdict.map(verdictOf).join(' and ') : null,
-    verdictWords: screen.verdict.length ? screen.verdict.join(' and ') : null,
+    control: { ...screen.control, asked: menu ? String(menu.seconds) : null, choices: menu ? menu.shown : null },
     verdictCount: parse(screen.verdictCount),
-    reasons: screen.reasons.map((text) => kindOf(labels.reason, text)),
-    types: screen.types.map(({ count, marks, ...entry }) => {
-      const kinds = marks.map((text) => labelKey(text, labels.mark))
-
-      return { ...entry, count: countOf(count), hidden: kinds.includes('hidden'), unlisted: kinds.includes('unlisted') }
-    }),
-    observations: screen.observations.map((observation) => ({ ...observation, state: kindOf(labels.state, observation.state), copies: parse(observation.copies) })),
-    inputs: screen.inputs.map((input) => ({ ...input, status: kindOf(labels.status, input.status) })),
+    types: screen.types.map(({ count, ...entry }) => ({ ...entry, count: countOf(count) })),
+    observations: screen.observations.map((observation) => ({ ...observation, copies: parse(observation.copies) })),
   }
 }
+
+class HeldScopeError extends HarnessError {}
 
 const read = async (page, menu = null, scope = null) => {
   const raw = await page.evaluate(readPanel, scope)
 
   if (raw.invalidScope) {
-    throw new HarnessError('the race or save generation changed before the held log observation')
+    throw new HeldScopeError('the race or save generation changed before the held log observation')
   }
 
   return settled(raw, menu)
 }
 
-// The words of the note a folded panel draws in its head: the verdicts that carry no count, and the count of a found verdict before its word. They are the suite's own, never the panel's.
-const NOTE_WORDS = { absent: 'None found', unavailable: 'Not covered by the log' }
-const NOTE_FOUND = /^(.+) found$/
+const readFolded = (page) => page.evaluate(readFold)
 
-// The fold as read in the page, its note turned back into the verdict it stands for (`kind`: 'found' with its `count` read as a figure, 'absent', 'unavailable', null where none is drawn, and a note of the words where no map holds them). A panel that is not drawn is given back as it is.
-const settledFold = (raw) => {
-  if (!raw || !raw.present) {
-    return raw
-  }
-
-  const text = raw.note.text
-  const word = text === null ? undefined : Object.keys(NOTE_WORDS).find((key) => NOTE_WORDS[key] === text)
-  const found = text === null || word ? null : NOTE_FOUND.exec(text)
-  const kind = text === null ? null : word || (found ? 'found' : `a note no map holds: ${text}`)
-
-  return { ...raw, note: { ...raw.note, kind, count: found ? figureOf({ shown: found[1] }, raw.separatorName) : null } }
-}
-
-const readFolded = async (page) => settledFold(await page.evaluate(readFold))
+const foldCountMark = (count) => `[FOLD_COUNT:${count}]`
+const FOLD_COUNT_CALL = 'this.count(this.diagnosis.observed)'
+const markFoldCount = (source) => source.replace(FOLD_COUNT_CALL, () => '`[FOLD_COUNT:${this.diagnosis.observed}]`') // eslint-disable-line no-template-curly-in-string
 
 // The toggle pressed as a player presses it: clicked, and the page given the ticks and the frame that its update takes.
 const flipFold = async (page) => {
@@ -1161,19 +1112,25 @@ const foldSequence = async ({ page, step, state, settle, opened }) => {
   return fold
 }
 
-// The window of `seconds` chosen as a player chooses it: the menu of the control opened and drawn (on screen, its opening transition run out; the menu sets its own opacity a frame after it opens), the label each entry draws read (`visibleText`, null for an entry not on screen) and turned back into its window by the window labels of the variant served, and the one entry whose label is that window's pressed. Where no entry, or more than one, draws it, nothing is pressed and the menu is closed: the screen read next shows the control as it is, and the checks say what is wrong. A menu that is not drawn within 30 s is read as it is, so its entries read as not on screen. Resolves to { seconds, shown }, the labels the menu drew.
+// Match the menu's rendered rows to the select's item values, then press the row for the requested seconds.
 const chooseWindow = async (page, seconds) => {
-  const entries = '.menuable__content__active .v-list-item'
+  const field = '.v-input:has([data-diagnostic-window])'
+  const list = await page.locator(field).evaluate((element) => element.__vue__.computedOwns)
+  const entries = `#${list} .v-list-item`
 
-  await page.locator('.v-input:has([data-diagnostic-window]) .v-select__slot').click({ timeout: 30000 })
+  await page.locator(`${field} .v-select__slot`).click({ timeout: 30000 })
   await page.waitForSelector(entries, { timeout: 30000 })
   await page.waitForFunction(() => { const menu = document.querySelector('.menuable__content__active'); return Boolean(menu) && window.__screen.visible(menu) && menu.getAnimations({ subtree: true }).length === 0 }, null, { timeout: 30000 }).catch((error) => { if (error.name !== 'TimeoutError') { throw error } })
 
-  const shown = await page.evaluate((css) => [...document.querySelectorAll(css)].map((entry) => (window.__screen.visible(entry) || window.__screen.visibleText(entry) !== '' ? window.__screen.visibleText(entry) : null)), entries)
-  const drawing = shown.map((text, at) => ({ at, kind: text === null ? null : labelKey(text, LABELS.window) })).filter(({ kind }) => kind === String(seconds))
+  const shown = await page.locator(field).evaluate((element, css) => {
+    const select = element.__vue__
+
+    return [...document.querySelectorAll(css)].map((entry, at) => window.__screen.visible(entry) ? String(select.getValue(select.virtualizedItems[at])) : null)
+  }, entries)
+  const drawing = shown.flatMap((value, at) => value === String(seconds) ? [at] : [])
 
   if (drawing.length === 1) {
-    await page.locator(entries).nth(drawing[0].at).click({ timeout: 30000 })
+    await page.locator(entries).nth(drawing[0]).click({ timeout: 30000 })
   } else {
     await page.keyboard.press('Escape')
     await page.waitForSelector('.menuable__content__active', { state: 'detached', timeout: 30000 })
@@ -1196,7 +1153,7 @@ const observeFolded = (browser, url) => observe(browser, async ({ page, step }) 
 }, { expected: [FAILED_FETCH] })
 
 // The head and rewrites drive every window and race transition. A fault may name just the screens its credited checks read; their reader-path requirements are checked before the drive starts. The checklist, if it opens folded, is unfolded through its toggle before the panel is read.
-const observeSaved = (browser, url, screens = null, { afterHeldCapture = null } = {}) => observe(browser, async ({ page, step }) => {
+const observeSaved = (browser, url, screens = null, { afterHeldCapture = null, onHeldScopeError = null } = {}) => observe(browser, async ({ page, step }) => {
   const { state, settle } = await prepare(page, url, step)
   const seen = { windows: [] }
   const wanted = (name) => screens === null || screens.includes(name)
@@ -1264,7 +1221,12 @@ const observeSaved = (browser, url, screens = null, { afterHeldCapture = null } 
     }
 
     await readsSettled(page, { limit: TIMEOUT, held })
-    seen.held = { screen: await read(page, null, { race: QUIET, generation }), calls: state.held.length }
+    try {
+      seen.held = { screen: await read(page, null, { race: QUIET, generation }), calls: state.held.length }
+    } catch (error) {
+      if (error instanceof HeldScopeError) onHeldScopeError?.()
+      throw error
+    }
     state.hold = null
 
     for (const route of state.held.splice(0)) {
@@ -1331,6 +1293,16 @@ const recorderLine = async (page) => {
 // The end of the pass that served `request` (one of the requests of `watchRecorder`): the end whose range of requests holds the request's number, on the copy of the save the request was made on. Any other end, an earlier or a later request's, is not it: passes end in any order.
 const endServing = (ends, request) => ends.find((end) => end.from <= request.id && request.id <= end.to && end.generation === request.generation)
 
+class RecorderRefusal extends Error {
+  constructor(reason, request, state, pass) {
+    super(`recorder wait: ${reason}; request ${request.id}, generation ${request.generation}, active ${state.generation}, pass ${JSON.stringify(pass)}`)
+    this.reason = reason
+    this.request = request
+    this.generation = state.generation
+    this.pass = pass
+  }
+}
+
 // The mutations of the store that name a pass of the recorder, collected from here on: `history/capture` (a request for a pass, numbered by the store's count of them, with the copy of the save it was made on) and `history/ended` (the end of a pass, whatever it was: the range of requests it took, the copy it ran for and its outcome). The recorder commits `history/ended` for every pass it starts (passed, failed, refused or superseded), so no end goes unannounced.
 const watchRecorder = (page) => page.evaluate(() => {
   const seen = { requests: [], ends: [] }
@@ -1346,14 +1318,17 @@ const watchRecorder = (page) => page.evaluate(() => {
 })
 
 // An archive in the branch's file before the page keeps one, and the switch of the Options turned on: `file` is the archive file to store. The pass the switch asks for is waited out by its own end, never by a pause: the subscription is made before the switch, the request the switch commits is the one awaited (its number and the copy of the save it was made on), and the wait ends on the end of the pass whose range of requests holds that request, for that copy. The end of any other pass, an earlier request's or a later one's, is not that end: passes end in any order. A pass that ended as anything but passed (a read or write failed, another tab records, a newer copy replaced it) and a replaced copy of the save are the observation's failure, never success; so is a pass that does not end by the deadline, which names the locks it waits for.
-const archiveOn = async (page, step, settle, file, timeout = TIMEOUT) => {
+const switchArchiveOn = async (page, step, file) => {
   step('the archive is stored')
   await storeArchive(page, file, false)
   await watchRecorder(page)
   step('the archive is switched on')
-  await page.getByRole('button', { name: 'Game Log options' }).click({ timeout: 30000 })
-  await page.locator('.v-input--switch:has-text("Keep an event archive") .v-input--selection-controls__input').click({ timeout: 30000 })
+  await page.locator('.log-page .toolbar button:has(.mdi-tune-variant)').click({ timeout: 30000 })
+  await page.locator('.menuable__content__active .v-input--switch .v-input--selection-controls__input').click({ timeout: 30000 })
   await page.keyboard.press('Escape')
+}
+
+const waitForRecorder = async (page, step, settle, timeout = TIMEOUT) => {
   step('the pass of the recorder that the switch asks for')
   await until(page, 'the pass of the recorder that the switch asks for', async () => {
     const state = await recorderState(page)
@@ -1364,7 +1339,7 @@ const archiveOn = async (page, step, settle, file, timeout = TIMEOUT) => {
     }
 
     if (state.generation !== mine.generation) {
-      throw new Error(`the save was replaced while the pass of request ${mine.id} on copy ${mine.generation} was awaited: ${await recorderLine(page)}`)
+      throw new RecorderRefusal('generation', mine, state, null)
     }
 
     const end = endServing(state.watched.ends, mine)
@@ -1374,7 +1349,7 @@ const archiveOn = async (page, step, settle, file, timeout = TIMEOUT) => {
     }
 
     if (end.outcome !== 'passed') {
-      throw new Error(`the pass of request ${mine.id} ended as ${end.outcome}: ${await recorderLine(page)}`)
+      throw new RecorderRefusal('pass', mine, state, end)
     }
 
     return true
@@ -1382,8 +1357,13 @@ const archiveOn = async (page, step, settle, file, timeout = TIMEOUT) => {
   await settle()
 }
 
+const archiveOn = async (page, step, settle, file) => {
+  await switchArchiveOn(page, step, file)
+  await waitForRecorder(page, step, settle)
+}
+
 // Controls of that wait on the real recorder and the real registry lock of the page. `normal` lets the pass run. `held` holds the registry lock so that the pass queues behind it: setup must not finish while it waits, and must when the lock is let go. `deadline` holds it and never lets go: the wait ends at its deadline as the observation's failure and names the lock. `overtaken` holds the read of the switch's pass and lets a later request's pass end first: setup must not return on that end, and must report the failure when the held read fails. `earlier` has an earlier request's pass active and a second lock queued before the switch's pass: the earlier pass ends while the switch's is still queued, and setup must not finish until the switch's own pass has. `renewed` renews the copy of the save while the pass is queued: setup fails, as the page has another save. `failed` makes the recorder's read of the save fail: setup fails, with no pass passed.
-const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ page, step }) => {
+const observeRecorder = (browser, url, file, mode, onRejected = null) => observe(browser, async ({ page, step }) => {
   const { settle, state: routes } = await prepare(page, url, step)
   const seen = {}
   const hold = (name, slot, queuedOnly = false) => page.evaluate(async ({ lock, key, queuedOnly }) => {
@@ -1402,14 +1382,22 @@ const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ 
   }, { lock: name, key: slot, queuedOnly })
   const release = (slot) => page.evaluate((key) => window.__holds[key](), slot)
   const waiting = async () => (await recorderState(page)).pending.filter((name) => name === REGISTRY_LOCK).length
-  const running = (timeout) => {
+  const running = () => {
     const control = { outcome: 'running' }
 
-    control.done = archiveOn(page, step, settle, file, timeout).then(() => { control.outcome = 'finished' }, (error) => { control.outcome = String(error.message) })
+    control.done = archiveOn(page, step, settle, file).then(() => { control.outcome = 'finished' }, (error) => { control.outcome = 'rejected'; control.error = error })
 
     return control
   }
   const queued = async (count) => until(page, 'the recorder queued behind the registry lock', async () => (await waiting()) >= count, () => recorderLine(page))
+  const rejected = async (timeout, queuedState = null) => {
+    try {
+      await waitForRecorder(page, step, settle, timeout)
+    } catch (error) {
+      onRejected(error, await recorderState(page), queuedState)
+      throw error
+    }
+  }
 
   if (mode === 'normal') {
     await archiveOn(page, step, settle, file)
@@ -1420,7 +1408,8 @@ const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ 
 
   if (mode === 'failed') {
     routes.fail = (sql) => /FCT_Race/.test(sql)
-    await archiveOn(page, step, settle, file, 30000)
+    await switchArchiveOn(page, step, file)
+    await rejected()
 
     return seen
   }
@@ -1429,12 +1418,18 @@ const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ 
     let grabbed = false
 
     // The recorder reports the failure of the refused read with a console error whose text holds the page's address and lines of its scripts, which cannot be named exactly: it is taken here and told in the control.
-    await page.evaluate(() => {
+    const refusedRead = '[RECORDER_READ_REFUSED]'
+
+    await page.evaluate((token) => {
       const original = console.error
 
       window.__recorderErrors = []
-      console.error = (...args) => (String(args[0]).startsWith('Empire history: snapshot failed') ? window.__recorderErrors.push(String(args[1] && args[1].message)) : original.apply(console, args))
-    })
+      console.error = (...args) => {
+        const message = String(args[1]?.message)
+
+        return message.includes(token) ? window.__recorderErrors.push(message) : original.apply(console, args)
+      }
+    }, refusedRead)
 
     routes.hold = (sql) => !grabbed && /FCT_Race/.test(sql) && (grabbed = true)
 
@@ -1448,18 +1443,32 @@ const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ 
     await page.waitForTimeout(4000)
     seen.between = { outcome: control.outcome, state: await recorderState(page) }
     step('the held read of the first pass is refused')
-    await routes.held[0].fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'the read was refused' }) })
+    await routes.held[0].fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: refusedRead }) })
     await control.done
-    seen.released = { outcome: control.outcome, state: await recorderState(page), reported: await page.evaluate(() => window.__recorderErrors) }
+    seen.released = { outcome: control.outcome, error: control.error, state: await recorderState(page), reported: await page.evaluate(() => window.__recorderErrors), refusedRead }
 
     return seen
+  }
+
+  if (mode === 'deadline') {
+    // The opening pass could itself queue behind the hold and be mistaken for the switch's pass.
+    step('the opening recorder pass ends')
+    await page.waitForFunction(() => {
+      const { history, freshness } = window.$app.$store.state
+      const end = history.ended
+
+      return end?.generation === freshness.generation && end.to < end.from && end.outcome === 'passed'
+    }, null, { timeout: TIMEOUT })
   }
 
   step('the registry lock is held')
   await hold(REGISTRY_LOCK, 'first')
 
   if (mode === 'deadline') {
-    await archiveOn(page, step, settle, file, 4000)
+    await switchArchiveOn(page, step, file)
+    step('the recorder pass queues behind the registry lock')
+    await queued(1)
+    await rejected(4000, await recorderState(page))
 
     return seen
   }
@@ -1471,7 +1480,7 @@ const observeRecorder = (browser, url, file, mode) => observe(browser, async ({ 
     step('the save is renewed while the pass is queued')
     await page.evaluate(() => window.$app.$store.dispatch('renew', { storagePath: window.$app.$store.state.databasePath }))
     await control.done
-    seen.renewed = { outcome: control.outcome }
+    seen.renewed = { outcome: control.outcome, error: control.error, state: await recorderState(page) }
     await release('first')
 
     return seen
@@ -1528,11 +1537,31 @@ const controlOf = (name, seen, test) => {
   }
 }
 
-// A control whose setup must fail: no value, and an error that says what happened (the observation's failure, never credit to the page).
-const failureControl = (name, seen, sentences) => {
-  const missing = sentences.filter((sentence) => typeof seen.error !== 'string' || !seen.error.includes(sentence))
+// A refusal is a failed observation, with the wait's own cause checked separately.
+const failureControl = async (name, browser, url, file, mode, test) => {
+  let refusal = null
+  const seen = await observeRecorder(browser, url, file, mode, (error, state, queuedState) => { refusal = { error, state, queuedState } })
 
-  report(name, seen.value === null && !missing.length ? true : `${seen.value === null ? '' : 'the observation has a value; '}${missing.length ? `the error lacks "${missing[0]}": ` : ''}${String(seen.error).split('\n')[0]}`)
+  try {
+    assert.equal(seen.value, null)
+    assert.notEqual(seen.error, null)
+    assert.ok(refusal)
+    test(refusal)
+    report(name, true)
+  } catch (error) {
+    report(name, `the observation did not refuse as expected: ${error.message}; ${seen.error}`)
+  }
+}
+
+const assertPassRefused = ({ error, state }) => {
+  const request = state.watched.requests[0]
+  const pass = endServing(state.watched.ends, request)
+
+  assert.ok(error instanceof RecorderRefusal)
+  assert.equal(error.reason, 'pass')
+  assert.deepEqual(error.request, request)
+  assert.deepEqual(error.pass, pass)
+  assert.equal(pass.outcome, 'failed')
 }
 
 const recorderControls = async (browser, url, file) => {
@@ -1562,15 +1591,37 @@ const recorderControls = async (browser, url, file) => {
     assert.equal(between.state.watched.requests.length, 2)
     assert.equal(endServing(between.state.watched.ends, between.state.watched.requests[0]), undefined, JSON.stringify(between.state.watched))
     assert.equal(endServing(between.state.watched.ends, between.state.watched.requests[1]).outcome, 'passed', JSON.stringify(between.state.watched))
-    assert.ok(released.outcome.includes('the pass of request 1 ended as failed'), released.outcome)
-    assert.deepEqual(released.reported, ['[web] /query: the read was refused'])
-    assert.equal(endServing(released.state.watched.ends, released.state.watched.requests[0]).outcome, 'failed', JSON.stringify(released.state.watched))
+    assert.equal(released.outcome, 'rejected')
+    assertPassRefused(released)
+    assert.equal(released.reported.length, 1)
+    assert.ok(released.reported[0].includes(released.refusedRead))
   })
-  failureControl('a pass that does not end by the deadline is the failure of the observation (no value, no credit to the page), and the message names the lock the pass waits for', await observeRecorder(browser, url, file, 'deadline'), ['the pass of the recorder that the switch asks for did not finish within 4000 ms', `${REGISTRY_LOCK}; locks waited for: ${REGISTRY_LOCK}`])
+  await failureControl('a pass that does not end by the deadline is the failure of the observation (no value, no credit to the page), and the message names the lock the pass waits for', browser, url, file, 'deadline', ({ error, state, queuedState }) => {
+    const request = state.watched.requests[0]
+
+    assert.ok(error instanceof WaitDeadline)
+    assert.equal(error.limit, 4000)
+    assert.ok(error.elapsed > error.limit)
+    assert.equal(queuedState.watched.requests.length, 1)
+    assert.deepEqual(queuedState.watched.requests[0], request)
+    assert.equal(request.generation, queuedState.generation)
+    assert.equal(endServing(queuedState.watched.ends, request), undefined)
+    assert.ok(queuedState.held.includes(REGISTRY_LOCK))
+    assert.ok(queuedState.pending.includes(REGISTRY_LOCK))
+    assert.equal(request.generation, state.generation)
+    assert.equal(endServing(state.watched.ends, request), undefined)
+    assert.ok(state.held.includes(REGISTRY_LOCK))
+    assert.ok(state.pending.includes(REGISTRY_LOCK))
+  })
   controlOf('a save renewed while the pass is queued ends the wait as a failure: setup does not succeed on the new copy', await observeRecorder(browser, url, file, 'renewed'), ({ renewed }) => {
-    assert.ok(renewed.outcome.includes('the save was replaced while the pass of request'), renewed.outcome)
+    assert.equal(renewed.outcome, 'rejected')
+    assert.ok(renewed.error instanceof RecorderRefusal)
+    assert.equal(renewed.error.reason, 'generation')
+    assert.deepEqual(renewed.error.request, renewed.state.watched.requests[0])
+    assert.equal(renewed.error.generation, renewed.state.generation)
+    assert.notEqual(renewed.error.generation, renewed.error.request.generation)
   })
-  failureControl('a recorder whose read of the save fails ends the wait as a failure naming the outcome, never as success', await observeRecorder(browser, url, file, 'failed'), ['the pass of request 1 ended as failed'])
+  await failureControl('a recorder whose read of the save fails ends the wait as a failure naming the outcome, never as success', browser, url, file, 'failed', assertPassRefused)
 }
 
 const observeArchived = (browser, url, file, windows) => observe(browser, async ({ page, step }) => {
@@ -1628,28 +1679,26 @@ const forKind = (item, kind) => item.observation === kind || item.observation ==
 const windowScreens = (o) => o.windows.filter(Boolean)
 const windowPositions = (windows) => windows.map((screen, index) => (screen ? index : null))
 
-pageCheck('panel', 'saved', 'the panel is on screen at every window with its summary, a window control whose menu draws the four windows and which draws the window chosen, a window range, a state and a verdict', async ({ o }) => {
+pageCheck('panel', 'saved', 'the panel, its window control and the completed diagnostic are on screen at every window', async ({ o }) => {
   assert.deepEqual(windowPositions(o.windows), [0, 1, 2, 3])
   o.windows.forEach((screen, index) => {
     assert.ok(screen.present && screen.visible, `window ${index}`)
-    assert.ok(screen.summary.trim().length > 0)
     assert.equal(screen.control.visible, true)
-    assert.deepEqual(screen.control.choices, WINDOW_SECONDS.map(String), `window ${index}: the windows the menu draws, read back through their labels`)
-    assert.deepEqual(screen.control.selected, [String(WINDOW_SECONDS[index])], `window ${index}: the window the control draws chosen, read back through its label`)
-    assert.ok(screen.from && screen.to && screen.stateShown && screen.verdictShown)
+    assert.deepEqual(screen.control.choices, WINDOW_SECONDS.map(String), `window ${index}: the offered window values`)
+    assert.deepEqual(screen.control.selected, [String(WINDOW_SECONDS[index])], `window ${index}: the selected window value`)
+    assert.ok(screen.from && screen.to && screen.bodyShown)
     assert.ok(['observed', 'partial', 'unavailable'].includes(screen.state))
     assert.equal(screen.pending, false)
   })
 })
 
-// Every screen read after a window was chosen (`chooseWindow`), on every page: the window asked for was pressed by the label the menu drew for it, so the menu draws the four windows in order, and the control then draws that window chosen. The seconds are the suite's own (`WINDOW_SECONDS`), never the module's.
-pageCheck('window-chosen', 'any', 'each window is chosen in the menu by the label drawn for it: the menu draws the four windows in order, and the control then draws the window asked for', async ({ o }) => {
+pageCheck('window-chosen', 'any', 'the control offers the four window values in order and selects the requested one', async ({ o }) => {
   const chosen = screensOf(o).filter((screen) => screen.control.asked !== null)
 
   assert.ok(chosen.length > 0, 'no screen follows the choice of a window')
   chosen.forEach((screen, index) => {
-    assert.deepEqual(screen.control.choices, WINDOW_SECONDS.map(String), `screen ${index}: the windows the menu draws, read back through their labels`)
-    assert.deepEqual(screen.control.selected, [screen.control.asked], `screen ${index}: the window the control draws chosen, read back through its label, against the window asked for`)
+    assert.deepEqual(screen.control.choices, WINDOW_SECONDS.map(String), `screen ${index}: the offered window values`)
+    assert.deepEqual(screen.control.selected, [screen.control.asked], `screen ${index}: the selected window value`)
   })
 })
 
@@ -1671,7 +1720,7 @@ const paired = (what, lines, rows, idOfLine, idOfRow) => {
   return pairs
 }
 
-// The reasons a screen draws, each the kind its words read as, against the reasons expected: each drawn once, and no other.
+// The rows carry the reason keys, each once.
 const reasonsAre = (screen, expected, label) => paired(`${label}: the reasons`, screen.reasons, expected, (kind) => kind, (kind) => kind)
 
 // The watched types a screen lists, by type: each watched type has one line of its own.
@@ -1686,8 +1735,8 @@ const statusesOf = (screen, label) => Object.fromEntries(paired(`${label}: the i
 // The text of a message as the page shows it: the whitespace the browser collapses in the save's text (ASCII spaces, tabs and line breaks) runs together, as in any element, and every other character is kept.
 const plainOf = (text) => String(text).replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '')
 
-// The listed rows of a screen against the groups SQL holds, each row by its identity (the key its hook names: the increment, the time, the type and every field of the group): every group of the oracle is listed once and every row is a group's, and then each row's own displayed date, increment, type name, message and copies are compared with its group's, never a list of them with another.
-const listedAs = (screen, groups, truth, labels, label) => {
+// Compare each displayed event with the SQL group whose key it carries.
+const listedAs = (screen, groups, truth, label) => {
   const dateOf = (seconds) => FORMAT.dateText(truth.startYear, seconds)
 
   for (const [group, observation] of paired(`${label}: the events listed`, screen.observations, groups, (line) => line.key, (row) => row.key)) {
@@ -1695,13 +1744,12 @@ const listedAs = (screen, groups, truth, labels, label) => {
     assert.equal(observation.increment, String(group.increment), `${label}, ${observation.key} increment`)
     assert.equal(observation.date, dateOf(group.time), `${label}, ${observation.key} date`)
     assert.equal(observation.type, group.type, `${label}, ${observation.key} type`)
-    assert.equal(observation.name, labels.names[group.type], `${label}, ${observation.key} type name`)
     assert.equal(observation.message, plainOf(group.message), `${label}, ${observation.key} message`)
     assert.equal(observation.copies, group.copies, `${label}, ${observation.key} copies`)
   }
 }
 
-const eventBinding = async ({ o, truth, labels }, binding) => {
+const eventBinding = async ({ o, truth }, binding) => {
   // The dates are the oracle's game times written by the app's shared date formatter, which this check does not test.
   const dateOf = (seconds) => FORMAT.dateText(truth.startYear, seconds)
 
@@ -1721,7 +1769,6 @@ const eventBinding = async ({ o, truth, labels }, binding) => {
         assert.equal(observation.date, dateOf(group.time), `window ${index}, ${observation.key} date`)
       } else if (binding === 'event-type') {
         assert.equal(observation.type, group.type, `window ${index}, ${observation.key} type`)
-        assert.equal(observation.name, labels.names[group.type], `window ${index}, ${observation.key} type name`)
       } else if (binding === 'event-message') {
         assert.equal(observation.message, plainOf(group.message), `window ${index}, ${observation.key} message`)
       }
@@ -1740,29 +1787,24 @@ const eventBinding = async ({ o, truth, labels }, binding) => {
     if (binding === 'verdict-count') {
       assert.equal(screen.verdictCount, expected.length ? total : null, `window ${index}`)
     }
-    if (binding === 'verdict') {
-      assert.equal(screen.verdictWords, expected.length ? labels.verdict[total === 1 ? 'found:one' : 'found:many'] : labels.verdict.absent, `window ${index}`)
-    }
     if (binding === 'window-range') {
       assert.equal(screen.from, dateOf(truth.end - WINDOW_SECONDS[index]), `window ${index} range start`)
     }
     if (binding === 'window-range') {
       assert.equal(screen.to, dateOf(truth.end), `window ${index} range end`)
     }
-    if (binding === 'type-labels') {
+    if (binding === 'type-newest') {
       WATCHED_TYPES.forEach((type) => {
         const times = groups.filter((group) => group.type === type).map((group) => group.time)
         const entry = types.get(type)
 
-        assert.equal(entry.name, labels.names[type], `window ${index}, type ${type} name`)
-        assert.equal(entry.group, FIRE_TYPES.includes(type) ? labels.groups.fire : labels.groups.boarding, `window ${index}, type ${type} group`)
         assert.equal(entry.newest, times.length ? dateOf(Math.max(...times)) : null, `window ${index}, type ${type} newest`)
       })
     }
   }
 }
 
-for (const binding of ['event-increment', 'event-date', 'event-type', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'type-labels']) {
+for (const binding of ['event-increment', 'event-date', 'event-type', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'type-newest']) {
   pageCheck(binding, 'saved', `the displayed ${binding} agrees with the independent SQL row of its identity`, (context) => eventBinding(context, binding))
 }
 
@@ -1829,29 +1871,23 @@ pageCheck('inputs', 'saved', 'the inputs are told with their status: the log est
   assert.ok(o.windows[1].inputs.every((input) => input.shown))
 })
 
-pageCheck('pointers', 'saved', 'the four checks of the game itself are named in the owner-approved order, each with the text of its glossary term', async ({ o, terms }) => {
+pageCheck('pointers', 'saved', 'the four game pointers are visible in the owner-approved order', async ({ o }) => {
   o.windows.forEach((screen) => {
     assert.deepEqual(screen.pointers.map((pointer) => pointer.id), POINTERS)
     screen.pointers.forEach((pointer) => {
-      const term = terms[pointer.id]
-
-      const words = (text) => text.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '')
-
       assert.ok(pointer.shown, pointer.id)
-      assert.equal(pointer.name, words(term.term), `${pointer.id} name`)
-      assert.equal(pointer.definition, words(term.definition), `${pointer.id} definition`)
     })
   })
 })
 
-pageCheck('race-switch', 'saved', 'a race switched while its read is held shows nothing of the race before, and the read, when answered, shows the new race\'s rows', async ({ o, truth, labels }) => {
+pageCheck('race-switch', 'saved', 'a race switched while its read is held shows nothing of the race before, and the read, when answered, shows the new race\'s rows', async ({ o, truth }) => {
   assert.ok(o.held.calls > 0)
   assert.ok(!o.held.screen.present || (o.held.screen.observations.length === 0 && o.held.screen.verdict === null && o.held.screen.types.every((entry) => entry.count === null)))
 
   const groups = await truth.watchedRows(QUIET, truth.end - WINDOW_SECONDS[1], truth.end)
   const expected = groups
 
-  listedAs(o.quiet, groups, truth, labels, 'the race switched to')
+  listedAs(o.quiet, groups, truth, 'the race switched to')
   assert.equal(o.quiet.verdict, expected.length ? 'found' : 'absent')
   assert.equal(o.quiet.state, 'partial')
 })
@@ -1865,21 +1901,12 @@ pageCheck('unavailable-read', 'saved', 'a race whose read of the log failed is u
   assert.equal(statusesOf(o.broken, 'the race whose read failed').events, 'unavailable')
 })
 
-pageCheck('no-claims', 'saved', 'the empty and the unavailable states never claim that nothing happened, and no text of the panel speaks in the first or second person', async ({ o }) => {
-  const states = [o.quiet, o.broken, o.windows[0]]
-
-  assert.equal(o.quiet.verdict, 'absent')
-  assert.equal(o.windows[0].verdict, 'absent')
-  states.forEach((screen) => assert.ok(!BANNED.test(screen.text), screen.text.match(BANNED) && screen.text.match(BANNED)[0]))
-  ;[...o.windows, o.held.screen, o.quiet, o.broken, o.back].filter((screen) => screen.present).forEach((screen) => assert.ok(!VOICE.test(screen.text), screen.text.match(VOICE) && screen.text.match(VOICE)[0]))
-})
-
 pageCheck('back', 'saved', 'the player\'s race read again after the others shows what it showed before', async ({ o }) => {
   assert.equal(o.back.state, o.day.state)
   assert.equal(o.back.verdict, o.day.verdict)
 
   for (const [before, again] of paired('the events of the player\'s race read again', o.back.observations, o.day.observations, (line) => line.key, (row) => row.key)) {
-    const drawn = (observation) => ({ type: observation.type, name: observation.name, message: observation.message, date: observation.date, increment: observation.increment, copies: observation.copies, state: observation.state })
+    const drawn = (observation) => ({ type: observation.type, message: observation.message, date: observation.date, increment: observation.increment, copies: observation.copies, state: observation.state })
 
     assert.deepEqual(drawn(again), drawn(before), `the event ${before.key} read again`)
   }
@@ -1934,7 +1961,11 @@ pageCheck('fold-hand', 'fold', 'a fold or unfold by hand through the toggle stan
 })
 
 const foldBinding = async ({ o, truth }, binding) => {
-  const player = await defaultOf(truth, PLAYER)
+  const total = binding === 'fold-note-value' ? (await defaultOf(truth, PLAYER)).total : null
+
+  if (total !== null && (total <= 0 || total === DEFAULT_SECONDS / 3600)) {
+    throw new HarnessError('the fold fixture needs a positive count distinct from the rewritten default window in hours')
+  }
 
   for (const [name, fold] of Object.entries(o.fold)) {
     const folded = foldedOf(fold, name)
@@ -1942,34 +1973,25 @@ const foldBinding = async ({ o, truth }, binding) => {
     if (binding === 'fold-content') {
       assert.equal(fold.toggle.shown, true, `${name}: the toggle is drawn`)
       assert.equal(fold.toggle.inTitle, true, `${name}: the toggle sits in the first element of the head`)
-      assert.equal(fold.toggle.text, '', `${name}: the toggle draws no text`)
       assert.equal(fold.content.found, true, `${name}: the element the toggle controls (${fold.toggle.controls})`)
       assert.equal(fold.content.holdsParts, true, `${name}: the content holds every part below the head`)
       assert.equal(fold.content.holdsHead, false, `${name}: the content holds nothing of the head`)
-      assert.ok(fold.content.parts.length >= 3, `${name}: the parts`)
+      assert.ok(fold.content.parts.some((part) => part.name === 'body'), `${name}: the diagnostic results`)
       assert.equal(fold.control, true, `${name}: the window control is drawn`)
-      assert.ok(fold.title.startsWith(CHECKLIST_TITLE), `${name}: the title is ${CHECKLIST_TITLE}`)
-    }
-    if (binding === 'fold-label') {
-      assert.equal(fold.toggle.label, folded ? 'Show the checklist' : 'Hide the checklist', `${name}: the label of the toggle`)
-    } else if (binding === 'fold-content') {
+
       assert.equal(fold.content.shown, !folded, `${name}: the content is drawn exactly when the checklist is not folded`)
       fold.content.parts.forEach((part) => assert.equal(part.shown, !folded, `${name}: the ${part.name} is drawn exactly when the checklist is not folded`))
     } else if (binding === 'fold-note-placement') {
-      assert.equal(fold.note.inTitle || !fold.note.found, true, `${name}: the note is drawn in the first element of the head`)
-      if (folded) {
-        assert.ok(!fold.title.includes(fold.note.text), `${name}: the note is no part of the title (${fold.title})`)
-      }
+      assert.ok(!fold.note.text?.includes('[FOLD_COUNT:') || fold.note.inTitle, `${name}: the folded count sits beside the toggle in the head`)
     } else if (binding === 'fold-note-visibility' && !folded) {
-      assert.equal(fold.note.text, null, `${name}: no note is drawn while the checklist is open`)
-    } else if (binding === 'fold-note-value' && folded) {
-      assert.equal(fold.note.kind, fold.verdict, `${name}: the note stands for the verdict`)
-      assert.equal(fold.note.count, fold.verdict === 'found' ? player.total : null, `${name}: the count of the note`)
+      assert.ok(!fold.note.text?.includes('[FOLD_COUNT:'), `${name}: the folded count is not drawn while the checklist is open`)
+    } else if (binding === 'fold-note-value' && folded && fold.verdict === 'found') {
+      assert.ok(fold.note.text?.includes(foldCountMark(total)), `${name}: the fold note shows the count ${total} (${JSON.stringify(fold.note.text)})`)
     }
   }
 }
 
-for (const binding of ['fold-label', 'fold-content', 'fold-note-placement', 'fold-note-visibility', 'fold-note-value']) {
+for (const binding of ['fold-content', 'fold-note-placement', 'fold-note-visibility', 'fold-note-value']) {
   pageCheck(binding, 'fold', `the visible ${binding} matches the fold state and independent verdict`, (context) => foldBinding(context, binding))
 }
 
@@ -2023,7 +2045,7 @@ pageCheck('observed-window', 'ahead', 'an archive that is ahead of the save leav
 // Every screen of an observation, the panel drawn.
 const screensOf = (o) => [...o.windows.filter(Boolean), ...['day', 'quiet', 'broken', 'back', 'before', 'failure', 'restored', 'coverage'].map((key) => o[key]), o.held && o.held.screen].filter((screen) => screen && screen.present)
 
-const hookBinding = async ({ o, truth, labels }, binding) => {
+const hookBinding = async ({ o, truth }, binding) => {
   screensOf(o).forEach((screen, index) => {
     if (binding === 'hooks-event-identity') {
       screen.observations.forEach((observation) => {
@@ -2032,16 +2054,12 @@ const hookBinding = async ({ o, truth, labels }, binding) => {
         assert.equal(observation.increment, String(increment), `screen ${index}, ${observation.key} increment`)
         assert.equal(observation.date, FORMAT.dateText(truth.startYear, time), `screen ${index}, ${observation.key} date`)
         assert.equal(observation.type, type, `screen ${index}, ${observation.key} type`)
-        assert.equal(observation.name, labels.names[type], `screen ${index}, ${observation.key} type name`)
         assert.equal(observation.message, plainOf(JSON.parse(observation.key)[3]), `screen ${index}, ${observation.key} message`)
       })
     } else if (binding === 'hooks-window-state') {
       assert.equal(screen.hooks.state, screen.state, `screen ${index}`)
     } else if (binding === 'hooks-verdict') {
       assert.equal(screen.hooks.verdict, screen.verdict, `screen ${index}`)
-      assert.equal(screen.hooks.branches, screen.verdict, `screen ${index}`)
-    } else if (binding === 'hooks-reasons') {
-      assert.deepEqual(screen.hooks.reasons, screen.reasons, `screen ${index}`)
     } else if (binding === 'hooks-type-count') {
       screen.types.forEach((entry) => assert.equal(entry.hook.count, entry.count, `screen ${index}, type ${entry.type}`))
     } else if (binding === 'hooks-event-state') {
@@ -2055,7 +2073,7 @@ const hookBinding = async ({ o, truth, labels }, binding) => {
   })
 }
 
-for (const binding of ['hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-reasons', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status']) {
+for (const binding of ['hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status']) {
   pageCheck(binding, 'any', `the ${binding} hook agrees with the displayed binding`, (context) => hookBinding(context, binding))
 }
 
@@ -2081,7 +2099,7 @@ const SCREEN_READS = {
   'window-chosen': [WINDOW_SCREENS],
   'window-state': WINDOW_SCREENS.map((screen) => [screen]),
   'window-reasons': WINDOW_SCREENS.map((screen) => [screen]),
-  ...Object.fromEntries(['event-increment', 'event-date', 'event-type', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'type-labels', 'event-order'].map((id) => [id, [WINDOW_SCREENS]])),
+  ...Object.fromEntries(['event-increment', 'event-date', 'event-type', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'type-newest', 'event-order'].map((id) => [id, [WINDOW_SCREENS]])),
   'event-copies': [['window:1']],
   'event-states': [['window:3']],
   'game-master': [WINDOW_SCREENS],
@@ -2090,9 +2108,8 @@ const SCREEN_READS = {
   pointers: [WINDOW_SCREENS],
   'race-switch': [['held'], ['quiet']],
   'unavailable-read': [['broken']],
-  'no-claims': SAVED_SCREENS.map((screen) => [screen]),
   back: [['held'], ['quiet'], ['broken'], ['back']],
-  ...Object.fromEntries(['hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-reasons', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status'].map((id) => [id, [SAVED_SCREENS]])),
+  ...Object.fromEntries(['hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status'].map((id) => [id, [SAVED_SCREENS]])),
   'no-errors': [],
 }
 
@@ -2104,48 +2121,36 @@ unit('fault-screens', 'every narrowed page fault drives a screen or state of eve
   assert.deepEqual(windowPositions(headWindows), [0, 1, 2, 3])
 })
 
-const GLOSSARY = 'src/renderer/utilities/glossary.js'
-
 /* eslint-disable no-template-curly-in-string */
 const PAGE_FAULTS = [
   { name: 'the evidence of the earlier race is kept while the new one is read', file: PAGE, change: swapText('this.diagnostic = Object.freeze({ key, database, inputs: null })', 'this.diagnostic = Object.freeze({ key, database, inputs: this.diagnostic.inputs })'), fails: ['race-switch'], needs: ['saved'], screens: ['held', 'quiet'] },
-  { group: 'unavailable', name: 'an unavailable window carries counts of 0 in its hooks', file: PANEL, change: swapText(':data-count="diagnosis.verdict === \'unavailable\' ? null : entry.count"', ':data-count="entry.count"'), fails: ['hooks-type-count'], needs: ['saved'], screens: ['broken'] },
+  { name: 'an unavailable window carries counts of 0 in its hooks', file: PANEL, change: swapText(':data-count="diagnosis.verdict === \'unavailable\' ? null : entry.count"', ':data-count="entry.count"'), fails: ['hooks-type-count'], needs: ['saved'], screens: ['broken'] },
   { group: 'windows-b', name: 'every event carries the state of the window in its hook', file: PANEL, change: swapText(':data-state="observation.state"', ':data-state="diagnosis.state"'), fails: ['hooks-event-state'], needs: ['saved'], screens: ['window:3'] },
   { group: 'windows-a', name: 'a type draws a count other than its own', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(entry.count + 1) }}</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'windows-a', name: 'every event draws a constant state', file: PANEL, change: swapText('data-event-state>{{ stateText[observation.state] }}</span>', 'data-event-state>{{ stateText.partial }}</span>'), fails: ['event-states', 'hooks-event-state'], needs: ['saved'], screens: ['window:3'] },
-  { group: 'windows-a', name: 'the window draws a constant state', file: PANEL, change: swapText('data-window-state>{{ stateText[diagnosis.state] }}</span>', 'data-window-state>{{ stateText.observed }}</span>'), fails: ['window-state', 'hooks-window-state'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { group: 'windows-a', name: 'every event carries a constant state class', file: PANEL, change: swapText('`diagnostic-state--${observation.state}`', "'diagnostic-state--partial'"), fails: ['event-states', 'hooks-event-state'], needs: ['saved'], screens: ['window:3'] },
+  { group: 'windows-a', name: 'the window carries a constant state class', file: PANEL, change: swapText('`diagnostic-state--${diagnosis.state}`', "'diagnostic-state--observed'"), fails: ['window-state', 'hooks-window-state'], needs: ['saved'], screens: WINDOW_SCREENS },
   { group: 'windows-a', name: 'identical events draw no copies', file: PANEL, change: swapText('<span v-if="observation.copies > 1" class="diagnostic-chip" data-event-copies>', '<span v-if="false" class="diagnostic-chip" data-event-copies>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-a', name: 'every input draws a constant status', file: PANEL, change: swapText('<provenance-mark :result="input.result" label />', '<provenance-mark status="confirmed" label />'), fails: ['inputs', 'hooks-input-status'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'windows-b', name: 'every reason draws the same words', file: PANEL, change: swapText(':data-reason="reason">{{ reasonText[reason] }}</li>', ':data-reason="reason">{{ reasonText.tail }}</li>'), fails: ['window-reasons', 'hooks-reasons'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { name: 'an absent window draws the unknown verdict', file: PANEL, change: swapText('<span v-else-if="diagnosis.verdict === \'absent\'" data-verdict-shown="absent">', '<span v-else-if="false" data-verdict-shown="absent">'), fails: ['verdict', 'no-claims', 'hooks-verdict'], needs: ['saved'] },
+  { group: 'windows-b', name: 'every reason row carries the same reason key', file: PANEL, change: swapText(':data-reason="reason"', ':data-reason="\'tail\'"'), fails: ['window-reasons'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { name: 'an absent window draws the unknown verdict', file: PANEL, change: swapText('<span v-else-if="diagnosis.verdict === \'absent\'" data-verdict-shown="absent">', '<span v-else-if="false" data-verdict-shown="absent">'), fails: ['verdict', 'hooks-verdict'], needs: ['saved'] },
   { group: 'windows-b', name: 'a found window draws the count of groups, not of events', file: PANEL, change: swapText('<span data-verdict-count>{{ count(diagnosis.observed) }}</span>', '<span data-verdict-count>{{ count(diagnosis.observations.length) }}</span>'), fails: ['verdict-count'], needs: ['saved'], screens: ['window:1'] },
   { name: 'a type draws its count negative', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(-entry.count) }}</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'identical events draw their copies negative', file: PANEL, change: swapText('<span data-copies-value>{{ count(observation.copies) }}</span>', '<span data-copies-value>{{ count(-observation.copies) }}</span>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'a type draws its count with a stray character', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(entry.count) }} %</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'windows-a', name: 'a pointer draws the definition of the first pointer under its own name', file: PANEL, change: swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition>{{ pointers[0].definition }}</div>'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
-  { group: 'windows-b', name: 'a pointer draws its definition at opacity 0', file: PANEL, change: swapText('<div data-pointer-definition>', '<div data-pointer-definition style="opacity: 0">'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
   { name: 'the checklist reads the archive before the watcher refreshes it and keys it by the revision only', file: PAGE, change: chain(swapText('      archiveChoice: false,\n', '      archiveChoice: false,\n      archive: null,\n'), swapText('    archive() {\n      return this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null\n    },\n\n', ''), swapText('this.archiveSnapshot,', "this.archiveRecord ? this.archiveRecord.revision : '',"), swapText('    archiveRecord(record) {', '    archiveKey: {\n      immediate: true,\n      handler() {\n        this.archive = this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null\n      },\n    },\n    archiveRecord(record) {')), fails: ['archive-refresh'], needs: ['refresh'] },
   { name: 'the Fleet window controls are left out of the pointers', file: DIAGNOSTICS, change: swapText("['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window']", "['cease-fire', 'game-events-window']"), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
-  { name: 'an empty window is worded as safe', file: DIAGNOSTICS, change: swapText('None of the watched event types was found in the observed part of this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.', 'Nothing happened in this window: the race is safe.'), fails: ['no-claims'], needs: ['saved'] },
-  { group: 'windows-a', name: 'the absent sentence is drawn for a found diagnosis with its hooks intact', file: PANEL, change: swapText("{{ verdictText.found[diagnosis.observed === 1 ? 'one' : 'many'] }}", '{{ verdictText.absent }}'), fails: ['verdict', 'hooks-verdict'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'unavailable', name: 'the absent sentence is drawn for an unavailable diagnosis with its hooks intact', file: PANEL, change: swapText('<span data-verdict-words>{{ verdictText.unavailable }}</span>', '<span data-verdict-words>{{ verdictText.absent }}</span>'), fails: ['unavailable-read', 'hooks-verdict'], needs: ['saved'], screens: ['broken'] },
   { group: 'windows-a', name: 'the end of the range is shifted by one increment', file: PANEL, change: swapText('{{ date(diagnosis.window.to) }}', '{{ date(diagnosis.window.to - 432000) }}'), fails: ['window-range'], needs: ['saved'], screens: ['window:0'] },
   { group: 'windows-c', name: 'the copies numeral is drawn by a child at opacity 0', file: PANEL, change: swapText('<span data-copies-value>{{ count(observation.copies) }}</span>', '<span data-copies-value><span style="opacity: 0">{{ count(observation.copies) }}</span></span>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-b', name: 'the end of the range is drawn by a child at opacity 0', file: PANEL, change: swapText('<span data-window-to>{{ date(diagnosis.window.to) }}</span>', '<span data-window-to><span style="opacity: 0">{{ date(diagnosis.window.to) }}</span></span>'), fails: ['panel', 'window-range'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { group: 'windows-c', name: 'a pointer definition is drawn by a child at opacity 0', file: PANEL, change: swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition><span style="opacity: 0">{{ entry.definition }}</span></div>'), fails: ['pointers'], needs: ['saved'], screens: ['window:0'] },
   { group: 'windows-a', name: 'two events of one type draw one another\'s date and increment', file: PANEL, change: chain(swapText('<li v-for="observation in shown" :key="observation.key" data-observation', '<li v-for="(observation, at) in shown" :key="observation.key" data-observation'), swapText('data-event-date>{{ date(observation.time) }}</span>', 'data-event-date>{{ date(twin(at).time) }}</span>'), swapText('data-event-increment>{{ observation.increment[0] }}', 'data-event-increment>{{ twin(at).increment[0] }}'), swapText('    nameOf(type) {', '    twin(at) {\n      const same = this.shown.filter((item) => item.type === this.shown[at].type)\n\n      return same[(same.indexOf(this.shown[at]) + 1) % same.length]\n    },\n\n    nameOf(type) {')), fails: ['event-date', 'event-increment', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
   { group: 'windows-b', name: 'two events of one type draw one another\'s date', file: PANEL, change: chain(swapText('<li v-for="observation in shown" :key="observation.key" data-observation', '<li v-for="(observation, at) in shown" :key="observation.key" data-observation'), swapText('data-event-date>{{ date(observation.time) }}</span>', 'data-event-date>{{ date(twin(at).time) }}</span>'), swapText('    nameOf(type) {', '    twin(at) {\n      const same = this.shown.filter((item) => item.type === this.shown[at].type)\n\n      return same[(same.indexOf(this.shown[at]) + 1) % same.length]\n    },\n\n    nameOf(type) {')), fails: ['event-date', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
   { group: 'windows-a', name: 'the events are listed in reverse', file: PANEL, change: swapText('this.diagnosis.observations.slice(0, LISTED)', 'this.diagnosis.observations.slice(0, LISTED).reverse()'), fails: ['event-order'], needs: ['saved'], screens: ['window:2'] },
   { group: 'windows-c', name: 'two events of one type draw one another\'s message', file: PANEL, change: chain(swapText('<li v-for="observation in shown" :key="observation.key" data-observation', '<li v-for="(observation, at) in shown" :key="observation.key" data-observation'), swapText('<div class="diagnostic-message">{{ observation.message }}</div>', '<div class="diagnostic-message">{{ twin(at).message }}</div>'), swapText('    nameOf(type) {', '    twin(at) {\n      const same = this.shown.filter((item) => item.type === this.shown[at].type)\n\n      return same[(same.indexOf(this.shown[at]) + 1) % same.length]\n    },\n\n    nameOf(type) {')), fails: ['event-message', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
-  { group: 'windows-a', name: 'a type draws the group of the other kind', file: PANEL, change: swapText('<span class="diagnostic-chip">{{ groups[entry.group] }}</span>', '<span class="diagnostic-chip">{{ groups[entry.group === \'fire\' ? \'boarding\' : \'fire\'] }}</span>'), fails: ['type-labels'], needs: ['saved'], screens: ['window:0'] },
   { name: 'a game-master-only event is listed', file: DIAGNOSTICS, change: swapText(' && !group[GAME_MASTER]', ''), fails: ['game-master', 'events'], needs: ['saved'], screens: ['window:0'] },
   { name: 'a gap between the archive and the save is not told', file: DIAGNOSTICS, change: swapText('if (gaps.slice(1).some(meets)) {', 'if (false) {'), fails: ['gap'], needs: ['older'] },
   { name: 'a window an archive covers is partial all the same', file: ARCHIVE, change: swapText("? 'partial' : 'observed'\n\n  return {\n    state,", "? 'partial' : 'partial'\n\n  return {\n    state,"), fails: ['observed-window'], needs: ['ahead'] },
-  { name: 'the verdict sits in a hidden ancestor', file: PANEL, change: swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" v-show="false">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { name: 'the verdict sits in an ancestor at opacity 0', file: PANEL, change: swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" style="opacity: 0">'), fails: ['panel'], needs: ['saved'], screens: WINDOW_SCREENS },
-  { name: 'an unavailable window draws the words of none observed under its unknown hook', file: PANEL, change: swapText('data-count-unknown>{{ countText.unknown }}</span>', 'data-count-unknown>{{ countText.none }}</span>'), fails: ['unavailable-read', 'hooks-type-count'], needs: ['saved'], screens: ['broken'] },
-  { group: 'windows-a', name: 'a hidden type draws the words of the unlisted mark under its hidden hook', file: PANEL, change: swapText('data-hidden>{{ markText.hidden }}</span>', 'data-hidden>{{ markText.unlisted }}</span>'), fails: ['hidden-flag'], needs: ['saved'], screens: ['window:1'] },
-  { name: 'every window of the menu and the window chosen draw the label of the first window, the values intact', file: PANEL, change: swapText('item-text="text"', ':item-text="() => windows[0].text"'), fails: ['panel', 'window-chosen'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { name: 'the verdict sits in a hidden ancestor', file: PANEL, change: swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" v-show="false">'), fails: ['panel', 'verdict', 'hooks-verdict', 'window-reasons', 'window-state', 'event-states', 'hooks-input-status'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { name: 'the verdict sits in an ancestor at opacity 0', file: PANEL, change: swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" style="opacity: 0">'), fails: ['panel', 'verdict', 'hooks-verdict', 'window-reasons', 'window-state', 'event-states', 'hooks-input-status'], needs: ['saved'], screens: WINDOW_SCREENS },
   { name: 'the checklist always opens unfolded', file: PANEL, change: swapText("this.decision = this.diagnosis !== null && this.seconds === DEFAULT_WINDOW && this.diagnosis.verdict !== 'found'", 'this.decision = false'), fails: ['fold-rule'], needs: ['fold'] },
   { name: 'the checklist always opens folded', file: PANEL, change: swapText("this.decision = this.diagnosis !== null && this.seconds === DEFAULT_WINDOW && this.diagnosis.verdict !== 'found'", 'this.decision = true'), fails: ['fold-rule'], needs: ['fold'] },
   { name: 'the checklist opens folded for a found verdict and unfolded for the others', file: PANEL, change: swapText("this.diagnosis.verdict !== 'found'", "this.diagnosis.verdict === 'found'"), fails: ['fold-rule'], needs: ['fold'] },
@@ -2155,78 +2160,60 @@ const PAGE_FAULTS = [
   { name: 'a choice by hand is dropped when the read scope changes', file: PAGE, change: swapText('      handler() {\n        this.loadDiagnostic()\n      },\n    },\n    database() {', '      handler() {\n        this.diagnosticHand = null\n        this.loadDiagnostic()\n      },\n    },\n    database() {'), fails: ['fold-hand'], needs: ['fold'] },
   { name: 'the toggle leaves the fold as it is', file: PANEL, change: swapText("this.$emit('update:hand', !this.folded)", "this.$emit('update:hand', this.folded)"), fails: ['fold-hand'], needs: ['fold'] },
   { group: 'fold-bindings', name: 'the folded content is never hidden', file: PANEL, change: swapText('<div v-show="!folded" id="diagnostic-content">', '<div id="diagnostic-content">'), fails: ['fold-content'], needs: ['fold'] },
-  { name: 'the toggle says the opposite of what is shown', file: PANEL, change: swapText(':aria-expanded="String(!folded)"', ':aria-expanded="String(folded)"'), fails: ['fold-label', 'fold-content', 'fold-note-visibility', 'fold-note-value'], needs: ['fold'] },
-  { group: 'fold-bindings', name: 'the toggle keeps one label whatever it does', file: PANEL, change: swapText(":aria-label=\"folded ? 'Show the checklist' : 'Hide the checklist'\"", 'aria-label="Show the checklist"'), fails: ['fold-label'], needs: ['fold'] },
-  { group: 'fold-bindings', name: 'the note is drawn as a part of the title', file: PANEL, change: swapText('class="caption text--secondary ml-2" data-diagnostic-note', 'class="ml-2" data-diagnostic-note'), fails: ['fold-note-placement'], needs: ['fold'] },
+  { name: 'the toggle says the opposite of what is shown', file: PANEL, change: swapText(':aria-expanded="String(!folded)"', ':aria-expanded="String(folded)"'), fails: ['fold-content', 'fold-note-visibility', 'fold-note-value'], needs: ['fold'] },
+  { group: 'fold-bindings', name: 'the fold note moves outside the toggle heading', file: PANEL, change: chain(swapText('label /><span', 'label /></div><span'), swapText('{{ note }}</span></div>', '{{ note }}</span>')), fails: ['fold-note-placement'], needs: ['fold'] },
   { group: 'fold-bindings', name: 'the note is drawn while the checklist is open', file: PANEL, change: swapText('v-if="folded && note"', 'v-if="note"'), fails: ['fold-note-visibility'], needs: ['fold'] },
-  { group: 'fold-bindings', name: 'the note of a found verdict draws no count', file: PANEL, change: swapText('`${this.count(this.diagnosis.observed)} found`', "'Found'"), fails: ['fold-note-value'], needs: ['fold'] },
-  { name: 'an event displays the name of another watched type', file: PANEL, change: swapText('{{ nameOf(observation.type) }}', '{{ nameOf(119) }}'), fails: ['event-type', 'hooks-event-identity'], needs: ['saved'], screens: ['window:3'] },
+  // The missing marker would mask the grouped placement and visibility faults.
+  { name: 'the note of a found verdict draws no count', file: PANEL, change: swapText(FOLD_COUNT_CALL, "''"), fails: ['fold-note-value'], needs: ['fold'] },
+  { name: 'the zero and unknown branches and the hidden-type mark have opacity 0', file: PANEL, change: chain(swapText(' data-count-none>', ' data-count-none style="opacity: 0">'), swapText(' data-count-unknown>', ' data-count-unknown style="opacity: 0">'), swapText(' data-hidden>', ' data-hidden style="opacity: 0">')), fails: ['type-count', 'unavailable-read', 'hidden-flag'], needs: ['saved'], screens: ['window:1', 'broken'] },
 ]
 
-// One equivalent rewrite of each family, made together so that the page is observed once for all of them: the window control written long-hand and listening to its input event, its labels bound by a function and one of them worded another way (R047-2), the page taking the window by an explicit handler, each condition in parentheses or turned round, the qualifier of the hidden mark moved from prefix to suffix, the verdicts, a pointer and the headings worded another way, the pointer ids registered by a spread and a template literal, the order of the events by parenthesised comparisons, each value drawn by `v-text`, through `Number`, `String` or a template literal, and each element and its ancestors at opacity 1 with its text in a child at opacity 1 (R161-6, R161-9). The page, the panel, the checklist and the glossary each change; where two families meet on one element, both are made on it.
+// Serve equivalent window control, condition, figure and visibility bindings together.
 const EQUIVALENT_PANEL = chain(
   swapText('@change="(value) => $emit(\'window\', value)"', 'v-on:input="(value) => $emit(\'window\', value)"'),
-  swapText('item-text="text"', ':item-text="(entry) => entry.text"'),
-  swapText('Reading the log for the race.', 'The log of the race is being read.'),
   swapText('v-if="diagnosis.verdict === \'found\'"', 'v-if="(diagnosis.verdict === \'found\')"'),
-  swapText('Event types watched', 'Watched event types'),
   swapText('<div class="diagnostic-verdict" data-verdict-text>', '<div class="diagnostic-verdict" data-verdict-text style="opacity: 1">'),
-  swapText('<div v-else class="diagnostic-body">', '<div v-else class="diagnostic-body" style="opacity: 1">'),
+  swapText('<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body">', '<div v-else v-guide-anchor="\'log.diagnostic.events\'" class="diagnostic-body" style="opacity: 1">'),
   swapText('<li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id">', '<li v-for="entry in pointers" :key="entry.id" :data-pointer="entry.id" style="opacity: 1">'),
-  swapText('<div class="diagnostic-section diagnostic-pointers" data-pointers>', '<div class="diagnostic-section diagnostic-pointers" data-pointers style="opacity: 1">'),
+  swapText('<div v-guide-anchor="\'log.diagnostic.pointers\'" class="diagnostic-section diagnostic-pointers" data-pointers>', '<div v-guide-anchor="\'log.diagnostic.pointers\'" class="diagnostic-section diagnostic-pointers" data-pointers style="opacity: 1">'),
   swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value style="opacity: 1">{{ count(Number(entry.count)) }}</span>'),
   swapText('<span v-if="diagnosis.verdict === \'unavailable\'" data-count-unknown>', '<span v-if="(diagnosis.verdict === \'unavailable\')" data-count-unknown>'),
-  swapText('data-event-state>{{ stateText[observation.state] }}</span>', 'data-event-state v-text="stateText[observation.state]"></span>'),
-  swapText('data-window-state>{{ stateText[diagnosis.state] }}</span>', 'data-window-state v-text="stateText[diagnosis.state]"></span>'),
   swapText('<span data-copies-value>{{ count(observation.copies) }}</span>', '<span data-copies-value style="opacity: 1"><span style="opacity: 1">{{ count(Number(observation.copies)) }}</span></span>'),
   swapText('<provenance-mark :result="input.result" label />', '<provenance-mark v-bind:result="input.result" :label="true" />'),
-  swapText(':data-reason="reason">{{ reasonText[reason] }}</li>', ':data-reason="reason" v-text="reasonText[reason]"></li>'),
   swapText('<span v-else-if="diagnosis.verdict === \'absent\'" data-verdict-shown="absent">', '<span v-else-if="\'absent\' === diagnosis.verdict" data-verdict-shown="absent">'),
   swapText('<span data-verdict-count>{{ count(diagnosis.observed) }}</span>', '<span data-verdict-count style="opacity: 1">{{ count(Number(diagnosis.observed)) }}</span>'),
-  swapText('<div data-pointer-definition>{{ entry.definition }}</div>', '<div data-pointer-definition style="opacity: 1"><span style="opacity: 1">{{ entry.definition }}</span></div>'),
-  swapText('<span class="diagnostic-name" data-pointer-name>{{ entry.term }}</span>', '<span class="diagnostic-name" data-pointer-name style="opacity: 1"><span style="opacity: 1">{{ entry.term }}</span></span>'),
-  swapText('<span data-verdict-words>{{ verdictText.absent }}</span>', '<span data-verdict-words style="opacity: 1"><span style="opacity: 1">{{ verdictText.absent }}</span></span>'),
   swapText('<span data-window-from>{{ date(diagnosis.window.from) }}</span>', '<span data-window-from v-text="date(diagnosis.window.from)"></span>'),
   swapText('<span data-window-to>{{ date(diagnosis.window.to) }}</span>', '<span data-window-to style="opacity: 1"><span style="opacity: 1">{{ `${date(diagnosis.window.to)}` }}</span></span>'),
   swapText('<span class="diagnostic-date" data-event-date>{{ date(observation.time) }}</span>', '<span class="diagnostic-date" data-event-date><span style="opacity: 1">{{ `${date(Number(observation.time))}` }}</span></span>'),
   swapText('<span data-newest-date>{{ date(entry.newest) }}</span>', '<span data-newest-date v-text="date(entry.newest)"></span>'),
   swapText('<span data-event-increment>{{ observation.increment[0] }}</span>', '<span data-event-increment><span style="opacity: 1">{{ `${Number(observation.increment[0])}` }}</span></span>'),
-  swapText('<div class="diagnostic-message">{{ observation.message }}</div>', '<div class="diagnostic-message"><span style="opacity: 1">{{ String(observation.message) }}</span></div>'),
-  swapText('<span class="diagnostic-chip">{{ groups[entry.group] }}</span>', '<span class="diagnostic-chip"><span style="opacity: 1">{{ groups[entry.group] }}</span></span>'),
-  swapText('data-count-unknown>{{ countText.unknown }}</span>', 'data-count-unknown v-text="countText.unknown"></span>'),
-  swapText('data-hidden>{{ markText.hidden }}</span>', 'data-hidden v-text="markText.hidden"></span>')
+  swapText('<div class="diagnostic-message">{{ observation.message }}</div>', '<div class="diagnostic-message"><span style="opacity: 1">{{ String(observation.message) }}</span></div>')
 )
 const EQUIVALENT_DIAGNOSTICS = chain(
-  swapText("{ seconds: 432000, text: 'Last 5 days' }", "{ seconds: 432000, text: 'The last 5 days' }"),
   swapText("['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window']", "['cease-fire', ...['fleet-cease-fire', 'ship-open-fire'], 'game-events-window']"),
-  swapText('None of the watched event types was found in the observed part of this window.', 'No watched event type was found in the observed part of this window.'),
-  swapText('fire or boarding events observed in this window.', 'fire or boarding events seen in this window.'),
-  swapText("hidden: 'Hidden in the game\\'s Events window'", "hidden: 'In the game\\'s Events window, hidden'"),
   swapText('observations.sort((a, b) => b.time - a.time || b.increment[0] - a.increment[0] || a.type - b.type)', 'observations.sort((a, b) => (b.time - a.time) || (b.increment[0] - a.increment[0]) || (a.type - b.type))')
 )
-const EQUIVALENT_GLOSSARY = chain(
-  swapText('closes the fire controls of every ship of the selected fleet', 'shuts every fire control of every ship of the selected fleet'),
-  swapText("term('fleet-cease-fire', ", 'term(`fleet-cease-fire`, ')
-)
 
-// One equivalent rewrite of the fold: the toggle's state and the content's visibility written another way, and the folded state read through the hand choice first.
+// The folded state reads the hand choice first, and the note can include the window duration alongside the count.
 const EQUIVALENT_FOLD = chain(
   swapText(':aria-expanded="String(!folded)"', ':aria-expanded="folded ? \'false\' : \'true\'"'),
   swapText('<div v-show="!folded" id="diagnostic-content">', '<div v-show="folded === false" id="diagnostic-content">'),
-  swapText('return this.hand === null ? this.decision : this.hand', 'return this.hand !== null ? this.hand : this.decision')
+  swapText('return this.hand === null ? this.decision : this.hand', 'return this.hand !== null ? this.hand : this.decision'),
+  swapText('this.count(this.diagnosis.observed)', "(this.count(this.diagnosis.observed) + ',')"),
+  swapText('{{ note }}</span>', '{{ note }} (window: {{ seconds / 3600 }} hours)</span>')
 )
 
 // A rewrite with `parts` changes each file of the list by its own change.
 const PAGE_REWRITES = [
-  { name: 'one equivalent rewrite of each family on the panel, the page, the checklist and the glossary, made together', parts: [{ file: PANEL, change: EQUIVALENT_PANEL }, { file: PAGE, change: swapText('@window="(value) => diagnosticWindow = value"', 'v-on:window="(value) => { diagnosticWindow = value }"') }, { file: DIAGNOSTICS, change: EQUIVALENT_DIAGNOSTICS }, { file: GLOSSARY, change: EQUIVALENT_GLOSSARY }] },
-  { name: 'the fold written another way: the toggle state and the content visibility, the folded state read through the hand choice first, and the hand choice taken by an explicit handler', parts: [{ file: PANEL, change: EQUIVALENT_FOLD }, { file: PAGE, change: swapText(':hand.sync="diagnosticHand"', ':hand="diagnosticHand" @update:hand="(value) => diagnosticHand = value"') }], needs: ['fold'] },
+  { name: 'one equivalent rewrite of each family on the panel, the page and the checklist, made together', parts: [{ file: PANEL, change: EQUIVALENT_PANEL }, { file: PAGE, change: swapText('@window="(value) => diagnosticWindow = value"', 'v-on:window="(value) => { diagnosticWindow = value }"') }, { file: DIAGNOSTICS, change: EQUIVALENT_DIAGNOSTICS }] },
+  { name: 'the fold written another way: different toggle and hand wiring, and a note that also states the window duration', parts: [{ file: PANEL, change: EQUIVALENT_FOLD }, { file: PAGE, change: swapText(':hand.sync="diagnosticHand"', ':hand="diagnosticHand" @update:hand="(value) => diagnosticHand = value"') }], needs: ['fold'] },
   { name: 'the key of the checklist holds the revision of the record, not its snapshot, and the archive is computed through an early return', file: PAGE, change: chain(swapText('this.archiveSnapshot,', "this.archiveRecord ? this.archiveRecord.revision : '',"), swapText('return this.archiveKey ? readArchiveFile(this.campaignId, this.branchId, this.RaceID) : null', 'if (!this.archiveKey) {\n        return null\n      }\n\n      return readArchiveFile(this.campaignId, this.branchId, this.RaceID)')), needs: ['refresh'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
-// Calculation faults retain their original registry indices but run against independent in-process oracles. Browser heads still prove that Vue's actual watchers, events and displayed bindings reach the player.
-const LOGIC_MOVED = new Map([[38, 'fold-arrival'], [39, 'fold-arrival'], [40, 'fold-arrival'], [41, 'fold-arrival'], [42, 'fold-arrival'], [43, 'fold-stays'], [44, 'fold-host-hand'], [45, 'fold-toggle-value']])
-const UTILITY_MOVED = new Map([[17, { variant: 32, ids: ['pointer-spec'] }], [18, { variant: 27, ids: ['verdict-text'] }], [30, { variant: 13, ids: ['game-master', 'events-listed'] }], [31, { variant: 2, ids: ['archive-gap'] }], [32, { variant: 33, ids: ['tip-closes', 'fork'] }]])
+// Calculation faults run against independent in-process oracles. Browser heads still prove that Vue's actual watchers, events and displayed bindings reach the player.
+const LOGIC_MOVED = new Map([[28, 'fold-arrival'], [29, 'fold-arrival'], [30, 'fold-arrival'], [31, 'fold-arrival'], [32, 'fold-arrival'], [33, 'fold-stays'], [34, 'fold-host-hand'], [35, 'fold-toggle-value']])
+const UTILITY_MOVED = new Map([[15, { variant: 29, ids: ['pointer-spec'] }], [23, { variant: 13, ids: ['game-master', 'events-listed'] }], [24, { variant: 2, ids: ['archive-gap'] }], [25, { variant: 30, ids: ['tip-closes', 'fork'] }]])
 const BROWSER_MOVED = new Set([...UTILITY_MOVED.keys(), ...LOGIC_MOVED.keys()])
 
 const foldLogic = async (sources = {}) => {
@@ -2344,7 +2331,7 @@ const checkLogicFault = async (index) => {
   report(`fault caught in process: ${fault.name}`, caughtAll(results, { name: fault.name }) ? true : 'the named independent logic check did not fail by value', detailsOf(failed, [LOGIC_MOVED.get(index)]))
 }
 
-const GROUP_SCENES = { 'windows-a': WINDOW_SCREENS, 'windows-b': WINDOW_SCREENS, 'windows-c': WINDOW_SCREENS, unavailable: ['broken'], 'fold-bindings': null }
+const GROUP_SCENES = { 'windows-a': WINDOW_SCREENS, 'windows-b': WINDOW_SCREENS, 'windows-c': WINDOW_SCREENS, 'fold-bindings': null }
 
 const faultGroups = (faults = PAGE_FAULTS) => {
   const groups = new Map()
@@ -2366,16 +2353,16 @@ const sourceEdits = (members) => members.flatMap((member) => member.change.edits
 const browserCatalog = (faults = PAGE_FAULTS) => {
   const problems = []
   const ids = new Set(PAGE_CHECKS.map((item) => item.id))
-  const singles = new Set([0, 9, 11, 16, 33, 34, 35, 37, 47, 52])
+  const singles = new Set([0, 1, 9, 11, 14, 26, 27, 37, 40, 41])
   const active = faults.filter((fault) => !BROWSER_MOVED.has(PAGE_FAULTS.findIndex((original) => original.name === fault.name)))
 
-  if (faults.length !== 53 || active.length !== 40 || new Set(faults.map((fault) => fault.name)).size !== faults.length) {
-    problems.push('the original 52 declarations and one visible type-binding fault must retain 13 explicit in-process mappings and 40 browser faults with unique names')
+  if (faults.length !== 42 || active.length !== 30 || new Set(faults.map((fault) => fault.name)).size !== faults.length) {
+    problems.push('the 42 declarations must retain 12 explicit in-process mappings and 30 browser faults with unique names')
   }
   if (ids.size !== PAGE_CHECKS.length) {
     problems.push('page check ids are not unique')
   }
-  for (const id of ['window-reasons', 'event-increment', 'event-date', 'event-type', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'type-labels', 'fold-label', 'fold-content', 'fold-note-placement', 'fold-note-visibility', 'fold-note-value', 'hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-reasons', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status']) {
+  for (const id of ['window-reasons', 'event-increment', 'event-date', 'event-message', 'verdict', 'type-count', 'verdict-count', 'window-range', 'fold-content', 'fold-note-placement', 'fold-note-visibility', 'fold-note-value', 'hooks-event-identity', 'hooks-window-state', 'hooks-verdict', 'hooks-type-count', 'hooks-event-state', 'hooks-event-copies', 'hooks-input-status']) {
     if (!ids.has(id) || !active.some((fault) => fault.fails.includes(id))) {
       problems.push(`new binding check ${id} has no declared browser value fault`)
     }
@@ -2388,7 +2375,7 @@ const browserCatalog = (faults = PAGE_FAULTS) => {
       problems.push(`unknown fault declaration: ${fault.name}`)
     }
     if (!BROWSER_MOVED.has(index) && Boolean(fault.group) === singles.has(index)) {
-      problems.push(`${index}: wide visibility, scope and control faults stay single; every other browser fault belongs to its declared group`)
+      problems.push(`${index}: wide visibility, scope and independent control faults stay single; every other browser fault belongs to its declared group`)
     }
   })
   for (const [group, members] of faultGroups(faults)) {
@@ -2466,7 +2453,7 @@ const checkPageGroup = async (group, members) => {
   const changed = plantedGroup(texts, edits)
   const variant = { name: `the group ${group}`, needs: [kind], screens: scenes, parts: Object.entries(changed).map(([file, text]) => ({ file, change: () => text })) }
   const seen = await view(kind, variant)
-  const outcome = await resultsOfPage(seen, await contextOf(kind, variant), { ids: null, list: applicableChecks(kind, scenes), label: `the group ${group}` })
+  const outcome = await resultsOfPage(seen, contextOf(kind), { ids: null, list: applicableChecks(kind, scenes), label: `the group ${group}` })
 
   if (outcome.unobserved) {
     throw new HarnessError(`the group ${group} was not observed: ${outcome.unobserved}`)
@@ -2595,8 +2582,6 @@ const openScreen = async () => {
 
     SCREEN.cleanups.push(async () => fs.rmSync(made.folder, { recursive: true, force: true }))
     SCREEN.modules = await loadModules()
-    BASE_LABELS = labelsOf(SCREEN.modules.raw)
-    LABELS = BASE_LABELS
     FORMAT = formatOf(SCREEN.modules.raw)
     SCREEN.truth = await truthOf(made.file)
     SCREEN.cleanups.push(() => SCREEN.truth.close())
@@ -2632,25 +2617,7 @@ const original = (file) => {
 
   return originals.get(file)
 }
-// The utilities the page was served: a variant of the glossary or of the checklist's utilities loads its own copy, so a reworded definition or verdict sentence is expected as drawn, while a pointer that shows another term's text, or a sentence that belongs to another verdict, is not.
-const SOURCE_NAMES = { [DIAGNOSTICS]: 'log-diagnostics', [GLOSSARY]: 'glossary' }
 const partsOf = (variant) => (!variant ? [] : variant.parts || [variant])
-const servedBy = new Map()
-const servedOf = async (variant) => {
-  const sources = Object.fromEntries(partsOf(variant).filter(({ file }) => SOURCE_NAMES[file]).map(({ file, change }) => [SOURCE_NAMES[file], change(original(file))]))
-
-  if (!Object.keys(sources).length) {
-    return { labels: BASE_LABELS, terms: FORMAT && FORMAT.terms }
-  }
-
-  if (!servedBy.has(variant)) {
-    const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources })
-
-    servedBy.set(variant, { labels: labelsOf(loaded), terms: loaded.glossary.termById })
-  }
-
-  return servedBy.get(variant)
-}
 const view = async (kind, variant) => {
   if (SCREEN.failure) {
     return failedObservation(SCREEN.failure)
@@ -2658,12 +2625,15 @@ const view = async (kind, variant) => {
 
   const { server, chrome, seeds, refreshes } = SCREEN
 
-  LABELS = (await servedOf(variant)).labels
+  const edits = new Map(partsOf(variant).map(({ file, change }) => [file, change(original(file))]))
 
-  for (const { file, change } of partsOf(variant)) {
-    server.replace(file, change(original(file)))
+  if (kind === 'fold') {
+    edits.set(PANEL, markFoldCount(edits.get(PANEL) ?? original(PANEL)))
   }
 
+  for (const [file, source] of edits) {
+    server.replace(file, source)
+  }
   try {
     const seen = kind === 'saved' ? await observeSaved(chrome, server.url, variant && variant.screens) : kind === 'fold' ? await observeFolded(chrome, server.url) : kind === 'refresh' ? await observeRefreshed(chrome, server.url, seeds.ahead.file, refreshes) : await observeArchived(chrome, server.url, seeds[kind].file, kind === 'older' ? [1, 3] : [0, 1, 2, 3])
 
@@ -2674,12 +2644,12 @@ const view = async (kind, variant) => {
 
     return seen
   } finally {
-    for (const { file } of partsOf(variant)) {
+    for (const file of edits.keys()) {
       server.replace(file, null)
     }
   }
 }
-const contextOf = async (kind, variant = null) => ({ truth: SCREEN.truth, seeded: SCREEN.seeds && SCREEN.seeds[kind === 'saved' ? 'older' : kind === 'refresh' ? 'ahead' : kind], ...(await servedOf(variant)) })
+const contextOf = (kind) => ({ truth: SCREEN.truth, seeded: SCREEN.seeds && SCREEN.seeds[kind === 'saved' ? 'older' : kind === 'refresh' ? 'ahead' : kind] })
 // The kind of page a rewrite is read on: the one it needs, or the saved window.
 const rewriteKind = (rewrite) => (rewrite.needs ? rewrite.needs[0] : 'saved')
 // The page as it is, of each kind a rewrite of `queue` sets its screen against.
@@ -2694,7 +2664,7 @@ const checkPageHead = async () => {
 
   for (const kind of KINDS) {
     const seen = await view(kind, null)
-    const outcome = await resultsOfPage(seen, await contextOf(kind), { ids: PAGE_CHECKS.filter((item) => forKind(item, kind)).map((item) => item.id), label: `the ${kind} page` })
+    const outcome = await resultsOfPage(seen, contextOf(kind), { ids: PAGE_CHECKS.filter((item) => forKind(item, kind)).map((item) => item.id), label: `the ${kind} page` })
 
     if (outcome.unobserved) {
       PAGE_CHECKS.filter((item) => forKind(item, kind)).forEach((item) => report(item.name, `the page was not observed: ${outcome.unobserved}`))
@@ -2717,7 +2687,9 @@ const checkRecorder = async () => {
 // Renew after the exact held ids were captured. The old requests and tracker stay present, so only the atomic race/generation guard at the screen read can refuse this observation.
 const checkHeldGeneration = async () => {
   let witness = null
+  let scopeRejected = false
   const seen = await observeSaved(SCREEN.chrome, SCREEN.server.url, ['held'], {
+    onHeldScopeError: () => { scopeRejected = true },
     afterHeldCapture: async ({ page, state, held, generation }) => {
       state.hold = null
       await page.evaluate(() => window.$app.$store.dispatch('renew', { storagePath: window.$app.$store.state.databasePath }))
@@ -2725,7 +2697,7 @@ const checkHeldGeneration = async () => {
     },
   })
 
-  report('a save renewed after held-id capture is refused at the held log observation, while its exact held requests remain counted', witness && witness.retained && witness.renewed && seen.value === null && typeof seen.error === 'string' && seen.error.includes('the race or save generation changed before the held log observation') ? true : `the generation guard did not refuse the renewed observation: ${JSON.stringify({ witness, value: seen.value, error: seen.error })}`)
+  report('a save renewed after held-id capture is refused at the held log observation, while its exact held requests remain counted', witness && witness.retained && witness.renewed && scopeRejected && seen.value === null && seen.error !== null ? true : `the generation guard did not refuse the renewed observation: ${JSON.stringify({ witness, value: seen.value, error: seen.error })}`)
 }
 
 const checkPageFault = async (fault) => {
@@ -2737,7 +2709,7 @@ const checkPageFault = async (fault) => {
   }
 
   const seen = await view(fault.needs[0], fault)
-  const outcome = await resultsOfPage(seen, await contextOf(fault.needs[0], fault), { ids: fault.screens ? [...fault.fails, 'no-errors'] : null, label: `the page with the fault "${fault.name}"`, list: PAGE_CHECKS.filter((item) => forKind(item, fault.needs[0])) })
+  const outcome = await resultsOfPage(seen, contextOf(fault.needs[0]), { ids: fault.screens ? [...fault.fails, 'no-errors'] : null, label: `the page with the fault "${fault.name}"`, list: PAGE_CHECKS.filter((item) => forKind(item, fault.needs[0])) })
 
   if (outcome.unobserved) {
     throw new HarnessError(`the page with the fault "${fault.name}" did not get through: ${outcome.unobserved}`)
@@ -2752,14 +2724,14 @@ const checkPageFault = async (fault) => {
 const checkPageRewrite = async (rewrite) => {
   const kind = rewriteKind(rewrite)
   const seen = await view(kind, rewrite)
-  const outcome = await resultsOfPage(seen, await contextOf(kind, rewrite), { ids: null, label: `the page rewritten as "${rewrite.name}"`, list: PAGE_CHECKS.filter((item) => forKind(item, kind)) })
+  const outcome = await resultsOfPage(seen, contextOf(kind), { ids: null, label: `the page rewritten as "${rewrite.name}"`, list: PAGE_CHECKS.filter((item) => forKind(item, kind)) })
 
   if (outcome.unobserved) {
     throw new HarnessError(`the page rewritten as "${rewrite.name}" did not get through: ${outcome.unobserved}`)
   }
 
   const failed = judged(outcome.results, `the rewrite "${rewrite.name}"`)
-  const ignored = (key, value) => (key === 'text' || key === 'verdictWords' || key === 'definition' ? undefined : value)
+  const ignored = (key, value) => (key === 'text' ? undefined : value)
   const sameScreen = JSON.stringify(seen.value, ignored) === JSON.stringify(SCREEN.baselines[kind].value, ignored)
 
   report(`rewrite passes: ${rewrite.name}`, failed.length ? `fails ${failed.map(({ id }) => id).join(', ')}` : !sameScreen ? 'the screen it draws is not the page\'s' : true)

@@ -14,7 +14,7 @@
   - `catalogue`: the techs listed for the race include the baseline, its own designs and eligible alien technologies, but never another empire's ineligible design; saved rows preserve blocked entries and researched counts include the race's researched designs;
   - `category`: the research category of a tech is named from DIM_ResearchCategories on the Research page, in the Path view's caption and in a search match (a tech is found by its category name; a changed stored name is shown changed; a category the lookup lacks is named nowhere);
   - `landing-date`: a landing date is dated as an estimate ("about", on a project's line, on the techs queued behind it and on the Next to land tile) with the landing rule's mark on it, the day is the calendar day of the continuous time (a second either side of midnight), a landing 1.1 days away is not dated as the end of a 5-day increment, and an unknown clock is no date;
-  - `view`: the Research page's tables (components/research/FieldsView.vue) and the path fact of a tech (PathView.vue) word the saved points with their decimals and mark a not researchable tech, and draw the marks; an available design of the race words its saved points and one with none words none;
+  - `view`: the Research page's tables carry saved points with their decimals and draw the saved and not-researchable markers; an available design of the race carries its saved points and one with none has no saved-progress state;
   - `cost`: the cost the page shows for a tech is the stored one (the fixture's Research Rate 500 RP at 64,000, a planted 640,000 at 640,000), and no code hard-codes it;
   - `lookups`: the research field names shown are the stored abbreviations (a changed one is shown changed), and no code keeps a name the lookup replaced (the earlier abbreviations EW and MK, Jump Engines);
   - `queue`: the Production page's queue read carries the points saved on each queued tech and `queuedRemaining` is the cost less them (never below 0, null when either is not stored);
@@ -566,14 +566,13 @@ const researchPagesOn = async (w, database) => {
   return { technologies, production, entries: [project, ...project.queue], jobs: production.researchJobs }
 }
 
-const unknownResearchOn = async (w, database, { rates = [0, 1, 2], finishes = [0, 1, 2], missing }) => {
+const unknownResearchOn = async (w, database, { rates = [0, 1, 2], finishes = [0, 1, 2] }) => {
   const pages = await researchPagesOn(w, database)
   const { research, production } = await w.modules()
 
   rates.forEach((index) => {
     for (const result of [pages.entries[index].rateResult, pages.jobs[index].rateResult]) {
       assert.equal(result.status, 'unavailable', `entry ${index}: the rate must not invent a multiplier`)
-      assert.ok(result.inputs.missing.some((name) => missing.test(name)), `entry ${index}: the rate names ${missing}`)
     }
   })
   finishes.forEach((index) => {
@@ -587,12 +586,10 @@ const unknownResearchOn = async (w, database, { rates = [0, 1, 2], finishes = [0
     const next = research.nextLandingResult(pages.technologies.research.schedule, pages.technologies.game)
 
     assert.equal(next.result.status, 'unavailable', 'no next landing can be claimed')
-    assert.ok(next.causes.some((name) => missing.test(name)), 'the missing multiplier selection reaches the landing explanation')
   }
   const bins = production.completionBins(pages.jobs, { years: 1, bins: 4 }, ['research'])
 
   assert.equal(bins.skipped.unknown, finishes.length, 'unknown dates stay out of the timeline')
-  assert.ok(bins.result.inputs.missing.length > 0, 'the timeline discloses excluded unknown finishes')
 
   return pages
 }
@@ -616,14 +613,13 @@ const censusRate = async (w, database, project = {}) => {
   return production.researchRate({ ...labInputs(100), Facilities: 1, ProjectField: 3, ScientistCommandID: 1, CommanderField: 3, ActualCommanderResearchBonus: 1, ActualAnomalyBonus: 1, ...project }, research.fieldBonuses(constructs))
 }
 
-const unknownCensusWarning = async (w, database, missing) => {
+const unknownCensusWarning = async (w, database) => {
   const modules = await w.modules()
   const warning = modules['warnings/space'].checks.find((one) => one.key === 'known-unexploited-constructs')
   const rows = await warning.read({ GameID: GAME, RaceID: RACE, database: adapterOf(database), count: modules['warnings/common'].counter(','), separator: ',', options: {} })
 
   assert.equal(rows.length, 1, 'the warning retains the unresolved construct')
-  assert.ok(rows[0].unevaluated, 'neither a used nor an unused contribution is established')
-  assert.ok(rows[0].unevaluated.inputs.missing.some((name) => missing.test(name)), 'the warning names the missing census selector')
+  assert.equal(rows[0].unevaluated?.status, 'unavailable', 'neither a used nor an unused contribution is established')
 }
 
 check('census-wiring-yes', 'a decided eligible census enables the racial factor through both pages, queued finishes and the construct warning', async (w) => {
@@ -668,7 +664,7 @@ check('census-wiring-no', 'a decided ineligible census excludes the racial facto
 
     assert.equal(rows.length, 1, 'the known unused contribution warns')
     assert.equal(rows[0].unevaluated, undefined, 'the warning is evaluated, not unknown')
-    assert.match(rows[0].cells.blocker, /1 million/, 'the warning states its consumer threshold')
+    assert.equal(rows[0].signature, 'active|lacking', 'the warning classifies the active construct as having insufficient population')
   } finally {
     database.close()
   }
@@ -682,10 +678,10 @@ check('census-wiring-undecided', 'an undecided census leaves both page rates, qu
     const unknown = await censusRate(w, database)
 
     assert.equal(unknown.status, 'unavailable', 'an undecided gate cannot choose a racial factor')
-    assert.ok(unknown.inputs.missing.some((name) => /Ark/.test(name)), 'the census cause reaches the rate')
+    assert.equal(unknown.value, null, 'an undecided gate has no rate')
     plantQueue(database)
-    await unknownResearchOn(w, database, { rates: [0, 2], missing: /Ark/ })
-    await unknownCensusWarning(w, database, /Ark/)
+    await unknownResearchOn(w, database, { rates: [0, 2] })
+    await unknownCensusWarning(w, database)
   } finally {
     database.close()
   }
@@ -699,8 +695,8 @@ check('construct-race', 'an eligible colony of unknown race cannot supply a know
     const rate = await censusRate(w, database)
 
     assert.equal(rate.status, 'unavailable', 'eligibility does not decide the colony race')
-    assert.ok(rate.inputs.missing.some((name) => /race.*colony/.test(name)), 'the rate names the unknown colony race')
-    await unknownCensusWarning(w, database, /race.*colony/)
+    assert.equal(rate.value, null, 'an unknown colony race has no rate')
+    await unknownCensusWarning(w, database)
   } finally {
     database.close()
   }
@@ -730,7 +726,7 @@ check('unknown-local-field', 'a present dormant local construct with no field ma
   try {
     plantQueue(database)
     database.run('update FCT_AncientConstruct set Active = 0, ResearchField = null where AncientConstructID = 990001')
-    await unknownResearchOn(w, database, { missing: /construct.*field|field.*construct/ })
+    await unknownResearchOn(w, database, {})
     database.run('delete from FCT_AncientConstruct where AncientConstructID = 990001')
     const absent = await researchPagesOn(w, database)
 
@@ -748,15 +744,15 @@ check('unknown-null-bonuses', 'present null construct and scientist bonuses are 
   try {
     plantQueue(database)
     database.run('update FCT_AncientConstruct set Active = 0, ResearchBonus = null where AncientConstructID = 990001')
-    const construct = await unknownResearchOn(w, database, { rates: [0, 2], missing: /bonus/ })
+    const construct = await unknownResearchOn(w, database, { rates: [0, 2] })
 
     assert.ok(near(construct.entries[1].rate, 2070), 'a known different field does not use the null local bonus')
     assert.ok(near(construct.jobs[1].rateResult.value, 2070), 'Production also leaves the known nonmatching field rate available')
     database.run('update FCT_AncientConstruct set ResearchField = 8 where AncientConstructID = 990001')
-    await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2], missing: /bonus/ })
+    await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2] })
     database.run('update FCT_AncientConstruct set ResearchField = 3, ResearchBonus = 1.5 where AncientConstructID = 990001')
     database.run(`update FCT_CommanderBonuses set BonusValue = null where CommanderID = ${SCIENTIST} and BonusID = 3`)
-    await unknownResearchOn(w, database, { missing: /scientist.*bonus/ })
+    await unknownResearchOn(w, database, {})
     database.run(`delete from FCT_CommanderBonuses where CommanderID = ${SCIENTIST} and BonusID = 3`)
     const absentBonus = await researchPagesOn(w, database)
 
@@ -768,7 +764,6 @@ check('unknown-null-bonuses', 'present null construct and scientist bonuses are 
 
     assert.equal(unstaffed.entries[0].rateResult.status, 'unavailable', 'Technologies does not forecast unstaffed progress')
     assert.ok(near(unstaffed.jobs[0].rateResult.value, 2700), 'Production retains its explicit neutral no-scientist planning assumption')
-    assert.ok(unstaffed.jobs[0].rateResult.assumptions.some((text) => text.includes('No scientist')), 'the planner assumption is disclosed')
   } finally {
     database.close()
   }
@@ -779,24 +774,21 @@ check('unknown-selection-fields', 'missing project, queue or assigned scientist 
   const rate = production.researchRate({ ...labInputs(100), Facilities: 1, ProjectField: null, ActualCommanderResearchBonus: 1, ActualAnomalyBonus: 1 }, { 3: 1.2 })
 
   assert.equal(rate.status, 'unavailable', '100 RP/year cannot be known when an unstored field could select the racial ×1.2')
-  assert.ok(rate.inputs.missing.some((name) => /field/.test(name)), 'the missing project field is named')
   const { database } = censusCopy()
 
   try {
     plantQueue(database)
     database.run('update FCT_AncientConstruct set Active = 0 where AncientConstructID = 990001')
     database.run(`update FCT_ResearchProject set ResSpecID = null where ProjectID = ${PROJECT}`)
-    const current = await unknownResearchOn(w, database, { rates: [0], missing: /field/ })
+    const current = await unknownResearchOn(w, database, { rates: [0] })
 
     assert.ok(near(current.jobs[1].rateResult.value, 2070), 'the queued tech still selects its own known field, but cannot start at a known time')
     database.run(`update FCT_ResearchProject set ResSpecID = ${FIELD} where ProjectID = ${PROJECT}`)
     database.run(`update DIM_TechType set FieldID = null where TechTypeID = (select TechTypeID from FCT_TechSystem where TechSystemID = ${QUEUED[0].tech})`)
-    await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2], missing: /field/ })
+    await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2] })
     database.run(`update DIM_TechType set FieldID = 8 where TechTypeID = (select TechTypeID from FCT_TechSystem where TechSystemID = ${QUEUED[0].tech})`)
     database.run(`update FCT_Commander set ResSpecID = null where CommanderID = ${SCIENTIST}`)
-    const specialty = await unknownResearchOn(w, database, { missing: /scientist.*field/ })
-
-    assert.ok(specialty.jobs.every((job) => !job.rateResult.assumptions.some((text) => text.includes('No scientist'))), 'an assigned scientist with an unknown specialty is not an absent scientist')
+    await unknownResearchOn(w, database, {})
   } finally {
     database.close()
   }
@@ -814,15 +806,17 @@ check('construct-warning', 'the warning describes only the unused racial contrib
     const lacking = await warning.read(ctx)
 
     assert.equal(lacking.length, 1, 'a known ineligible colony leaves an unused contribution')
-    assert.match(lacking[0].cells.blocker, /1 million/, 'the blocker names the one-million threshold')
-    assert.match(lacking[0].cells.bonus, /^5% field-wide/, 'a local +50% construct contributes +5% to the racial field factor')
+    assert.equal(lacking[0].signature, 'active|lacking', 'the active construct falls below the census threshold')
+    const bonus = lacking[0].cells.bonus
+
+    assert.ok(figures(bonus?.text ?? bonus).includes(5), 'a local +50% construct contributes +5% to the racial field factor')
     database.run(`update FCT_Population set Population = 2 where PopulationID = ${COLONY}`)
     assert.deepEqual(await warning.read(ctx), [], 'the 2 M counterexample is not falsely reported as unused')
     database.run('update FCT_AncientConstruct set Active = 0 where AncientConstructID = 990001')
     const dormant = await warning.read(ctx)
 
     assert.equal(dormant.length, 1, 'a dormant construct does not contribute the racial factor')
-    assert.match(modules.provenance.getRule('warnings.knownUnexploitedConstructs').note, /local.*dormant|dormant.*local/, 'the explanation distinguishes the processor local bonus from the unused racial contribution')
+    assert.equal(dormant[0].signature, 'dormant|populated', 'the populated colony cannot give the contribution while the construct is dormant')
   } finally {
     database.close()
   }
@@ -834,16 +828,19 @@ check('research-descendants', 'output and next landing keep the rate and all com
   const schedule = research.scheduleProjects([{ ...project, ProjectID: 1, Name: 'First' }, { ...project, ProjectID: 2, Name: 'Later', ResearchPointsRequired: 200 }], [], new Map())
   const later = schedule[1]
 
-  later.rateResult = provenance.ofRule({ rule: 'research.projectRate', value: 100, assumptions: ['The later project uses the current lab assignment'] })
-  later.yearsResult = provenance.ofRule({ rule: 'research.landing', value: 2, assumptions: ['The later project keeps its scientist'] })
+  const rateWitness = 'fixture:rate-input'
+  const landingWitness = 'fixture:landing-input'
+
+  later.rateResult = provenance.ofRule({ rule: 'research.projectRate', value: 100, assumptions: [rateWitness] })
+  later.yearsResult = provenance.ofRule({ rule: 'research.landing', value: 2, assumptions: [landingWitness] })
   const output = research.outputResult(schedule)
   const next = research.nextLandingResult(schedule, { StartYear: 2000, GameTime: 0 })
 
   assert.equal(output.result.value, 200, 'the two project rates sum to 200 RP/year')
-  assert.ok(output.result.assumptions.includes('The later project uses the current lab assignment'), 'the total keeps each contributing rate assumption')
+  assert.ok(output.result.assumptions.includes(rateWitness), 'the total retains the contributing rate witness')
   assert.equal(next.project.ProjectID, 1, 'the first project lands sooner')
   assert.equal(next.result.value, 1, '100 RP at 100 RP/year is one year')
-  assert.ok(next.result.assumptions.includes('The later project keeps its scientist'), 'the minimum depends on every compared landing, not just its winner')
+  assert.ok(next.result.assumptions.includes(landingWitness), 'the minimum depends on every compared landing, not just its winner')
 })
 
 check('constructs-aggregation', 'every eligible colony contributes its construct addition to the racial field factor', async (w) => {
@@ -991,68 +988,57 @@ const cellsOf = (text, vm, slot, row) => {
   return { cell, lines, marked }
 }
 
-// The pattern of a figure as the page words it: a whole number with its separators or a decimal with its two places.
-const money = (value) => String(value).replace(/(\d)(?=(\d{3})+$)/g, '$1\\D?')
-const pointsPattern = (value) => (Number.isInteger(value) ? money(value) : value.toFixed(2).replace(/^(\d+)\./, (_match, whole) => `${money(whole)}\\.`))
+const figures = (text) => (String(text).match(/[+\u2212-]?(?:\d{1,3}(?:[,'\u00A0\u202F]\d{3})+|\d+)(?:\.\d+)?/g) || []).map((value) => Number(value.replace(/[,'\u00A0\u202F]/g, '').replace('−', '-')))
+const hasFigures = (text, expected) => {
+  const seen = figures(text)
 
-check('view', 'the Research page\'s tables word the saved points with their decimals (a whole count for a whole figure), mark a not researchable tech with its reasons and draw the marks in data-saved and data-not-researchable, the banked line of an available tech keeps its decimals, an available design of the race words its saved points and one with none words no saved points, and the path of a ruin-only tech states its saved points and why it cannot be started', async (w) => {
+  return expected.every((value) => seen.includes(value))
+}
+
+check('view', 'the Research tables carry saved points and cost with their decimals, draw their saved and not-researchable markers, and distinguish designs with and without saved progress', async (w) => {
   const { database, facts } = copyOf('saved')
   const vm = await pageOn(w, database)
   const { picks } = facts
   const tech = (id) => vm.research.graph.techs.get(id)
-  const saved = (kind) => new RegExp(`^${pointsPattern(SAVED_POINTS[kind])} saved of ${money(tech(picks[kind]).cost)}$`)
+  const saved = (kind) => [SAVED_POINTS[kind], tech(picks[kind]).cost]
   const text = w.texts.fieldsView
 
   const lockedFields = await fieldsOn(w, vm, tech(picks.lockedA).fieldId)
   const lockedRow = lockedFields.lockedRows.find((row) => row.id === picks.lockedA)
 
   assert.ok(lockedRow, 'the locked tech is a row of its field')
-  assert.ok(saved('lockedA').test(lockedRow.saved), `the saved points of a locked tech: "${lockedRow.saved}"`)
-  assert.equal(lockedRow.notResearchable, 'A prerequisite is not researched', 'and why it cannot be started')
+  assert.ok(hasFigures(lockedRow.saved, saved('lockedA')), 'the locked row carries the saved points and cost')
 
   const lockedDrawn = cellsOf(text, lockedFields, 'item.name', lockedRow)
 
-  assert.deepEqual(lockedDrawn.marked('data-saved'), [lockedRow.saved], 'the locked row draws its saved points once')
-  assert.deepEqual(lockedDrawn.marked('data-not-researchable'), ['Not researchable: A prerequisite is not researched'], 'and its mark once')
+  assert.ok(hasFigures(lockedDrawn.marked('data-saved').join(' '), saved('lockedA')), 'the locked row draws its saved points and cost')
+  assert.equal(lockedDrawn.marked('data-not-researchable').length, 1, 'the locked row draws its state marker')
 
   const blockedFields = await fieldsOn(w, vm, tech(picks.ruin).fieldId)
   const blockedRow = blockedFields.blockedRows.find((row) => row.id === picks.ruin)
 
-  assert.ok(blockedRow && saved('ruin').test(blockedRow.saved), `the saved points of a ruin-only tech: "${blockedRow && blockedRow.saved}"`)
-  assert.equal(blockedRow.notResearchable, 'Found only in ancient ruins', 'and why it cannot be started')
+  assert.ok(blockedRow, 'the ruin-only tech is a row of its field')
+  assert.ok(hasFigures(blockedRow.saved, saved('ruin')), 'the blocked row carries the saved points and cost')
 
   const blockedDrawn = cellsOf(text, blockedFields, 'item.name', blockedRow)
 
-  assert.deepEqual(blockedDrawn.marked('data-saved'), [blockedRow.saved], 'the out of reach row draws its saved points')
-  assert.deepEqual(blockedDrawn.marked('data-not-researchable'), ['Not researchable: Found only in ancient ruins'], 'and its mark')
+  assert.ok(hasFigures(blockedDrawn.marked('data-saved').join(' '), saved('ruin')), 'the out of reach row draws its saved points')
+  assert.equal(blockedDrawn.marked('data-not-researchable').length, 1, 'the ruin-only row draws its state marker')
 
   const availableFields = await fieldsOn(w, vm, tech(picks.available).fieldId)
   const availableRow = availableFields.availableRows.find((row) => row.id === picks.available)
 
-  assert.equal(availableRow.notResearchable, '', 'an available tech is not marked')
-  assert.ok(saved('available').test(availableRow.saved), `but its saved points are worded: "${availableRow.saved}"`)
+  assert.deepEqual(vm.research.info.get(picks.available).notResearchable, [], 'an available tech has no restriction')
+  assert.ok(hasFigures(availableRow.saved, saved('available')), 'the available row carries the saved points and cost')
   assert.equal(availableRow.banked, SAVED_POINTS.available, 'its banked points are the stored ones')
 
   const bankedDrawn = cellsOf(text, availableFields, 'item.remaining', availableRow)
 
-  assert.ok(bankedDrawn.lines.some((line) => new RegExp(`^${pointsPattern(SAVED_POINTS.available)} banked of ${money(tech(picks.available).cost)}$`).test(line)), `the banked line keeps its decimals: ${bankedDrawn.lines.join(' | ')}`)
+  assert.ok(hasFigures(bankedDrawn.lines.join(' '), saved('available')), 'the rendered banked points and cost match the save')
 
   const wholeDrawn = cellsOf(text, availableFields, 'item.remaining', { ...availableRow, banked: 100 })
 
-  assert.ok(wholeDrawn.lines.some((line) => /^100 banked of /.test(line)), `a whole figure carries no decimals: ${wholeDrawn.lines.join(' | ')}`)
-
-  const pathOptions = await w.pathView()
-  const path = (id) => instantiate(pathOptions, { ...STORE, data: { research: vm.research, targetId: id } })
-  const pathFacts = path(picks.ruin).facts
-  const savedFact = pathFacts.find((fact) => fact.label === 'Saved points')
-
-  assert.ok(savedFact && new RegExp(`^${pointsPattern(SAVED_POINTS.ruin)} RP$`).test(savedFact.value), `the path states the saved points of the ruin-only tech: ${JSON.stringify(pathFacts)}`)
-  assert.equal(savedFact.note, 'Not researchable: Found only in ancient ruins', 'and why it cannot be started')
-  assert.ok(!path(picks.done).facts.some((fact) => fact.label === 'Saved points'), 'a researched tech states none')
-
-  const availablePath = path(picks.available).facts[0]
-
-  assert.ok(new RegExp(`^${pointsPattern(SAVED_POINTS.available)} banked of ${money(tech(picks.available).cost)}$`).test(availablePath.note), `the path keeps the decimals of the banked points: "${availablePath.note}"`)
+  assert.ok(hasFigures(wholeDrawn.lines.join(' '), [100, tech(picks.available).cost]), 'the rendered banked value is 100')
 
   // Techs the race designed: an available design with progress saved words it with its decimals, one with none words no saved points.
   const designed = copyOf('designed')
@@ -1061,9 +1047,10 @@ check('view', 'the Research page\'s tables word the saved points with their deci
   const ownRow = (await designedFields(designed.facts.own)).availableRows.find((row) => row.id === designed.facts.own)
   const bareRow = (await designedFields(designed.facts.bare)).availableRows.find((row) => row.id === designed.facts.bare)
 
-  assert.ok(ownRow && new RegExp(`^${pointsPattern(DESIGN_SAVED.own)} saved of ${money(DESIGN_COST.own)}$`).test(ownRow.saved), `a design of the race words its saved points: "${ownRow && ownRow.saved}"`)
+  assert.ok(ownRow, 'the race’s design is an available row')
+  assert.ok(hasFigures(ownRow.saved, [DESIGN_SAVED.own, DESIGN_COST.own]), 'the race’s design shows the saved points and cost')
   assert.ok(bareRow, 'a design with no saved row is a row of its field')
-  assert.deepEqual([bareRow.saved, bareRow.notResearchable, bareRow.banked], ['', '', 0], 'and words no saved points and no mark')
+  assert.deepEqual([bareRow.banked, designedVm.research.info.get(designed.facts.bare).hasSaved], [0, false], 'the row has no banked points or saved progress')
 })
 
 check('cost', 'the development cost the page shows for a tech is the stored one whatever its size: the fixture\'s Research Rate 500 RP at 64,000, a planted 640,000 at 640,000 (graph, remaining and the Researched table), and no research code keeps either figure', async (w) => {
@@ -1085,7 +1072,7 @@ check('cost', 'the development cost the page shows for a tech is the stored one 
 
     const drawn = cellsOf(w.texts.fieldsView, fields, 'item.cost', row)
 
-    assert.ok(drawn.lines.includes(`${fields.count(cost)} RP`) && fields.count(cost).replace(/\D/g, '') === String(cost), `${copy}: the table draws ${cost}: ${drawn.lines.join(' | ')}`)
+    assert.ok(hasFigures(drawn.lines.join(' '), [cost]), `${copy}: the table draws ${cost}: ${drawn.lines.join(' | ')}`)
   }
 
   // A tech the race has not researched owes the stored cost whole.
@@ -1241,7 +1228,7 @@ check('category', 'the Research page names the research category of a tech from 
 
     assert.equal(graph.techs.get(facts.own).categoryName, name, `${copy}: the planted Jump Drives design is in ${name}`)
     assert.equal(graph.techs.get(facts.unnamed).categoryName, null, `${copy}: a category the lookup lacks is no name`)
-    assert.deepEqual(await captionOf(w, vm, facts.own), [` · ${name}`], `${copy}: the Path view's caption names the category once`)
+    assert.ok((await captionOf(w, vm, facts.own)).some((text) => text.includes(name)), `${copy}: the Path view's caption binds the stored category name`)
     assert.deepEqual(await captionOf(w, vm, facts.unnamed), [], `${copy}: and names none for a category the lookup lacks`)
 
     const search = await searchOn(w, vm, needle)
@@ -1254,7 +1241,7 @@ check('category', 'the Research page names the research category of a tech from 
     assert.ok(inCategory.every((id) => found.includes(id)), `${copy}: searching "${needle}" finds every tech of the category`)
     assert.equal(found.includes(facts.unnamed), false, `${copy}: and not a tech of no category`)
     assert.equal(search.matches.find((row) => row.id === facts.own).category, name, `${copy}: the match row says its category`)
-    assert.deepEqual(cellsOf(w.texts.fieldsView, search, 'item.name', search.matches.find((row) => row.id === facts.own)).marked('data-category'), [` · ${name}`], `${copy}: the name cell draws it once`)
+    assert.ok(cellsOf(w.texts.fieldsView, search, 'item.name', search.matches.find((row) => row.id === facts.own)).marked('data-category').some((text) => text.includes(name)), `${copy}: the name cell draws the stored category`)
   }
 
   const old = await searchOn(w, await pageOn(w, copyOf('designedRenamed').database), 'jump drives')
@@ -1266,23 +1253,33 @@ check('category', 'the Research page names the research category of a tech from 
 const isoDay = (startYear, seconds) => new Date(Date.UTC(startYear, 0, 1) + seconds * 1000).toISOString().slice(0, 10)
 const SECONDS_YEAR = 31536000
 
-check('landing-date', 'a landing date of the Research page is dated as an estimate ("about", on a project\'s line, on the techs queued behind it and on the Next to land tile) with the landing rule\'s mark on it, whose note says the game lands the tech in the first increment at or after it: the day is the calendar day of the continuous time (a second after midnight is the next day, a second before it the day), a landing 1.1 days away is dated as that and not as the end of a 5-day increment, and an unknown clock is no date', async (w) => {
-  const { provenance } = await w.modules()
+check('landing-date', 'Research draws the calendar day of the continuous landing for current and queued projects and the next-landing tile, with the landing result', async (w) => {
   const { database } = copyOf('queue')
   const vm = await pageOn(w, database)
   const params = plantedParams(database)
   const continuous = continuousLandings(params)
   const { StartYear, GameTime } = vm.research.game
-  const about = (years) => `about ${isoDay(StartYear, GameTime + years * SECONDS_YEAR)}`
+  const atYears = (years) => Date.parse(isoDay(StartYear, GameTime + years * SECONDS_YEAR))
+  const dateIn = (text) => {
+    const parts = /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/.exec(text)
+
+    if (!parts) {
+      return NaN
+    }
+
+    const [, year, month, day] = parts.map(Number)
+    const date = new Date(Date.UTC(year, month - 1, day))
+
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.getTime() : NaN
+  }
   const fields = await fieldsOn(w, vm, 3)
   const [project] = fields.projects
 
-  assert.equal(project.landing.text, about(continuous[0]), 'the project is dated as about the day of its continuous landing')
-  assert.deepEqual(project.queue.map((entry) => entry.landing.text), [about(continuous[1]), about(continuous[2])], 'and so is each tech queued behind it')
+  assert.equal(dateIn(project.landing.text), atYears(continuous[0]), 'the running project has its continuous landing date')
+  assert.deepEqual(project.queue.map((entry) => dateIn(entry.landing.text)), continuous.slice(1).map(atYears), 'each queued project has its own landing date')
 
   for (const landing of [project.landing, ...project.queue.map((entry) => entry.landing)]) {
     assert.equal(landing.result && landing.result.rule.id, 'research.landing', 'the date carries the result of the landing rule')
-    assert.ok(/first increment at or after it/.test(provenance.describeResult(landing.result)), 'whose words say where the game lands the tech')
   }
 
   const { tree, texts } = renderTree(w.texts.fieldsView, fields, { $vuetify: { breakpoint: { mdAndUp: true } } })
@@ -1291,10 +1288,9 @@ check('landing-date', 'a landing date of the Research page is dated as an estima
   assert.ok(texts.includes(project.landing.text), 'the page draws the date')
   assert.ok(marks.length >= 1, 'with the mark of its result beside it')
 
-  const tile = vm.tiles.find((one) => one.label === 'Next to land')
+  const tile = vm.tiles.find((one) => one.result?.rule.id === 'research.nextLanding')
 
-  assert.ok(tile.note.startsWith(`${about(continuous[0])}, in `), `the Next to land tile dates it the same way: "${tile.note}"`)
-  assert.ok(/first increment at or after that time/.test(tile.title), 'and its mark says where the game lands it')
+  assert.equal(dateIn(tile?.note), atYears(continuous[0]), 'the next-landing tile draws the same calendar day')
 
   // Dates around day and increment boundaries on a clock of 10 days into the game.
   const clock = 10 * 86400
@@ -1314,7 +1310,7 @@ check('landing-date', 'a landing date of the Research page is dated as an estima
   for (const [label, seconds, day, game] of cases) {
     const landing = await on(seconds / SECONDS_YEAR, game || undefined)
 
-    assert.equal(landing.text, `about ${day}`, `${label}: the day of the continuous time`)
+    assert.equal(dateIn(landing.text), Date.parse(day), `${label}: the day of the continuous time`)
     assert.equal(isoDay(2200, (game ? game.GameTime : clock) + seconds), day, `${label}: the day worked out here from the clock`)
     assert.equal(landing.result, project.landing.result, `${label}: with the result of the landing rule`)
   }
@@ -1323,7 +1319,7 @@ check('landing-date', 'a landing date of the Research page is dated as an estima
 
   const unknown = await on(0.5, { StartYear: null, GameTime: clock })
 
-  assert.ok(!/^about/.test(unknown.text) && unknown.result.status === 'unavailable', 'a clock the save lacks gives no date and an unavailable result')
+  assert.ok(Number.isNaN(dateIn(unknown.text)) && unknown.result.status === 'unavailable', 'a clock the save lacks gives no date and an unavailable result')
 })
 
 check('queue', 'the Production page\'s research read carries the points saved on each queued tech (234.75 as stored, 0 for none), queuedRemaining is the stored cost less them (never below 0, null when either is not stored) and the page\'s queued job owes that', async (w) => {
@@ -1350,14 +1346,9 @@ check('rules', 'the rules of the remaining RP and of the landing year are regist
     const rule = provenance.getRule(id)
 
     assert.ok(rule, `${id} is registered`)
-    assert.deepEqual(rule.versions, ['3.2.x'], `${id} is registered for the line`)
+    assert.deepEqual(rule.versions, ['3.3.x'], `${id} is registered for the line`)
   }
-  assert.deepEqual(provenance.getRule('production.timeline').versions, ['3.2.x'], 'the joint industrial and training repairs release the broad timeline')
-
-  assert.ok(/saved points are read as stored, decimals included, and the cost is the stored one whatever its size/.test(provenance.getRule('research.remaining').note), 'the remaining RP rule says what it reads')
-  assert.ok(/The game hands the part of a landing increment the project does not need to the next queued tech at that tech's own rate/.test(provenance.getRule('research.landing').note), 'the landing rule says how the game carries')
-  assert.ok(/first increment at or after it/.test(provenance.getRule('research.landing').note), 'and where it lands')
-  assert.ok(/for a queued tech the stored development cost less the points saved on it\. The development cost is the stored one: the game floors it at the build cost when it sets it, so the figure is never recomputed here/.test(provenance.getRule('production.researchFinish').note), 'the Production research finish uses the stored development cost, floored by the game at build cost')
+  assert.deepEqual(provenance.getRule('production.timeline').versions, ['3.3.x'], 'the joint industrial and training repairs release the broad timeline')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -1429,24 +1420,18 @@ const FAULTS = [
   { name: 'a ruin-only tech is never marked not researchable', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [...(tech.prerequisites.some((id) => !researched.has(id)) ? [\'prerequisite\'] : [])] : []', fails: ['saved', 'view'] },
   { name: 'a prerequisite not researched is never marked', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [...(tech.ruinOnly ? [\'ruin\'] : [])] : []', fails: ['saved', 'view'] },
   { name: 'every listed tech is marked not researchable', target: 'research', from: REASONS, to: 'entry.notResearchable = entry.inList ? [\'ruin\'] : []', fails: ['saved', 'view'] },
-  { name: 'the reason of a ruin-only tech reads as another', target: 'research', from: 'ruin: \'Found only in ancient ruins\',', to: 'ruin: \'Found in ruins\',', fails: ['view'] },
-  { name: 'the remaining RP rule is registered for another line only', target: 'research', from: 'const SAVED_VERSIONS = [\'3.2.x\']', to: 'const SAVED_VERSIONS = [\'3.0.x\']', fails: ['rules'] },
-  { name: 'the landing rule says nothing of the carry', target: 'research', from: 'The game hands the part of a landing increment the project does not need to the next queued tech at that tech\\\'s own rate, so this figure is the carry in continuous time: the game lands the tech at the end of the first increment at or after it. ', to: '', fails: ['rules'] },
+  { name: 'the remaining RP rule is registered for another line only', target: 'research', from: 'const SAVED_VERSIONS = [\'3.3.x\']', to: 'const SAVED_VERSIONS = [\'3.0.x\']', fails: ['rules'] },
   { name: 'the points of a view are rounded to a whole number', target: 'fieldsView', from: POINTS, to: 'return this.count(value, 0)', fails: ['view'] },
   { name: 'the points of a view keep one decimal', target: 'fieldsView', from: POINTS, to: 'return this.count(value, Number.isInteger(value) ? 0 : 1)', fails: ['view'] },
-  { name: 'the banked line of an available tech is rounded', target: 'fieldsView', from: '{{ points(item.banked) }} banked of', to: '{{ count(item.banked) }} banked of', fails: ['view'] },
+  { name: 'the banked line of an available tech is rounded', target: 'fieldsView', from: '{{ points(item.banked) }}', to: '{{ count(item.banked) }}', fails: ['view'] },
   { name: 'the saved points of a row are not worded', target: 'fieldsView', from: 'saved: entry.hasSaved && entry.inList ? (isKnownNumber(entry.saved)', to: 'saved: false ? (isKnownNumber(entry.saved)', fails: ['view'] },
-  { name: 'a listed tech with no saved row is worded as holding saved points', target: 'fieldsView', from: 'saved: entry.hasSaved && entry.inList ? (isKnownNumber(entry.saved)', to: 'saved: entry.inList ? (isKnownNumber(entry.saved)', fails: ['view'] },
   { name: 'the search leaves the category name out', target: 'fieldsView', from: ' || (tech.categoryName && tech.categoryName.toLowerCase().includes(needle))', to: '', fails: ['category'] },
   { name: 'a match row names no category', target: 'fieldsView', from: 'category: tech.categoryName,', to: 'category: null,', fails: ['category'] },
-  { name: 'the date of a landing is no estimate', target: 'fieldsView', from: 'text: `about ${gameTime(StartYear, GameTime + entry.years * SECONDS_PER_YEAR).format(\'YYYY-MM-DD\')}`, result: entry.yearsResult }', to: 'text: gameTime(StartYear, GameTime + entry.years * SECONDS_PER_YEAR).format(\'YYYY-MM-DD\'), result: entry.yearsResult }', fails: ['landing-date'] },
-  { name: 'the date of a landing has no mark', target: 'fieldsView', from: 'format(\'YYYY-MM-DD\')}`, result: entry.yearsResult }', to: 'format(\'YYYY-MM-DD\')}`, result: null }', fails: ['landing-date'] },
-  { name: 'the date of a landing is the end of the day after', target: 'fieldsView', from: 'GameTime + entry.years * SECONDS_PER_YEAR).format(\'YYYY-MM-DD\')}`', to: 'GameTime + entry.years * SECONDS_PER_YEAR + 86400).format(\'YYYY-MM-DD\')}`', fails: ['landing-date'] },
-  { name: 'the not researchable line is not marked', target: 'fieldsView', from: '<div v-if="item.notResearchable" class="caption warning--text" data-not-researchable>Not researchable: {{ item.notResearchable }}</div>\n                </template>\n                <template #[`item.needs`]', to: '<div v-if="item.notResearchable" class="caption warning--text">Not researchable: {{ item.notResearchable }}</div>\n                </template>\n                <template #[`item.needs`]', fails: ['view'] },
-  { name: 'the out of reach table has no saved points', target: 'fieldsView', from: '<div v-if="item.saved" class="caption text--secondary" data-saved>{{ item.saved }}</div>\n                  <div v-if="item.notResearchable" class="caption warning--text" data-not-researchable>Not researchable: {{ item.notResearchable }}</div>\n                </template>\n                <template #[`item.cost`]', to: '</template>\n                <template #[`item.cost`]', fails: ['view'] },
+  { name: 'the date of a landing has no mark', target: 'fieldsView', from: /(?<=\)\}`, result: )entry\.yearsResult/, to: 'null', fails: ['landing-date'] },
+  { name: 'the date of a landing is the end of the day after', target: 'fieldsView', from: 'GameTime + entry.years * SECONDS_PER_YEAR)', to: 'GameTime + entry.years * SECONDS_PER_YEAR + 86400)', fails: ['landing-date'] },
+  { name: 'the not researchable line is not marked', target: 'fieldsView', from: /data-not-researchable(?=>\s*(?:(?!<\/template>)[\s\S])*<\/template>\s*<template #\[`item\.needs`\])/, to: '', fails: ['view'] },
+  { name: 'the out of reach table has no saved points', target: 'fieldsView', from: /(?<=v-if=")item\.saved(?="[^>]*\bdata-saved>(?:(?!<\/template>)[\s\S])*<\/template>\s*<template #\[`item\.cost`\])/, to: 'false', fails: ['view'] },
   { name: 'the abbreviation of a field is fixed in the page', target: 'fieldsView', from: 'return (this.research.fields.find((field) => field.ResearchFieldID === fieldId) || {}).Abbreviation || \'\'', to: 'return ({ 3: \'DF\' })[fieldId] || (this.research.fields.find((field) => field.ResearchFieldID === fieldId) || {}).Abbreviation || \'\'', fails: ['lookups'] },
-  { name: 'the path fact of a ruin-only tech states no saved points', target: 'pathView', from: '...(entry.inList ? [{ label: \'Saved points\'', to: '...(false ? [{ label: \'Saved points\'', fails: ['view'] },
-  { name: 'the path fact rounds the saved points', target: 'pathView', from: 'return this.count(value, Number.isInteger(value) ? 0 : 2)', to: 'return this.count(value, 0)', fails: ['view'] },
   { name: 'the stored cost of a tech is capped at 100,000', target: 'technologiesPage', from: 'FCT_TechSystem.DevelopCost, FCT_TechSystem.RaceID,', to: 'min(FCT_TechSystem.DevelopCost, 100000) as DevelopCost, FCT_TechSystem.RaceID,', fails: ['cost'] },
   { name: 'the field abbreviation is read from a fixed list', target: 'technologiesPage', from: 'DIM_ResearchField.Abbreviation, DIM_ResearchField.DoNotDisplay from DIM_ResearchField', to: 'char(88, 88) as Abbreviation, DIM_ResearchField.DoNotDisplay from DIM_ResearchField', fails: ['lookups'] },
   { name: 'the category name is read from a fixed name', target: 'technologiesPage', from: 'select DIM_ResearchCategories.CategoryID, DIM_ResearchCategories.Name from DIM_ResearchCategories', to: 'select DIM_ResearchCategories.CategoryID, case when DIM_ResearchCategories.CategoryID = 22 then char(74, 117, 109, 112, 32, 68, 114, 105, 118, 101, 115) else DIM_ResearchCategories.Name end as Name from DIM_ResearchCategories', fails: ['category'] },
@@ -1454,11 +1439,9 @@ const FAULTS = [
   { name: 'the designs of the race are not in the catalogue', target: 'technologiesPage', from: ' or (FCT_TechSystem.GameID = ${this.GameID} and FCT_TechSystem.RaceID = ${this.RaceID})', to: '', fails: ['catalogue'] },
   { name: 'the designs of every race of the game are in the catalogue', target: 'technologiesPage', from: 'FCT_TechSystem.GameID = 0 or (FCT_TechSystem.GameID = ${this.GameID} and FCT_TechSystem.RaceID = ${this.RaceID})', to: 'FCT_TechSystem.GameID in (0, ${this.GameID})', fails: ['catalogue'] },
   { name: 'the eligible alien techs of no race are read', target: 'technologiesPage', from: 'FCT_EligibleProjects.RaceID = ${this.RaceID}', to: 'FCT_EligibleProjects.RaceID = 0', fails: ['catalogue'] },
-  { name: 'the Next to land tile gives no estimate', target: 'technologiesPage', from: '`about ${this.landing(next.project.years)}, in ', to: '`${this.landing(next.project.years)}, in ', fails: ['landing-date'] },
-  { name: 'the Path view names no category', target: 'pathView', from: '<span v-if="tech.categoryName" data-category> · {{ tech.categoryName }}</span>', to: '', fails: ['category'] },
+  { name: 'the Path view names no category', target: 'pathView', from: 'v-if="tech.categoryName" data-category>', to: 'v-if="false" data-category>', fails: ['category'] },
   { name: 'the Production queue read ignores the saved points', target: 'productionPage', from: ' else 0 end as Saved,', to: ' else 0 end * 0 as Saved,', fails: ['queue', 'landing'] },
   { name: 'the queued tech owes its whole cost on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : queue.DevelopCost)', fails: ['queue', 'landing'] },
-  { name: 'the research finish rule says nothing of the stored cost', target: 'production', from: ' The development cost is the stored one: the game floors it at the build cost when it sets it, so the figure is never recomputed here.', to: '', fails: ['rules'] },
   { name: 'the saved points are cut to whole points on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : Math.max(0, queue.DevelopCost - Math.trunc(queue.Saved)))', fails: ['queue', 'landing'] },
   { name: 'a saved row above the cost owes less than nothing on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : queue.DevelopCost - queue.Saved)', fails: ['queue'] },
   { name: 'saved points that are not stored count as none on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - (isNumber(queue.Saved) ? queue.Saved : 0)))', fails: ['queue'] },

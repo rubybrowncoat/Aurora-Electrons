@@ -3,14 +3,14 @@
     <v-navigation-drawer app permanent mini-variant mini-variant-width="80" class="rail">
       <div class="rail__empire" :class="{ 'rail__empire--active': onEmpiresPage, 'rail__empire--peek': flyoutId === EMPIRES_ID, 'rail__empire--invite': !RaceID && !onEmpiresPage }" :style="neutralStyle" role="link" tabindex="0" @click="goEmpires" @keydown.enter="goEmpires" @mouseenter="onEmpiresPage || peekSection(EMPIRES_ID)" @mouseleave="leaveRail">
         <empire-avatar :race="selectedRace" :size="40" />
-        <div class="rail__label" title="Empires">Empires</div>
+        <div class="rail__label">Empires</div>
       </div>
 
       <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
         <div class="rail__pill">
           <v-icon>{{ section.icon }}</v-icon>
         </div>
-        <div class="rail__label" :title="section.title">{{ section.title }}</div>
+        <div class="rail__label">{{ section.title }}</div>
       </div>
 
       <div class="rail__spacer" />
@@ -19,14 +19,14 @@
         <div class="rail__pill">
           <v-icon>mdi-wrench</v-icon>
         </div>
-        <div class="rail__label" title="Settings">Settings</div>
+        <div class="rail__label">Settings</div>
       </div>
 
       <div class="rail__item" :class="{ 'rail__item--active': page.route === '/about' }" :style="neutralStyle" role="link" tabindex="0" @click="go('/about')" @keydown.enter="go('/about')">
         <div class="rail__pill">
           <v-icon>mdi-information-outline</v-icon>
         </div>
-        <div class="rail__label" title="About">About</div>
+        <div class="rail__label">About</div>
       </div>
     </v-navigation-drawer>
 
@@ -56,12 +56,7 @@
         <kbd class="hidden-xs-only">Ctrl K</kbd>
       </div>
 
-      <v-btn v-if="appearance.mode === 'dark'" icon :title="lampTitle" :aria-label="lampTitle" data-theme-toggle="light" @click="switchTheme">
-        <v-icon>mdi-lightbulb-on-outline</v-icon>
-      </v-btn>
-      <v-btn v-else icon :title="lampTitle" :aria-label="lampTitle" data-theme-toggle="dark" @click="switchTheme">
-        <v-icon>mdi-lightbulb-on</v-icon>
-      </v-btn>
+      <help-tooltip :text="lampTitle" placement="bottom"><template #activator="{ on, attrs }"><v-btn icon :aria-label="lampTitle" :data-theme-toggle="appearance.mode === 'dark' ? 'light' : 'dark'" v-bind="attrs" v-on="on" @click="switchTheme"><v-icon>{{ appearance.mode === 'dark' ? 'mdi-lightbulb-on-outline' : 'mdi-lightbulb-on' }}</v-icon></v-btn></template></help-tooltip>
 
       <template v-if="showTabs" #extension>
         <v-tabs class="section-tabs" :style="pageStyle" :value="tabIndex" show-arrows height="44">
@@ -75,7 +70,7 @@
     <!-- Sizes your content based upon application components -->
     <v-main>
       <v-snackbar v-model="snackbarStatus" :timeout="2000" :color="snackbar.color">
-        {{ snackbar.text }}
+        <ui-prose v-if="snackbar.prose !== null" :text="snackbar.prose" /><template v-else>{{ snackbar.text }}</template>
         <v-btn dark text @click="snackbarStatus = false">
           Close
         </v-btn>
@@ -118,6 +113,8 @@ import SaveStatus from '../components/navigation/SaveStatus.vue'
 import SectionFlyout from '../components/navigation/SectionFlyout.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
@@ -135,6 +132,7 @@ const FLYOUT_CLOSE_DELAY = 220
 export default {
   components: {
     CapabilityState,
+    HelpTooltip,
     EmpireAvatar,
     EmpireList,
     FlyoutPanel,
@@ -144,6 +142,7 @@ export default {
     SaveStatus,
     SectionFlyout,
     SectionNav,
+    UiProse,
     UnsupportedSave,
     WipNotice,
   },
@@ -195,8 +194,11 @@ export default {
     appearance () {
       return activeAppearance()
     },
+    // The help of a page (guides, notes, marks, the page index) takes the colour of the page's section; a page outside the sections keeps the theme's primary colour.
     rootStyle () {
-      return appearanceStyle(this.appearance)
+      const section = this.currentSection
+
+      return { ...appearanceStyle(this.appearance), ...(section ? { '--help-accent': section.style['--sc'], '--help-accent-text': section.style['--sc-text'] } : {}) }
     },
 
     // The lamp sets the opposite of the mode drawn now as an explicit Light or Dark theme, which also ends System or a named preset: the title says what it replaces.

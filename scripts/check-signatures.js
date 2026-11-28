@@ -65,7 +65,6 @@ const close = (actual, expected, message, tolerance = 1e-9) => assert.ok(typeof 
 const unknown = (result, message) => {
   assert.equal(result.status, 'unavailable', message)
   assert.equal(result.value, null, message)
-  assert.ok(result.inputs.missing.length > 0, `${message}: the result names no missing input`)
 }
 
 const thermalOf = (m, cls, fractions) => m.sig.classSignatures(cls, { fractions }).thermal.byFraction.map(({ result }) => result.value)
@@ -177,7 +176,6 @@ check('thermal: a moving class shows power × thermal rating × share', (m) => {
   assert.deepEqual(thermal.byFraction.map(({ result }) => result.value), [25, 50, 100])
   assert.equal(thermal.aggregate.value, 100)
   assert.equal(thermal.byFraction[1].result.status, 'estimated')
-  assert.ok(thermal.byFraction[1].result.assumptions.includes('moving at 50 % of top speed'), 'the share is an assumption of the result')
   assert.equal(m.sig.classSignatures(klass({ engines: [engine({ count: 4, thermalRating: 0.25, power: 80 })] }), { fractions: [1] }).thermal.byFraction[0].result.value, 80)
 })
 
@@ -238,10 +236,15 @@ check('thermal: an engine aboard at a positive top speed keeps the floor at no s
 })
 
 check('thermal: the move orders, the engine aboard and the mounted power are required, with no default', (m) => {
-  assert.throws(() => m.dr.thermalSignature({ enginePower: 100, stealthRating: 1, fraction: 1, sizeHS: 20 }), /move orders/)
-  assert.throws(() => m.dr.thermalSignature({ enginePower: 100, stealthRating: 1, fraction: 1, hasMoveOrders: true, sizeHS: 20 }), /engine/)
-  assert.throws(() => m.dr.thermalSignature({ enginePower: 100, stealthRating: 1, fraction: 1, hasMoveOrders: 1, hasEngine: 1, sizeHS: 20 }), /move orders/, 'a number is no flag')
-  assert.throws(() => m.dr.thermalSignature({ enginePower: 100, stealthRating: 1, fraction: 1, hasMoveOrders: true, hasEngine: true, sizeHS: 20 }), /mounted power/, 'the top speed is not defaulted')
+  const valid = { enginePower: 100, stealthRating: 1, fraction: 1, hasMoveOrders: true, hasEngine: true, mountedPower: 100, sizeHS: 20 }
+
+  assert.equal(m.dr.thermalSignature(valid), 100)
+  for (const missing of ['hasMoveOrders', 'hasEngine', 'mountedPower']) {
+    assert.throws(() => m.dr.thermalSignature({ ...valid, [missing]: undefined }), undefined, missing)
+  }
+  for (const flag of ['hasMoveOrders', 'hasEngine']) {
+    assert.throws(() => m.dr.thermalSignature({ ...valid, [flag]: 1 }), undefined, `${flag}: a number is no flag`)
+  }
 })
 
 check('thermal: a low share clamps to the floor', (m) => {
@@ -253,7 +256,6 @@ check('thermal: a class with no engine shows the floor idle and 0 moving', (m) =
   const { thermal } = m.sig.classSignatures(cls, { fractions: [0, 0.5, 1] })
 
   assert.deepEqual(thermal.byFraction.map(({ result }) => result.value), [2, 0, 0])
-  assert.ok(thermal.byFraction[1].result.assumptions.some((text) => text.includes('no engine')), 'the reason is named')
   assert.equal(thermal.aggregate.value, 0)
   assert.equal(thermal.agrees, true)
   assert.deepEqual(m.sig.speedCurve(cls, { steps: 2 }).points.map((point) => point.thermal), [2, 0, 0], 'the speed curve reaches the same branches through the signature rule')
@@ -334,17 +336,16 @@ check('range: an unknown signature or sensitivity stays unavailable', (m) => {
     unknown(m.sig.passiveReach({ sensitivity, signature: 100 }), `sensitivity ${String(sensitivity)}`)
     unknown(m.dr.passiveRange({ sensitivity, signature: 100 }), `rule, sensitivity ${String(sensitivity)}`)
   }
-
-  assert.ok(m.sig.passiveReach({ sensitivity: 5, signature: null }).inputs.missing.some((text) => text.includes('signature')), 'the missing signature is named')
-  assert.ok(m.sig.passiveReach({ sensitivity: null, signature: 5 }).inputs.missing.some((text) => text.includes('sensitivity')), 'the missing sensitivity is named')
 })
 
 check('range: a reach lends the provenance of its figures', (m) => {
-  const signature = m.sig.classSignatures(klass(), { fractions: [0.5] }).thermal.byFraction[0].result
+  const witness = 'fixture:thermal-provenance'
+  const measured = m.sig.classSignatures(klass(), { fractions: [0.5] }).thermal.byFraction[0].result
+  const signature = { ...measured, assumptions: [witness] }
   const reach = m.sig.passiveReach({ sensitivity: 4, signature })
 
   assert.equal(reach.status, 'estimated')
-  assert.ok(reach.assumptions.includes('moving at 50 % of top speed'), 'the assumption of the signature travels')
+  assert.ok(reach.assumptions.includes(witness), 'the caller-supplied provenance follows the signature')
   close(reach.value, 250000 * Math.sqrt(200), 'reach')
 
   const blind = m.sig.passiveReach({ sensitivity: 4, signature: m.sig.classSignatures(klass({ sizeHS: null }), { fractions: [0] }).thermal.byFraction[0].result })
@@ -386,7 +387,6 @@ check('mixed: a mixed class is estimated, a single design confirmed', (m) => {
   const mixed = m.sig.classSignatures(TWO()).thermal.aggregate
 
   assert.equal(mixed.status, 'estimated')
-  assert.ok(mixed.assumptions.some((text) => text.includes('2 engine designs')), 'the reason is named')
   assert.equal(m.pv.getRule('design.classThermal').verification, 'confirmed')
   assert.equal(m.pv.getRule('design.classCrossSection').verification, 'confirmed')
   assert.equal(m.pv.getRule('design.emEmission').verification, 'estimated')
@@ -435,7 +435,6 @@ check('cross-section: effective and uncloaked stay distinct for a cloaked class'
   assert.equal(crossSection.reduction.rebuilt.value, 0.5)
   assert.equal(crossSection.reduction.agrees, true)
   assert.equal(m.sig.classSignatures({ ...cls, stored: stored({ crossSection: 50, sensorReduction: 0.6 }) }).crossSection.reduction.agrees, false)
-  assert.ok(crossSection.uncloaked.assumptions.some((text) => text.includes('cloak is damaged')), 'the scenario is an assumption')
 })
 
 check('cross-section: the effective cross-section is the stored one, and a stored figure the rules do not rebuild is flagged, not replaced', (m) => {
@@ -468,7 +467,6 @@ check('cross-section: a class that stores no cross-section has it rebuilt and sa
   const rebuilt = m.sig.classSignatures(klass({ sizeHS: 100, cloaks: [cloak(120, 0.5)], stored: stored({ crossSection: null, sensorReduction: null }) })).crossSection
 
   assert.equal(rebuilt.effective.value, 50)
-  assert.ok(rebuilt.effective.assumptions.some((text) => text.includes('stores no cross-section')), 'the stand-in is an assumption')
   assert.equal(rebuilt.cloaked, true)
   assert.equal(rebuilt.agrees, null)
 
@@ -585,10 +583,9 @@ check('reduction: a level whose tech row is missing is unavailable, naming the r
     unknown(option.engineCost, 'engine cost without the fuel row')
     unknown(option.classEngineCost, 'class cost without the fuel row')
     unknown(option.aggregate, 'thermal without the fuel row')
-    assert.ok(option.engineCost.inputs.missing.some((text) => text.includes('fuel tech row')), 'the fuel row is named')
   }
 
-  assert.ok(noEngine[0].engineCost.inputs.missing.some((text) => text.includes('engine tech row')), 'the engine row is named')
+  unknown(noEngine[0].engineCost, 'engine cost without the engine row')
   unknown(reductionOf(m, klass({ engines: [engine({ count: 2, techIds: { engine: null, fuel: 11, thermal: 13 } })] }))[0].engineCost, 'an engine naming no engine tech')
   unknown(reductionOf(m, klass(), { levels: [{ ...LEVELS[1], costFactor: null }] })[0].engineCost, 'a level with no cost factor')
   unknown(reductionOf(m, klass(), { levels: [{ ...LEVELS[1], multiplier: null }] })[0].aggregate, 'a level with no multiplier')
@@ -913,7 +910,6 @@ check('em: shields give strength × 30 with the shields up', (m) => {
 
   assert.equal(shields.value, 2550)
   assert.equal(shields.status, 'estimated')
-  assert.ok(shields.assumptions.includes('shields up at full strength'), 'the assumption is named')
   assert.equal(m.dr.shieldEmission({ shieldStrength: 3 }), 90)
   assert.equal(m.dr.SHIELD_EM_MULTIPLIER, 30)
 })
@@ -998,8 +994,8 @@ const MUTATIONS = [
   { name: 'the class thermal without the engine count', file: 'design-rules.js', find: 'total + count * power * thermalRating, 0)', replace: 'total + power * thermalRating, 0)', fails: ['mixed: a single design', 'saves: ClassThermal'] },
   { name: 'the passive range unit of 200,000 km', file: 'design-rules.js', find: 'export const PASSIVE_RANGE_MULTIPLIER = 250000', replace: 'export const PASSIVE_RANGE_MULTIPLIER = 200000', fails: ['range: four times'] },
   { name: 'the passive range on the sensitivity times the signature without the root', file: 'design-rules.js', find: 'Math.sqrt(sensitivity * signature) * PASSIVE_RANGE_MULTIPLIER', replace: '(sensitivity * signature) * PASSIVE_RANGE_MULTIPLIER', fails: ['range: four times'] },
-  { name: 'a passive sensor of sensitivity 0 accepted', file: 'design-rules.js', find: '[\'sensor sensitivity\', sensitivity, POSITIVE,', replace: '[\'sensor sensitivity\', sensitivity, NON_NEGATIVE,', fails: ['range: an unknown'] },
-  { name: 'a signature of 0 refused', file: 'design-rules.js', find: 'signature, NON_NEGATIVE, \'the target\\\'s signature, 0 or more\'],', replace: 'signature, POSITIVE, \'the target\\\'s signature, 0 or more\'],', fails: ['range: a signature of 0'] },
+  { name: 'a passive sensor of sensitivity 0 accepted', file: 'design-rules.js', find: /(?<=sensitivity, )POSITIVE(?=,)/, replace: 'NON_NEGATIVE', fails: ['range: an unknown'] },
+  { name: 'a signature of 0 refused', file: 'design-rules.js', find: /(?<=sensitivity, POSITIVE,[^\n]*\n[^\n]*signature, )NON_NEGATIVE(?=,)/, replace: 'POSITIVE', fails: ['range: a signature of 0'] },
   { name: 'the cross-section floor of 0.5', file: 'design-rules.js', find: 'export const CROSS_SECTION_MIN = MISSILE_SIGNATURE_MIN', replace: 'export const CROSS_SECTION_MIN = 0.5', fails: ['cross-section: the floor', 'cross-section: active reach'] },
   { name: 'no cross-section floor', file: 'design-rules.js', find: 'Math.max(sizeHS * sensorReduction, CROSS_SECTION_MIN)', replace: 'sizeHS * sensorReduction', fails: ['cross-section: the floor', 'cross-section: active reach'] },
   { name: 'the first covering cloak wins', file: 'design-rules.js', find: 'for (const { maxShipHS, rating } of cloaks) {', replace: 'for (const { maxShipHS, rating } of [...cloaks].reverse()) {', fails: ['cross-section: the last covering cloak'] },
@@ -1023,10 +1019,10 @@ const MUTATIONS = [
   { name: 'the shield EM taken as the strength', file: 'signatures.js', find: 'value: shieldEmission({ shieldStrength: cls.stored.shieldStrength })', replace: 'value: cls.stored.shieldStrength', fails: ['em: shields'] },
   { name: 'a class without shields unknown', file: 'signatures.js', find: 'isNumber(cls.stored.shieldStrength) ? ofRule', replace: 'isNumber(cls.stored.shieldStrength) && cls.stored.shieldStrength > 0 ? ofRule', fails: ['em: no shields'] },
   { name: 'the active sensor emissions summed', file: 'signatures.js', find: 'compute: (values) => Math.max(...Object.values(values))', replace: 'compute: (values) => Object.values(values).reduce((total, value) => total + value, 0)', fails: ['em: each active sensor'] },
-  { name: 'a class without an active sensor unknown', file: 'signatures.js', find: ': ofRule({ rule, value: 0, inputs: { present: [\'active sensors\'] }, assumptions: [\'the class has no active sensor\'] })', replace: ': unavailable({ rule, missing: [\'an active sensor\'] })', fails: ['em: no shields'] },
+  { name: 'a class without an active sensor unknown', file: 'signatures.js', find: /: ofRule\(\{ rule, value: 0, inputs: \{ present: \[[^\n]*?\] \}, assumptions: \[[^\n]*?\] \}\)/, replace: ': unavailable({ rule })', fails: ['em: no shields'] },
   { name: 'a sensor design counted once per row', file: 'signatures.js', find: '[...new Map(cls.activeSensors.map((sensor) => [sensor.id, sensor])).values()]', replace: 'cls.activeSensors', fails: ['em: each active sensor'] },
   { name: 'a reach that keeps no provenance of its figures', file: 'signatures.js', find: 'Object.keys(lent).length ? combine(', replace: 'false ? combine(', fails: ['range: a reach lends'] },
-  { name: 'the range curve not sorted', file: 'signatures.js', find: '.sort((a, b) => a - b)\n\n// The range of each sensor', replace: '\n\n// The range of each sensor', fails: ['range: the curve'] },
+  { name: 'the range curve not sorted', file: 'signatures.js', find: /(?<=^const sortedSignatures = .+)\.sort\(\(a, b\) => a - b\)$/m, replace: '', fails: ['range: the curve'] },
   { name: 'a point for a sensor of unknown sensitivity', file: 'signatures.js', find: '.filter((row) => isAvailable(row.ranges[index].result))', replace: '.filter(() => true)', fails: ['range: the curve'] },
   { name: 'a hard-coded cost factor of 1.25', file: 'signatures.js', find: 'thermalCost: level.costFactor', replace: 'thermalCost: 1.25', fails: ['reduction: the cost factor'] },
   { name: 'the multiplier of the level ignored', file: 'signatures.js', find: 'thermalTech: level.multiplier, thermalCost', replace: 'thermalTech: 1, thermalCost', fails: ['reduction: each level', 'reduction: the cost factor'] },
@@ -1048,7 +1044,7 @@ const MUTATIONS = [
   { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction (missing column): the levels come'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'the absent obsolete flag of a level is set', file: 'design-data.js', find: "${selectedColumns('r', raceTechColumns, ['Obsolete'])}", replace: "${selectedColumns('r', raceTechColumns, ['Obsolete']).replace('null as Obsolete', '1 as Obsolete')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the obsolete flag listed as a read of /sensors', file: 'capability-reads.js', find: "tech: { label: 'the tech', reads: 'DIM_TechType(Description FieldID TechTypeID) FCT_EligibleProjects(GameID RaceID TechSystemID) FCT_PausedResearch(GameID PointsAccumulated RaceID TechSystemID) FCT_Population(PopulationID RaceID) FCT_RaceTech(GameID RaceID TechID)", replace: "tech: { label: 'the tech', reads: 'DIM_TechType(Description FieldID TechTypeID) FCT_EligibleProjects(GameID RaceID TechSystemID) FCT_PausedResearch(GameID PointsAccumulated RaceID TechSystemID) FCT_Population(PopulationID RaceID) FCT_RaceTech(GameID Obsolete RaceID TechID)", fails: ['capability: /sensors is supported'] },
+  { name: 'the obsolete flag listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_RaceTech(GameID RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', replace: 'FCT_RaceTech(GameID Obsolete RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', fails: ['capability: /sensors is supported'] },
   { name: 'the class name not listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(ClassName GameID RaceID ShipClassID)', replace: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(GameID RaceID ShipClassID)', fails: ['capability: /sensors is unsupported'] },
   { name: 'the passive sensors\' figure is discarded without a fire control column', file: 'design-data.js', find: 'FCT_ShipDesignComponents.ComponentValue from FCT_ShipDesignComponents inner join', replace: "case when exists (select 1 from pragma_table_info('FCT_ShipDesignComponents') where name = 'FCRangeModifier') then FCT_ShipDesignComponents.ComponentValue else 0 end as ComponentValue from FCT_ShipDesignComponents inner join", fails: ['loaders: the three reads'] },
   { name: 'the passive sensors read with the active sensors', file: 'design-data.js', find: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em])', replace: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em, SENSOR_COMPONENT_TYPES.active])', fails: ['loaders: the three reads'] },

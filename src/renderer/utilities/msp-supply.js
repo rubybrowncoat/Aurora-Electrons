@@ -20,7 +20,7 @@ export const MSP_HORIZONS = [
   { years: 2, label: '2 y' },
 ]
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 const EPSILON = 1e-9
 // The game's launcher leaves a surplus below one tonne at the colony.
 const MIN_LAUNCH = 1
@@ -45,7 +45,7 @@ registerRule({
   units: 'MSP/yr',
   verification: 'estimated',
   structure: ['FCT_Population stockpiles, reserves and mass driver destination', 'FCT_MineralDeposit.Amount', 'FCT_MassDriverPackets', 'FCT_IndustrialProjects and shipyard tasks', 'the freighter classes and charted jump points'],
-  note: 'Industrial work uses minerals before mass-driver exports; shipyard work follows exports, then maintenance supply production. Export takes stock above the reserve within driver capacity, and maintenance has no protected reserve. The queue-active scenario draws each phase\'s remaining needs as soon as stock allows; the queue-idle scenario omits both phases. These are conditional scenarios, not guaranteed bounds on every project schedule. Mining, packets in flight and feasible hauls add minerals on their arrival days. Each mineral is allocated once. Unknown donor production or stock leaves the constrained haul and dependent supplied output unavailable; independent stock-only output is unchanged.',
+  note: 'Industrial work uses minerals before mass-driver exports; shipyard work follows exports, then maintenance supply production. Export takes stock above the reserve within driver capacity, and maintenance has no protected reserve. The queue-active scenario draws each phase\'s remaining needs as soon as stock allows; the queue-idle scenario omits both phases. These are conditional scenarios, not guaranteed bounds on every project schedule. Mining, packets in flight and feasible hauls add minerals on their arrival days. Each tonne is counted once: a colony either uses it or gives it to a haul. Where the production or stock of a colony that gives to a haul is not known, that haul and the supplied output that depends on it have no figure; the stock-only output is not affected.',
   assumptions: ['Mining continues at today\'s rate until its deposit is spent', 'A packet arrives when its speed has covered its distance to the destination', 'A haul arrives whole once its freighter class has made every trip', 'Jump shock waits are not counted for a class timed alone, so a haul may land after the selected period', 'A daily step stands for the game\'s production ticks', 'Each queue phase draws its remaining mineral needs as soon as stock allows, without modelling project rates or promotion', 'Packets the colonies launch during the period are not counted'],
 })
 
@@ -55,8 +55,8 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_MassDriverPackets.<mineral>, Speed, Xcor, Ycor, DestID', 'FCT_SystemBody.Xcor, Ycor', 'the Hauling Planner\'s plan and freighter classes'],
-  note: 'The tonnes of input minerals a conditional delivery brings within the period, and their arrival days. A packet takes its distance over its speed; a haul takes its freighter class\'s time for every trip. A maintenance-producing donor keeps the inputs of its population-gated period production from whole facility units before allocating the rest to hauls. An unavailable donor rate, stock or stock allocation leaves the constrained haul unavailable with the donor\'s missing inputs named.',
-  assumptions: ['A packet keeps its speed until it lands', 'A haul is counted when the freighter class has made every trip', 'Jump shock waits are not counted for a class timed alone, so a haul may land after the selected period', 'A donor reserves minerals for its population-gated period maintenance production before giving to hauls'],
+  note: 'The tonnes of input minerals a conditional delivery brings within the period, and their arrival days. A packet takes its distance over its speed; a haul takes its freighter class\'s time for every trip. A colony that gives to a haul and also makes maintenance supplies first keeps the minerals its own production needs over the period; only the rest goes to hauls. Where that colony\'s production or stock is not known, the haul from it has no figure and the missing inputs are listed.',
+  assumptions: ['A packet keeps its speed until it lands', 'A haul is counted when the freighter class has made every trip', 'Jump shock waits are not counted for a class timed alone, so a haul may land after the selected period', 'A donor reserves minerals for its own maintenance production over the period before giving to hauls'],
 })
 
 registerRule({
@@ -305,7 +305,7 @@ const needsKnown = (needs, colony) => !needs[colony.PopulationID] || MINERALS.ev
 const packetsKnown = (packets, colony) => !packets[colony.PopulationID] || MINERALS.every((mineral) => isNumber(packets[colony.PopulationID][mineral.name]) && !(packets[colony.PopulationID][`Missing${mineral.name}`] > 0))
 
 // The Hauling Planner's hauls over the colonies whose place, stock, reserve, queue needs and inbound packets are all in the save: { hauls, unmet, left } with `left` the colonies not in the plan. A colony the plan cannot read is left out, not read as holding nothing.
-export const planColonyHauls = ({ colonies, needs, packets, jumpPoints }) => {
+const planColonyHauls = ({ colonies, needs, packets, jumpPoints }) => {
   const planned = colonies.filter((colony) => isNumber(colony.Xcor) && isNumber(colony.Ycor) && stocksKnown(colony) && needsKnown(needs, colony) && packetsKnown(packets, colony))
   const plan = planHauls(planned.map((colony) => ({ colony, minerals: colonyMinerals(colony, needs[colony.PopulationID], packets[colony.PopulationID], false) })), { jumpPoints, reserves: true })
 
@@ -408,6 +408,48 @@ export const timeHauls = ({ plan, freighters, shuttleTechnology, formulaVersion 
 
 const skip = (colony) => colony.MaintenanceFacilities === 0 || colony.MaintProdStatus === 0
 
+// Reserve the donor's own MSP inputs before sharing the remaining stock among timed hauls.
+const scaleDonorHauls = (timed, producing, sourceBy, modifierOf, days) => {
+  const scaled = new Map()
+
+  if (!timed) {
+    return scaled
+  }
+
+  const gives = new Map()
+
+  timed.filter((entry) => entry.days !== null).forEach(({ haul }) => haul.minerals.filter((mineral) => NAMES.includes(mineral.name)).forEach((mineral) => {
+    const key = `${haul.from.PopulationID}:${mineral.name}`
+
+    gives.set(key, [...(gives.get(key) || []), { key: `${haul.key}:${mineral.name}`, tonnes: mineral.tonnes }])
+  }))
+  gives.forEach((entries, key) => {
+    const [fromId, name] = key.split(':')
+    const source = producing.get(Number(fromId))
+    const production = source ? mspActiveProduction(source, modifierOf(source.PopulationID)) : unavailable({ rule: 'mspSupply.delivery', missing: ['the donor\'s maintenance production'] })
+    const total = entries.reduce((sum, entry) => sum + entry.tonnes, 0)
+    const stock = source && isNumber(source[name]) ? result('mspSupply.delivery', source[name], [`the donor's stock of ${name}`]) : unavailable({ rule: 'mspSupply.delivery', missing: [`the donor's stock of ${name}`] })
+    const allocationGaps = source && production.value !== 0 ? mspStockGaps(source) : []
+    const allocation = allocationGaps.length ? unavailable({ rule: 'mspSupply.delivery', missing: allocationGaps }) : result('mspSupply.delivery', true, ['the donor\'s mineral stock allocation'])
+    const reserved = combine({ rule: 'mspSupply.delivery', parts: { production, stock, allocation }, compute: (values) => Math.max(0, values.stock - values.production * days / DAYS_PER_YEAR * PER_MSP[name]) })
+
+    if (!isAvailable(reserved)) {
+      const donor = source ? source.PopName : (sourceBy[fromId] || {}).PopName || fromId
+      const unknown = combine({ rule: 'mspSupply.delivery', parts: { reservation: reserved }, compute: () => 0, inputs: { missing: reserved.inputs.missing.map((text) => `the donor ${donor}: ${text}`) } })
+
+      entries.forEach((entry) => scaled.set(entry.key, unknown))
+      return
+    }
+
+    const cap = reserved.value
+    const share = total > cap && total > 0 ? cap / total : 1
+
+    entries.forEach((entry) => scaled.set(entry.key, combine({ rule: 'mspSupply.delivery', parts: { reservation: reserved }, compute: () => entry.tonnes * share })))
+  })
+
+  return scaled
+}
+
 // The ledger of every colony that makes maintenance supplies. `colonies`: the Logistics page's rows; `sources`: `loadMspSupply`'s; `modifierOf(PopulationID)`: the colony's production modifier or null; `navalAdmins`: the mining admins for orbital miners; `formulaVersion`: the save's formula version; `RaceID`; `years`: the period. A colony whose production, stock or modifier is not known has unavailable figures.
 export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, formulaVersion, RaceID, years }) => {
   const days = Math.max(1, Math.round(years * DAYS_PER_YEAR))
@@ -418,41 +460,8 @@ export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, form
   const timed = sources.plan && sources.freighters ? timeHauls({ plan: sources.plan, freighters: sources.freighters, shuttleTechnology: sources.shuttleTechnology, formulaVersion }) : null
   const inPlan = (id) => sources.plan && !sources.plan.left.includes(id)
   const producing = new Map(colonies.map((colony) => [colony.PopulationID, colony]))
-  const scaled = new Map()
   const deposits = sources.surface && sources.orbital ? depositsOf({ surface: sources.surface, orbital: sources.orbital, navalAdmins, days }) : null
-  const gives = new Map()
-
-  // A colony makes its own maintenance supplies before it gives to a haul: the hauls from it are cut to what its stock holds beyond what its production takes over the period, so a tonne is either given or used, never both.
-  if (timed) {
-    timed.filter((entry) => entry.days !== null).forEach(({ haul }) => haul.minerals.filter((mineral) => NAMES.includes(mineral.name)).forEach((mineral) => {
-      const key = `${haul.from.PopulationID}:${mineral.name}`
-
-      gives.set(key, [...(gives.get(key) || []), { key: `${haul.key}:${mineral.name}`, tonnes: mineral.tonnes }])
-    }))
-    gives.forEach((entries, key) => {
-      const [fromId, name] = key.split(':')
-      const source = producing.get(Number(fromId))
-      const production = source ? mspActiveProduction(source, modifierOf(source.PopulationID)) : unavailable({ rule: 'mspSupply.delivery', missing: ['the donor\'s maintenance production'] })
-      const total = entries.reduce((sum, entry) => sum + entry.tonnes, 0)
-      const stock = source && isNumber(source[name]) ? result('mspSupply.delivery', source[name], [`the donor's stock of ${name}`]) : unavailable({ rule: 'mspSupply.delivery', missing: [`the donor's stock of ${name}`] })
-      const allocationGaps = source && production.value !== 0 ? mspStockGaps(source) : []
-      const allocation = allocationGaps.length ? unavailable({ rule: 'mspSupply.delivery', missing: allocationGaps }) : result('mspSupply.delivery', true, ['the donor\'s mineral stock allocation'])
-      const reserved = combine({ rule: 'mspSupply.delivery', parts: { production, stock, allocation }, compute: (values) => Math.max(0, values.stock - values.production * days / DAYS_PER_YEAR * PER_MSP[name]) })
-
-      if (!isAvailable(reserved)) {
-        const donor = source ? source.PopName : (sourceBy[fromId] || {}).PopName || fromId
-        const unknown = combine({ rule: 'mspSupply.delivery', parts: { reservation: reserved }, compute: () => 0, inputs: { missing: reserved.inputs.missing.map((text) => `the donor ${donor}: ${text}`) } })
-
-        entries.forEach((entry) => scaled.set(entry.key, unknown))
-        return
-      }
-
-      const cap = reserved.value
-      const share = total > cap && total > 0 ? cap / total : 1
-
-      entries.forEach((entry) => scaled.set(entry.key, combine({ rule: 'mspSupply.delivery', parts: { reservation: reserved }, compute: () => entry.tonnes * share })))
-    })
-  }
+  const scaled = scaleDonorHauls(timed, producing, sourceBy, modifierOf, days)
 
   return colonies.filter((colony) => !skip(colony)).map((colony) => {
     const id = colony.PopulationID

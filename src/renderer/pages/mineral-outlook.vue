@@ -1,23 +1,28 @@
 <template>
   <div>
     <v-container fluid class="mineral-outlook">
-      <v-row dense align="center" class="mb-1">
-        <v-col cols="auto" class="d-flex align-center mr-4">
-          <span class="caption text--secondary mr-2">Ledger window</span>
-          <v-btn-toggle v-model="windowDays" mandatory dense>
-            <v-btn v-for="days in windowOptions" :key="days" :value="days" small>{{ days }} d</v-btn>
-          </v-btn-toggle>
-        </v-col>
-        <v-col cols="auto" class="d-flex align-center mr-4">
-          <span class="caption text--secondary mr-2">Horizon</span>
-          <v-btn-toggle v-model="horizon" mandatory dense>
-            <v-btn v-for="option in horizonOptions" :key="option" :value="option" small>{{ option }} y</v-btn>
-          </v-btn-toggle>
-        </v-col>
-        <v-col cols="12" sm="auto" class="mineral-select">
-          <v-select v-model="focusMineralId" :items="mineralItems" item-text="name" item-value="id" label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
-        </v-col>
-      </v-row>
+      <div data-guide-host="toolbar-center">
+        <div v-guide-anchor="'mineral-outlook.toolbar.controls'">
+          <v-row dense align="center" class="mb-1">
+            <v-col cols="auto" class="d-flex align-center mr-4">
+              <span class="caption text--secondary mr-2">Ledger window</span>
+              <v-btn-toggle v-model="windowDays" mandatory dense>
+                <v-btn v-for="days in windowOptions" :key="days" :value="days" small>{{ days }} d</v-btn>
+              </v-btn-toggle>
+            </v-col>
+            <v-col cols="auto" class="d-flex align-center mr-4">
+              <span class="caption text--secondary mr-2">Horizon</span>
+              <v-btn-toggle v-model="horizon" mandatory dense>
+                <v-btn v-for="option in horizonOptions" :key="option" :value="option" small>{{ option }} y</v-btn>
+              </v-btn-toggle>
+            </v-col>
+            <v-col cols="12" sm="auto" class="mineral-select">
+              <v-select v-model="focusMineralId" :items="mineralItems" item-text="name" item-value="id" label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
+            </v-col>
+          </v-row>
+        </div>
+        <section-guide topic="mineral-outlook.toolbar" />
+      </div>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!forecastReady" class="mt-3" @retry="retryFailedInputs" />
 
@@ -34,10 +39,13 @@
               </v-chip>
               <provenance-mark :result="projection.result" class="mr-3" />
               <v-chip small class="mr-3">{{ focusDeposits.length }} {{ focusDeposits.length === 1 ? 'deposit' : 'deposits' }} mined</v-chip>
-              <v-btn small outlined class="mr-2" :to="linkTo.minerals({ mineral: focusMineralId })"><v-icon small left>mdi-diamond-stone</v-icon>Mineral Breakdown</v-btn>
-              <v-btn v-if="flowsKnown" small outlined @click="flowsOpen = true"><v-icon small left>mdi-chart-bar</v-icon>Sources and uses</v-btn>
+              <span v-guide-anchor="'mineral-outlook.outlook.actions'" class="d-flex align-center flex-wrap">
+                <v-btn small outlined class="mr-2" :to="linkTo.minerals({ mineral: focusMineralId })"><v-icon small left>mdi-diamond-stone</v-icon>Mineral Breakdown</v-btn>
+                <v-btn v-if="flowsKnown" small outlined @click="flowsOpen = true"><v-icon small left>mdi-chart-bar</v-icon>Sources and uses</v-btn>
+              </span>
             </span>
           </div>
+          <section-guide topic="mineral-outlook.outlook" />
           <div class="panel-body">
             <div class="figures">
               <div v-for="figure in focusFigures" :key="figure.label" class="figure">
@@ -48,19 +56,21 @@
                 </div>
               </div>
             </div>
-            <v-row v-if="projectionKnown" dense>
-              <v-col cols="12" md="6">
-                <div class="chart-title">Projected stockpile</div>
-                <chart-canvas type="line" :data="stockChart" :options="stockOptions" :height="210" :label="`Projected ${focusRow.name} stockpile over ${horizon} years`" />
-              </v-col>
-              <v-col cols="12" md="6">
-                <div class="chart-title">Projected mining output</div>
-                <chart-canvas type="line" :data="outputChart" :options="outputOptions" :height="210" :label="`Projected ${focusRow.name} mining output over ${horizon} years`" />
-              </v-col>
-            </v-row>
-            <v-alert v-else type="info" outlined dense class="mb-2">{{ projectionUnavailableText }}</v-alert>
-            <div class="caption text--secondary">
-              Continuous aggregate decline holds mining capability and other flows fixed. Per-increment, per-extractor accessibility rounding is omitted, with no proven error bound. In transit counts as stock.
+            <div v-guide-anchor="'mineral-outlook.outlook.charts'">
+              <v-row v-if="projectionKnown" dense>
+                <v-col cols="12" md="6">
+                  <div class="chart-title">Projected stockpile</div>
+                  <chart-canvas type="line" :data="stockChart" :options="stockOptions" :height="210" :label="`Projected ${focusRow.name} stockpile over ${horizon} years`" />
+                </v-col>
+                <v-col cols="12" md="6">
+                  <div class="chart-title">Projected mining output</div>
+                  <chart-canvas type="line" :data="outputChart" :options="outputOptions" :height="210" :label="`Projected ${focusRow.name} mining output over ${horizon} years`" />
+                </v-col>
+              </v-row>
+              <v-alert v-else type="info" outlined dense class="mb-2"><ui-prose :text="projectionUnavailableProse" /></v-alert>
+            </div>
+            <div class="caption text--secondary" data-guide-notice>
+              The projection holds current mining capacity and other flows fixed without per-increment rounding; minerals in transit count as stock.
             </div>
           </div>
         </v-card>
@@ -69,7 +79,8 @@
             <span>Mineral runway<provenance-mark rule="mineral.runway" label /></span>
             <v-chip small>{{ coverageLabel }}</v-chip>
           </div>
-          <v-data-table :headers="runwayHeaders" :items="mineralRows" item-key="id" :custom-sort="sortNullLast" :sort-by.sync="runwayTable.sortBy" :sort-desc.sync="runwayTable.sortDesc" :item-class="(item) => (item.id === focusMineralId ? 'is-focus-row' : '')" disable-pagination hide-default-footer dense class="runway-table" @click:row="(item) => (focusMineralId = item.id)">
+          <section-guide topic="mineral-outlook.runway" />
+          <v-data-table v-guide-anchor="'mineral-outlook.runway.table'" :headers="runwayHeaders" :items="mineralRows" item-key="id" :custom-sort="sortNullLast" :sort-by.sync="runwayTable.sortBy" :sort-desc.sync="runwayTable.sortDesc" :item-class="(item) => (item.id === focusMineralId ? 'is-focus-row' : '')" disable-pagination hide-default-footer dense class="runway-table" @click:row="(item) => (focusMineralId = item.id)">
             <template #[`item.name`]="{ item }">
               <span class="font-weight-medium">{{ item.name }}</span>
             </template>
@@ -87,7 +98,7 @@
             </template>
             <template #[`item.runwaySort`]="{ item }">
               <div class="runway-cell">
-                <div class="meter" :title="runwayLabel(item)">
+                <div class="meter">
                   <div class="meter-fill" :class="statusColor(item.status)" :style="{ width: `${meterWidth(item)}%` }" />
                 </div>
                 <span class="text-no-wrap">
@@ -104,16 +115,15 @@
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use it to judge which minerals need action first, and how far each runway rests on the game's ledger or on a model. {{ hasLedger ? `Produced and used come from the game's mineral ledger over the last ${coverageText}, annualised. Freighter and mass-driver transfers between colonies aren't counted. The game doesn't log mining at colonies that buy their civilian complexes' minerals and send them by mass driver, so their mining is worked out from their mines and complexes. Industry queue: what the queued projects will use in the next 12 months.` : 'Produced comes from the mines; used is modelled, not measured, from the industry queue, the refineries, the maintenance facilities and the shipyards over the next 12 months (see Mineral uses).' }} Queue demand holds capacities, shares and the minimum construction period fixed, assumes unlimited input minerals, fuel and conversion sources, and admits a queued project only after a completion frees its whole share. Click a row to see its outlook.
-          </div>
+          <div v-if="!hasLedger" class="px-4 py-2 caption text--secondary" data-guide-notice>No mineral ledger in this save: production comes from mines and uses are modelled over the next 12 months.</div>
         </v-card>
         <v-card class="panel" data-summary="Review logged or modelled mineral uses and choose which to include in the runway." elevation="1">
           <div class="panel-head">
             <span>Mineral uses<provenance-mark rule="mineral.flowPerYear" label /></span>
             <v-chip small>{{ hasLedger ? 'Observed in the ledger' : 'Modelled, no ledger' }}</v-chip>
           </div>
-          <v-data-table :headers="categoryHeaders" :items="categoryTable" item-key="key" disable-sort disable-pagination hide-default-footer dense>
+          <section-guide topic="mineral-outlook.uses" />
+          <v-data-table v-guide-anchor="'mineral-outlook.uses.table'" :headers="categoryHeaders" :items="categoryTable" item-key="key" disable-sort disable-pagination hide-default-footer dense>
             <template #[`item.label`]="{ item }">
               <span class="font-weight-medium" :class="{ 'text--secondary': !item.enabled }">{{ item.label }}</span>
             </template>
@@ -131,9 +141,6 @@
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
-          <div class="panel-foot caption text--secondary">
-            Use the Count in runway switches to judge which use to cut or delay to lengthen a mineral's runway. {{ hasLedger ? 'Observed uses are the ledger\'s, annualised; a switched-off use is left out of the Used column and the runway, and nothing is modelled on top of the ledger.' : 'Without a ledger every use is a modelled forecast, not a measurement: the industry queue and the shipyards\' tasks and activities running now over the next 12 months, the refineries and maintenance facilities at their current output. A use whose inputs the save does not hold is missing, with the reason, and leaves the runway unknown until it is switched off. Ground unit training has no rule and is not counted. Maintenance is held to the minerals the colonies hold, with no haul counted; where a stock is short of a year\'s need and a mine works a deposit of that mineral (at the colony, or at another colony sharing an NPR\'s stock), the figure is missing unless another mineral already settles it, as what the mine adds is not quantified. Shipbuilding minerals are assumed to reach the yard as fast as the tasks take them.' }}
-          </div>
         </v-card>
         <mineral-supply :mineral="focusMineral" :supply="supply" :colonies="supplyColonies" :scenario="focusScenario" @update:scenario="enterSupplyScenario" />
         <deficit-sites :key="`${GameID}-${RaceID}`" :mineral="focusMineral" :supply="supply" :deposits="siteDeposits" :sources="deploymentSources" :builders="deficitBuilders" :runway="focusRunway" :loading="shortlistState.loading" :failed="shortlistState.failed" :error="shortlistState.error" @retry="retryShortlist" />
@@ -144,8 +151,12 @@
               <span>Mineral sources and uses<provenance-mark rule="mineral.flowPerYear" label /></span>
               <span class="d-flex align-center">
                 <v-btn-toggle v-model="flowsView" mandatory dense>
-                  <v-btn value="chart" small><v-icon small>mdi-chart-bar</v-icon></v-btn>
-                  <v-btn value="table" small><v-icon small>mdi-table</v-icon></v-btn>
+                  <help-tooltip prose="Chart view">
+                    <template #activator="{ on, attrs }"><v-btn value="chart" small aria-label="Chart view" v-bind="attrs" v-on="on"><v-icon small>mdi-chart-bar</v-icon></v-btn></template>
+                  </help-tooltip>
+                  <help-tooltip prose="Table view">
+                    <template #activator="{ on, attrs }"><v-btn value="table" small aria-label="Table view" v-bind="attrs" v-on="on"><v-icon small>mdi-table</v-icon></v-btn></template>
+                  </help-tooltip>
                 </v-btn-toggle>
                 <v-btn icon class="ml-2" aria-label="Close" @click="flowsOpen = false"><v-icon>mdi-close</v-icon></v-btn>
               </span>
@@ -166,7 +177,7 @@
                   <span :key="group.key" class="text-no-wrap">{{ tons(item[group.key]) }}</span>
                 </template>
               </v-data-table>
-              <div class="caption text--secondary mt-2">The ledger's uses are all shown here. The switches under Mineral uses apply to the runway and the Used column only.</div>
+              <div class="caption text--secondary mt-2"><ui-prose text="The ledger's uses are all shown here. The switches under [[ui:Mineral uses]] apply to the runway and the [[ui:Used / yr]] column only." /></div>
             </v-card-text>
           </v-card>
         </v-dialog>
@@ -175,12 +186,13 @@
       <v-card v-if="depositsReady" class="panel" data-summary="Compare deposits being mined by their yield and projected depletion." elevation="1">
         <div class="panel-head">
           <span>Deposits being mined<provenance-mark rule="mineral.depositForecast" label /></span>
-          <span class="d-flex align-center">
+          <span v-guide-anchor="'mineral-outlook.deposits.filters'" class="d-flex align-center">
             <v-switch v-model="allDeposits" label="All minerals" dense hide-details class="mt-0 mr-6" />
             <v-switch v-model="onlyEmptying" :label="`Empty within ${horizon} y`" dense hide-details class="mt-0" />
           </span>
         </div>
-        <v-data-table :headers="depositHeaders" :items="visibleDeposits" item-key="key" :expanded.sync="expandedDeposits" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: depositPageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+        <section-guide topic="mineral-outlook.deposits" />
+        <v-data-table v-guide-anchor="'mineral-outlook.deposits.table'" :headers="depositHeaders" :items="visibleDeposits" item-key="key" :expanded.sync="expandedDeposits" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: depositPageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
           <template #[`item.place`]="{ item }">
             <div class="py-2">
               <div>{{ item.bodyName }}</div>
@@ -189,13 +201,7 @@
           </template>
           <template #[`item.amount`]="{ item }">{{ tons(item.amount) }}</template>
           <template #[`item.accessibility`]="{ item }">
-            {{ fixed(item.accessibility, 2) }}
-            <v-tooltip v-if="item.forecast.upgraded" top>
-              <template #activator="{ on }">
-                <v-icon small class="ml-1" v-on="on">mdi-information-outline</v-icon>
-              </template>
-              <span>Raised by a ground survey; the forecast uses the game's stored decline values.</span>
-            </v-tooltip>
+            {{ fixed(item.accessibility, 2) }}<help-marker v-if="item.forecast.upgraded" prose="Raised by a ground survey; the depletion forecast uses the game's stored original values." label="Ground survey accessibility note" class="ml-1" />
           </template>
           <template #[`item.rate`]="{ item }">
             <span v-if="item.rate === null" class="text--secondary">—</span>
@@ -210,7 +216,7 @@
             </span>
           </template>
           <template #[`item.timeline`]="{ item }">
-            <div class="timeline" :title="emptyLabel(item)">
+            <div class="timeline">
               <div class="timeline-full primary" :style="{ width: `${timelineWidth(item, 'half')}%` }" />
               <div class="timeline-decline primary" :style="{ width: `${timelineWidth(item, 'decline')}%` }" />
               <div v-if="emptyingSoon(item)" class="timeline-end error" />
@@ -223,14 +229,11 @@
                 <chart-canvas type="line" :data="depositChart(item)" :options="depositOptions(item)" :height="200" :label="`${item.mineral} output at ${item.bodyName} over time`" />
               </template>
               <div class="caption text--secondary mt-1">
-                {{ depositNote(item) }}
+                <ui-prose :text="depositNote(item)" />
               </div>
             </td>
           </template>
         </v-data-table>
-        <div class="panel-foot caption text--secondary">
-          Use it to plan new deposits before the old ones empty. Rates include governor, sector, commander and naval-admin bonuses. Orbital mining is an estimate that follows the game's formula with the crew share. It may read low once a deposit is mined below half its original amount. A short crew, a damaged module, a miner with no commander and one outside any naval admin command are unobserved. Timeline: solid until half mined, lighter while accessibility falls, across {{ horizon }} years. This continuous aggregate decline estimate holds mining capability and other flows fixed, omits per-increment, per-extractor accessibility rounding and has no proven error bound.
-        </div>
       </v-card>
     </v-container>
   </div>
@@ -242,12 +245,17 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, flowColor, withAlpha } from '../components/charts/theme'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
+import HelpTooltip from '../components/help/HelpTooltip.vue'
+import UiProse from '../components/help/UiProse.vue'
 import DeficitSites from '../components/minerals/DeficitSites.vue'
 import MineralSupply from '../components/minerals/MineralSupply.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import deepLink from '../mixins/deep-link'
+import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
@@ -257,6 +265,7 @@ import { separatedNumber, roundToDecimal } from '../utilities/math'
 import { systemBodyName, populationName } from '../utilities/aurora'
 import { NO_DEPLOYMENT_SOURCES, NO_SITE_DEPOSITS, loadDeploymentSources, loadSiteDeposits } from '../utilities/deficit-sites'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { MINERAL_OUTLOOK_TOPICS } from '../utilities/guide/mineral-outlook'
 import { CATEGORY_KEYS, industryBasis, legacyColoniesQuery, legacyModels, shipyardActivitiesQuery, shipyardTasksQuery } from '../utilities/legacy-consumption'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { idleConstruction } from '../utilities/mine-bootstrap'
@@ -267,7 +276,7 @@ import { gateMiningRows, loadOrbitalMining, loadSurfaceMining } from '../utiliti
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { loadTransfers, loadSiteRoutes, mineralSupply, scenarioEntries, transferFlows } from '../utilities/mineral-supply'
 import { industryUsage } from '../utilities/production'
-import { describeResult, describeRule, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, describeRuleRuns, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 
 const BUCKET_DAYS = 5
 // The production cycle when the ledger has too few production ticks to measure it (the game's default).
@@ -313,9 +322,10 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'MineralOutlookPage',
-  components: { ChartCanvas, DeficitSites, LoadState, MineralSupply, ProvenanceMark, SeriesKey, StatTiles },
+  components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
+    guideTopics,
     loadState(INPUT_LABELS),
     productionModifiers,
     persistedView({
@@ -334,6 +344,7 @@ export default {
   ],
   data() {
     return {
+      guideTopics: MINERAL_OUTLOOK_TOPICS,
       windowOptions: [30, 90, 180, 365],
       horizonOptions: [25, 50, 100, 250],
       linkTo,
@@ -713,7 +724,7 @@ export default {
       return [
         {
           label: 'Shortest runway',
-          title: shortest ? describeResult(shortest.results.runway) : unknown.length ? describeResult(unknown[0].results.runway) : describeRule('mineral.runway'),
+          titleProse: shortest ? describeResultRuns(shortest.results.runway) : unknown.length ? describeResultRuns(unknown[0].results.runway) : describeRuleRuns('mineral.runway'),
           value: runwayValue,
           note: runwayNote,
           icon: shortest ? this.statusIcon(shortest.status) : unknown.length ? null : 'mdi-check-circle',
@@ -721,13 +732,13 @@ export default {
         },
         {
           label: 'Minerals running down',
-          title: describeRule('mineral.runway'),
+          titleProse: describeRuleRuns('mineral.runway'),
           value: `${declining.length} of ${rows.length - unknown.length}`,
           note: [declining.length ? declining.map((row) => row.name).join(', ') : 'None', unknownNote].filter(Boolean).join(' · '),
         },
         {
           label: `Deposits emptying within ${this.horizon} y`,
-          title: describeRule('mineral.depositForecast'),
+          titleProse: describeRuleRuns('mineral.depositForecast'),
           value: !active.length && !idle.length && noForecast.length ? '—' : `${emptying.length}`,
           note: depositNote,
           icon: emptying.length ? 'mdi-alert' : null,
@@ -735,7 +746,7 @@ export default {
         },
         {
           label: 'Mined per year',
-          title: describeResult(mined),
+          titleProse: describeResultRuns(mined),
           value: this.tons(valueOrNull(mined)),
           note: !this.hasLedger ? 'From mines, all minerals' : Object.keys(this.unloggedResults).length ? 'Ledger plus unlogged mining, all minerals' : 'From the ledger, all minerals',
         },
@@ -837,8 +848,8 @@ export default {
       return isAvailable(this.projection.result)
     },
 
-    projectionUnavailableText() {
-      return this.projection.result ? `The projection is not available. ${describeResult(this.projection.result)}.` : ''
+    projectionUnavailableProse() {
+      return this.projection.result ? [{ text: 'The projection is not available. ' }, ...describeResultRuns(this.projection.result), { text: '.' }] : []
     },
 
     stockChart() {
@@ -1175,18 +1186,18 @@ export default {
     },
     depositNote(deposit) {
       if (!deposit.known) {
-        return `No forecast. ${describeResult(deposit.forecastResult)}.`
+        return [{ text: 'No forecast. ' }, ...describeResultRuns(deposit.forecastResult), { text: '.' }]
       }
 
       const { forecast } = deposit
 
       if (forecast.idle) {
-        return 'Nothing is being mined here at the moment (no workers or a colony at zero efficiency).'
+        return [{ text: 'Nothing is being mined here at the moment (no workers or a colony at zero efficiency).' }]
       } else if (forecast.yearsToHalf === null) {
-        return `Accessibility doesn't decline here; at today's rate it's empty in ${this.years(forecast.yearsToDepletion)}.`
+        return [{ text: `Accessibility doesn't decline here; at today's rate it's empty in ${this.years(forecast.yearsToDepletion)}.` }]
       }
 
-      return `Accessibility holds at ${this.fixed(deposit.OriginalAcc, 2)} until half the deposit is mined, then falls toward 0.10, slowing output until it's empty in ${this.years(forecast.yearsToDepletion)}.`
+      return [{ text: `Accessibility holds at ${this.fixed(deposit.OriginalAcc, 2)} until half the deposit is mined, then falls toward 0.10, slowing output until it's empty in ${this.years(forecast.yearsToDepletion)}.` }]
     },
 
     lineOptions({ unit, markers = [], extraLabel = null, span = this.horizon }) {

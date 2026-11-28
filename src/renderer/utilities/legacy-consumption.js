@@ -5,11 +5,11 @@ import { MINERALS, wholeCapacity } from './minerals'
 import { capacityTerms } from './mining-data'
 import { shipRate, shipyardUpgradeRate } from './production'
 import { capacityKind } from './production-types'
-import { combine, envelope, isAvailable, ofRule, registerRule, sumResults, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, sumResults, unavailable, weakestStatus } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 // The shipbuilding forecast follows the game's task and yard activity rates.
-const SHIPBUILDING_VERSIONS = ['3.2.x']
+const SHIPBUILDING_VERSIONS = ['3.3.x']
 
 // The uses a ledger-less save can switch on and off, in the order the page lists them. `groups` are the ledger's flow groups (FLOW_GROUPS of minerals.js) that the category stands for when a ledger observes it, and `rule` the rule of its modelled results.
 export const CATEGORIES = Object.freeze([
@@ -30,7 +30,7 @@ registerRule({
   units: 't/yr',
   verification: 'confirmed',
   structure: ['FCT_Population.FuelProdStatus, Sorium', 'FCT_Race.FuelProduction', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.RefineryProductionValue', 'the colony\'s production modifier'],
-  note: 'The current annualised Sorium use while fuel production is on and Sorium remains: the colony\'s whole refinery capacity times the racial fuel rate and the colony\'s production modifier, at 2,000 litres of fuel a tonne. Positive stocks below one tonne still support refining; the actual use over an increment can be stock-limited, so this rate does not promise a year\'s production. At the last production tick of three saves it matched the Sorium the mineral ledger logs for fuel refining on every colony with refineries, those with production off or no Sorium giving 0 in both. The cut of the refineries to a whole number is the game\'s own and no saved colony has a fraction, so a result that rests on it is an estimate. On a campaign of 149 saves five days apart the rule, read from the earlier save of each pair, matched the Sorium an NPR\'s deposits lost less the rise of its stock to within 0.02% in every pair tried. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Annual Sorium consumed by active fuel refineries at current colony capacity (2,000 L fuel per tonne).',
   assumptions: ['the colony keeps the Sorium its refineries use for the year'],
 })
 
@@ -40,7 +40,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population.MaintProdStatus, Duranium, Uridium, Gallicite, SystemBodyID', 'FCT_MineralDeposit.MaterialID, Amount', 'FCT_Race.MSPProduction', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MaintenanceValue, MiningProductionValue', 'the colony\'s production modifier'],
-  note: 'The Duranium, Uridium and Gallicite a year the race\'s maintenance facilities take: the whole facilities of the colonies that draw on one stock (an NPR\'s colonies share its capital\'s), with maintenance production on, times the racial rate, 4 MSP a build point and the colony\'s production modifier, at 0.1, 0.05 and 0.1 t of those minerals an MSP, and no more MSP in all than the scarcest of the three minerals in that stock allows, spent once. A stock that covers the facilities\' output for the year is enough whatever is mined. A stock that does not is all there is of that mineral, unless a colony of the pool has a mine on a body whose deposit of it still holds some (or whose amount or mine count the save does not give): what the mine adds is not quantified, so the stock is only a lower bound on that mineral. The figure is then settled by the minerals with a known supply when their tightest limit is no higher than every lower bound (a mineral at 0 settles the output at 0 whatever another mineral\'s mine adds); otherwise it is unavailable, never the stock alone and never unlimited. A mine on an exhausted deposit adds nothing. At the last production tick of three saves it matched the minerals the mineral ledger logs for maintenance on every colony with facilities, those with production off giving 0 in both; colonies whose stock cannot cover a year made the rate at that tick, as the saved stock is the one after the tick. In a campaign of saves five days apart an NPR\'s colony with 246 facilities matched the minerals its deposits lost less its stock gained to within 0.02%, and a player\'s capital with 300 facilities and no Gallicite logged no maintenance in the ledger, where the rate alone would give 24,000 MSP a year. The cut of the facilities to a whole number is the game\'s own and no saved colony has a fraction, so a result that rests on it is an estimate; so is one held by the stock. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Estimated annual Duranium, Uridium, and Gallicite used by active maintenance facilities, capped by local colony stockpiles when no active mine supplements a short mineral; where one does, the figure is unavailable, because what the mine adds is not worked out.',
   assumptions: ['the facilities\' output is not held back by anything but the minerals at the colony', 'the Duranium, Uridium and Gallicite the facilities use are not brought in over the year'],
 })
 
@@ -50,7 +50,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_ShipyardTask.TaskTypeID, TotalBP, CompletedBP, Paused, <mineral>, ClassID, RefitID', 'FCT_ShipClass.Size, Commercial', 'FCT_Shipyard.TaskType, SYType, Slipways, Capacity, RequiredBP, CompletedBP, PauseActivity', 'production.shipRate, production.shipyardUpgradeRate'],
-  note: 'The minerals a year the race\'s shipyards take, as a forecast of the tasks and activities running now: each task builds at its colony\'s build rate, scaled by the size of the class (a commercial class counts a quarter), until its remaining build points are done, and takes its mineral columns in proportion; a yard activity takes half of its build points each of Duranium and Neutronium. Paused tasks and scrap tasks take nothing. Over one production tick the task rule matched the minerals the mineral ledger logs for shipbuilding to three decimals on every colony of two saves, bar a task added after that tick; the add-slipway and stock-activity rule matched exactly and a continual upgrade ran 0.11 to 0.14% over the ledger, as the saved capacity is the one after the tick\'s growth. The save with no shipbuilding in its ledger has no case. The year is a forecast, not a measurement.',
+  note: 'Forecast annual mineral demand from running shipyard tasks and yard retools and upgrades at current build rates; paused and scrap tasks consume nothing.',
   assumptions: ['the tasks and yard activities running now go on at today\'s rates until they finish, and none is added', 'the minerals reach the yard as fast as the tasks take them'],
 })
 
@@ -88,7 +88,7 @@ export const shipyardTasksQuery = ({ GameID, RaceID }) => `select FCT_ShipyardTa
 export const shipyardActivitiesQuery = ({ GameID, RaceID }) => `select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.TaskType, FCT_Shipyard.RequiredBP, FCT_Shipyard.CompletedBP, FCT_Shipyard.PauseActivity from FCT_Shipyard where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID} and FCT_Shipyard.TaskType <> 0`
 
 // `result` held to at most an estimate, with `assumption` added; an unavailable one stays as it is.
-const estimated = (result, assumption) => (isAvailable(result) ? envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: [...result.assumptions, assumption] }) : result)
+const estimated = (result, assumption) => (isAvailable(result) ? envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: joinAssumptions(result.assumptions, assumption) }) : result)
 
 const zero = (rule, reason, units) => ofRule({ rule, value: 0, inputs: { present: [reason] }, units })
 

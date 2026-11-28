@@ -41,11 +41,11 @@ export const withAtmosphereShares = (rows) => {
 }
 
 // A gas above this share of the atmosphere is too much of a good thing.
-export const MAX_BREATHABLE_PERCENT = 30
+const MAX_BREATHABLE_PERCENT = 30
 // Terraforming and atmosphere retention need at least this gravity.
 export const MINIMUM_TERRAFORMING_GRAVITY = 0.1
 // Infrastructure a low-gravity colony needs per unit of colony cost.
-export const LOW_GRAVITY_INFRASTRUCTURE = 2
+const LOW_GRAVITY_INFRASTRUCTURE = 2
 
 // The suffix the game gives a colony cost by the body's gravity against the species' range: LG below the species' minimum and below the retention gravity, LGR below the minimum and at least the retention gravity, N above the minimum for a species whose own maximum is under the retention gravity (the tested figure is the species' maximum, as the game reads it, not the body's gravity); none otherwise.
 export const GRAVITY_CLASSES = Object.freeze({
@@ -68,7 +68,7 @@ const WATER_FREEZING_KELVIN = 245
 // Under this pressure, in atm, water above its freezing point does not stay on a body.
 const MINIMUM_WATER_PRESSURE = 0.006
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 registerRule({
@@ -77,7 +77,7 @@ registerRule({
   units: 'colony cost',
   verification: 'estimated',
   structure: ['FCT_SystemBody.Gravity, SurfaceTemp, BaseTemp, Albedo, AtmosPress, DustLevel, HydroExt, HydroID, TidalLock, Eccentricity, Year, StarLuminosity', 'FCT_SystemBody.ParentOrbitalDistance, ParentEccentricity, ParentYear', 'FCT_AtmosphericGas', 'DIM_Gases', 'FCT_Species', 'FCT_Race.ColonizationSkill'],
-  note: 'The largest of six environment factors, worst of now, periapsis and apoapsis, times the race\'s colonisation skill. The water factor follows the species\' breathing gas: an oxygen breather pays (20 - extent) / 10 below 20 % of the surface in water, whatever the water is; any other breather pays a tenth of the extent for liquid water (the whole extent for sulphur dioxide) and nothing for ice, but a sulphur dioxide breather pays 5 % of the extent for an ice sheet. Periapsis and apoapsis price the water as its state at the temperature of that point under the air the body has. Water vapour is a gas of the air, dangerous to sulphur dioxide and ammonia breathers above its limit, never a cost line of its own; the dangerous gas is the worst by the pair of the breather\'s breathing gas, a gas frozen out below its freezing point does not count, and the breathing gas is not left out. A body below the species\' minimum gravity carries LG under 0.1 g and LGR from 0.1 g, and one above the minimum carries N for a species whose own maximum gravity is under 0.1 g. The temperature swing follows the dampened orbital rule: the stored climate is blended toward the circular-orbit temperature, less on a long orbit, and a moon takes its parent\'s orbit and year. Checked against the stored infrastructure requirement of every colony with people in the migrated fixture (22, oxygen breathers) and in a played save (44, oxygen, methane, ammonia and sulphur dioxide breathers): the requirement per million people equals the cost, now or worst of the orbit, times the skill, times 100 (200 on low gravity), over the species\' density modifier, within a hundredth of the cost and five thousandths of a unit (the stored requirement is one step older than the climate and the people). No stored colony shows the liquid-water or ice terms of methane, ammonia and sulphur dioxide breathers, nor the water at periapsis and apoapsis, and no colony of the saves has the N class: those follow the game\'s rules and are checked on bodies made for the purpose. The cost at periapsis and at apoapsis separately has no stored value, and no unsettled body is checked.',
+  note: 'Highest of six environmental factors (temperature, pressure, breathable gas, dangerous gas, water, gravity) across now, periapsis, and apoapsis, multiplied by the race\'s colonization skill. A body below the species\' minimum gravity is marked [[ui:LG]] when its gravity is under 0.1 g and [[ui:LGR]] when it is 0.1 g or more. A body above the minimum is marked [[ui:N]] when the species\' own maximum is under 0.1 g.',
 })
 
 registerRule({
@@ -86,7 +86,7 @@ registerRule({
   units: 'infrastructure per million people',
   verification: 'estimated',
   structure: ['FCT_Species.PopulationDensityModifier', 'FCT_SystemBody.Gravity'],
-  note: 'The colony cost times 100 (200 on LG and LGR, the gravity below the species\' minimum; N doubles nothing) over the species\' density modifier, rounded up, float noise rounded off first. Before the rounding the figure matches the stored infrastructure requirement over the population for the cost now or worst of the orbit (the check of the colony cost rule); the rounding is the planner\'s reading and has no stored value.',
+  note: 'Infrastructure required per million inhabitants: colony cost times 100 (or 200 on [[ui:LG]]/[[ui:LGR]] low-gravity worlds), divided by species density and rounded up.',
 })
 
 const NOTHING = Object.freeze([])
@@ -337,7 +337,7 @@ export const uncolonisableReason = (body, species) => {
   }
 
   if (body.FixedBody) {
-    return 'Fixed body'
+    return 'Deep space population site'
   }
 
   if (body.Gravity > species.MaximumGravity) {

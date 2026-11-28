@@ -894,7 +894,7 @@ const DOMAIN_IMPORT_CONTRACTS = {
     },
   },
   'scripts/check-browser-observe.js': {
-    sha256: 'd57ebac22a73bbda0c7f95769ce6107f07f90cc8a17387395b8ae15c0b1845ea',
+    sha256: ['d57ebac22a73bbda0c7f95769ce6107f07f90cc8a17387395b8ae15c0b1845ea', 'c36f2c81a5c8e0347003081846428e112e4e74ec1296abe6ca39e2c59034d732'],
     expressions: {
       file: [
         'scripts/lib/browser-observe.js',
@@ -947,7 +947,7 @@ const DOMAIN_IMPORT_CONTRACTS = {
   // Both reviewed versions execute the copied runner/fixture in a VM. Their require
   // callbacks are supplied only to those factories; copied helpers remain executable edges.
   'scripts/check-suite-runner.js': {
-    sha256: ['6f477c9cb8a1bcefaa032261dc7746ca5c4d95ba29a2274e171b454f76d72cdc', 'bfd6995d5c10499a36c7e628188b6b3e76b40310b27d5692648872c3d88345ae'],
+    sha256: ['6f477c9cb8a1bcefaa032261dc7746ca5c4d95ba29a2274e171b454f76d72cdc', 'bfd6995d5c10499a36c7e628188b6b3e76b40310b27d5692648872c3d88345ae', 'b26f8a84d5d887d499bc4796ecf7593f909b2d7bec96dd561579cc983f663daf'],
     reason: 'audited VM callback closure executes the runner, its fixture and copied helpers',
     expressions: {
       name: ['scripts/lib/suite-runner.js', 'scripts/lib/suite-runner-fixture.js', 'scripts/lib/check-pool.js', 'scripts/lib/browser-observe.js'],

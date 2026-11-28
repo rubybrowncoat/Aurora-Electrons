@@ -1,5 +1,5 @@
 /*
-  Checks the ID-keyed lookup constants of the app against the Aurora 3.2.0 export (.github/exports/, the CSV export of the shipped 3.2.0 database, 213 files).
+  Checks the ID-keyed lookup constants of the app against the Aurora 3.3.0 export (.github/exports/, the CSV export of the fresh 3.3.0 database, 213 files).
 
   bun scripts/check-lookups.js [--no-mutations] (bun: the terrain IDs of the bodies of the default save are read with bun:sqlite)
 
@@ -339,10 +339,10 @@ const load = async (replacements = {}) => {
 }
 
 const FAULTS = [
-  { name: 'an event icon is drawn for a type the export lacks', key: 'event-icons', from: "  367: 'mdi-account-search', // Interrogation Update", to: "  367: 'mdi-account-search', // Interrogation Update\n  400: 'mdi-account-search', // No Such Type", fails: ['every event type an icon is drawn for is a type of the export'] },
+  { name: 'an event icon is drawn for a type the export lacks', key: 'event-icons', from: "  367: 'mdi-account-search',", to: "  400: 'mdi-account-search',\n  367: 'mdi-account-search',", fails: ['every event type an icon is drawn for is a type of the export'] },
   { name: 'a move action the line removed is classified again', key: 'transport', from: "export const LOADS = { 4: 'colonists'", to: "export const LOADS = { 211: 'colonists', 4: 'colonists'", fails: ['the move actions the line removed are gone and Load All Ship Components is in'] },
   { name: 'a commander bonus is read under another name', key: 'capabilities', from: "2: Object.freeze({ name: 'Survey'", to: "2: Object.freeze({ name: 'Surveying'", fails: ['every commander bonus the planners gate is an export row under its name, on the side of the ledger the app reads'] },
-  { name: 'the icon of the event type Aurora 3.2 added is dropped', key: 'event-icons', from: "  382: 'mdi-content-save', // Game Saved\n", to: '', fails: ['the event type Aurora 3.2 added is drawn, and is the export\'s Game Saved'] },
+  { name: 'the icon of the event type Aurora 3.2 added is dropped', key: 'event-icons', from: "  382: 'mdi-content-save',", to: "  // 382: 'mdi-content-save',", fails: ['the event type Aurora 3.2 added is drawn, and is the export\'s Game Saved'] },
   { name: 'a terrain colour of the system view is outside the range a colour has', key: 'view', from: '    22: 0xd5d0c4,', to: '    22: 0x1d5d0c4,', fails: ['the system view draws every terrain its palette keys in a colour of its own, not the fallback of one it does not know'] },
   { name: 'the system view keys a terrain the export lacks', key: 'view', from: '    7: 0x3f5d2e,', to: '    7: 0x3f5d2e,\n    99: 0x3f5d2e,', fails: ['the terrain palette of the system view keys only terrain IDs of the export'] },
   { name: 'a terrain the export lacks is drawn in a colour of its own instead of the stated fallback', key: 'view', from: '    return null\n  }\n\n  const waterStateColor', to: '    return 0x556070\n  }\n\n  const waterStateColor', fails: ['a terrain the export lacks takes the stated fallback of the system view and is passed off as no terrain the palette knows'] },

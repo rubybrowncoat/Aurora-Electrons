@@ -9,7 +9,7 @@
 // - `thermalReductionOptions(cls, { levels, techs, fractions })`: one entry per researched level, `{ level: { id, name, current }, multiplier, costFactor, engineCost (BP of one engine, a result), classEngineCost (BP of every engine of the class, a result), aggregate (thermal at full power, a result), engines: [{ engine, count, cost }], byFraction: [{ fraction, result }] }`; an empty list for a class with no engine.
 
 import { agrees, activeSensorEmission, classCrossSection, classThermal, cloakReduction, engineDesign, passiveRange, sensorEffectiveRange, SENSOR_RULES, shieldEmission, thermalSignature } from './design-rules'
-import { STATUS, combine, envelope, isAvailable, ofRule, unavailable, weakestStatus } from './provenance'
+import { STATUS, combine, envelope, isAvailable, joinAssumptions, ofRule, unavailable, weakestStatus } from './provenance'
 
 export const DEFAULT_FRACTIONS = Object.freeze([0, 0.5, 1])
 
@@ -67,7 +67,7 @@ const markMixed = (result, designs) => {
     return result
   }
 
-  return envelope({ value: result.value, status: weakestStatus([result.status, STATUS.ESTIMATED]), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: [...result.assumptions, MIXED_REASON(designs)] })
+  return envelope({ value: result.value, status: weakestStatus([result.status, STATUS.ESTIMATED]), rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions: joinAssumptions(result.assumptions, MIXED_REASON(designs)) })
 }
 
 const designsOf = (engines) => new Set(engines.map((engine) => engine.id)).size

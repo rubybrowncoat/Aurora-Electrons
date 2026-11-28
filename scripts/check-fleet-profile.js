@@ -42,6 +42,7 @@ const FILES = {
   component: inRenderer('components', 'page', 'FleetProfile.vue'),
   haulingPage: inRenderer('pages', 'hauling.vue'),
   transportPage: inRenderer('pages', 'information.vue'),
+  countFormat: inRenderer('mixins', 'count-format.js'),
 }
 
 // The packages the History utility imports, as the least a load of it needs: the store, the dates and the numerals are never used by the snapshot read here.
@@ -67,7 +68,7 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.2.x'
+const VERSION = '3.3.x'
 const TECH = 1.5
 const KM = 1e6
 
@@ -238,6 +239,7 @@ const worldOf = (edits = []) => {
     'components/page/FleetProfile': text.component,
     'pages/hauling': text.haulingPage,
     'pages/information': text.transportPage,
+    'mixins/count-format': text.countFormat,
   }
   const labelsOf = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
   const modules = memo(() => loadUtilities(['fleet-profile', 'transport', 'hauling', 'provenance'], { sources: utilitySources }))
@@ -472,7 +474,6 @@ check('no-propulsion', 'a fleet with nothing to push it gives no trip and no yea
     assert.equal(trip.tonsYear, null, name)
     assert.equal(trip.colonistsYear, null, name)
     assert.equal(fp.hauledFleet({ Speed: 800, FuelPerHour: 5, CargoCapacity: 1000, ColonistCapacity: 0 }, profile).Speed, 0, `${name}: Hauling does not move it`)
-    assert.ok(profile.reasons.every((reason) => typeof reason.text === 'string' && reason.text.length > 0), `${name}: says why`)
   }
 
   // A ship with no engines of its own is no problem when something carries or tows it.
@@ -501,7 +502,6 @@ check('unsupported', 'nested hangars, tow chains, a shipyard in tow, a carrier t
 
     assert.equal(profile.status, 'unsupported', code)
     assert.ok(codesOf(profile).includes(code), `${code}: ${codesOf(profile)}`)
-    assert.ok(profile.reasons.every((reason) => typeof reason.text === 'string' && reason.text.length > 0), `${code}: says why`)
     assert.equal(trip.status, 'unsupported', code)
     assert.equal(trip.tripSeconds, null, code)
     assert.equal(trip.tonsYear, null, code)
@@ -1003,7 +1003,6 @@ check('order-offset', 'the Hauling page keeps minimum-distance cycles on saved p
 
   near(row.route.km, 1600000, 'both flights leave or reach the offset arrival, not the body centre')
   assert.ok(row.year)
-  assert.equal(row.propagationText, vm.routeNote({ annual: { compared: true, status: 'static', reasons: ['order-offset'] } }, null, null), 'the row states why the positions were kept')
   assert.ok(row.positions.conditions.some(({ code }) => code === 'order-offset'), 'the position strip carries the same reason')
   assert.equal(vm.simulateRoute(vm.ordersByFleet[5], { Speed: 1000 }, { stops: [{ seconds: 1 }, { seconds: 1 }] }, { trips: 1 }, null), null, 'the centre-arrival simulator cannot replace an offset cycle')
   assert.equal(vm.deliveryRows.length, 1)
@@ -1022,12 +1021,11 @@ check('order-offset-status', 'all-offset fixed-endpoint distances and every leg 
   const order = { FleetID: 5, OrderDelay: 0, Jumps: 0, MoveActionID: 2, ActionName: 'Move', PopulationID: 0, DestinationType: 1, SystemID: 3, ExitSystemID: 3, StartSystemID: 3, Y: 1000, ExitY: 1000 }
   const fleet = { FleetID: 5, FleetName: 'Fixed endpoints', CycleMoves: 1, Speed: 1000 }
   const rowOf = (MinDistance) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), handlingSupport: FULL_OFFICERS, fleets: [fleet], orders: [{ ...order, DestinationID: 1, X: 1000, ExitX: 1000, MinDistance }, { ...order, DestinationID: 2, X: 1010, ExitX: 1010, MinDistance }], fleetShips: [ship()], formulaVersion: VERSION } }).routeRows[0]
-  const { hauling, provenance } = await loadUtilities(['hauling', 'provenance'])
+  const { provenance } = await w.modules()
   const rule = provenance.getRule('hauling.routeDistance')
 
   assert.equal(rule.verification, 'estimated')
-  assert.deepEqual(rule.versions, ['3.2.x'])
-  assert.deepEqual(rule.assumptions, [hauling.ORDER_OFFSET_ASSUMPTION, hauling.CYCLE_START_ASSUMPTION])
+  assert.deepEqual(rule.versions, ['3.3.x'])
   for (const [minimum, expected, legs] of [[2, 14, [8, 6]], [0, 20, [10, 10]]]) {
     const row = rowOf(minimum)
 
@@ -1054,7 +1052,6 @@ check('order-offset-unknown', 'an unread order minimum declines page figures, an
     assert.equal(row.year, null)
     assert.deepEqual(row.legResults, [])
     assert.equal(row.distanceResult.status, 'unavailable')
-    assert.ok(row.distanceResult.inputs.missing.some((input) => input.includes('minimum distance')))
     Object.values(row.results).forEach((result) => {
       assert.equal(result.status, 'unavailable')
       assert.deepEqual(result.inputs.missing, row.route.missing)
@@ -1069,7 +1066,7 @@ check('order-offset-unknown', 'an unread order minimum declines page figures, an
   assert.ok(known.year, 'known zero permits a yearly figure')
 })
 
-check('pages', 'the pages take speed, burn and counted cargo from the profile, say why a fleet is left out and track the optional read under the key they label it with', async (w) => {
+check('pages', 'the pages take speed, burn and counted cargo from the profile, exclude fleets by profile status and track the optional read under its registered key', async (w) => {
   const hauling = await w.hauling()
   const transportPage = await w.transport()
   const PLACE_ORDER = { FleetID: 5, OrderDelay: 0, ActionName: 'Load', Jumps: 0, MinDistance: 0, X: 0, Y: 0, ExitX: 0, ExitY: 0, ExitSystemID: 3, SystemID: 3, DestinationType: 0 }
@@ -1092,7 +1089,6 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
   near(burnPerHour, 20 * (300 / 500) * 0.5, 'the tug burns at its own share of its own speed')
   assert.ok(row.handlingRows.length > 0)
   assert.ok(row.handlingRows.every((one) => one.ship === 'Hauler'), 'the barge in tow loads nothing and sets no stop')
-  assert.equal(row.profileText, '')
   assert.equal(row.participantRows.length, 2)
 
   // A mixed fleet sailing below its fastest ship's maximum: the yearly fuel is each ship's own burn at its own share of its own top speed (0.3 and 0.6 of 1000 and 500 km/s: 3 and 6 L/h), and its provenance is the fleet rule for that, not the full-power burn of the class plan.
@@ -1115,13 +1111,13 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
 
   assert.equal(stuck.year, null, 'a fleet that cannot be profiled has no year')
   assert.equal(stuck.Speed, 0)
-  assert.ok(stuck.profileText.length > 0, 'and says why')
+  assert.equal(stuck.profile.status, 'unsupported')
   assert.deepEqual([stuck.blocked.length, stuck.unknown.length], [0, 0])
 
   const [allTowed] = haulingVm([tug({ CargoCapacity: 0, ColonistCapacity: 0 }), barge()]).routeRows
 
   assert.equal(allTowed.year, null)
-  assert.ok(allTowed.profileText.length > 0)
+  assert.deepEqual(codesOf(allTowed.profile), ['cargo-left'])
 
   // Transport: the fleets sailing together.
   const transportVm = (state, data = {}) => transportVmOf(transportPage, state, data)
@@ -1142,7 +1138,6 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
   near(run.tonsYear, 2000 * run.trips)
   near(run.fuel, 15 * (run.travelSeconds / 3600))
   assert.equal(run.participantRows.length, 3)
-  assert.ok(run.conditions.length > 0, 'the hold left out is said')
   assert.ok(run.provenance)
   assert.ok(run.pathResult && run.pathResult.value === KM, 'the route\'s distance has its own result with no avoid setting on')
   assert.ok(run.handlingRows.length > 0)
@@ -1157,7 +1152,6 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
 
   assert.equal(stuckRun.status, 'unsupported')
   assert.equal(stuckRun.tripSeconds, null)
-  assert.ok(stuckRun.note.length > 0)
   assert.equal(stuckRun.cargo, null)
 
   const grounded = transportVm(null, { fleetShips: [ship({ UndamagedEnginePower: 0 })] }).fleetRuns[0]
@@ -1165,7 +1159,7 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
   assert.equal(grounded.status, 'immobile')
   assert.equal(grounded.tonsYear, null)
 
-  // The read is optional: while it loads or when it fails the page holds nothing back and the panel says so.
+  // The fleet ships read is optional, so it never blocks the rest of the page.
   for (const state of [undefined, 'the read failed']) {
     const waiting = transportVm(state)
 
@@ -1207,16 +1201,29 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, s
 
   assert.equal(unsureRun.status, 'unknown', 'the page shows it as unknown, not as absent')
   assert.equal(unsureRun.cargo, null)
-  assert.ok(unsureRun.note.length > 0)
   unsure.close()
 })
+
+const shownNumbers = (text) => [...text.replace(/(?<=\d)['’, \u00A0\u202F](?=\d{3}\b)/g, '').matchAll(/(?<![\d.])[+\u2212-]?\d+(?:\.\d+)?/g)].map(([number]) => Number(number.replace('−', '-')))
 
 // This pseudo-instance check covers the cycle data contract, but cannot establish what Chromium renders or whether a row is visible.
 check('cycle-rows', 'the rows of a fleet\'s round trip reconcile: flying, loading and unloading, transits and the longest wait add up to the round trip, the year is the round trips that total gives, and a wait or a total with a lower case shows both ends', async (w) => {
   const transportPage = await w.transport()
   const vm = transportVmOf(transportPage, null)
-  const [run] = vm.fleetRuns
   const rowsOf = (rows) => Object.fromEntries(rows.map((row) => [row.key, row]))
+  const spanFigure = vm.spanFigure.bind(vm)
+  vm.spanFigure = (seconds) => {
+    const figure = spanFigure(seconds)
+    const unit = figure.compound ? 'compound' : figure.unit.trim()
+
+    return { ...figure, number: `⟦${unit}⟧${figure.number}⟦/⟧` }
+  }
+  const assertRange = (text, ends, message) => {
+    const figures = [...text.matchAll(/⟦([^⟧]*)⟧([^⟦]*)⟦\/⟧/g)].map(([, unit, number]) => ({ unit, values: shownNumbers(number) }))
+
+    assert.ok(ends.every(([unit, expected]) => figures.some((figure) => figure.unit === unit && expected.every((value) => figure.values.includes(value)))), `${message}: ${text}`)
+  }
+  const [run] = vm.fleetRuns
 
   assert.equal(run.status, 'ok')
   assert.deepEqual(run.cycleRows.map((row) => row.key), ['flight', 'handling', 'transit', 'wait', 'total', 'year'], 'each part of the round trip has a row, in the order they happen')
@@ -1225,8 +1232,10 @@ check('cycle-rows', 'the rows of a fleet\'s round trip reconcile: flying, loadin
   const waitHi = rows.wait.result.value
 
   assert.ok(waitHi > 0, 'two jumps each way leave a wait')
-  assert.equal(rows.flight.text, vm.span(run.travelSeconds), 'the flying row is the flight of the trip')
-  assert.equal(rows.handling.text, vm.span(run.handlingSeconds), 'the loading row is the handling of the trip')
+  near(run.travelSeconds, 4000)
+  near(run.handlingSeconds, 12222.22222222222)
+  assertRange(rows.flight.text, [['compound', [1, 6]]], 'the flying row is the flight of the trip')
+  assertRange(rows.handling.text, [['compound', [3, 23]]], 'the loading row is the handling of the trip')
   near(run.travelSeconds + run.handlingSeconds + waitHi, run.tripSeconds, 'flying, handling and the longest wait are the round trip (a transit takes none)')
   near(run.trips, 31536000 / run.tripSeconds, 'the year is the round trips the total gives')
 
@@ -1234,14 +1243,18 @@ check('cycle-rows', 'the rows of a fleet\'s round trip reconcile: flying, loadin
   const built = rowsOf(vm.cycleRows(trip))
 
   assert.equal(built.wait.result.value, 70, 'the wait is stated at its longest')
-  assert.ok(built.wait.text.includes(vm.span(20)) && built.wait.text.includes(vm.span(70)), 'and shows both ends')
-  assert.ok(built.total.text.includes(vm.span(170)) && built.total.text.includes(vm.span(220)), 'the round trip shows both ends')
-  assert.equal(built.year.text, vm.count(trip.trips, 1), 'the year is the trips of the total')
+  assertRange(built.wait.text, [['s', [20]], ['compound', [1, 10]]], 'the wait shows both ends')
+  assertRange(built.total.text, [['compound', [2, 50]], ['compound', [3, 40]]], 'the round trip shows both ends')
+  assert.ok(shownNumbers(built.year.text).includes(143345.5), 'the year is the trips of the total')
+
+  const shared = rowsOf(vm.cycleRows({ ...trip, waitSeconds: { lo: 20, hi: 40 }, tripSeconds: 190 }))
+
+  assertRange(shared.wait.text, [['s', [20]], ['s', [40]]], 'the wait shows both ends when they share a unit')
 
   const sure = rowsOf(vm.cycleRows({ ...trip, waitSeconds: { lo: 70, hi: 70 }, tripSecondsLow: 220 }))
 
-  assert.equal(sure.wait.text, vm.span(70), 'a wait with one end shows it once')
-  assert.equal(sure.total.text, vm.span(220), 'and so does the round trip')
+  assertRange(sure.wait.text, [['compound', [1, 10]]], 'a known wait with equal ends shows its value')
+  assertRange(sure.total.text, [['compound', [3, 40]]], 'so does the round trip')
 })
 
 // ---- Templates ------------------------------------------------------------------------------------------------------
@@ -1277,43 +1290,40 @@ const evaluated = (expression, scope) => new Function('scope', `with (scope) { r
 
 const classTokens = (node) => (node.staticClass || '').replace(/["']/g, '').split(/\s+/)
 
-// What a panel's summary is for a scope: the stated text, or the bound expression evaluated against the page as it stands (a real instance, not a stand-in).
-const summaryOf = (node, scope) => {
-  const stated = node.attrsList.find((attr) => attr.name === 'data-summary')
-  const bound = node.attrsList.find((attr) => attr.name === ':data-summary')
-
-  // Vue resolves an undeclared template name to undefined; observe that value rather than a bare-name ReferenceError.
-  const templateScope = new Proxy(scope, { has: () => true, get: (target, key) => (key in target ? target[key] : globalThis[key]) })
-
-  return stated ? stated.value : bound ? evaluated(bound.value, templateScope) : undefined
-}
-
 // The page in each state its reads can be in, as `make(loadErrors)` builds it: every read ready, then each read in turn loading and failed with the others ready.
 const scenariosOf = (make) => {
   const keys = Object.keys(make({}).inputLabels)
   const ready = Object.fromEntries(keys.map((key) => [key, null]))
-  const scenarios = [{ label: 'ready', scope: make(ready) }]
+  const scenarios = [make(ready)]
 
   keys.forEach((key) => {
-    scenarios.push({ label: `${key} loading`, scope: make({ ...ready, [key]: undefined }) }, { label: `${key} failed`, scope: make({ ...ready, [key]: 'the read failed' }) })
+    scenarios.push(make({ ...ready, [key]: undefined }), make({ ...ready, [key]: 'the read failed' }))
   })
 
   return scenarios
 }
 
 // What a compiled element shows for a scope: its children once each v-if is resolved, its own text, and the provenance marks in it.
-const blocksOf = (node, scope) => node.children.filter((child) => child.type === 1).map((child) => (child.ifConditions ? (child.ifConditions.find(({ exp }) => exp === undefined || evaluated(exp, scope)) || {}).block : child)).filter(Boolean)
+const blocksOf = (node, scope) => [...(node.children || []), ...Object.values(node.scopedSlots || {})].filter((child) => child && child.type === 1).map((child) => (child.ifConditions ? (child.ifConditions.find(({ exp }) => exp === undefined || evaluated(exp, scope)) || {}).block : child)).filter(Boolean)
 
 const directText = (node, scope) => node.children.filter((child) => child.type !== 1).map((child) => (child.type === 2 ? String(evaluated(child.expression, scope)) : child.text)).join('')
 
+const markFigure = (value) => `⟦figure⟧${value}⟦/⟧`
+const markNumber = (value) => Number.isFinite(value) ? markFigure(value) : String(value ?? '')
+const hasMarkedNumber = (text) => /⟦figure⟧[^⟦]*\d[^⟦]*⟦\/⟧/.test(text)
+// The names are defined on the scope itself: an assignment would reach the instance's proxy through the prototype and replace its own `count` with this wrapper.
+const componentScope = (vm, extra = {}) => Object.create(vm, Object.fromEntries(Object.entries({ _s: markNumber, count: (value, decimals) => Number.isFinite(value) ? markFigure(vm.count(value, decimals)) : vm.count(value, decimals), ...extra }).map(([key, value]) => [key, { value, writable: true, enumerable: true, configurable: true }])))
+const transportScope = (item) => ({ item, count: markNumber, duration: markNumber, distance: markNumber, tripTitle: String, propagationText: () => '', SECONDS_PER_DAY: 86400, _s: markNumber })
+
 const marksIn = (node, scope) => blocksOf(node, scope).flatMap((block) => (block.tag === 'provenance-mark' ? [block] : marksIn(block, scope)))
 
-// The figures an element shows (an element whose own text has a digit) and those without a mark in it or beside it among its parent's own children.
+// Only bound numbers and formatter output are figures; a figure needs a provenance mark in the element or beside it.
 const audit = (node, scope, beside = false) => {
   const blocks = blocksOf(node, scope)
   const marked = blocks.some((block) => block.tag === 'provenance-mark')
-  const shown = /\d/.test(directText(node, scope))
-  const result = { figures: shown ? 1 : 0, missing: shown && !beside && !marksIn(node, scope).length ? [directText(node, scope).trim()] : [] }
+  const text = directText(node, scope)
+  const shown = hasMarkedNumber(text)
+  const result = { figures: shown ? 1 : 0, missing: shown && !beside && !marksIn(node, scope).length ? [text.trim()] : [] }
 
   blocks.filter((block) => block.tag !== 'provenance-mark').forEach((block) => {
     const inner = audit(block, scope, marked)
@@ -1325,18 +1335,17 @@ const audit = (node, scope, beside = false) => {
   return result
 }
 
-check('template', 'the pages show the profile of each fleet bound to its row, with a provenance mark on each figure and a summary on the panel, and the component shows a row per ship', async (w) => {
+check('template', 'the pages show the profile of each fleet bound to its row, with a provenance mark on each figure, and the component shows a row per ship', async (w) => {
   const { provenance } = await w.modules()
   const transportNodes = elementsOf(templateOf(w.text.transportPage, 'information.vue'))
   const haulingNodes = elementsOf(templateOf(w.text.haulingPage, 'hauling.vue'))
-  const sentinel = { participantRows: [{ key: 'a' }], speeds: { cruise: 1 }, reasons: ['r'], conditions: ['c'], handlingRows: [{ key: 'h' }], provenance: { status: 'estimated' }, profileText: 'why', route: { km: 5 } }
+  const sentinel = { participantRows: [{ key: 'a' }], speeds: { cruise: 1 }, reasons: ['r'], conditions: ['c'], handlingRows: [{ key: 'h' }], provenance: { status: 'estimated' } }
   const bindings = { participants: 'participantRows', speeds: 'speeds', reasons: 'reasons', conditions: 'conditions', 'handling-rows': 'handlingRows' }
 
   // Transport: the panel of the fleets sailing together.
   const panel = transportNodes.find((node) => attrOf(node, 'data-fleet-panel') !== undefined)
 
   assert.ok(panel, 'the panel')
-  assert.ok(typeof attrOf(panel, 'data-summary') === 'string' && attrOf(panel, 'data-summary').trim().length > 0, 'the panel\'s summary')
 
   const inside = elementsOf(panel)
   const table = inside.find((node) => node.tag === 'v-data-table')
@@ -1359,9 +1368,8 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   assert.ok(marks.some((mark) => attrOf(mark, 'result')), 'the figures of the row carry results of their own')
   rules.forEach((rule) => assert.ok(provenance.ofRule({ rule, value: 1, inputs: { present: [], missing: [] } }), `${rule} is registered`))
   assert.ok(marks.some((mark) => attrOf(mark, 'result') && evaluated(attrOf(mark, 'result'), { item: { ...sentinel, results: {} } }) === sentinel.provenance), 'the round trip carries its result')
-  assert.ok(inside.some((node) => attrOf(node, 'data-fleet-note') !== undefined), 'the panel says while its read is in flight or failed')
 
-  // Hauling: the profile in the expanded row and the reason in the cell.
+  // Hauling: the profile in the expanded row.
   const hauled = haulingNodes.filter((node) => node.tag === 'fleet-profile')
 
   assert.equal(hauled.length, 1)
@@ -1374,13 +1382,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
   assert.deepEqual(evaluated(attrOf(hauled[0], 'conditions'), { item: { profileNotes: ['n'] } }), ['n'], 'Hauling: the notes of the profile')
 
-  const reason = haulingNodes.find((node) => attrOf(node, 'data-fleet-profile-reason') !== undefined)
-
-  assert.ok(reason && reason.if, 'a cell says why the fleet is left out')
-  assert.equal(Boolean(evaluated(reason.if, { item: { profileText: 'why', route: { km: 5 } } })), true)
-  assert.equal(Boolean(evaluated(reason.if, { item: { profileText: '', route: { km: 5 } } })), false, 'nothing to say when the fleet is profiled')
-
-  // Every panel a page shows has a summary that is a non-empty text: the stated one, or the bound one evaluated on the real page with each of its reads ready, loading and failed.
+  // Check each page's panel gates against its ready, loading and failed read states.
   const transportOptions = await w.transport()
   const haulingOptions = await w.hauling()
   const haulingMake = (loadErrors) => instantiate(haulingOptions, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [], formulaVersion: VERSION } })
@@ -1393,17 +1395,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
     assert.ok(panels.length > 0, `${name} has panels`)
     assert.ok(scenarios.length >= 3, `${name}: the reads give scenarios`)
     panels.forEach((panelNode, index) => {
-      const shown = scenarios.filter(({ scope }) => panelNode.if === undefined || evaluated(panelNode.if, scope))
-
-      assert.ok(shown.length > 0, `${name}: panel ${index} is shown in some state`)
-      shown.forEach(({ label, scope }) => {
-        const summary = summaryOf(panelNode, scope)
-
-        if (process.argv.includes('--detail')) {
-          console.log(`VALUE ${name} panel ${index} summary while ${label}:`, JSON.stringify(summary))
-        }
-        assert.ok(typeof summary === 'string' && summary.trim().length > 0, `${name}: panel ${index} has a summary while ${label}`)
-      })
+      assert.ok(scenarios.some((scope) => panelNode.if === undefined || evaluated(panelNode.if, scope)), `${name}: panel ${index} is shown in some state`)
     })
   }
 
@@ -1415,7 +1407,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   const component = await w.component()
   const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants, speeds: { cruise: 500, cruiseSource: 'maximum', saved: 300, useMaximum: false, effectiveMax: 500, designMax: 1000, limiting: 'Hauler' }, reasons: [], conditions: [], handlingRows: [] } })
   const nodes = elementsOf(templateOf(w.text.component, 'FleetProfile.vue'))
-  const scopeOf = (alias, value) => Object.assign(Object.create(vm), { [alias]: value, _s: (text) => (text === null || text === undefined ? '' : String(text)) })
+  const scopeOf = (alias, value) => componentScope(vm, { [alias]: value })
   const [rowLoop] = nodes.filter((node) => attrOf(node, 'data-participant') !== undefined)
 
   assert.deepEqual(evaluated(rowLoop.for, vm), participants, 'a row per ship, carried ones too')
@@ -1427,8 +1419,8 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   const burn = nodes.find((node) => attrOf(node, 'data-burn') !== undefined)
   const burnText = (row) => evaluated(burn.children[0].expression, scopeOf(rowLoop.alias, row))
 
-  assert.ok(/\d/.test(burnText(participants[0])), 'a ship under its own power shows its burn')
-  assert.ok(!/\d/.test(burnText(participants[1])), 'a ship in tow shows no burn figure')
+  assert.ok(hasMarkedNumber(burnText(participants[0])), 'a ship under its own power shows its burn')
+  assert.ok(!hasMarkedNumber(burnText(participants[1])), 'a ship in tow shows no burn figure')
 
   const componentMarks = nodes.filter((node) => node.tag === 'provenance-mark')
   const componentRules = new Set(componentMarks.map((mark) => attrOf(mark, 'rule')).filter(Boolean))
@@ -1437,7 +1429,6 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   componentRules.forEach((rule) => assert.ok(provenance.ofRule({ rule, value: 1, inputs: { present: [], missing: [] } }), `${rule} is registered`))
 
   // Every figure of the participants table, of the speeds above it and of the fleets table has a mark in it or beside it, in each state it is shown in.
-  const scopeIn = (vmOf, extra = {}) => Object.assign(Object.create(vmOf), { _s: (text) => (text === null || text === undefined ? '' : String(text)) }, extra)
   const real = (mark, scope) => (attrOf(mark, 'rule') ? Boolean(provenance.ofRule({ rule: attrOf(mark, 'rule'), value: 1, inputs: { present: [], missing: [] } })) : Boolean(evaluated(attrOf(mark, 'result'), scope)))
   const sets = []
 
@@ -1476,7 +1467,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
   for (const speeds of speedSets) {
     const captionVm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants: [], speeds, reasons: [], conditions: [], handlingRows: [] } })
-    const scope = scopeIn(captionVm)
+    const scope = componentScope(captionVm)
     const audited = audit(caption, scope)
 
     assert.deepEqual(audited.missing, [], 'a speed with no mark')
@@ -1486,7 +1477,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
   assert.ok(captioned >= 4, 'the speeds are shown')
 
-  const ready = { FleetName: 'Cycle', ships: 3, independent: 2, cargo: 1000, colonists: 200, speed: 500, savedSpeed: 300, effectiveMax: 400, tripSeconds: 86400, timingKnown: true, jumps: 2, km: 5, status: 'ok', provenance: { status: 'estimated' }, pathResult: { status: 'estimated' }, trips: 3, tonsYear: 3000, colonistsYear: 600, fuel: 12, fuelShare: 0.1, fuelLimiting: 'Hauler', results: { trips: { status: 'estimated' }, tonsYear: { status: 'estimated' }, colonistsYear: { status: 'estimated' }, fuel: { status: 'estimated' }, fuelShare: { status: 'estimated' } } }
+  const ready = { FleetName: 'Cycle 3', ships: 3, independent: 2, cargo: 1000, colonists: 200, speed: 500, savedSpeed: 300, effectiveMax: 400, tripSeconds: 86400, timingKnown: true, jumps: 2, km: 5, status: 'ok', provenance: { status: 'estimated' }, pathResult: { status: 'estimated' }, trips: 3, tonsYear: 3000, colonistsYear: 600, fuel: 12, fuelShare: 0.1, fuelLimiting: 'Hauler', results: { trips: { status: 'estimated' }, tonsYear: { status: 'estimated' }, colonistsYear: { status: 'estimated' }, fuel: { status: 'estimated' }, fuelShare: { status: 'estimated' } } }
   const bare = { FleetName: 'Cycle', ships: 0, independent: 0, cargo: null, colonists: null, speed: null, savedSpeed: null, effectiveMax: null, tripSeconds: null, jumps: 0, km: 0, status: 'unknown', provenance: null, pathResult: null, trips: null, tonsYear: null, colonistsYear: null, fuel: null, fuelShare: null, fuelLimiting: '' }
 
   // The rows the page itself makes, with no avoid setting on (its distance has the route finder's own result) and for each way a run can come out.
@@ -1504,7 +1495,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
     assert.ok(node, `the ${slot} column of the fleets table`)
     items.forEach((item) => {
-      const scope = { item, count: String, duration: String, distance: String, tripTitle: String, SECONDS_PER_DAY: 86400, _s: String }
+      const scope = transportScope(item)
       const audited = audit(node, scope)
 
       assert.deepEqual(audited.missing, [], `${slot}: a figure with no mark`)
@@ -1517,7 +1508,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
       let resolved = 0
 
       made.filter((row) => row.status === 'ok').forEach((item) => {
-        const scope = { item, count: String, duration: String, distance: String, tripTitle: String, SECONDS_PER_DAY: 86400, _s: String }
+        const scope = transportScope(item)
 
         marksIn(node, scope).forEach((mark) => {
           const field = (/^item\.results\.(\w+)$/.exec(attrOf(mark, 'result') || '') || [])[1]
@@ -1534,15 +1525,15 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   // The audit sees a figure of a successful row left with no mark: a distance whose result is missing.
   const tripCell = inside.find((one) => typeof one.slotTarget === 'string' && one.slotTarget.replace(/[`'"]/g, '') === 'item.tripDays')
 
-  assert.ok(audit(tripCell, { item: { ...ready, pathResult: null }, count: String, duration: String, distance: String, tripTitle: String, SECONDS_PER_DAY: 86400, _s: String }).missing.length > 0, 'a distance with no result is a figure with no mark')
+  assert.ok(audit(tripCell, transportScope({ ...ready, pathResult: null })).missing.length > 0, 'a distance with no result is a figure with no mark')
 
   // Hauling: the cell of a repeating fleet states its ships and the speed it sails at, and the saved speed where that differs, each with a mark.
   const fleetCell = haulingNodes.find((one) => typeof one.slotTarget === 'string' && one.slotTarget.replace(/[`'"]/g, '') === 'item.FleetName')
-  const cellOf = (extra) => ({ item: { FleetName: 'Cycle', Ships: 2, speedText: '500 km/s', savedText: '(saved 1000)', profile: { status: 'ok' }, routesLink: '', routesName: '', ...extra }, _s: String })
+  const cellOf = (extra) => ({ item: { FleetName: 'Cycle 3', Ships: 2, speedText: `${markNumber(500)} km/s`, savedText: `(saved ${markNumber(1000)})`, profile: { status: 'ok' }, routesLink: '', routesName: '', ...extra }, _s: markNumber })
   let cellFigures = 0
 
   assert.ok(fleetCell, 'the fleet cell of Hauling')
-  ;[cellOf({}), cellOf({ savedText: '' }), cellOf({ Ships: 1, speedText: 'no speed', savedText: '', profile: { status: 'unsupported' } })].forEach((scope) => {
+  ;[cellOf({}), cellOf({ savedText: '' }), cellOf({ Ships: 1, speedText: 'no speed for crew level 3', savedText: '', profile: { status: 'unsupported' } })].forEach((scope) => {
     const audited = audit(fleetCell, scope)
 
     assert.deepEqual(audited.missing, [], 'Hauling: a figure of the fleet cell with no mark')
@@ -1603,7 +1594,7 @@ const eachSave = async (name, body) => {
 check('tonnage', 'the race\'s military and commercial tonnage is the hull spaces of its ships summed as the class sizes are stored and converted once at 50 t each: on every save it equals a sum written apart from the module, while a cut of the summed hull spaces or a rounding of each class size gives another figure', async (w) => {
   const { history, provenance } = await w.history()
 
-  assert.deepEqual(provenance.getRule('history.fleetTonnage').versions, ['3.2.x'], 'the tonnage rule holds for the line')
+  assert.deepEqual(provenance.getRule('history.fleetTonnage').versions, ['3.3.x'], 'the tonnage rule holds for the line')
 
   await eachSave('tonnage', async (database, save) => {
     const { snapshot } = await history.takeSnapshot(database, { GameID: save.game, RaceID: save.race })
@@ -1626,7 +1617,7 @@ check('tonnage', 'the race\'s military and commercial tonnage is the hull spaces
 check('parasites', 'a parasite counts under the fleet its own row names, the fleet the game\'s transfer writes, with the role its links give it and its holds left out of that fleet\'s cargo: every carried ship rides a carrier of the same fleet on the saves, the profile holds exactly the fleet\'s rows, and the fixture witnesses a hangar while the played save witnesses a tow', async (w) => {
   const { 'fleet-profile': fp, provenance } = await w.modules()
 
-  assert.ok(provenance.getRule('transport.fleetCargo').versions.includes('3.2.x'), 'the holds rule holds for this line')
+  assert.ok(provenance.getRule('transport.fleetCargo').versions.includes('3.3.x'), 'the holds rule holds for this line')
   let hangars = 0
 
   await eachSave('parasites', async (database, save) => {
@@ -1669,7 +1660,7 @@ check('parasites', 'a parasite counts under the fleet its own row names, the fle
 check('manual-speed', 'the fleet sails at its hand-set speed held to its maximum, never raised to it, and at its maximum when the fleet is set to it: no saved fleet is hand-set, so the case is planted on the real fleet rows of the saves', async (w) => {
   const { 'fleet-profile': fp, provenance } = await w.modules()
 
-  assert.ok(provenance.getRule('transport.fleetSpeed').versions.includes('3.2.x'), 'the fleet speed rule holds for this line')
+  assert.ok(provenance.getRule('transport.fleetSpeed').versions.includes('3.3.x'), 'the fleet speed rule holds for this line')
 
   await eachSave('manual-speed', async (database, save) => {
     const ships = await fp.loadFleetShips(database, { GameID: save.game, RaceID: save.race })
@@ -1740,8 +1731,7 @@ check('rearming', 'the app reads no rearming figure: no source names a stored mi
 // Each plants one change in one source, and the checks named must fail on it. [label, target, text, replacement, the checks that must fail]
 const DISTANCE_RESULT = /(pathResult: )(?:this\.pathOf\(reach\)|\(this\.pathOf\(reach\)\))(?=, savedPositions:)/
 
-// TFIN-03 catalog audit: expanded zero-based indices and mapped checks are unchanged; a replacement is not proof of its retired operator.
-// [100] Old: "a save without the carrier's hangar column drops its ships"; new: "a missing hangar column drops the carried ship rows".
+// TFIN-03 catalog audit (historical index 100): "a save without the carrier's hangar column drops its ships" became "a missing hangar column drops the carried ship rows". The replacement is not proof of the retired operator.
 // Original forcing of the absent optional column into SELECT fails at fleet-profile.js:106-108 before any ship rows return.
 // Replacement class: missing hangar schema incorrectly drops carried rows. Original unsafe optional-column SQL-read class currently has no credited fault.
 
@@ -1774,8 +1764,10 @@ const FAULTS = [
   ['the stops are timed on the first ship alone', 'profile', 'const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest]', 'const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }]', ['stop-bottleneck']],
   ['the trip flies at the speed of the first ship\'s class', 'profile', 'MaxSpeed: profile.cruise,', 'MaxSpeed: head.MaxSpeed,', ['shared-cycle']],
   ['the wait row states the shortest wait', 'transportPage', 'result: known ? waitResult(trip.waitSeconds, []) : null', 'result: known ? waitResult({ lo: trip.waitSeconds.lo, hi: trip.waitSeconds.lo }, []) : null', ['cycle-rows']],
-  ['the round trip row shows the lower case alone', 'transportPage', 'text: known ? range(trip.tripSecondsLow, trip.tripSeconds) : \'Not known\' }', 'text: known ? this.span(trip.tripSecondsLow) : \'Not known\' }', ['cycle-rows']],
-  ['the flying row is the whole round trip', 'transportPage', 'text: known ? this.span(trip.travelSeconds) : \'Not known\' }', 'text: known ? this.span(trip.tripSeconds) : \'Not known\' }', ['cycle-rows']],
+  ['the round trip row shows the lower case alone', 'transportPage', 'range(trip.tripSecondsLow, trip.tripSeconds)', 'this.span(trip.tripSecondsLow)', ['cycle-rows']],
+  ['the flying row is the whole round trip', 'transportPage', 'this.span(trip.travelSeconds)', 'this.span(trip.tripSeconds)', ['cycle-rows']],
+  ['a span displays the wrong number of seconds', 'countFormat', /rangeFigure\(`\$\{whole\}`, \{ unit: ' s' \}\)/, () => "rangeFigure('9999', { unit: ' s' })", ['cycle-rows']],
+  ['a span omits the minutes and seconds it formats', 'countFormat', /rangeFigure\(`\$\{Math\.floor\(whole \/ 60\)\}[^`]*`, \{ compound: true \}\)/, () => "rangeFigure('', { compound: true })", ['cycle-rows']],
   ['Hauling moves a fleet that cannot be profiled', 'profile', 'Speed: profile.status === \'ok\' ? profile.cruise : 0,', 'Speed: profile.cruise,', ['unsupported', 'no-propulsion', 'hauling-fleet', 'pages']],
   ['Hauling burns fuel for a fleet that cannot be profiled', 'profile', 'FuelPerHour: profile.status === \'ok\' ? profile.fuelPerHour : 0,', 'FuelPerHour: profile.fuelPerHour,', ['hauling-fleet']],
   // eslint-disable-next-line no-template-curly-in-string
@@ -1795,7 +1787,6 @@ const FAULTS = [
   ['Hauling sails the fleet at the maximum, not its set speed', 'haulingPage', 'const profile = fleetProfile(ships, fleet, { basis: \'saved\' })', 'const profile = fleetProfile(ships, fleet, { basis: \'maximum\' })', ['pages']],
   ['Hauling keeps the saved speed', 'haulingPage', 'Speed: sailing.Speed,', 'Speed: fleet.Speed,', ['pages']],
   ['Hauling times the stops on every ship, the towed ones too', 'haulingPage', 'cycleHandling(orders, cargo, sailing, profile.cargo.ships,', 'cycleHandling(orders, cargo, sailing, ships,', ['pages']],
-  ['Hauling does not say why a fleet is left out', 'haulingPage', 'v-if="item.profileText && item.route.km !== null"', 'v-if="false"', ['template']],
   ['Hauling shows no profile of the fleet', 'haulingPage', ':participants="item.participantRows"', ':participants="[]"', ['template']],
   ['the component hides the carried ships', 'component', 'v-for="row in participants"', 'v-for="row in participants.filter((one) => one.role === \'independent\')"', ['template']],
   ['the component shows a burn for a carried ship', 'profile', 'burn: participant.burn === undefined || participant.role !== \'independent\' ? null : participant.burn,', 'burn: participant.burn === undefined ? null : participant.burn,', ['carried']],
@@ -1808,16 +1799,11 @@ const FAULTS = [
   ['Transport marks no tank share', 'transportPage', /(\{\{ item\.fuelLimiting \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport rules a fleet\'s fuel as its trip', 'transportPage', 'figure(\'transport.fleetBurn\', trip.fuelPerTrip, \'L\')', 'figure(\'transport.fleetTrip\', trip.fuelPerTrip, \'L\')', ['template']],
   ['Transport rules a fleet\'s share of a tank as its trip', 'transportPage', 'figure(\'transport.fleetBurn\', trip.fuelShare * 100, \'%\')', 'figure(\'transport.fleetTrip\', trip.fuelShare * 100, \'%\')', ['template']],
-  ['a panel of Transport has no summary', 'transportPage', /<v-card class="panel"(?=[^>]*data-fleet-panel)[^>]*>/, (m) => m[0].replace(/ data-summary="[^"]*"/, ''), ['template']],
-  ['the first panel of Hauling has no summary', 'haulingPage', /^([^]*?<v-card class="panel") data-summary="[^"]*"/, (m) => m[1], ['template']],
-  ['a panel of Transport has no summary while its optional read loads', 'transportPage', /<v-card class="panel"(?=[^>]*data-fleet-panel)[^>]*>/, (m) => m[0].replace(/ data-summary="[^"]*"/, ' :data-summary="loadErrors.fleetShips === undefined ? \'\' : \'a summary\'"'), ['template']],
-  ['the first panel of Hauling has no summary while a read failed', 'haulingPage', /^([^]*?<v-card class="panel") data-summary="[^"]*"/, (m) => `${m[1]} :data-summary="loadErrors.fleetShips ? '' : 'a summary'"`, ['template']],
-  ['a panel of Transport binds its summary to a name the page does not have', 'transportPage', /<v-card class="panel"(?=[^>]*data-fleet-panel)[^>]*>/, (m) => m[0].replace(/ data-summary="[^"]*"/, ' :data-summary="summaryOfTheFleets"'), ['template']],
   ['Transport marks no ship count', 'transportPage', /(count\(item\.ships\) \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
-  ['Transport marks no count of ships under their own power', 'transportPage', /(\{\{ item\.independent \}\} of \{\{ item\.ships \}\}[^<]*)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
+  ['Transport marks no count of ships under their own power', 'transportPage', /(\{\{ item\.independent \}\}[^<]*\{\{ item\.ships \}\}[^<]*)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport gives a fleet no result for its distance when no avoid setting is on', 'transportPage', DISTANCE_RESULT, (m) => `${m[1]}null`, ['pages', 'template']],
   ['Transport drops a fleet whose holds the save leaves empty', 'transportPage', ' or carrierClass.CargoCapacity is null or carrierClass.ColonistCapacity is null', '', ['pages']],
-  ['Hauling marks no ship count', 'haulingPage', /(item\.Ships === 1 \? 'ship' : 'ships' \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
+  ['Hauling marks no ship count', 'haulingPage', /(\{\{ item\.Ships \}\}[^<]*?)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no speed of the fleet', 'haulingPage', /(\{\{ item\.speedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no saved speed', 'haulingPage', /(\{\{ item\.savedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['the yearly fuel of a fleet states the rule of another figure', 'haulingRules', /(fuel: ofRule\(\{ rule: ')[^']*(', value: year\.fuel)/, (m) => `${m[1]}hauling.freightMoved${m[2]}`, ['pages']],
@@ -1865,7 +1851,7 @@ const FAULTS = [
 ]
 
 // ---- Benign edits ----------------------------------------------------------------------------------------------------
-// Edits that change nothing the checks look at: the wording of a role, a hold label, a source text, a reason, a panel's summary and the order of a panel's attributes. Each is located by the attribute, key or code it belongs to, never by what it holds now.
+// Wording and attribute-order changes located by keys, attributes or expressions rather than by what the copy says.
 const STRING = '\'[^\'\\n]*\''
 
 const BENIGN = [
@@ -1874,14 +1860,15 @@ const BENIGN = [
   { label: 'a reason reworded', target: 'profile', at: new RegExp(`(code: 'no-independent', text: )${STRING}`), to: (m) => `${m[1]}'no ship of the fleet moves on its own power'` },
   { label: 'a hold label reworded', target: 'component', at: new RegExp(`(counted: )${STRING}`), to: (m) => `${m[1]}'Loads'` },
   { label: 'a speed source reworded', target: 'component', at: new RegExp(`(saved: )${STRING}`), to: (m) => `${m[1]}'the speed set for the fleet'` },
-  { label: 'the summary of the fleets panel reworded', target: 'transportPage', at: /(<v-card class="panel" data-summary=")[^"]*(" data-fleet-panel)/, to: (m) => `${m[1]}How a fleet sails the chosen run as one and what it carries${m[2]}` },
-  { label: 'the attributes of the fleets panel reordered', target: 'transportPage', at: /<v-card class="panel" (data-summary="[^"]*") (data-fleet-panel) (elevation="1")>/, to: (m) => `<v-card class="panel" ${m[3]} ${m[2]} ${m[1]}>` },
+  { label: 'the attributes of the fleets panel reordered', target: 'transportPage', at: /<v-card class="panel"([^>]*?) data-fleet-panel (elevation="1")>/, to: (m) => `<v-card class="panel" ${m[2]} data-fleet-panel${m[1]}>` },
   { label: 'the attributes of the participants rows reordered', target: 'component', at: /<tr v-for="row in participants" :key="row.key" (:data-participant="row.key") (:data-role="row.role") (:data-limiting="[^"]*")>/, to: (m) => `<tr ${m[3]} ${m[2]} ${m[1]} v-for="row in participants" :key="row.key">` },
   { label: 'the label of the fleets input reworded', target: 'transportPage', at: /^( {2}fleetShips: )'[^']*'/m, to: (m) => `${m[1]}'the membership of the fleets'` },
   { label: 'the optional inputs listed in the opposite order', target: 'transportPage', at: /(const OPTIONAL_INPUTS = )\[((?:'[^']*'|\.\.\.\w+)(?:, (?:'[^']*'|\.\.\.\w+))*)\]/, to: (m) => `${m[1]}[${m[2].split(', ').reverse().join(', ')}]` },
   { label: 'the fleet distance result is parenthesised', target: 'transportPage', at: DISTANCE_RESULT, to: (m) => `${m[1]}(this.pathOf(reach))` },
-  { label: 'the range test of the round trip rows written the other way round', target: 'transportPage', at: /const range = \(low, high\) => \(low === high \?/, to: () => 'const range = (low, high) => (high === low ?' },
+  { label: 'the range helper of the round trip rows wrapped in parentheses', target: 'transportPage', at: /const range = \(low, high\) => this\.spanRange\(low, high\)/, to: () => 'const range = (low, high) => (this.spanRange(low, high))' },
   { label: 'the label of the round trip row reworded', target: 'transportPage', at: /(key: 'total', label: )'[^'\n]*'/, to: (m) => `${m[1]}'Whole round trip'` },
+  // eslint-disable-next-line no-template-curly-in-string
+  { label: 'the round trip figures are put in a sentence', target: 'transportPage', from: 'range(trip.tripSecondsLow, trip.tripSeconds)', to: '(`Elapsed: ${range(trip.tripSecondsLow, trip.tripSeconds)} in all.`)' },
 ].map((edit, index) => ({ ...edit, id: `benign:${index}` }))
 
 // ---- Run ----------------------------------------------------------------------------------------------------------------

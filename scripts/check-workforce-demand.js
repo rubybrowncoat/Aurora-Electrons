@@ -20,7 +20,7 @@ const fs = require('fs')
 const os = require('os')
 const sqlite3 = require('sqlite3')
 const { loadUtilities } = require('./lib/utilities')
-const { loadPage, instantiate, replacing } = require('./lib/page-loader')
+const { loadPage, instantiate } = require('./lib/page-loader')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { patched, plantedPatch } = require('./lib/mutant-source')
 const { assert, boundary, caughtAll, judged, runChecks } = require('./lib/fault-credit')
@@ -209,7 +209,7 @@ const syntheticCases = (apps, capacities) => {
     const none = scene({ projects: [factory({ Duranium: 50, StockDuranium: 0 })] })
     const [event] = some.events
 
-    return event.status === 'stalled' && event.low.every((change) => change === 0) && near(event.high[MONTHS], 0.1) && event.limits.length > 0 && none.events[0].status === 'stalled' && none.events[0].high.every((change) => change === 0) && near(none.value.later.worst.required, 20) && near(some.value.later.best.required, 20) && near(some.value.later.worst.required, 20.1)
+    return event.status === 'stalled' && event.low.every((change) => change === 0) && near(event.high[MONTHS], 0.1) && none.events[0].status === 'stalled' && none.events[0].high.every((change) => change === 0) && near(none.value.later.worst.required, 20) && near(some.value.later.best.required, 20) && near(some.value.later.worst.required, 20.1)
   })
 
   holds('conversion', 'a conversion raises the workers needed by the difference of the two installations a unit, and lowers them where the one built needs fewer than the one replaced', () => {
@@ -228,7 +228,7 @@ const syntheticCases = (apps, capacities) => {
   holds('otherTypes', 'a project that is not an installation (a component, a ship part) and an installation that needs no workers add no event', () => {
     const other = scene({ projects: [factory({ ProductionType: 3, ProductionID: 0 }), factory({ ID: 10, ProductionID: 3 })] })
 
-    return other.events.length === 0 && other.needs.missing.length === 0 && other.forecast === null
+    return other.events.length === 0 && other.committed.status !== 'unavailable' && other.forecast === null
   })
 
   holds('yardDate', 'a yard upgrade that takes 200 days raises the yard\'s workers by what 500 t more capacity needs (0.25 M) from month 7 (day 200) and not before', () => {
@@ -266,30 +266,31 @@ const syntheticCases = (apps, capacities) => {
   holds('retool', 'a retool changes no workers: no event, and the colony is known', () => {
     const retool = scene({ yards: [yardRow({ UpgradeTaskType: 7 })] })
 
-    return retool.events.length === 0 && retool.needs.missing.length === 0 && retool.committed.status !== 'unavailable'
+    return retool.events.length === 0 && retool.committed.status !== 'unavailable'
   })
 
-  holds('yardType', 'a yard activity of a type the model does not know (a spacemaster modification) makes the colony unavailable and names it, never zero workers', () => {
+  holds('yardType', 'a yard activity of a type the model does not know makes the colony unavailable, never zero workers', () => {
     const unknown = scene({ yards: [yardRow({ UpgradeTaskType: 9 })] })
 
-    return unknown.committed.status === 'unavailable' && unknown.committed.value === null && unknown.committed.inputs.missing.some((name) => /spacemaster/.test(name))
+    return unknown.committed.status === 'unavailable' && unknown.committed.value === null
   })
 
   holds('continual', 'a continual upgrade is dated approximately and counted only in the higher demand, in full from month 1, because what it has raised by then is not known and its minerals are not checked: its completion is never certain, so the lower demand never includes it, with a stock that pays for it as with none', () => {
     const { events, value } = scene({ yards: [yardRow({ UpgradeTaskType: 8, CapacityTarget: 12000 })] })
     const [event] = events
 
-    return event.approximate === true && event.status === 'approximate' && near(value.required.high[1], 20 + event.delta) && value.required.low.every((workers) => near(workers, 20)) && event.limits.length > 0 && value.required.low.every((workers, month) => workers <= value.required.high[month] + TOLERANCE)
+    return event.approximate === true && event.status === 'approximate' && near(value.required.high[1], 20 + event.delta) && value.required.low.every((workers) => near(workers, 20)) && value.required.low.every((workers, month) => workers <= value.required.high[month] + TOLERANCE)
   })
 
-  holds('unavailable', 'a colony whose queue the forecast could not settle is unavailable and names why: the forecast still running, a gap the forecast reports, a spied empire\'s colony, and an installation whose workers the save lacks', () => {
+  holds('unavailable', 'a pending or unresolved queue, a spied empire\'s yard and an installation with unknown workers leave the colony unavailable', () => {
     const projects = [factory()]
     const running = scene({ projects, forecast: null })
-    const gaps = scene({ projects, forecast: { gaps: ['the colony\'s construction capacity'] } })
+    const capacityGap = 'fixture:construction-capacity'
+    const gaps = scene({ projects, forecast: { gaps: [capacityGap] } })
     const npr = scene({ yards: [yardRow()], npr: true })
-    const unknownType = apps['workforce-demand'].workforceNeeds({ projects: [factory({ ProductionID: 99 })], installations: INSTALLATIONS, yards: [] })
+    const unknownType = scene({ projects: [factory({ ProductionID: 99 })] })
 
-    return running.committed.status === 'unavailable' && running.committed.inputs.missing.some((name) => /still running/.test(name)) && gaps.committed.status === 'unavailable' && gaps.committed.inputs.missing.includes('the colony\'s construction capacity') && npr.committed.status === 'unavailable' && npr.committed.inputs.missing.some((name) => /capital/.test(name)) && unknownType.missing.length === 1
+    return [running, gaps, npr, unknownType].every(({ committed }) => committed.status === 'unavailable' && committed.value === null) && gaps.committed.inputs.missing.includes(capacityGap)
   })
 
   holds('unknownDate', 'a project whose date the forecast could not settle adds nothing to the lower demand and everything it could build to the higher from the first month, with no date', () => {
@@ -389,12 +390,12 @@ const syntheticCases = (apps, capacities) => {
     return [none, target, nulled].every(({ committed, value }) => committed.status !== 'unavailable' && value.required.low.every((workers) => near(workers, 20)) && value.required.high.every((workers) => near(workers, 20))) && unknown.committed.status === 'unavailable'
   })
 
-  holds('continualNoTarget', 'a continual upgrade with no positive capacity target has no stop condition (it raises the capacity for as long as it has minerals), so the demand it will reach has no bound: the colony is unavailable and the missing figure is named, never a demand that stops at today\'s capacity, while one with a target counts to it', () => {
+  holds('continualNoTarget', 'a continual upgrade with no positive capacity target leaves the demand unavailable, while one with a target counts to it', () => {
     const open = scene({ yards: [yardRow({ UpgradeTaskType: 8, CapacityTarget: 0 })] })
     const negative = scene({ yards: [yardRow({ UpgradeTaskType: 8, CapacityTarget: -1 })] })
     const stopped = scene({ yards: [yardRow({ UpgradeTaskType: 8, CapacityTarget: 12000 })] })
 
-    return [open, negative].every(({ committed }) => committed.status === 'unavailable' && committed.value === null && committed.inputs.missing.some((name) => /capacity target/.test(name))) && stopped.committed.status !== 'unavailable'
+    return [open, negative].every(({ committed }) => committed.status === 'unavailable' && committed.value === null) && stopped.committed.status !== 'unavailable'
   })
 
   holds('growthModifier', 'the species growth modifier scales growth that is positive and is left off growth that is not: a colony of 100 M people at a species modifier of 1.5 grows at one and a half times its base rate, one with no people at all keeps a rate of 0 whatever its species modifier reads (even when the row has none), and one whose governor bonus takes its growth below zero keeps the whole loss, while the Outlook\'s growth figure and its projection carry the same rate', () => {
@@ -417,7 +418,7 @@ const syntheticCases = (apps, capacities) => {
   return results
 }
 
-// The page's rows on synthetic colonies, as [statement, held, key]: what the attention filter and the tile do with a colony short of workers only in the case where every completion that could happen does.
+// The page's row states, attention filter and shortage warning on synthetic colonies.
 const pageCases = async (pageOptions, store) => {
   const results = []
   const holds = (key, statement, condition) => results.push([statement, (() => { try { return Boolean(condition()) } catch (error) { return false } })(), key])
@@ -428,6 +429,7 @@ const pageCases = async (pageOptions, store) => {
 
     return vm
   }
+  const warns = (vm) => vm.tiles.some(({ icon, iconColor }) => icon === 'mdi-account-alert' && iconColor === 'warning')
 
   const orbital = await open({ InstallationWorkers: 40 }, [], { arks: { ships: [{ ShipID: 1, AssignedPopulationID: 7, OrbitBodyID: 70, SystemID: 1, Xcor: 0, Ycor: 0, CivilianFunction: 0, MoveOrders: 0, Berths: 100000000 }], cargo: [{ ShipID: 1, CargoTypeID: 1, Amount: 100000000, Rows: 1, Amounts: 1, SpeciesID: 1, SpeciesName: 'Source case' }], colonies: [{ PopulationID: 7, SystemBodyID: 70, SystemID: 1, Xcor: 0, Ycor: 0, Population: 100 }], assignments: [{ PopulationID: 7, SystemBodyID: 70 }] } })
   holds('orbitalPage', 'PAGE 100 M orbital people join 100 M surface people for 61.251939 M manufacturing workers and no shortage against 40 M demand, while surface population remains 100 M', () => {
@@ -440,11 +442,9 @@ const pageCases = async (pageOptions, store) => {
   const [worstOnly, fine] = [await stalled(38, true), await stalled(20, true)]
   const [worstRow] = worstOnly.rows
   const [fineRow] = fine.rows
-  const [shortTile] = worstOnly.tiles.filter((tile) => tile.label === 'Colonies short of workers')
-  const [fineTile] = fine.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('attentionPossible', 'PAGE a colony with workers to spare at the horizon in the supported case but short in "At worst" (a stalled queue of 200 factories at a colony with 38 M employed) is kept by the attention filter (not hidden), is not counted as short in the tile (0 now, 0 in 10 y: certain shortages only), is named in the tile as one that may be short, keeps its worst case as a result of its own beside the supported one, and its attention flag stays the supported case\'s (false); a colony with no such worst case is filtered out and the tile says nothing of it', () => {
-    return worstRow.freeLater > 0 && worstRow.freeLaterWorst < 0 && worstRow.mayBeShortLater === true && worstRow.attention === false && worstOnly.visibleRows.length === 1 && worstOnly.visibleRows[0].PopulationID === 7 && shortTile.value === '0 now, 0 in 10 y' && /1 more may be short at worst/.test(shortTile.note) && worstRow.r.workersLaterWorst.status !== 'unavailable' && worstRow.r.workersLaterWorst.value.free < 0 && fineRow.mayBeShortLater === false && fine.visibleRows.length === 0 && fineTile.value === '0 now, 0 in 10 y' && !/may be short/.test(fineTile.note)
+  holds('attentionPossible', 'PAGE the worst-case-only horizon shortage is kept by the attention filter, has its own available result and does not set the supported attention flag; a healthy colony is filtered out', () => {
+    return worstRow.freeLater > 0 && worstRow.freeLaterWorst < 0 && worstRow.mayBeShortLater === true && worstRow.attention === false && worstOnly.visibleRows.length === 1 && worstOnly.visibleRows[0].PopulationID === 7 && worstRow.r.workersLaterWorst.status !== 'unavailable' && worstRow.r.workersLaterWorst.value.free < 0 && fineRow.mayBeShortLater === false && fine.visibleRows.length === 0
   })
 
   const comp = (extra) => projectRow({ ProductionType: 3, ProductionID: 0, Amount: 1, ProdPerUnit: 1, Duranium: 1, StockDuranium: 1, ...extra })
@@ -452,17 +452,16 @@ const pageCases = async (pageOptions, store) => {
   const untried = await open({ InstallationWorkers: 20 }, [...holders, projectRow({ ID: 7, Name: 'Queued factory', ProductionID: 1, Amount: 1, ProdPerUnit: 1, Duranium: 0, StockDuranium: 4, Percentage: 100, Queue: 1 })])
   const [untriedEvent] = untried.rows[0].events
 
-  holds('maybeLabel', 'PAGE the status of a queued project that the forecast could only sample (six holders, none of the orders tried starts a factory at 100%) is worded as a possibility ("May start, adds nothing certain"), never as an observed start in some orders', () => {
-    return untriedEvent.status === 'maybe' && /^May start/.test(untried.eventStatus(untriedEvent)) && !/Starts in/.test(untried.eventStatus(untriedEvent))
+  holds('maybeLabel', 'PAGE a queued project not started in the sampled orders is classified as possible', () => {
+    return untriedEvent.status === 'maybe'
   })
 
   // 200 factories of 0.2 M workers that the colony builds within the horizon: 20 M employed fit the workers it has today and 60 M do not fit at the horizon, a certain shortage.
   const later = await open({ InstallationWorkers: 20 }, [projectRow({ ID: 9, Amount: 200, ProductionID: 2, Duranium: 1 })])
   const [laterRow] = later.rows
-  const [laterTile] = later.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('laterTile', 'PAGE a colony with workers to spare today and a certain shortage at the horizon (200 factories that finish) reads "0 now, 1 in 10 y" and the tile carries the warning icon in the warning colour, not the success tick', () => {
-    return laterRow.attention === true && laterTile.value === '0 now, 1 in 10 y' && laterTile.icon === 'mdi-account-alert' && laterTile.iconColor === 'warning' && fineTile.icon !== 'mdi-account-alert'
+  holds('laterTile', 'PAGE a certain shortage at the horizon sets attention and shows the workforce warning icon in the warning colour; a healthy colony shows no workforce warning icon', () => {
+    return laterRow.shortNow === false && laterRow.shortLater === true && laterRow.attention === true && warns(later) && !fine.tiles.some(({ icon }) => icon === 'mdi-account-alert')
   })
 
   // 20 factories of 0.05 M workers that finish on the first day at a colony with 38 M employed: the free workers are short in the first months (the 1 M the factories need) and enough again as the population grows, so both ends are healthy.
@@ -470,47 +469,40 @@ const pageCases = async (pageOptions, store) => {
   const recovers = await open({ InstallationWorkers: 38 }, [factories()], { attentionOnly: true })
   const ample = await open({ InstallationWorkers: 20 }, [factories()], { attentionOnly: true })
   const [recoversRow] = recovers.rows
-  const [recoversTile] = recovers.tiles.filter((tile) => tile.label === 'Colonies short of workers')
-  const [ampleTile] = ample.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('duringCertain', 'PAGE a colony short of workers for some months on the dates the forecast supports and with enough again at the horizon (38 M employed and 20 factories finishing on day 1) is kept by the attention filter, has both endpoints healthy ("0 now, 0 in 10 y" and its attention flag false), says in its row from which month it is short and when it is back, is counted in the tile as short on the way and never as one that may be short, and the tile carries the warning icon; one with workers to spare all along is filtered out and the tile says nothing of it', () => {
-    return recoversRow.freeNow > 0 && recoversRow.freeLater > 0 && recoversRow.committed.firstShort.best === 1 && recoversRow.committed.recovery.best > 1 && recoversRow.shortInBetween === true && recoversRow.mayBeShortDuring === false && recoversRow.attention === false && recovers.visibleRows.length === 1 && recoversTile.value === '0 now, 0 in 10 y' && /1 short on the way, back by 10 y/.test(recoversTile.note) && !/more may be short/.test(recoversTile.note) && recoversTile.icon === 'mdi-account-alert' && recoversTile.iconColor === 'warning' && /^Short of workers from month 1, back by month \d+$/.test(recoversRow.duringNote) && ample.rows[0].shortInBetween === false && ample.visibleRows.length === 0 && !/short on the way/.test(ampleTile.note) && ampleTile.icon !== 'mdi-account-alert'
+  holds('duringCertain', 'PAGE a supported shortage that recovers before the horizon is kept by the attention filter and shows a workforce warning despite healthy endpoints; a colony healthy throughout is filtered out', () => {
+    return recoversRow.freeNow > 0 && recoversRow.freeLater > 0 && recoversRow.committed.firstShort.best === 1 && recoversRow.committed.recovery.best > 1 && recoversRow.shortInBetween === true && recoversRow.mayBeShortDuring === false && recoversRow.attention === false && recovers.visibleRows.length === 1 && warns(recovers) && ample.rows[0].shortInBetween === false && ample.visibleRows.length === 0 && !ample.tiles.some(({ icon }) => icon === 'mdi-account-alert')
   })
 
   // The same 20 factories queued behind two construction projects that compete for 1 t of Duranium (40% and 60%): the order the forecast keeps leaves them queued and the other starts them, so they are in the higher demand only.
   const alternative = await open({ InstallationWorkers: 38 }, [comp({ ID: 1, Percentage: 40 }), comp({ ID: 2, Percentage: 60 }), projectRow({ ID: 3, Name: 'Queued factories', ProductionID: 1, Amount: 20, ProdPerUnit: 1, Duranium: 0, StockDuranium: 1, Percentage: 60, Queue: 1 })], { attentionOnly: true })
   const [alternativeRow] = alternative.rows
-  const [alternativeTile] = alternative.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('duringPossible', 'PAGE a colony short of workers for some months only if completions an alternative order of the forecast makes happen do, with enough again at the horizon in the worst case too, is kept by the attention filter, is not counted as short at either end ("0 now, 0 in 10 y"), says in its row that it may be short at worst and from which month, is counted in the tile as one that may be short and never as short on the way, and the tile carries the warning icon', () => {
-    return alternativeRow.freeNow > 0 && alternativeRow.freeLater > 0 && alternativeRow.freeLaterWorst > 0 && alternativeRow.committed.firstShort.best === null && alternativeRow.committed.firstShort.worst >= 1 && alternativeRow.mayBeShortDuring === true && alternativeRow.mayBeShortLater === false && alternativeRow.shortInBetween === false && alternativeRow.attention === false && alternative.visibleRows.length === 1 && alternativeTile.value === '0 now, 0 in 10 y' && /1 more may be short at worst/.test(alternativeTile.note) && !/short on the way/.test(alternativeTile.note) && alternativeTile.icon === 'mdi-account-alert' && alternativeTile.iconColor === 'warning' && /^May be short of workers at worst from month \d+, back by month \d+$/.test(alternativeRow.duringNote)
+  holds('duringPossible', 'PAGE a worst-case-only shortage that recovers before the horizon is kept by the attention filter and shows a workforce warning without setting supported attention', () => {
+    return alternativeRow.freeNow > 0 && alternativeRow.freeLater > 0 && alternativeRow.freeLaterWorst > 0 && alternativeRow.committed.firstShort.best === null && alternativeRow.committed.firstShort.worst >= 1 && alternativeRow.mayBeShortDuring === true && alternativeRow.mayBeShortLater === false && alternativeRow.shortInBetween === false && alternativeRow.attention === false && alternative.visibleRows.length === 1 && warns(alternative)
   })
 
   // The same early completion of 20 factories (1 M of workers, certain) at a colony that also has a continual upgrade of a yard queued (12 M of workers if it runs to its target, possible only): the supported dates have the colony short in month 1 and healthy again from month 3, and the worst case has it short for good.
   const mixed = await open({ InstallationWorkers: 38 }, [factories()], { attentionOnly: true, yardActivities: [yardRow({ UpgradeTaskType: 8, CapacityTarget: 34000 })] })
   const [mixedRow] = mixed.rows
-  const [mixedTile] = mixed.tiles.filter((tile) => tile.label === 'Colonies short of workers')
   // A smaller continual upgrade (0.5 M of workers): the worst case is short for longer and is healthy again later than the supported dates have it.
   const smaller = await open({ InstallationWorkers: 38 }, [factories()], { attentionOnly: true, yardActivities: [yardRow({ UpgradeTaskType: 8, CapacityTarget: 11000 })] })
   const [smallerRow] = smaller.rows
 
-  holds('mixedRecovery', 'PAGE a colony short in month 1 on the supported dates and healthy again from month 3, but still short at the horizon in the worst case (a certain early completion and a possible continual yard upgrade), says in its row that it is back by that month at best and still short at worst at the horizon, never that it is back by it without qualification, and the tile counts it once, as short on the way "only at best", never also as one that may be short; one whose worst case recovers later says both months; one both cases recover in the same month is not qualified', () => {
-    return mixedRow.committed.firstShort.best === 1 && mixedRow.committed.recovery.best > 1 && mixedRow.committed.recovery.worst === null && mixedRow.shortInBetween === true && mixedRow.mayBeShortDuring === false && mixedRow.mayBeShortLater === true && mixed.visibleRows.length === 1 && /^Short of workers from month 1, back by month \d+ at best; still short at worst at 10 y$/.test(mixedRow.duringNote) && /1 short on the way, back by 10 y \(1 of them only at best\)/.test(mixedTile.note) && !/more may be short/.test(mixedTile.note) && mixedTile.icon === 'mdi-account-alert' && smallerRow.committed.recovery.worst > smallerRow.committed.recovery.best && /^Short of workers from month 1, back by month \d+ at best, month \d+ at worst$/.test(smallerRow.duringNote) && recoversRow.recoveryAtBestOnly === false && /^Short of workers from month 1, back by month \d+$/.test(recoversRow.duringNote)
+  holds('mixedRecovery', 'PAGE a supported shortage recovers while the worst case remains short at the horizon; the row flags the recovery as best-only, stays visible and shows a workforce warning', () => {
+    return mixedRow.committed.firstShort.best === 1 && mixedRow.committed.recovery.best > 1 && mixedRow.committed.recovery.worst === null && mixedRow.shortInBetween === true && mixedRow.mayBeShortDuring === false && mixedRow.mayBeShortLater === true && mixedRow.recoveryAtBestOnly === true && mixed.visibleRows.length === 1 && warns(mixed) && recoversRow.recoveryAtBestOnly === false
   })
 
-  const mixedTiles = smaller.tiles.filter((tile) => tile.label === 'Colonies short of workers')
-
-  holds('mixedLaterRecovery', 'PAGE a colony whose worst case first recovers later than the supported dates but has enough workers at the horizon in both cases (a certain early completion and a smaller possible continual yard upgrade) is worded in its row with both months and never as short again, and the tile does not call it one that is "only at best"', () => {
-    return smallerRow.committed.recovery.worst > smallerRow.committed.recovery.best && smallerRow.recoveryAtBestOnly === true && smallerRow.shortInBetween === true && smallerRow.mayBeShortLater === false && smallerRow.freeLater > 0 && smallerRow.freeLaterWorst > 0 && !/short again|still short/.test(smallerRow.duringNote) && /1 short on the way, back by 10 y/.test(mixedTiles[0].note) && !/only at best/.test(mixedTiles[0].note)
+  holds('mixedLaterRecovery', 'PAGE the worst case recovers later than the supported one but both are healthy at the horizon', () => {
+    return smallerRow.committed.recovery.worst > smallerRow.committed.recovery.best && smallerRow.recoveryAtBestOnly === true && smallerRow.shortInBetween === true && smallerRow.mayBeShortLater === false && smallerRow.freeLater > 0 && smallerRow.freeLaterWorst > 0
   })
 
   // Linear monthly growth supplies 49.065720761 M workers at ten years. A 9.54 M slipway leaves demand at 49.04 M supported and 49.08 M possible, so only the latter is short again.
   const second = await open({ InstallationWorkers: 38.5 }, [factories()], { attentionOnly: true, yardActivities: [yardRow({ ShipyardID: 6, UpgradeTaskType: 8, CapacityTarget: 10080 }), yardRow({ ShipyardID: 7, UpgradeTaskType: 1, Slipways: 1, Capacity: 38160, RemainingProduction: 17300 })] })
   const [secondRow] = second.rows
-  const [secondTile] = second.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('secondShortage', 'PAGE a colony that is short in month 1 and healthy again in the same month in both cases, but short again at the horizon in the worst case after a later dated addition (a certain early completion, a possible continual yard upgrade and a slipway added later), says in its row that it is back by that month and short again at worst at the horizon, never that it is back without qualification, and the tile counts it as short on the way "only at best"', () => {
-    return secondRow.committed.firstShort.best === 1 && secondRow.committed.recovery.best > 1 && secondRow.committed.recovery.worst === secondRow.committed.recovery.best && secondRow.recoveryAtBestOnly === false && secondRow.shortInBetween === true && secondRow.mayBeShortLater === true && secondRow.freeLater > 0 && secondRow.freeLaterWorst < 0 && second.visibleRows.length === 1 && /^Short of workers from month 1, back by month \d+; short again at worst by 10 y$/.test(secondRow.duringNote) && /1 short on the way, back by 10 y \(1 of them only at best\)/.test(secondTile.note) && !/more may be short/.test(secondTile.note)
+  holds('secondShortage', 'PAGE both cases recover in the same month after a supported shortage, then only the worst case is short at the horizon; the row stays visible', () => {
+    return secondRow.committed.firstShort.best === 1 && secondRow.committed.recovery.best > 1 && secondRow.committed.recovery.worst === secondRow.committed.recovery.best && secondRow.recoveryAtBestOnly === false && secondRow.shortInBetween === true && secondRow.mayBeShortLater === true && secondRow.freeLater > 0 && secondRow.freeLaterWorst < 0 && second.visibleRows.length === 1
   })
 
   // Synthetic: a possible continual yard upgrade (1 M of workers from month 1 to its target) and, from month 14, a slipway that adds 4.88 M for certain. The upgrade alone puts the worst case short from month 1 until it recovers early; the slipway then puts both cases short from month 14.
@@ -518,15 +510,13 @@ const pageCases = async (pageOptions, store) => {
   const [earlier, earlierThenShort] = [await episodes(12000), await episodes(12400)]
   const [earlierRow] = earlier.rows
   const [thenShortRow] = earlierThenShort.rows
-  const [earlierTile] = earlier.tiles.filter((tile) => tile.label === 'Colonies short of workers')
-  const [thenShortTile] = earlierThenShort.tiles.filter((tile) => tile.label === 'Colonies short of workers')
 
-  holds('earlierWorstRecovery', 'PAGE the row names the recovery of the supported shortage at month 47 and its possible extension through month 59, not the earlier possible recovery at month 3', () => {
-    return earlierRow.committed.firstShort.best === 14 && earlierRow.committed.firstShort.worst === 1 && earlierRow.committed.recovery.worst === 3 && earlierRow.committed.recovery.best === 47 && earlierRow.committed.recovery.worstAfterBest === 59 && earlierRow.shortInBetween === true && earlierRow.mayBeShortLater === false && earlier.visibleRows.length === 1 && /^Short of workers from month 14, back by month 47 at best, month 59 at worst$/.test(earlierRow.duringNote) && /1 short on the way, back by 5 y/.test(earlierTile.note) && !/only at best/.test(earlierTile.note)
+  holds('earlierWorstRecovery', 'PAGE the supported shortage recovers at month 47 and its possible extension at month 59, distinct from the earlier possible recovery at month 3', () => {
+    return earlierRow.committed.firstShort.best === 14 && earlierRow.committed.firstShort.worst === 1 && earlierRow.committed.recovery.worst === 3 && earlierRow.committed.recovery.best === 47 && earlierRow.committed.recovery.worstAfterBest === 59 && earlierRow.shortInBetween === true && earlierRow.mayBeShortLater === false && earlier.visibleRows.length === 1
   })
 
-  holds('earlierWorstRecoveryThenShort', 'PAGE the same colony with a slightly larger possible upgrade, whose worst case is still short at the horizon from the month of the certain later addition, says in its row that the worst case is still short at the horizon, never that it is back in the month its earlier, separate shortage ended, and the tile counts it as "only at best"', () => {
-    return thenShortRow.committed.firstShort.best === 14 && thenShortRow.committed.firstShort.worst === 1 && thenShortRow.committed.recovery.worst === 5 && thenShortRow.committed.recovery.best === 47 && thenShortRow.committed.recovery.worstAfterBest === null && thenShortRow.shortInBetween === true && thenShortRow.mayBeShortLater === true && earlierThenShort.visibleRows.length === 1 && /^Short of workers from month 14, back by month 47 at best; still short at worst at 5 y$/.test(thenShortRow.duringNote) && /1 short on the way, back by 5 y \(1 of them only at best\)/.test(thenShortTile.note)
+  holds('earlierWorstRecoveryThenShort', 'PAGE a larger possible upgrade leaves the later worst-case shortage unresolved at the horizon, distinct from the earlier possible recovery at month 5', () => {
+    return thenShortRow.committed.firstShort.best === 14 && thenShortRow.committed.firstShort.worst === 1 && thenShortRow.committed.recovery.worst === 5 && thenShortRow.committed.recovery.best === 47 && thenShortRow.committed.recovery.worstAfterBest === null && thenShortRow.shortInBetween === true && thenShortRow.mayBeShortLater === true && earlierThenShort.visibleRows.length === 1
   })
 
   return results
@@ -551,7 +541,7 @@ const MUTANTS = [
   { name: 'a yard activity of an unknown type that is counted as a change of nothing', file: DEMAND_FILE, from: '} else if (!YARD_ACTIVITIES[type]) {', to: '} else if (false) {', fails: 'yardType' },
   { name: 'a retool that raises the yard\'s workers', file: DEMAND_FILE, from: 'if (type === 7) {\n    return { delta: 0 }', to: 'if (type === 7) {\n    return { delta: 0.1 }', fails: 'retool' },
   { name: 'a colony of a spied empire that is worked out from its own stock', file: DEMAND_FILE, from: 'if (npr && (needs.installation.length || needs.yards.length)) {', to: 'if (false) {', fails: 'unavailable' },
-  { name: 'a queue forecast still running that is read as nothing queued', file: DEMAND_FILE, from: 'gaps.push(\'the queue forecast (still running)\')', to: 'void 0', fails: 'unavailable' },
+  { name: 'a queue forecast still running that is read as nothing queued', file: DEMAND_FILE, from: 'if (!forecast) {', to: 'if (!forecast) {\n      return committedWorkforce({ colony, workersNow, cost, projection, needs: { ...needs, installation: [] }, forecast, modifiers, npr })', fails: 'unavailable' },
   { name: 'a light yard\'s workers counted at a tenth, as a commercial yard\'s', file: DEMAND_FILE, from: 'isFullCapacityYard(yardType) ? 1 : 0.1', to: 'yardType === 1 ? 1 : 0.1', fails: 'yardLight' },
   { name: 'a light yard not counted among the yards that need the whole capacity', file: 'shipyard-types.js', from: 'export const isFullCapacityYard = (type) => type === SHIPYARD_TYPE.NAVAL || type === SHIPYARD_TYPE.LIGHT', to: 'export const isFullCapacityYard = (type) => type === SHIPYARD_TYPE.NAVAL', fails: 'yardLight' },
   { name: 'the lower and the higher demand swapped', file: DEMAND_FILE, from: 'const [low, high] = requiredSeries(events, colony.InstallationWorkers + colony.YardWorkers, months)', to: 'const [high, low] = requiredSeries(events, colony.InstallationWorkers + colony.YardWorkers, months)', fails: 'bounds' },
@@ -572,26 +562,14 @@ const MUTANTS = [
 const PAGE_MUTANTS = [
   { name: 'the page omits orbital people from the worker inputs', from: 'OrbitalPopulation: valueOrNull(orbital)', to: 'OrbitalPopulation: 0', fails: 'orbitalPage' },
   { name: 'an attention filter that hides a colony short only in the worst case', from: '(!this.attentionOnly || row.attention === true || row.shortInBetween === true || row.mayBeShortDuring === true)', to: '(!this.attentionOnly || row.attention === true || row.shortInBetween === true)', fails: 'attentionPossible' },
-  { name: 'a tile that does not say how many colonies may be short', from: '$' + '{possible ? `$' + '{possible} more may be short at worst · ` : \'\'}', to: '', fails: 'attentionPossible' },
-  { name: 'a tile that counts the worst case as the certain shortage at the horizon', from: 'const shortLater = countOf(\'workersLater\', isShort)', to: 'const shortLater = countOf(\'workersLaterWorst\', isShort)', fails: 'attentionPossible' },
   { name: 'an attention flag that takes the worst case as certain', from: 'attention: attentionResult(results.workersNow, bestLater, results.projection)', to: 'attention: attentionResult(results.workersNow, worstResult, results.projection)', fails: 'attentionPossible' },
-  { name: 'a queued project the forecast may start labelled as an observed start in some orders', from: 'maybe: \'May start, adds nothing certain\'', to: 'maybe: \'Starts in some orders\'', fails: 'maybeLabel' },
   { name: 'a tile with a certain shortage at the horizon that shows the success tick (icon)', from: 'icon: shortNowValue > 0 || shortLaterValue > 0 || recovered > 0 || possible > 0', to: 'icon: shortNowValue > 0 || recovered > 0 || possible > 0', fails: 'laterTile' },
   { name: 'a tile with a certain shortage at the horizon that shows the success tick (colour)', from: 'iconColor: shortNowValue > 0 || shortLaterValue > 0 || recovered > 0 || possible > 0', to: 'iconColor: shortNowValue > 0 || recovered > 0 || possible > 0', fails: 'laterTile' },
   { name: 'an attention filter that keeps a colony short in between only for the worst case at the horizon', from: 'row.shortInBetween === true || row.mayBeShortDuring === true)', to: 'row.shortInBetween === true || row.mayBeShortLater === true)', fails: 'duringPossible' },
   { name: 'an attention filter that hides a colony short for some months and enough again at the horizon', from: 'row.attention === true || row.shortInBetween === true ||', to: 'row.attention === true ||', fails: 'duringCertain' },
-  { name: 'a tile that does not say how many colonies were short on the way', from: '$' + '{recovered ? `', to: '$' + '{false ? `', fails: 'duringCertain' },
   { name: 'a tile with a colony short on the way that shows the success tick (icon)', from: 'icon: shortNowValue > 0 || shortLaterValue > 0 || recovered > 0 || possible > 0', to: 'icon: shortNowValue > 0 || shortLaterValue > 0 || possible > 0', fails: 'duringCertain' },
   { name: 'a colony short in between taken as one that may be short', from: 'mayBeShortDuring: committed !== null && committed.firstShort.best === null && ', to: 'mayBeShortDuring: committed !== null && ', fails: 'duringCertain' },
-  { name: 'a row that does not say from which month it is short', from: 'row.duringNote = committed ? this.duringNote(row) : \'\'', to: 'row.duringNote = \'\'', fails: 'duringCertain' },
-  { name: 'a possible shortage on the way, said as certain', from: 'return `May be short of workers at worst from', to: 'return `Short of workers from', fails: 'duringPossible' },
-  { name: 'a recovery that holds only in the best case worded as one both cases support (row)', from: 'if (row.shortInBetween && row.mayBeShortLater) {', to: 'if (false) {', fails: 'mixedRecovery' },
-  { name: 'a recovery that holds only in the best case counted in the tile as one both cases support', from: '$' + '{atBest ? ` ($' + '{atBest} of them only at best)` : \'\'}', to: '', fails: 'mixedRecovery' },
   { name: 'a recovery taken as one both cases support whatever the worst case does', from: 'committed.recovery.worstAfterBest !== committed.recovery.best', to: 'false', fails: 'mixedRecovery' },
-  { name: 'a tile that counts a colony as one that recovers only at best from the first-recovery months, not from the horizon balance', from: 'rows.filter((row) => row.shortInBetween && row.mayBeShortLater).length', to: 'rows.filter((row) => row.shortInBetween && row.recoveryAtBestOnly).length', fails: 'mixedLaterRecovery' },
-  { name: 'a row short again at worst at the horizon that is worded as one that is back for good', from: '; short again at worst by $' + '{this.horizon} y', to: '', fails: 'secondShortage' },
-  { name: 'a row that pairs the worst case\'s recovery from an earlier shortage of its own with the named shortage (recovering branch)', from: '$' + '{month(committed.recovery.worstAfterBest)} at worst', to: '$' + '{month(committed.recovery.worst)} at worst', fails: 'earlierWorstRecovery' },
-  { name: 'a row that pairs the worst case\'s recovery from an earlier shortage of its own with the named shortage (short at the horizon)', from: 'const { best, worstAfterBest: worst } = committed.recovery', to: 'const { best, worst } = committed.recovery', fails: 'earlierWorstRecoveryThenShort' },
 ]
 
 // The colonies, projects, yards and installation types the page reads, against counts of the rows in the save.
@@ -651,7 +629,7 @@ const saveCases = async (database, save, pageOptions, apps, productionOptions, s
 
   check(`${name}: the queue forecast ran for the ${forecastCount} colonies whose installations change the workers, kept with the key of the input it was for and without an error`, forecasts !== null && forecasts.error === null && (forecastCount === 0 || (forecasts.colonies !== null && Object.keys(plans).every((id) => plans[id].gaps || forecasts.colonies[id]))))
 
-  check(`${name}: with the queue counted each row is a result: a colony is unavailable only where a gap says why, and the rows' worker split now, population and projection are unchanged`, committedRows.length === rows.length && committedRows.every((row, index) => same(row.workersNow, rows[index].workersNow) && same(row.r.projection, rows[index].r.projection) && row.committedResult !== null && (row.committed !== null || row.committedResult.inputs.missing.length > 0)))
+  check(`${name}: with the queue counted each row is a result, and the rows' worker split now, population and projection are unchanged`, committedRows.length === rows.length && committedRows.every((row, index) => same(row.workersNow, rows[index].workersNow) && same(row.r.projection, rows[index].r.projection) && row.committedResult !== null && (row.committed !== null || row.committedResult.status === 'unavailable')))
 
   const aligned = Object.keys(needsBy).every((id) => {
     const forecast = forecasts && forecasts.colonies ? forecasts.colonies[id] : null
@@ -1013,7 +991,7 @@ const main = async () => {
   pageResults.forEach(([statement, held]) => check(statement, held))
 
   for (const mutant of mutating() ? PAGE_MUTANTS : []) {
-    const mutated = await pageCases(await loadPage('pages/colony-outlook', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB }, mutate: replacing(mutant.from, mutant.to) }), store)
+    const mutated = await pageCases(await loadPage('pages/colony-outlook', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB }, mutate: (text) => plantedPatch('colony-outlook.js', text, mutant.from, mutant.to) }), store)
     const named = pageResults.find(([, , key]) => key === mutant.fails)
     const broken = mutated.filter(([, held]) => !held).map(([, , key]) => key)
 

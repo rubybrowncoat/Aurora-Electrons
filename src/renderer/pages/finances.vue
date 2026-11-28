@@ -21,7 +21,7 @@
           <v-col v-for="tile in tiles" :key="tile.label" cols="12" sm="6" lg="3">
             <v-card class="stat-tile" :ripple="false" elevation="1">
               <div class="caption text--secondary">{{ tile.label }}</div>
-              <div class="stat-value" :title="tile.value"><v-icon v-if="tile.icon" :color="tile.iconColor" class="mr-1">{{ tile.icon }}</v-icon><span class="stat-value__text">{{ tile.value }}</span><provenance-mark :result="tile.result" /></div>
+              <div class="stat-value"><v-icon v-if="tile.icon" :color="tile.iconColor" class="mr-1">{{ tile.icon }}</v-icon><span class="stat-value__text">{{ tile.value }}</span><provenance-mark :result="tile.result" /></div>
               <div class="stat-note caption text--secondary">{{ tile.note }}<provenance-mark v-if="tile.noteResult" :result="tile.noteResult" /></div>
             </v-card>
           </v-col>
@@ -31,11 +31,12 @@
           <v-card class="panel" data-summary="Track wealth earned and spent by category in each production cycle, with the net change." elevation="1">
             <div class="panel-head">
               <span>Income and spending, every {{ stepLabel }}<provenance-mark :result="ledger.cycle" /><provenance-mark :result="ledger.stepLedger" label /></span>
-              <v-btn-toggle v-model="flowsView" mandatory dense>
+              <v-btn-toggle v-model="flowsView" v-guide-anchor="'finances.cycles.view'" mandatory dense>
                 <v-btn value="chart" small><v-icon small>mdi-chart-bar</v-icon></v-btn>
                 <v-btn value="table" small><v-icon small>mdi-table</v-icon></v-btn>
               </v-btn-toggle>
             </div>
+            <section-guide topic="finances.cycles" />
             <div class="panel-body">
               <template v-if="flowsView === 'chart'">
                 <div class="legend">
@@ -45,10 +46,10 @@
                   <span class="legend-item"><span class="swatch swatch-line" :style="{ background: theme.ink }" />Net</span>
                 </div>
                 <chart-canvas type="bar" :data="flowsChart" :options="flowsOptions" :height="320" label="Wealth income and spending per production cycle, by category" />
-                <div class="caption text--secondary mt-2">Income above zero, spending below. The line is the net of each cycle.</div>
               </template>
               <v-data-table v-else :headers="stepHeaders" :items="stepRows" item-key="time" :custom-sort="sortSteps" :sort-by.sync="stepsTable.sortBy" :sort-desc.sync="stepsTable.sortDesc" :items-per-page.sync="stepsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: stepPageSizes }" dense>
                 <template v-for="header in amountHeaders" #[header.slot]="{ item }">{{ money(item[header.value]) }}</template>
+                <template #[`header.net`]="{ header }">{{ header.text }}<help-marker :subject="header.text" :prose="header.hint || header.tooltip" /></template>
                 <template #[`item.net`]="{ item }">{{ signed(item.net) }}</template>
               </v-data-table>
             </div>
@@ -61,7 +62,9 @@
                   <span>Income and spending by source</span>
                   <span><v-chip small>Per year, last {{ coverageText }}</v-chip><provenance-mark :result="ledger.coverage" /></span>
                 </div>
+                <section-guide topic="finances.sources" />
                 <div class="panel-body">
+                  <p class="caption text--secondary" data-guide-notice>{{ financeNotices.retention }}</p>
                   <div v-for="group in categoryGroups" :key="group.label" class="category-group">
                     <div class="category-group-head">
                       <span>{{ group.label }}</span>
@@ -78,7 +81,6 @@
                     <div v-if="!group.items.length" class="caption text--secondary">None in this window.</div>
                   </div>
                 </div>
-                <div class="panel-foot caption text--secondary">Use it to see which uses earn and which spend, and what each is worth over a year. Each use sits on the income or the spending side by its Income flag in the wealth use table, never by a list kept in the app: the engineering, ordnance and ground unit projects and Lost to Independence are marked as spending there, and a use the table does not hold counts as spending too. The save keeps 365 days of the log: the game drops a row a year old or older when it saves, so the 365 d window is the whole history, and a log that spans less than a year is scaled to a year by the time it spans.</div>
               </v-card>
             </v-col>
             <v-col cols="12" lg="6">
@@ -86,10 +88,10 @@
                 <div class="panel-head">
                   <span>Treasury<provenance-mark :result="ledger.treasurySeries" label /></span>
                 </div>
+                <section-guide topic="finances.treasury" />
                 <div class="panel-body">
                   <div v-if="treasurySeriesMissing" class="caption text--secondary">{{ treasurySeriesMissing }}</div>
                   <chart-canvas v-else type="line" :data="treasuryChart" :options="treasuryOptions" :height="280" label="Treasury balance over the window, worked back from today" />
-                  <div class="caption text--secondary mt-2">Worked back from today's treasury through each cycle's net, so it holds only what the game logs as income or spending. What it leaves out shows as a residual under Treasury against the log, where earlier snapshots of the race are recorded.</div>
                 </div>
               </v-card>
             </v-col>
@@ -101,6 +103,7 @@
             <span>Treasury against the log<provenance-mark rule="finances.treasuryResidual" label /></span>
             <v-chip small>Every recorded snapshot on this branch</v-chip>
           </div>
+          <section-guide topic="finances.reconciliation" />
           <div class="panel-body">
             <div v-if="anchorCheck.reason" class="caption text--secondary">{{ anchorCheck.reason }}.</div>
             <template v-else>
@@ -116,7 +119,6 @@
               </v-data-table>
             </template>
           </div>
-          <div class="panel-foot caption text--secondary">Use it to find spans where the treasury moved by something the log does not hold. Stored change is the later snapshot's treasury less the earlier one's. Logged net is income less spending over the cycles after the earlier snapshot, up to and including the later one. The residual is the difference: what the log does not hold, with no cause named. A residual of 0 means the log accounts for the whole change. Only snapshots of the race on this branch are compared. A snapshot counts only when it carries a digest of the ledger it was taken on and this save's own ledger reproduces it, so it is an earlier point of this save. A dash means the span cannot be compared. The causes are a snapshot recorded before the app kept that digest, one taken on another branch, a merged history or a replayed past, one later than this save, or a log that does not cover the span.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Estimate civilian shipping-line payouts using rates per unit carried and per billion km." elevation="1">
@@ -124,6 +126,7 @@
             <span>Civilian shipping-line payouts<provenance-mark rule="civilianTariff.rates" label /></span>
             <v-chip small>{{ tariffVersionText }}</v-chip>
           </div>
+          <section-guide topic="finances.payouts" />
           <div class="panel-body">
             <v-row>
               <v-col cols="12" lg="6">
@@ -146,7 +149,7 @@
                 </v-simple-table>
                 <div v-else class="caption text--secondary">{{ tariffGap }}</div>
               </v-col>
-              <v-col cols="12" lg="6">
+              <v-col v-guide-anchor="'finances.payouts.estimate'" cols="12" lg="6">
                 <div class="subtitle-2 mb-1">Worked estimate of a payout</div>
                 <v-row dense>
                   <v-col cols="12" sm="4">
@@ -161,7 +164,7 @@
                 </v-row>
                 <div class="mt-3">Fare at the published rates, before the race's shipping-line tax: <span class="font-weight-medium">{{ amountText(fare.value) }}</span><provenance-mark :result="fare" label /></div>
                 <div class="mt-1">Paid to the line: <span class="font-weight-medium">{{ amountText(estimate.value) }}</span><provenance-mark :result="estimate" label /></div>
-                <div class="caption text--secondary">{{ estimate.value === null ? estimateLimitation : estimateBasis }}</div>
+                <div class="caption text--secondary" :data-guide-notice="estimate.value !== null ? '' : null">{{ estimate.value === null ? estimateLimitation : estimateBasis }}</div>
               </v-col>
             </v-row>
 
@@ -187,9 +190,8 @@
             <div v-else class="caption text--secondary">{{ steps.length ? 'None of the civilian uses logged an amount in this window.' : 'No wealth history in this window, so no civilian use is listed.' }}</div>
             <div class="mt-3">Logged spending of the race, every use: {{ money(spendingPerYear) }} a year, of which the civilian spending uses above are {{ money(civilianSpending) }}<provenance-mark :result="ledger.spending" /></div>
             <div class="mt-1">Net cost of shipping-line payouts to the treasury: <span class="font-weight-medium">{{ netCost.value === null ? '—' : signed(netCost.value) }}</span><provenance-mark :result="netCost" label /></div>
-            <div class="caption text--secondary">{{ netCost.value === null ? limitationText(netCost) : 'The window\'s logged payout uses less the logged taxes on them.' }}</div>
+            <div class="caption text--secondary" :data-guide-notice="netCost.value !== null ? '' : null">{{ netCost.value === null ? financeNotices.mapping : 'The window\'s logged payout uses less the logged taxes on them.' }}</div>
           </div>
-          <div class="panel-foot caption text--secondary">Use it to read a payout against the logged civilian flows without mixing the two. A shipping-line payout is charged at the rates above, with the distance in billion km: the one-way route travelled loaded, every unit carried the whole leg. The race's shipping-line tax comes out of the fare before the line is paid, and a computer-run empire's line takes half of what is left. The log holds the race's own flows, and its spending is the race's whole logged expenditure. The civilian uses are listed as the game logs them. Nothing states which of them, if any, carries a payout or offsets one, so a payout is not added to the spending and no net cost is worked out. The fare and the receipt are shown only where the rates are published.</div>
         </v-card>
 
         <shipping-runway :ledger="ledger" :treasury="treasury" :wealth="wealth" :window-days="windowDays" :window-options="windowOptions" :formula-version="saveRules" :npr="shippingTaxState.value ? shippingTaxState.value.npr : null" :tax="shippingTaxState.value" :tax-state="shippingTaxState" :date="date" :separator="separator" :history-recorded="historyRecorded" @retry="retryShippingTax" />
@@ -205,9 +207,12 @@ import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import ShippingRunway from '../components/finances/ShippingRunway.vue'
+import SectionGuide from '../components/guide/SectionGuide.vue'
+import HelpMarker from '../components/help/HelpMarker.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import loadState from '../mixins/load-state'
+import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { gameTime } from '../utilities/aurora'
@@ -215,6 +220,7 @@ import { ledgerSql } from '../utilities/campaign'
 import { loadFormulaResult } from '../utilities/capabilities'
 import { CATEGORIES, amountText, civilianCategories, describeTariffVersion, netCostResult, payoutEstimate, rateOf, receiptEstimate, treasuryMapping } from '../utilities/civilian-tariff'
 import { HISTORY_DAYS, SECONDS_PER_DAY, buildLedger, reasonText, statusText } from '../utilities/finances'
+import { FINANCE_NOTICES, FINANCE_TOPICS } from '../utilities/guide/finances'
 import { branchStore } from '../utilities/history'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { chartGridColor, hierarchyView } from '../utilities/map-hierarchy'
@@ -262,9 +268,10 @@ const compact = (value) => {
 
 export default {
   name: 'FinancesPage',
-  components: { ChartCanvas, LoadState, ProvenanceMark, SeriesKey, ShippingRunway },
+  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, SectionGuide, SeriesKey, ShippingRunway },
   mixins: [
     loadState(INPUT_LABELS),
+    guideTopics,
     persistedView({
       windowDays: { key: 'financesWindowDays', default: 365 },
       flowsView: { key: 'financesFlowsView', default: 'chart', valid: oneOf(FLOWS_VIEWS) },
@@ -282,10 +289,12 @@ export default {
       tariffCategory: 'tradeGood',
       tariffQuantity: '100',
       tariffDistance: '5',
+      financeNotices: FINANCE_NOTICES,
     }
   },
   computed: {
     ...mapGetters(['config', 'database', 'GameID', 'RaceID', 'historyRecorded']),
+    guideTopics() { return FINANCE_TOPICS },
 
     separator() {
       const selectedSeparator = this.config.get('selectedSeparator', 'Tick')
@@ -676,7 +685,7 @@ export default {
       return [
         { text: 'Cycle ending', value: 'date' },
         ...this.amountHeaders,
-        { text: 'Net', value: 'net', align: 'end' },
+        { text: 'Net', value: 'net', align: 'end', hint: 'Income less spending.' },
       ]
     },
 

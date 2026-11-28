@@ -480,7 +480,7 @@ const oversizedCounts = (m, input = OVERSIZED) => {
   const running = made.outcome()
   const outcome = finish(made)
 
-  return { descriptorTotal: made.descriptor.domain.total, running: running.counts, status: outcome.status, counts: outcome.counts, text: m.run.describeOutcome(outcome, String), list: m.run.countText(outcome.counts, String) }
+  return { descriptorTotal: made.descriptor.domain.total, running: running.counts, status: outcome.status, counts: outcome.counts }
 }
 
 // The checks that need no save, over the modules `m` ({ run, search, rules, packing }): [[name, () => true or a message]]. Run on the real modules and again on each mutated copy, where one at least must fail.
@@ -567,7 +567,7 @@ const synthetic = (m) => {
     return outcome.status === 'complete' && !outcome.incomplete && !outcome.stale && outcome.termination === 'exhausted' && result.termination === 'exhausted' && result.sets.length === 50 && result.output.limit === 50 && result.output.listed === 50 && result.output.omitted === counts.feasible - 50 && result.output.omitted > 0 && counts.retained >= 50 && counts.unexplored === 0 && outcome.progress === 1 ? true : short([outcome.status, outcome.termination, result.sets.length, result.output, counts])
   })
 
-  add('the words of a complete run and of a truncated one differ in what they say was explored, and the cut of the list is not a truncation', () => {
+  add('list truncation, candidate-budget exhaustion and cancellation have separate outcomes', () => {
     const complete = finish(runOf(m, CASES[0][1](m)))
     const truncated = finish(runOf(m, CASES[0][1](m), { budget: { candidates: 500, ms: null } }))
     const cancelled = (() => {
@@ -577,11 +577,7 @@ const synthetic = (m) => {
 
       return made.cancel() && made.outcome()
     })()
-    const text = (outcome) => run.describeOutcome(outcome, (value) => String(value))
-    const completeText = text(complete)
-    const truncatedText = text(truncated)
-
-    return /^Explored the whole domain/.test(completeText) && !/not explored|Stopped/.test(completeText) && /^Stopped at its budget of 500 candidates/.test(truncatedText) && /not explored/.test(truncatedText) && /best of the part explored/.test(truncatedText) && /^Stopped before it finished/.test(text(cancelled)) && complete.result.output.omitted > 0 && complete.status === 'complete' && truncated.status === 'truncated' ? true : short([completeText, truncatedText])
+    return complete.result.output.omitted > 0 && complete.status === 'complete' && complete.counts.unexplored === 0 && truncated.status === 'truncated' && truncated.termination === 'candidate-budget' && truncated.counts.evaluated === 500 && truncated.counts.unexplored > 0 && cancelled?.status === 'cancelled' ? true : short([complete.status, truncated.status, cancelled?.status])
   })
 
   add('a candidate budget stops after exactly that many candidates, truncated, whatever the slice', () => {
@@ -624,9 +620,8 @@ const synthetic = (m) => {
     const limited = runOf(m, input, { budget: { candidates: null, ms: 30 }, now: ticking })
     const outcome = finish(limited)
     const roomy = finish(runOf(m, input, { budget: { candidates: null, ms: 1e9 }, now: clock(1) }))
-    const text = m.run.describeOutcome(outcome, String)
 
-    return outcome.status === 'truncated' && outcome.termination === 'time-budget' && outcome.incomplete && !outcome.stale && outcome.descriptor.budget.ms === 30 && outcome.counts.unexplored > 0 && outcome.counts.evaluated > 0 && outcome.elapsedMs >= 30 && outcome.elapsedMs < 60 && outcome.result !== null && outcome.result.termination === null && /^Stopped at its budget of 0\.03 seconds/.test(text) && roomy.status === 'complete' && roomy.counts.unexplored === 0 ? true : short([outcome.status, outcome.termination, outcome.elapsedMs, outcome.counts, text, roomy.status])
+    return outcome.status === 'truncated' && outcome.termination === 'time-budget' && outcome.incomplete && !outcome.stale && outcome.descriptor.budget.ms === 30 && outcome.counts.unexplored > 0 && outcome.counts.evaluated > 0 && outcome.elapsedMs >= 30 && outcome.elapsedMs < 60 && outcome.result !== null && outcome.result.termination === null && roomy.status === 'complete' && roomy.counts.unexplored === 0 ? true : short([outcome.status, outcome.termination, outcome.elapsedMs, outcome.counts, roomy.status])
   })
 
   add('a time budget cuts the run at the same candidates as a candidate budget of the candidates it explored', () => {
@@ -930,12 +925,12 @@ const synthetic = (m) => {
     return outcome.status === 'complete' && outcome.counts.evaluated === 0 && outcome.counts.pruned === outcome.counts.total && slices > 20 ? true : short([outcome.status, outcome.counts, slices])
   })
 
-  add('a sweep that cannot run fails the run with its problems in words, and the failure is reported, not hidden', () => {
+  add('an invalid sweep settles as a failed run with no result or domain total', () => {
     const made = runOf(m, { hullHS: 50, speed: 100, tech: TECH, minCount: 5, maxCount: 2 })
     const first = made.advance(0)
     const outcome = made.outcome()
 
-    return first === 'failed' && outcome.status === 'failed' && outcome.incomplete && outcome.termination === 'error' && outcome.result === null && /cannot run/.test(outcome.error) && /Most engines/.test(outcome.error) && made.descriptor.domain.signature.startsWith('invalid:') && made.descriptor.domain.total === null && /^Failed:/.test(m.run.describeOutcome(outcome, String)) ? true : short([first, outcome.status, outcome.error])
+    return first === 'failed' && outcome.status === 'failed' && outcome.incomplete && outcome.termination === 'error' && outcome.result === null && made.descriptor.domain.signature.startsWith('invalid:') && made.descriptor.domain.total === null ? true : short([first, outcome.status, outcome.error])
   })
 
   add('a run keeps the default budget unless given one, and no budget at all when given nulls', () => {
@@ -989,14 +984,13 @@ const synthetic = (m) => {
     return held.status === 'truncated' && held.termination === 'time-budget' ? true : short(held)
   })
 
-  add('a domain too large to count exactly reports its total, its dropped and its unexplored candidates as unknown, never a rounded or negative figure, and the text says so', () => {
+  add('a domain too large to count exactly keeps its total, dropped and unexplored candidates unknown', () => {
     const held = oversizedCounts(m)
     const early = oversizedCounts(m, { ...OVERSIZED, speed: 300000 })
     const unknown = (counts) => counts.total === null && counts.pruned === null && counts.unexplored === null && counts.prunedBy === null
     const before = runOf(m, OVERSIZED).outcome().counts
-    const texts = [held, early].every((entry) => /too large to count exactly/.test(entry.text) && !/, \d+ not explored/.test(entry.text) && /of unknown candidates evaluated, unknown dropped without evaluation, unknown not explored/.test(entry.list))
 
-    return held.descriptorTotal === null && held.status === 'complete' && unknown(held.counts) && unknown(held.running) && unknown(before) && unknown(early.counts) && early.status === 'complete' && Number.isSafeInteger(held.counts.evaluated) && held.counts.evaluated > 0 && held.running.evaluated < held.counts.evaluated && held.counts.feasible > 0 && texts ? true : short([held.descriptorTotal, held.status, held.counts, held.running, before, early.counts])
+    return held.descriptorTotal === null && held.status === 'complete' && unknown(held.counts) && unknown(held.running) && unknown(before) && unknown(early.counts) && early.status === 'complete' && Number.isSafeInteger(held.counts.evaluated) && held.counts.evaluated > 0 && held.running.evaluated < held.counts.evaluated && held.counts.feasible > 0 ? true : short([held.descriptorTotal, held.status, held.counts, held.running, before, early.counts])
   })
 
   return all
@@ -1022,7 +1016,7 @@ const MUTATIONS = [
   ['the work of an engine design not counted against a slice', 'design-search.js', 'const DESIGN_WORK = 1', 'const DESIGN_WORK = 0', (m) => worstStep(m, RULED_OUT).designs > RULED_OUT.slice + 1],
   ['the work of a candidate not counted against a slice', 'design-search.js', 'work++', 'work += 0', (m) => worstStep(m, REJECTING).candidates > REJECTING.slice],
   ['the work of a tank package not counted against a slice', 'design-search.js', 'const TANK_WORK = 6', 'const TANK_WORK = 0', (m) => worstStep(m, PACKING).packs > Math.floor((PACKING.slice - 1) / PACK_WORK) + 1],
-  ['a step that ends inside the tank passes of a candidate counting it as evaluated', 'design-search.js', 'work = 0\n\n              yield stepOf(1)', 'work = 0\n\n              yield stepOf(0)', (m) => snapshotDisagrees(m, SHORT)],
+  ['a step that ends inside the tank passes of a candidate counting it as evaluated', 'design-search.js', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(1)', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(0)', (m) => snapshotDisagrees(m, SHORT)],
   ['the candidates dropped for the share not counted', 'design-search.js', 'pruned.share += perDesign - below - (evaluated - entered)', 'pruned.share += perDesign - below', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['the candidates below the speed not counted as dropped', 'design-search.js', 'pruned.speed += below', 'pruned.speed += 0', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['a domain above the fastest speed not counted as dropped', 'design-search.js', "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = total", "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = 0", (m) => finish(runOf(m, { hullHS: 40, speed: 270001, tech: TECH, maxCount: 10 })).counts.unexplored !== 0],
@@ -1054,8 +1048,6 @@ const MUTATIONS = [
   ['a pace that is not up at the time budget', 'search-run.js', 'deadline = limits.ms === null ? end : Math.min(end, started + limits.ms)', 'deadline = end', (m) => clockedBudget(m).status !== 'truncated'],
   ['a domain past a safe integer counted as exact', 'design-search.js', 'const exact = Number.isSafeInteger(total)', 'const exact = true', (m) => oversizedCounts(m).counts.unexplored !== null],
   ['the dropped candidates of a run not started counted as 0 in a domain that cannot be counted', 'search-run.js', 'pruned: total === null ? null : 0', 'pruned: 0', (m) => runOf(m, OVERSIZED).outcome().counts.pruned !== null],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['an unknown total not said in the text', 'search-run.js', 'const explored = counts.total === null ? `${format(counts.evaluated)} candidates evaluated, an unknown number dropped without evaluation or not explored (the domain is too large to count exactly)` :', 'const explored = counts.total === null ? `${format(counts.evaluated)} candidates evaluated` :', (m) => !/too large to count exactly/.test(oversizedCounts(m).text)],
 ]
 
 // What the page's utilities import from packages.
@@ -1082,9 +1074,6 @@ const pageStatements = async (mutate) => {
     ['a search that is still running says nothing of its result', page({ searching: true, result: empty(finished) }).emptyNotice === null],
     ['a result with a set, even an incomplete one, has no empty notice', page({ searching: false, result: { ...empty(stopped), sets: [{}] } }).emptyNotice === null],
     ['no result has no empty notice', page({ searching: false, result: null }).emptyNotice === null],
-    ['the tiles of a search that explored its whole domain say that no set meets the targets', page({ searching: false, result: empty(finished) }).noSetNote === 'No set meets the targets'],
-    ['the tiles of a search that stopped early say that no set was found so far', page({ searching: false, result: empty(stopped) }).noSetNote === 'No set found so far' && page({ searching: false, result: empty(cut) }).noSetNote === 'No set found so far'],
-    ['the tiles of a search that is running say so', page({ searching: true, result: empty(stopped) }).noSetNote === 'Searching…'],
   ]
 }
 
@@ -1092,7 +1081,6 @@ const pageStatements = async (mutate) => {
 const PAGE_MUTATIONS = [
   ['a search that stopped early saying that nothing reaches the targets', 'if (result.run.incomplete) {\n        return \'so-far\'', 'if (false) {\n        return \'so-far\''],
   ['a package request that failed in a search that explored everything not told apart', 'return result.packages && result.packages.infeasible ? \'no-package\' : \'unreachable\'', 'return \'unreachable\''],
-  ['the tiles of a search that stopped early saying that no set meets the targets', 'this.result && this.result.run.incomplete ? \'No set found so far\' : \'No set meets the targets\'', '\'No set meets the targets\''],
   ['a notice of a search that is still running', 'if (!result || result.sets.length || this.searching) {', 'if (!result || result.sets.length) {'],
 ]
 

@@ -1,7 +1,7 @@
 // The race's ship classes and the parts the propulsion planner starts from: the classes with the engines, fuel tanks and jump drives they mount, the stock fuel tanks the race may fit, and the race's own engine designs; then the shared component contract every planner builds on (a component record with its quantities, flags and provenance, the loaders that read the race's own components, and additive totals that refuse to mix saves or races). Sizes are in hull spaces (HS), power in engine power (EP), fuel in litres, as in design-rules.js.
 
 import { MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
-import { STATUS, combine, envelope, fieldList, getRule, inputWords, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
+import { STATUS, combine, envelope, fieldList, getRule, inputWords, joinAssumptions, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
 import { loadFormulaVersion } from './capabilities'
 
 const ENGINE_TECH_TYPE = 40
@@ -84,7 +84,7 @@ export const loadRaceEngines = async (database, { GameID, RaceID }) => {
 const sum = (items, value) => items.reduce((total, item) => total + value(item), 0)
 
 // A class taken apart for the propulsion planner: `hullHS` is what is left of its size without the engines and fuel tanks it mounts (a jump drive stays in it, and `driveHS` says how much of the hull that is), with the `engines` (each with its `count`), the `tanks`, the `fuel` the class stores and the jump `drives` it mounts. `enginePower` and `burnFull` (litres an hour at full power) are summed from the engines' own stored figures, because the class's stored engine power is cut to a whole number. `stored` keeps the class's own figures for comparison.
-export const splitClass = (shipClass, parts) => {
+const splitClass = (shipClass, parts) => {
   const engines = parts.filter((part) => part.engine).map((part) => ({ ...part.engine, count: part.count }))
   const tanks = parts.filter((part) => part.tank).map((part) => ({ ...part.tank, count: part.count }))
   const drives = parts.filter((part) => part.drive).map((part) => ({ ...part.drive, count: part.count }))
@@ -124,17 +124,17 @@ export const splitClasses = (classes, classParts) => {
 // The size scale of a missile is in MSP; a hull space is this many (the constant of design-rules.js). A component converts between the two only within the family it declares.
 export { MSP_PER_HS }
 
-export const COMPONENT_ORIGIN = Object.freeze({ IMPORTED: 'imported', RECOMPUTED: 'recomputed', MANUAL: 'manual' })
+const COMPONENT_ORIGIN = Object.freeze({ IMPORTED: 'imported', RECOMPUTED: 'recomputed', MANUAL: 'manual' })
 
 const ORIGIN_RULES = Object.freeze({ imported: 'component.imported', recomputed: 'component.recomputed', manual: 'component.manual' })
 const TOTALS_RULE = 'component.additiveTotals'
 
 registerRule({
   id: ORIGIN_RULES.imported,
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents', 'FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID'],
-  note: 'A component row read as the save stores it, the race\'s own through its research; the meaning of each column is that of the game\'s schema, so a save whose game rules are not known reads as estimated. Held against the migrated Galactic Shogunate save, where every stored figure of the fixed parts and of the race\'s own components was returned as the save stores it.',
+  note: 'Component specifications read as stored in the save for designs known by the race.',
 })
 
 registerRule({
@@ -185,7 +185,7 @@ export const COMPONENT_TYPES = Object.freeze({
 })
 
 // The baseline parts a planner packs rather than designs: crew quarters, fuel storage, engineering spaces, maintenance storage and the maintenance module.
-export const FIXED_PART_TYPES = Object.freeze([2, COMPONENT_FUEL_TANK, 31, 47, 48])
+const FIXED_PART_TYPES = Object.freeze([2, COMPONENT_FUEL_TANK, 31, 47, 48])
 
 const TYPED_QUANTITIES = Object.freeze(Object.fromEntries(Object.values(COMPONENT_TYPES).flatMap((type) => type.quantities).map((quantity) => [quantity.name, quantity])))
 const BASIC_FIELDS = Object.freeze({ cost: definition('cost', 'cost', 'BP', 'Cost'), crew: definition('crew', 'crew', 'crew', 'Crew'), powerDemand: definition('powerDemand', 'power demand', 'power', 'PowerRequirement'), htk: definition('htk', 'hit to kill', 'HTK', 'HTK') })
@@ -220,21 +220,21 @@ const stated = (component, label, value, units, assumptions = []) => {
     return unavailable({ rule, missing: [input], units })
   }
 
-  const notes = [...assumptions]
+  const extra = []
   let status = STATUS.ASSUMED
 
   if (source.origin === COMPONENT_ORIGIN.RECOMPUTED) {
     status = getRule(source.rule).verification
-    notes.push('Worked out by a design rule, not read from the save')
+    extra.push('Worked out by a design rule, not read from the save')
   } else if (source.origin === COMPONENT_ORIGIN.IMPORTED) {
     status = ruleSupports(rule, source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
 
     if (status === STATUS.ESTIMATED) {
-      notes.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
+      extra.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
     }
   }
 
-  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: notes })
+  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: joinAssumptions(assumptions, extra) })
 }
 
 const unsupported = (component, label, reason) => unavailable({ rule: ruleOf(component), missing: [`${label} of ${component.name} (${reason})`] })
@@ -752,7 +752,7 @@ export const MISSILE_TECH = Object.freeze({ warhead: 12, thermal: 19, active: 20
 export const MISSILE_TECH_TYPES = Object.freeze(Object.values(MISSILE_TECH).sort((a, b) => a - b))
 
 // The columns of FCT_MissileType the missile rules read.
-export const MISSILE_COLUMNS = Object.freeze(['Name', 'EngineID', 'NumEngines', 'Cost', 'Size', 'Speed', 'RadDamage', 'FuelRequired', 'Endurance', 'MaxRange', 'WarheadStrength', 'SensorStrength', 'SensorResolution', 'SensorRange', 'ThermalStrength', 'EMStrength', 'Geostrength', 'TotalFlightTime', 'SecondStageID', 'NumSS', 'Corbomite', 'Tritanium', 'Boronide', 'Uridium', 'Gallicite', 'MSPReactor', 'MSPWarhead', 'MSPEngine', 'MSPFuel', 'MSPActive', 'MSPThermal', 'MSPEM', 'MSPGeo', 'ECCM', 'EMSensitivity', 'GroundShots', 'PowerMod', 'ATG', 'Retargeting', 'Lurker', 'LaserWarhead', 'LaserWarheadRangeModifier', 'NumDecoys', 'MSPDecoys', 'MissileECM', 'MultipleWarheads', 'MSPMultipleWarheads', 'ShipDecoy'])
+const MISSILE_COLUMNS = Object.freeze(['Name', 'EngineID', 'NumEngines', 'Cost', 'Size', 'Speed', 'RadDamage', 'FuelRequired', 'Endurance', 'MaxRange', 'WarheadStrength', 'SensorStrength', 'SensorResolution', 'SensorRange', 'ThermalStrength', 'EMStrength', 'Geostrength', 'TotalFlightTime', 'SecondStageID', 'NumSS', 'Corbomite', 'Tritanium', 'Boronide', 'Uridium', 'Gallicite', 'MSPReactor', 'MSPWarhead', 'MSPEngine', 'MSPFuel', 'MSPActive', 'MSPThermal', 'MSPEM', 'MSPGeo', 'ECCM', 'EMSensitivity', 'GroundShots', 'PowerMod', 'ATG', 'Retargeting', 'Lurker', 'LaserWarhead', 'LaserWarheadRangeModifier', 'NumDecoys', 'MSPDecoys', 'MissileECM', 'MultipleWarheads', 'MSPMultipleWarheads', 'ShipDecoy'])
 
 const MISSILES_SQL = `select FCT_MissileType.MissileID, ${MISSILE_COLUMNS.map((column) => `FCT_MissileType.${column}`).join(', ')}, FCT_TechSystem.RaceID as OwnerID from FCT_MissileType left join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_MissileType.MissileID and FCT_TechSystem.TechTypeID = 122 where FCT_MissileType.GameID = :game`
 
@@ -851,7 +851,7 @@ export const LINE_STATE = Object.freeze({ UNUSED: 'unused', RESOLVED: 'resolved'
 const line = (state, level, reason, extra = {}) => ({ state, level: level || null, reason: reason || null, ...extra })
 
 // What a stored design says it used, as the options a candidate takes. The lurker is the game's `FCT_MissileType.Lurker` (1 when the design was made with Lurker Mode on); a row recorded in a fixture before the column existed has none and is no lurker.
-export const missileOptionsOf = (row) => ({ eccm: row.ECCM, terminal: row.ATG, retarget: row.Retargeting, lurker: row.Lurker > 0, laser: row.LaserWarhead > 0 })
+const missileOptionsOf = (row) => ({ eccm: row.ECCM, terminal: row.ATG, retarget: row.Retargeting, lurker: row.Lurker > 0, laser: row.LaserWarhead > 0 })
 
 // Whether a stored design has a warhead whose radiation damage differs from its strength: an enhanced radiation warhead, the multiplier of which is a design choice the rules do not cover.
 const hasEnhancedRadiation = (row) => row.RadDamage > 0 && row.WarheadStrength > 0 && !agrees(row.RadDamage, row.WarheadStrength) && row.ShipDecoy !== 1
@@ -990,7 +990,7 @@ export const missileCandidateOf = (fixture, design, { sizeLimit = 0 } = {}) => s
 
 registerRule({
   id: 'design.missileLevels',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 'tech level',
   verification: 'estimated',
   structure: ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID, AdditionalInfo, DevelopCost', 'FCT_MissileType'],
@@ -1007,7 +1007,7 @@ export const SENSOR_TECH = Object.freeze({ thermal: 19, em: 125, strength: 20, h
 // The description DIM_TechType gives each tech type of SENSOR_TECH, the evidence that the numbers above are the roles named.
 export const SENSOR_TECH_DESCRIPTIONS = Object.freeze({ 19: 'Thermal Sensor Sensitivity', 125: 'EM Sensor Sensitivity', 20: 'Active Sensor Strength', 139: 'Hardening', 83: 'ECCM', 4: 'Fire Control Distance Rating', 5: 'Fire Control Speed Rating', 268: 'Single Weapon Fire Control' })
 
-export const SENSOR_COLUMNS = Object.freeze(['Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'HTK', 'ComponentValue', 'MaxSensorRange', 'Resolution', 'ECCM', 'ElectronicCTD', 'TrackingSpeed', 'FCRangeModifier', 'FCSpeedModifier', 'SpecialFunction', 'Uridium', 'Corbomite', ...TECH_COLUMNS])
+const SENSOR_COLUMNS = Object.freeze(['Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'HTK', 'ComponentValue', 'MaxSensorRange', 'Resolution', 'ECCM', 'ElectronicCTD', 'TrackingSpeed', 'FCRangeModifier', 'FCSpeedModifier', 'SpecialFunction', 'Uridium', 'Corbomite', ...TECH_COLUMNS])
 
 const SENSOR_TYPE_IDS = Object.freeze(Object.values(SENSOR_COMPONENT_TYPES))
 const SENSOR_SELECT = `select FCT_ShipDesignComponents.SDComponentID, ${SENSOR_COLUMNS.map((column) => `FCT_ShipDesignComponents.${column}`).join(', ')}`

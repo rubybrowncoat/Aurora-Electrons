@@ -6,6 +6,7 @@
         <v-autocomplete :value="chosenId" :items="speciesItems" item-text="text" item-value="id" label="Species" placeholder="As the table shows each body" persistent-placeholder dense outlined hide-details clearable class="species-picker" data-control="species" @input="speciesId = $event || null" />
       </span>
     </div>
+    <section-guide topic="habitability.worksheet" />
     <div v-if="loading" class="panel-body caption text--secondary" data-state="loading">The selected bodies are being worked out.</div>
     <div v-else-if="!items.length" class="panel-body caption text--secondary">Select bodies in the table to compare them here.</div>
     <v-simple-table v-else dense class="worksheet-table">
@@ -25,7 +26,7 @@
         <tr v-for="item in sorted" :key="item.id" :data-body="item.id">
           <td class="name-col"><span data-cell="name">{{ item.name }}</span><div v-if="unsurveyed(item)" class="caption text--secondary note" data-note="unsurveyed">Deposits not surveyed</div></td>
           <td><span data-cell="species">{{ item.speciesName || unknown }}</span><div v-if="note(item)" class="caption text--secondary note" :data-note="item.state">{{ note(item) }}</div></td>
-          <td class="num"><span data-cell="cost">{{ cost(item.costValue) }}</span><span v-if="item.gravityClass" class="caption" :title="gravityText(item.gravityClass)" data-cell="gravity-class"> {{ item.gravityClass }}</span><provenance-mark :result="item.results.cost" /></td>
+          <td class="num"><span data-cell="cost">{{ cost(item.costValue) }}</span><help-tooltip v-if="item.gravityClass" :text="gravityText(item.gravityClass)" dedicated><template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.gravityClass }}</span></template></help-tooltip><provenance-mark :result="item.results.cost" /></td>
           <td class="num"><span data-cell="capacity">{{ people(item.capacityValue) }}</span><provenance-mark :result="item.results.capacity" /></td>
           <template v-for="cell in item.minerals">
             <td :key="`amount-${cell.id}`" class="num"><span :data-cell="`amount-${cell.id}`">{{ tons(cell.amount) }}</span><provenance-mark :result="cell.amountResult" /></td>
@@ -34,11 +35,12 @@
         </tr>
       </tbody>
     </v-simple-table>
-    <div v-if="!loading && items.length" class="panel-foot caption text--secondary">Use it to compare candidate bodies on their raw figures; every column sorts. The cost is the species' colony cost on the body at the worst of its orbit, and the limit is the number of people the body holds before growth stops. Both are the figures of the body detail for the same species. A figure that cannot be worked out shows a dash and names what is missing. Deposits show for bodies the race has surveyed. An unsurveyed body keeps its deposits unknown, and a surveyed body with no deposit of a mineral holds none of it. Amounts and accessibilities are as of the save; later ground surveys and mining change them. The columns are raw figures and are never combined into a score.</div>
   </v-card>
 </template>
 
 <script>
+import SectionGuide from '../guide/SectionGuide.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { people } from '../../utilities/colonies'
@@ -69,7 +71,7 @@ const sortOf = (stored) => {
 
 export default {
   name: 'ColonyWorksheet',
-  components: { ProvenanceMark },
+  components: { HelpTooltip, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       speciesId: { key: 'colonyWorksheetSpecies', default: null, scope: 'race', normalise: positiveInteger },

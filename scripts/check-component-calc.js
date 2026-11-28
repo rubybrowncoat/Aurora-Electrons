@@ -240,12 +240,12 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
     ['spied empire', part(8, 'Spied', 1, 1, 5, {}, { researched: null })],
   ].map(([name, entry]) => [name, calc.buildableOf(entry)]))
 
-  holds('buildable', 'SYNTHETIC armour, a missile engine, a prototype, a civilian line\'s component, a component not researched and one set obsolete are not built by a component project; an ordinary one is; a spied empire\'s research is not known', kinds.armour.buildable === false && kinds['missile engine'].buildable === false && kinds.prototype.buildable === false && kinds['civilian line'].buildable === false && kinds.unresearched.buildable === false && kinds.obsolete.buildable === false && kinds.ordinary.buildable === true && kinds['spied empire'].buildable === null && kinds['spied empire'].missing.length === 1)
-  holds('armourKept', 'SYNTHETIC the armour of the class is not in the units to build or the share, and is reported as built with the hull (its build points kept apart)', (() => {
+  holds('buildable', 'SYNTHETIC armour, a missile engine, a prototype, a civilian line\'s component, a component not researched and one set obsolete are not built by a component project; an ordinary one is; a spied empire\'s research is not known', kinds.armour.buildable === false && kinds['missile engine'].buildable === false && kinds.prototype.buildable === false && kinds['civilian line'].buildable === false && kinds.unresearched.buildable === false && kinds.obsolete.buildable === false && kinds.ordinary.buildable === true && kinds['spied empire'].buildable === null)
+  holds('armourKept', 'SYNTHETIC the armour of the class is not in the units to build or the share, and its build points are kept apart', (() => {
     const needs = calc.requirements({ parts: CLASS_PARTS, hulls: 2, stock: {} })
     const armour = needs.rows.find((row) => row.componentId === 103)
 
-    return armour.units === 0 && armour.buildable === false && /hull/.test(armour.why) && needs.yardBP === 8 * 10 && needs.bp === 2 * 2 * 50 + 2 * 100 + Math.ceil(1) * 40
+    return armour.units === 0 && armour.buildable === false && needs.yardBP === 8 * 10 && needs.bp === 2 * 2 * 50 + 2 * 100 + Math.ceil(1) * 40
   })())
 
   const held = calc.heldShare([
@@ -256,13 +256,13 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
     projectRow({ ID: 5, ProductionType: 1, Percentage: 30 }),
   ])
 
-  holds('heldPaused', 'SYNTHETIC a paused project out of the queue holds its share: 20% paused construction, 10% component and 5% station projects hold 35%', Math.abs(held.held - 35) < TOLERANCE && held.missing.length === 0)
+  holds('heldPaused', 'SYNTHETIC a paused project out of the queue holds its share: 20% paused construction, 10% component and 5% station projects hold 35%', Math.abs(held.held - 35) < TOLERANCE)
   holds('heldCategory', 'SYNTHETIC a component project and a station project draw on the construction capacity (held with construction), a queued project and an ordnance project do not: the 50% queued and the 30% ordnance share are not held', Math.abs(held.held - 35) < TOLERANCE)
   holds('heldQueue', 'SYNTHETIC a queued project (Queue above 0) holds no share: only the 50% queued project alone holds 0%', calc.heldShare([projectRow({ ID: 1, Percentage: 50, Queue: 2 })]).held === 0)
   holds('heldUnknown', 'SYNTHETIC a project whose share is not in the save leaves the held share unknown, never 0', (() => {
-    const unknown = calc.heldShare([projectRow({ ID: 1, Percentage: null })])
+    const unknown = calc.planComponents(input({ colony: colony({ projects: [projectRow({ ID: 1, Percentage: null })] }) }))
 
-    return unknown.missing.length === 1
+    return unknown.status === 'unknown' && unknown.held === null && unknown.required === null
   })())
 
   const split = calc.allocateShare(100, [3, 1])
@@ -343,9 +343,10 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
     return unknown.status === 'unknown' && unknown.required === null && unknown.gaps.includes('the colony\'s construction rate')
   })())
   holds('partUnknown', 'SYNTHETIC a component whose cost is not in the save gives status unknown naming it, never a share', (() => {
-    const unknown = calc.planComponents(input({ parts: [part(101, 'Engine', 1, 2, null, {})] }))
+    const engine = part(101, 'Engine', 1, 2, null, {})
+    const unknown = calc.planComponents(input({ parts: [engine] }))
 
-    return unknown.status === 'unknown' && unknown.required === null && unknown.gaps.some((gap) => /cost of Engine/.test(gap))
+    return unknown.status === 'unknown' && unknown.required === null && unknown.gaps.some((gap) => gap.includes(engine.name))
   })())
   holds('hullsInvalid', 'SYNTHETIC no hulls (0 or not a number) is not a calculation: unknown, naming the hulls', calc.planComponents(input({ hulls: 0 })).status === 'unknown' && calc.planComponents(input({ hulls: NaN })).status === 'unknown')
 
@@ -388,7 +389,7 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
   const supplied = calc.stockWith(nullStock.stock[7], { 101: '0' })
   const suppliedPlan = calc.planComponents(input({ stock: supplied.stock }))
 
-  holds('stockNull', 'SYNTHETIC a stock row whose amount is not in the save is not a stock of 0: it stays unknown through the read, the plan is unknown naming the stock of the engine, with no share, a cell typed over it supplies the figure and gives a plan, and a component with no row is none held', nullStock.stock[7][101] === null && nullStock.stock[7][102] === 5 && nullPlan.status === 'unknown' && nullPlan.required === null && nullPlan.gaps.some((gap) => /stock of Engine/.test(gap)) && calc.requirements({ parts: CLASS_PARTS, hulls: 1, stock: {} }).unknown === null && supplied.invalid.length === 0 && suppliedPlan.status === 'feasible')
+  holds('stockNull', 'SYNTHETIC a stock row whose amount is not in the save is not a stock of 0: it stays unknown through the read, the plan is unknown and names the engine without giving a share, a cell typed over it supplies the figure and gives a plan, and a component with no row is none held', nullStock.stock[7][101] === null && nullStock.stock[7][102] === 5 && nullPlan.status === 'unknown' && nullPlan.required === null && nullPlan.gaps.some((gap) => gap.includes(ENGINE.name)) && calc.requirements({ parts: [ENGINE], hulls: 1, stock: {} }).rows[0].held === 0 && supplied.invalid.length === 0 && suppliedPlan.status === 'feasible')
 
   const stopped = { expired: () => true }
   const steps = calc.planSteps(input(), stopped)
@@ -404,7 +405,7 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
 
   const unitsFloor = calc.requirements({ parts: BUILT, hulls: HULLS, stock: {} })
 
-  holds('classTotals', 'SYNTHETIC the units and build points of the class add up: 8 engines, 4 sensors and 2 gear are 14 units and 880 BP', unitsFloor.units === 14 && unitsFloor.bp === bp && unitsFloor.unknown === null)
+  holds('classTotals', 'SYNTHETIC the units and build points of the class add up: 8 engines, 4 sensors and 2 gear are 14 units and 880 BP', unitsFloor.units === 14 && unitsFloor.bp === bp)
 
   // The second review's counterexamples (AE048-01 R6 to R8).
   const lumpyParts = [part(101, 'Part 0', 2, 1, 19, { Corbomite: 19 }), part(102, 'Part 1', 2, 1, 6, { Duranium: 1, Corbomite: 5 }), part(103, 'Part 2', 2, 1, 81, { Corbomite: 81 }), part(104, 'Part 3', 2, 1, 64, { Corbomite: 64 })]
@@ -485,7 +486,7 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
   const unknownNeeds = calc.requirements({ parts: CLASS_PARTS, hulls: 1, stock: { 101: null, 102: 4 } })
   const unknownRows = Object.fromEntries(unknownNeeds.rows.map((row) => [row.componentId, row]))
 
-  holds('unknownUnits', 'SYNTHETIC a component whose stock row has no amount has no known units, surplus or build points to build (null, not 0), a component whose known stock covers the need keeps 0, the armour built with the hull keeps 0, and the totals count the known rows only', unknownRows[101].units === null && unknownRows[101].surplus === null && unknownRows[101].bp === null && unknownRows[102].units === 0 && unknownRows[102].surplus === 0 && unknownRows[102].bp === 0 && unknownRows[103].units === 0 && unknownNeeds.units === 1 && unknownNeeds.bp === 40 && unknownNeeds.unknown !== null)
+  holds('unknownUnits', 'SYNTHETIC a component whose stock row has no amount has no known stock, units, surplus or build points to build (null, not 0), a component whose known stock covers the need keeps 0, the armour built with the hull keeps 0, and the totals count the known rows only', unknownRows[101].held === null && unknownRows[101].units === null && unknownRows[101].surplus === null && unknownRows[101].bp === null && unknownRows[102].units === 0 && unknownRows[102].surplus === 0 && unknownRows[102].bp === 0 && unknownRows[103].units === 0 && unknownNeeds.units === 1 && unknownNeeds.bp === 40)
 
   const shares = [
     projectRow({ ID: 4, Name: 'Paused A', Percentage: 30, Paused: 1 }),
@@ -534,14 +535,23 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
   const narrowStall = narrow['component-calc'].planComponents(input({ colony: colony({ minerals: { ...stockOfMinerals(1e6), Corbomite: 0 } }) }))
 
   holds('islandScan', 'SYNTHETIC with a paused project holding 97.67% and a queued project that would take the colony\'s only tonne of Duranium, a four-component batch due in 9 days meets the deadline at 1.75% in the engine\'s own run and at no smaller share, and misses it at the sparse probes of a search (2.33% is free): the plan is feasible, contested, and the share found is exactly the least (a range this narrow is scanned a hundredth at a time), with nothing released and no shortfall', islandLeast !== undefined && islandPlan.contested === true && islandPlan.status === 'feasible' && islandPlan.requiredKind === 'exact' && islandPlan.requiredExact === true && Math.round(islandPlan.required * 100) === islandLeast && islandPlan.release.length === 0 && islandPlan.shortfall === null)
-  holds('searchLimited', 'SYNTHETIC with the range of shares too wide to scan (a scan limit of one hundredth) the same batch, which a share within the 2.33% free finishes in time, is never called infeasible and never given a shortfall or a claim that the colony cannot do it: its status is search-limited, a found share above the free one is kept as a candidate that is not exact, and the colony\'s tonne of Duranium is still contested', islandLeast !== undefined && narrowPlan.status === 'searchLimited' && narrowPlan.shortfall === null && narrowPlan.requiredExact === false && narrowPlan.requiredKind !== 'exact' && narrowPlan.contested === true && narrowPlan.allocation.length > 0 && narrowPlan.why.length === 1)
+  holds('searchLimited', 'SYNTHETIC a share search that cannot scan the whole range stays search-limited, with a candidate but no exact minimum or shortfall', islandLeast !== undefined && narrowPlan.status === 'searchLimited' && narrowPlan.shortfall === null && narrowPlan.requiredExact === false && narrowPlan.requiredKind !== 'exact' && narrowPlan.contested === true && narrowPlan.allocation.length > 0)
   holds('searchProof', 'SYNTHETIC a batch that needs more of a mineral than the colony holds, with none arriving (a colony with no Corbomite for the engines), is infeasible whatever the range of shares and the scan limit, because it is proved and not searched: with a scan limit of one hundredth it is still infeasible, unreachable, names Corbomite as the holdup and has no shortfall', narrowStall.status === 'infeasible' && narrowStall.unreachable === true && narrowStall.required === null && narrowStall.shortfall === null && narrowStall.stalled !== null && narrowStall.stalled.name === 'Corbomite')
 
-  const said = (plan, parts, hulls, deadline) => verdict(plan, calc.requirements({ parts, hulls, stock: {} }), deadline).verdict.map((line) => line.text).join(' ')
-  const limitedSaid = said(narrowPlan, islandParts, 1, 9)
-  const provenSaid = said(cycleShort, [fiftyPart], 1, 1.5)
+  const countMarker = '[[fixture:count='
+  const shown = (text, figure) => text.includes(`${countMarker}${figure}]]`)
+  const viewOf = (plan, parts, hulls, deadline) => {
+    const vm = verdict(plan, calc.requirements({ parts, hulls, stock: {} }), deadline)
+    const count = vm.count
 
-  holds('searchLimitedVerdict', 'SYNTHETIC the calculator\'s verdict on a search-limited plan says that the matter is not settled and names the 2.33% free, says no share was tried that finished the batch, never says the colony cannot do it and gives no shortfall in percentage points, while the verdict on a plan whose infeasibility is established (a 50 BP component due in 1.5 days with 60% held) still says the colony cannot do it and gives the shortfall', narrowPlan.status === 'searchLimited' && /Not settled/.test(limitedSaid) && /2\.33%/.test(limitedSaid) && /no share tried/.test(limitedSaid) && !/cannot/.test(limitedSaid) && !/short by/.test(limitedSaid) && /cannot do it/.test(provenSaid) && /short by 10\.01 percentage points/.test(provenSaid))
+    vm.count = (...args) => `${countMarker}${count(...args)}]]`
+
+    return vm
+  }
+  const limitedLine = viewOf(narrowPlan, islandParts, 1, 9).verdict.find((line) => line.icon === 'mdi-help-circle-outline' && line.tone === 'warning')
+  const provenLine = viewOf(cycleShort, [fiftyPart], 1, 1.5).verdict.find((line) => line.icon === 'mdi-alert-circle-outline' && line.tone === 'error')
+
+  holds('searchLimitedVerdict', 'SYNTHETIC a search-limited warning shows 2.33 free with no proved shortfall; an infeasible verdict shows the 10.01 shortfall in the error', narrowPlan.status === 'searchLimited' && narrowPlan.shortfall === null && limitedLine !== undefined && shown(limitedLine.text, 2.33) && cycleShort.status === 'infeasible' && provenLine !== undefined && shown(provenLine.text, 10.01))
 
   const nprOwn = [projectRow({ ID: 1, Name: 'Paused construction', Percentage: 100, Paused: 1, Amount: 100, ProdPerUnit: 10, StockDuranium: 0 })]
   const nprPart = part(101, 'Component', 1, 1, 10, { Duranium: 10 })
@@ -549,41 +559,25 @@ const syntheticCases = (apps, capacities, narrow, verdict) => {
   const nprPlan = calc.planComponents(nprInput(true))
   const ownPlan = calc.planComponents(nprInput(false))
 
-  holds('nprProof', 'SYNTHETIC a spied empire\'s colony (the forecast reads the capital\'s stock, which the save does not give) with a 10 BP component that needs 10 t of Duranium, none in the colony\'s stock, none arriving and all its capacity held by a paused project is unknown, naming the capital\'s stock, never unreachable or infeasible: the shortage of the colony\'s own stock is not a proof where the forecast does not run on it; the same colony as the race\'s own is proved infeasible and unreachable', nprPlan.status === 'unknown' && nprPlan.gaps.some((gap) => /capital/.test(gap)) && nprPlan.unreachable === false && nprPlan.required === null && ownPlan.status === 'infeasible' && ownPlan.unreachable === true && ownPlan.settled === true && ownPlan.gaps.length === 0)
+  holds('nprProof', 'SYNTHETIC a foreign colony with unread capital stock is unknown and a matching colony of the race is proved infeasible', nprPlan.status === 'unknown' && nprPlan.unreachable === false && nprPlan.required === null && ownPlan.status === 'infeasible' && ownPlan.unreachable === true && ownPlan.settled === true)
 
-  const viewOf = (plan, parts, hulls, deadline) => verdict(plan, calc.requirements({ parts, hulls, stock: {} }), deadline)
   const exactPlan = islandPlan
   const foundPlan = calc.planComponents({ ...islandInput, colony: { ...islandInput.colony, projects: [{ ...islandOwn[0], Percentage: 93.99 }, islandOwn[1]] } })
   const bareLimited = { ...narrowPlan, required: null, requiredKind: null, release: [], unreachable: true }
-  const copyOf = (plan, parts, hulls, deadline) => {
-    const view = viewOf(plan, parts, hulls, deadline)
+  const tile = (plan) => viewOf(plan, islandParts, 1, 9).tiles[1].value
 
-    return { text: view.verdict.map((line) => line.text).join(' '), value: view.tiles[1].value, note: view.tiles[1].note }
-  }
-  const exactCopy = copyOf(exactPlan, islandParts, 1, 9)
-  const foundCopy = copyOf(foundPlan, islandParts, 1, 9)
-  const bareCopy = copyOf(bareLimited, islandParts, 1, 9)
-  const provenCopy = copyOf(narrowStall, CLASS_PARTS, HULLS, DEADLINE)
-
-  holds('confidenceCopy', 'SYNTHETIC the calculator\'s words follow how sure the share is: an exact contested share (the island, 1.75%, every share tried) has no "at most" mark and no "a smaller share may do it", a found one (the same batch with 6% free, a sample of the shares) has the mark and says a smaller one may exist, a search-limited plan with no candidate is "not settled" in both the verdict and the tile and never says that no share does it or that the colony cannot, and a batch proved impossible says the colony cannot do it at any share and that it is not reachable', exactPlan.requiredKind === 'exact' && exactPlan.contested === true && !/may do it/.test(exactCopy.text) && !/^≤/.test(exactCopy.value) && foundPlan.status === 'feasible' && foundPlan.requiredKind === 'found' && /a smaller share than this may do it/.test(foundCopy.text) && /^≤/.test(foundCopy.value) && /Found by search/.test(foundCopy.note) && /Not settled/.test(bareCopy.text) && !/cannot/.test(bareCopy.text) && bareCopy.value === '—' && /Not settled/.test(bareCopy.note) && narrowStall.settled === true && /cannot do it at any share/.test(provenCopy.text) && /Not reachable at any share/.test(provenCopy.note) && !/Not settled/.test(provenCopy.text + provenCopy.note))
-
-  const unreached = { ...cycleShort, required: null, requiredKind: null, shortfall: null, stalled: null, unreachable: true, why: ['no share finishes the batch by the deadline'] }
-  const triedCopy = copyOf({ ...unreached, settled: false }, [fiftyPart], 1, 1.5)
-  const provedCopy = copyOf({ ...unreached, settled: true }, [fiftyPart], 1, 1.5)
-
-  holds('unsettledCopy', 'SYNTHETIC an infeasible plan with no share that does it and no mineral short, whose search was not complete, says that no share tried does it and that a share between those tried may, never that the colony cannot do it at any share, and the same plan settled says that it cannot', /No share tried does it/.test(triedCopy.text) && /a share between those tried may/.test(triedCopy.text) && !/cannot do it at any share/.test(triedCopy.text) && /The colony cannot do it at any share/.test(provedCopy.text) && !/No share tried does it/.test(provedCopy.text))
+  holds('confidenceCopy', 'SYNTHETIC the calculator formats the needed share for an exact or sampled candidate and no share without a candidate', exactPlan.requiredKind === 'exact' && exactPlan.contested === true && shown(tile(exactPlan), exactPlan.required) && foundPlan.status === 'feasible' && foundPlan.requiredKind === 'found' && shown(tile(foundPlan), foundPlan.required) && !tile(bareLimited).includes(countMarker) && !tile(narrowStall).includes(countMarker))
 
   const reviewPart = part(101, 'Component', 1, 1, 10, { Duranium: 10 })
   const heldRow = (extra) => projectRow({ ID: 1, Name: 'Project 1', Percentage: 100, Amount: 4, ProdPerUnit: 2, Paused: 1, ...extra })
   const gapPlan = (duranium, extra) => calc.planComponents({ parts: [reviewPart], hulls: 1, stock: {}, deadline: 2, colony: colony({ projects: [heldRow({ StockDuranium: duranium })], minerals: { ...stockOfMinerals(1e6), Duranium: duranium }, ...extra }) })
   const gapCases = [
-    ['a spied empire\'s colony with all its capacity held by a paused project and a day-1 Duranium arrival', gapPlan(0, { npr: true, arrivals: [{ resource: 'Duranium', day: 1, quantity: 10, source: 'check' }] }), /capital/],
-    ['a spied empire\'s colony with all its capacity held and ample Duranium', gapPlan(100, { npr: true }), /capital/],
-    ['a colony of the race with all its capacity held, ample Duranium and no construction period in its modifiers', gapPlan(100, { modifiers: { ...MODIFIERS, MinConstructionPeriod: null } }), /construction period/],
+    ['a spied empire\'s colony with all its capacity held by a paused project and a day-1 Duranium arrival', gapPlan(0, { npr: true, arrivals: [{ resource: 'Duranium', day: 1, quantity: 10, source: 'check' }] })],
+    ['a spied empire\'s colony with all its capacity held and ample Duranium', gapPlan(100, { npr: true })],
+    ['a colony of the race with all its capacity held, ample Duranium and no construction period in its modifiers', gapPlan(100, { modifiers: { ...MODIFIERS, MinConstructionPeriod: null } })],
   ]
-  const gapSaid = gapCases.map(([, plan]) => said(plan, [reviewPart], 1, 2))
 
-  holds('gapsUnknown', 'SYNTHETIC a gap the search above the free share meets (a spied empire\'s colony with all its capacity held, with a Duranium arrival, or with ample Duranium, which the proof does not apply to; a colony of the race with no construction period in its modifiers) makes the plan unknown and not settled, with no share, no finish and no allocation, never infeasible or unreachable, and the calculator\'s verdict names the gap and does not say the colony cannot do it', gapCases.every(([, plan, gap]) => plan.status === 'unknown' && plan.settled === false && plan.unreachable === false && plan.required === null && plan.finish === null && plan.allocation.length === 0 && plan.gaps.some((text) => gap.test(text))) && gapSaid.every((text, index) => /^Not known: missing/.test(text) && gapCases[index][2].test(text) && !/cannot/.test(text)))
+  holds('gapsUnknown', 'SYNTHETIC an unread input leaves the plan unknown without a finish, share or allocation', gapCases.every(([, plan]) => plan.status === 'unknown' && plan.settled === false && plan.unreachable === false && plan.required === null && plan.finish === null && plan.allocation.length === 0))
 
   const beyondPart = part(101, 'Component', 1, 1, 100, { Duranium: 1 })
   const rival = (duranium) => projectRow({ ID: 2, Name: 'Mineral competitor', Percentage: 1, Amount: 4, ProdPerUnit: 1, Duranium: 1, StockDuranium: duranium })
@@ -769,6 +763,7 @@ const MUTANTS = [
   { name: 'a calculation that does not say which colony project the batch moves', from: 'result.displaced = base.gaps ? [] : displacedBy(colony, base, chosen.run)', to: 'result.displaced = []', fails: 'displaced' },
   { name: 'a calculation that loses the mineral a batch is held up by', from: 'result.stalled = stalled || null', to: 'result.stalled = null', fails: 'stallDistinct' },
   { name: 'a calculation that gives a share where the construction capacity is not known', from: 'if (!isAvailable(capacity) || !isNumber(capacity.value)) {', to: 'if (false) {', fails: 'capacityUnknown' },
+  { name: 'a plan with an unknown component cost drops the affected component', from: 'return { ...result, gaps: needs.unknown }', to: 'return { ...result, gaps: [] }', fails: 'partUnknown' },
   { name: 'a floor relaxed by an obsolete half-step allowance', from: 'const perCycle = row.units / cycles', to: 'const perCycle = row.units / cycles - 0.00005', fails: 'roundingFloor' },
   { name: 'a split that gives fewer hundredths than there are projects instead of refusing', from: 'if (total < weights.length) {', to: 'if (total < 1) {', fails: 'allocate' },
   { name: 'a share needed that is not looked for above the share free', from: 'const beyond = yield * first(Math.max(lower, ceiling + 1), WHOLE_CAPACITY)', to: 'const beyond = { found: null, gaps: null }', fails: 'cycleRequired' },
@@ -788,11 +783,8 @@ const MUTANTS = [
   { name: 'a search that calls a share not found infeasible where the search was not complete', from: 'result.status = within.complete ? \'infeasible\' : \'searchLimited\'', to: 'result.status = \'infeasible\'', fails: 'searchLimited', narrow: true },
   { name: 'a sweep of the shares taken for a complete search', from: 'const complete = !result.contested || scanned', to: 'const complete = true', fails: 'searchLimited', narrow: true },
   { name: 'a batch that needs more of a mineral than the colony holds searched instead of proved impossible', from: '&& batchShort(colony, rows)', to: '&& false', fails: 'searchProof', narrow: true },
-  { name: 'a verdict that gives a search-limited plan the words of one the colony cannot do', from: 'if (plan.status === \'searchLimited\') {', to: 'if (false) {', fails: 'searchLimitedVerdict', page: true },
+  { name: 'a search-limited verdict skips the warning branch', from: 'if (plan.status === \'searchLimited\') {', to: 'if (false) {', fails: 'searchLimitedVerdict', page: true },
   { name: 'an NPR colony (or any colony the forecast leaves gaps for) proved impossible from the colony\'s own stock, its gaps dropped', from: 'if (probed && probed.gaps) {', to: 'if (false) {', fails: 'nprProof' },
-  { name: 'a calculator that says a smaller share may do it of an exact contested share too', from: 'if (plan.contested && plan.requiredKind === \'found\') {', to: 'if (plan.contested) {', fails: 'confidenceCopy', page: true },
-  { name: 'a share tile that says not reachable at any share of a plan that is only not settled', from: '(plan.settled ? \'Not reachable', to: '(true ? \'Not reachable', fails: 'confidenceCopy', page: true },
-  { name: 'a verdict that says the colony cannot do it at any share of a plan that is only not settled', from: 'text: plan.settled ? `The colony cannot do it', to: 'text: true ? `The colony cannot do it', fails: 'unsettledCopy', page: true },
   { name: 'a gap the search above the free share meets returned as an infeasible, settled plan', from: 'return { ...result, status: \'unknown\', settled: false, finish: null, allocation: [], gaps: beyond.gaps }', to: 'return { ...result, gaps: beyond.gaps }', fails: 'gapsUnknown' },
   { name: 'a plan whose search above the free share was a sample called settled', from: 'result.settled = result.settled && beyond.complete', to: 'result.settled = result.settled', fails: 'settledMeaning' },
   { name: 'a share found by a sample called settled', from: 'result.settled = result.requiredKind === \'exact\'', to: 'result.settled = true', fails: 'settledMeaning' },

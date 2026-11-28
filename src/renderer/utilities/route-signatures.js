@@ -11,7 +11,7 @@ import { orderPlaceKey } from './places'
 import { ofRule, registerRule, unavailable } from './provenance'
 import { LOADS, UNLOADS } from './transport'
 
-const GROUP_VERSIONS = ['3.2.x']
+const GROUP_VERSIONS = ['3.3.x']
 
 registerRule({
   id: 'hauling.routeGroup',
@@ -19,17 +19,17 @@ registerRule({
   units: 'fleets',
   verification: 'estimated',
   structure: ['FCT_MoveOrders', 'DIM_MoveAction.DestinationItemType, SpecifyQuanitity, MinQuantity, TransitOrder', 'FCT_FleetConditionalOrder', 'FCT_OrderTemplate', 'FCT_MoveOrderTemplate'],
-  note: 'Fleets are grouped by the stored orders alone: the least rotation of each order\'s path and service (reduced to its period), with the conditional set. No table links a fleet to a template, so a template name is a match of content and may be a copy of a template since removed; a fleet name is free text. Checked on copies of the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema, in which fleets are given the freight queues of others at another rotation, with a delay, repeated, cut short and emptied.',
+  note: 'Fleets whose saved orders repeat the same route are grouped together: the same path, the same action on the same cargo with the same limits at each stop, and the same conditional orders; order templates match by content because saves store no explicit fleet-to-template link.',
   assumptions: ['routes are told apart by the stored orders, not by what the fleets were meant to do'],
 })
 
 registerRule({
   id: 'hauling.groupCapacity',
-  versions: ['3.2.x'],
+  versions: ['3.3.x'],
   units: 't/yr',
   verification: 'estimated',
   structure: ['hauling.freightMoved', 'hauling.colonistsMoved'],
-  note: 'The yearly moves of each capable fleet of the group, each fleet counted once. A fleet that cannot be timed (not traced, cannot load, cannot move) adds nothing and is named, not guessed.',
+  note: 'The yearly moves of each capable fleet of the group whose conditional orders are settled, each fleet counted once. A fleet that cannot be timed (not traced, cannot load, cannot move) adds nothing and is named, not guessed.',
   assumptions: ['every cycle delivers the same load', ORDER_OFFSET_ASSUMPTION, CYCLE_START_ASSUMPTION],
 })
 
@@ -365,7 +365,7 @@ const CONDITION_RANK = ['true-now', 'unresolvable', 'armed']
 const UNDETERMINED = new Set(['true-now', 'unresolvable'])
 
 // The conditional rows of a fleet and what they make of it: `key` (the ordered rows, empty for a fleet that ignores them), `rows` each with its status, and `status` (the worst of them: a condition true now, then one that cannot be read, then armed).
-export const conditionalOf = (rows, { ignored = false, ships = [] } = {}) => {
+const conditionalOf = (rows, { ignored = false, ships = [] } = {}) => {
   const sorted = [...rows].sort((a, b) => a.Priority - b.Priority || a.ConditionID - b.ConditionID)
   const described = sorted.map((row) => ({ priority: row.Priority, conditionId: row.ConditionID, name: row.ConditionName || '', orderId: row.ConditionalOrderID, createFWP: row.CreateFWP, status: conditionStatus(row.ConditionID, ships) }))
   const key = ignored ? '' : sorted.map((row) => `${row.Priority}:${row.ConditionID}:${row.ConditionalOrderID}:${row.CreateFWP}`).join(';')

@@ -15,9 +15,9 @@ export const AVAILABLE = 'available'
 export const LOCKED = 'locked'
 export const BLOCKED = 'blocked'
 
-const RESEARCH_VERSIONS = ['3.2.x']
+const RESEARCH_VERSIONS = ['3.3.x']
 // Saved points and continuous carry into the queued technologies.
-const SAVED_VERSIONS = ['3.2.x']
+const SAVED_VERSIONS = ['3.3.x']
 const RATE_RULE = 'research.projectRate'
 const LANDING_RULE = 'research.landing'
 // The key a construct row with no research field is kept under, so every field's bonus reads as unknown.
@@ -29,7 +29,7 @@ registerRule({
   units: 'technologies',
   verification: 'confirmed',
   structure: ['FCT_TechSystem', 'FCT_RaceTech.TechID', 'FCT_ResearchProject.TechID', 'FCT_ResearchQueue.TechSystemID', 'FCT_EligibleProjects.TechSystemID'],
-  note: 'Count of the techs in a state (researched, running, queued, available, locked or out of reach) from the race\'s own research rows and the catalogue. Out of reach techs are left out of what the race can research. The state follows the researchable-list rule written above the evaluation and is not compared with the game\'s own count.',
+  note: 'Count of the techs in a state ([[ui:Researched]], [[ui:In progress]], [[ui:Queued]], [[ui:Available]], [[ui:Locked]] or [[ui:Out of reach]]) from the race\'s own research rows and the catalogue. Out of reach techs are left out of what the race can research. The state follows the rule the game lists a researchable project by and is not compared with the game\'s own count.',
 })
 
 registerRule({
@@ -38,7 +38,7 @@ registerRule({
   units: 'share of what can be researched',
   verification: 'confirmed',
   structure: ['the research.researched counts'],
-  note: 'Techs researched over those the race can research, researched, running, queued, available and locked. Arithmetic on two counts; with nothing to research there is no share.',
+  note: 'Techs researched over those the race can research (researched, running, queued, available and locked). Arithmetic on two counts; with nothing to research there is no share.',
 })
 
 registerRule({
@@ -47,7 +47,7 @@ registerRule({
   units: 'technologies',
   verification: 'confirmed',
   structure: ['the research.researched counts'],
-  note: 'Count of techs whose prerequisites are researched and that are not researched, running or queued.',
+  note: 'Count of techs whose prerequisites are researched and that are not researched, running, queued or out of reach.',
 })
 
 registerRule({
@@ -56,7 +56,7 @@ registerRule({
   units: 'scientists',
   verification: 'confirmed',
   structure: ['FCT_Commander.CommanderType, CommandType, Deceased and retirement state'],
-  note: 'Count of the race\'s serving scientists with no assignment, who could start a project. A group with no rows is a known 0.',
+  note: 'Count of the race\'s serving scientists with no assignment, who could start a project. With no free scientist the count is 0, not unknown.',
 })
 
 registerRule({
@@ -120,7 +120,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_ResearchProject.ResearchPointsRequired', 'FCT_ResearchQueue.ResearchOrder', 'FCT_TechSystem.DevelopCost', 'the research.projectRate figure'],
-  note: 'Years until a project lands: its RP left over its processor rate. A queued tech starts when the one before it lands and is paid at the project\'s labs and scientist at the queued tech\'s own field, for the cost less the points saved on it. The game hands the part of a landing increment the project does not need to the next queued tech at that tech\'s own rate, so this figure is the carry in continuous time: the game lands the tech at the end of the first increment at or after it. A project that is paused or makes no RP never lands, and nothing behind it does.',
+  note: 'Years until a project lands: its RP left over the rate the game pays it at. A queued tech starts when the one before it lands and is paid at the project\'s labs and scientist at the queued tech\'s own field, for the cost less the points saved on it. The game hands the part of a landing increment the project does not need to the next queued tech at that tech\'s own rate, so the queue is timed here as one unbroken run: the game lands the tech at the end of the first increment at or after it. A project that is paused or makes no RP never lands, and nothing behind it does.',
   assumptions: ['The current labs, scientist, colony output and racial field bonuses stay fixed throughout the queue'],
 })
 
@@ -130,7 +130,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['the research.landing figure of each running project', 'FCT_Game.StartYear, GameTime'],
-  note: 'The soonest processor landing among the running projects, dated from the game clock. The date is the calendar day of the continuous landing time of the project, so it is an estimate: the game lands a tech at the end of the first increment at or after that time, and the day it shows can be later.',
+  note: 'The soonest landing among the running projects, dated from the game clock. The date is the calendar day of the continuous landing time of the project, so it is an estimate: the game lands a tech at the end of the first increment at or after that time, and the day it shows can be later.',
 })
 
 // Why a tech can never be researched by the race, as a player reads it.
@@ -551,9 +551,6 @@ export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
 
   return ofRule({ rule: RATE_RULE, value: researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: researchMultiplier(project.ResearchBonus, project.ScientistField === fieldId), local, racial: fieldBonus }), inputs: { present: ['the project\'s scientist', 'the colony\'s research output per lab', ...needed.map(([name]) => name)] } })
 }
-
-// RP a year, or null when the project has no rate (see `annualResearchPointsResult` for why).
-export const annualResearchPoints = (project, fieldId, bonuses = {}) => valueOrNull(annualResearchPointsResult(project, fieldId, bonuses))
 
 const projectName = (project) => project.Name || 'a project'
 

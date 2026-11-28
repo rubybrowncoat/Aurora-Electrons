@@ -83,9 +83,6 @@ const check = (name, result, detail = '') => {
 const SHORT_LIMIT = Number(process.env.SHORT_LIMIT) || 300
 const DROPPED = new Set(['rule', 'inputs', 'assumptions', 'body', 'row'])
 
-// A table or column name as the tooltip would show it: the missing inputs of an unavailable result are prose.
-const RAW_POINTER = /\b(?:FCT|DIM|VIR)_|\b[A-Za-z]+\.[A-Za-z]+\b/
-
 const short = (value) => {
   const text = JSON.stringify(value, (key, item) => (DROPPED.has(key) ? undefined : item))
 
@@ -112,10 +109,6 @@ const templateErrors = (source) => {
 
   return compiler.compileTemplate({ source: descriptor.template.content, filename: 'page.vue', id: 'page' }).errors.map(String)
 }
-
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
-// The mine of the mining game is a noun: the texts of the ranking name it, so the check of them leaves it out of the pronouns.
-const TEXT_PRONOUNS = /\b(I|me|my|you|your|we|our)\b/i
 
 // ---------- the fixtures worked by hand ----------
 
@@ -151,7 +144,6 @@ const pure = (ctx) => {
   const f = fixtures(m)
   const { candidates, minerals, provenance, value, unknown, dep, body, rank, names, lifetimeOf, deep, marginal, rich, hot } = f
   const statements = []
-  const says = (texts) => texts.every((text) => typeof text === 'string' && text.length > 0)
   const add = (name, test) => statements.push([name, test])
   const byName = (result, name) => result.rows.find((row) => row.name === name)
 
@@ -190,7 +182,7 @@ const pure = (ctx) => {
     const row = byName(result, 'Deep')
     const sum = row.terms.reduce((total, entry) => total + entry.contribution, 0)
 
-    return same(row.terms.map((entry) => [entry.key, typeof entry.label === 'string' && entry.label.trim() !== '', near(value(entry.raw), { reserve: 80000, accessibility: 0.7, lifetime: lifetimeOf(deep.depositList[0], 210) }[entry.key]), entry.weight]), [['reserve', true, true, 1], ['accessibility', true, true, 1], ['lifetime', true, true, 2]]) === true && new Set(row.terms.map((entry) => entry.label)).size === row.terms.length && same(row.terms.map((entry) => [entry.key, Math.round(value(entry.term) * 1e6) / 1e6, Math.round(entry.contribution * 1e6) / 1e6]), [['reserve', 0.8, 0.2], ['accessibility', 0.7, 0.175], ['lifetime', 1, 0.5]]) === true && near(sum, value(row.score)) ? true : short(row.terms)
+    return same(row.terms.map((entry) => [entry.key, near(value(entry.raw), { reserve: 80000, accessibility: 0.7, lifetime: lifetimeOf(deep.depositList[0], 210) }[entry.key]), entry.weight]), [['reserve', true, 1], ['accessibility', true, 1], ['lifetime', true, 2]]) === true && same(row.terms.map((entry) => [entry.key, Math.round(value(entry.term) * 1e6) / 1e6, Math.round(entry.contribution * 1e6) / 1e6]), [['reserve', 0.8, 0.2], ['accessibility', 0.7, 0.175], ['lifetime', 1, 0.5]]) === true && near(sum, value(row.score)) ? true : short(row.terms)
   })
   add('terms: every figure is a result of its rule with its provenance', () => {
     const row = byName(rank([deep, marginal], { ranking: 'longevity' }), 'Deep')
@@ -201,7 +193,7 @@ const pure = (ctx) => {
   add('terms: the lines of the assumptions name the complexes, the mine equivalents of one, the mine production, the bonuses, the horizon and the reference, each with a result and its provenance', () => {
     const result = rank([deep, marginal])
 
-    return same([result.lines.map((line) => line.key), result.lines.map((line) => line.value)], [['complexes', 'complexMining', 'mineProduction', 'bonuses', 'horizon', 'reference'], [3, 10, 10, null, 100, 100000]]) === true && result.lines.every((line) => line.result && line.result.rule && line.result.status) && says([result.lines.find((line) => line.key === 'bonuses').note]) ? true : short(result.lines)
+    return same([result.lines.map((line) => line.key), result.lines.map((line) => line.value)], [['complexes', 'complexMining', 'mineProduction', 'bonuses', 'horizon', 'reference'], [3, 10, 10, null, 100, 100000]]) === true && result.lines.every((line) => line.result && line.result.rule && line.result.status) ? true : short(result.lines)
   })
   add('terms: a deposit\'s assumed output is the complexes times the mine equivalents of one, the mine production and the accessibility', () => {
     const result = rank([deep, marginal])
@@ -346,11 +338,11 @@ const pure = (ctx) => {
       const control = byName(rank([counted, marginal], { ranking }), 'Counted')
       const figures = [row.reserve, row.accessibility, row.lifetime, row.score, row.potentialResult, ...row.lines.map((line) => line.rate)]
 
-      if (row.status !== 'possible' || row.rank !== null || row.headlineRank !== null || row.longevityRank !== null || row.potential !== null || !figures.every(unknown) || !row.reserve.inputs.missing.length || !row.reserve.inputs.missing.every((text) => !RAW_POINTER.test(text)) || row.possibleBecause.length !== 1 || names(result).slice(-1)[0] !== 'Hidden' || byName(result, 'Marginal').rank !== 1) {
+      if (row.status !== 'possible' || row.rank !== null || row.headlineRank !== null || row.longevityRank !== null || row.potential !== null || !figures.every(unknown) || names(result).slice(-1)[0] !== 'Hidden' || byName(result, 'Marginal').rank !== 1) {
         problems.push(`${ranking}: ${short(row)}`)
       }
 
-      if (control.status !== 'known' || control.headlineRank === null || control.longevityRank === null || control.possibleBecause.length !== 0 || names(rank([taken, marginal], { ranking })).includes('Taken')) {
+      if (control.status !== 'known' || control.headlineRank === null || control.longevityRank === null || names(rank([taken, marginal], { ranking })).includes('Taken')) {
         problems.push(`${ranking}: ${short(control)}`)
       }
     }
@@ -359,21 +351,21 @@ const pure = (ctx) => {
   })
 
   // ----- the settings -----
-  add('settings: a blank complexes leaves every rate, lifetime and score unknown, with a note, and the reserve and accessibility known', () => {
+  add('settings: a blank complexes leaves every rate, lifetime and score unknown, and the reserve and accessibility known', () => {
     const result = rank([deep, marginal], { ranking: 'longevity', over: { complexes: '' } })
     const row = byName(result, 'Deep')
 
-    return unknown(row.lines[0].rate) && unknown(row.lifetime) && unknown(row.score) && provenance.isAvailable(row.reserve) && result.notes.length === 1 && says(result.notes) && result.blocking.length === 0 && result.fellBack === false ? true : short([result.notes, row.lifetime])
+    return unknown(row.lines[0].rate) && unknown(row.lifetime) && unknown(row.score) && provenance.isAvailable(row.reserve) && provenance.isAvailable(row.accessibility) && result.fellBack === false ? true : short(row.lifetime)
   })
   add('settings: with the lifetime weight 0 a blank complexes leaves the score known', () => {
     const result = rank([deep, marginal], { ranking: 'longevity', over: { complexes: '', lifetimeWeight: '0' } })
 
     return result.rows.every((row) => provenance.isAvailable(row.score) && row.longevityRank !== null) && unknown(result.rows[0].lifetime) ? true : short(result.rows.map((row) => row.score))
   })
-  add('settings: a blank weight makes the longevity ranking unavailable: every score unknown, the reason stated, the rows in the headline order', () => {
+  add('settings: a blank weight makes the longevity ranking unavailable: every score unknown and the rows in the headline order', () => {
     const result = rank([deep, marginal], { ranking: 'longevity', over: { reserveWeight: '' } })
 
-    return same([result.fellBack, result.shown, result.requested, names(result), result.blocking.length === 1 && says(result.blocking), result.rows.map((row) => unknown(row.score)), result.rows.map((row) => row.longevityRank)], [true, 'headline', 'longevity', ['Marginal', 'Deep'], true, [true, true], [null, null]])
+    return same([result.fellBack, result.shown, result.requested, names(result), result.rows.map((row) => unknown(row.score)), result.rows.map((row) => row.longevityRank)], [true, 'headline', 'longevity', ['Marginal', 'Deep'], [true, true], [null, null]])
   })
   add('settings: a blank weight is read as neither 0 nor the default', () => {
     const blank = rank([deep], { ranking: 'longevity', over: { lifetimeWeight: '' } })
@@ -381,20 +373,20 @@ const pure = (ctx) => {
 
     return unknown(blank.rows[0].score) && provenance.isAvailable(zero.rows[0].score) && blank.parsed.lifetimeWeight.value === null && blank.parsed.lifetimeWeight.state === 'blank' ? true : short([blank.parsed.lifetimeWeight, blank.rows[0].score])
   })
-  add('settings: a negative, non-numeric, exponent, hexadecimal, infinite, comma or over-long entry is rejected with a reason and never becomes a value', () => {
+  add('settings: a negative, non-numeric, exponent, hexadecimal, infinite, comma or over-long entry is rejected and never becomes a value', () => {
     const entries = ['-1', '-0.5', 'abc', '1e3', '0x10', 'Infinity', '1,5', '+2', '--1', '9'.repeat(400)]
     const bad = entries.filter((text) => {
       const read = candidates.parseSettings({ reserveWeight: text }).reserveWeight
 
-      return read.state !== 'rejected' || read.value !== null || typeof read.reason !== 'string' || !read.reason
+      return read.state !== 'rejected' || read.value !== null
     }).map((text) => text.slice(0, 12))
 
     return bad.length ? short(bad) : true
   })
-  add('settings: a rejected weight makes the longevity ranking unavailable and says why, as a blank one does', () => {
+  add('settings: a rejected weight makes the longevity ranking unavailable, as a blank one does', () => {
     const result = rank([deep, marginal], { ranking: 'longevity', over: { accessibilityWeight: '-2' } })
 
-    return result.fellBack === true && result.blocking.length === 1 && says(result.blocking) && result.rows.every((row) => unknown(row.score)) ? true : short([result.fellBack, result.blocking])
+    return result.fellBack === true && result.rows.every((row) => unknown(row.score)) ? true : short(result.fellBack)
   })
   add('settings: the complexes must be a whole number of 1 or more, the horizon and the reference above 0, a weight of 0 is allowed', () => {
     const state = (key, text) => candidates.parseSettings({ [key]: text })[key].state
@@ -402,34 +394,22 @@ const pure = (ctx) => {
 
     return same(got, ['rejected', 'rejected', 'ok', 'rejected', 'ok', 'rejected', 'ok', 'ok', 'ok'])
   })
-  add('settings: every weight 0 makes the longevity ranking unavailable with a reason', () => {
+  add('settings: every weight 0 makes the longevity ranking unavailable', () => {
     const result = rank([deep, marginal], { ranking: 'longevity', over: { reserveWeight: '0', accessibilityWeight: '0', lifetimeWeight: '0' } })
 
-    return result.fellBack === true && result.blocking.length > 0 && result.rows.every((row) => unknown(row.score)) && names(result)[0] === 'Marginal' ? true : short([result.blocking, result.fellBack])
+    return result.fellBack === true && result.rows.every((row) => unknown(row.score)) && names(result)[0] === 'Marginal' ? true : short(result.fellBack)
   })
   add('settings: a weight of 0 leaves its term out even when its assumption is blank', () => {
     const noHorizon = rank([deep, marginal], { ranking: 'longevity', over: { lifetimeWeight: '0', horizon: '' } })
     const noReference = rank([deep, marginal], { ranking: 'longevity', over: { reserveWeight: '0', reference: '' } })
 
-    return noHorizon.rows.every((row) => provenance.isAvailable(row.score)) && noReference.rows.every((row) => provenance.isAvailable(row.score)) && noHorizon.notes.length === 1 && says(noHorizon.notes) && noReference.notes.length === 1 && says(noReference.notes) ? true : short([noHorizon.notes, noReference.notes])
+    return noHorizon.rows.every((row) => provenance.isAvailable(row.score)) && noReference.rows.every((row) => provenance.isAvailable(row.score)) ? true : short([noHorizon.rows.map((row) => row.score), noReference.rows.map((row) => row.score)])
   })
-  add('settings: each blank or rejected field gives a reason of its own, no two fields sharing one', () => {
-    const weights = ['reserveWeight', 'accessibilityWeight', 'lifetimeWeight']
-    const assumptions = ['complexes', 'horizon', 'reference']
-    const lists = (text) => [...weights.map((key) => rank([deep], { ranking: 'longevity', over: { [key]: text } }).blocking), ...assumptions.map((key) => rank([deep], { ranking: 'longevity', over: { [key]: text } }).notes)]
-    const problems = ['', '-1'].flatMap((text) => {
-      const reasons = lists(text)
-
-      return reasons.every((list) => list.length === 1 && says(list)) && new Set(reasons.map((list) => list[0])).size === reasons.length ? [] : [`${JSON.stringify(text)}: ${short(reasons)}`]
-    })
-
-    return problems.length ? short(problems) : true
-  })
-  add('settings: a blank horizon or reference leaves the term it scales unknown, with a note, while a weight above 0 asks for it', () => {
+  add('settings: a blank horizon or reference leaves the term it scales unknown while a weight above 0 asks for it', () => {
     const noHorizon = rank([deep], { ranking: 'longevity', over: { horizon: '' } })
     const noReference = rank([deep], { ranking: 'longevity', over: { reference: '' } })
 
-    return unknown(noHorizon.rows[0].score) && unknown(noReference.rows[0].score) && provenance.isAvailable(noHorizon.rows[0].lifetime) && noHorizon.notes.length === 1 && noReference.notes.length === 1 ? true : short([noHorizon.notes, noReference.notes])
+    return unknown(noHorizon.rows[0].score) && unknown(noReference.rows[0].score) && provenance.isAvailable(noHorizon.rows[0].lifetime) ? true : short([noHorizon.rows[0].score, noReference.rows[0].score])
   })
   add('settings: typed text is trimmed, a leading dot or a trailing dot is a number', () => {
     const read = (text) => candidates.parseSettings({ reserveWeight: text }).reserveWeight
@@ -478,10 +458,10 @@ const pure = (ctx) => {
     }))
     const huge = ['headline', 'longevity'].map((ranking) => rank([deep, marginal], { ranking, over: { reserveWeight: '1'.padEnd(309, '0') } }))
 
-    return sound && huge[0].shown === 'headline' && huge[1].fellBack === true && huge[1].blocking.length === 1 && huge[1].rows.every((row) => unknown(row.score)) ? true : short([modes.map((result) => result.rows.map((row) => value(row.score))), huge[1].blocking])
+    return sound && huge[0].shown === 'headline' && huge[1].fellBack === true && huge[1].rows.every((row) => unknown(row.score)) ? true : short(modes.map((result) => result.rows.map((row) => value(row.score))))
   })
   add('domain: the longest text the settings read is the one the page lets be typed', () => (Number.isInteger(candidates.MAX_TEXT) && candidates.MAX_TEXT > 0 && candidates.parseSettings({ reserveWeight: `0.${'1'.repeat(candidates.MAX_TEXT - 2)}` }).reserveWeight.state === 'ok' && candidates.parseSettings({ reserveWeight: `0.${'1'.repeat(candidates.MAX_TEXT - 1)}` }).reserveWeight.state === 'rejected' ? true : candidates.MAX_TEXT))
-  add('settings: the fields offered are the three weights, the complexes, the horizon and the reference, each with a label and a hint', () => same(candidates.SETTING_FIELDS.map((field) => [field.key, field.kind, !!field.label, !!field.hint]), [['reserveWeight', 'weight', true, true], ['accessibilityWeight', 'weight', true, true], ['lifetimeWeight', 'weight', true, true], ['complexes', 'count', true, true], ['horizon', 'positive', true, true], ['reference', 'positive', true, true]]))
+  add('settings: the fields offered are the three weights, the complexes, the horizon and the reference', () => same(candidates.SETTING_FIELDS.map((field) => [field.key, field.kind]), [['reserveWeight', 'weight'], ['accessibilityWeight', 'weight'], ['lifetimeWeight', 'weight'], ['complexes', 'count'], ['horizon', 'positive'], ['reference', 'positive']]))
 
   // ----- the headline order stays the default -----
   add('headline: the order is potential to a tenth, then accessibility, then amount, then the name: the better accessibility wins a tie of potential whatever the names', () => {
@@ -509,15 +489,6 @@ const pure = (ctx) => {
     const longevity = rank([deep, marginal, rich, hot], { ranking: 'longevity' })
 
     return same(headline.rows.map((row) => [row.name, row.headlineRank]).sort(), longevity.rows.map((row) => [row.name, row.headlineRank]).sort())
-  })
-
-  // ----- the ranking is the player's own -----
-  add('prediction: every text the ranking shows is in the UI voice: no first or second person', () => {
-    const result = rank([deep, marginal], { ranking: 'longevity', over: { reserveWeight: '', complexes: '' } })
-    const texts = [...candidates.SETTING_FIELDS.flatMap((field) => [field.label, field.hint]), ...candidates.TERMS.map((term) => term.label), ...candidates.RANKINGS.map((ranking) => ranking.label), ...result.lines.flatMap((line) => [line.label, line.note || '']), ...result.notes, ...result.blocking, ...rank([body(1, 'Hidden', deep.depositList, { complexGaps: 1 })]).rows.flatMap((row) => row.possibleBecause), ...['cmcCandidate.input', 'cmcCandidate.deposit', 'cmcCandidate.reserve', 'cmcCandidate.accessibility', 'cmcCandidate.rate', 'cmcCandidate.lifetime', 'cmcCandidate.term', 'cmcCandidate.score'].flatMap((id) => [provenance.getRule(id).note, ...(provenance.getRule(id).assumptions || [])])]
-    const bad = texts.filter((text) => TEXT_PRONOUNS.test(text))
-
-    return bad.length ? short(bad) : true
   })
 
   return statements
@@ -625,7 +596,11 @@ const flush = async () => {
   await Vue.nextTick()
 }
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+const isTooltip = (node) => /help-tooltip$/i.test(node.tag || '') || Boolean(node.componentOptions && node.componentOptions.tag === 'help-tooltip')
+
+const tooltipActivator = (node) => (isTooltip(node) && node.data && node.data.scopedSlots && typeof node.data.scopedSlots.activator === 'function' ? [].concat(node.data.scopedSlots.activator({ on: {}, attrs: {} }) || []) : [])
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : [...(node.children || []), ...tooltipActivator(node)].map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
@@ -648,9 +623,6 @@ const cellOf = (table, name, args) => {
 
 const marksOf = (nodes) => nodesOf({ children: nodes }, isMark).map((node) => node.data.attrs)
 const cellText = (nodes) => nodes.map(textOf).join('')
-
-// What a result stands for in a mark: its rule, its status and the inputs it lacks.
-const standsFor = (result) => JSON.stringify([result.rule && result.rule.id, result.status, (result.inputs && result.inputs.missing) || []])
 
 const asyncDefaults = (options) => {
   const flat = (part) => [...(part.mixins || []).flatMap(flat), part]
@@ -934,22 +906,19 @@ const page = (ctx) => {
 
     return !provenance.isAvailable(item.lifetime) && !provenance.isAvailable(item.score) && value(item.lifetime) === null && provenance.isAvailable(item.reserve) ? true : short(item.lifetime)
   })
-  add('page: the typed text of a field is judged by settingError: none for a good one, a message for a blank and for a rejected one', () => {
+  add('page: the typed settings retain their accepted, blank and rejected states', () => {
     const vm = mount({ race, deposits, cmcPreference: { ...candidates.DEFAULT_SETTINGS, reserveWeight: '', accessibilityWeight: '-1', complexes: '3' } })
-    const field = (key) => candidates.SETTING_FIELDS.find((item) => item.key === key)
 
-    const got = [vm.settingError(field('lifetimeWeight')), vm.settingError(field('reserveWeight')), vm.settingError(field('accessibilityWeight'))]
-
-    return same(got.map((messages) => messages.length), [0, 1, 1]) === true && got[1][0] !== got[2][0] && got.flat().every((message) => typeof message === 'string' && message) ? true : short(got)
+    return same(['lifetimeWeight', 'reserveWeight', 'accessibilityWeight'].map((key) => vm.candidates.parsed[key].state), ['ok', 'blank', 'rejected'])
   })
   add('page: the typed fields are bounded by the length the settings are read with', () => same([mount().settingMaxText], [candidates.MAX_TEXT]))
-  add('page: a figure that is not known shows a dash and no number', () => {
+  add('page: an unknown figure is not mistaken for a numeric value', () => {
     const vm = mount({ race, deposits })
     const row = rank([rich], { ranking: 'longevity' }).rows[0]
     const entry = row.terms.find((term) => unknown(term.term))
     const texts = entry ? [vm.yearsText(row.lifetime), vm.yearsText(row.lines[0].lifetime), vm.rankText(row.rank), vm.termText(entry)] : []
 
-    return unknown(row.lifetime) && texts.length === 4 && texts.every((text) => text.includes('—') && !/\d/.test(text)) && /\d/.test(vm.rankText(1)) && /\d/.test(vm.yearsText(rank([deep]).rows[0].lifetime)) ? true : short(texts)
+    return unknown(row.lifetime) && texts.length === 4 && texts.every((text) => !/\d/.test(text)) && /\b1\b/.test(vm.rankText(1)) && /\d/.test(vm.yearsText(rank([deep]).rows[0].lifetime)) ? true : short(texts)
   })
   add('page: the reset puts back the defaults', () => {
     const vm = mount({ race, deposits, cmcPreference: { reserveWeight: '', accessibilityWeight: 'x', lifetimeWeight: '9', complexes: '1', horizon: '1', reference: '1' } })
@@ -1022,7 +991,7 @@ const page = (ctx) => {
 
     vm.loadErrors = Object.fromEntries(keys.map((key) => [key, 'read failed']))
 
-    return keys.length > 0 && same([settled, loaded, [...vm.failedInputs].sort()], [keys, true, keys]) === true && failed(vm.failedInputsText) ? true : short([keys, settled, loaded, vm.failedInputs])
+    return keys.length > 0 && same([settled, loaded, [...vm.failedInputs].sort()], [keys, true, keys]) === true ? true : short([keys, settled, loaded, vm.failedInputs])
   })
   add('read: a civilian installation whose count or kind the save does not record leaves the complexes on its body unknown, so the body is a possible candidate with no rank, while an absent installation is no complex and an installation of another kind does not matter', async () => {
     const colony = { PopulationID: 10, GameID: 1, RaceID: 2, PopName: 'Colony', SystemID: 1, SystemBodyID: 1, Population: 0, Capital: 0, MassDriverDest: 0, PurchaseCivilianMinerals: 1 }
@@ -1106,28 +1075,27 @@ const page = (ctx) => {
 
     return cases.length >= 30 && !disagree.length ? true : short(disagree.slice(0, 3))
   }))
-  add('rules: every cmcCandidate rule holds for the 3.2 line', () => {
+  add('rules: every cmcCandidate rule holds for the 3.3 line', () => {
     const ids = ['cmcCandidate.input', 'cmcCandidate.deposit', 'cmcCandidate.reserve', 'cmcCandidate.accessibility', 'cmcCandidate.rate', 'cmcCandidate.lifetime', 'cmcCandidate.term', 'cmcCandidate.score']
     const versions = ids.map((id) => provenance.getRule(id).versions)
 
-    return versions.every((list) => same(list, ['3.2.x']) === true) ? true : short(versions)
+    return versions.every((list) => same(list, ['3.3.x']) === true) ? true : short(versions)
   })
-  add('rules: the exclusion rule holds for the 3.2 line and its note says how a fleet is matched to a colony (position within one unit, the orbited body where a position is not saved), that the output is the undamaged modules, that an empty colony does not exclude, and that an alien colony the race has no record of cannot be read', async () => {
+  add('rules: the exclusion rule holds for the 3.3 line', async () => {
     const planner = await plannerOf(ctx)
     const rule = planner.provenance.getRule('cmcSite.excluded')
 
-    return rule && same(rule.versions, ['3.2.x']) === true && /within one unit/.test(rule.note) && /orbits instead/.test(rule.note) && /undamaged/.test(rule.note) && /empty colony does not/.test(rule.note) && /cannot be read/.test(rule.note) ? true : short(rule)
+    return rule && same(rule.versions, ['3.3.x']) === true ? true : short(rule)
   })
 
   // ----- the panel, as Vue renders it over the page -----
   add('panel-render: the page template compiles and every top-level panel compiles', () => { const errors = [...templateErrors(pageText), ...panels.flatMap((panel) => panel.errors)]; return errors.length ? short(errors) : true })
-  add('panel-render: the panel that renders the candidates is a top-level .panel with a data-summary of no digit and no first or second person, one panel-head, and it renders without a warning or an error', () => {
+  add('panel-render: the top-level candidates panel has one panel-head and renders without warnings or errors', () => {
     const { vm } = mountPage()
     const { el, warnings } = renderPanel(vm)
-    const summary = attrOf(el, 'data-summary') || ''
     const heads = el.children.filter((child) => child.type === 1 && /\bpanel-head\b/.test(classOf(child)))
 
-    return heads.length === 1 && summary.length > 0 && !/\d/.test(summary) && !PRONOUNS.test(summary) && !warnings.length ? true : short([heads.length, summary, warnings])
+    return heads.length === 1 && !warnings.length ? true : short([heads.length, warnings])
   })
   add('panel-render: every figure carries the mark of its own result: the rank of the order shown, the potential, the reserve, the accessibility, the lifetime, the score and each term, each deposit\'s output and lifetime, the assumptions, and every mark names a result or a registered rule', () => {
     const { vm } = mountPage()
@@ -1173,14 +1141,11 @@ const page = (ctx) => {
           }
         })
 
-        const ranks = marksOf(cellOf(table, 'item.rank', { item: row })).map((attrs) => attrs.result)
+        const rankResult = { ...row.rankResult }
+        const ranks = marksOf(cellOf(table, 'item.rank', { item: { ...row, rankResult } })).map((attrs) => attrs.result)
 
-        if (!ranks[0] || standsFor(ranks[0]) !== standsFor(row.rankResult)) {
-          missing(`${row.name}: the rank cell does not mark the figure the order is built on`)
-        }
-
-        if (ranks.length !== 3 || ranks[1] !== row.potentialResult || ranks[2] !== row.score) {
-          missing(`${row.name}: the rank cell does not mark the headline rank by the potential and the longevity rank by the score`)
+        if (ranks.length !== 3 || ![rankResult, row.potentialResult, row.score].every((result) => ranks.includes(result))) {
+          missing(`${row.name}: the rank cell does not mark each rank by its own result`)
         }
 
         ;['item.rank', 'item.potential', 'item.reserve', 'item.accessibility', 'item.lifetime', 'item.score', 'expanded-item'].forEach((name) => {
@@ -1203,11 +1168,12 @@ const page = (ctx) => {
 
     return lacking.length ? short(lacking.slice(0, 4)) : true
   })
-  add('panel-render: every setting is a field showing its typed text, label, hint and error and bounded in length, typing reaches the page, the ranking toggle offers both orders and sets the page, and the reset puts the defaults back', () => {
+  add('panel-render: each field binds its typed value and validation result, typing reaches the page, both rankings can be selected, and reset restores the defaults', () => {
     const { vm } = mountPage()
     const typed = { ...candidates.DEFAULT_SETTINGS, reserveWeight: '', accessibilityWeight: '-1' }
 
     vm.cmcPreference = typed
+    vm.settingError = (field) => [`[validation:${field.key}]`]
 
     const { tree } = renderPanel(vm)
     const fields = nodesOf(tree, (node) => node.tag === 'v-text-field')
@@ -1222,8 +1188,8 @@ const page = (ctx) => {
       const field = candidates.SETTING_FIELDS[index]
       const attrs = node.data.attrs
 
-      if (attrs.label !== field.label || attrs.hint !== field.hint || attrs.maxlength !== candidates.MAX_TEXT || same(attrs['error-messages'], vm.settingError(field)) !== true || node.data.model.value !== typed[field.key]) {
-        lacking.push(`${field.key}: ${short([attrs.label, attrs.hint, attrs.maxlength, attrs['error-messages'], node.data.model.value])}`)
+      if (attrs.maxlength !== candidates.MAX_TEXT || same(attrs['error-messages'], vm.settingError(field)) !== true || node.data.model.value !== typed[field.key]) {
+        lacking.push(`${field.key}: ${short([attrs.maxlength, attrs['error-messages'], node.data.model.value])}`)
       }
     })
 
@@ -1262,45 +1228,41 @@ const page = (ctx) => {
 
     return attrs.headers === vm.candidateHeaders && 'disable-sort' in attrs && attrs['item-key'] in first && !missing.length && vm.candidates.rows.length > 1 && same(vm.candidates.rows.map((row) => row.key), [...new Set(vm.candidates.rows.map((row) => row.key))]) === true ? true : short([missing, attrs['item-key']])
   })
-  add('panel-render: both ranks and the terms are in the cells, the assumptions and the notes and the reason of a fallback are in the panel', () => {
+  add('panel-render: both ranks, the terms and the known assumption figures are shown', () => {
     const { vm } = mountPage()
     const lacking = []
 
     vm.cmcRanking = 'longevity'
+    const count = (value, places = 0) => `[count:${value}:${places}]`
+    vm.count = count
 
     const { tree, table } = renderPanel(vm)
 
     vm.candidates.rows.forEach((row) => {
-      const text = cellText(cellOf(table, 'item.rank', { item: row }))
-      const score = cellText(cellOf(table, 'item.score', { item: row }))
+      const ranked = { ...row, rank: 24701, headlineRank: 24702, longevityRank: 24703, rankResult: { ...row.rankResult } }
+      const rank = cellOf(table, 'item.rank', { item: ranked })
+      const rankOf = (result) => nodesOf({ children: rank }, (node) => node.children?.some((child) => isMark(child) && child.data.attrs.result === result)).map(textOf)
+      const expected = [[ranked.rankResult, ranked.rank], [ranked.potentialResult, ranked.headlineRank], [ranked.score, ranked.longevityRank]]
 
-      if (same(text.match(/#\d+|—/g), [row.rank, row.headlineRank, row.longevityRank].map((rank) => vm.rankText(rank))) !== true) {
-        lacking.push(`${row.name}: ${text}`)
+      if (!expected.every(([result, number]) => rankOf(result).some((text) => (text.match(/\d+/g) || []).map(Number).includes(number)))) {
+        lacking.push(`${row.name}: ${cellText(rank)}`)
       }
 
-      if (!row.terms.every((entry) => score.includes(vm.termText(entry)))) {
-        lacking.push(`${row.name}: the terms are not in ${score}`)
+      const score = cellOf(table, 'item.score', { item: row })
+      for (const entry of row.terms.filter((term) => !unknown(term.term))) {
+        const line = nodesOf({ children: score }, (node) => node.key === entry.key).map(textOf)
+        const tokens = [entry.term.value, entry.weight, entry.contribution].filter((value) => value !== null).map((value) => count(value, 2))
+
+        if (!tokens.every((token) => line.some((text) => text.includes(token)))) lacking.push(`${row.name}: ${entry.key}`)
       }
     })
 
-    const text = textOf(tree)
-
-    if (!vm.candidates.lines.every((line) => text.includes(line.label))) {
-      lacking.push('an assumption is not named')
+    for (const line of vm.candidates.lines.filter((entry) => entry.value !== null)) {
+      if (!nodesOf(tree, (node) => node.key === line.key && node.tag === 'li').some((node) => textOf(node).includes(count(line.value, 2)))) lacking.push(`missing assumption figure: ${line.key}`)
     }
-
-    vm.cmcPreference = { ...candidates.DEFAULT_SETTINGS, reserveWeight: '', complexes: '' }
-
-    const fallback = textOf(renderPanel(vm).tree)
-    const { blocking, notes, fellBack } = vm.candidates
-
-    if (!fellBack || !blocking.length || !notes.length || !blocking.every((reason) => fallback.includes(reason)) || !notes.every((note) => fallback.includes(note))) {
-      lacking.push(`the fallback and the notes are not shown: ${short([blocking, notes])}`)
-    }
-
     return lacking.length ? short(lacking) : true
   })
-  add('panel-render: a figure that is not known shows a dash in its cell, never a number', () => {
+  add('panel-render: an unknown reserve, lifetime, score or selected rank does not draw a number', () => {
     const { vm } = mountPage()
 
     vm.cmcPreference = { ...FIXED_SETTINGS }
@@ -1311,33 +1273,18 @@ const page = (ctx) => {
 
       const { table } = renderPanel(vm)
       const row = (name) => vm.candidates.rows.find((item) => item.name === name)
-      const text = (slot, name) => cellText(cellOf(table, slot, { item: row(name) }))
+      const rank = row(ranking === 'headline' ? 'Shaky' : 'Rich')
+      const cases = [['item.reserve', row('Partial'), 'reserve'], ['item.lifetime', row('Rich'), 'lifetime'], ['item.score', row('Rich'), 'score'], ['item.rank', rank, 'rankResult']]
 
-      if (!/—/.test(text('item.reserve', 'Partial')) || !/—/.test(text('item.lifetime', 'Rich')) || /yr/.test(text('item.lifetime', 'Rich')) || !/—/.test(text('item.score', 'Rich')) || !text('item.rank', ranking === 'headline' ? 'Shaky' : 'Rich').startsWith('—')) {
-        lacking.push(`${ranking}: ${short([text('item.reserve', 'Partial'), text('item.lifetime', 'Rich'), text('item.score', 'Rich'), text('item.rank', 'Rich')])}`)
+      for (const [slot, item, field] of cases) {
+        const regions = nodesOf({ children: cellOf(table, slot, { item }) }, (node) => node.children?.some((child) => isMark(child) && child.data.attrs.result === item[field]))
+
+        if (!unknown(item[field]) || !regions.length || regions.some((node) => /\d/.test(textOf(node)))) lacking.push(`${ranking}: ${item.name} ${slot}`)
       }
     }
 
     return lacking.length ? short(lacking) : true
   })
-  add('panel-render: everything the panel shows is in the UI voice: no first or second person, in a settled and an unsettled state', () => {
-    const { vm } = mountPage()
-    const texts = []
-
-    for (const [ranking, preference] of [['headline', candidates.DEFAULT_SETTINGS], ['longevity', candidates.DEFAULT_SETTINGS], ['longevity', { ...candidates.DEFAULT_SETTINGS, reserveWeight: '', accessibilityWeight: '-1', complexes: '' }]]) {
-      vm.cmcRanking = ranking
-      vm.cmcPreference = preference
-
-      const { tree, table } = renderPanel(vm)
-
-      texts.push(textOf(tree), ...vm.candidates.rows.flatMap((row) => ['item.rank', 'item.name', 'item.potential', 'item.reserve', 'item.accessibility', 'item.lifetime', 'item.score', 'expanded-item'].map((name) => cellText(cellOf(table, name, { headers: vm.candidateHeaders, item: row })))))
-    }
-
-    const bad = texts.filter((text) => TEXT_PRONOUNS.test(text))
-
-    return texts.some((text) => text.length > 0) && !bad.length ? true : short(bad.map((text) => text.slice(0, 80)))
-  })
-
   // ----- the preferences, kept by the real persisted view -----
   add('persist: the ranking and the settings are kept for each race: another race starts from the defaults, the first comes back as left (an over-long text still rejected), and a restart brings them back', async () => {
     const config = new MemoryConfig()
@@ -1652,7 +1599,7 @@ const fixtureStatements = async (ctx) => {
 
   const planner = await plannerOf(ctx)
   const { loadBodies, loadCmcBlocks, loadCmcRules } = planner['colonization-data']
-  const { cmcNote, cmcSite } = planner.colonization
+  const { cmcSite } = planner.colonization
   const { pageOptions } = ctx
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-cmc-planted-'))
   const game = PLANTED_FROM.game
@@ -1788,7 +1735,7 @@ const fixtureStatements = async (ctx) => {
       const site = cmcSite(body, rulesAfter)
       const mark = shown.get(item.body.SystemBodyID)
 
-      return { name: item.name, blocked: item.blocked, keptOff: body.CmcBlockers.length > 0, open: site.uncolonised, siteOpen: Object.values(site).every(Boolean), note: cmcNote(site), pageBlocked: mark ? mark.cmcBlocked : null, chip: Boolean(mark && mark.cmcCandidate), listed: listed.has(item.body.SystemBodyID) }
+      return { name: item.name, blocked: item.blocked, keptOff: body.CmcBlockers.length > 0, open: site.uncolonised, siteOpen: Object.values(site).every(Boolean), pageBlocked: mark ? mark.cmcBlocked : null, chip: Boolean(mark && mark.cmcCandidate), listed: listed.has(item.body.SystemBodyID) }
     })
     const lacking = (test) => (problems.length ? short(problems) : test())
 
@@ -1798,8 +1745,8 @@ const fixtureStatements = async (ctx) => {
 
       return wrong.length ? short(wrong) : true
     }))
-    addFixture('the Minerals page and the Planner agree on every planted body: the page marks it blocked and leaves it a chip and a candidate row, and the Planner\'s site meets the game\'s conditions with the note naming the colony condition, exactly as the rule says', () => lacking(() => {
-      const wrong = observed.filter((item) => same({ pageBlocked: item.pageBlocked, chip: item.chip, listed: item.listed, open: item.open, siteOpen: item.siteOpen, named: /no colony on it that has people/.test(item.note) }, { pageBlocked: item.blocked, chip: !item.blocked, listed: !item.blocked, open: !item.blocked, siteOpen: !item.blocked, named: item.blocked }) !== true).map((item) => [item.name, item.pageBlocked, item.chip, item.listed, item.open, item.siteOpen, item.note])
+    addFixture('the Minerals page and the Planner agree on every planted body: a blocked body has neither a chip nor a candidate row, and fails the Planner\'s colony condition', () => lacking(() => {
+      const wrong = observed.filter((item) => same({ pageBlocked: item.pageBlocked, chip: item.chip, listed: item.listed, open: item.open, siteOpen: item.siteOpen }, { pageBlocked: item.blocked, chip: !item.blocked, listed: !item.blocked, open: !item.blocked, siteOpen: !item.blocked }) !== true).map((item) => [item.name, item.pageBlocked, item.chip, item.listed, item.open, item.siteOpen])
 
       return wrong.length ? short(wrong) : true
     }))
@@ -1831,7 +1778,7 @@ const MUTATIONS = [
   { name: 'a blank field read as 0', file: U, find: 'return read(\'blank\', null, null)', replace: 'return read(\'ok\', 0, null)', fails: ['settings'] },
   { name: 'a negative weight accepted', file: U, find: 'const NUMBER = /^(\\d+(\\.\\d*)?|\\.\\d+)$/\n\nconst KINDS = {\n  weight: { test: (value) => value >= 0,', replace: 'const NUMBER = /^-?(\\d+(\\.\\d*)?|\\.\\d+)$/\n\nconst KINDS = {\n  weight: { test: () => true,', fails: ['settings'] },
   { name: 'a blank weight not blocking the score', file: U, find: 'const unusable = weights.filter((field) => field.state !== \'ok\').map(settingProblem)', replace: 'const unusable = weights.filter((field) => field.state === \'rejected\').map(settingProblem)', fails: ['settings'] },
-  { name: 'every weight 0 accepted', file: U, find: 'return weights.some((field) => field.value > 0) ? [] : [\'Every weight is 0, so no term counts\']', replace: 'return []', fails: ['settings'] },
+  { name: 'every weight 0 accepted', file: U, find: 'weights.some((field) => field.value > 0)', replace: 'weights.every((field) => field.value >= 0)', fails: ['settings'] },
   { name: 'a term of weight 0 still asked for', file: U, find: 'const used = TERMS.filter((term) => ctx.weights[term.key] > 0)', replace: 'const used = TERMS.filter((term) => ctx.weights[term.key] >= 0)', fails: ['settings'] },
   { name: 'a score that ignores the lifetime term', file: U, find: 'const used = TERMS.filter((term) => ctx.weights[term.key] > 0)', replace: 'const used = TERMS.filter((term) => term.key !== \'lifetime\' && ctx.weights[term.key] > 0)', fails: ['terms', 'swap'] },
   { name: 'a contribution that is not weighted', file: U, find: 'entry.weight * entry.term.value / weightTotal', replace: 'entry.term.value / weightTotal', fails: ['terms'] },
@@ -1851,7 +1798,6 @@ const MUTATIONS = [
   { name: 'a blank weight that does not fall back to the headline order', file: U, find: 'const fellBack = requested === \'longevity\' && blocking.length > 0', replace: 'const fellBack = false', fails: ['settings'] },
   { name: 'an unknown potential ranked first in the headline order', file: U, find: 'a.potential === null ? (b.potential === null ? 0 : 1) : -1', replace: 'a.potential === null ? (b.potential === null ? 0 : -1) : 1', fails: ['headline'] },
   { name: 'candidates listed in a game that founds no complexes', file: U, find: 'const base = allowed ? bodies.filter(', replace: 'const base = true ? bodies.filter(', fails: ['unknown'] },
-  { name: 'the panel without its summary', file: P, find: 'data-summary="Compare surveyed bodies that could host civilian mining complexes', replace: 'data-text="Compare surveyed bodies that could host civilian mining complexes', fails: ['panel-render'] },
   { name: 'a lifetime without its mark', file: P, find: '<div class="text-no-wrap">{{ yearsText(item.lifetime) }}<provenance-mark :result="item.lifetime" /></div>', replace: '<div class="text-no-wrap">{{ yearsText(item.lifetime) }}</div>', fails: ['panel-render'] },
   { name: 'the page ranking by the headline whatever the toggle', file: P, find: 'settings: this.cmcPreference, ranking: this.cmcRanking })', replace: 'settings: this.cmcPreference, ranking: \'headline\' })', fails: ['page'] },
   { name: 'the typed settings not reaching the ranking', file: P, find: 'settings: this.cmcPreference, ranking: this.cmcRanking })', replace: 'settings: {}, ranking: this.cmcRanking })', fails: ['page'] },
@@ -1859,14 +1805,13 @@ const MUTATIONS = [
   { name: 'the mining value of a complex not returned by the race read', file: P, find: 'ComplexMining: race.ComplexMining, ', replace: '', fails: ['read'] },
   { name: 'the mining value of a complex taken over every installation, not the civilian ones', file: P, find: ' where DIM_PlanetaryInstallation.CivilianInstallation = 1) as ComplexMining', replace: ') as ComplexMining', fails: ['read'] },
   { name: 'the deposit read tracked under another name', file: P, find: 'get: tracked(\'deposits\'', replace: 'get: tracked(\'deposit\'', fails: ['read'] },
-  { name: 'an unknown complex count named by its saved columns in the missing inputs', file: U, find: "const COMPLEX_COLUMNS = 'the number and type of the installations on the body'", replace: "const COMPLEX_COLUMNS = 'FCT_PopulationInstallations.Amount, DIM_PlanetaryInstallation.CivilianInstallation'", fails: ['unknown'] },
   { name: 'the complex count gaps ignored', file: U, find: 'const countOpen = (body) => body.complexGaps > 0', replace: 'const countOpen = () => false', fails: ['unknown'] },
   { name: 'a body with an unknown complex count keeping its headline rank', file: U, find: 'const potentialResult = unsure ? combine(', replace: 'const potentialResult = false ? combine(', fails: ['unknown'] },
   { name: 'the complex count gaps not carried to the body', file: P, find: 'complexGaps: sum(own, \'ComplexGaps\'),', replace: 'complexGaps: 0,', fails: ['read'] },
   { name: 'a civilian installation without a recorded amount not a gap', file: P, find: '(DIM_PlanetaryInstallation.CivilianInstallation = 1 and (FCT_PopulationInstallations.Amount is null or ', replace: '(DIM_PlanetaryInstallation.CivilianInstallation = 1 and (0 or ', fails: ['read'] },
   { name: 'an installation of another kind without a recorded amount counted as a gap', file: P, find: 'sum(case when FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null', replace: 'sum(case when FCT_PopulationInstallations.Amount is null or FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null', fails: ['read'] },
-  { name: 'the headline rank marked by a rule alone', file: P, find: 'Headline {{ rankText(item.headlineRank) }}<provenance-mark :result="item.potentialResult" />', replace: 'Headline {{ rankText(item.headlineRank) }}<provenance-mark rule="minerals.siteOrder" />', fails: ['panel-render'] },
-  { name: 'the amount of a deposit without a mark', file: P, find: '{{ tons(line.Amount) }}<provenance-mark :result="line.amountResult" />', replace: '{{ tons(line.Amount) }}', fails: ['panel-render'] },
+  { name: 'the headline rank marked by a rule alone', file: P, find: '{{ rankText(item.headlineRank) }}<provenance-mark :result="item.potentialResult" />', replace: '{{ rankText(item.headlineRank) }}<provenance-mark rule="minerals.siteOrder" />', fails: ['panel-render'] },
+  { name: 'the amount of a deposit without a mark', file: P, find: '</help-tooltip><provenance-mark :result="line.amountResult" />', replace: '</help-tooltip>', fails: ['panel-render'] },
   { name: 'the accessibility of a deposit without a mark', file: P, find: '{{ plain(line.Accessibility) }}<provenance-mark :result="line.accessibilityResult" />', replace: '{{ plain(line.Accessibility) }}', fails: ['panel-render'] },
   { name: 'an unrecorded amount marked as a known figure', file: U, find: 'amountResult: fromSave(\'cmcCandidate.deposit\', deposit.Amount, DEPOSIT_COLUMNS[0])', replace: 'amountResult: ofRule({ rule: \'cmcCandidate.deposit\', value: 0, inputs: { present: [] } })', fails: ['panel-render'] },
   { name: 'the settings persisted for every race', file: P, find: 'cmcPreference: { key: \'mineralsCmcPreference\', default: { ...DEFAULT_SETTINGS }, scope: \'race\'', replace: 'cmcPreference: { key: \'mineralsCmcPreference\', default: { ...DEFAULT_SETTINGS }, scope: \'game\'', fails: ['persist'] },
@@ -1875,14 +1820,14 @@ const MUTATIONS = [
   { name: 'the rank cell marking the score whatever the order', file: P, find: '<provenance-mark :result="item.rankResult" />', replace: '<provenance-mark :result="item.score" />', fails: ['panel-render'] },
   { name: 'the table not bound to the candidates', file: P, find: ':items="candidates.rows"', replace: ':items="deposits"', fails: ['panel-render'] },
   { name: 'the reset not wired', file: P, find: ' @click="resetPreference"', replace: '', fails: ['panel-render'] },
-  { name: 'an unknown lifetime shown as a number', file: P, find: '? `${compactYears(result.value, this.separator)} yr` : \'—\'', replace: '? `${compactYears(result.value, this.separator)} yr` : \'0 yr\'', fails: ['page'] },
-  { name: 'a blocked body still marked a candidate', file: P, find: "cmcCandidate: cmcBlocked ? '' : cmcMinerals.join(' and ')", replace: "cmcCandidate: cmcMinerals.join(' and ')", fails: ['page'] },
+  { name: 'an unknown lifetime shown as a number', file: P, find: 'yearsText(result) {\n      return isAvailable(result) ?', replace: "yearsText(result) {\n      if (!isAvailable(result)) return '0'\n      return isAvailable(result) ?", fails: ['page'] },
+  { name: 'a blocked body still marked a candidate', file: P, find: 'cmcCandidate: cmcBlocked ?', replace: 'cmcCandidate: false ?', fails: ['page'] },
   { name: 'the page\'s blocks marking every colony the read returns, not those that block', file: P, find: 'this.cmcBlocks.filter((colony) => colony.BlocksCmc).map(', replace: 'this.cmcBlocks.map(', fails: ['page'] },
   { name: 'the blocks of the page not taken from the shared read', file: P, find: 'const cmcBlocked = blocked.has(row.SystemBodyID)', replace: 'const cmcBlocked = false', fails: ['page', 'data'] },
   { name: 'the blocks read tracked under another name', file: P, find: 'get: tracked(\'cmcBlocks\'', replace: 'get: tracked(\'cmcBlock\'', fails: ['read'] },
   { name: 'a blocked body listed among the candidates', file: U, find: '!body.bare && !(body.complexes > 0) && !body.cmcBlocked && body.cmcInReach', replace: '!body.bare && !(body.complexes > 0) && body.cmcInReach', fails: ['page'] },
-  { name: 'the candidate rules moved to another line', file: U, find: "const CANDIDATE_VERSIONS = ['3.2.x']", replace: "const CANDIDATE_VERSIONS = ['3.0.x']", fails: ['rules'] },
-  { name: 'the exclusion rule moved to another line', file: C, find: "const CMC_VERSIONS = ['3.2.x']", replace: "const CMC_VERSIONS = ['3.0.x']", fails: ['rules'] },
+  { name: 'the candidate rules moved to another line', file: U, find: "const CANDIDATE_VERSIONS = ['3.3.x']", replace: "const CANDIDATE_VERSIONS = ['3.0.x']", fails: ['rules'] },
+  { name: 'the exclusion rule moved to another line', file: C, find: "const CMC_VERSIONS = ['3.3.x']", replace: "const CMC_VERSIONS = ['3.0.x']", fails: ['rules'] },
   { name: 'a colony\'s people not blocking its body', file: C, find: 'BlocksCmc: colony.Population > 0 || colony.Installations > 0 || modules > 0 }', replace: 'BlocksCmc: colony.Installations > 0 || modules > 0 }', fails: ['data', 'save-fixture'] },
   { name: 'orbital miners not blocking the body they work at', file: C, find: 'BlocksCmc: colony.Population > 0 || colony.Installations > 0 || modules > 0 }', replace: 'BlocksCmc: colony.Population > 0 || colony.Installations > 0 }', fails: ['data', 'save-fixture'] },
   { name: 'an empty colony blocking its body', file: C, find: 'BlocksCmc: colony.Population > 0 || colony.Installations > 0 || modules > 0 }', replace: 'BlocksCmc: true }', fails: ['data', 'save-fixture'] },

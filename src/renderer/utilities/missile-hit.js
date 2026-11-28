@@ -2,7 +2,7 @@ import { UNVERIFIED_SAVE, combine, ofRule, registerRule, ruleSupports, unavailab
 
 // The hit chance of a missile against a target, as scenarios: the raw continuous chance the speeds, guidance, tactical modifier and jammer give, the chance capped at 100, and the whole-number chance one warhead has on its roll, each its own figure with its own rule so none is read for another. Every function is pure and returns provenance results (utilities/provenance.js): a missing, zero or invalid input leaves a result with no value, never 0.
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 export const HIT_CAP = 100
 export const JAMMER_FACTOR = 0.75
@@ -25,7 +25,7 @@ registerRule({
   units: 'multiplier',
   verification: 'estimated',
   structure: ['FCT_MissileType.ECCM', 'the target\'s missile jammer strength (entered)'],
-  note: 'A target\'s missile jammer lowers a missile\'s hit chance only when its strength is above the missile\'s ECCM. The chance is then multiplied by 0.75 to the power of the whole jammer strength, not of the surplus over the ECCM, so one point of ECCM short of the jammer costs the full penalty and an ECCM at or above the jammer costs none. Read from the game\'s rules; the save stores no hit chance to compare with. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'A target\'s missile jammer lowers a missile\'s hit chance only when its strength exceeds the missile\'s ECCM. The chance is then multiplied by 0.75 to the power of the whole jammer strength, not of the surplus over ECCM, so an ECCM even one point below the jammer\'s strength takes the full penalty. No hit chance is stored in the save.',
 })
 
 registerRule({
@@ -34,8 +34,8 @@ registerRule({
   units: '%',
   verification: 'estimated',
   structure: ['FCT_MissileType.Speed, ATG, ECCM', 'the target speed, the target\'s missile jammer strength and the tactical modifier (entered)'],
-  assumptions: ['The tactical modifier is entered, 1 unless stated: the launching ship\'s crew, morale and commander bonuses are not read from the save'],
-  note: 'The missile\'s speed over the target\'s speed, times 10, times the tactical modifier, times the terminal guidance (a value under 1 counts as 1), times the jammer effect, as a percentage; a stationary target is hit at 100 before any other factor. The figure is not limited to 100: it is the continuous chance the factors give. Read from the game\'s rules; the save stores no hit chance to compare with. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  assumptions: ['The [[ui:Tactical modifier]] is entered, 1 unless stated: the launching ship\'s crew, morale and commander bonuses are not read from the save'],
+  note: 'The missile\'s speed divided by the target\'s speed, times 10, times the [[ui:Tactical modifier]], times terminal guidance (at least 1), times the jammer effect, as a percentage; a stationary target is at 100 whatever the other factors. This is the uncapped continuous chance, not read from the save.',
 })
 
 registerRule({
@@ -44,7 +44,7 @@ registerRule({
   units: '%',
   verification: 'estimated',
   structure: ['the raw hit chance'],
-  note: 'The raw hit chance limited to 100, the limit the game applies before a warhead rolls. A raw chance above 100 is no surer than 100. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The raw hit chance capped at 100 before a warhead rolls.',
 })
 
 registerRule({
@@ -54,7 +54,7 @@ registerRule({
   verification: 'estimated',
   structure: ['the capped hit chance'],
   assumptions: ['The roll is a fair whole number from 1 to 100 and a warhead hits when the roll is not above its chance'],
-  note: 'The chance one warhead has on a whole-number roll: the capped chance rounded down to a whole percent. Whether the game keeps a fraction of a percent, rounds or truncates the chance it rolls against is not settled, so this figure is an estimate beside the capped chance, which stays the continuous figure. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The chance one warhead has on a whole-number roll: the capped chance rounded down to a whole percent. The game keeps the fraction of the capped chance and rolls a whole number from 1 to 100 against it, so the fraction never changes a roll.',
 })
 
 registerRule({
@@ -64,7 +64,7 @@ registerRule({
   verification: 'assumed',
   structure: ['FCT_MissileType.MultipleWarheads', 'the capped or whole-number hit chance'],
   assumptions: ['Each warhead rolls independently at the same chance', 'The missile reaches its target with every warhead: no chance of being shot down or of falling short is applied'],
-  note: 'The warheads of one missile times the chance of one warhead hitting, on the independent-roll assumption. A planner figure: it is not a count of penetrating damage, of missiles that survive point defence, or of ships destroyed. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The warheads of one missile times the chance of one warhead hitting under independent rolls. A planning figure only: it is not a count of penetrating damage, of missiles that survive point defence, or of ships destroyed.',
 })
 
 registerRule({
@@ -73,7 +73,7 @@ registerRule({
   units: 'km/s',
   verification: 'estimated',
   structure: ['FCT_MissileType.Speed, ATG, ECCM', 'the target\'s missile jammer strength and the tactical modifier (entered)'],
-  note: 'The target speed at which the raw hit chance equals a given percentage: the missile\'s speed times 10, the tactical modifier, the terminal guidance and the jammer effect, over the percentage. At 100 it is the fastest target the missile hits at the cap. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'The target speed at which the raw hit chance reaches a chosen percentage: missile speed times 10, [[ui:Tactical modifier]], terminal guidance and jammer effect divided by that percentage. At 100 it marks the fastest target hit at the cap.',
 })
 
 const MISSILE_SPEED = 'a missile speed above 0'
@@ -183,7 +183,7 @@ export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jam
 export const cappedHitChance = (raw) => combine({ rule: HIT_RULES.capped, parts: { raw }, compute: ({ raw: percent }) => Math.min(percent, HIT_CAP) })
 
 // The chance one warhead has on a whole-number roll, in percent, from a capped chance result: rounded down, with a tolerance for the last binary digit of a product such as 50 x 1.4.
-export const rollHitChance = (capped) => combine({ rule: HIT_RULES.roll, parts: { capped }, compute: ({ capped: percent }) => Math.floor(percent + ROLL_TOLERANCE) })
+const rollHitChance = (capped) => combine({ rule: HIT_RULES.roll, parts: { capped }, compute: ({ capped: percent }) => Math.floor(percent + ROLL_TOLERANCE) })
 
 // The expected warhead hits of one missile from a chance result in percent (capped or whole-number): the warheads times the chance, each warhead rolling alone. Nothing for the missile being shot down is applied.
 export const expectedWarheadHits = ({ chance, warheads }) => {
@@ -266,9 +266,9 @@ export const targetSpeedForChance = ({ missile, chance, jammer = 0, modifier = 1
   return combine({ rule, parts: { effect }, compute: ({ effect: multiplier }) => (speed * SPEED_SCALE * tactical * Math.max(guidance, 1) * multiplier) / percent, inputs: { present: [MISSILE_SPEED, GUIDANCE, MODIFIER] }, assumptions: [`a tactical modifier of ${tactical}`, `a hit chance of ${percent}%`] })
 }
 
-export const TARGET_SPEEDS = Object.freeze([0, 1000, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000])
+const TARGET_SPEEDS = Object.freeze([0, 1000, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000])
 
-export const JAMMER_STRENGTHS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15])
+const JAMMER_STRENGTHS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15])
 
 // The steps of a curve with the entered value among them, in order, each once; a value that is not a number it leaves out.
 const withEntered = (steps, value, minimum) => {

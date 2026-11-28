@@ -7,10 +7,10 @@
 import { WORKER_TOLERANCE, infrastructureCapResult, infrastructureOf, workerSplit } from './colonies'
 import { combine, isAvailable, ofRule, registerRule, unavailable } from './provenance'
 
-const VERSIONS = ['3.2.x']
+const VERSIONS = ['3.3.x']
 
 // The source and pool rules are also checked against saved colony rows.
-const FIXTURE_VERSIONS = ['3.2.x']
+const FIXTURE_VERSIONS = ['3.3.x']
 
 // Workers in millions: a balance this close to zero counts as staffed when the removable population is searched for.
 const EPSILON = 1e-9
@@ -19,8 +19,8 @@ const BISECTIONS = 60
 // The population where the services share reaches its 70% cap. Above it the workers rise (or stay flat) as the population does; below it they follow a concave curve (people minus a services share that grows faster than they do), so the populations that keep a fixed need staffed form one stretch.
 const SERVICE_CAP_POPULATION = 1000 * 0.7 ** 4
 
-export const COLONIST_ROLES = Object.freeze({ 0: 'destination', 1: 'source', 2: 'stable' })
-export const IMPERIAL_STATUS = 1
+const COLONIST_ROLES = Object.freeze({ 0: 'destination', 1: 'source', 2: 'stable' })
+const IMPERIAL_STATUS = 1
 
 export const NO_COLONIST_SOURCES = Object.freeze({ rows: Object.freeze([]), problems: Object.freeze([]) })
 
@@ -30,7 +30,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.Population', 'FCT_PopulationInstallations.Amount', 'FCT_Shipyard.Slipways, ParentShipID', 'the worker split rule'],
-  note: 'The lowest population the colony could be left with that still has as many workers as its installations and shipyards need today, found by taking people away step by step and stopping before the first step that leaves it short. A shipyard aboard a ship needs no workers from the colony. Every population between that lowest one and the current one keeps the colony staffed, so the figure never counts a removal that passes through a shortage. The worker split under it is confirmed against stored efficiency; the search for the limit is not checked against saved data. A colony already short has no room to give.',
+  note: 'The lowest population the colony could be left with that still has as many workers as its installations and shipyards need today, found by taking people away step by step and stopping before the first step that leaves it short. A shipyard aboard a ship needs no workers from the colony. The worker split under it is confirmed against stored efficiency; the search for the limit is not checked against saved data. A colony already short has no room to give.',
   assumptions: ['the installations, shipyards and maximum colony cost stay as they are today', 'agriculture takes its share of the surface people who remain, then services take their share of surface and orbital people', 'orbital population stays at the colony while surface colonists leave'],
 })
 
@@ -41,7 +41,7 @@ registerRule({
   verification: 'estimated',
   structure: ['the staffing rule', 'the retained floor entered here'],
   note: 'The smaller of two limits: the population above the retained floor the player entered, and the population above the lowest one that keeps the installations staffed. The limit that is smaller is the one that binds; with no floor entered only the staffing limit applies, and a floor that is blank is not 0.',
-  assumptions: ['the retained floor is the player\'s own figure, not a game rule'],
+  assumptions: [],
 })
 
 registerRule({
@@ -50,8 +50,8 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['the staffing rule', 'the batch entered here'],
-  note: 'What a colony is left with after the selected batch leaves it: the population, the services and agriculture those people need, the workers that remain, the workers the industry needs and the workers it is short, each from the same worker split. The shortage is the workers the industry needs beyond those that remain, never negative; a balance within the Outlook\'s tolerance is not a shortage.',
-  assumptions: ['the batch leaves at once and nothing grows back', 'the batch is the selected number of colonists, a figure the player chose'],
+  note: 'What a colony is left with after the selected batch leaves it: the population, the services and agriculture those people need, the workers that remain, the workers the industry needs and the workers it is short, each from the same worker split. The shortage is the workers the industry needs beyond those that remain, never negative; a balance within the [[ui:Colony Outlook]]\'s tolerance is not a shortage.',
+  assumptions: ['the batch leaves at once and nothing grows back'],
 })
 
 registerRule({
@@ -69,7 +69,7 @@ registerRule({
   versions: FIXTURE_VERSIONS,
   verification: 'estimated',
   structure: ['FCT_Population.ColonistDestination', 'FCT_Population.PoliticalStatus', 'FCT_Population.MilitaryRestrictedColony'],
-  note: 'Whether the colony is one civilian shipping lines may take colonists from: it must be marked a source of colonists, be an imperial population and not be restricted to military use. The stored marker is read as 0 a destination, 1 a source and 2 stable, which follows the order of the game\'s own list and the capital of nearly every save examined being marked a source; no save states the meaning, so the reading is not confirmed. A fleet of the race can load the residents of any colony the order reaches, whatever the marker says. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Whether civilian shipping lines can pick up colonists: the colony has to be marked a source of colonists, be an imperial population and not be restricted to military use. A fleet of the race can load colonists from any colony, whether or not it meets these conditions.',
 })
 
 registerRule({
@@ -78,7 +78,7 @@ registerRule({
   units: 'M people',
   verification: 'estimated',
   structure: ['FCT_Population.AvailableColonists', 'FCT_Population.ColonizationPressure', 'FCT_Population.Population'],
-  note: 'The emigrants the colony holds ready for shipping lines, in millions of people as stored. The pool refills each refresh by the pressure as a percentage of the population per year, and cannot rise above that share of the population; the share the batch leaves behind is shown as the ceiling the pool could refill to. The pressure is recomputed from conditions at a refresh, so neither the pool nor the ceiling is a forecast. Checked against the migrated Galactic Shogunate save, a game of the earlier release carried over to the present schema.',
+  note: 'Stored emigrant pool available for civilian shipping lines and the ceiling it can refill to: the colonization pressure\'s share of the population, now and after the batch leaves.',
   assumptions: ['the pool is read as stored, in millions of people'],
 })
 
@@ -160,7 +160,7 @@ export const staffingMinimum = ({ population, orbitalPopulation = 0, cost, requi
 }
 
 // The two limits on a removal and which one binds: `floor` is the number the player entered (null for none) and `minimum` the staffing minimum (null for a colony short today, which can give nothing). `binding` is 'floor', 'staffing', 'both' or 'none' (nothing binds: the whole population could go).
-export const removalLimit = ({ population, floor, minimum }) => {
+const removalLimit = ({ population, floor, minimum }) => {
   const floorLimit = floor === null ? null : Math.max(0, population - floor)
   const staffingLimit = minimum === null ? 0 : Math.max(0, population - minimum)
   const limit = floorLimit === null ? staffingLimit : Math.min(floorLimit, staffingLimit)

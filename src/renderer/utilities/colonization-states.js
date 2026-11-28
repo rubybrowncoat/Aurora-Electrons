@@ -11,9 +11,9 @@ import { rangeText, roundToDecimal } from './math'
 import { MINIMUM_TIME_NOTE, TIME_BASIS, timeWords } from './terraforming'
 
 // Upper bounds (exclusive) of the cost bands, on the cost before the colonisation skill.
-export const COST_BANDS = { cheap: 2, moderate: 3, costly: 6 }
+const COST_BANDS = { cheap: 2, moderate: 3, costly: 6 }
 
-export const costBand = (raw) => (raw <= 0 ? 'free' : raw < COST_BANDS.cheap ? 'cheap' : raw < COST_BANDS.moderate ? 'moderate' : raw < COST_BANDS.costly ? 'costly' : 'severe')
+const costBand = (raw) => (raw <= 0 ? 'free' : raw < COST_BANDS.cheap ? 'cheap' : raw < COST_BANDS.moderate ? 'moderate' : raw < COST_BANDS.costly ? 'costly' : 'severe')
 
 const number = (value, places = 1) => roundToDecimal(value, places).toString()
 const years = (value) => (!Number.isFinite(value) ? 'never with these terraformers' : value < 0.1 ? 'under 0.1 years' : `${number(value, value < 10 ? 1 : 0)} years`)

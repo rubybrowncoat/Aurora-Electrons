@@ -15,14 +15,14 @@ import { FALLBACK, FONT_FAMILIES, familyByName, familyOf } from './appearance-fo
 //
 // Sizes are bounded: the text (MAX_BYTES), each string (LIMITS), the colour lists and the failures kept (MAX_ERRORS); more failures are only counted.
 
-export const FILE_FORMAT = 'aurora-electrons-appearance'
+const FILE_FORMAT = 'aurora-electrons-appearance'
 export const FILE_VERSION = 1
 export const MAX_BYTES = 64 * 1024
 export const MAX_ERRORS = 100
 export const LIMITS = { name: 60, description: 280, author: 80, family: 60, app: 60, exportedAt: 40, id: 40, title: 120, source: 200 }
 export const MODES = ['light', 'dark']
-export const LINK_LINES = ['underline']
-export const ORIGIN_KINDS = ['built-in', 'imported']
+const LINK_LINES = ['underline']
+const ORIGIN_KINDS = ['built-in', 'imported']
 export const KIND_LABELS = { version: 'Unsupported version', field: 'Malformed field', role: 'Unknown role' }
 
 // The kind of value a role takes: `hex` is `#rrggbb` (a colour the renderers use in full, or Vuetify's theme takes), `color` is `#rrggbb`, `#rrggbbaa` or `rgb()`/`rgba()` with whole channels of 0 to 255 and an alpha of 0 to 1 (a wash or an ink Vuetify mixes), `alpha` is a number from 0 to 1, `list` is the nine categorical slots (each `#rrggbb`, none repeated), `line` is the text decoration of a link.
