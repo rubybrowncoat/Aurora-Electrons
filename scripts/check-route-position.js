@@ -27,7 +27,8 @@ const { loadUtilities } = require('./lib/utilities')
 const { loadPage, loadModule, instantiate } = require('./lib/page-loader')
 const { patched } = require('./lib/mutant-source')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
-const { inParallel } = require('./lib/check-pool')
+const { inParallel, jobs, runChild, lastJson } = require('./lib/check-pool')
+const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { FIXTURE, PLAYED } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -3982,21 +3983,129 @@ const run = async (checks, world) => {
   return failures
 }
 
-// The checks a fault is credited to only when they fail on a value, not on the code under test throwing.
+const detail = process.argv.includes('--detail')
+const describeTime = (label, began) => `TIME ${label}: ${((performance.now() - began) / 1000).toFixed(3)} s; RSS ${(process.memoryUsage().rss / 1048576).toFixed(0)} MiB`
 
 const describeFailure = ({ name, error }) => `${name}: ${(error && error.message ? error.message : String(error)).split('\n').slice(0, 6).join('\n  ')}`
 
+const benignVariants = (keep) => [
+  ...BENIGN.filter((edit) => STANDALONE.has(edit.id) && keep(edit.id, edit.label)).map((edit) => ({ id: edit.id, label: `benign edit kept: ${edit.label}`, edits: [edit] })),
+  ...(keep('benign:all', 'every benign edit applied') ? [{ id: 'benign:all', label: 'every benign edit applied: every check stays green', edits: COMBINED }] : []),
+]
+
+const faultVariants = (keep) => FAULTS.flatMap(([label, target, from, to, fails], index) => {
+  const planted = from instanceof RegExp ? { target, at: from, to } : { target, from, to }
+  const composedLabel = `${label}, on the sources with every benign edit`
+
+  return [
+    ...(keep(`fault:${index}`, label) ? [{ id: `fault:${index}`, label, edits: [planted], fails }] : []),
+    ...(COMPOSED.has(index) && keep(`composed:${index}`, composedLabel) ? [{ id: `composed:${index}`, label: composedLabel, edits: [...COMBINED, planted], fails }] : []),
+  ]
+})
+
+const runBenign = async ({ label, edits }) => {
+  const began = performance.now()
+
+  try {
+    return (await run(CHECKS, worldOf(edits))).map(describeFailure)
+  } finally {
+    if (detail) {
+      console.log(describeTime(label, began))
+    }
+  }
+}
+
+// A fault is credited only for failing a value assertion, not for throwing in the subject.
+const runFault = async ({ label, edits, fails }) => {
+  refusePlanting(label)
+  const began = performance.now()
+  const world = worldOf(edits)
+  const missed = []
+
+  for (const name of fails) {
+    const [failed] = await run(CHECKS.filter((one) => one.name === name), world)
+
+    if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
+      missed.push(name)
+    }
+
+    if (detail && failed) {
+      console.log(`CAUGHT ${label}: ${describeFailure(failed)}`)
+    }
+  }
+
+  if (detail) {
+    console.log(describeTime(`planted fault ${label}`, began))
+  }
+
+  return missed
+}
+
+const CHUNK_ARG = '--variant-chunk='
+const CHUNK_RESULT = 'ROUTE_POSITION_CHUNK '
+
+const childMain = async (ids) => {
+  refusePlanting('route-position variant chunk')
+  const all = () => true
+  const byId = new Map([...benignVariants(all), ...faultVariants(all)].map((variant) => [variant.id, variant]))
+  const variants = ids.map((id) => byId.get(id))
+
+  if (new Set(ids).size !== ids.length || variants.some((variant) => !variant)) {
+    throw new Error(`Invalid route-position variant chunk: ${ids.join(',')}`)
+  }
+
+  const outcomes = await inParallel(variants, (variant) => variant.fails ? runFault(variant) : runBenign(variant), 1)
+  const results = outcomes.map((outcome, index) => ({ id: ids[index], ...(outcome instanceof Error ? { error: outcome.message } : { value: outcome }) }))
+
+  process.stdout.write(`${CHUNK_RESULT}${JSON.stringify(results)}\n`, () => process.exit(0))
+}
+
+// SQLite callbacks and module loads can interleave, but the simulation work still shares one JS thread.
+const runVariants = async (variants, work) => {
+  if (jobs() === 1 || variants.length < 2) {
+    return inParallel(variants, work, 1)
+  }
+
+  const chunks = chunksOf(variants.length)
+  const outcomes = await inParallel(chunks, async (indexes) => {
+    const ids = indexes.map((index) => variants[index].id)
+    const args = [`${CHUNK_ARG}${ids.join(',')}`, ...(detail ? ['--detail'] : [])]
+    const onLine = (line, stream) => {
+      if (stream === 'stderr') {
+        console.error(line)
+      } else if (!line.startsWith(CHUNK_RESULT)) {
+        console.log(line)
+      }
+    }
+    const child = await runChild(__filename, args, { onLine })
+    const results = lastJson(child, CHUNK_RESULT)
+
+    if (child.code !== 0 || results.length !== ids.length || results.some(({ id }, index) => id !== ids[index])) {
+      throw new Error(`Invalid result from route-position variant chunk: ${ids.join(',')}`)
+    }
+
+    return results.map(({ value, error }) => error === undefined ? value : new Error(error))
+  })
+
+  return spread(chunks, outcomes)
+}
+
 const main = async () => {
-  const mutate = mutating()
+  const chunk = process.argv.find((argument) => argument.startsWith(CHUNK_ARG))
+
+  if (chunk) {
+    return childMain(chunk.slice(CHUNK_ARG.length).split(','))
+  }
+
   const only = process.argv.find((argument) => argument.startsWith('--only='))
   const selected = only ? only.slice('--only='.length).split('|').filter(Boolean) : []
   const keep = (key, label) => !only || selected.some((text) => key === text || label.includes(text))
-  const detail = process.argv.includes('--detail')
+  const mutate = mutating()
   const began = performance.now()
   const failures = await run(CHECKS, worldOf())
 
   if (detail) {
-    console.log(`TIME head: ${((performance.now() - began) / 1000).toFixed(3)} s; RSS ${(process.memoryUsage().rss / 1048576).toFixed(0)} MiB`)
+    console.log(describeTime('head', began))
   }
 
   let passed = CHECKS.length - failures.length
@@ -4015,74 +4124,31 @@ const main = async () => {
 
     CHECKS.forEach(({ name }) => assert.ok(composedCoverage.has(name), `${name}: no composed fault names this check`))
 
-    const stages = [
-      ...BENIGN.filter((edit) => STANDALONE.has(edit.id) && keep(edit.id, edit.label)).map((edit) => [`benign edit kept: ${edit.label}`, async () => (await run(CHECKS, worldOf([edit]))).map(describeFailure)]),
-      ...(keep('benign:all', 'every benign edit applied') ? [['every benign edit applied: every check stays green', async () => (await run(CHECKS, worldOf(COMBINED))).map(describeFailure)]] : []),
-    ]
-    const benign = await inParallel(stages, async ([label, test]) => {
-      const began = performance.now()
-
-      try {
-        return await test()
-      } finally {
-        if (detail) {
-          console.log(`TIME ${label}: ${((performance.now() - began) / 1000).toFixed(3)} s; RSS ${(process.memoryUsage().rss / 1048576).toFixed(0)} MiB`)
-        }
-      }
-    })
+    const stages = benignVariants(keep)
+    const benign = await runVariants(stages, runBenign)
 
     benign.forEach((outcome, index) => {
       total += 1
 
       if (outcome instanceof Error) {
-        console.log(`FAIL ${stages[index][0]}: ${outcome.message}`)
+        console.log(`FAIL ${stages[index].label}: ${outcome.message}`)
       } else if (outcome.length) {
-        console.log(`FAIL ${stages[index][0]}: ${outcome.join('; ')}`)
+        console.log(`FAIL ${stages[index].label}: ${outcome.join('; ')}`)
       } else {
         passed += 1
       }
     })
 
-    const attempts = FAULTS.flatMap(([label, target, from, to, fails], index) => {
-      const planted = from instanceof RegExp ? { target, at: from, to } : { target, from, to }
-
-      return [
-        ...(keep(`fault:${index}`, label) ? [[label, [planted], fails]] : []),
-        ...(COMPOSED.has(index) && keep(`composed:${index}`, `${label}, on the sources with every benign edit`) ? [[`${label}, on the sources with every benign edit`, [...COMBINED, planted], fails]] : []),
-      ]
-    })
-    const outcomes = await inParallel(attempts, async ([label, edits, fails]) => {
-      refusePlanting(label)
-      const began = performance.now()
-      const world = worldOf(edits)
-      const missed = []
-
-      for (const name of fails) {
-        const [failed] = await run(CHECKS.filter((one) => one.name === name), world)
-
-        if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
-          missed.push(name)
-        }
-
-        if (detail && failed) {
-          console.log(`CAUGHT ${label}: ${describeFailure(failed)}`)
-        }
-      }
-
-      if (detail) {
-        console.log(`TIME planted fault ${label}: ${((performance.now() - began) / 1000).toFixed(3)} s; RSS ${(process.memoryUsage().rss / 1048576).toFixed(0)} MiB`)
-      }
-
-      return { label, missed }
-    })
+    const attempts = faultVariants(keep)
+    const outcomes = await runVariants(attempts, runFault)
 
     outcomes.forEach((outcome, index) => {
       total += 1
 
       if (outcome instanceof Error) {
-        console.log(`FAIL planted fault ${attempts[index][0]}: ${outcome.message}`)
-      } else if (outcome.missed.length) {
-        console.log(`FAIL planted fault ${outcome.label}: still passes ${outcome.missed.join(', ')}`)
+        console.log(`FAIL planted fault ${attempts[index].label}: ${outcome.message}`)
+      } else if (outcome.length) {
+        console.log(`FAIL planted fault ${attempts[index].label}: still passes ${outcome.join(', ')}`)
       } else {
         passed += 1
       }

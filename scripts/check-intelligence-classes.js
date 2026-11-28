@@ -31,8 +31,9 @@ const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
 const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate } = require('./lib/page-loader')
 const { patched, plantedPatch } = require('./lib/mutant-source')
-const { mutating } = require('./lib/no-mutations')
-const { inParallel } = require('./lib/check-pool')
+const { mutating, refusePlanting } = require('./lib/no-mutations')
+const { jobs, inParallel, runChild, lastJson } = require('./lib/check-pool')
+const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { attrsOf, renderTree, treeOf } = require('./lib/vue-render')
 
 const root = path.resolve(__dirname, '..')
@@ -153,8 +154,6 @@ const INDEXES = [
   'create index if not exists idx_ae_cmd on FCT_Commander (GameID, RaceID, CommandType, CommandID)',
   'create index if not exists idx_ae_ship on FCT_Ship (GameID, RaceID, ShipClassID)',
   'create index if not exists idx_ae_dmg on FCT_DamagedComponent (ShipID, ComponentID)',
-  'create index if not exists idx_ae_ac on FCT_AlienClass (GameID, ViewRaceID, ClassName)',
-  'create index if not exists idx_ae_ar on FCT_AlienRace (GameID, ViewRaceID, AlienRaceID)',
 ]
 
 const indexedBytes = (raw) => {
@@ -1030,6 +1029,66 @@ const run = async (checks, world) => {
 
 const describeFailure = ({ name, error }) => `${name}: ${(error && error.message ? error.message : String(error)).split('\n').slice(0, 6).join('\n  ')}`
 
+const ATTEMPTS = FAULTS.flatMap((fault) => [[fault, []], [fault, BENIGN]])
+const CHILD_FLAG = '--mutants='
+const CHILD = process.argv.find((argument) => argument.startsWith(CHILD_FLAG))
+const RESULT = 'INTELLIGENCE_MUTANTS '
+const resultOf = (outcome) => (outcome instanceof Error ? { error: outcome.message } : outcome)
+
+const attempt = async ([fault, benign]) => {
+  const texts = textWith()
+
+  texts[fault.target] = plantedPatch(FILES[fault.target], texts[fault.target], fault.from, fault.to)
+
+  // The rewrites go onto the faulty source where their text is still there exactly once: a fault may replace the very text a rewrite says again.
+  benign.filter((edit) => texts[edit.target].split(edit.from).length === 2).forEach((edit) => {
+    texts[edit.target] = patched(FILES[edit.target], texts[edit.target], edit.from, edit.to)
+  })
+
+  const world = worldOf(texts)
+  const missed = []
+
+  for (const id of fault.fails) {
+    const [failed] = await run(CHECKS.filter((one) => one.name === id), world)
+
+    if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
+      missed.push(id)
+    }
+  }
+
+  return { label: `${fault.name}${benign.length ? ', on the source with every rewrite' : ''}`, missed }
+}
+
+const childMain = async () => {
+  refusePlanting('intelligence classes mutant shard')
+
+  const input = CHILD.slice(CHILD_FLAG.length)
+  const indexes = input.split(',').map(Number)
+
+  if (!/^(0|[1-9]\d*)(,(0|[1-9]\d*))*$/.test(input) || indexes.some((index, at) => index >= ATTEMPTS.length || (at > 0 && index <= indexes[at - 1]))) {
+    throw new Error('invalid intelligence classes mutant shard indexes')
+  }
+
+  const results = await inParallel(indexes, (index) => attempt(ATTEMPTS[index]), 1)
+
+  await new Promise((resolve) => process.stdout.write(`${RESULT}${JSON.stringify(results.map((outcome, at) => ({ index: indexes[at], result: resultOf(outcome) })))}\n`, resolve))
+
+  return true
+}
+
+const shard = async (indexes) => {
+  const child = await runChild(__filename, [`${CHILD_FLAG}${indexes.join(',')}`])
+
+  if (child.stderr) process.stderr.write(child.stderr)
+  if (child.code !== 0) throw new Error(`intelligence classes mutant shard ended with status ${child.code}`)
+
+  const results = lastJson(child, RESULT)
+
+  if (!Array.isArray(results) || results.length !== indexes.length || results.some((entry, at) => entry?.index !== indexes[at] || !entry.result)) throw new Error(`incomplete intelligence classes mutant shard: ${indexes.join(',')}`)
+
+  return results.map(({ result }) => (result.error === undefined ? result : new Error(result.error)))
+}
+
 const main = async () => {
   if (!fs.existsSync(path.join(root, SAVE))) {
     console.log(`UNSUPPORTED  every check: the fixture ${SAVE} is not there`)
@@ -1057,30 +1116,9 @@ const main = async () => {
       passed += 1
     }
 
-    const attempts = FAULTS.flatMap((fault) => [[fault, []], [fault, BENIGN]])
-    const outcomes = await inParallel(attempts, async ([fault, benign]) => {
-      const texts = textWith()
-
-      texts[fault.target] = plantedPatch(FILES[fault.target], texts[fault.target], fault.from, fault.to)
-
-      // The rewrites go onto the faulty source where their text is still there exactly once: a fault may replace the very text a rewrite says again.
-      benign.filter((edit) => texts[edit.target].split(edit.from).length === 2).forEach((edit) => {
-        texts[edit.target] = patched(FILES[edit.target], texts[edit.target], edit.from, edit.to)
-      })
-
-      const world = worldOf(texts)
-      const missed = []
-
-      for (const id of fault.fails) {
-        const [failed] = await run(CHECKS.filter((one) => one.name === id), world)
-
-        if (!failed || kindOf(failed.error) !== 'assertion' || isSubjectThrow(failed.error)) {
-          missed.push(id)
-        }
-      }
-
-      return { label: `${fault.name}${benign.length ? ', on the source with every rewrite' : ''}`, missed }
-    })
+    const width = jobs()
+    const chunks = chunksOf(FAULTS.length, width).map((indexes) => indexes.flatMap((index) => [2 * index, 2 * index + 1]))
+    const outcomes = width === 1 ? await inParallel(ATTEMPTS, attempt, 1) : spread(chunks, await inParallel(chunks, shard, width))
 
     outcomes.forEach((outcome) => {
       total += 1
@@ -1100,7 +1138,7 @@ const main = async () => {
   return passed === total
 }
 
-main()
+;(CHILD ? childMain() : main())
   .then((green) => {
     closeCopies()
     process.exit(green ? 0 : 1)
