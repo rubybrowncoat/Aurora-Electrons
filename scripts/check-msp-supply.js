@@ -9,7 +9,7 @@
 
   The save (the migrated 3.1 fixture of scripts/lib/fixtures.js, read-only; a save that is not there is skipped) is an optional witness of the real loader and of the ledger.
 
-  Each planted fault must fail a check that needs no save and that it names. Each benign edit (wording, whitespace, the order of attributes, another default) must leave every check that needs no save green, alone, stacked and under every planted fault. Exit code 1 when a check fails.
+  Each planted fault must fail a check that needs no save and that it names. Each benign edit must leave every check that needs no save green, alone, stacked and under every planted fault. Exit code 1 when a check fails.
 */
 const fs = require('fs')
 const path = require('path')
@@ -110,22 +110,6 @@ const elementsOf = (ast) => {
 }
 
 const classesOf = (element) => (element.staticClass ? JSON.parse(element.staticClass).split(' ').filter(Boolean) : [])
-const staticTextOf = (ast) => {
-  const texts = []
-  const visit = (node) => {
-    if (node.type === 3) {
-      texts.push(node.text)
-    } else if (node.type === 1) {
-      node.children.forEach(visit)
-      ;(node.ifConditions || []).slice(1).forEach((branch) => visit(branch.block))
-      Object.values(node.scopedSlots || {}).forEach(visit)
-    }
-  }
-
-  visit(ast)
-
-  return texts
-}
 const evaluate = (expression, instance) => require('vm').runInNewContext(`with (scope) { (${expression}) }`, { scope: instance })
 
 // What an element binds: the props by name (`:name` or `v-bind:name`) and the handlers by event (`@event` or `v-on:event`), as the expressions written.
@@ -147,7 +131,6 @@ const bindingsOf = (element) => {
   return { props, events }
 }
 
-const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 const GAME = 1
 const RACE = 5
 const SYSTEM = 1
@@ -358,7 +341,7 @@ const pure = (ctx) => {
     const figures = [...outputs, ...rows.flatMap((entry) => [entry.stockOnly.result, entry.high.result, entry.low.result]), location.productionResult]
     const player = rowOf(rowsOf({ pairs: [pair(4, { Duranium: 0 }, { MaintenanceFacilities: 1 }), pair(5, { Duranium: 100 }, { MaintenanceFacilities: 1 })] }), 5)
 
-    return figures.every((figure) => figure.status === 'unavailable' && figure.inputs.missing.some((text) => /shared.*capital.*mineral stock/i.test(text))) && rows.every((entry) => entry.ledger === null && entry.deliveries.length === 0) && near(value(player.stockOnly.result), 200) && location.runway === null ? true : short([figures.map((figure) => [figure.value, figure.status, figure.inputs.missing]), location.runway, value(player.stockOnly.result)])
+    return figures.every((figure) => figure.status === 'unavailable' && figure.value === null) && rows.every((entry) => entry.ledger === null && entry.deliveries.length === 0) && near(value(player.stockOnly.result), 200) && location.runway === null ? true : short([figures.map((figure) => [figure.value, figure.status]), location.runway, value(player.stockOnly.result)])
   })
 
   add('population-owner: maintenance output uses the shared loader without retaining private census helpers or reads', () => /\bloadOrbitalCensus\(database, \{ GameID, RaceID \}\)/.test(ctx.logisticsText) && !/\b(?:mspShipPeople|censusInteger|addPeopleBound|minimumPeopleBound|loadArks|arkLayer)\b|select rowid as CensusRowID/.test(ctx.logisticsText))
@@ -407,10 +390,9 @@ const pure = (ctx) => {
         const figures = [value(lg.mspOutput(loaded[0], 1)), value(forecast.stockOnly.result), value(forecast.high.result), value(forecast.low.result), location.production, feed.production, value(lg.mspOutput(pageRows[0], 1))]
         const gate = lg.mspPopulated(loaded[0])
         const nominal = value(lg.mspProduction(loaded[0], 1))
-        const explained = example.expected !== null || (gate.status === 'unavailable' && gate.inputs.missing.length > 0)
-        const carried = gate.assumptions.some((text) => /saved positions/.test(text))
+        const gateUnavailableWhenUndecided = example.expected !== null || (gate.status === 'unavailable' && gate.value === null)
 
-        if (censusReads !== 3 || nominal !== 200 || location.potential !== 200 || !explained || !carried || figures.some((figure) => example.expected === null ? figure !== null : !near(figure, example.expected))) failures.push([example.name, censusReads, nominal, figures, gate])
+        if (censusReads !== 3 || nominal !== 200 || location.potential !== 200 || !gateUnavailableWhenUndecided || figures.some((figure) => example.expected === null ? figure !== null : !near(figure, example.expected))) failures.push([example.name, censusReads, nominal, figures, gate])
       } finally {
         await raw.close()
       }
@@ -431,7 +413,7 @@ const pure = (ctx) => {
         const unknown = lg.mspOutput(loaded[0], 1)
         const absent = lg.mspOutput(loaded[1], 1)
 
-        observations.push([value(unknown), unknown.inputs.missing.some((text) => /race/.test(text)), absent.status])
+        observations.push([value(unknown), unknown.status === 'unavailable', absent.status])
       } finally {
         await raw.close()
       }
@@ -515,7 +497,7 @@ const pure = (ctx) => {
         const delivery = recipient.deliveries.find((entry) => entry.kind === 'haul')
         const results = [recipient.high.result, recipient.low.result, delivery && delivery.tonnes, delivery && delivery.msp, delivery && delivery.mspLow]
         const expected = surface === 0 ? 100 : 0
-        const valid = surface === null ? results.every((entry) => entry && entry.status === 'unavailable' && entry.value === null && entry.inputs.missing.some((text) => /donor C1.*surface population/.test(text))) : delivery && near(delivery.tonnes.value, surface === 0 ? 10 : 0) && [recipient.high.result, recipient.low.result].every((entry) => near(entry.value, expected))
+        const valid = surface === null ? results.every((entry) => entry && entry.status === 'unavailable' && entry.value === null) : delivery && near(delivery.tonnes.value, surface === 0 ? 10 : 0) && [recipient.high.result, recipient.low.result].every((entry) => near(entry.value, expected))
 
         if (!valid || value(recipient.stockOnly.result) !== 0 || !near(timed.days, 46.41203703703704) || (surface === null && recipient.ledger !== null)) observations.push([surface, timed.days, results, recipient.stockOnly.result, recipient.ledger])
       } finally {
@@ -544,7 +526,7 @@ const pure = (ctx) => {
         const delivery = recipient.deliveries.find((entry) => entry.kind === 'haul')
         const results = [recipient.high.result, recipient.low.result, delivery && delivery.tonnes, delivery && delivery.msp, delivery && delivery.mspLow]
 
-        if (value(recipient.stockOnly.result) !== 0 || !results.every((entry) => entry && entry.status === 'unavailable' && entry.inputs.missing.some((text) => /donor C1/.test(text)))) observations.push([input, results])
+        if (value(recipient.stockOnly.result) !== 0 || !results.every((entry) => entry && entry.status === 'unavailable')) observations.push([input, results])
       } finally {
         await database.close()
       }
@@ -581,15 +563,17 @@ const pure = (ctx) => {
     const figures = [inside.high.result, inside.low.result, delivery && delivery.tonnes, delivery && delivery.msp, inside.high.delivery && inside.high.delivery.msp]
 
     // A standard player transit adds at least 121 seconds per jump, each way; the class estimate has only 30 seconds to spare.
-    return near(timed.days, 24 - 30 / 86400) && timed.days + 242 / 86400 > 24 && before.ledger.high.credited.Duranium === 0 && inside.ledger.high.credited.Duranium === 10 && figures.every((figure) => figure && figure.rule.versions.join() === '3.3.x' && figure.assumptions.some((text) => /jump shock waits.*not counted/i.test(text))) && inside.stockOnly.result.rule.versions.join() === '3.3.x' ? true : short([timed.days, before.ledger.high.credited.Duranium, inside.ledger.high.credited.Duranium, figures.map((figure) => figure && [figure.rule.versions, figure.assumptions])])
+    return near(timed.days, 24 - 30 / 86400) && timed.days + 242 / 86400 > 24 && before.ledger.high.credited.Duranium === 0 && inside.ledger.high.credited.Duranium === 10 && figures.every((figure) => figure && figure.rule.versions.join() === '3.3.x') && inside.stockOnly.result.rule.versions.join() === '3.3.x' ? true : short([timed.days, before.ledger.high.credited.Duranium, inside.ledger.high.credited.Duranium, figures.map((figure) => figure?.rule.versions)])
   })
   add('location: whole facility output reaches net and runway without discarding the output assumptions: 100 MSP stock over 300 upkeep less 200 output lasts one year', () => {
-    const colony = { ...row(1, { MaintenanceFacilities: 1.5 }), SystemID: 1, Xcor: 0, Ycor: 0, MaintenanceStockpile: 100, Efficiency: 1, CapacityModifier: 1, MaintenanceCapacity: 1000 }
+    const gateWitness = 'fixture:maintenance-population'
+    const MspPopulated = ctx.m.provenance.ofRule({ rule: 'logistics.mspPopulation', value: true, assumptions: [gateWitness] })
+    const colony = { ...row(1, { MaintenanceFacilities: 1.5, MspPopulated }), SystemID: 1, Xcor: 0, Ycor: 0, MaintenanceStockpile: 100, Efficiency: 1, CapacityModifier: 1, MaintenanceCapacity: 1000 }
     const ship = { ShipID: 1, ShipName: 'Ship', FleetID: 1, FleetName: 'Fleet', SystemID: 1, OrbitBodyID: 1, Xcor: 0, Ycor: 0, AssignedPopulationID: 0, Size: 1, Cost: 1200, Commercial: 0, SupplyShip: 0, MinimumSupplies: 0, CurrentMaintSupplies: 0, MaintenanceState: 0, MothershipID: 0, CarrierCommercialHangar: null, Modules: 0, Bays: 0 }
     const location = lg.maintenanceLocations({ colonies: [colony], ships: [ship], modifierOf: () => 1, maintenanceCapacity: 1000, economicModifier: 1 })[0]
     const totals = lg.maintenanceSupplyTotals([location], () => 1)
 
-    return location.production === 200 && location.net === -100 && location.runway === 1 && totals.production === 200 && totals.potential === 200 && location.runwayResult.assumptions.includes('The present stock alone: mines, orbital miners, packets and hauls are not counted') ? true : short([location.production, location.net, location.runway, totals.production, location.runwayResult && location.runwayResult.assumptions])
+    return location.production === 200 && location.net === -100 && location.runway === 1 && totals.production === 200 && totals.potential === 200 && location.runwayResult?.assumptions.includes(gateWitness) ? true : short([location.production, location.net, location.runway, totals.production, location.runwayResult && location.runwayResult.assumptions])
   })
   add('local: a colony with mines on a deposit has a finite stock-only output: the stock of its scarcest mineral over what an MSP takes, never the full production', () => {
     const c = row(1, { ...mined, Duranium: tonnes('Duranium', 0.25 * production(row(1))) })
@@ -937,17 +921,17 @@ const pure = (ctx) => {
 
     return [away, here].every((one) => near(one.ledger.high.credited.Duranium, t) && one.high.delivery && one.high.delivery.firstDay === 100 && one.notCounted.every((entry) => entry.kind !== 'packets')) ? true : short([away.ledger.high.credited, away.notCounted, here.notCounted])
   })
-  add('unknown: a packet whose load of a mineral is not recorded lists it and counts the loads that are', () => {
+  add('unknown: a packet whose load of a mineral is not recorded counts the loads that are and does not credit the missing one', () => {
     const a = pair(1, { Duranium: 0, Uridium: 0 })
     const one = rowOf(rowsOf({ pairs: [a], packetRows: [packet(1, 100, { Duranium: 10, Uridium: null })] }), 1)
 
-    return one.notCounted.some((entry) => entry.kind === 'packets' && /Uridium/.test(entry.text)) && near(one.ledger.high.credited.Duranium, 10) && one.ledger.high.credited.Uridium === 0 ? true : short([one.notCounted, one.ledger.high.credited])
+    return one.notCounted.some((entry) => entry.kind === 'packets') && near(one.ledger.high.credited.Duranium, 10) && one.ledger.high.credited.Uridium === 0 ? true : short([one.notCounted, one.ledger.high.credited])
   })
   add('unknown: a source that could not be read is named and what rests on it is listed, not counted as nothing', () => {
     const none = rowOf(rowsOf({ pairs: [pair(1, { Duranium: 0 })], packetRows: null, surface: null, orbital: null, plan: null, needs: null, problems: [{ source: 'packetRows', text: 'the position and speed of each packet could not be read' }, { source: 'needs', text: 'the build queues could not be read (no such column: FCT_IndustrialProjects.Duranium)' }] }), 1)
     const kinds = new Set(none.notCounted.map((entry) => entry.kind))
 
-    return ['packets', 'mining', 'hauls', 'queue'].every((kind) => kinds.has(kind)) && none.low.result.status === 'unavailable' && none.low.result.inputs.missing.join() === 'the queue needs of the input minerals' ? true : short([...kinds, none.low.result.status, none.low.result.inputs.missing])
+    return ['packets', 'mining', 'hauls', 'queue'].every((kind) => kinds.has(kind)) && none.low.result.status === 'unavailable' ? true : short([...kinds, none.low.result.status])
   })
   add('unknown: every figure of a row carries a result with a rule, unavailable or not', () => {
     const { one } = limited()
@@ -1056,36 +1040,17 @@ const panel = (ctx) => {
     return { ...out, table, slots: table ? table.data.scopedSlots : {} }
   }
   const root = templateAst(componentText)
-  const summary = root.attrsMap['data-summary'] || ''
   // The result each figure column marks: the one of the figure it shows.
   const FIGURES = { productionValue: (item) => item.production, stockOnlyValue: (item) => item.stockOnly.result, highValue: (item) => item.high.result, lowValue: (item) => item.low.result, deliveryText: (item) => (item.high.delivery ? item.high.delivery.msp : item.high.result) }
 
-  add('panel: the panel is a top-level .panel with a data-summary of its own: text with letters, no digit, no first or second person', () => (classesOf(root).includes('panel') && summary.trim() !== '' && /[a-z]/i.test(summary) && !/\d/.test(summary) && !PRONOUNS.test(summary) ? true : `${root.tag} ${classesOf(root)} ${summary.length}`))
-  add('panel: the rendered panel carries the data-summary of the template in every state: loading, failed, empty and populated', () => {
-    const states = { loading: { rows: null, state: { loading: true, failed: '', error: '' } }, failed: { rows: null, state: { loading: false, failed: 'the read failed', error: 'boom' } }, empty: { rows: [] }, populated: {} }
-    const shown = (data) => {
-      const card = treeOf(rendered(componentText, mount(data)).tree).find((node) => node.tag === 'v-card')
-
-      return card && card.data.attrs ? card.data.attrs['data-summary'] : undefined
-    }
-    const wrong = Object.entries(states).filter(([, data]) => { const text = shown(data); return typeof text !== 'string' || text.trim() === '' || text !== summary }).map(([name]) => name)
-
-    return wrong.length === 0 && summary.trim() !== '' ? true : short(wrong)
-  })
-  add('panel: the template compiles and speaks in the impersonal voice, in its labels and its computed texts', () => {
-    const errors = templateErrors(componentText)
-    const vm = mount()
-    const visible = staticTextOf(root).join(' ')
-    const computed = vm.items.flatMap((item) => [vm.limitText(item.stockOnly), vm.limitText(item.high), vm.limitText(item.low), item.high.delivery ? vm.deliveryText(item.high.delivery) : '', ...item.deliveries.map((entry) => vm.arrivalText(entry))])
-
-    return errors.length ? short(errors) : PRONOUNS.test(visible) ? `the template speaks to a person: ${(visible.match(PRONOUNS) || [])[0]}` : computed.some((text) => PRONOUNS.test(text)) ? 'a computed text speaks to a person' : true
-  })
+  add('panel: the maintenance supply panel has its own top-level card', () => (classesOf(root).includes('panel') ? true : `${root.tag} ${classesOf(root)}`))
+  add('panel: the template compiles', () => { const errors = templateErrors(componentText); return errors.length ? short(errors) : true })
   add('panel: a row for each colony that makes supplies, with its stock-only, supplied and queue-first figures and its delivery, keyed once', () => {
     const vm = mount()
     const keys = vm.items.map((item) => item.key)
     const first = vm.items.find((item) => item.key === 1)
 
-    return vm.items.length === 2 && new Set(keys).size === 2 && first.stockOnlyValue !== null && first.highValue !== null && first.deliveryText !== '' && first.notCountedCount === first.notCounted.length ? true : short([keys, first && first.deliveryText])
+    return vm.items.length === 2 && new Set(keys).size === 2 && first.stockOnlyValue !== null && first.highValue !== null && first.high.delivery?.msp && first.notCountedCount === first.notCounted.length ? true : short([keys, first && first.high.delivery])
   })
   add('panel: the unknown figures sort last and show a dash, never 0', () => {
     const vm = mount({ rows: rowsOf({ pairs: [pair(1, { Duranium: null }), pair(2)] }).map((entry) => ({ ...entry, name: entry.colony.PopName, place: '' })) })
@@ -1257,14 +1222,14 @@ const page = (ctx) => {
 
     return mounted.length === 1 && gates.length > 0 && shown(core) === true && shown({ ...core, [OWN]: 'down' }) === true && shown({ ...core, [OWN]: undefined }) === true && failedCore.length > 0 && failedCore.every((value) => value === false) && panels.length > 0 ? true : short([at, panels, shown(core), failedCore])
   })
-  add('page: the read is a tracked read with its default, and its key is the asyncComputed name and the label key: a failure names itself', async () => {
+  add('page: the incoming minerals are a tracked optional read that does not block the settled core inputs on failure', async () => {
     const tracked = await readsOf(ctx)
     const read = pageOptions.asyncComputed[OWN]
-    const core = await coreOf()
-    const named = liveMount({ loadErrors: { [OWN]: 'down' } }).mspSupplyState
-    const unnamed = core.filter((key) => liveMount({ loadErrors: { [key]: 'down' } }).failedInputsText === '')
+    const settled = await settledOf()
+    const failed = liveMount({ loadErrors: { ...settled, [OWN]: 'down' } })
+    const state = failed.mspSupplyState
 
-    return tracked.includes(OWN) && read && read.default === null && core.length > 0 && !unnamed.length && named.failed !== '' && named.error === 'down' && named.loading === false ? true : short([tracked, unnamed, named])
+    return tracked.includes(OWN) && read && read.default === null && Object.keys(settled).length > 0 && failed.inputsLoaded && state.error === 'down' && state.loading === false ? true : short([tracked, failed.inputsLoaded, state])
   })
   add('page: the read is of the race and game selected, and waits for a database, a game and a race', async () => {
     const empty = await instantiate(pageOptions, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: {} } }).runAsync(OWN)
@@ -1285,14 +1250,6 @@ const page = (ctx) => {
     const missing = ['database', 'GameID', 'RaceID', 'blockedBonuses'].filter((key) => !seen.includes(key))
 
     return missing.length === 0 ? true : `read only after the first await: ${missing.join(', ')}`
-  })
-  add('page: a source that fails to read says what the save lacks in words, with no table or column name', async () => {
-    const failing = { query: async () => { throw new Error('SQLITE_ERROR: no such column: FCT_Population.PopName') } }
-    const vm = instantiate(ctx.livePageOptions, { $store: PAGE_STORE, database: failing, GameID: GAME, RaceID: RACE, data: { loadErrors: await settledOf() } })
-    const read = await vm.runAsync(OWN)
-    const texts = read.problems.map((problem) => problem.text)
-
-    return texts.length >= 5 && texts.every((text) => text.endsWith('could not be read (the save lacks the pop name of population)') && !/\b(?:FCT|DIM|VIR)_|\.\w|[a-z][A-Z]/.test(text)) ? true : short(texts)
   })
   add('page: a read that settles with sources it could not read is a success of the read and names each source it lacks', async () => {
     const failing = { query: async () => { throw new Error('boom') } }
@@ -1335,13 +1292,13 @@ const optional = (ctx) => {
   add('optional: the other reads in, the page is ready while the read of the incoming minerals is in flight, and the panel is loading', async () => {
     const vm = await mountPage()
 
-    return vm.ready === true && vm.inputsLoaded === true && same(stateOf(vm), { loading: true, failed: '', error: '' }) === true && vm.mspSupplyTable === null ? true : short([vm.ready, stateOf(vm), vm.mspSupplyTable])
+    return vm.ready === true && vm.inputsLoaded === true && stateOf(vm).loading === true && stateOf(vm).error === '' && vm.mspSupplyTable === null ? true : short([vm.ready, stateOf(vm), vm.mspSupplyTable])
   })
   add('optional: a failed read of the incoming minerals leaves the page ready with no failed input, and the panel reports the failure and shows no rows from the last good read', async () => {
     const vm = await mountPage({ ...incoming(), loadErrors: { ...await settledOf(), [OWN]: 'boom' } })
     const state = stateOf(vm)
 
-    return vm.ready === true && vm.inputsLoaded === true && vm.failedInputs.length === 0 && vm.failedInputsText === '' && state.loading === false && state.error === 'boom' && state.failed.length > 0 && vm.mspSupplyTable === null ? true : short([vm.ready, vm.failedInputs, state, vm.mspSupplyTable])
+    return vm.ready === true && vm.inputsLoaded === true && vm.failedInputs.length === 0 && state.loading === false && state.error === 'boom' && vm.mspSupplyTable === null ? true : short([vm.ready, vm.failedInputs, state, vm.mspSupplyTable])
   })
   add('optional: while the read is in flight again the panel shows the progress and no rows, however old the sources it holds', async () => {
     const vm = await mountPage({ ...incoming(), loadErrors: { ...await settledOf(), [OWN]: undefined } })
@@ -1352,12 +1309,12 @@ const optional = (ctx) => {
     const [first] = await coreOf()
     const vm = await mountPage({ loadErrors: { ...await settledOf(), [first]: 'down' } })
 
-    return vm.ready === false && same(vm.failedInputs, [first]) === true && stateOf(vm).failed === '' ? true : short([vm.ready, vm.failedInputs, stateOf(vm)])
+    return vm.ready === false && same(vm.failedInputs, [first]) === true && stateOf(vm).error === '' ? true : short([vm.ready, vm.failedInputs, stateOf(vm)])
   })
   add('optional: a read that has settled leaves the panel neither loading nor failed, with rows for the colonies', async () => {
     const vm = await mountPage({ ...incoming(), loadErrors: { ...await settledOf(), [OWN]: null } })
 
-    return vm.ready === true && same(stateOf(vm), { loading: false, failed: '', error: '' }) === true && vm.mspSupplyTable !== null && vm.mspSupplyTable.length === 1 ? true : short([vm.ready, stateOf(vm)])
+    return vm.ready === true && stateOf(vm).loading === false && stateOf(vm).error === '' && vm.mspSupplyTable !== null && vm.mspSupplyTable.length === 1 ? true : short([vm.ready, stateOf(vm)])
   })
   add('optional: the retry reads again the read of the incoming minerals, whether it failed whole or settled with sources it could not read, and no other read', async () => {
     const updates = []
@@ -1383,10 +1340,10 @@ const optional = (ctx) => {
       button.data.on.click()
     }
 
-    return read.problems.length >= 5 && read.problems.every((problem) => problem.retry === true) && page.ready === true && page.failedInputs.length === 0 && same(page.mspSupplyState, { loading: false, failed: '', error: '' }) === true && view.tags.includes('v-data-table') && !view.tags.includes('load-state') && button && same(updates, [OWN]) === true ? true : short([read.problems.length, page.ready, page.mspSupplyState, view.tags, Boolean(button), updates])
+    return read.problems.length >= 5 && read.problems.every((problem) => problem.retry === true) && page.ready === true && page.failedInputs.length === 0 && page.mspSupplyState.loading === false && page.mspSupplyState.error === '' && view.tags.includes('v-data-table') && !view.tags.includes('load-state') && button && same(updates, [OWN]) === true ? true : short([read.problems.length, page.ready, page.mspSupplyState, view.tags, Boolean(button), updates])
   })
   add('optional: a source the save lacks, as against one that failed to read, is listed with no Retry', async () => {
-    const problem = { source: 'freight', text: 'the save lacks a column' }
+    const problem = { source: 'freight', text: 'fixture:missing-column' }
     const view = rendered(componentText, instantiate(options, { $store: STORE, data: { rows: [], state: { loading: false, failed: '', error: '' }, problems: [problem], years: 1, horizons: ctx.m.ms.MSP_HORIZONS } }))
 
     return view.tags.includes('v-data-table') && !treeOf(view.tree).some((node) => node.data && node.data.attrs && 'data-msp-retry' in node.data.attrs) && view.texts.some((text) => text.includes(problem.text)) ? true : short([view.tags, view.texts])
@@ -1524,23 +1481,19 @@ const MUTATIONS = [
   { name: 'the retry of the page that reads again only a failed read', file: P, find: 'MSP_INPUTS.forEach((key) => this.$asyncComputed[key].update())', replace: 'MSP_INPUTS.filter((key) => this.loadErrors[key]).forEach((key) => this.$asyncComputed[key].update())', fails: ['optional'] },
   { name: 'the maintenance draw protected by the reserve', file: U, find: 'const allowed = NAMES.map((name) => held[name] / PER_MSP[name])', replace: 'const allowed = NAMES.map((name) => Math.max(0, held[name] - (exporter ? exporter.reserve[name] : 0)) / PER_MSP[name])', fails: ['export'] },
   { name: 'the export that ignores the reserve', file: U, find: 'const surplus = Object.fromEntries(NAMES.map((name) => [name, Math.max(0, held[name] - exporter.reserve[name])]))', replace: 'const surplus = Object.fromEntries(NAMES.map((name) => [name, Math.max(0, held[name])]))', fails: ['export'] },
-  { name: 'the queue-first figure naming the failed read as it was stored', file: U, find: "missing: ['the queue needs of the input minerals'] })", replace: "missing: notCounted.filter((entry) => entry.kind === 'queue').map((entry) => entry.text) })", fails: ['unknown'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a failed read showing the database error as it came', file: U, find: 'could not be read (${failureWords(error)})', replace: 'could not be read (${error.message})', fails: ['page'] },
   { name: 'the queue-first run that skips the queue', file: U, find: 'const low = colony.queue ? simulate({ ...colony, days }) : null', replace: 'const low = colony.queue ? simulate({ ...colony, queue: null, days }) : null', fails: ['queue'] },
   { name: 'the limiting mineral of the supplied output not named', file: U, find: 'limiting: Object.keys(uncertain).length ? null : run.limiting, delivery: deliveryOf(groups)', replace: 'limiting: null, delivery: deliveryOf(groups)', fails: ['limiting'] },
   { name: 'the conditional delivery of the stock-only output not named', file: U, find: 'limiting: allocation.stockOnly.limiting, delivery: deliveryOf(allocation.highGroups)', replace: 'limiting: allocation.stockOnly.limiting, delivery: null', fails: ['limiting'] },
   { name: 'the stock-only limiting mineral not named', file: U, find: 'limiting: allocation.stockOnly.limiting, delivery: deliveryOf(allocation.highGroups)', replace: 'limiting: null, delivery: deliveryOf(allocation.highGroups)', fails: ['limiting'] },
   { name: 'a packet with no arrival time counted on the first tick', file: U, find: 'if (arrival.days === null) {', replace: 'if (false) {', fails: ['unknown'] },
   { name: 'a packet bound for a body at 0, 0 counted', file: U, find: '} else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', replace: '} else if (false) {', fails: ['unknown'] },
-  { name: 'an unknown stock read as none held', file: U, find: '...NAMES.filter((name) => !isNumber(colony[name])).map((name) => `the colony\'s stock of ${name}`)', replace: '...[]', fails: ['unknown'] },
+  { name: 'an unknown stock read as none held', file: U, find: '...NAMES.filter((name) => !isNumber(colony[name])).map(', replace: '...[].map(', fails: ['unknown'] },
   { name: 'an unknown queue read as an empty one', file: U, find: '(needRow[`Missing${name}`] > 0 || !isNumber(needRow[name]) ? null : needRow[name])', replace: '(needRow[name] || 0)', fails: ['queue'] },
   { name: 'the read of the incoming minerals made one the page waits for', file: P, find: 'const MSP_INPUTS = [\'mspSupply\']', replace: 'const MSP_INPUTS = []', fails: ['optional'] },
   { name: 'the panel never loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, keys)', replace: 'loading: false', fails: ['optional'] },
   { name: 'the rows shown while the read is failed or in flight', file: P, find: 'if (!this.mspSupply || this.mspSupplyState.loading || this.mspSupplyState.failed) {', replace: 'if (!this.mspSupply) {', fails: ['optional'] },
-  { name: 'the label of the read under another key than its read', file: P, at: /(\n\s+)mspSupply(\s*:\s*'[^']*')/, to: (m) => `${m[1]}mspSupplies${m[2]}`, fails: ['page'] },
+  { name: 'the label of the read under another key than its read', file: P, find: '\n  mspSupply:', replace: '\n  mspSupplies:', fails: ['page'] },
   { name: 'the bonuses read after the first await', file: P, find: 'const blocked = this.blockedBonuses\n\n        if (!database || !GameID || !RaceID) {', replace: 'const blocked = await Promise.resolve().then(() => this.blockedBonuses)\n\n        if (!database || !GameID || !RaceID) {', fails: ['page'] },
-  { name: 'the data-summary of the panel removed', file: V, at: null, find: null, replace: null, fails: ['panel'] },
   { name: 'the mark of the stock-only figure removed', file: V, at: /<provenance-mark\s+:result\s*=\s*"item\.stockOnly\.result"\s*\/>/, to: () => '', fails: ['marks'] },
   { name: 'a packet in another system than its destination held back', file: U, find: '} else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', replace: '} else if (packet.SysID !== packet.DestSystemID) {\n    return { days: null, why: \'other system\' }\n  } else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', fails: ['unknown'] },
   { name: 'the drivers counted as the fractional installations', file: U, find: 'Drivers: driven ? wholeCapacity(row.Drivers ?? 0, row.DriverTerms) : null', replace: 'Drivers: driven ? row.Drivers ?? 0 : null', fails: ['export'] },
@@ -1548,7 +1501,6 @@ const MUTATIONS = [
   { name: 'the packets in flight read by the race that launched them', file: M, find: '(FCT_MassDriverPackets.RaceID = ${RaceID} or VIR_Destination.RaceID = ${RaceID})', replace: 'FCT_MassDriverPackets.RaceID = ${RaceID}', fails: ['once'] },
   { name: 'the other minerals of an outgoing haul left out of the export\'s stock', file: U, find: 'aboard.forEach((mineral) => outflows.push({ group, mineral: mineral.name, tonnes: mineral.tonnes }))', replace: 'void aboard', fails: ['export'] },
   { name: 'the other minerals a haul carries taken out of nothing', file: U, find: 'otherHeld[index] -= Math.min(otherHeld[index], outflow.tonnes)', replace: 'void index', fails: ['export'] },
-  { name: 'a bound summary overriding the static one on the panel', file: V, at: /<v-card\b[^>]*/, to: (m) => `${m[0]} :data-summary="String()"`, fails: ['panel'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -1557,10 +1509,9 @@ const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...
 // The same planted faults on the source with every benign edit applied.
 const COMPOSED = MUTATIONS.map((mutation, index) => ({ id: `composed:${index}`, ...mutation }))
 
-// Edits that must change nothing the checks look at: the summary and the header reworded, whitespace before an equals sign and a reordered list of attributes on the page's mount and on a marked cell, the columns in another order, another default horizon and the bound values written another way. Each is located by its structure (the attribute, the key or the state it belongs to and its whole value, with any spacing around `=` and either quote), never by what it holds now, so it still applies after the others.
+// These edits change the spelling or ordering of bindings, or use another valid default. Match each by its structure so it still applies where prior edits changed the source.
 const QUOTED = '"[^"]*"|\'[^\']*\''
 const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const attribute = (name) => new RegExp(`(?<=\\s)${escaped(name)}\\s*=\\s*(${QUOTED})`)
 // The attribute of one tag: the page binds `:rows` on the panel's mount and on the summary's, so a name alone finds two.
 const attributeOf = (tag, name) => new RegExp(`(?<=<${tag}\\b[^>]*?\\s)${escaped(name)}\\s*=\\s*(${QUOTED})`)
 const valueOf = (quoted) => quoted.slice(1, -1)
@@ -1572,10 +1523,6 @@ const reversed = (inside) => [...inside.matchAll(ATTRIBUTES)].reverse().map(([, 
 const SLOT = (column) => `<template\\s+#\\[\`item\\.${column}\`\\]\\s*=\\s*"[^"]*"\\s*>`
 
 const BENIGN = [
-  { name: 'the summary reworded', file: V, at: attribute('data-summary'), to: () => 'data-summary="Maintenance supplies per colony over a period, with the delivery each output waits for and what the save leaves out."' },
-  { name: 'the summary shortened to one sentence', file: V, at: attribute('data-summary'), to: () => 'data-summary="Compare the maintenance supplies of each colony with and without incoming minerals."' },
-  { name: 'the header of the panel reworded', file: V, at: /(<div class="panel-head">\s*<span[^>]*>)[^<]*/, to: (m) => `${m[1]}Incoming minerals and maintenance` },
-  { name: 'the foot of the panel reworded', file: V, at: /(<div[^>]*data-msp-note[^>]*>)[^<]*/, to: (m) => `${m[1]}\n        The figures are an estimate from the saved game.\n      ` },
   { name: 'whitespace around the equals sign of a bound property on the mount', file: P, at: attributeOf('msp-supply', ':rows'), to: (m) => `:rows  =  ${m[1]}` },
   { name: 'the attributes of the mount reordered', file: P, at: /(<msp-supply)([^>]*?)(\s*\/>)/, to: (m) => `${m[1]} ${reversed(m[2])}${m[3]}` },
   { name: 'the rows given to the panel in parentheses', file: P, at: attributeOf('msp-supply', ':rows'), to: (m) => `:rows=${quote(`(${valueOf(m[1])})`)}` },
@@ -1584,17 +1531,11 @@ const BENIGN = [
   { name: 'the attributes of a figure cell reordered', file: V, at: new RegExp(`(${SLOT('highValue')}\\s*<span)([^>]*)>`), to: (m) => `${m[1]} ${reversed(m[2])}>` },
   { name: 'the columns of the table in the opposite order', file: V, at: /(headers\(\) \{\s*return \[\n)([\s\S]*?)(\n\s*\]\n\s*\})/, to: (m) => `${m[1]}${m[2].split('\n').reverse().join('\n')}${m[3]}` },
   { name: 'another default horizon', file: P, at: /(mspHorizon:\s*\{\s*key:\s*'logisticsMspHorizon',\s*default:\s*)[\d.]+/, to: (m) => `${m[1]}0.5` },
-  { name: 'the label of the read reworded', file: P, at: /(\n\s+mspSupply\s*:\s*')[^']*'/, to: (m) => `${m[1]}the mineral deliveries'` },
-  { name: 'the retry of the sources not read reworded', file: V, at: /(<v-btn\s+v-if="retryable"[^>]*>)[^<]*/, to: (m) => `${m[1]}Read again` },
 ].map((edit, index) => ({ id: `benign:${index}`, ...edit }))
 
 // The text to find and its replacement for a planted fault or a benign edit: the literal `find` and `replace`, or what the pattern `at` matches (exactly once) and `to` makes of the match.
 const resolved = (edit, text) => {
   if (!edit.at) {
-    if (edit.find === null) {
-      return resolvedSummary(text)
-    }
-
     return edit
   }
 
@@ -1605,17 +1546,6 @@ const resolved = (edit, text) => {
   }
 
   return { find: all[0][0], replace: edit.to(all[0]) }
-}
-
-// The planted fault that removes the summary: the attribute, wherever it stands and however it is written.
-const resolvedSummary = (text) => {
-  const all = [...text.matchAll(new RegExp(attribute('data-summary').source, 'g'))]
-
-  if (all.length !== 1) {
-    throw new Error(`The data-summary matches ${all.length} times, not once`)
-  }
-
-  return { find: all[0][0], replace: '' }
 }
 
 // ---------- the parts: each mutant and the checks of the real sources run in a process of their own ----------

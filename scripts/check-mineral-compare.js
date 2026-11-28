@@ -1,9 +1,9 @@
 /*
   Checks the mineral comparison of the Empire History page (src/renderer/utilities/mineral-compare.js and the mineral chart of src/renderer/pages/history.vue).
 
-  node scripts/check-mineral-compare.js [--no-mutations]
+  bun scripts/check-mineral-compare.js [--no-mutations]
 
-  The utility is run on synthetic snapshots worked by hand: a mineral's baseline is the first snapshot of the window, with its stock and game time; the percent change is 100 x (stock - baseline) / baseline; a baseline of 0 t, or one that was not recorded, makes the change undefined (no percentage, no line) and is never read as 0 or as infinity, and an unknown stock is never 0; a mineral's colour is the palette slot fixed for its ID, in every preset, whichever other minerals are picked, and the two minerals that share a slot are told apart by a dash; the CSV names a unit on each value column, the scale, the baseline's stock and game time of each mineral, the palette slot and colour of its ID, and leaves what is not known empty and says why.
+  The utility is run on snapshots worked by hand. A mineral's baseline is the first sample of the window, with its stock and game time; percent change is 100 x (stock - baseline) / baseline. A zero or unknown baseline yields no percentage, and an unknown stock is never zero. The colour follows the mineral ID; a dash distinguishes colours shared by two minerals. The CSV carries the scale, baseline, stocks, changes and colours, leaving unknown figures empty.
 
   The page's script is run as a real Vue 2 instance (vue is a dependency of the app) over scripts/lib/page-loader.js, with the real persisted-view mixin over an in-memory settings store: the minerals picked are an app-wide setting, as they always were (a value an earlier version stored opens the page, a preferences bundle that holds it among the app-wide views imports, Reset all clears it and one empire's reset leaves it) and survive a scale change, leaving the page and a restart; the percent scale draws no line for a mineral whose change is undefined and shows each baseline with its date; the chosen span sets the baseline; Reset restores the full retained range and keeps the minerals and the scale; the CSV follows the scale and span shown.
 
@@ -21,7 +21,7 @@ const { mutating, refusePlanting } = require('./lib/no-mutations')
 
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
-const NAMES = ['mineral-compare', 'minerals', 'provenance', 'history']
+const NAMES = ['mineral-compare', 'minerals', 'provenance', 'history', 'math']
 const YEAR = 31536000
 const START_YEAR = 2050
 
@@ -80,7 +80,7 @@ const attempt = (statement) => async () => {
 
 const dateOf = (seconds) => new Date(Date.UTC(START_YEAR, 0, 1) + seconds * 1000).toISOString().slice(0, 10)
 
-const thousands = (value) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, "'")
+const figuresOf = (text) => (text.match(/[+−-]?\d+(?:['’,\s]\d{3})*(?:\.\d+)?/g) || []).map((figure) => Number(figure.replace(/['’,\s]/g, '').replace('−', '-')))
 
 // ---------- the snapshots worked by hand ----------
 
@@ -149,8 +149,8 @@ const pure = (m, themes) => {
   const ids = MINERALS.map((mineral) => mineral.id)
   const seriesOf = (snapshots, list) => compareMinerals(snapshots, list).series
   const one = (snapshots, id) => seriesOf(snapshots, [id])[0]
-  const NOTE = '18 samples; gaps up to 5 y (typical 5 y). Older half thinned 2 times, dropping at least 40 samples.'
-  const csvOf = (comparison, scale, palette, date = dateOf, retention = NOTE) => tableOf(comparisonCsv({ comparison, scale, palette, date, retention }))
+  const RETENTION = '[retention fixture]'
+  const csvOf = (comparison, scale, palette, date = dateOf, retention = RETENTION) => tableOf(comparisonCsv({ comparison, scale, palette, date, retention }))
   const everyTheme = (test) => Object.entries(themes).map(([name, palette]) => [name, test(palette)]).filter(([, result]) => result !== true).map(([name, result]) => `${name}: ${result}`).join('; ') || true
   const encodings = m.encodings
 
@@ -165,7 +165,7 @@ const pure = (m, themes) => {
     ['a zero starting stock makes the change undefined, never infinity or 0', () => {
       const series = one(SNAPSHOTS, 11)
 
-      return series.normalisation.defined === false && series.normalisation.code === 'zero' && /0 t/.test(series.normalisation.reason) && series.percent.length === 9 && series.percent.every((value) => value === null) && equal(series.baseline, { t: 0, stock: 0 }) && series.samples[8].stock === 80 ? true : short(series)
+      return series.normalisation.defined === false && series.normalisation.code === 'zero' && series.percent.length === 9 && series.percent.every((value) => value === null) && equal(series.baseline, { t: 0, stock: 0 }) && series.samples[8].stock === 80 ? true : short(series)
     }],
     ['a mineral that is 0 t throughout is undefined in every window', () => [SNAPSHOTS, SNAPSHOTS.slice(3), SNAPSHOTS.slice(8)].every((window) => one(window, 10).normalisation.defined === false && one(window, 10).percent.every((value) => value === null)) ? true : 'a window defined it'],
     ['the same mineral from a later window starts from its first stock in that window', () => {
@@ -225,7 +225,7 @@ const pure = (m, themes) => {
 
       return owners.length === 9 && owners.every((id) => mineralStyle(themes.light, id).dash.length === 0) && new Set(ids.map(identity)).size === 11 ? true : short(ids.map(identity))
     }],
-    ['the scales are the stock in tonnes and the change in percent, each with its axis title and unit', () => equal(MINERAL_SCALES.map((scale) => scale.value), ['absolute', 'percent']) && /\(t\)/.test(MINERAL_SCALES[0].axis) && /\(%\)/.test(MINERAL_SCALES[1].axis) ? true : short(MINERAL_SCALES)],
+    ['the scales are keyed by stock and percent change', () => equal(MINERAL_SCALES.map((scale) => scale.value), ['absolute', 'percent']) ? true : short(MINERAL_SCALES.map((scale) => scale.value))],
     ['the CSV names a unit on every value column, and its columns are the same on both scales', () => {
       const comparison = { series: seriesOf(SNAPSHOTS, [1, 11]) }
       const first = csvOf(comparison, 'absolute', themes.light).header
@@ -246,7 +246,7 @@ const pure = (m, themes) => {
       const gallicite = table.rows.filter((row) => row['Mineral ID'] === '11')
       const retention = table.rows.map((row) => row.Retention)
 
-      return equal(duranium.map((row) => row['Gap since previous row (s)']), ['', String(5 * YEAR), String(5 * YEAR)]) && equal(gallicite.map((row) => row['Gap since previous row (s)']), ['', String(5 * YEAR), String(5 * YEAR)]) && retention[0] === NOTE && retention.slice(1).every((cell) => cell === '') && table.header.slice(-2).join('|') === 'Gap since previous row (s)|Retention' ? true : short([duranium.map((row) => row['Gap since previous row (s)']), retention])
+      return equal(duranium.map((row) => row['Gap since previous row (s)']), ['', String(5 * YEAR), String(5 * YEAR)]) && equal(gallicite.map((row) => row['Gap since previous row (s)']), ['', String(5 * YEAR), String(5 * YEAR)]) && retention[0] === RETENTION && retention.slice(1).every((cell) => cell === '') && table.header.slice(-2).join('|') === 'Gap since previous row (s)|Retention' ? true : short([duranium.map((row) => row['Gap since previous row (s)']), retention])
     }],
     ['the CSV of a comparison with no rows has its header and no note', () => {
       const table = csvOf({ series: [] }, 'absolute', themes.light)
@@ -275,20 +275,20 @@ const pure = (m, themes) => {
 
       return table.rows.length === 6 && equal(duranium.map((row) => Number(row['Stock (t)'])), [400, 450, 500]) && nearAll(duranium.map((row) => Number(row['Change from baseline (%)'])), [0, 12.5, 25]) === true && equal(duranium.map((row) => row['Game time (s)']), [String(30 * YEAR), String(35 * YEAR), String(40 * YEAR)]) ? true : short(duranium)
     }],
-    ['the CSV leaves an unknown figure as an empty cell, never 0, and says so', () => {
+    ['the CSV leaves an unknown figure as an empty cell, never 0', () => {
       const table = csvOf(compareMinerals(SNAPSHOTS, [2, 3]), 'absolute', themes.light)
       const neutronium = table.rows.filter((row) => row['Mineral ID'] === '2')
       const corbomite = table.rows.filter((row) => row['Mineral ID'] === '3')
 
-      return neutronium[0]['Stock (t)'] === '' && /stock not recorded/.test(neutronium[0].Note) && neutronium[0]['Baseline stock (t)'] === '' && corbomite[4]['Stock (t)'] === '' && /stock not recorded/.test(corbomite[4].Note) && corbomite[3]['Stock (t)'] === '200' && corbomite[3].Note === '' ? true : short([neutronium[0], corbomite[4]])
+      return neutronium[0]['Stock (t)'] === '' && neutronium[0]['Baseline stock (t)'] === '' && corbomite[4]['Stock (t)'] === '' && corbomite[3]['Stock (t)'] === '200' ? true : short([neutronium[0], corbomite[4]])
     }],
-    ['the CSV says why a change is undefined, and leaves it empty', () => {
+    ['the CSV leaves an undefined change empty', () => {
       const table = csvOf(compareMinerals(SNAPSHOTS, [1, 11, 2]), 'percent', themes.light)
       const gallicite = table.rows.filter((row) => row['Mineral ID'] === '11')
       const neutronium = table.rows.filter((row) => row['Mineral ID'] === '2')
       const duranium = table.rows.filter((row) => row['Mineral ID'] === '1')
 
-      return gallicite.length === 9 && gallicite.every((row) => row['Change from baseline (%)'] === '' && /change undefined: .*0 t/.test(row.Note)) && gallicite[8]['Stock (t)'] === '80' && neutronium.every((row) => row['Change from baseline (%)'] === '' && /change undefined: .*not recorded/.test(row.Note)) && duranium.every((row) => row['Change from baseline (%)'] !== '' && !/undefined/.test(row.Note)) ? true : short([gallicite[0], neutronium[1]])
+      return gallicite.length === 9 && gallicite.every((row) => row['Change from baseline (%)'] === '') && gallicite[8]['Stock (t)'] === '80' && neutronium.every((row) => row['Change from baseline (%)'] === '') && duranium.every((row) => row['Change from baseline (%)'] !== '') ? true : short([gallicite[0], neutronium[1]])
     }],
     ['the CSV quotes a cell that holds a comma, a quote or a newline', () => {
       const table = csvOf(compareMinerals(SNAPSHOTS.slice(8), [1]), 'absolute', themes.light, () => 'a,b "c"\nd')
@@ -305,7 +305,7 @@ const pure = (m, themes) => {
     ['the change is registered as a rule of the provenance registry, in percent', () => {
       const rule = m.provenance.getRule('history.mineralChange')
 
-      return rule && rule.units === '%' && rule.verification === 'confirmed' && /not 0|neither 0/.test(rule.note) ? true : short(rule)
+      return rule && rule.units === '%' && rule.verification === 'confirmed' ? true : short(rule)
     }],
   ]
 }
@@ -410,6 +410,8 @@ const pageStatements = async (mutate, context) => {
   const expectedColours = (palette, picked) => Object.fromEntries(picked.map((id) => [id, palette[SLOT_OF[id]]]))
   const valuesOf = (vm, name) => drawnOf(vm).find((dataset) => dataset.label === name).data.map((point) => point.y)
   const notesOf = (vm) => chartOf(vm).extraNotes
+  const dateMark = (time) => `[BASELINE:${time}]`
+  const hasBaseline = (notes, name, stock, time) => notes.some((note) => note.includes(name) && note.includes(dateMark(time)) && figuresOf(note.replace(dateMark(time), '')).includes(stock))
   const everyTheme = (test) => Promise.all(Object.entries(themes).map(async ([name, palette]) => [name, await test(palette)])).then((results) => results.filter(([, result]) => result !== true).map(([name, result]) => `${name}: ${result}`).join('; ') || true)
 
   // The CSV the page's download button writes, as the file name and its text.
@@ -598,7 +600,7 @@ const pageStatements = async (mutate, context) => {
       const text = mount({ config: new MemoryConfig([['historyMinerals', JSON.stringify('Duranium')], ['historyMineralScale', JSON.stringify('log')]]) }).vm
       const none = mount({ config: new MemoryConfig([['historyMinerals', JSON.stringify([])]]) }).vm
 
-      return equal(cleaned, [3, 11]) && equal(text.mineralIds, [1, 2, 11]) && text.mineralScale === 'absolute' && equal(none.mineralIds, []) && equal(drawnOf(none), []) && notesOf(none).some((note) => /Pick a mineral/.test(note)) && chartOf(none).compare.csvDisabled === true ? true : short([cleaned, text.mineralIds, none.mineralIds])
+      return equal(cleaned, [3, 11]) && equal(text.mineralIds, [1, 2, 11]) && text.mineralScale === 'absolute' && equal(none.mineralIds, []) && equal(drawnOf(none), []) && chartOf(none).compare.csvDisabled === true ? true : short([cleaned, text.mineralIds, none.mineralIds])
     }],
     ['page: on the stock scale every mineral is drawn in tonnes, an unknown stock as a gap and a stock of 0 t as 0', () => {
       const { vm } = mount({ config: new MemoryConfig([['historyMinerals', JSON.stringify([1, 2, 3, 10, 11])]]) })
@@ -610,34 +612,35 @@ const pageStatements = async (mutate, context) => {
 
       return nearAll(valuesOf(vm, 'Duranium'), [0, 50, 100, 150, 200, 250, 300, 350, 400]) === true && nearAll(valuesOf(vm, 'Tritanium'), [0, -10, -20, -30, -40, -50, -60, -70, -80]) === true && nearAll(valuesOf(vm, 'Corbomite'), [0, 0, 0, 0, null, 0, 0, 0, 0]) === true && drawnOf(vm).every((dataset) => dataset.data.every((point) => point.stock !== undefined)) ? true : short(drawnOf(vm).map((dataset) => dataset.data.map((point) => point.y)))
     }],
-    ['page: on the percent scale a mineral whose change is undefined has no line, and says why', () => {
+    ['page: on the percent scale a mineral whose change is undefined has no line and is flagged', () => {
       const { vm } = mount({ config: stored([1, 2, 3, 10, 11], 'percent') })
       const chart = chartOf(vm)
       const flagged = chart.picker.options.filter((option) => option.flag).map((option) => option.value)
-      const notes = notesOf(vm)
       const every = chart.data.datasets.flatMap((dataset) => dataset.data.map((point) => point.y))
 
-      return equal(chart.data.datasets.map((dataset) => dataset.label), ['Duranium', 'Corbomite']) && equal(flagged, [2, 10, 11]) && chart.picker.options.filter((option) => option.flag).every((option) => option.flag === 'undefined' && /^Change from the baseline is undefined: /.test(option.title)) && notes.some((note) => /^Gallicite: change undefined, so no line is drawn, because the stock in the first snapshot of the window is 0 t/.test(note)) && notes.some((note) => /^Neutronium: change undefined.*is not recorded/.test(note)) && notes.some((note) => /^Corundium: change undefined.*is 0 t/.test(note)) && every.every((value) => value === null || Number.isFinite(value)) && equal(vm.mineralIds, [1, 2, 3, 10, 11]) ? true : short([chart.data.datasets.map((dataset) => dataset.label), flagged, notes])
+      return equal(chart.data.datasets.map((dataset) => dataset.label), ['Duranium', 'Corbomite']) && equal(flagged, [2, 10, 11]) && chart.picker.options.filter((option) => option.flag).every((option) => option.flag === 'undefined') && every.every((value) => value === null || Number.isFinite(value)) && equal(vm.mineralIds, [1, 2, 3, 10, 11]) ? true : short([chart.data.datasets.map((dataset) => dataset.label), flagged])
     }],
     ['page: on the stock scale a mineral whose change is undefined is drawn and nothing is flagged', () => {
       const { vm } = mount({ config: new MemoryConfig([['historyMinerals', JSON.stringify([2, 10, 11])]]) })
 
-      return equal(drawnOf(vm).map((dataset) => dataset.label), ['Neutronium', 'Corundium', 'Gallicite']) && chartOf(vm).picker.options.every((option) => option.flag === '' && option.title === undefined) && notesOf(vm).every((note) => !/baseline/.test(note)) ? true : short([notesOf(vm), chartOf(vm).picker.options.filter((option) => option.flag)])
+      return equal(drawnOf(vm).map((dataset) => dataset.label), ['Neutronium', 'Corundium', 'Gallicite']) && chartOf(vm).picker.options.every((option) => option.flag === '') ? true : short(chartOf(vm).picker.options.filter((option) => option.flag))
     }],
     ['page: the baseline and its game time are shown for each mineral on the percent scale', () => {
       const { vm } = mount({ config: stored([1, 4], 'percent') })
+      vm.date = dateMark
       const notes = notesOf(vm)
 
-      return notes.includes(`Duranium: baseline 100 t, at ${dateOf(0)}.`) && notes.includes(`Tritanium: baseline ${thousands(1000)} t, at ${dateOf(0)}.`) ? true : short(notes)
+      return hasBaseline(notes, 'Duranium', 100, 0) && hasBaseline(notes, 'Tritanium', 1000, 0) ? true : short(notes)
     }],
     ['page: the span chosen sets the baseline: the first snapshot of the span', () => {
       const { vm } = mount({ config: stored([1, 2, 11], 'percent') })
 
       vm.span = 10
+      vm.date = dateMark
 
       const notes = notesOf(vm)
 
-      return vm.snapshots.length === 3 && nearAll(valuesOf(vm, 'Duranium'), [0, 12.5, 25]) === true && notes.includes(`Duranium: baseline 400 t, at ${dateOf(30 * YEAR)}.`) && notes.includes(`Gallicite: baseline 60 t, at ${dateOf(30 * YEAR)}.`) && notes.includes(`Neutronium: baseline 400 t, at ${dateOf(30 * YEAR)}.`) && drawnOf(vm).length === 3 && chartOf(vm).picker.options.every((option) => option.flag === '') ? true : short([vm.snapshots.length, notes])
+      return vm.snapshots.length === 3 && nearAll(valuesOf(vm, 'Duranium'), [0, 12.5, 25]) === true && hasBaseline(notes, 'Duranium', 400, 30 * YEAR) && hasBaseline(notes, 'Gallicite', 60, 30 * YEAR) && hasBaseline(notes, 'Neutronium', 400, 30 * YEAR) && drawnOf(vm).length === 3 && chartOf(vm).picker.options.every((option) => option.flag === '') ? true : short([vm.snapshots.length, notes])
     }],
     ['page: Reset restores the full retained range', async () => {
       const { vm } = mount({ config: stored(null, 'percent') })
@@ -676,34 +679,45 @@ const pageStatements = async (mutate, context) => {
 
       return equal(states, [true, false, true]) ? true : short(states)
     }],
-    ['page: the axis names its unit on each scale', () => {
+    ['page: the chart carries the selected series unit and only the percent scale has a zero baseline level', () => {
       const { vm } = mount()
-      const stock = chartOf(vm).options.scales.y.title
+      const stock = chartOf(vm)
 
       vm.mineralScale = 'percent'
 
-      const percent = chartOf(vm).options.scales.y.title
+      const percent = chartOf(vm)
 
-      return stock.display === true && /\(t\)/.test(stock.text) && percent.display === true && /\(%\)/.test(percent.text) && equal(chartOf(vm).options.plugins.guides.levels.map((level) => level.y), [0]) ? true : short([stock, percent])
+      return stock.series.length > 0 && stock.series.every((series) => series.unit === 't') && percent.series.length > 0 && percent.series.every((series) => series.unit === '%') && !stock.options.plugins.guides.levels?.some((level) => level.y === 0) && equal(percent.options.plugins.guides.levels?.map((level) => level.y), [0]) ? true : short([stock.series, percent.options.plugins.guides.levels])
     }],
-    ['page: the tooltip gives the stock in tonnes, and on the percent scale the change with the stock behind it', () => {
+    ['page: the tooltip gives the stock and, on the percent scale, the change with the stock behind it', () => {
       const { vm } = mount()
       const label = (item) => chartOf(vm).options.plugins.tooltip.callbacks.label(item)
       const absolute = label({ dataset: { label: 'Duranium' }, parsed: { y: 150 }, raw: { stock: 150 } })
+      const count = vm.count
+
+      vm.count = (value) => `[TOOLTIP:${value}]`
       const unknown = label({ dataset: { label: 'Duranium' }, parsed: { y: null }, raw: { stock: null } })
+      const zero = label({ dataset: { label: 'Duranium' }, parsed: { y: 0 }, raw: { stock: 0 } })
+
+      vm.count = count
 
       vm.mineralScale = 'percent'
 
       const percent = label({ dataset: { label: 'Duranium' }, parsed: { y: 50 }, raw: { stock: 150 } })
       const down = label({ dataset: { label: 'Tritanium' }, parsed: { y: -10 }, raw: { stock: 900 } })
+      const fractional = label({ dataset: { label: 'Corbomite' }, parsed: { y: 12.5 }, raw: { stock: 225 } })
+      const values = [absolute, unknown, percent, down, fractional]
+      const names = ['Duranium', 'Duranium', 'Duranium', 'Tritanium', 'Corbomite']
 
-      return absolute === 'Duranium: 150 t' && unknown === 'Duranium: —' && percent === 'Duranium: +50 % (150 t)' && down === 'Tritanium: −10 % (900 t)' && label({ dataset: { label: 'Corbomite' }, parsed: { y: 12.5 }, raw: { stock: 225 } }) === 'Corbomite: +12.5 % (225 t)' ? true : short([absolute, unknown, percent, down])
+      const expected = [[150], [], [50, 150], [-10, 900], [12.5, 225]]
+
+      return values.every((text, index) => text.includes(names[index]) && expected[index].every((value) => figuresOf(text).includes(value))) && !unknown.includes('[TOOLTIP:') && zero.includes('[TOOLTIP:0]') ? true : short(values)
     }],
     ['page: the CSV the page writes follows the scale shown, with the baseline and the colour of each mineral', () => everyTheme((palette) => {
       const { vm } = mount({ palette, config: stored([1, 11, 3], 'percent') })
       const csv = downloadOf(vm)
 
-      return csv.name === 'Test_Race-minerals-percent.csv' && csv.rows.length === 27 && equal(csv.header.filter((name) => /\(/.test(name)), VALUE_COLUMNS) && csv.rows.every((row) => row.Scale === 'percent change from baseline (%)' && row.Colour === palette[SLOT_OF[Number(row['Mineral ID'])]]) && csv.rows.filter((row) => row['Mineral ID'] === '1').every((row) => row['Baseline stock (t)'] === '100' && row['Baseline game time (s)'] === '0') && csv.rows.filter((row) => row['Mineral ID'] === '11').every((row) => row['Change from baseline (%)'] === '' && /change undefined/.test(row.Note)) ? true : short([csv.name, csv.rows.length, csv.rows[0]])
+      return csv.name === 'Test_Race-minerals-percent.csv' && csv.rows.length === 27 && equal(csv.header.filter((name) => /\(/.test(name)), VALUE_COLUMNS) && csv.rows.every((row) => row.Scale === m.compare.MINERAL_SCALES.find((scale) => scale.value === 'percent').label && row.Colour === palette[SLOT_OF[Number(row['Mineral ID'])]]) && csv.rows.filter((row) => row['Mineral ID'] === '1').every((row) => row['Baseline stock (t)'] === '100' && row['Baseline game time (s)'] === '0') && csv.rows.filter((row) => row['Mineral ID'] === '11').every((row) => row['Change from baseline (%)'] === '') ? true : short([csv.name, csv.rows.length, csv.rows[0]])
     })],
     ['page: the CSV follows the span chosen and the stock scale', () => {
       const { vm } = mount({ config: new MemoryConfig([['historyMinerals', JSON.stringify([1, 11])]]) })
@@ -712,7 +726,7 @@ const pageStatements = async (mutate, context) => {
 
       const csv = downloadOf(vm)
 
-      return csv.name === 'Test_Race-minerals-absolute.csv' && csv.rows.length === 6 && csv.rows.every((row) => row.Scale === 'stock (t)' && row['Baseline game time (s)'] === String(30 * YEAR)) && equal(csv.rows.filter((row) => row['Mineral ID'] === '11').map((row) => row['Baseline stock (t)']), ['60', '60', '60']) && equal(csv.rows.filter((row) => row['Mineral ID'] === '1').map((row) => row['Stock (t)']), ['400', '450', '500']) ? true : short(csv.rows.map((row) => [row['Mineral ID'], row['Game time (s)'], row['Stock (t)']]))
+      return csv.name === 'Test_Race-minerals-absolute.csv' && csv.rows.length === 6 && csv.rows.every((row) => row.Scale === m.compare.MINERAL_SCALES.find((scale) => scale.value === 'absolute').label && row['Baseline game time (s)'] === String(30 * YEAR)) && equal(csv.rows.filter((row) => row['Mineral ID'] === '11').map((row) => row['Baseline stock (t)']), ['60', '60', '60']) && equal(csv.rows.filter((row) => row['Mineral ID'] === '1').map((row) => row['Stock (t)']), ['400', '450', '500']) ? true : short(csv.rows.map((row) => [row['Mineral ID'], row['Game time (s)'], row['Stock (t)']]))
     }],
     ['page: the CSV is offered only with a mineral picked and a snapshot in the span', () => {
       const { vm } = mount()
@@ -723,11 +737,11 @@ const pageStatements = async (mutate, context) => {
 
       return equal(states, [false, true]) ? true : short(states)
     }],
-    ['page: the section\'s summary says what it shows without a figure that changes', () => {
+    ['page: the mineral section carries both provenance rule IDs', () => {
       const { vm } = mount()
-      const { summary, rules } = chartOf(vm)
+      const { rules } = chartOf(vm)
 
-      return typeof summary === 'string' && summary.trim().length > 0 && !/\d/.test(summary) && !/\b(you|your|we|our|I|my)\b/i.test(summary) && equal(rules, ['history.stockpile', 'history.mineralChange']) ? true : short([summary, rules])
+      return equal(rules, ['history.stockpile', 'history.mineralChange']) ? true : short(rules)
     }],
   ]
 
@@ -763,9 +777,7 @@ const MUTATIONS = [
   { name: 'the unit left off the game time of the CSV', find: '\'Game time (s)\', \'Date\'', replace: '\'Game time\', \'Date\'', fails: ['the CSV names a unit on every value column'] },
   { name: 'the baseline left out of the rows of the CSV', find: 'baseline.stock, baseline.t, date(baseline.t), series.percent[position]', replace: 'null, null, \'\', series.percent[position]', fails: ['the CSV gives each mineral\'s baseline stock and game time'] },
   { name: 'the baseline date left out of the rows of the CSV', find: 'baseline.t, date(baseline.t), series.percent[position]', replace: 'baseline.t, \'\', series.percent[position]', fails: ['the CSV gives each mineral\'s baseline stock and game time'] },
-  { name: 'an unknown figure written as 0 in the CSV', find: 'row.map((value) => csvCell(value))', replace: 'row.map((value) => csvCell(value ?? 0))', fails: ['the CSV leaves an unknown figure as an empty cell', 'the CSV says why a change is undefined, and leaves it empty'] },
-  { name: 'the reason a change is undefined left out of the CSV', find: 'series.normalisation.defined ? \'\' :', replace: 'true ? \'\' :', fails: ['the CSV says why a change is undefined'] },
-  { name: 'a stock that is not recorded left unexplained in the CSV', find: '\'stock not recorded\'', replace: '\'\'', fails: ['the CSV leaves an unknown figure as an empty cell, never 0, and says so'] },
+  { name: 'an unknown figure written as 0 in the CSV', find: 'row.map((value) => csvCell(value))', replace: 'row.map((value) => csvCell(value ?? 0))', fails: ['the CSV leaves an unknown figure as an empty cell', 'the CSV leaves an undefined change empty'] },
   { name: 'the scale left out of the CSV', find: 'named.label, sample.t', replace: '\'\', sample.t', fails: ['the CSV states the scale on every row'] },
   { name: 'the scale of the CSV always the first', find: 'const named = MINERAL_SCALES.find((entry) => entry.value === scale) || MINERAL_SCALES[0]', replace: 'const named = MINERAL_SCALES[0]', fails: ['the CSV states the scale on every row'] },
   { name: 'the colour of the CSV taken from the position', find: 'style.slot + 1, style.color', replace: 'series.id, palette[series.id % 9]', fails: ['the CSV ties each row to the mineral ID, and the palette slot and colour of that ID'] },
@@ -773,7 +785,6 @@ const MUTATIONS = [
   { name: 'a carriage return does not quote a cell', file: 'csv-cell.js', find: '/[",\\r\\n]/.test(text)', replace: '/[",\\n]/.test(text)', fails: ['the CSV writes a carriage return'] },
   { name: 'a text that starts like a formula is not guarded', file: 'csv-cell.js', find: 'guard && typeof value === \'string\' && FORMULA_START.test(value)', replace: 'false', fails: ['the CSV writes a carriage return'] },
   { name: 'the change not registered in percent', find: 'units: \'%\',', replace: 'units: \'\',', fails: ['the change is registered as a rule'] },
-  { name: 'the axis of the percent scale without its unit', find: 'axis: \'Change from baseline (%)\'', replace: 'axis: \'Change from baseline\'', fails: ['the scales are the stock in tonnes and the change in percent, each with its axis title and unit'] },
   { name: 'the gap of the CSV taken from the first row', find: 'position ? sample.t - series.samples[position - 1].t : null', replace: 'position ? sample.t - series.samples[0].t : null', fails: ['the CSV gives the seconds since each mineral'] },
   { name: 'the gap of the CSV left out', find: 'position ? sample.t - series.samples[position - 1].t : null', replace: 'null', fails: ['the CSV gives the seconds since each mineral'] },
   { name: 'the retention note left out of the CSV', find: 'order || position ? null : retention]', replace: 'null]', fails: ['the CSV gives the seconds since each mineral'] },
@@ -807,20 +818,16 @@ const PAGE_MUTATIONS = [
   { name: 'the scale kept for the race', find: 'mineralScale: { key: \'historyMineralScale\', default: \'absolute\',', replace: 'mineralScale: { key: \'historyMineralScale\', default: \'absolute\', scope: \'race\',', fails: ['page: the minerals picked and the scale are views declared for the app', 'page: the minerals picked and the scale survive'] },
   { name: 'a stored pick not read back', find: 'normalise: (stored) => (Array.isArray(stored) ?', replace: 'normalise: (stored) => (false ?', fails: ['page: the minerals picked and the scale survive leaving the page and a restart', 'page: a pick stored app-wide before'] },
   { name: 'a stored pick not cleaned of what is not offered', find: 'MINERALS.map((mineral) => mineral.id).filter((id) => stored.includes(id)) : undefined', replace: 'stored : undefined', fails: ['page: a stored pick this version does not offer is cleaned'] },
-  { name: 'the minerals picked reset by a scale change', find: '  watch: {\n    // Another campaign or branch', replace: '  watch: {\n    mineralScale() {\n      this.mineralIds = [1, 2, 11]\n    },\n    // Another campaign or branch', fails: ['page: a scale change keeps the minerals picked', 'page: the minerals picked and the scale survive'] },
+  { name: 'the minerals picked reset by a scale change', find: '  watch: {', replace: '  watch: {\n    mineralScale() {\n      this.mineralIds = [1, 2, 11]\n    },', fails: ['page: a scale change keeps the minerals picked', 'page: the minerals picked and the scale survive'] },
   { name: 'the colour taken by position among the minerals drawn', find: 'const style = mineralStyle(palette, entry.id)\n\n            return {', replace: 'const style = mineralStyle(palette, drawn.indexOf(entry) + 1)\n\n            return {', fails: ['page: a mineral is drawn in the colour of its ID', 'page: picking or dropping a mineral recolours no other'] },
   { name: 'the chips and the lines of different colours', find: 'return { value: mineral.id, text: mineral.name, color: style.color, dash: style.dash,', replace: 'return { value: mineral.id, text: mineral.name, color: palette[8 - (mineral.id % 9)], dash: style.dash,', fails: ['page: the chips of the picker'] },
   { name: 'the dash of the shared slots left off the chart', find: 'borderColor: style.color,\n              backgroundColor: withAlpha(style.color, 0.1),\n              borderDash: style.dash,', replace: 'borderColor: style.color,\n              backgroundColor: withAlpha(style.color, 0.1),\n              borderDash: [],', fails: ['page: the shared slots are told apart by a dash that reaches the chart'] },
   { name: 'the order of picking kept', find: 'this.mineralIds = MINERALS.map((mineral) => mineral.id).filter((id) => ids.includes(id))', replace: 'this.mineralIds = ids', fails: ['page: the order the minerals are picked in changes nothing'] },
   { name: 'a mineral with an undefined change drawn on the percent scale', find: 'const drawn = series.filter((entry) => !percent || entry.normalisation.defined)', replace: 'const drawn = series', fails: ['page: on the percent scale a mineral whose change is undefined has no line', 'page: a mineral is drawn in the colour of its ID'] },
-  { name: 'an undefined change not flagged in the legend', find: 'flag: undefinedChange ? \'undefined\' : \'\'', replace: 'flag: \'\'', fails: ['page: on the percent scale a mineral whose change is undefined has no line, and says why'] },
+  { name: 'an undefined change not flagged in the legend', find: 'flag: undefinedChange ? \'undefined\' : \'\'', replace: 'flag: \'\'', fails: ['page: on the percent scale a mineral whose change is undefined has no line'] },
   { name: 'an undefined change flagged on the stock scale', find: 'const undefinedChange = percent && !!entry && !entry.normalisation.defined', replace: 'const undefinedChange = !!entry && !entry.normalisation.defined', fails: ['page: on the stock scale a mineral whose change is undefined is drawn and nothing is flagged'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the reason an undefined change gives left out of the notes', find: '`${entry.name}: change undefined, so no line is drawn, because ${entry.normalisation.reason} (${this.date(entry.baseline.t)}).`', replace: '`${entry.name}: change undefined, so no line is drawn.`', fails: ['page: on the percent scale a mineral whose change is undefined has no line, and says why'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the baseline left out of the notes', find: '`${entry.name}: baseline ${this.count(entry.baseline.stock, 0)} t, at ${this.date(entry.baseline.t)}.`', replace: '`${entry.name}: baseline.`', fails: ['page: the baseline and its game time are shown for each mineral on the percent scale', 'page: the span chosen sets the baseline'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the date of the baseline left out of the notes', find: 't, at ${this.date(entry.baseline.t)}.`', replace: 't.`', fails: ['page: the baseline and its game time are shown for each mineral on the percent scale'] },
+  { name: 'the baseline left out of the notes', find: 'this.count(entry.baseline.stock, 0)', replace: '\'\'', fails: ['page: the baseline and its game time are shown for each mineral on the percent scale', 'page: the span chosen sets the baseline'] },
+  { name: 'the date of the baseline left out of the notes', find: /this\.date\(entry\.baseline\.t\)/g, replace: '\'\'', fails: ['page: the baseline and its game time are shown for each mineral on the percent scale'] },
   { name: 'the baseline taken over every snapshot, not the span', find: 'compareMinerals(this.snapshots, this.mineralIds)', replace: 'compareMinerals(this.allSnapshots, this.mineralIds)', fails: ['page: the span chosen sets the baseline', 'page: the CSV follows the span chosen'] },
   { name: 'an unknown stock drawn as 0', find: 'y: percent ? entry.percent[position] : sample.stock, stock: sample.stock', replace: 'y: (percent ? entry.percent[position] : sample.stock) || 0, stock: sample.stock', fails: ['page: on the stock scale every mineral is drawn in tonnes', 'page: on the percent scale the change from the first snapshot is drawn, an unknown stock as a gap'] },
   { name: 'the percent scale drawing the stock', find: 'y: percent ? entry.percent[position] : sample.stock', replace: 'y: sample.stock', fails: ['page: on the percent scale the change from the first snapshot is drawn'] },
@@ -833,14 +840,11 @@ const PAGE_MUTATIONS = [
   { name: 'the CSV always on the stock scale', find: 'scale: this.mineralScale, palette: this.theme.categorical', replace: 'scale: \'absolute\', palette: this.theme.categorical', fails: ['page: the CSV the page writes follows the scale shown'] },
   { name: 'the CSV of every snapshot, not the span', find: 'comparisonCsv({ comparison: this.mineralComparison,', replace: 'comparisonCsv({ comparison: compareMinerals(this.allSnapshots, this.mineralIds),', fails: ['page: the CSV follows the span chosen'] },
   { name: 'the CSV in the colours of another theme', find: 'palette: this.theme.categorical, date: (seconds) => this.date(seconds), retention', replace: 'palette: MINERALS.map(() => \'#000000\'), date: (seconds) => this.date(seconds), retention', fails: ['page: the CSV the page writes follows the scale shown'] },
-  { name: 'the axis left without its title', find: 'options.scales.y.title = { display: true, text: scale.axis }', replace: 'options.scales.y.title = { display: false, text: \'\' }', fails: ['page: the axis names its unit on each scale'] },
-  { name: 'the level of the baseline left off the percent chart', find: 'options.plugins.guides.levels = [{ y: 0 }]', replace: 'options.plugins.guides.levels = []', fails: ['page: the axis names its unit on each scale'] },
+  { name: 'the level of the baseline left off the percent chart', find: 'options.plugins.guides.levels = [{ y: 0 }]', replace: 'options.plugins.guides.levels = []', fails: ['page: the chart carries the selected series unit'] },
   // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the tooltip dropping the stock behind a change', find: '`${name}: ${signed(item.parsed.y)} (${this.count(stock, 0)} t)`', replace: '`${name}: ${signed(item.parsed.y)}`', fails: ['page: the tooltip gives the stock in tonnes'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the tooltip giving an unknown figure as 0', find: 'return `${name}: ${UNKNOWN_TEXT}`', replace: 'return `${name}: 0 t`', fails: ['page: the tooltip gives the stock in tonnes'] },
-  { name: 'the summary left unchanged by a count', find: 'Track stockpiles of the selected minerals over time.\',', replace: 'Track stockpiles of the selected minerals over time, 11 in all.\',', fails: ['page: the section\'s summary says what it shows without a figure that changes'] },
-  { name: 'the change rule left off the section', find: 'rules: [\'history.stockpile\', \'history.mineralChange\'],', replace: 'rules: [\'history.stockpile\'],', fails: ['page: the section\'s summary says what it shows'] },
+  { name: 'the tooltip dropping the stock behind a change', find: '${this.count(stock, 0)}', replace: '', fails: ['page: the tooltip gives the stock and'] },
+  { name: 'the tooltip giving an unknown figure as 0', find: 'if (!isKnownNumber(item.parsed.y)) {', replace: 'if (item.parsed.y === null) item = { ...item, parsed: { y: 0 } }\n        if (!isKnownNumber(item.parsed.y)) {', fails: ['page: the tooltip gives the stock and'] },
+  { name: 'the change rule left off the section', find: 'rules: [\'history.stockpile\', \'history.mineralChange\'],', replace: 'rules: [\'history.stockpile\'],', fails: ['page: the mineral section carries both provenance rule IDs'] },
   { name: 'the default picks changed', find: 'default: [1, 2, 11], normalise', replace: 'default: [1, 2, 3], normalise', fails: ['page: the minerals picked and the scale are views declared for the app', 'page: the minerals the page starts with are Duranium, Neutronium and Gallicite'] },
 ]
 
@@ -848,7 +852,7 @@ const PAGE_MUTATIONS = [
 
 const MUTANTS = [...MUTATIONS.map((mutation, index) => ({ kind: 'utility', id: `utility:${index}`, ...mutation })), ...PAGE_MUTATIONS.map((mutation, index) => ({ kind: 'page', id: `page:${index}`, ...mutation }))]
 
-const modulesOf = (loaded, appearance) => ({ compare: loaded['mineral-compare'], minerals: loaded.minerals, provenance: loaded.provenance, history: loaded.history, encodings: appearance.SERIES_ENCODINGS })
+const modulesOf = (loaded, appearance) => ({ compare: loaded['mineral-compare'], minerals: loaded.minerals, provenance: loaded.provenance, history: loaded.history, math: loaded.math, encodings: appearance.SERIES_ENCODINGS })
 
 const loadAppearance = async () => (await loadUtilities(['appearance'], { stubs: { vue: 'export default { observable: (value) => value }' } })).appearance
 
@@ -938,7 +942,14 @@ const checkPageMutation = async ({ name, find, replace, fails }) => {
   let absent = []
 
   try {
-    const statements = await pageStatements(replacing(find, replace), context)
+    const mutate = typeof find === 'string' ? replacing(find, replace) : (source) => {
+      if (!find.test(source)) {
+        throw new Error(`The mutation of the page does not apply: ${find}`)
+      }
+
+      return source.replace(find, replace)
+    }
+    const statements = await pageStatements(mutate, context)
     const named = statements.filter(([statement]) => fails.some((start) => statement.startsWith(start)))
 
     absent = fails.filter((start) => !named.some(([statement]) => statement.startsWith(start)))

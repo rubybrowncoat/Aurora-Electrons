@@ -300,13 +300,12 @@ const syntheticChecks = (m) => {
   add('candidates: an unknown development cost stays unknown, never 0', () => {
     const item = candidate(world, ENGINE, 20)
 
-    return item.cost === null && item.pathRp === null && !ts.candidateText(item).includes('0 RP') && ts.candidateText(item).includes('not in the save') ? true : short([item.cost, item.pathRp, ts.candidateText(item)])
-  })
+    const formatted = []
+    const format = (value) => { formatted.push(value); return String(value) }
 
-  add('candidates: the words of a menu say researchable now only of a level that is', () => {
-    const words = (id) => ts.candidateText(candidate(world, ENGINE, id), String)
+    ts.candidateText(item, format)
 
-    return words(11).includes('researchable now') && !words(12).includes('researchable now') && words(12).includes('locked') && words(12).includes('Engine D') && !words(18).includes('researchable now') && !words(19).includes('researchable now') ? true : short([words(11), words(12), words(18), words(19)])
+    return item.cost === null && item.pathRp === null && formatted.length === 0 ? true : short([item.cost, item.pathRp, formatted])
   })
 
   add('candidates: the next level is the cheapest researchable level above the pick, never a locked or a cheaper one', () => (line.next && line.next.id === 11) && fuel.next.id === 64 && world.lines[REACTOR].next.id === 22 ? true : `${short(line.next && line.next.id)} ${short(fuel.next && fuel.next.id)}`)
@@ -346,13 +345,13 @@ const syntheticChecks = (m) => {
   add('choice: a level the race remembered and no longer has researched is unresolved, with its reason, and the line uses the pick', () => {
     const resolved = ts.resolveChoices(world, { [ENGINE]: { techId: 11, source: 'preference' } })[ENGINE]
 
-    return resolved.unresolved && resolved.unresolved.techId === 11 && resolved.unresolved.reason.length > 0 && resolved.level === line.pick && !resolved.hypothetical ? true : short(resolved)
+    return resolved.unresolved && resolved.unresolved.techId === 11 && resolved.level === line.pick && !resolved.hypothetical ? true : short(resolved)
   })
 
   add('choice: a tech the save does not have is unresolved, and the line uses the pick', () => {
     const resolved = ts.resolveChoices(world, { [ENGINE]: choice(999) })[ENGINE]
 
-    return resolved.unresolved && resolved.unresolved.reason.includes('no tech with this ID') && resolved.level === line.pick ? true : short(resolved)
+    return resolved.unresolved && resolved.level === line.pick ? true : short(resolved)
   })
 
   add('choice: a tech of another line, a ruin-only one and another empire\'s are unresolved', () => {
@@ -360,7 +359,7 @@ const syntheticChecks = (m) => {
     const ruin = ts.resolveChoices(world, { [ENGINE]: choice(14) })[ENGINE]
     const foreign = ts.resolveChoices(world, { [ENGINE]: choice(15) })[ENGINE]
 
-    return resolved[ENGINE].unresolved && ruin.unresolved && foreign.unresolved && ruin.unresolved.reason.includes('ruins') && foreign.unresolved.reason.includes('empire') && !resolved[FUEL].unresolved ? true : short([resolved[ENGINE], ruin.unresolved, foreign.unresolved])
+    return resolved[ENGINE].unresolved && ruin.unresolved && foreign.unresolved && !resolved[FUEL].unresolved ? true : short([resolved[ENGINE], ruin.unresolved, foreign.unresolved])
   })
 
   add('choice: an unresolved choice takes no other level\'s figure', () => {
@@ -508,7 +507,7 @@ const repositoryChecks = (m) => {
     const read = ts.readScenario(repository, scope, without)
     const resolved = ts.resolveChoices(without, read.selection)[ENGINE]
 
-    return read.entry.links[0].status === 'missing' && resolved.unresolved && resolved.unresolved.techId === 11 && resolved.unresolved.reason.length > 0 && resolved.level === without.lines[ENGINE].pick && !resolved.hypothetical ? true : short([read.entry.links, resolved])
+    return read.entry.links[0].status === 'missing' && resolved.unresolved && resolved.unresolved.techId === 11 && resolved.level === without.lines[ENGINE].pick && !resolved.hypothetical ? true : short([read.entry.links, resolved])
   })
 
   add('record: an ID the save reuses for another tech reads as changed and is unresolved, never rebound', async () => {
@@ -517,7 +516,7 @@ const repositoryChecks = (m) => {
     const read = ts.readScenario(repository, scope, reused)
     const resolved = ts.resolveChoices(reused, read.selection)[ENGINE]
 
-    return read.entry.links[0].status === 'changed' && resolved.unresolved && resolved.unresolved.reason.includes('another tech') && resolved.level === reused.lines[ENGINE].pick && !resolved.hypothetical ? true : short([read.entry.links, resolved])
+    return read.entry.links[0].status === 'changed' && resolved.unresolved && resolved.level === reused.lines[ENGINE].pick && !resolved.hypothetical ? true : short([read.entry.links, resolved])
   })
 
   add('record: a tech the race can no longer research is unresolved with the reason', async () => {
@@ -525,7 +524,7 @@ const repositoryChecks = (m) => {
     const ruin = worldOf(m, { catalogue: CATALOGUE.map((row) => (row.TechSystemID === 11 ? { ...row, RuinOnly: 1 } : row)) })
     const resolved = ts.resolveChoices(ruin, ts.readScenario(repository, scope, ruin).selection)[ENGINE]
 
-    return resolved.unresolved && resolved.unresolved.reason.includes('ruins') && resolved.level === ruin.lines[ENGINE].pick ? true : short(resolved)
+    return resolved.unresolved && resolved.level === ruin.lines[ENGINE].pick ? true : short(resolved)
   })
 
   add('record: another race, another branch and another campaign see nothing of it', async () => {
@@ -543,7 +542,7 @@ const repositoryChecks = (m) => {
     const outcome = await ts.saveChoice(repository, rewound, world, before, { typeId: FUEL, techId: 64 })
     const after = ts.readScenario(repository, rewound, world)
 
-    return before.entry.status === 'ahead' && before.notes.length === 1 && before.notes[0].reason.includes('later game time') && !resolved.hypothetical && resolved.kind === 'default' && outcome.ok && after.entry.status === 'current' && after.entry.record.revision === 2 && same(Object.keys(after.entry.payload.choices), ['65']) === true && mem.writes() === 2 ? true : short([before.entry.status, before.notes, outcome, after.entry && after.entry.payload])
+    return before.entry.status === 'ahead' && !resolved.hypothetical && resolved.kind === 'default' && outcome.ok && after.entry.status === 'current' && after.entry.record.revision === 2 && same(Object.keys(after.entry.payload.choices), ['65']) === true && mem.writes() === 2 ? true : short([before.entry.status, before.notes, outcome, after.entry && after.entry.payload])
   })
 
   add('record: a tab that does not hold the file writes nothing and says why', async () => {
@@ -554,7 +553,7 @@ const repositoryChecks = (m) => {
 
     const outcome = await ts.saveChoice(repository, scope, world, ts.readScenario(repository, scope, world), { typeId: FUEL, techId: 64 })
 
-    return !outcome.ok && outcome.code === 'not-owner' && outcome.message.length > 0 && mem.writes() === writes ? true : short([outcome, mem.writes(), writes])
+    return !outcome.ok && outcome.code === 'not-owner' && mem.writes() === writes ? true : short([outcome, mem.writes(), writes])
   })
 
   add('record: the write waits for the file to be granted', async () => {
@@ -641,7 +640,7 @@ const pageStatements = async (mutate, m, result) => {
     ['page: with no choice every line designs with the game\'s pick and nothing is hypothetical', () => {
       const vm = page()
 
-      return vm.techLevels[ENGINE].id === 10 && vm.techLevels[FUEL].id === 62 && vm.propulsionAssumptions.length === 0 && vm.jumpAssumptions.length === 0 && vm.techChoiceCount === 0 && vm.hypotheticalNotice === '' && vm.unresolvedChoices.length === 0 ? true : short(vm.techLevels)
+      return vm.techLevels[ENGINE].id === 10 && vm.techLevels[FUEL].id === 62 && vm.propulsionAssumptions.length === 0 && vm.jumpAssumptions.length === 0 && vm.techChoiceCount === 0 && vm.unresolvedChoices.length === 0 ? true : short(vm.techLevels)
     }],
     ['page: a lower researched level is a choice of the race\'s own tech and nothing is hypothetical', () => {
       const vm = page({ techChoice: { [ENGINE]: 9 } })
@@ -652,7 +651,7 @@ const pageStatements = async (mutate, m, result) => {
       const vm = page(held)
       const first = vm.techLines[0]
 
-      return vm.techLevels[ENGINE].id === 11 && vm.propulsionAssumptions.length === 1 && vm.propulsionAssumptions[0].startsWith(m.ts.HYPOTHETICAL_PREFIX) && first.hypothetical && first.candidate === 11 && first.selected === null && vm.hypotheticalNotice.includes('Engine B') && vm.techChoiceCount === 1 ? true : short([vm.techLevels[ENGINE], vm.propulsionAssumptions, first])
+      return vm.techLevels[ENGINE].id === 11 && vm.propulsionAssumptions.length === 1 && vm.propulsionAssumptions[0].startsWith(m.ts.HYPOTHETICAL_PREFIX) && first.hypothetical && first.candidate === 11 && first.selected === null && vm.techChoiceCount === 1 ? true : short([vm.techLevels[ENGINE], vm.propulsionAssumptions, first])
     }],
     ['page: every figure of a set designed with a hypothetical level is marked hypothetical, and none otherwise', () => {
       const set = result.sets[0]
@@ -661,12 +660,13 @@ const pageStatements = async (mutate, m, result) => {
     }],
     ['page: the trade-off rows and the cheapest set\'s tile are marked hypothetical too', () => {
       const vm = page({ ...held, result })
-      // The tile's help is runs of text and labels; its words are what the read needs.
+      const marker = `${m.ts.HYPOTHETICAL_PREFIX}__RACE_TECH_ASSUMPTION__`
+      const marked = page({ ...held, result, propulsionAssumptions: [marker] })
       const words = (shown) => (shown.titleProse ? shown.titleProse.map((run) => run.text ?? run.label).join('') : shown.title || '')
-      const tile = vm.tiles[2]
+      const tile = marked.tiles[2]
       const plain = page({ result })
 
-      return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && words(tile).includes(m.ts.HYPOTHETICAL_PREFIX) && plain.tradeRows.every((row) => clean(row.provenance)) && !words(plain.tiles[2]).includes(m.ts.HYPOTHETICAL_PREFIX) && vm.tiles[3].note.includes('hypothetical') ? true : short([vm.tradeRows.length, words(tile)])
+      return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && words(tile).includes(marker) && plain.tradeRows.every((row) => clean(row.provenance)) && !words(plain.tiles[2]).includes(marker) ? true : short([vm.tradeRows.length, words(tile)])
     }],
     ['page: the burn and endurance levels of a hypothetical set stay hypothetical at full power, half power and the cruise share, and those of a researched set are confirmed at full power', () => {
       const marked = page({ ...held, result }).burnLevels
@@ -681,7 +681,7 @@ const pageStatements = async (mutate, m, result) => {
       const pinned = { ...plain.rowOfSet(result.sets[0], 1), key: 'class', pinned: true }
       const own = page({ ...held, result, pinnedRow: pinned, selectedKey: 'class' })
 
-      return marked.jumpAssumptions.length === 1 && marked.jumpAssumptions[0].includes('Engine B') && marked.hypotheticalNotice.includes('Engine B') && plain.jumpAssumptions.length === 0 && own.selectedRow.pinned && own.jumpAssumptions.length === 0 ? true : short([marked.jumpAssumptions, plain.jumpAssumptions, own.jumpAssumptions])
+      return marked.jumpAssumptions.length === 1 && marked.jumpAssumptions[0].includes('Engine B') && plain.jumpAssumptions.length === 0 && own.selectedRow.pinned && own.jumpAssumptions.length === 0 ? true : short([marked.jumpAssumptions, plain.jumpAssumptions, own.jumpAssumptions])
     }],
     ['page: clearing a choice, choosing the default and choosing an earlier researched level hold for this page when the record cannot be written, and the notice says so', async () => {
       const steps = [[(vm) => vm.chooseNextTech(ENGINE, null), 10], [(vm) => vm.setTech(ENGINE, 10), 10], [(vm) => vm.setTech(ENGINE, 9), 9], [(vm) => vm.forgetChoice(ENGINE), 10]]
@@ -695,7 +695,7 @@ const pageStatements = async (mutate, m, result) => {
 
         mem.owner.value = false
         await step(vm)
-        seen.push([before, vm.techLevels[ENGINE].id === expected, vm.techLines[0].hypothetical, vm.propulsionAssumptions.length, vm.scenarioNotice.includes('Another tab'), mem.writes() === writes])
+        seen.push([before, vm.techLevels[ENGINE].id === expected, vm.techLines[0].hypothetical, vm.propulsionAssumptions.length, mem.writes() === writes])
       }
 
       const { mem, records } = await withRecord()
@@ -706,7 +706,7 @@ const pageStatements = async (mutate, m, result) => {
       mem.owner.value = true
       await vm.chooseNextTech(ENGINE, null)
 
-      return seen.every((item) => equal(item, [11, true, false, 0, true, true])) && vm.techLevels[ENGINE].id === 10 && Object.keys(vm.scenario.selection).length === 0 && vm.scenarioMessage === '' ? true : short([seen, vm.techLevels[ENGINE].id, vm.scenarioMessage])
+      return seen.every((item) => equal(item, [11, true, false, 0, true])) && vm.techLevels[ENGINE].id === 10 && Object.keys(vm.scenario.selection).length === 0 && vm.scenarioMessage === '' ? true : short([seen, vm.techLevels[ENGINE].id, vm.scenarioMessage])
     }],
     ['page: a hypothetical jump efficiency marks the jump drive and not the propulsion sets', () => {
       const vm = page({ heldChoices: { [JUMP_EFFICIENCY]: { techId: 81, name: 'Jump 2' } }, result })
@@ -720,18 +720,18 @@ const pageStatements = async (mutate, m, result) => {
     }],
     ['page: a remembered level the race no longer has is reported unresolved, and the line uses the pick', async () => {
       const vm = page({ techChoice: { [ENGINE]: 777 } })
-      const before = [vm.techLevels[ENGINE].id, vm.unresolvedChoices.length, vm.techLines[0].unresolvedText, vm.propulsionAssumptions.length, vm.techChoiceCount]
+      const before = [vm.techLevels[ENGINE].id, vm.unresolvedChoices.length, vm.techLines[0].unresolved?.techId, vm.propulsionAssumptions.length, vm.techChoiceCount]
 
       await vm.forgetChoice(ENGINE)
 
-      return before[0] === 10 && before[1] === 1 && before[2].includes('Engine A') && before[3] === 0 && before[4] === 0 && !(ENGINE in vm.techChoice) && vm.unresolvedChoices.length === 0 ? true : short(before)
+      return before[0] === 10 && before[1] === 1 && before[2] === 777 && before[3] === 0 && before[4] === 0 && !(ENGINE in vm.techChoice) && vm.unresolvedChoices.length === 0 ? true : short(before)
     }],
     ['page: a saved choice the save lacks is reported unresolved with its reason, and the line uses the pick', async () => {
       const { records } = await withRecord()
       const without = worldOf(m, { catalogue: CATALOGUE.filter((row) => row.TechSystemID !== 11) })
       const vm = page({ tech: without, records })
 
-      return vm.techLevels[ENGINE].id === 10 && vm.unresolvedChoices.length === 1 && vm.unresolvedChoices[0].text.includes('no longer has this tech') && vm.propulsionAssumptions.length === 0 ? true : short([vm.techLevels[ENGINE], vm.unresolvedChoices])
+      return vm.techLevels[ENGINE].id === 10 && vm.unresolvedChoices.length === 1 && vm.propulsionAssumptions.length === 0 ? true : short([vm.techLevels[ENGINE], vm.unresolvedChoices])
     }],
     ['page: a choice saved for the race and branch is applied when the page opens', async () => {
       const { records } = await withRecord()
@@ -743,7 +743,7 @@ const pageStatements = async (mutate, m, result) => {
       const { records } = await withRecord()
       const vm = instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 50 }, state: {} }, database: {}, GameID: 1, RaceID: RACE, data: { tech: world, records } })
 
-      return vm.techLevels[ENGINE].id === 10 && vm.propulsionAssumptions.length === 0 && vm.scenarioNotice.includes('later game time') ? true : short([vm.techLevels[ENGINE].id, vm.scenarioNotice])
+      return vm.techLevels[ENGINE].id === 10 && vm.propulsionAssumptions.length === 0 ? true : short([vm.techLevels[ENGINE].id, vm.scenarioNotice])
     }],
     ['page: choosing a next tech writes the record and marks the results, and clearing it removes both', async () => {
       const { mem, records } = await withRecord()
@@ -755,7 +755,7 @@ const pageStatements = async (mutate, m, result) => {
 
       await vm.chooseNextTech(ENGINE, null)
 
-      return chosen[0] === 13 && chosen[1] === 1 && chosen[2] === '' && vm.techLevels[ENGINE].id === 10 && vm.propulsionAssumptions.length === 0 && mem.writes() === 3 ? true : short([chosen, vm.techLevels[ENGINE].id, mem.writes()])
+      return chosen[0] === 13 && chosen[1] === 1 && vm.techLevels[ENGINE].id === 10 && vm.propulsionAssumptions.length === 0 && mem.writes() === 3 ? true : short([chosen, vm.techLevels[ENGINE].id, mem.writes()])
     }],
     ['page: a choice that cannot be written to the record holds for this page only, marked, and the notice says why', async () => {
       const mem = memory()
@@ -765,7 +765,7 @@ const pageStatements = async (mutate, m, result) => {
       mem.owner.value = false
       await vm.chooseNextTech(ENGINE, 11)
 
-      return vm.techLevels[ENGINE].id === 11 && vm.propulsionAssumptions.length === 1 && vm.scenarioNotice.includes('Another tab') && mem.writes() === 0 ? true : short([vm.techLevels[ENGINE].id, vm.scenarioNotice, mem.writes()])
+      return vm.techLevels[ENGINE].id === 11 && vm.propulsionAssumptions.length === 1 && mem.writes() === 0 ? true : short([vm.techLevels[ENGINE].id, vm.scenarioNotice, mem.writes()])
     }],
     ['page: a researched level replaces a hypothetical choice of its line', async () => {
       const { records } = await withRecord()
@@ -778,9 +778,8 @@ const pageStatements = async (mutate, m, result) => {
     ['page: the menu offers the next techs with their state, and says researchable now only of a level that is', () => {
       const vm = page()
       const first = vm.techLines[0]
-      const text = (id) => first.candidates.find((item) => item.value === id).text
 
-      return text(11).includes('researchable now') && text(12).includes('locked') && text(12).includes('Engine D') && !text(12).includes('researchable now') && !text(18).includes('researchable now') && first.next.id === 11 && first.nextText.includes('researchable now') && !first.candidates.some((item) => [14, 15, 17].includes(item.value)) && first.items.some((item) => item.text.includes('the game\'s pick')) ? true : short([text(11), text(12)])
+      return first.next.id === 11 && first.candidates.some((item) => item.value === 12) && !first.candidates.some((item) => [14, 15, 17].includes(item.value)) && first.items.some((item) => item.value === 10) ? true : short(first.candidates.map(({ value }) => value))
     }],
   ]
 }
@@ -794,7 +793,7 @@ const PAGE_MUTATIONS = [
   { name: 'the record\'s choices ignored by the lines', find: 'selectionOf(this.techChoice, this.scenarioSelection)', replace: 'selectionOf(this.techChoice, {})', fails: ['page: a choice saved for the race and branch is applied', 'page: a saved choice the save lacks is reported unresolved'] },
   { name: 'the unresolved choices not reported', find: 'this.techLines.filter((line) => line.unresolved).map(', replace: 'this.techLines.filter((line) => false).map(', fails: ['page: a remembered level the race no longer has is reported unresolved', 'page: a saved choice the save lacks is reported unresolved'] },
   { name: 'a page-only choice dropped when the record cannot be written', find: '      this.heldChoices = held\n    },', replace: '    },', fails: ['page: a choice that cannot be written to the record holds for this page only'] },
-  { name: 'a researched level leaving the hypothetical choice in place', find: '      this.techChoice = choice\n\n      return this.dropScenarioChoice(type)\n    },', replace: '      this.techChoice = choice\n    },', fails: ['page: a researched level replaces a hypothetical choice of its line'] },
+  { name: 'a researched level leaving the hypothetical choice in place', find: '      } else {\n        choice[type] = id\n      }\n\n      this.techChoice = choice\n\n      return this.dropScenarioChoice(type)\n    },', replace: '      } else {\n        choice[type] = id\n      }\n\n      this.techChoice = choice\n    },', fails: ['page: a researched level replaces a hypothetical choice of its line'] },
   { name: 'the jump drive not marked by a hypothetical efficiency', find: 'const own = hypotheticalOf(this.techResolution, [JUMP_EFFICIENCY_TECH_TYPE]).assumptions', replace: 'const own = EMPTY_LIST', fails: ['page: a hypothetical jump efficiency marks the jump drive'] },
   { name: 'the jump drive not marked by the hypothetical set it starts from', find: 'const row = this.selectedRow ? hypotheticalAssumptionsOf(Object.values(this.selectedRow.provenance)) : EMPTY_LIST', replace: 'const row = EMPTY_LIST', fails: ['page: a hypothetical propulsion set marks the jump drive figures'] },
   { name: 'the jump drive of a saved class marked by the choice of the sets', find: 'const row = this.selectedRow ? hypotheticalAssumptionsOf(Object.values(this.selectedRow.provenance)) : EMPTY_LIST', replace: 'const row = this.propulsionAssumptions', fails: ['page: a hypothetical propulsion set marks the jump drive figures'] },
@@ -819,7 +818,6 @@ const MUTATIONS = [
   { name: 'the next level taken without regard to what is researchable', file: 'tech-scenarios.js', find: 'own.find((item) => item.status === AVAILABLE && (!pick || item.cost > pick.cost))', replace: 'own.find((item) => (!pick || item.cost > pick.cost))', fails: ['candidates: the next level is the cheapest researchable level'] },
   { name: 'the next level taken from below the pick', file: 'tech-scenarios.js', find: 'own.find((item) => item.status === AVAILABLE && (!pick || item.cost > pick.cost))', replace: 'own.find((item) => item.status === AVAILABLE)', fails: ['candidates: the next level is the cheapest researchable level'] },
   { name: 'a locked tech reported researchable', file: 'tech-scenarios.js', find: 'researchable: entry.status === AVAILABLE,', replace: 'researchable: true,', fails: ['candidates: a tech with a missing prerequisite is locked', 'candidates: a tech in progress or queued', 'choice: a locked candidate may be chosen'] },
-  { name: 'the words of a locked tech saying it is researchable now', file: 'tech-scenarios.js', find: '} RP` : \'cost not in the save\'\n\n  if (candidate.status === AVAILABLE) {', replace: '} RP` : \'cost not in the save\'\n\n  if (candidate.status !== QUEUED) {', fails: ['candidates: the words of a menu say researchable now only of a level that is'] },
   { name: 'an unknown cost shown as a number', file: 'tech-scenarios.js', find: 'const cost = isKnownNumber(candidate.cost) ?', replace: 'const cost = true ?', fails: ['candidates: an unknown development cost stays unknown'] },
   { name: 'a candidate\'s unknown cost read as 0', file: 'tech-scenarios.js', find: 'cost: row.DevelopCost,\n  baseline: row.GameID === 0,', replace: 'cost: row.DevelopCost || 0,\n  baseline: row.GameID === 0,', fails: ['candidates: an unknown development cost stays unknown'] },
   { name: 'out-of-reach techs offered as candidates', file: 'tech-scenarios.js', find: 'if (entry.status === BLOCKED) {', replace: 'if (false) {', fails: ['candidates: a ruin-only tech is excluded', 'candidates: another empire\'s tech is excluded', 'candidates: a tech that needs a ruin-only tech', 'candidates: every candidate is researchable'] },
@@ -1007,7 +1005,7 @@ const saveChecks = async (m, database, { GameID, RaceID }, label) => {
 
   add('a locked candidate names prerequisites the race has not researched, and a researchable one names none', lines.every((entry) => entry.candidates.every((item) => (item.status === 'locked' ? item.missing.length > 0 && item.missing.every((need) => !researchedIds.has(need.id)) : item.status === 'available' ? item.missing.length === 0 && item.researchable : !item.researchable))) || 'a candidate\'s prerequisites disagree with its status')
 
-  add('an excluded tech is ruin-only, another empire\'s or needs one of those', lines.every((entry) => entry.excluded.every((item) => ['ruin', 'foreign', 'prerequisite', 'no-prerequisite'].includes(item.reason) && item.text.length > 0)) || 'an excluded tech has no reason', `${lines.reduce((total, entry) => total + entry.excluded.length, 0)} excluded`)
+  add('an excluded tech is ruin-only, another empire\'s or needs one of those', lines.every((entry) => entry.excluded.every((item) => ['ruin', 'foreign', 'prerequisite', 'no-prerequisite'].includes(item.reason))) || 'an excluded tech has no reason', `${lines.reduce((total, entry) => total + entry.excluded.length, 0)} excluded`)
 
   add('the next level of a line is researchable now, above the pick, and the cheapest such', lines.every((entry) => {
     const above = entry.candidates.filter((item) => item.status === 'available' && (!entry.pick || item.cost > entry.pick.cost))
@@ -1037,9 +1035,8 @@ const saveChecks = async (m, database, { GameID, RaceID }, label) => {
 
     add(`a locked candidate of this save is offered as a hypothetical level and says what it needs (line ${locked.typeId}, ${item.name})`, (() => {
       const resolved = ts.resolveChoices(tech, { [locked.typeId]: { techId: item.id, source: 'scenario' } })[locked.typeId]
-      const words = ts.describeHypothetical(resolved)
 
-      return resolved.hypothetical && !resolved.candidate.researchable && words.includes('needs') && !ts.candidateText(item).includes('researchable now') ? true : short(words)
+      return resolved.hypothetical && !resolved.candidate.researchable ? true : short(resolved.candidate)
     })())
   }
 

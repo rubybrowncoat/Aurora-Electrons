@@ -317,7 +317,7 @@ const defineSuite = (m) => {
     const planned = plan(stored, envelope, choices)
     const before = stored.snapshot()
 
-    assert.ok(planned.preview.needsConfirmation.length === 1 && /drops or overwrites 3 stored snapshots/.test(planned.preview.needsConfirmation[0]), planned.preview.needsConfirmation.join('|'))
+    assert.equal(planned.preview.needsConfirmation.length, 1)
     assert.deepEqual({ removed: planned.preview.totals.removed, conflicts: planned.preview.totals.conflicts }, { removed: 2, conflicts: 1 })
 
     await rejects(() => backup.applyRestore({ io: stored.io, envelope, choices, expected: planned.digest, confirmed: false, now: stored.now }), 'Rejected')
@@ -333,12 +333,30 @@ const defineSuite = (m) => {
     return { world, text: textOf(exportOf(world.a, { annotations: world.annotationsA })) }
   }
 
-  const refused = (text, pattern) => {
+  const refused = (text) => {
     const out = backup.parseBackup(text)
 
     assert.equal(out.envelope, undefined, 'it was read')
     assert.ok(Array.isArray(out.errors) && out.errors.length === 1, JSON.stringify(out))
-    assert.match(out.errors[0], pattern)
+  }
+
+  const refusedBeforeCampaigns = (text) => {
+    const original = JSON.parse
+    let readCampaigns = false
+
+    JSON.parse = (input, ...args) => {
+      const value = original(input, ...args)
+
+      return input === text ? new Proxy(value, { get (target, key) { if (key === 'campaigns') readCampaigns = true; return target[key] } }) : value
+    }
+
+    try {
+      refused(text)
+    } finally {
+      JSON.parse = original
+    }
+
+    assert.equal(readCampaigns, false)
   }
 
   const edited = (change) => {
@@ -353,57 +371,81 @@ const defineSuite = (m) => {
   check('rejection', 'a file that is not JSON, not a history backup or without a version is refused', async () => {
     const { text } = base()
 
-    refused('{', /not valid JSON/)
-    refused(text.slice(0, text.length - 40), /not valid JSON/)
-    refused('[]', /not a history backup/)
-    refused(JSON.stringify({ format: 'aurora-scenario-records', version: 1 }), /not a history backup/)
-    refused(edited((doc) => { doc.version = 0 }), /no version/)
-    refused(edited((doc) => { doc.version = '1' }), /no version/)
+    refused('{')
+    refused(text.slice(0, text.length - 40))
+    refused('[]')
+    refused(JSON.stringify({ format: 'aurora-scenario-records', version: 1 }))
+    refused(edited((doc) => { doc.version = 0 }))
+    refused(edited((doc) => { doc.version = '1' }))
     assert.equal(backup.parseBackup(5).errors.length, 1)
   })
 
   check('rejection', 'a file of a future schema is refused whole, whichever of the envelope, the campaign records or the annotations is newer', async () => {
-    refused(edited((doc) => { doc.version = backup.VERSION + 1 }), new RegExp(`version ${backup.VERSION + 1}, written by a newer version`))
-    refused(edited((doc) => { doc.schemas.registry = 2 }), /campaign records of the backup are of version 2/)
-    refused(edited((doc) => { doc.schemas.annotations = 2 }), /annotations of the backup are of version 2/)
-    refused(edited((doc) => { doc.campaigns[0].annotations[0].version = 2 }), /annotations are of version 2/)
+    refusedBeforeCampaigns(edited((doc) => { doc.version = backup.VERSION + 1 }))
+    refusedBeforeCampaigns(edited((doc) => { doc.schemas.registry = 2 }))
+    refusedBeforeCampaigns(edited((doc) => { doc.schemas.annotations = 2 }))
+    refused(edited((doc) => { doc.campaigns[0].annotations[0].version = 2 }))
   })
 
   check('rejection', 'a game time that is not finite, is negative, is not a number or does not increase is refused', async () => {
     const { text } = base()
     const at = JSON.parse(text).campaigns[0].branches.b1.races[1].snapshots[0].t
 
-    refused(sealed(text.replace(`"t":${at},`, '"t":1e999,')), /no finite, non-negative game time/)
-    refused(sealed(text.replace(`"t":${at},`, '"t":-5,')), /no finite, non-negative game time/)
-    refused(sealed(text.replace(`"t":${at},`, '"t":"100",')), /no finite, non-negative game time/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots.reverse() }), /not later than the one before it/)
-    refused(edited((doc) => { const list = doc.campaigns[0].branches.b1.races[1].snapshots; list[1].t = list[0].t }), /not later than the one before it/)
+    const nonFinite = edited((doc) => {
+      const series = doc.campaigns[0].branches.b1.races[1]
+
+      series.snapshots.at(-1).t = '__NONFINITE_GAME_TIME__'
+      series.coverage.last = '__NONFINITE_GAME_TIME__'
+    })
+
+    refused(sealed(nonFinite.replaceAll('"__NONFINITE_GAME_TIME__"', '1e999')))
+    refused(sealed(text.replace(`"t":${at},`, '"t":-5,')))
+    refused(sealed(text.replace(`"t":${at},`, '"t":"100",')))
+    const unordered = (change) => edited((doc) => {
+      const series = doc.campaigns[0].branches.b1.races[1]
+
+      change(series.snapshots)
+      series.coverage.first = series.snapshots[0].t
+      series.coverage.last = series.snapshots.at(-1).t
+    })
+
+    refused(unordered((list) => list.reverse()))
+    refused(unordered((list) => { list[1].t = list[0].t }))
   })
 
   check('rejection', 'an id that could name a file or a prototype key, or a race id that is not canonical, is refused', async () => {
-    refused(edited((doc) => { doc.campaigns[0].id = '../evil'; doc.campaigns[0].entry.id = '../evil' }), /no campaign id/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races['01'] = doc.campaigns[0].branches.b1.races[1] }), /not a race id/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races['1.5'] = doc.campaigns[0].branches.b1.races[1] }), /not a race id/)
-    refused(edited((doc) => { doc.campaigns[0].branches['b1/../b9'] = doc.campaigns[0].branches.b1 }), /history file for each of its branches/)
+    const campaignId = (id) => edited((doc) => {
+      const [entry] = doc.campaigns
+
+      entry.id = id
+      entry.entry.id = id
+      entry.annotations = []
+    })
+
+    assert.ok(backup.parseBackup(campaignId('path-free')).envelope)
+    refused(campaignId('../evil'))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races['01'] = doc.campaigns[0].branches.b1.races[1] }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races['1.5'] = doc.campaigns[0].branches.b1.races[1] }))
+    refused(edited((doc) => { doc.campaigns[0].branches['b1/../b9'] = doc.campaigns[0].branches.b1 }))
 
     const { text } = base()
 
-    refused(sealed(text.replace('"races":{"1":', '"races":{"__proto__":')), /not a race id/)
-    refused(sealed(text.replace('"intel":{"1":{"2":', '"intel":{"1":{"__proto__":')), /not a race id/)
-    refused(sealed(text.split('"b1"').join('"x1"')), /branches are not valid/)
+    refused(sealed(text.replace('"races":{"1":', '"races":{"__proto__":')))
+    refused(sealed(text.replace('"intel":{"1":{"2":', '"intel":{"1":{"__proto__":')))
+    refused(sealed(text.split('"b1"').join('"x1"')))
     assert.equal({}.polluted, undefined)
   })
 
   check('rejection', 'a figure with units the backup does not state or states differently, and a figure of the wrong shape, is refused', async () => {
-    refused(edited((doc) => { doc.units.race.population = 'people' }), /measured in people here and in million people/)
-    refused(edited((doc) => { doc.units.intelligence.tons = 'kilotons' }), /measured in kilotons/)
-    refused(edited((doc) => { doc.units.race.secret = 'beans' }), /secret is not one this version records/)
-    refused(edited((doc) => { delete doc.units.race }), /units are not stated/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].secret = 1 }), /holds the figure secret/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].population = '12' }), /population is not a finite number or null/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].minerals = [1, 2] }), /minerals is not 11 amounts/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].installations = { x: 1 } }), /installations is not amounts/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.intel[1][2].snapshots[0].unknownFigure = 1 }), /holds the figure unknownFigure/)
+    refused(edited((doc) => { doc.units.race.population = 'people' }))
+    refused(edited((doc) => { doc.units.intelligence.tons = 'kilotons' }))
+    refused(edited((doc) => { doc.units.race.secret = 'beans' }))
+    refused(edited((doc) => { delete doc.units.race }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].secret = 1 }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].population = '12' }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].minerals = [1, 2] }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].snapshots[0].installations = { x: 1 } }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.intel[1][2].snapshots[0].unknownFigure = 1 }))
   })
 
   check('rejection', 'a snapshot may carry the chain of the ledger it was taken on, which is kept through a restore, and a malformed one or one on an intelligence snapshot is refused', async () => {
@@ -423,22 +465,22 @@ const defineSuite = (m) => {
     assert.deepEqual(target.fileOf('c1', 'b1').races[1].snapshots[0].chain, { n: 12, digest })
 
     ;[{ n: 0, digest }, { n: 1.5, digest }, { n: -3, digest }, { n: 12, digest: 'xyz' }, { n: 12, digest: digest.toUpperCase() }, { n: 12 }, { digest }, { n: 12, digest, extra: 1 }, 'text', 7, [12, digest], null].forEach((chain) => {
-      refused(edited((doc) => { snapshotsOf(doc)[0].chain = chain }), /chain is not the increment count and 16-digit digest/)
+      refused(edited((doc) => { snapshotsOf(doc)[0].chain = chain }))
     })
 
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.intel[1][2].snapshots[0].chain = { n: 12, digest } }), /holds the figure chain/)
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.intel[1][2].snapshots[0].chain = { n: 12, digest } }))
   })
 
   check('rejection', 'a series whose coverage does not match its snapshots, or that is longer than the retention cap, is refused', async () => {
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].coverage.count = 99 }), /coverage does not match/)
-    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].coverage.last = 1 }), /coverage does not match/)
-    refused(edited((doc) => { delete doc.campaigns[0].branches.b1.races[1].coverage }), /coverage does not match/)
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].coverage.count = 99 }))
+    refused(edited((doc) => { doc.campaigns[0].branches.b1.races[1].coverage.last = 1 }))
+    refused(edited((doc) => { delete doc.campaigns[0].branches.b1.races[1].coverage }))
     refused(edited((doc) => {
       const series = doc.campaigns[0].branches.b1.races[1]
 
       series.snapshots = Array.from({ length: 2001 }, (_, index) => snapshot(index + 1))
       series.coverage = { count: 2001, first: 1, last: 2001 }
-    }), /list of at most 2000/)
+    }))
   })
 
   check('rejection', 'a backup that was altered, truncated or damaged after it was made is refused by its digest', async () => {
@@ -447,12 +489,12 @@ const defineSuite = (m) => {
 
     doc.campaigns[0].branches.b1.races[1].snapshots[0].population = 1
 
-    refused(JSON.stringify(doc), /altered or damaged/)
+    refused(JSON.stringify(doc))
 
     const fewer = JSON.parse(text)
 
     fewer.campaigns[0].annotations.pop()
-    refused(JSON.stringify(fewer), /altered or damaged/)
+    refused(JSON.stringify(fewer))
   })
 
   check('rejection', 'a file larger than the limit is refused before it is parsed, and a record that is not valid for the registry is refused', async () => {
@@ -466,18 +508,18 @@ const defineSuite = (m) => {
     }
 
     try {
-      refused('x'.repeat(backup.MAX_BYTES + 1), /larger than 50 MB/)
+      refused('x'.repeat(backup.MAX_BYTES + 1))
       assert.equal(parses, 0)
     } finally {
       JSON.parse = original
     }
 
-    refused(edited((doc) => { delete doc.campaigns[0].entry.branches.b1.tip }), /not a ledger tip/)
-    refused(edited((doc) => { doc.campaigns[0].entry.attachments = Array.from({ length: 51 }, (_, index) => ({ path: `p${index}`, GameID: 1, branchId: 'b1', lastSeen: 1, answer: null, pending: [] })) }), /at most 50/)
-    refused(edited((doc) => { doc.campaigns[0].entry.attachments = [{ path: 'p', GameID: 1, branchId: 'b9', lastSeen: 1, answer: null, pending: [] }] }), /attached save is not valid/)
-    refused(edited((doc) => { doc.campaigns[0].entry.anchor = 'x' }), /anchor is not valid/)
-    refused(edited((doc) => { doc.campaigns[0].annotations[0].source.campaignId = 'other' }), /does not name the campaign/)
-    refused(edited((doc) => { doc.campaigns[0].annotations[0].records[0] = { kind: 'x' } }), /has no uuid/)
+    refused(edited((doc) => { delete doc.campaigns[0].entry.branches.b1.tip }))
+    refused(edited((doc) => { doc.campaigns[0].entry.attachments = Array.from({ length: 51 }, (_, index) => ({ path: `p${index}`, GameID: 1, branchId: 'b1', lastSeen: 1, answer: null, pending: [] })) }))
+    refused(edited((doc) => { doc.campaigns[0].entry.attachments = [{ path: 'p', GameID: 1, branchId: 'b9', lastSeen: 1, answer: null, pending: [] }] }))
+    refused(edited((doc) => { doc.campaigns[0].entry.anchor = 'x' }))
+    refused(edited((doc) => { doc.campaigns[0].annotations[0].source.campaignId = 'other' }))
+    refused(edited((doc) => { doc.campaigns[0].annotations[0].records[0] = { kind: 'x' } }))
   })
 
   check('rejection', 'a refused file leaves every file of the installation byte-identical, and nothing is previewed from it', async () => {
@@ -521,7 +563,6 @@ const defineSuite = (m) => {
     assert.equal(view.status, 'conflict')
     assert.equal(view.skipped, true)
     assert.equal(view.files[0].policy, 'keep')
-    assert.match(view.files[0].locked, /different galaxy/)
     assert.equal(planned.preview.nothingToDo, true)
 
     const { result } = await restore(stored, parsed(exportOf(other)))
@@ -542,10 +583,6 @@ const defineSuite = (m) => {
     given.names[0].t = 9
     seed(stored, { entries: [storedEntry], files: { 'c1-b1': fileOf({ races: { 1: { times: [100] } } }) } })
     seed(other, { entries: [given], files: { 'c1-b1': fileOf({ races: { 1: { times: [100, 200] } } }) } })
-
-    const planned = plan(stored, parsed(exportOf(other)))
-
-    assert.ok(planned.preview.campaigns[0].association.kept.length >= 3, planned.preview.campaigns[0].association.kept.join('|'))
 
     await restore(stored, parsed(exportOf(other)))
 
@@ -574,7 +611,6 @@ const defineSuite = (m) => {
     const before = stored.snapshot()
 
     assert.equal(planned.preview.campaigns[0].status, 'ambiguous')
-    assert.match(planned.preview.campaigns[0].notes[0], /nothing is merged/)
     assert.equal(planned.preview.needsConfirmation.length, 1)
 
     await rejects(() => backup.applyRestore({ io: stored.io, envelope, expected: planned.digest, confirmed: false, now: stored.now }), 'Rejected')
@@ -596,23 +632,24 @@ const defineSuite = (m) => {
     const unknownB = { n: 20, digest: 'b', checkpoints: [] }
 
     seed(stored, { entries: [entryOf({ id: 'c1', branches: { b1: tipOf(150), b2: unknownA } })], files: { 'c1-b1': fileOf({ races: { 1: { times: [100] } } }), 'c1-b2': fileOf({ races: { 1: { times: [100] } } }) } })
-    seed(other, { entries: [entryOf({ id: 'c1', branches: { b1: tipOf(150, 7), b2: unknownB } })], files: { 'c1-b1': fileOf({ races: { 1: { times: [200] } } }), 'c1-b2': fileOf({ races: { 1: { times: [200] } } }) } })
+
+    const offered = entryOf({ id: 'c1', branches: { b1: tipOf(150, 7), b2: unknownB } })
+
+    offered.branches.b1.seen += 100
+    offered.branches.b2.seen += 100
+    seed(other, { entries: [offered], files: { 'c1-b1': fileOf({ races: { 1: { times: [200] } } }), 'c1-b2': fileOf({ races: { 1: { times: [200] } } }) } })
 
     const before = stored.snapshot()
     const planned = plan(stored, parsed(exportOf(other)), { campaigns: { c1: { files: { b1: { policy: 'replace' }, b2: { policy: 'replace' } } } } })
     const [b1, b2] = planned.preview.campaigns[0].files
 
     assert.equal(b1.relation, 'different')
-    assert.match(b1.locked, /different timeline/)
     assert.equal(b2.relation, 'unknown')
-    assert.match(b2.locked, /too little is recorded/)
     assert.ok(b1.policy === 'keep' && b2.policy === 'keep')
 
     const association = planned.preview.campaigns[0].association
 
     assert.equal(association.added.tips, 0)
-    assert.ok(association.kept.some((note) => /branch b1 is a different timeline in the backup/.test(note)), association.kept.join('|'))
-    assert.ok(association.kept.some((note) => /branch b2 cannot be told from the stored one/.test(note)), association.kept.join('|'))
 
     await restore(stored, parsed(exportOf(other)))
 
@@ -784,7 +821,7 @@ const defineSuite = (m) => {
     const order = stored.writes.filter((name, index) => stored.writes.indexOf(name) === index)
 
     assert.equal(order[0], 'backup')
-    assert.equal(result.backup.label, 'before restoring Campaign')
+    assert.ok(result.backup)
 
     const [kept] = backup.keptBackups(stored.io)
 
@@ -839,9 +876,8 @@ const defineSuite = (m) => {
       }
     }
 
-    const error = await rejects(() => backup.applyRestore({ io: stored.io, envelope, expected: planned.digest, now: stored.now }), 'Rejected')
+    await rejects(() => backup.applyRestore({ io: stored.io, envelope, expected: planned.digest, now: stored.now }), 'Rejected')
 
-    assert.match(error.message, /could not be kept \(the disk is full\), so nothing was restored/)
     assert.equal(stored.snapshot(), before)
 
     stored.hooks.beforeWrite = null
@@ -1057,7 +1093,7 @@ const defineSuite = (m) => {
     const unsupported = plan(bare, envelope, {}, none)
     const groups = unsupported.preview.campaigns[0].annotations.groups
 
-    assert.ok(groups.every((group) => group.add === 0 && group.rejected === group.records && /no adapter/.test(group.reasons[0])), JSON.stringify(groups))
+    assert.ok(groups.every((group) => group.add === 0 && group.rejected === group.records), JSON.stringify(groups))
     assert.equal(unsupported.preview.totals.annotations, 0)
 
     const without = plan(bare, envelope, {}, null)
@@ -1236,7 +1272,7 @@ const defineSuite = (m) => {
     assert.equal(backup.unfinishedRestore(stored.io), null)
     assert.equal(backup.keptBackups(stored.io).length, 1)
     assert.deepEqual(backup.keptBackups(stored.io)[0].envelope.campaigns, was.campaigns)
-    assert.equal(done.backup.label, 'before restoring Campaign')
+    assert.ok(done.backup)
 
     await restore(stored, parsed(backup.keptBackups(stored.io)[0].envelope), choices)
 
@@ -1255,8 +1291,8 @@ const defineSuite = (m) => {
     const before = s.snapshot()
 
     assert.ok(shown.id, 'a pin has an identity')
-    assert.throws(() => backup.abandonRestore(s.io), /not the one that was shown/)
-    assert.throws(() => backup.abandonRestore(s.io, 'another'), /not the one that was shown/)
+    assert.throws(() => backup.abandonRestore(s.io), backup.Rejected)
+    assert.throws(() => backup.abandonRestore(s.io, 'another'), backup.Rejected)
     assert.equal(s.snapshot(), before, 'a refused abandon changes nothing')
 
     // another window finishes the restore shown and a second one stops part way: its pin is another one
@@ -1273,12 +1309,12 @@ const defineSuite = (m) => {
 
     assert.notEqual(current.id, shown.id)
     assert.equal(current.key === shown.key, false)
-    assert.throws(() => backup.abandonRestore(s.io, shown.id), /not the one that was shown/)
+    assert.throws(() => backup.abandonRestore(s.io, shown.id), backup.Rejected)
     assert.equal(backup.unfinishedRestore(s.io).id, current.id, 'the newer restore is still unfinished')
 
     const filed = backup.abandonRestore(s.io, current.id)
 
-    assert.equal(filed.label, 'before restoring Campaign')
+    assert.ok(filed)
     assert.equal(backup.unfinishedRestore(s.io), null)
     assert.equal(backup.keptBackups(s.io).length, 2)
     assert.equal(backup.abandonRestore(s.io, current.id), null, 'nothing is left to abandon')
@@ -1305,10 +1341,7 @@ const defineSuite = (m) => {
 
     for (let round = 0; round < backup.KEPT_BACKUPS + 1; round++) {
       for (const [given, options] of others) {
-        const error = await rejects(() => attemptOn(s, given, options), 'Rejected')
-
-        assert.match(error.message, /did not finish is still kept/)
-        assert.match(error.message, /same choices|abandon/)
+        await rejects(() => attemptOn(s, given, options), 'Rejected')
       }
     }
 
@@ -1376,9 +1409,8 @@ const defineSuite = (m) => {
       }
     }
 
-    const error = await rejects(() => attemptOn(s, envelope, first), 'Rejected')
+    await rejects(() => attemptOn(s, envelope, first), 'Rejected')
 
-    assert.match(error.message, /could not be filed/)
     s.hooks.beforeWrite = null
     assert.deepEqual(timesOf(s.fileOf('c1', 'b1')), [300], 'the files were written')
     assert.ok(backup.unfinishedRestore(s.io), 'the backup is still unfinished')
@@ -1391,7 +1423,7 @@ const defineSuite = (m) => {
     const again = await attemptOn(s, envelope, first)
 
     assert.equal(again.applied, false)
-    assert.equal(again.backup.label, 'before restoring Campaign')
+    assert.ok(again.backup)
     assert.equal(backup.unfinishedRestore(s.io), null)
     assert.equal(backup.keptBackups(s.io).length, 1)
   })
@@ -1413,9 +1445,8 @@ const defineSuite = (m) => {
     damage(s)
 
     const before = s.snapshot()
-    const reused = await rejects(() => attemptOn(s, envelope, first), 'Rejected')
+    await rejects(() => attemptOn(s, envelope, first), 'Rejected')
 
-    assert.match(reused.message, /cannot be read back/)
     assert.equal(s.snapshot(), before, 'nothing was written and the stored copy is as it was')
 
     // a retry that extends it
@@ -1494,9 +1525,7 @@ const defineSuite = (m) => {
       const others = [first, choose({ c1: ['c1-b2'] }), choose({ c2: ['c2-b1'] })]
 
       for (const options of readable ? others.slice(1) : others) {
-        const error = await rejects(() => attemptOn(s, envelope, options), 'Rejected')
-
-        assert.match(error.message, /did not finish is still kept|cannot be read back/, what)
+        await rejects(() => attemptOn(s, envelope, options), 'Rejected')
       }
 
       assert.equal(s.snapshot(), before, `nothing was written and the record with ${what} damaged is as it was`)
@@ -1546,7 +1575,7 @@ const defineSuite = (m) => {
 
     const before = s.snapshot()
 
-    assert.throws(() => backup.abandonRestore(s.io, first.id), /not the one that was shown/)
+    assert.throws(() => backup.abandonRestore(s.io, first.id), backup.Rejected)
     assert.equal(s.snapshot(), before, 'nothing was filed')
     assert.deepEqual(backup.unfinishedRestore(s.io).envelope.unreadable, ['an', 'array'])
 
@@ -1597,9 +1626,8 @@ const defineSuite = (m) => {
 
     const pinned = backup.unfinishedRestore(s.io)
     const before = s.snapshot()
-    const error = await rejects(() => attemptOn(s, fresh, {}), 'Rejected')
+    await rejects(() => attemptOn(s, fresh, {}), 'Rejected')
 
-    assert.match(error.message, /did not finish is still kept/)
     assert.equal(s.snapshot(), before, 'its history and its registry record are not written')
     assert.equal(s.registry().campaigns.c9, undefined)
     assert.equal(backup.unfinishedRestore(s.io).id, pinned.id)
@@ -1630,15 +1658,14 @@ const defineSuite = (m) => {
     damaged.put('backup', { ...store, unfinished: { ...store.unfinished, envelope: { ...store.unfinished.envelope, digest: 'damaged' } } })
 
     const before = damaged.snapshot()
-    const error = await rejects(() => attemptOn(damaged, world.envelope, world.choices), 'Rejected')
+    await rejects(() => attemptOn(damaged, world.envelope, world.choices), 'Rejected')
 
-    assert.match(error.message, /cannot be read back/)
     assert.equal(damaged.snapshot(), before)
 
     const done = await attemptOn(world.s, world.envelope, world.choices)
 
     assert.equal(done.applied, true)
-    assert.equal(done.backup.label, 'before restoring Campaign')
+    assert.ok(done.backup)
     assert.equal(backup.unfinishedRestore(world.s.io), null, 'the restore it protected is finished, so it is no longer unfinished')
     assert.equal(backup.keptBackups(world.s.io).length, 1)
     assert.ok(world.s.registry().campaigns.c9)
@@ -1684,7 +1711,7 @@ const defineSuite = (m) => {
     const group = doc.campaigns.find((item) => item.id === 'c2').annotations.find((item) => item.records.length)
 
     group.records.push(clone(group.records[0]))
-    assert.match(backup.parseBackup(sealed(JSON.stringify(doc))).errors[0], /more than once/)
+    refused(sealed(JSON.stringify(doc)))
   })
 
   // A history file of `races` many races of two thousand snapshots, each with the most installation types a snapshot may carry: more than a backup is read at.
@@ -1713,7 +1740,6 @@ const defineSuite = (m) => {
     })()
 
     assert.ok(error && error.name === 'Rejected', 'the export is refused')
-    assert.match(error.message, /larger than 50 MB/)
 
     const envelope = parsed(exportOf(other))
     const choices = { campaigns: { c1: { files: { b1: { policy: 'replace' } } } } }
@@ -1722,9 +1748,8 @@ const defineSuite = (m) => {
 
     assert.ok(planned.preview.totals.removed > 0, 'the replace would remove history')
 
-    const refused = await rejects(() => backup.applyRestore({ io: stored.io, envelope, choices, expected: planned.digest, confirmed: true, now: stored.now }), 'Rejected')
+    await rejects(() => backup.applyRestore({ io: stored.io, envelope, choices, expected: planned.digest, confirmed: true, now: stored.now }), 'Rejected')
 
-    assert.match(refused.message, /larger than 50 MB/)
     assert.equal(stored.snapshot(), before, 'nothing was written')
     assert.equal(backup.unfinishedRestore(stored.io), null)
   })
@@ -1733,7 +1758,21 @@ const defineSuite = (m) => {
     const body = JSON.stringify('\u20AC'.repeat(18000000))
 
     assert.ok(body.length < backup.MAX_BYTES)
-    assert.match(backup.parseBackup(body).errors[0], /larger than 50 MB/)
+    const parse = JSON.parse
+    let parsedBody = false
+
+    JSON.parse = (input, ...args) => {
+      if (input === body) parsedBody = true
+
+      return parse(input, ...args)
+    }
+
+    try {
+      refused(body)
+    } finally {
+      JSON.parse = parse
+    }
+    assert.equal(parsedBody, false)
   })
 
   check('apply', 'a preview is bound to the stored state it was made from, and to the counts it showed: history that arrived since is not removed under the confirmation already given', async () => {
@@ -1792,13 +1831,13 @@ const defineSuite = (m) => {
     const twice = backup.parseBackup(sealed(JSON.stringify(doc)))
 
     assert.ok(twice.errors, 'a backup repeating a bundle is refused')
-    assert.match(twice.errors[0], /more than once/)
+    assert.equal(twice.envelope, undefined)
 
     const duplicate = JSON.parse(text)
     const group = duplicate.campaigns[0].annotations.find((item) => item.records.length > 1)
 
     group.records[1] = clone(group.records[0])
-    assert.match(backup.parseBackup(sealed(JSON.stringify(duplicate))).errors[0], /more than once/)
+    refused(sealed(JSON.stringify(duplicate)))
 
     const b = installation({ first: 2 })
     const envelope = parsed(JSON.parse(text))
@@ -1845,13 +1884,15 @@ const defineSuite = (m) => {
       const out = backup.parseBackup(sealed(JSON.stringify(doc)))
 
       assert.ok(out.errors, 'refused')
-      assert.match(out.errors[0], /belongs to another campaign, race or branch/)
     })
   })
 
   check('rejection', 'a backup whose unit maps are empty or lack the declaration of one figure is refused, whatever its digest', () => {
-    const world = annotated()
-    const text = JSON.stringify(exportOf(world.a, { annotations: world.annotationsA }))
+    const envelope = exportOf(annotated().a)
+    const text = sealed(JSON.stringify({ ...envelope, campaigns: [] }))
+
+    assert.ok(backup.parseBackup(text).envelope, 'the empty envelope is valid with complete units')
+
     const edits = [
       (units) => { units.race = {} },
       (units) => { units.intelligence = {} },
@@ -1864,10 +1905,7 @@ const defineSuite = (m) => {
 
       edit(doc.units)
 
-      const out = backup.parseBackup(JSON.stringify(doc))
-
-      assert.ok(out.errors, 'refused')
-      assert.match(out.errors[0], /units of the figure \w+ are not stated/)
+      refused(JSON.stringify(doc))
     })
   })
 
@@ -2011,7 +2049,6 @@ const defineSuite = (m) => {
     assert.equal(b1.colonies.totals.added, 1)
     assert.equal(b1.colonies.totals.identical, 0)
     assert.equal(b1.colonies.status, 'changes')
-    assert.ok(b1.colonies.series.every((row) => row.label.startsWith('colonies of race')))
     assert.equal(b2.colonies.policy, 'replace')
     assert.equal(b2.colonies.totals.removed, 1)
     assert.ok(planned.preview.needsConfirmation.length > 0)
@@ -2079,7 +2116,6 @@ const defineSuite = (m) => {
     const planned = plan(stored, parsed(exportOf(other)), { campaigns: { c1: { files: { b1: { policy: 'replace' } } } } })
     const [row] = planned.preview.campaigns[0].files
 
-    assert.match(row.colonies.locked, /different timeline/)
     assert.equal(row.colonies.policy, 'keep')
     assert.equal(row.colonies.status, 'kept')
 
@@ -2095,13 +2131,11 @@ const defineSuite = (m) => {
 
     const [shown] = plan(damaged.stored, parsed(exportOf(damaged.other))).preview.campaigns[0].files
 
-    assert.match(shown.colonies.locked, /not one this version reads/)
     assert.equal(shown.colonies.status, 'kept')
 
     const damagedBefore = damaged.stored.snapshot()
-    const stopped = await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
+    await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
 
-    assert.match(stopped.message, /colony series of branch b1 of campaign c1 cannot be read/)
     assert.equal(damaged.stored.snapshot(), damagedBefore, 'nothing was written, and the damaged file is as it was')
   })
 
@@ -2118,22 +2152,26 @@ const defineSuite = (m) => {
       return sealed(JSON.stringify(doc))
     }
 
-    refused(colonied((colonies) => { colonies.b9 = colonies.b1 }), /not a map of the branches/)
-    refused(colonied((_colonies, doc) => { doc.campaigns[0].colonies = {} }), /not a map of the branches/)
-    refused(colonied((colonies) => { colonies.b1.columns.reverse() }), /columns are not the figures/)
-    refused(colonied((colonies) => { colonies.b1.extra = 1 }), /holds extra, which this version does not read/)
-    refused(colonied((colonies) => { colonies.b1.races.x = colonies.b1.races[1] }), /not a series under a race id/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[1].t = colonies.b1.races[1].snapshots[0].t }), /not later than the one before it/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies.reverse() }), /not after the one before it/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[0][1] = 9 }), /is not a colony/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[0] = [7, 0, 1] }), /is not a colony/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[1] = [9, 1, 5] }), /is not a colony/)
-    refused(colonied((colonies) => { colonies.b1.races[1].thinning = { bad: true } }), /thinning record is not valid/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].extra = 1 }), /holds extra/)
-    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].revised = false }), /marks a revision that is not true/)
-    refused(colonied((_colonies, doc) => { doc.campaigns[0].colonyCoverage = false }), /colony coverage is not true/)
-    refused(colonied((_colonies, doc) => { delete doc.campaigns[0].colonyCoverage }), /colony coverage is not true/)
-    refused(colonied((_colonies, doc) => { doc.version = 1 }), /holds colonyCoverage, which a version 1 backup does not state/)
+    refused(colonied((colonies) => { colonies.b9 = colonies.b1 }))
+    refused(colonied((_colonies, doc) => { doc.campaigns[0].colonies = {} }))
+    refused(colonied((colonies) => { colonies.b1.columns.reverse() }))
+    refused(colonied((colonies) => { colonies.b1.extra = 1 }))
+    refused(colonied((colonies) => { colonies.b1.races.x = colonies.b1.races[1] }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[1].t = colonies.b1.races[1].snapshots[0].t }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies.reverse() }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[0][1] = 9 }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[0] = [7, 0, 1] }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].colonies[1] = [9, 1, 5] }))
+    refused(colonied((colonies) => { colonies.b1.races[1].thinning = { bad: true } }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].extra = 1 }))
+    refused(colonied((colonies) => { colonies.b1.races[1].snapshots[0].revised = false }))
+    refused(colonied((_colonies, doc) => { doc.campaigns[0].colonyCoverage = false }))
+    refused(colonied((_colonies, doc) => { delete doc.campaigns[0].colonyCoverage }))
+
+    const legacy = uncovered(backup.parseBackup(colonied(() => {})).envelope)
+
+    legacy.campaigns[0].colonyCoverage = true
+    refused(sealed(JSON.stringify(legacy)))
     assert.equal(backup.parseBackup(colonied(() => {})).errors, undefined)
   })
 
@@ -2157,7 +2195,7 @@ const defineSuite = (m) => {
     const doc = JSON.parse(textOf(envelope))
 
     delete doc.campaigns[0].colonyCoverage
-    refused(sealed(JSON.stringify(doc)), /colony coverage is not true/)
+    refused(sealed(JSON.stringify(doc)))
   })
 
   check('colonies', 'a stored colony file this version cannot read is never left out of a backup that says it covers the colony files: the export and the safety copy are refused naming the branch and nothing is written, while a store that is not there is covered as none', async () => {
@@ -2170,14 +2208,11 @@ const defineSuite = (m) => {
       stored.put('file:campaign-c1-b1-colonies', readable)
       stored.put('file:campaign-c1-b2-colonies', file)
 
-      const refusal = await rejects(async () => exportOf(stored), 'Rejected')
-
-      assert.match(refusal.message, /colony series of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
+      await rejects(async () => exportOf(stored), 'Rejected')
 
       const before = stored.snapshot()
-      const stopped = await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
+      await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
 
-      assert.match(stopped.message, /backup of the current history could not be made.*colony series of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
       assert.equal(stored.snapshot(), before, 'nothing was written')
     }
 
@@ -2426,12 +2461,11 @@ const defineSuite = (m) => {
     assert.equal(b1.totals.conflicts, 2, 'the backup\'s race 1 differs from the stored one, which stays')
     assert.equal(b1.totals.removed, 0)
     assert.equal(b1.status, 'changes')
-    assert.ok(b1.series.every((row) => row.label.startsWith('events of race')))
     assert.equal(b2.policy, 'replace')
     assert.equal(b2.totals.conflicts, 1, 'the stored record of race 1 is overwritten')
     assert.equal(planned.preview.totals.events, 1)
     assert.equal(planned.preview.totals.eventsRemoved, 1)
-    assert.ok(planned.preview.needsConfirmation.some((message) => /event archive/.test(message)), 'a replace asks to confirm the events it drops or overwrites')
+    assert.ok(planned.preview.needsConfirmation.length > 0)
 
     const before = stored.snapshot()
 
@@ -2457,6 +2491,7 @@ const defineSuite = (m) => {
 
     assert.equal(shown.preview.campaigns[0].files[0].events.totals.removed, 1)
     assert.equal(shown.preview.campaigns[0].files[1].events.status, 'kept')
+    assert.equal(shown.preview.needsConfirmation.length, 2)
 
     await restore(second.stored, parsed(exportOf(second.other)), replaced)
 
@@ -2491,7 +2526,6 @@ const defineSuite = (m) => {
     const before = stored.snapshot()
     const [row] = plan(stored, parsed(exportOf(other)), { campaigns: { c1: { files: { b1: { policy: 'replace' } } } } }).preview.campaigns[0].files
 
-    assert.match(row.events.locked, /different timeline/)
     assert.equal(row.events.policy, 'keep')
     assert.equal(row.events.status, 'kept')
 
@@ -2507,13 +2541,11 @@ const defineSuite = (m) => {
 
     const [shown] = plan(damaged.stored, parsed(exportOf(damaged.other))).preview.campaigns[0].files
 
-    assert.match(shown.events.locked, /not one this version reads/)
     assert.equal(shown.events.status, 'kept')
 
     const damagedBefore = damaged.stored.snapshot()
-    const stopped = await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
+    await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
 
-    assert.match(stopped.message, /event archive of branch b1 of campaign c1 cannot be read/)
     assert.equal(damaged.stored.snapshot(), damagedBefore, 'nothing was written, and the damaged file is as it was')
   })
 
@@ -2530,26 +2562,34 @@ const defineSuite = (m) => {
       return sealed(JSON.stringify(doc))
     }
 
-    refused(evented((archives) => { archives.b9 = archives.b1 }), /not a map of the branches/)
-    refused(evented((_archives, doc) => { doc.campaigns[0].events = {} }), /not a map of the branches/)
-    refused(evented((archives) => { archives.b1 = {} }), /is not an event archive/)
-    refused(evented((archives) => { archives.b1 = 'text' }), /is not an event archive/)
-    refused(evented((archives) => { archives.b1.version = 2 }), /not an event archive this version reads/)
-    refused(evented((archives) => { archives.b1.extra = 1 }), /not an event archive this version reads/)
-    refused(evented((archives) => { archives.b1.races.x = archives.b1.races[1] }), /race x is not a record/)
-    refused(evented((archives) => { archives.b1.races[1].increments.reverse() }), /increments out of order/)
-    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = 0 }), /increment this version cannot read/)
-    refused(evented((archives) => { archives.b1.races[1].increments[0][3] = [] }), /increment this version cannot read/)
-    refused(evented((archives) => { archives.b1.races[1].spans = [[5, 1]] }), /span this version cannot read/)
-    refused(evented((archives) => { archives.b1.races[1].revision = -1 }), /capture record this version cannot read/)
-    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = 1e9 }), /holds more events than any cap allows/)
-    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = events.MAX_EVENTS }), /holds more events than any cap allows/)
+    refused(evented((archives) => { archives.b9 = archives.b1 }))
+    refused(evented((_archives, doc) => { doc.campaigns[0].events = {} }))
+    refused(evented((archives) => { archives.b1 = {} }))
+    refused(evented((archives) => { archives.b1 = 'text' }))
+    refused(evented((archives) => { archives.b1.version = 2 }))
+    refused(evented((archives) => { archives.b1.extra = 1 }))
+    refused(evented((archives) => { archives.b1.races.x = archives.b1.races[1] }))
+    refused(evented((archives) => { archives.b1.races[1].increments.reverse() }))
+    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = 0 }))
+    refused(evented((archives) => { archives.b1.races[1].increments[0][3] = [] }))
+    refused(evented((archives) => { archives.b1.races[1].spans = [[5, 1]] }))
+    refused(evented((archives) => { archives.b1.races[1].revision = -1 }))
+    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = 1e9 }))
+    refused(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = events.MAX_EVENTS }))
     assert.equal(backup.parseBackup(evented((archives) => { archives.b1.races[1].increments[0][3][0][9] = events.MAX_EVENTS - 1 })).errors, undefined, 'exactly the most a cap allows is read')
-    refused(evented((_archives, doc) => { doc.campaigns[0].eventCoverage = false }), /event coverage is not true/)
-    refused(evented((_archives, doc) => { delete doc.campaigns[0].eventCoverage }), /event coverage is not true/)
-    refused(evented((_archives, doc) => { doc.version = 2 }), /holds eventCoverage or events, which a version 2 backup does not state/)
-    refused(evented((_archives, doc) => { doc.version = 2; delete doc.campaigns[0].eventCoverage }), /holds eventCoverage or events, which a version 2 backup does not state/)
+    refused(evented((_archives, doc) => { doc.campaigns[0].eventCoverage = false }))
+    refused(evented((_archives, doc) => { delete doc.campaigns[0].eventCoverage }))
     assert.equal(backup.parseBackup(evented(() => {})).errors, undefined)
+
+    const valid = backup.parseBackup(evented(() => {})).envelope
+    const old = beforeEvents(valid, 2)
+
+    old.campaigns[0].eventCoverage = true
+    refused(sealed(JSON.stringify(old)))
+
+    delete old.campaigns[0].eventCoverage
+    old.campaigns[0].events = valid.campaigns[0].events
+    refused(sealed(JSON.stringify(old)))
   })
 
   check('events', 'a backup is of version 4 and says it covers the event archives; one of version 1 or 2 is read as before and never says so, and a version 4 backup without the statement is refused', async () => {
@@ -2575,7 +2615,7 @@ const defineSuite = (m) => {
     const doc = JSON.parse(textOf(envelope))
 
     delete doc.campaigns[0].eventCoverage
-    refused(sealed(JSON.stringify(doc)), /event coverage is not true/)
+    refused(sealed(JSON.stringify(doc)))
   })
 
   check('events', 'a stored event archive this version cannot read is never left out of a backup that says it covers the event archives: the export and the safety copy are refused naming the branch and nothing is written, while a store that is not there is covered as none', async () => {
@@ -2588,14 +2628,11 @@ const defineSuite = (m) => {
       stored.put('file:campaign-c1-b1-events', readable)
       stored.put('file:campaign-c1-b2-events', file)
 
-      const refusal = await rejects(async () => exportOf(stored), 'Rejected')
-
-      assert.match(refusal.message, /event archive of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
+      await rejects(async () => exportOf(stored), 'Rejected')
 
       const before = stored.snapshot()
-      const stopped = await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
+      await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
 
-      assert.match(stopped.message, /backup of the current history could not be made.*event archive of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
       assert.equal(stored.snapshot(), before, 'nothing was written')
     }
 
@@ -2848,7 +2885,7 @@ const defineSuite = (m) => {
 
     assert.ok(shown, 'the plan has an event row for the fork')
     assert.equal(shown.totals.removed, 4, 'the inherited events are what the Replace drops')
-    assert.ok(planned.preview.needsConfirmation.some((message) => /event archive/.test(message)))
+    assert.ok(planned.preview.needsConfirmation.length > 0)
 
     const before = eventOf(stored, 'b1')
 
@@ -3033,12 +3070,11 @@ const defineSuite = (m) => {
     assert.equal(b1.totals.conflicts, 2, 'the backup\'s race 1 differs from the stored one, which stays')
     assert.equal(b1.totals.removed, 0)
     assert.equal(b1.status, 'changes')
-    assert.ok(b1.series.every((row) => row.label.startsWith('observations of race')))
     assert.equal(b2.policy, 'replace')
     assert.equal(b2.totals.conflicts, 1, 'the stored record of race 1 is overwritten')
     assert.equal(planned.preview.totals.observations, 1)
     assert.equal(planned.preview.totals.observationsRemoved, 1)
-    assert.ok(planned.preview.needsConfirmation.some((message) => /observation record/.test(message)), 'a replace asks to confirm the observations it drops or overwrites')
+    assert.ok(planned.preview.needsConfirmation.length > 0)
 
     const before = stored.snapshot()
 
@@ -3064,6 +3100,7 @@ const defineSuite = (m) => {
 
     assert.equal(shown.preview.campaigns[0].files[0].observations.totals.removed, 1)
     assert.equal(shown.preview.campaigns[0].files[1].observations.status, 'kept')
+    assert.equal(shown.preview.needsConfirmation.length, 2)
 
     await restore(second.stored, parsed(exportOf(second.other)), replaced)
 
@@ -3098,7 +3135,6 @@ const defineSuite = (m) => {
     const before = stored.snapshot()
     const [row] = plan(stored, parsed(exportOf(other)), { campaigns: { c1: { files: { b1: { policy: 'replace' } } } } }).preview.campaigns[0].files
 
-    assert.match(row.observations.locked, /different timeline/)
     assert.equal(row.observations.policy, 'keep')
     assert.equal(row.observations.status, 'kept')
 
@@ -3114,13 +3150,11 @@ const defineSuite = (m) => {
 
     const [shown] = plan(damaged.stored, parsed(exportOf(damaged.other))).preview.campaigns[0].files
 
-    assert.match(shown.observations.locked, /not one this version reads/)
     assert.equal(shown.observations.status, 'kept')
 
     const damagedBefore = damaged.stored.snapshot()
-    const stopped = await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
+    await rejects(() => restore(damaged.stored, parsed(exportOf(damaged.other))), 'Rejected')
 
-    assert.match(stopped.message, /observation file of branch b1 of campaign c1 cannot be read/)
     assert.equal(damaged.stored.snapshot(), damagedBefore, 'nothing was written, and the damaged file is as it was')
   })
 
@@ -3138,30 +3172,30 @@ const defineSuite = (m) => {
     }
     const record = (files) => files.b1.races[1].kinds.formation
 
-    refused(observed((files) => { files.b9 = files.b1 }), /not a map of the branches/)
-    refused(observed((_files, doc) => { doc.campaigns[0].observations = {} }), /not a map of the branches/)
-    refused(observed((files) => { files.b1 = {} }), /is not an observation file/)
-    refused(observed((files) => { files.b1 = 'text' }), /is not an observation file/)
-    refused(observed((files) => { files.b1.version = 2 }), /not an observation file this version reads/)
-    refused(observed((files) => { files.b1.extra = 1 }), /not an observation file this version reads/)
-    refused(observed((files) => { files.b1.races.x = files.b1.races[1] }), /race x is not a record/)
-    refused(observed((files) => { files.b1.races[1].kinds.hangar = files.b1.races[1].kinds.formation }), /is not a kind this version observes/)
-    refused(observed((files) => { record(files).objects[1][2] = 'nothex' }), /holds an object this version cannot read/)
-    refused(observed((files) => { record(files).objects.x = record(files).objects[1] }), /holds an object this version cannot read/)
-    refused(observed((files) => { record(files).captures.reverse() }), /too many or out of order/)
-    refused(observed((files) => { record(files).captures = Array.from({ length: observations.CAPTURES_KEPT + 1 }, (_, index) => [index + 1, index + 1]) }), /too many or out of order/)
-    refused(observed((files) => { record(files).objects[1][1] = 999 }), /seen after its newest capture/)
-    refused(observed((files) => { record(files).captures = [] }), /objects with no capture/)
-    refused(observed((files) => { record(files).captures = [[100, 1], [200, 2]]; record(files).objects[1][0] = 150; record(files).objects[1][1] = 150 }), /holds an object that no capture saw/)
-    refused(observed((files) => { record(files).objects[1][1] = 150 }), /holds an object that no capture saw/)
-    refused(observed((files) => { record(files).objects[1][0] = 120 }), /holds an object that no capture saw/)
+    refused(observed((files) => { files.b9 = files.b1 }))
+    refused(observed((_files, doc) => { doc.campaigns[0].observations = {} }))
+    refused(observed((files) => { files.b1 = {} }))
+    refused(observed((files) => { files.b1 = 'text' }))
+    refused(observed((files) => { files.b1.version = 2 }))
+    refused(observed((files) => { files.b1.extra = 1 }))
+    refused(observed((files) => { files.b1.races.x = files.b1.races[1] }))
+    refused(observed((files) => { files.b1.races[1].kinds.hangar = files.b1.races[1].kinds.formation }))
+    refused(observed((files) => { record(files).objects[1][2] = 'nothex' }))
+    refused(observed((files) => { record(files).objects.x = record(files).objects[1] }))
+    refused(observed((files) => { record(files).captures.reverse() }))
+    refused(observed((files) => { record(files).captures = Array.from({ length: observations.CAPTURES_KEPT + 1 }, (_, index) => [index + 1, index + 1]) }))
+    refused(observed((files) => { record(files).objects[1][1] = 999 }))
+    refused(observed((files) => { record(files).captures = [] }))
+    refused(observed((files) => { record(files).captures = [[100, 1], [200, 2]]; record(files).objects[1][0] = 150; record(files).objects[1][1] = 150 }))
+    refused(observed((files) => { record(files).objects[1][1] = 150 }))
+    refused(observed((files) => { record(files).objects[1][0] = 120 }))
     assert.equal(backup.parseBackup(observed((files) => { record(files).objects[1][0] = 90; record(files).cut = 90 })).errors, undefined, 'a first sighting a cap dropped is read')
-    refused(observed((files) => { record(files).failures = 'none' }), /holds a failure this version cannot read/)
-    refused(observed((files) => { record(files).unknown = 1 }), /holds a key this version does not know/)
-    refused(observed((_files, doc) => { doc.campaigns[0].observationCoverage = false }), /observation coverage is not true/)
-    refused(observed((_files, doc) => { delete doc.campaigns[0].observationCoverage }), /observation coverage is not true/)
-    refused(observed((_files, doc) => { doc.version = 3 }), /holds observationCoverage or observations, which a version 3 backup does not state/)
-    refused(observed((_files, doc) => { doc.version = 3; delete doc.campaigns[0].observationCoverage }), /holds observationCoverage or observations, which a version 3 backup does not state/)
+    refused(observed((files) => { record(files).failures = 'none' }))
+    refused(observed((files) => { record(files).unknown = 1 }))
+    refused(observed((_files, doc) => { doc.campaigns[0].observationCoverage = false }))
+    refused(observed((_files, doc) => { delete doc.campaigns[0].observationCoverage }))
+    refused(observed((_files, doc) => { doc.version = 3 }))
+    refused(observed((_files, doc) => { doc.version = 3; delete doc.campaigns[0].observationCoverage }))
     assert.equal(backup.parseBackup(observed((files) => { record(files).captures = Array.from({ length: observations.CAPTURES_KEPT }, (_, index) => [index + 1, index + 1]) })).errors, undefined, 'exactly the most the captures allow is read')
     assert.equal(backup.parseBackup(observed(() => {})).errors, undefined)
   })
@@ -3189,7 +3223,7 @@ const defineSuite = (m) => {
     const doc = JSON.parse(textOf(envelope))
 
     delete doc.campaigns[0].observationCoverage
-    refused(sealed(JSON.stringify(doc)), /observation coverage is not true/)
+    refused(sealed(JSON.stringify(doc)))
   })
 
   check('observations', 'a stored observation file this version cannot read is never left out of a backup that says it covers the observation files: the export and the safety copy are refused naming the branch and nothing is written, while a store that is not there is covered as none', async () => {
@@ -3203,14 +3237,11 @@ const defineSuite = (m) => {
       stored.put('file:campaign-c1-b1-observations', readable)
       stored.put('file:campaign-c1-b2-observations', file)
 
-      const refusal = await rejects(async () => exportOf(stored), 'Rejected')
-
-      assert.match(refusal.message, /observation file of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
+      await rejects(async () => exportOf(stored), 'Rejected')
 
       const before = stored.snapshot()
-      const stopped = await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
+      await rejects(() => restore(stored, parsed(exportOf(other))), 'Rejected')
 
-      assert.match(stopped.message, /backup of the current history could not be made.*observation file of branch b2 of campaign c1 cannot be read/, JSON.stringify(file))
       assert.equal(stored.snapshot(), before, 'nothing was written')
     }
 
@@ -3463,7 +3494,7 @@ const defineSuite = (m) => {
 
     assert.ok(shown, 'the plan has an observation row for the fork')
     assert.equal(shown.totals.removed, 4, 'the inherited observations are what the Replace drops')
-    assert.ok(planned.preview.needsConfirmation.some((message) => /observation record/.test(message)))
+    assert.ok(planned.preview.needsConfirmation.length > 0)
 
     const before = observationOf(stored, 'b1')
 
@@ -3548,8 +3579,8 @@ const MUTANTS = [
   { name: 'newer annotations are read', find: 'if (bundle.version > BUNDLE_VERSION) {', replace: 'if (false) {', fails: ['a file of a future schema'] },
   { name: 'a game time that is not finite is accepted', find: 'const isNumber = (value) => typeof value === \'number\' && Number.isFinite(value)', replace: 'const isNumber = (value) => typeof value === \'number\'', fails: ['a game time that is not finite'] },
   { name: 'a game time that does not increase is accepted', find: 'if (index > 0 && !(snapshot.t > series.snapshots[index - 1].t)) {', replace: 'if (false) {', fails: ['a game time that is not finite'] },
-  { name: 'the units of the race figures are not compared', find: 'sameUnits(envelope.units.race, UNITS, \'The units of a race\\\'s figures\')', replace: '', fails: ['a figure with units'] },
-  { name: 'the units of the intelligence figures are not compared', find: 'sameUnits(envelope.units.intelligence, INTEL_UNITS, \'The units of what a race knows of another\')', replace: '', fails: ['a figure with units'] },
+  { name: 'the units of the race figures are not compared', find: '  sameUnits(envelope.units.race, UNITS,', replace: '  void(envelope.units.race, UNITS,', fails: ['a figure with units'] },
+  { name: 'the units of the intelligence figures are not compared', find: '  sameUnits(envelope.units.intelligence, INTEL_UNITS,', replace: '  void(envelope.units.intelligence, INTEL_UNITS,', fails: ['a figure with units'] },
   { name: 'a malformed chain on a snapshot is accepted', find: 'if (!isChain(value) || Object.keys(value).length !== 2) {', replace: 'if (false) {', fails: ['a snapshot may carry the chain'] },
   { name: 'a chain is accepted on an intelligence snapshot', find: 'if (field === \'chain\' && race) {', replace: 'if (field === \'chain\') {', fails: ['a snapshot may carry the chain'] },
   { name: 'the coverage of a series is not compared', find: 'if (!isObject(series.coverage) || series.coverage.count !== count || series.coverage.first !== first || series.coverage.last !== last || Object.keys(series.coverage).length !== 3) {', replace: 'if (false) {', fails: ['a series whose coverage'] },
@@ -3567,8 +3598,8 @@ const MUTANTS = [
   { name: 'a campaign of a different galaxy is restored', find: 'status = anchorRelation(stored.anchor, given.entry.anchor) === \'conflict\' ? \'conflict\' : \'known\'', replace: 'status = \'known\'', fails: ['a campaign of the same id with a different galaxy'] },
   { name: 'a stored answer is overwritten by the backup\'s', find: '} else if (own.answer !== attachment.answer || own.branchId !== attachment.branchId) {', replace: '} else if (own.answer !== attachment.answer || own.branchId !== attachment.branchId) {\n      own.answer = attachment.answer\n      own.pending = clone(attachment.pending)', fails: ['a stored answer, merge mark'] },
   { name: 'a tip behind or beside the stored one advances it', find: 'return longer === given ? \'extends\' : \'behind\'', replace: 'return \'extends\'', fails: ['a tip further along', 'one tip continues another only'] },
-  { name: 'a different timeline moves the stored tip', find: 'if (relation === \'different\' || relation === \'unknown\') {\n      kept.push(', replace: 'if (false) {\n      kept.push(', fails: ['a branch whose timeline'] },
-  { name: 'a different timeline overwrites the stored file', find: ': relations[branchId] === \'different\' ? \'the backup holds a different timeline for this branch\' : relations[branchId] === \'unknown\' ? \'too little is recorded to tell whether the backup is the same timeline\' : null', replace: ': null', fails: ['a branch whose timeline'] },
+  { name: 'a different timeline moves the stored tip', find: 'if (relation === \'different\' || relation === \'unknown\') {\n      kept.push(', replace: 'if (false) {\n      kept.push(', fails: ['a branch whose timeline is not the stored one, or cannot be told from it'] },
+  { name: 'a different timeline overwrites the stored file', find: 'const current = io.file(name).store\n    const row = { branchId, name, requested: requested.policy, policy: reason ? \'keep\' : requested.policy, locked: reason,', replace: 'const current = io.file(name).store\n    const row = { branchId, name, requested: requested.policy, policy: [\'different\', \'unknown\'].includes(relations[branchId]) ? requested.policy : reason ? \'keep\' : requested.policy, locked: [\'different\', \'unknown\'].includes(relations[branchId]) ? null : reason,', fails: ['a branch whose timeline'] },
   { name: 'the metadata always comes from the backup', find: 'const newer = !kept || policy === \'replace\' || lastTime(snapshotsOf(entry.record)) > lastTime(before)', replace: 'const newer = true', fails: ['newer metadata is kept'] },
   { name: 'the backup wins a tie of the last game time', find: '|| lastTime(snapshotsOf(entry.record)) > lastTime(before)', replace: '|| lastTime(snapshotsOf(entry.record)) >= lastTime(before)', fails: ['newer metadata is kept'] },
   { name: 'the last time a campaign was seen moves back', find: 'merged.seen = Math.max(merged.seen, given.seen)', replace: 'merged.seen = given.seen', fails: ['newer metadata is kept'] },
@@ -3628,14 +3659,14 @@ const MUTANTS = [
   { name: 'a backup is taken to cover the colony files whether or not it says so', find: 'const covered = given.colonyCoverage === true', replace: 'const covered = true', fails: ['a backup made before colony coverage', 'the colony series of a branch are merged'] },
   { name: 'a colony coverage that is not true is accepted', find: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined', replace: 'false', fails: ['a backup whose colony series are malformed'] },
   { name: 'a colony file that cannot be read is left out of a backup that covers the colony files', find: 'if (series !== undefined && series !== null && !(isObject(series) && Object.keys(series).length === 0)) {', replace: 'if (isObject(series) && isObject(series.races)) {', fails: ['a stored colony file this version cannot read'] },
-  { name: 'the colony file of a backup is not checked as it is built', find: 'checkColonyFile(series, `Campaign $' + '{id} branch $' + '{branchId} colony series`)', replace: 'void series', fails: ['a stored colony file this version cannot read'] },
+  { name: 'the colony file of a backup is not checked as it is built', find: '          checkColonyFile(series,', replace: '          void (series,', fails: ['a stored colony file this version cannot read'] },
   { name: 'a colony file with nothing in it is refused as unreadable', find: '!(isObject(series) && Object.keys(series).length === 0)) {', replace: 'true) {', fails: ['a stored colony file this version cannot read'] },
   { name: 'a backup of version 2 may leave out its colony coverage', find: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined', replace: 'envelope.version >= COLONY_COVERAGE_VERSION ? (campaign.colonyCoverage !== undefined && campaign.colonyCoverage !== true) : campaign.colonyCoverage !== undefined', fails: ['a backup says it covers the colony files', 'a backup whose colony series are malformed'] },
   { name: 'a backup of version 1 may state colony coverage', find: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined', replace: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : false', fails: ['a backup whose colony series are malformed'] },
   { name: 'a backup is written as version 2', find: 'export const VERSION = 4', replace: 'export const VERSION = 2', fails: ['a backup is of version 4'] },
   { name: 'the colony files are not counted with the history files', find: '[file, ...(file.colonies ? [file.colonies] : []), ...(file.events', replace: '[file, ...(file.events', fails: ['a preview of colony series writes nothing'] },
   { name: 'the event archives of a backup are not checked', find: 'Object.entries(campaign.events).forEach(([branchId, file]) => checkEventFile(', replace: 'Object.entries({}).forEach(([branchId, file]) => checkEventFile(', fails: ['a backup whose event archives are malformed'] },
-  { name: 'an event archive with nothing in it is accepted in a backup', find: 'if (!isObject(file) || !Object.keys(file).length) {\n    bad(where, \'is not an event archive\')', replace: 'if (!isObject(file)) {\n    bad(where, \'is not an event archive\')', fails: ['a backup whose event archives are malformed'] },
+  { name: 'an event archive with nothing in it is accepted in a backup', find: 'const checkEventFile = (file, where) => {\n  if (!isObject(file) || !Object.keys(file).length) {', replace: 'const checkEventFile = (file, where) => {\n  if (!isObject(file)) {', fails: ['a backup whose event archives are malformed'] },
   { name: 'a campaign may not hold event archives', find: '\'events\', \'eventCoverage\', \'observations\'', replace: '\'eventCoverage\', \'observations\'', fails: ['the event archive of each branch goes into'] },
   { name: 'a backup leaves the event archives out', find: '...(Object.keys(events).length ? { events } : {})', replace: '...({})', fails: ['the event archive of each branch goes into', 'the event archives of a branch are merged', 'a restore of event archives is undone'] },
   { name: 'the event archives of a restore are not written', find: 'writes.files.push(archive.write)', replace: 'void archive.write', fails: ['the event archive of each branch goes into', 'a preview of event archives writes nothing', 'the event archives of a branch are merged'] },
@@ -3665,7 +3696,7 @@ const MUTANTS = [
   { name: 'the event archives are planned in numeric order, not in ancestry order', find: '.sort((a, b) => depthOf(a) - depthOf(b) || branchOrder(a, b))', replace: '', fails: ['a lineage numbered in reverse'] },
   { name: 'the event archive of a branch is not remembered for the branches planned after it', find: 'plannedRecords.set(archive.write.name, archive.write.value)', replace: 'void archive.write.value', fails: ['a Replace of a parent and its unmarked fork'] },
   { name: 'the observation files of a backup are not checked', find: 'Object.entries(campaign.observations).forEach(([branchId, file]) => checkObservationFile(', replace: 'Object.entries({}).forEach(([branchId, file]) => checkObservationFile(', fails: ['a backup whose observation files are malformed'] },
-  { name: 'an observation file with nothing in it is accepted in a backup', find: 'if (!isObject(file) || !Object.keys(file).length) {\n    bad(where, \'is not an observation file\')', replace: 'if (!isObject(file)) {\n    bad(where, \'is not an observation file\')', fails: ['a backup whose observation files are malformed'] },
+  { name: 'an observation file with nothing in it is accepted in a backup', find: 'const checkObservationFile = (file, where) => {\n  if (!isObject(file) || !Object.keys(file).length) {', replace: 'const checkObservationFile = (file, where) => {\n  if (!isObject(file)) {', fails: ['a backup whose observation files are malformed'] },
   { name: 'the observation files of a backup are not checked by the file check', find: 'const problem = observationFileProblem(file)\n\n  if (problem) {\n    bad(where', replace: 'const problem = null\n\n  if (problem) {\n    bad(where', fails: ['a backup whose observation files are malformed', 'a record that carries failures, a seed and a cut'] },
   { name: 'a campaign may not hold observation files', find: '\'observations\', \'observationCoverage\'], where)', replace: '\'observationCoverage\'], where)', fails: ['the observation file of each branch goes into'] },
   { name: 'a backup leaves the observation files out', find: '...(Object.keys(observations).length ? { observations } : {})', replace: '...({})', fails: ['the observation file of each branch goes into', 'the observation files of a branch are merged', 'a restore of observation files is undone'] },

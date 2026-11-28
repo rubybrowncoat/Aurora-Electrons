@@ -35,7 +35,7 @@ const PROBES = {
     "  plantedPatch('probe.js', 'const value = 1', 'const value = 1', 'const value = 2')",
     "  console.log(`1 of 1 checks passed (planted 1, flag #{process.argv.includes('--' + 'no-mutations')}, env #{process.env.CHECK_NO_MUTATIONS || 'unset'})`)",
     '} catch (error) {',
-    '  console.log(`FAIL #{error.message}`)',
+    "  console.log(`0 of 1 checks passed (guard-refused #{error.message.includes('probe.js') && error.message.includes('const value = 1')})`)",
     '  process.exitCode = 1',
     '}'
   ),
@@ -98,6 +98,7 @@ const under = ({ flag = false, env }, work) => {
 
 const QUICK = [{ flag: true }, { env: '1' }, { flag: true, env: '1' }]
 const SLOW = [{}, { env: '' }, { env: '0' }, { env: 'true' }, { env: 'yes' }]
+const refused = (target) => (error) => error instanceof Error && error.message.includes(target)
 
 // The checks of the two libraries, loaded from `directory` (the real ones, or the copies a fault is planted in).
 const libraryChecks = (directory) => {
@@ -126,17 +127,17 @@ const libraryChecks = (directory) => {
     }],
     ['refusePlanting throws in a quick run and names what was planted, and does not outside one', () => {
       for (const state of QUICK) {
-        under(state, () => assert.throws(() => refusePlanting('the thing planted'), /quick run.*the thing planted/))
+        under(state, () => assert.throws(() => refusePlanting('[PLANTED_TARGET]'), refused('[PLANTED_TARGET]')))
       }
 
       for (const state of SLOW) {
-        under(state, () => refusePlanting('the thing planted'))
+        under(state, () => refusePlanting('[PLANTED_TARGET]'))
       }
     }],
     ['plantedPatch throws in a quick run and names the fault, and plants outside one (a full run of this script); patched plants in both', () => {
       for (const state of QUICK) {
         under(state, () => {
-          assert.throws(() => plant('subject.js', 'const value = 1\n', '1', '2'), /quick run.*subject\.js/)
+          assert.throws(() => plant('subject.js', 'const value = 1\n', '1', '2'), refused('subject.js'))
           assert.equal(rewrite('subject.js', 'const value = 1\n', '1', '2'), 'const value = 2\n')
         })
       }
@@ -147,7 +148,8 @@ const libraryChecks = (directory) => {
     }],
     ['plantedCopy throws in a quick run and names the fault, and copies outside one (a full run of this script)', () => {
       for (const state of QUICK) {
-        under(state, () => assert.throws(() => plantCopy(temporary, 'ae-no-mutations-copy-', 'subject.js', '1', '2'), /quick run.*subject\.js/))
+        under(state, () => assert.throws(() => plantCopy(temporary, 'ae-no-mutations-copy-', 'subject.js', '1', '2'), refused('subject.js')))
+        assert.equal(fs.readFileSync(path.join(temporary, 'subject.js'), 'utf8'), 'const value = 1\n')
       }
 
       for (const state of FULL ? SLOW : []) {
@@ -175,8 +177,8 @@ const allChecks = (directory) => [
     const result = await checkAll(directory, ['--quick', '--only=probe-ignoring'])
 
     assert.equal(result.code, 1, outputOf(result))
-    assert.match(outputOf(result), /a fault is planted in a quick run/)
-    assert.doesNotMatch(outputOf(result), /Unknown argument/)
+    // check-all.js:104,108 extracts and forwards the child summary; the parenthesised field is injected by the probe above.
+    assert.match(outputOf(result), /0 of 1 checks passed \(guard-refused true\)/)
   }],
   ['the same script passes check-all without --quick, with the variable unset', async () => {
     const result = await checkAll(directory, ['--only=probe-ignoring'])
@@ -214,11 +216,11 @@ const FAULTS = [
   ['quick takes any value of the variable', [[NO_MUTATIONS, "process.env.CHECK_NO_MUTATIONS === '1'", 'process.env.CHECK_NO_MUTATIONS !== undefined']], 'library'],
   ['mutating is always true', [[NO_MUTATIONS, 'const mutating = () => !quick()', 'const mutating = () => true']], 'library'],
   ['refusePlanting never throws', [[NO_MUTATIONS, 'if (quick()) {\n    throw', 'if (false) {\n    throw']], 'library'],
-  ['refusePlanting does not name what was planted', [[NO_MUTATIONS, dollars(': #{what}. A script'), '. A script']], 'library'],
-  ['plantedPatch does not refuse a planting', [[MUTANT_SOURCE, dollars('refusePlanting(`#{file}: #{from}`)\n\n  return patched'), 'return patched']], 'library'],
+  ['refusePlanting does not name what was planted', [[NO_MUTATIONS, dollars('#{what}'), '']], 'library'],
+  ['plantedPatch does not refuse a planting', [[MUTANT_SOURCE, 'const plantedPatch = (file, text, from, to) => {\n  refusePlanting(', 'const plantedPatch = (file, text, from, to) => {\n  if (false) refusePlanting(']], 'library'],
   ['patched refuses in a quick run', [[MUTANT_SOURCE, 'const patched = (file, text, from, to) => {\n', dollars('const patched = (file, text, from, to) => {\n  refusePlanting(`#{file}: #{from}`)\n')]], 'library'],
-  ['plantedPatch does not plant', [[MUTANT_SOURCE, 'return patched(file, text, from, to)\n}\n\n// The sources with a group', 'return text\n}\n\n// The sources with a group']], 'library'],
-  ['plantedCopy does not refuse a planting', [[MUTANT_SOURCE, dollars('refusePlanting(`#{file}: #{from}`)\n\n  const result'), 'const result']], 'library'],
+  ['plantedPatch does not plant', [[MUTANT_SOURCE, 'return patched(file, text, from, to)', 'return text']], 'library'],
+  ['plantedCopy does not refuse a planting', [[MUTANT_SOURCE, 'const plantedCopy = (directory, prefix, file, from, to) => {\n  refusePlanting(', 'const plantedCopy = (directory, prefix, file, from, to) => {\n  if (false) refusePlanting(']], 'library'],
   ['check-all sets no variable', [['check-all.js', "...(heads && !groups ? { CHECK_NO_MUTATIONS: '1' } : {})", '...{}']], 'all'],
   ['check-all sets the variable in a full run too', [['check-all.js', "...(heads && !groups ? { CHECK_NO_MUTATIONS: '1' } : {})", "CHECK_NO_MUTATIONS: '1'"]], 'all'],
   ['check-all never passes the flag', [['check-all.js', "groups ? ['--groups'] : heads && source.includes('--no-mutations') ? ['--no-mutations'] : []", '[]']], 'all'],

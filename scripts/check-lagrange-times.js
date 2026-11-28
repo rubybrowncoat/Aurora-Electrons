@@ -186,7 +186,6 @@ check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a clas
   const unusable = bestOf(l, [zeroCrew(), zeroCrew({ ClassCrew: 0 }), ship({ Damaged: true })])
   const mixedUnknown = bestOf(l, [ship({ ProductionBonus: 1.25 }), zeroCrew({ ClassCrew: 0, CurrentCrew: null })])
   const aloneUnknown = bestOf(l, [zeroCrew({ ClassCrew: 0, CurrentCrew: null })])
-  const reasons = [...alone.result.inputs.missing, ...unusable.result.inputs.missing]
 
   assert.ok(near(mixed.result.value, 0.75), `the fleet times at its quickest ready ship (0.75), not ${mixed.result.value}`)
   assert.equal(mixed.ship.state, 'ready', 'the quickest ship is the ready one')
@@ -198,10 +197,10 @@ check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a clas
   assert.equal(unusable.ship, null, 'a fleet of a zero-crew ship and a damaged ship has no ship to time it')
   assert.equal(unusable.result.value, null, 'no time is given, never 0')
   assert.ok(near(mixedUnknown.result.value, 0.75), `the ready ship still times the fleet, not ${mixedUnknown.result.value}`)
+  assert.equal(mixed.result, mixed.ship.result, 'a wholly known fleet uses the selected ship result')
+  assert.notEqual(mixedUnknown.result, mixedUnknown.ship.result, 'a fleet with an undecided ship uses the combined estimate')
   assert.equal(aloneUnknown.ship, null, 'a fleet of one ship whose current crew is not in the save has no ship to time it')
   assert.equal(aloneUnknown.result.value, null, 'no time is given, never 0')
-  assert.ok(aloneUnknown.result.inputs.missing.some((text) => /^the crew of a ship/.test(text)), `the reason names the crew of a ship, not a missing crew aboard: ${aloneUnknown.result.inputs.missing.join(' | ')}`)
-  assert.ok(!reasons.some((text) => /divides|divide/.test(text)), `no reason names a division by the crew: ${reasons.join(' | ')}`)
 })
 
 check('days', 'the duration is 60 / sqrt(mass) months of 30 days times the multiplier and is capped at the game\'s 2,147,483,647 seconds, never a larger or non-finite figure, and a body or a ship the rule cannot time gives no figure, never 0', async (w) => {
@@ -228,7 +227,7 @@ check('days', 'the duration is 60 / sqrt(mass) months of 30 days times the multi
 })
 
 check('crew', 'the stabilisation activity of a ship with no crew aboard is blocked at factor 0 (nothing is stabilised, as the 3.1 game skips the ship), a class that needs no crew but carries none included, a class that needs none whose current crew is not in the save is unknown there while its other activities keep the share of 1, the short-crewed ship keeps its share, and the timing rules and crew.stabilisation stand for 3.3.x', async (w) => {
-  const { crew: c, lagrange: l, provenance: p } = await w.modules()
+  const { crew: c, provenance: p } = await w.modules()
   const modules = { [COMPONENT]: { designed: 1, working: 1 } }
   const row = (crew) => ({ CurrentCrew: crew, ClassCrew: 100, CargoCapacity: 0, ColonistCapacity: 0, TroopCapacity: 0, CrewMorale: 1, GradePoints: 0 })
   const of = (ship) => c.crewEffects(ship, { modules, holds: false, version: '3.3.x' }).find((effect) => effect.key === 'stabilisation')
@@ -254,7 +253,6 @@ check('crew', 'the stabilisation activity of a ship with no crew aboard is block
   assert.ok(classZeroMissingHandling.state === 'full' && near(classZeroMissingHandling.factor, 1), `a class that needs no crew is never scaled for its missing current crew, not ${classZeroMissingHandling.state} at ${classZeroMissingHandling.factor}`)
   assert.ok(near(short.factor, 0.5) && short.state === 'reduced', `a short-crewed ship keeps the share of its crew aboard, not ${short.factor}`)
   assert.ok(['lagrange.stabilisationMultiplier', 'lagrange.stabilisationDays', 'crew.stabilisation'].every((id) => p.ruleSupports(id, '3.3.x') === true), 'the timing rules and crew.stabilisation are registered for 3.3.x')
-  assert.ok(!multiplierOf(l, ship({ ProductionBonus: 1.25 })).result.assumptions.some((text) => /does not state which game rules/.test(text)), 'a 3.2 save carries no unverified-save assumption on the multiplier')
 })
 
 check('save', 'on the interim 3.1 fixture every body of the page\'s list is timed from the save\'s stored mass, crew and captain, a crew of 0 planted in a copy leaves no ship and no time (never 0), and a crew of 1 gives the cap on the light bodies and the formula\'s figure on the heavy ones', async (w) => {

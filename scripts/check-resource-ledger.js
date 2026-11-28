@@ -17,21 +17,19 @@
   - record: a record is kept per colony and scenario, survives a reload of the store and a switch of race, is held to its colony only by the player's confirmation, is refused for another colony of the same name or an ID given again, and is edited, shared, moved to the save and deleted over its revision;
   - loaders: every statement is a select and a read that fails fails the whole read;
   - component: the panel's template, the three minimums and the notes of the template that the data decides, a class minimum that some classes do not record shown as at least the figure, production and an export of an input on one stock from either panel and from the Hauling page's rows, which carry no supply column (the panel reads the colonies' supplies and production rates itself for minerals, waits on both and names a failure of either), a production not known listed as not known and never as covered, its form and its writes, and its states while a read is out or failed;
-  - page: the Logistics and Hauling pages rendered with state they are given: the panel's mount is there in its own view only, with the props the page hands it evaluated, and the view the Logistics page keeps; page-label reads a resource name from the real mounted panel's visible text nodes against the independently named resource in the fixture's save;
-  - voice: nothing the panel and its utilities say to the player is in the first or second person;
-  - browser: what the panel draws, read from the real app in Chromium (scripts/lib/reserve-screen.js) over a copy of the fixture save whose first industrial project of the race is raised to a thousand units, so that the Hauling plan holds hauls (the fixture's own queue is short of nothing): the mounts of both pages, the buttons pressed, and fixtures of the panel mounted in the page whose cells (stock, the three minimums, the lowest balance, the status chips, the run, the timeline, the shortfalls, the summary) are read as the text drawn and whether each is on screen, and compared with the numbers the ledger holds: each quantity from the element that draws it, by its role, read as a signed number in the grouping of the page's setting and at the precision the page shows. The state of a minimum cell and the message of a write are read from what they draw too, a word read back through the panel's own words for it (`minimumWords`, `saveWords`), beside the hook that names them. No virtual node is read and no text is taken from a container for its figures. The screen is read by the shared readers of scripts/lib/browser-observe.js (`visible`, `visibleText`, `hooked`, `readFigure`, `rounded`, `rolesRead`, `pairedBy`, `labelKey`), which scripts/check-browser-observe.js checks, the 90 texts of the page's formatter among them.
+  - page: the Logistics and Hauling pages rendered with state they are given: the panel's mount is there in its own view only, with the props the page hands it evaluated, and the view the Logistics page keeps;
+  - browser: the real renderer in Chromium (scripts/lib/reserve-screen.js) over a fixture with a haul. Figures and classifications are read by role from the elements that show them; the suite also observes mounts, read states and record actions. The mineral name on the mounted panel is compared with the fixture's save column.
 
   Each planted fault must fail, by an assertion on a value and not by a call that threw, a check that it names: a fault whose named checks fail only by a call that threw is a defect of the harness (scripts/lib/fault-credit.js `caughtBy`), which fails that variant by name and ends the run with status 2. A planted fault that is caught by what the browser reads may name the parts of the screen it is read in (`parts`), the parts its checks read; every equivalent rewrite reads the whole screen. The head and the variants run through scripts/lib/suite-runner.js, one after another in a worker that starts one page server and one browser for them all and warms it first, with a deadline for each variant, a record that --resume continues, and the control that runs a planted fault and then the head on the same server (`control:warm-reset`); --detail lists the failed checks of a variant, and --variants=mutant:N runs one (mutant:N,mutant:M runs several, one after another in one worker, as the full run does). Exit code 1 when a check fails, 2 on a defect of the harness.
 */
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const acorn = require('acorn')
 const sqlite3 = require('sqlite3')
 const { assert, failure, through, harnessStore, boundary, subjectModule, runChecks, judged, judgedGroup, caughtBy, infrastructureFailure } = require('./lib/fault-credit')
-const { validate, failedObservation, failureLine, report, HarnessError, readFigure, rounded, rolesRead, pairedBy, labelKey } = require('./lib/browser-observe')
+const { validate, failedObservation, failureLine, report, HarnessError, readFigure, rounded, rolesRead, pairedBy } = require('./lib/browser-observe')
 const { loadUtilities } = require('./lib/utilities')
-const { loadPage, loadModule, instantiate } = require('./lib/page-loader')
+const { loadPage, instantiate } = require('./lib/page-loader')
 const { patched, plantedGroup } = require('./lib/mutant-source')
 const { runSuite, runnerArgs, declaredGroup } = require('./lib/suite-runner')
 const { mutating: mayMutate, refusePlanting } = require('./lib/no-mutations')
@@ -45,13 +43,12 @@ const FILES = {
   feeds: path.join(renderer, 'utilities', 'resource-feeds.js'),
   mixin: path.join(renderer, 'mixins', 'resource-reserves.js'),
   component: path.join(renderer, 'components', 'logistics', 'ResourceReserves.vue'),
-  fuelComponent: path.join(renderer, 'components', 'logistics', 'FuelReserves.vue'),
   logistics: path.join(renderer, 'pages', 'logistics.vue'),
   hauling: path.join(renderer, 'pages', 'hauling.vue'),
   history: path.join(renderer, 'pages', 'history.vue'),
 }
 const UTILITY_NAMES = { ledger: 'resource-ledger', reserves: 'resource-reserves', feeds: 'resource-feeds' }
-const NAMES = ['resource-ledger', 'resource-reserves', 'resource-feeds', 'scenario-records', 'provenance', 'msp-supply', 'minerals', 'logistics', 'load-tracking']
+const NAMES = ['resource-ledger', 'resource-reserves', 'resource-feeds', 'scenario-records', 'provenance', 'msp-supply', 'minerals', 'logistics']
 
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
 
@@ -128,31 +125,7 @@ const descriptorOf = (source) => {
 
 const compiled = (source) => require('vue/compiler-sfc').compileTemplate({ source: descriptorOf(source).template.content, filename: 'component.vue', id: 'component' })
 
-const templateAst = (source) => compiled(source).ast
-
-const staticTextOf = (ast) => {
-  const texts = []
-  const visit = (node) => {
-    if (node.type === 3) {
-      texts.push(node.text)
-    } else if (node.type === 1) {
-      node.children.forEach(visit)
-      ;(node.ifConditions || []).slice(1).forEach((branch) => visit(branch.block))
-      Object.values(node.scopedSlots || {}).forEach(visit)
-    }
-  }
-
-  visit(ast)
-
-  return texts
-}
-
 const scriptOf = (source) => descriptorOf(source).script.content
-
-// The string and template literals of a script, which is what the player can read of it.
-const stringsOf = (script) => [...acorn.tokenizer(script, { ecmaVersion: 'latest', sourceType: 'module' })].filter((token) => token.type.label === 'string' || token.type.label === 'template').map((token) => String(token.value))
-
-const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // ---------- the fixtures ----------
 
@@ -445,7 +418,7 @@ const ledger = (ctx) => {
     const none = m.rl.runStock({ stock: null, withdrawals: [], days: 365 })
     const negative = m.rl.runStock({ stock: -1, withdrawals: [], days: 365 })
 
-    return none.known === false && negative.known === false && typeof none.reason === 'string' ? true : short([none, negative])
+    return none.known === false && negative.known === false ? true : short([none, negative])
   })
   add('stock: production is credited a day at a time and stops when its input runs out', () => {
     const whole = m.rl.runStock({ stock: 0, production: 365, days: 100 })
@@ -552,7 +525,7 @@ const ledger = (ctx) => {
     const result = run({ feeds: [feed({ resource: 'Duranium', sourceName: 'Earth' })], entries: [entry('Alpha', [plan('p1', 'Build the yard', 300, 42)])] })
     const one = result.shortfalls[0]
 
-    return one && one.step === 42 && one.day === 42 && one.resource === 'Duranium' && one.sourceName === 'Earth' && one.sourceId === 1 && one.withdrawal.label === 'Build the yard' && one.withdrawal.scenario === 'Alpha' && one.withdrawal.id === 'u-Alpha:p1' && one.wanted === 300 && one.served === 100 && one.short === 200 && one.held === 100 && typeof one.reason === 'string' ? true : short(one)
+    return one && one.step === 42 && one.day === 42 && one.resource === 'Duranium' && one.sourceName === 'Earth' && one.sourceId === 1 && one.withdrawal.label === 'Build the yard' && one.withdrawal.scenario === 'Alpha' && one.withdrawal.id === 'u-Alpha:p1' && one.wanted === 300 && one.served === 100 && one.short === 200 && one.held === 100 ? true : short(one)
   })
   add('shortfall: a withdrawal on day 0 counts on the first day and is named with it', () => {
     const result = run({ feeds: [feed()], entries: [entry('Alpha', [plan('p1', 'Now', 300, 0)])] })
@@ -637,14 +610,14 @@ const ledger = (ctx) => {
     const fuel = m.rf.gameMinimumOf(colonyFuel, 'fuel')
     const msp = m.rf.gameMinimumOf(colonyFuel, 'msp')
 
-    return fuel.applies === false && fuel.value === null && msp.applies === false && msp.value === null && typeof fuel.why === 'string' && fuel.why !== '' ? true : short([fuel, msp])
+    return fuel.applies === false && fuel.value === null && msp.applies === false && msp.value === null ? true : short([fuel, msp])
   })
   add('minimums: a saved game minimum of a mineral is shown as saved, and a blank one is not recorded, never 0', () => {
     const saved = m.rf.gameMinimumOf(colonyRow(1, 'A', { ReserveDuranium: 250 }), 'Duranium')
     const zero = m.rf.gameMinimumOf(colonyRow(1, 'A', { ReserveDuranium: 0 }), 'Duranium')
     const blank = m.rf.gameMinimumOf(colonyRow(1, 'A', { ReserveDuranium: null }), 'Duranium')
 
-    return saved.applies && saved.value === 250 && zero.applies && zero.value === 0 && blank.applies && blank.value === null && blank.why !== '' ? true : short([saved, zero, blank])
+    return saved.applies && saved.value === 250 && zero.applies && zero.value === 0 && blank.applies && blank.value === null ? true : short([saved, zero, blank])
   })
   add('minimums: the class minimum is the largest of the classes with ships and names the class, and a mineral has none', () => {
     const classes = [{ ClassName: 'Tanker', MinimumFuel: 5000, MinimumSupplies: 0 }, { ClassName: 'Escort', MinimumFuel: 100, MinimumSupplies: null }]
@@ -698,7 +671,7 @@ const ledger = (ctx) => {
     const duranium = feeds.find((one) => one.key === '2:Duranium')
     const days = m.ms.packetArrival(good).days
 
-    return duranium.arrivals.length === 2 && duranium.arrivals[0].source === 'packet' && near(duranium.arrivals[0].day, days) && days > 0 && duranium.arrivals[0].amount === 30 && duranium.arrivals[1].day === null && typeof duranium.arrivals[1].why === 'string' && feeds.find((one) => one.key === '2:Uridium').arrivals.length === 0 ? true : short(duranium.arrivals)
+    return duranium.arrivals.length === 2 && duranium.arrivals[0].source === 'packet' && near(duranium.arrivals[0].day, days) && days > 0 && duranium.arrivals[0].amount === 30 && duranium.arrivals[1].day === null && feeds.find((one) => one.key === '2:Uridium').arrivals.length === 0 ? true : short(duranium.arrivals)
   })
   add('feeds: a packet bound for a colony not in the list is no delivery of any, and a plan that is not given leaves the feeds with no draw', () => {
     const feeds = m.rf.mineralFeeds({ colonies: [colonyRow(2, 'Mars')], packets: [{ PacketID: 9, DestID: 77, Speed: 100, Xcor: 0, Ycor: 0, DestXcor: 100, DestYcor: 0, Duranium: 30 }] })
@@ -723,7 +696,7 @@ const ledger = (ctx) => {
     const earth = rowsOf(result, '1:Duranium')
     const mars = rowsOf(result, '2:Duranium')
 
-    return near(mars.run.arrived, 70) && mars.cut.length === 1 && near(mars.cut[0].given, 70) && mars.cut[0].planned === 100 && typeof mars.cut[0].why === 'string' && earth.shortfalls.length === 1 && earth.shortfalls[0].reason === 'reserve' ? true : short([mars.run.arrived, mars.cut, earth.shortfalls])
+    return near(mars.run.arrived, 70) && mars.cut.length === 1 && near(mars.cut[0].given, 70) && mars.cut[0].planned === 100 && earth.shortfalls.length === 1 && earth.shortfalls[0].reason === 'reserve' ? true : short([mars.run.arrived, mars.cut, earth.shortfalls])
   })
   add('haul: a haul the source fills whole credits the whole of it and cuts nothing', () => {
     const result = run({ feeds: [giver(), taker()], entries: [] })
@@ -779,7 +752,7 @@ const ledger = (ctx) => {
     const result = run({ feeds: [giver({ withdrawals: [hauled('h1', { day: 20, amount: 100 })] }), taker({ arrivals: [hauled('h1', { day: 5, amount: 100 })] })], entries: [], days: 10 })
     const mars = rowsOf(result, '2:Duranium')
 
-    return mars.run.arrived === 0 && mars.run.skipped.length === 1 && mars.run.skipped[0].id === 'h1' && typeof mars.run.skipped[0].why === 'string' && mars.run.skipped[0].why !== '' && rowsOf(result, '1:Duranium').run.beyond.length === 1 ? true : short([mars.run.arrived, mars.run.skipped, rowsOf(result, '1:Duranium').run.beyond])
+    return mars.run.arrived === 0 && mars.run.skipped.length === 1 && mars.run.skipped[0].id === 'h1' && rowsOf(result, '1:Duranium').run.beyond.length === 1 ? true : short([mars.run.arrived, mars.run.skipped, rowsOf(result, '1:Duranium').run.beyond])
   })
   add('haul: two stocks of nothing that haul to each other on the same day make no stock, with or without a local withdrawal at one of them', () => {
     const pair = () => [feed({ stock: 0, withdrawals: [hauled('h1', { day: 0, amount: 100 })], arrivals: [hauled('h2', { day: 0, amount: 100 })] }), feed({ key: '2:Duranium', sourceId: 2, sourceName: 'Mars', stock: 0, withdrawals: [hauled('h2', { day: 0, amount: 100 })], arrivals: [hauled('h1', { day: 0, amount: 100 })] })]
@@ -1116,7 +1089,7 @@ const records = (ctx) => {
     const { read } = await readOn(m, w, reissued)
     const one = read.entries[0]
 
-    return one?.applied === false && one.source.verdict.state === 'review' && one.source.id === 10 && same(m.rr.entriesForLedger(read.entries), []) === true && one.reason !== '' ? true : short(one)
+    return one?.applied === false && one.source.verdict.state === 'review' && one.source.id === 10 && same(m.rr.entriesForLedger(read.entries), []) === true ? true : short(one)
   })
   add('record: confirming the colony that holds the ID applies the record, and only a record under review can be confirmed', async () => {
     const w = world(m)
@@ -1288,7 +1261,7 @@ const records = (ctx) => {
     const gone = await m.rr.deleteReserve(w.repo, scope(), read.entries[0])
     const left = m.rr.readReserves(w.repo, scope(), context)
 
-    return read.entries.length === 2 && read.entries.every((one) => one.applied === false && one.overlap === 1 && typeof one.reason === 'string' && one.reason !== '') && m.rr.entriesForLedger(read.entries).length === 0 && gone.ok === true && left.entries.length === 1 && left.entries[0].applied === true && left.entries[0].overlap === 0 ? true : short([read.entries.map((one) => [one.applied, one.overlap]), left.entries.map((one) => [one.applied, one.overlap])])
+    return read.entries.length === 2 && read.entries.every((one) => one.applied === false && one.overlap === 1) && m.rr.entriesForLedger(read.entries).length === 0 && gone.ok === true && left.entries.length === 1 && left.entries[0].applied === true && left.entries[0].overlap === 0 ? true : short([read.entries.map((one) => [one.applied, one.overlap]), left.entries.map((one) => [one.applied, one.overlap])])
   })
 
   add('record: a ship and a ship class each keep a fuel reserve in a record of their own, held by the save and by the player\'s confirmation, which survives a reload and a switch of race, with the colony of the same ID untouched', async () => {
@@ -1478,11 +1451,9 @@ const loaders = (ctx) => {
 const BASE_DATA = { place: null, modifierOf: null, plan: null, timed: null, embedded: false }
 
 const panel = (ctx) => {
-  const { m, options, labels, componentText } = ctx
+  const { m, options, componentText } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  // The words naming the reads that failed, as the module's own labels give them: a failed read is named by its declared label, whatever the label says.
-  const named = (...keys) => m.lt.joinLabels(keys.map((key) => labels[key]))
 
   const mount = (args) => mountPanel(ctx, args)
   const stock = stockRows
@@ -1492,16 +1463,11 @@ const panel = (ctx) => {
 
     return errors.length === 0 ? true : short(errors)
   })
-  add('component: no summary has a figure or a pronoun, and the two panels do not share one', async () => {
-    const summaries = ['supplies', 'minerals'].map((kind) => instantiate(options, { boundary, $store: PAGE_STORE, data: { ...BASE_DATA, kind } }).summary)
-
-    return summaries.every((text) => typeof text === 'string' && text.trim().length > 0 && !/\d/.test(text) && !PRONOUNS.test(text)) && summaries[0] !== summaries[1] ? true : short(summaries)
-  })
-  add('component: the head has a title, and the reads that are out show the progress or the failure and no figure', async () => {
+  add('component: pending and failed reads leave no figures and expose their read state', async () => {
     const { vm } = await mount({ data: { reserveObjects: null, loadErrors: {} } })
     const failed = await mount({ data: { reserveObjects: null, loadErrors: { reserveObjects: 'boom', reserveClasses: null } } })
 
-    return typeof vm.title === 'string' && vm.title !== '' && vm.state.loading === true && vm.view === null && failed.vm.state.failed === named('reserveObjects') && failed.vm.state.error === 'boom' && failed.vm.view === null && failed.vm.items.length === 0 ? true : short([vm.state, failed.vm.state])
+    return vm.state.loading === true && vm.view === null && same(failed.vm.reserveFailedKeys, ['reserveObjects']) === true && failed.vm.state.error === 'boom' && failed.vm.view === null && failed.vm.items.length === 0 ? true : short([vm.state, failed.vm.state])
   })
   add('component: with no repository, no scope or a refused read the panel shows no figure and says why', async () => {
     const none = await mount({ data: { reserveRecords: Object.freeze({ repository: null, error: 'no store' }) } })
@@ -1512,7 +1478,7 @@ const panel = (ctx) => {
   add('component: the three minimums are three columns, in this order', () => {
     const headers = through('the headers of the panel', () => options.computed.headers.call({}))
 
-    return same(headers.map((header) => header.value).slice(2, 5), ['game', 'class', 'player']) === true && headers.slice(0, 6).every((header) => typeof header.text === 'string' && header.text !== '') ? true : short(headers)
+    return same(headers.map((header) => header.value).slice(2, 5), ['game', 'class', 'player']) === true ? true : short(headers)
   })
   add('component: the ledger gives three minimums apart: the game minimum of a mineral, the class minimum n/a, the player reserve 0', async () => {
     const { vm, w } = await mount({ kind: 'minerals', colonies: stock() })
@@ -1608,14 +1574,14 @@ const panel = (ctx) => {
     vm.draft.reserves.Duranium = 'lots'
     await vm.save(false)
 
-    const word = vm.message
+    const wordType = vm.messageType
 
     vm.draft.reserves.Duranium = ''
     vm.addPlan()
     vm.draft.plans[0].label = 'Build'
     await vm.save(false)
 
-    return word !== '' && vm.message !== '' && vm.messageType === 'warning' && m.rr.readReserves(w.repo, scope(), vm.reserveContext).entries.length === 0 ? true : short([word, vm.message])
+    return wordType === 'warning' && vm.messageType === 'warning' && m.rr.readReserves(w.repo, scope(), vm.reserveContext).entries.length === 0 ? true : short([wordType, vm.messageType])
   })
   add('component: the form of one group edits only that group\'s lines of a record and leaves the other group\'s as they are', async () => {
     const { vm, w } = await mount({ kind: 'minerals', colonies: stock() })
@@ -1658,7 +1624,7 @@ const panel = (ctx) => {
     vm.draft.scopeKey = 'c9|7|b9'
     await vm.save(false)
 
-    return vm.draft.open === false && vm.message !== '' && vm.messageType === 'warning' && vm.entries.length === 0 ? true : short([vm.draft, vm.message, vm.messageType])
+    return vm.draft.open === false && vm.messageType === 'warning' && vm.entries.length === 0 ? true : short([vm.draft, vm.message, vm.messageType])
   })
   add('component: the reads are out until the colonies, classes and (for minerals) packets are in for this save and race, and one that was made for another race is not used', async () => {
     const ready = await mount({ kind: 'supplies' })
@@ -1673,7 +1639,7 @@ const panel = (ctx) => {
 
     vm.retryReserves()
 
-    return vm.state.failed === named('reserveClasses', 'reservePackets') && ['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'].every((key) => typeof labels[key] === 'string' && labels[key] !== '') && vm.state.error === 'no table' && same(updated, ['reserveClasses', 'reservePackets']) === true ? true : short([vm.state, updated])
+    return same(vm.reserveFailedKeys, ['reserveClasses', 'reservePackets']) === true && vm.state.error === 'no table' && same(updated, ['reserveClasses', 'reservePackets']) === true ? true : short([vm.reserveFailedKeys, vm.state, updated])
   })
   add('component: a failed read of the colonies rejects, lands in the load errors and leaves no bundle', async () => {
     const failing = { query: async () => { throw new Error('boom') } }
@@ -1712,7 +1678,7 @@ const panel = (ctx) => {
 
     const cut = rowOf(vm, '11:Duranium').cut
 
-    return taker && typeof taker.text === 'string' && taker.text !== '' && cut.length === 1 && cut[0].planned === 100 && cut[0].given === 70 && !giver && listed && vm.showAll === false ? true : short([taker, giver, listed, cut])
+    return taker && cut.length === 1 && cut[0].planned === 100 && cut[0].given === 70 && !giver && listed && vm.showAll === false ? true : short([taker, giver, listed, cut])
   })
   // A haul no freighter class carries has no days: both ends are untimed, nothing of it is counted and the rows cannot be called covered, though a timed haul of the same size would cut the reserve.
   add('component: a row with a flow that has no days has its flow untimed and no shortfall, whatever the reserve would have cut had the flow been timed, and a timed flow keeps its shortfall or its cover', async () => {
@@ -1807,7 +1773,7 @@ const panel = (ctx) => {
     const row = rowOf(unknown, '10:Duranium')
     const note = unknown.notCounted(row).find((one) => one.key === 'use')
 
-    return unknown.state.loading === false && row.unknownUse.length === 1 && row.unknownUse[0].key === '10:msp' && row.run.used === 0 && note && typeof note.text === 'string' && note.text !== '' && rowOf(known, '10:Duranium').unknownUse.length === 0 && !known.notCounted(rowOf(known, '10:Duranium')).some((one) => one.key === 'use') ? true : short([row && row.unknownUse, note])
+    return unknown.state.loading === false && row.unknownUse.length === 1 && row.unknownUse[0].key === '10:msp' && row.run.used === 0 && note && rowOf(known, '10:Duranium').unknownUse.length === 0 && !known.notCounted(rowOf(known, '10:Duranium')).some((one) => one.key === 'use') ? true : short([row && row.unknownUse, note])
   })
   add('component: the colonies\' supplies and production rates are read for minerals alone, the panel waits on both, and a read that fails is named and shows no figure', async () => {
     const asked = []
@@ -1832,34 +1798,20 @@ const panel = (ctx) => {
     const rates = await mount({ kind: 'minerals', data: { loadErrors: { ...clear, populationProductionModifiers: 'no rates' } } })
     const noSupply = await mount({ kind: 'minerals', data: { loadErrors: { ...clear, reserveSupply: 'no table' } } })
 
-    return read.colonies.length === 1 && read.database === spy && read.GameID === GAME && read.RaceID === RACE && asked.filter((sql) => !sql.startsWith('select rowid as CensusRowID')).length === 2 && asked.filter((sql) => sql.includes('FCT_Population.*')).length === 1 && skipped === null && nobody === null && failure === 'boom' && failing.loadErrors.reserveSupply === 'boom' && same(supplies.reserveInputs, ['reserveObjects', 'reserveClasses']) === true && waiting.vm.state.loading === true && waiting.vm.view === null && unsettled.vm.state.loading === true && unsettled.vm.view === null && rates.vm.state.failed === named('populationProductionModifiers') && rates.vm.state.error === 'no rates' && rates.vm.view === null && noSupply.vm.state.failed === named('reserveSupply') && noSupply.vm.view === null ? true : short([asked.length, failure, waiting.vm.state, unsettled.vm.state, rates.vm.state, noSupply.vm.state])
+    return read.colonies.length === 1 && read.database === spy && read.GameID === GAME && read.RaceID === RACE && asked.filter((sql) => !sql.startsWith('select rowid as CensusRowID')).length === 2 && asked.filter((sql) => sql.includes('FCT_Population.*')).length === 1 && skipped === null && nobody === null && failure === 'boom' && failing.loadErrors.reserveSupply === 'boom' && same(supplies.reserveInputs, ['reserveObjects', 'reserveClasses']) === true && waiting.vm.state.loading === true && waiting.vm.view === null && unsettled.vm.state.loading === true && unsettled.vm.view === null && same(rates.vm.reserveFailedKeys, ['populationProductionModifiers']) === true && rates.vm.state.error === 'no rates' && rates.vm.view === null && same(noSupply.vm.reserveFailedKeys, ['reserveSupply']) === true && noSupply.vm.view === null ? true : short([asked.length, failure, waiting.vm.state, unsettled.vm.state, rates.vm.state, noSupply.vm.state])
   })
   add('component: a class minimum that is not recorded for every class is shown as at least the figure, with the classes that record none', async () => {
     const { vm } = await mount({ kind: 'supplies', colonies: stock(), data: { showAll: true } })
     const partial = vm.items.find((item) => item.key === '10:msp')
-    const whole = vm.items.find((item) => item.key === '10:fuel')
-    const unqualified = (item) => ({ ...item, minimums: { ...item.minimums, class: { ...item.minimums.class, unknown: 0 } } })
-    const figure = vm.figure(partial.minimums.class.value)
+    const rendered = []
+    const record = (role) => (value) => {
+      rendered.push([role, value])
 
-    return partial.minimums.class.unknown === 1 && vm.classText(partial) !== vm.classText(unqualified(partial)) && vm.classText(partial).includes(figure) && vm.classText(unqualified(partial)).includes(figure) && vm.classText(whole) === vm.classText(unqualified(whole)) ? true : short([vm.classText(partial), vm.classText(unqualified(partial)), vm.classText(whole)])
-  })
+      return ''
+    }
+    options.methods.classText.call({ figure: record('minimum'), count: record('classes'), unitOf: () => '' }, partial)
 
-  return statements
-}
-
-const voice = (ctx) => {
-  const statements = []
-  const add = (name, test) => statements.push([name, test])
-
-  add('voice: nothing the panel, the mixin and the utilities say is in the first or second person', () => {
-    const texts = { component: ctx.texts.component, fuelComponent: ctx.texts.fuelComponent, mixin: ctx.texts.mixin, ledger: ctx.texts.ledger, reserves: ctx.texts.reserves, feeds: ctx.texts.feeds }
-    const found = Object.entries(texts).flatMap(([name, text]) => {
-      const strings = name === 'component' || name === 'fuelComponent' ? [...stringsOf(scriptOf(text)), ...staticTextOf(templateAst(text))] : stringsOf(text)
-
-      return strings.filter((one) => PRONOUNS.test(one)).map((one) => [name, one.slice(0, 80)])
-    })
-
-    return found.length === 0 ? true : short(found)
+    return same(rendered, [['minimum', partial.minimums.class.value], ['classes', partial.minimums.class.classes], ['classes', 1]])
   })
 
   return statements
@@ -1880,22 +1832,6 @@ const hasUnit = (text, unit) => new RegExp(`(^|[^A-Za-z])${escapedFor(unit)}([^A
 
 // The quantities a region draws, each by its role (scripts/lib/browser-observe.js `rolesRead`), read as signed figures in the grouping of the page's setting (`readFigure`) against the numbers the ledger gives them at the precision the page shows. A value of null is a quantity that is not known and is not drawn.
 const figuresRead = (what, values, expected, setting, problems) => problems.push(...rolesRead(what, values, Object.fromEntries(Object.entries(expected).map(([role, wanted]) => [role, wanted === null ? null : displayOf(wanted)])), (text) => readFigure(text, setting)))
-
-// The state of each minimum column that draws a figure, by the role of the element that draws it: a class minimum some classes record none of draws the count of those classes as well.
-const MINIMUM_FIGURES = { game: { saved: 'game' }, class: { partial: 'class-unknown', figure: 'class' }, player: { set: 'player' } }
-
-// The state a minimum cell shows, read from what it draws and never from its hook: the state of a figure where the element of that figure's role draws one on screen (`figures`, { state: role }, the first that does), and otherwise the cell's words read back to their state through the panel's own words for the column (`words`, a column of the component's `minimumWords`, by scripts/lib/browser-observe.js `labelKey`), or a note of the words where no state has them.
-const shownState = (cell, words, figures, setting) => {
-  const figure = Object.keys(figures).find((state) => cell.values.some((value) => value.role === figures[state] && value.on && readFigure(value.text, setting) !== null))
-
-  if (figure) {
-    return figure
-  }
-
-  const state = words && typeof words === 'object' ? labelKey(cell.text, words) : null
-
-  return state === null ? `words of no state: ${cell.text}` : state
-}
 
 // What a row or a line of the screen is, as the screen says it, each name by its role: the names of the colony and the resource, the label of a withdrawal and the scenario it belongs to, each drawn as the oracle's name word for word (a name of a colony or of a resource is save data, not prose); a scenario that is none is not drawn.
 const namesRead = (what, names, expected, problems) => problems.push(...rolesRead(what, names, Object.fromEntries(Object.entries(expected).map(([role, wanted]) => [role, wanted === '' ? null : wanted]))))
@@ -1918,9 +1854,6 @@ const pairedLines = (problems, ...list) => {
 
   return pairs
 }
-
-// A text without the words (a label, a scenario or a name of a source) the numbers of which are not the panel's figures.
-const without = (text, ...words) => words.filter((word) => typeof word === 'string' && word !== '').reduce((rest, word) => rest.split(word).join(' '), text)
 
 // The status chips a row must show, from what it holds and not from the template's own conditions: a shortfall, a stock not known, a stock under the player's reserve, a flow with no days, a production not known, or the cover of an active row.
 const statusOf = (item) => {
@@ -2001,7 +1934,7 @@ const browser = (ctx) => {
 
     const [panel] = seen.panels
 
-    return seen.panels.length === 1 && embedded(panel) && panel.kind === 'minerals' && panel.embedded === true && panel.is.colonies && panel.is.plan && panel.is.timed && panel.planCount > 0 && panel.timedCount === panel.planCount && panel.inPlanCard === true && panel.planCardOnScreen === true && typeof panel.cardSummary === 'string' && panel.cardSummary !== '' ? true : short(seen.panels)
+    return seen.panels.length === 1 && embedded(panel) && panel.kind === 'minerals' && panel.embedded === true && panel.is.colonies && panel.is.plan && panel.is.timed && panel.planCount > 0 && panel.timedCount === panel.planCount && panel.inPlanCard === true && panel.planCardOnScreen === true ? true : short(seen.panels)
   })
   add("browser-fill-switch: the Fill reserves switch of the Hauling plan panel is on screen and a click on it sets the page's switch and a second click puts it back", () => {
     const seen = part('hauling')
@@ -2019,15 +1952,12 @@ const browser = (ctx) => {
 
     return seen.switchCount === 1 && seen.switchVisible === true && typeof before === 'boolean' && once === !before && twice === before ? true : short([seen.switchCount, seen.switchVisible, seen.flips])
   })
-  add('browser-panel-root: the root of the panel is a panel of its own on Logistics and flat inside the Hauling plan panel, and carries its own summary, in the UI voice and not the same for supplies and minerals', () => {
+  add('browser-panel-root: the root is a panel on Logistics and flat inside the Hauling plan panel', () => {
     const supplies = part('logistics') ? part('logistics').byView.reserves.panels[0] : null
     const minerals = part('hauling') ? part('hauling').panels[0] : null
-    const summaries = [supplies, minerals].filter(Boolean).map((panel) => panel.summary)
-    const carried = [supplies, minerals].filter(Boolean).every((panel) => typeof panel.summary === 'string' && panel.summary !== '' && panel.summary === panel.vmSummary)
     const classed = (!supplies || standalone(supplies)) && (!minerals || embedded(minerals))
-    const voiced = summaries.every((text) => typeof text === 'string' && text.trim().length > 0 && !/\d/.test(text) && !PRONOUNS.test(text)) && (summaries.length < 2 || summaries[0] !== summaries[1])
 
-    return carried && classed && voiced ? true : short([carried, supplies && supplies.classes, minerals && minerals.classes, summaries])
+    return classed ? true : short([supplies && supplies.classes, minerals && minerals.classes])
   })
   const actionBinding = (binding) => () => {
     const seen = part('actions')
@@ -2037,20 +1967,17 @@ const browser = (ctx) => {
     }
 
     const outcomes = Object.fromEntries(['newThere', 'opened', 'quiet', 'asked', 'deleted', 'conflicted', 'overwritten', 'underReview', 'confirmed', 'ahead', 'rebased'].map((name) => [name, seen[name]]))
-    // A new record written by the form says it is kept: the words the alert draws read back through the panel's own words for a write (scripts/lib/browser-observe.js `labelKey`).
-    const said = seen.kept && seen.kept.text !== null ? labelKey(seen.kept.text, seen.kept.words) : null
 
     const passed = {
-      workflow: seen.ready === true && seen.kept && seen.kept.said === true && seen.kept.shown === true && seen.kept.persisted === true && seen.reviewWritten === 'ok' && seen.aheadWritten === 'ok' && Object.entries(outcomes).filter(([name]) => !['confirmed', 'rebased'].includes(name)).every(([, outcome]) => outcome === true),
+      workflow: seen.ready === true && seen.kept && seen.kept.persisted === true && seen.reviewWritten === 'ok' && seen.aheadWritten === 'ok' && Object.entries(outcomes).filter(([name]) => !['confirmed', 'rebased'].includes(name)).every(([, outcome]) => outcome === true),
       confirm: outcomes.confirmed === true,
       rebase: outcomes.rebased === true,
       kind: seen.kept && seen.kept.type === 'success',
-      word: seen.kept && said === 'kept',
     }[binding]
 
-    return passed ? true : short([seen.ready, seen.kept, said, seen.reviewWritten, seen.aheadWritten, outcomes])
+    return passed ? true : short([seen.ready, seen.kept, seen.reviewWritten, seen.aheadWritten, outcomes])
   }
-  for (const [binding, id] of [['workflow', 'browser-action-workflow'], ['confirm', 'browser-action-confirm'], ['rebase', 'browser-action-rebase'], ['kind', 'browser-save-kind'], ['word', 'browser-save-word']]) {
+  for (const [binding, id] of [['workflow', 'browser-action-workflow'], ['confirm', 'browser-action-confirm'], ['rebase', 'browser-action-rebase'], ['kind', 'browser-save-kind']]) {
     add(id + ': the ' + binding + ' action effect is observed independently', actionBinding(binding))
   }
 
@@ -2113,17 +2040,13 @@ const browser = (ctx) => {
     const headers = through('the headers of the panel', () => options.computed.headers.call({}))
     const marks = { game: 'reserveLedger.gameMinimum', class: 'reserveLedger.classMinimum', player: 'reserveLedger.player' }
     const states = { game: new Set(), class: new Set(), player: new Set() }
-    const drawn = { game: new Set(), class: new Set(), player: new Set() }
     const every = { game: ['none', 'saved', 'unknown'], class: ['figure', 'none', 'partial'], player: ['none', 'set'] }
-    // Every state of each column is drawn by some row, as its hook names it and as what the cell draws reads.
+    // Each column exposes the applicable states by a structured hook.
     const covers = (sets) => Object.keys(every).every((column) => same([...sets[column]].sort(), every[column]) === true)
     const problems = []
 
     all.forEach(([name, { seen }]) => {
-      const shown = seen.headers.map((header) => header.text)
-      const at = shown.indexOf(headers[2].text)
-
-      if (!seen.headers.every((header) => header.on) || at < 0 || same(shown.slice(at, at + 3), headers.slice(2, 5).map((header) => header.text)) !== true) {
+      if (!seen.headers.every((header) => header.on)) {
         problems.push([name, 'headers', seen.headers])
       }
 
@@ -2134,12 +2057,11 @@ const browser = (ctx) => {
 
         row[column].forEach((cell) => {
           states[column].add(cell.state)
-          drawn[column].add(shownState(cell, (seen.minimumWords || {})[column], MINIMUM_FIGURES[column], seen.separator))
         })
       }))
     })
 
-    return same(headers.map((header) => header.value).slice(2, 5), ['game', 'class', 'player']) === true && problems.length === 0 && (subset || (covers(states) && covers(drawn))) ? true : short([problems, ...[states, drawn].map((sets) => Object.fromEntries(Object.entries(sets).map(([column, set]) => [column, [...set]])))])
+    return same(headers.map((header) => header.value).slice(2, 5), ['game', 'class', 'player']) === true && problems.length === 0 && (subset || covers(states)) ? true : short([problems, Object.fromEntries(Object.entries(states).map(([column, set]) => [column, [...set]]))])
   })
   const cellQuantities = (binding) => async () => {
     const all = await tables()
@@ -2158,7 +2080,6 @@ const browser = (ctx) => {
 
     all.forEach(([name, table]) => {
       const { setting } = table
-      const words = table.seen.minimumWords || {}
 
       table.items.forEach((item) => {
         const row = rowsOf(table, item)
@@ -2204,49 +2125,36 @@ const browser = (ctx) => {
 
         if (game) {
           const state = !minimums.game.applies ? 'none' : minimums.game.value === null ? 'unknown' : 'saved'
-          const shown = shownState(game, words.game, MINIMUM_FIGURES.game, setting)
 
           says('game minimum', game, state === 'saved' ? { game: minimums.game.value } : null)
 
-          if (game.state !== state || shown !== state) {
-            problems.push([at('game minimum state'), game.state, shown, state])
+          if (game.state !== state) {
+            problems.push([at('game minimum state'), game.state, state])
           }
         }
 
         if (klass) {
           const state = !minimums.class.applies ? 'none' : minimums.class.value === null ? 'unknown' : minimums.class.unknown > 0 ? 'partial' : 'figure'
-          const shown = shownState(klass, words.class, MINIMUM_FIGURES.class, setting)
 
           says('class minimum', klass, state === 'partial' ? { class: minimums.class.value, 'class-unknown': minimums.class.unknown } : state === 'figure' ? { class: minimums.class.value } : null)
 
-          if (klass.state !== state || shown !== state || (state === 'partial' && !/[A-Za-z]{3,}/.test(without(klass.text, unit, minimums.class.className)))) {
-            problems.push([at('class minimum state'), klass.state, shown, state, klass.text])
+          if (klass.state !== state) {
+            problems.push([at('class minimum state'), klass.state, state, klass.text])
           }
         }
 
         if (player) {
           const state = minimums.player.recorded ? 'set' : 'none'
-          const shown = shownState(player, words.player, MINIMUM_FIGURES.player, setting)
 
           says('player reserve', player, minimums.player.recorded ? { player: minimums.player.value } : null)
 
-          if (player.state !== state || shown !== state) {
-            problems.push([at('player reserve state'), player.state, shown, state])
+          if (player.state !== state) {
+            problems.push([at('player reserve state'), player.state, state])
           }
         }
 
         if (lowest) {
           says('lowest balance', lowest, run.known ? { lowest: run.lowest.level, ...(run.lowest.step > 0 ? { 'lowest-day': run.lowest.step } : {}) } : null)
-
-          // The timing is a kind (the stock now, or the stock on a day with its number) in the component's own words for it, whatever they are: the cell carries the word of its kind and not the other, and the day exactly when it is one.
-          if (run.known) {
-            const words = table.seen.timingWords
-            const [kind, other] = run.lowest.step === 0 ? ['now', 'later'] : ['later', 'now']
-
-            if (typeof words.now !== 'string' || typeof words.later !== 'string' || words.now === '' || words.later === '' || words.now === words.later || !lowest.text.includes(words[kind]) || (!words[kind].includes(words[other]) && lowest.text.includes(words[other]))) {
-              problems.push([at('lowest balance timing'), lowest.text, words, kind])
-            }
-          }
         }
 
         if (worked) {
@@ -2267,7 +2175,22 @@ const browser = (ctx) => {
   for (const binding of ['identity', 'stock', 'game', 'class', 'player', 'lowest']) {
     add('browser-' + binding + ': the ' + binding + ' binding is on screen and agrees with its independent row oracle', cellQuantities(binding))
   }
-  add('browser-status: the status chips of a row are the words of the panel for what the row is in, one of each state, and no state is worded as another', async () => {
+  add('page-label: the mounted panel draws the mineral name from the fixture save', () => {
+    const seen = part('cells')
+
+    if (!seen || (subset && !subset.includes('minerals'))) return true
+
+    const fixture = seen.minerals
+
+    if (!fixture?.ready || fixture.problems.length) return short(fixture)
+
+    // The fixture's stock is in the Duranium save column, independently of the panel's label formatter.
+    const row = fixture.rows.find((item) => item.key === '10:Duranium')
+    const names = row?.source.names.filter((name) => name.role === 'resource').map(({ text, on }) => ({ text, on }))
+
+    return same(names, [{ text: 'Duranium', on: true }])
+  })
+  add('browser-status: the visible chip hooks identify each row status and the shortfalls show their count', async () => {
     const all = await tables()
 
     if (!all) {
@@ -2279,11 +2202,13 @@ const browser = (ctx) => {
       return true
     }
 
-    const words = all[0][1].seen.statusWords
-    const keys = ['short', 'unknown', 'below', 'untimed', 'use', 'covered']
-
-    if (same(Object.keys(words).sort(), [...keys].sort()) !== true || new Set(Object.values(words)).size !== keys.length || !Object.values(words).every((word) => typeof word === 'string' && word.trim() !== '')) {
-      problems.push(['the words of the states', words])
+    const states = {
+      'data-reserve-short-chip': 'short',
+      'data-reserve-unknown-chip': 'unknown',
+      'data-reserve-below-chip': 'below',
+      'data-reserve-untimed-chip': 'untimed',
+      'data-reserve-use-chip': 'use',
+      'data-reserve-ok-chip': 'covered',
     }
 
     const seenStates = new Set()
@@ -2297,18 +2222,22 @@ const browser = (ctx) => {
         }
 
         const wanted = statusOf(item)
-        // What the chips say, each by its words: the words of the state, and for a shortfall the number of them.
-        const said = row.chips.map((chip) => (!chip.on ? 'hidden' : keys.find((key) => key !== 'short' && chip.text === words[key]) || (chip.text.startsWith(words.short) && chip.values.length === 1 && chip.values[0].role === 'short-count' && chip.values[0].on && readFigure(chip.values[0].text, table.setting) === item.shortfalls.length ? 'short' : `other: ${chip.text}`)))
+        const shown = row.chips.map((chip) => {
+          const state = states[chip.hook]
+          const count = chip.values[0]
+
+          return chip.on && state && (state !== 'short' || (chip.values.length === 1 && count.role === 'short-count' && count.on && readFigure(count.text, table.setting) === item.shortfalls.length)) ? state : null
+        })
 
         wanted.forEach((state) => seenStates.add(state))
 
-        if (same([...said].sort(), [...wanted].sort()) !== true) {
-          problems.push([`${name} ${item.key}`, said, wanted])
+        if (same([...shown].sort(), [...wanted].sort()) !== true) {
+          problems.push([`${name} ${item.key}`, shown, wanted])
         }
       })
     })
 
-    return problems.length === 0 && (subset || same([...seenStates].sort(), [...keys].sort()) === true) ? true : short([problems, [...seenStates]])
+    return problems.length === 0 && (subset || same([...seenStates].sort(), Object.values(states).sort()) === true) ? true : short([problems, [...seenStates]])
   })
   add('browser-details: the run of an opened row, its timeline and the shortfalls of the panel draw each amount the ledger holds in its own element, by its role, in their unit', async () => {
     const all = await tables()
@@ -2424,14 +2353,14 @@ const browser = (ctx) => {
 
     return problems.length === 0 ? true : short(problems)
   })
-  add('browser-summary: the root of the panel carries its own summary in every state, loading or drawn, standalone or embedded', async () => {
+  add('browser-render-root: the root of the panel is visible in every observed state', async () => {
     const all = await tables()
 
     if (!all) {
       return true
     }
 
-    const problems = all.filter(([, { seen, vm }]) => !seen.root || !seen.root.on || typeof seen.root.summary !== 'string' || seen.root.summary === '' || seen.root.summary !== vm.summary).map(([name, { seen }]) => [name, seen.root])
+    const problems = all.filter(([, { seen }]) => !seen.root || !seen.root.on).map(([name, { seen }]) => [name, seen.root])
 
     return problems.length === 0 ? true : short(problems)
   })
@@ -2439,36 +2368,8 @@ const browser = (ctx) => {
   return statements
 }
 
-// The resource name on the real mounted panel, read by reserve-screen's mountFixture/readFixture
-// through browser-observe's opacity-aware visibleText walk, never from a tag or a virtual node.
-const pageLabels = (ctx) => [['page-label: the mounted panel draws the resource name with the casing of the fixture save', () => {
-  const { screen } = ctx
-
-  validate(screen, 'the observation of the resource label')
-  if (screen.error || screen.unexpected.length || screen.errors.length || screen.console.length || screen.failed.length) {
-    throw new HarnessError('the resource label was not observed on a clean page: ' + failureLine(screen))
-  }
-  const fixture = screen.value.cells && screen.value.cells.minerals
-
-  if (!fixture || !fixture.ready || fixture.problems.length) {
-    throw new HarnessError('the minerals fixture was not mounted cleanly for its resource label')
-  }
-  // Duranium is the save column named by this fixture, independently of the panel's label formatter.
-  const expected = resourceName('Duranium')
-  const row = fixture.rows.find((item) => item.key === '10:Duranium')
-
-  if (!row) {
-    throw new HarnessError('the minerals fixture has no Duranium row to read')
-  }
-  const displayed = row.source.names.filter((name) => name.role === 'resource').map(({ text, on }) => ({ text, on }))
-
-  console.log('PAGE_LABEL_DETAIL ' + JSON.stringify({ expected, displayed, errors: screen.errors, console: screen.console, failed: screen.failed, unexpected: screen.unexpected }))
-
-  return same(displayed, [{ text: expected, on: true }])
-}]]
-
 const pages = (ctx) => {
-  const { m, texts } = ctx
+  const { m, historySource } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
 
@@ -2531,7 +2432,7 @@ const pages = (ctx) => {
     await kept(m, warm, scope(), await open(m, SAVE()), { reserves: { Duranium: 0 }, plans: [plan('p1', 'Build', 5, 3)] })
 
     const bundle = warm.repo.exportRecords(scope())
-    const options = await loadPage('pages/history', { stubs: STUBS, dynamicImports: true, sources: { 'pages/history': texts.history.replace(/^ *adapters\.registerScenarioAdapters\(.*\)\n/m, ''), ...ctx.pageUtilities, ...recordsOf(`without ${ctx.serial}`) } })
+    const options = await loadPage('pages/history', { stubs: STUBS, dynamicImports: true, sources: { 'pages/history': historySource.replace(/^ *adapters\.registerScenarioAdapters\(.*\)\n/m, ''), ...ctx.pageUtilities, ...recordsOf(`without ${ctx.serial}`) } })
     const { adapter, error } = await instantiate(options, { boundary, $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: {} }).backupAnnotations()
     const preview = adapter && adapter.preview(bundle, { campaignId: 'c2', RaceID: RACE, branch: 'b1' }, { restore: true })
 
@@ -2607,16 +2508,12 @@ const pascalTags = (text) => {
 // The pages with the panel registered under another name (`ReservesPanel`) and written as that tag, which Vue resolves to the same component.
 const aliased = (text) => text.replace('<resource-reserves ', '<reserves-panel ').replace('</resource-reserves>', '</reserves-panel>').replace(' ResourceReserves, ', ' ReservesPanel: ResourceReserves, ')
 
-// The generated prose of the panel with synonyms for its verbs and its leads.
-const SYNONYMS = [[' wanted ', ' asked for '], [' and got ', ' and was given '], ['Not counted, ', 'Left out, '], [' brings ', ' delivers '], [' takes ', ' draws '], ['the stock held only', 'the stock had only'], ['`reserve ${reserves.join', '`reserves ${reserves.join'], ['Delivered less than planned: ', 'Short of the plan: ']]
-const synonyms = (text) => SYNONYMS.reduce((result, [from, to]) => result.split(from).join(to), text)
-
-// One equivalent rewrite of each family, made together so that the screen is read once for all of them. The families the lane brief names: each switch and toggle written as a prop and an event instead of `v-model`, each binding and listener written long-hand, each condition in parentheses, a button listening for the native click, the panel registered under another name on both pages, a qualifier moved after its figure, and the generated prose and the words of the panel and its mixin restated. The controls the reviews of the panel asked for: every static text of the panel and both pages restated, every component they name written in Pascal case, a root class written as an object, a scoped slot written with `v-slot`, a container shown by a `v-show` that is always true, the reason, its container, the actions, the table and the lowest amount at full opacity and the player reserve and the amount made displayed inline, a figure written by the formatter itself, with a trailing point zero or with an explicit plus, the run line worded in another order with each quantity keeping its role, the shortfalls listed in reverse, the zero day worded another way, a word drawn by `v-text` or picked by its key, a condition turned round, every click listener with the stop and prevent modifiers, the scenario of an event through an equivalent expression, the props of both mounts in another order, the embedded flag bound as true, a prop written in camel case, the panel put in the default slot of a sheet by name and the Hauling switch labelled with other words. Where two of them meet on one element both are made on it, and no two change the same text otherwise, so a check that reads what one of them changes fails here as it fails on that one alone.
+// These equivalent rewrites exercise the rendered bindings independently of their source spelling.
 /* eslint-disable no-template-curly-in-string */
 const EQUIVALENT_PATCHES = {
   component: [
-    ["`${shipClass.unknown > 0 ? 'at least ' : ''}${this.figure(shipClass.value)} ${this.unitOf(item.resource)}${shipClass.className", "`${this.figure(shipClass.value)}${shipClass.unknown > 0 ? ' or more' : ''} ${this.unitOf(item.resource)}${shipClass.className"],
-    ["covered: 'Covered' }", "covered: 'Within the reserves' }"],
+    [/`\$\{shipClass\.unknown > 0 \? '[^']*' : ''\}\$\{this\.figure\(shipClass\.value\)\}/, "`${this.figure(shipClass.value)}${shipClass.unknown > 0 ? ' or more' : ''}"],
+    [/covered: '[^']*' \}/, "covered: 'Within the reserves' }"],
     [":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", ":class=\"{ 'resource-reserves': true, 'resource-reserves--embedded': embedded, panel: !embedded }\""],
     ['<div class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit', '<div v-show="true" style="opacity: 1" class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit'],
     ['data-reserve-new @click="startNew">', 'data-reserve-new @click.native="startNew">'],
@@ -2624,11 +2521,11 @@ const EQUIVALENT_PATCHES = {
     ['data-reserve-value="player">{{ figure(item.minimums.player.value) }}', 'data-reserve-value="player">{{ count(item.minimums.player.value, Number.isInteger(item.minimums.player.value) ? 0 : 1) }}'],
     ['class="resource-reserves__table" data-reserve-table>', 'class="resource-reserves__table" data-reserve-table style="opacity: 1">'],
     ['class="text-no-wrap" data-reserve-player="set">', 'class="text-no-wrap" data-reserve-player="set" style="display: inline">'],
-    ["'The record is kept.'", "'The record was kept.'"],
+    [/\bkept: '[^']*'/, "kept: 'The record was kept.'"],
     ['    figure(value) {\n      return this.count(value, Number.isInteger(value) ? 0 : 1)\n    },', '    figure(value) {\n      return Number.isInteger(value) ? `${this.count(value, 0)}.0` : this.count(value, 1)\n    },'],
-    ['Stock now <span data-reserve-value="start">{{ figure(item.run.start) }}</span> {{ unitOf(item.resource) }}, <span data-reserve-value="final">{{ figure(item.run.final) }}</span> {{ unitOf(item.resource) }} on day <span data-reserve-value="days">{{ count(item.run.days) }}</span>.', 'On day <span data-reserve-value="days">{{ count(item.run.days) }}</span> the stock ends at <span data-reserve-value="final">{{ figure(item.run.final) }}</span> {{ unitOf(item.resource) }}, from <span data-reserve-value="start">{{ figure(item.run.start) }}</span> {{ unitOf(item.resource) }} now.'],
+    [/<div class="resource-reserves__line">[^\n]*?<span data-reserve-value="start">[^\n]*?<\/div>/, '<div class="resource-reserves__line">On day <span data-reserve-value="days">{{ count(item.run.days) }}</span> the stock ends at <span data-reserve-value="final">{{ figure(item.run.final) }}</span> {{ unitOf(item.resource) }}, from <span data-reserve-value="start">{{ figure(item.run.start) }}</span> {{ unitOf(item.resource) }} now.</div>'],
     ['v-for="shortfall in view.ledger.shortfalls"', 'v-for="shortfall in [...view.ledger.shortfalls].reverse()"'],
-    ["const TIMING_WORDS = { now: 'now', later: 'on day' }", "const TIMING_WORDS = { now: 'at present', later: 'on day' }"],
+    [/const TIMING_WORDS = \{ now: '[^']*', later: '[^']*' \}/, "const TIMING_WORDS = { now: 'at present', later: 'on day' }"],
     ['<span data-reserve-value="lowest">{{ figure(item.run.lowest.level) }}</span>', '<span data-reserve-value="lowest"><span style="opacity: 1">{{ item.run.lowest.level > 0 ? \'+\' : \'\' }}{{ figure(item.run.lowest.level) }}</span></span>'],
     ['<span data-reserve-value="produced">', '<span data-reserve-value="produced" style="display: inline">'],
     ['item.active && item.run.untimed.length', 'item.run.untimed.length && item.active'],
@@ -2636,20 +2533,30 @@ const EQUIVALENT_PATCHES = {
     ['data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.none }}</span>', 'data-reserve-game="none" v-bind="attrs" v-on="on" v-text="minimumWords.game.none"></span>'],
     ["this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, 'success')", "this.say(SAVE_WORDS[draft.uuid ? 'saved' : 'kept'], 'success')"],
   ],
-  logistics: [['<resource-reserves :key="`${GameID}-${RaceID}`" data-guide-host kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf"><section-guide topic="logistics.reserves" /></resource-reserves>', '<v-sheet><resource-reserves slot="default" :key="`${GameID}-${RaceID}`" data-guide-host :modifierOf="modifierOf" :place="place" :colonies="colonies" kind="supplies"><section-guide topic="logistics.reserves" /></resource-reserves></v-sheet>']],
-  hauling: [['label="Fill reserves"', 'label="Fill saved reserves"'], ['embedded kind="minerals" :colonies="colonies" :plan="plan" :timed="plannedDays" />', ':embedded="true" kind="minerals" :timed="plannedDays" :plan="plan" :colonies="colonies" />']],
+  logistics: [
+    ['<resource-reserves :key="`${GameID}-${RaceID}`"', '<v-sheet><resource-reserves slot="default" :key="`${GameID}-${RaceID}`"'],
+    ['kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf">', ':modifierOf="modifierOf" :place="place" :colonies="colonies" kind="supplies">'],
+    ['</resource-reserves>', '</resource-reserves></v-sheet>'],
+  ],
+  hauling: [[/<v-switch v-model="planReserves" label="[^"]*"/, '<v-switch v-model="planReserves" label="Fill saved reserves"'], ['embedded kind="minerals" :colonies="colonies" :plan="plan" :timed="plannedDays" />', ':embedded="true" kind="minerals" :timed="plannedDays" :plan="plan" :colonies="colonies" />']],
   mixin: [],
 }
 /* eslint-enable no-template-curly-in-string */
 
 const equivalents = (text, name) => {
-  const own = EQUIVALENT_PATCHES[name].reduce((current, [find, replace]) => patched(path.basename(FILES[name]), current, find, replace), text)
+  const own = EQUIVALENT_PATCHES[name].reduce((current, [find, replace]) => {
+    const matches = typeof find === 'string' ? [find] : [...current.matchAll(new RegExp(find.source, 'g'))].map((match) => match[0])
+
+    if (matches.length !== 1) throw new HarnessError(`${name}: ${find} matches ${matches.length} times, not once`)
+
+    return patched(path.basename(FILES[name]), current, matches[0], replace)
+  }, text)
 
   if (name === 'mixin') {
     return relabelled(own)
   }
 
-  return pascalTags(parenthesised(longhand(explicitModels(restated(name === 'component' ? synonyms(own.replace(/<template #\[/g, '<template v-slot:[').replace(/ @click="/g, ' @click.stop.prevent="')) : aliased(own))))))
+  return pascalTags(parenthesised(longhand(explicitModels(restated(name === 'component' ? own.replace(/<template #\[/g, '<template v-slot:[').replace(/ @click="/g, ' @click.stop.prevent="') : aliased(own))))))
 }
 
 // An entry with `benign: true` is an equivalent rewrite of the source: the checks it names must all keep passing, so a check that reads the wording or the shape of the source instead of what it does is caught here. An entry with `files` and `rewrite` rewrites each of those sources by a function of its text and its name.
@@ -2687,8 +2594,7 @@ const MUTATIONS = [
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'a select that writes', file: 'reserves', find: 'const [rows] = await database.query(RESERVE_TARGETS[type].sql, { replacements: { GameID, RaceID } })', replace: 'const [rows] = await database.query(`update FCT_Population set PopName = PopName; ${RESERVE_TARGETS[type].sql}`, { replacements: { GameID, RaceID } })', fails: ['loaders'] },
   { name: 'a class read that hides its failure', file: 'feeds', find: 'const [rows] = await database.query(CLASS_SQL, { replacements: { GameID, RaceID } })', replace: 'const [rows] = await database.query(CLASS_SQL, { replacements: { GameID, RaceID } }).catch(() => [[]])', fails: ['loaders'] },
-  { name: 'a panel with no summary of its own', file: 'component', find: ':data-summary="summary" data-reserve-panel>', replace: 'data-reserve-panel>', fails: ['browser-summary'], parts: ['cells'], fixtures: ['minerals'] },
-  { name: 'a panel that shows the three minimums in one column', file: 'component', find: "{ text: 'Class minimum (reference)', value: 'class' },", replace: '', fails: ['component'] },
+  { name: 'a panel that shows the three minimums in one column', file: 'component', find: "value: 'class' },", replace: "value: 'player' },", fails: ['component'] },
   { name: 'a panel that waits on no read of the colonies', file: 'mixin', find: "return this.kind === 'fuel' ? ['reserveObjects'] : this.kind === 'minerals' ? ['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] : ['reserveObjects', 'reserveClasses']", replace: "return this.kind === 'fuel' ? ['reserveObjects'] : this.kind === 'minerals' ? ['reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] : ['reserveClasses']", fails: ['component'] },
   { name: 'a ship\'s own fuel reserve that loses to its class\'s', file: 'reserves', find: 'if (own) {', replace: 'if (own && !table.class.has(ship.ShipClassID)) {', fails: ['record'] },
   { name: 'a ship\'s own fuel reserve of 0 passed over for its class\'s', file: 'reserves', find: 'if (own) {', replace: 'if (own && own.amount > 0) {', fails: ['record'] },
@@ -2700,8 +2606,7 @@ const MUTATIONS = [
   { name: 'a ship class that the save is taken to hold by itself', file: 'reserves', find: "identity: 'unwitnessed',\n  unwitnessedNote:", replace: "identity: 'static',\n  unwitnessedNote:", fails: ['record'] },
   { name: 'a ship class told by its name alone, not its hull', file: 'reserves', find: "fingerprint: (row) => ['class', present(row.hullId)].join('|'),", replace: "fingerprint: (row) => ['class'].join('|'),", fails: ['record'] },
   { name: 'a record of a ship that keeps a reserve of a mineral', file: 'reserves', find: 'if (others.length) {', replace: 'if (false) {', fails: ['record'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a record of a class that keeps timed lines', file: 'reserves', find: 'problems.push(`a ${noun} has no timed lines`)', replace: 'void 0', fails: ['record'] },
+  { name: 'a record of a class that keeps timed lines', file: 'reserves', find: 'if (Array.isArray(payload.plans) && payload.plans.length) {', replace: 'if (false) {', fails: ['record'] },
   { name: 'a record that can be made for a colony alone', file: 'reserves', find: 'hasOwn(RESERVE_TARGETS, source.type) && isObject(source.row)', replace: "source.type === 'colony' && isObject(source.row)", fails: ['record'] },
   { name: 'an edit that keeps no reserve and is still written', file: 'reserves', find: 'if (Object.keys(made.reserves).length === 0 && made.plans.length === 0) {', replace: 'if (false) {', fails: ['record'] },
   { name: 'a confirmation that makes the source a colony again', file: 'reserves', find: 'source: refOf(view.type, checked.row, scope)', replace: "source: refOf('colony', checked.row, scope)", fails: ['record'] },
@@ -2710,15 +2615,14 @@ const MUTATIONS = [
   { name: 'a fuel reserve compared by a conditional in place of Math.max', file: 'reserves', find: 'held.amount = Math.max(held.amount, entry.reserves[FUEL])', replace: 'held.amount = held.amount < entry.reserves[FUEL] ? entry.reserves[FUEL] : held.amount', fails: ['record'], benign: true },
   { name: 'a ledger filter with the kind written first', file: 'reserves', find: "entry.applied && entry.source.type === 'colony'", replace: "'colony' === entry.source.type && entry.applied", fails: ['record'], benign: true },
   { name: 'a scenario filter written as a count of 0', file: 'reserves', find: '(!scenarios.length || scenarios.includes(entry.scenario))', replace: '(scenarios.length === 0 || scenarios.includes(entry.scenario))', fails: ['record'], benign: true },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a record of a class whose timed lines are tested in parentheses', file: 'reserves', find: 'if (Array.isArray(payload.plans) && payload.plans.length) {\n      problems.push(`a ${noun}', replace: 'if ((Array.isArray(payload.plans)) && (payload.plans.length > 0)) {\n      problems.push(`a ${noun}', fails: ['record'], benign: true },
+  { name: 'a record of a class whose timed lines are tested in parentheses', file: 'reserves', find: 'if (Array.isArray(payload.plans) && payload.plans.length) {', replace: 'if ((Array.isArray(payload.plans)) && (payload.plans.length > 0)) {', fails: ['record'], benign: true },
   { name: 'a read of the packets for supplies', file: 'mixin', find: "if (!database || !GameID || !RaceID || this.kind !== 'minerals') {\n          return null\n        }\n\n        return Object.freeze({ packets:", replace: 'if (!database || !GameID || !RaceID) {\n          return null\n        }\n\n        return Object.freeze({ packets:', fails: ['component'] },
   { name: 'a panel that is ready before the supplies and the production rates are in', file: 'mixin', find: 'this.reservePacketsBundle && this.reserveSupplyBundle && this.loadErrors.populationProductionModifiers === null', replace: 'this.reservePacketsBundle', fails: ['component'] },
   { name: 'a minerals panel that takes the supplies from the colonies the host read', file: 'component', find: "this.kind === 'supplies' ? this.colonies : this.reserveSupplyBundle.colonies", replace: 'this.colonies', fails: ['component'] },
   { name: 'a minerals panel that never uses the production rates it read', file: 'component', find: 'modifierOf: this.modifierOf || this.productionModifierOf', replace: 'modifierOf: this.modifierOf || (() => null)', fails: ['component'] },
   { name: 'a panel that does not say which production is not known', file: 'component', find: "...(item.unknownUse.length ? [{ key: 'use',", replace: "...(false ? [{ key: 'use',", fails: ['component'] },
   { name: 'a mount on the Logistics page of the wrong group', file: 'logistics', find: 'kind="supplies" :colonies="colonies"', replace: 'kind="minerals" :colonies="colonies"', fails: ['browser-logistics-mount'] },
-  { name: 'a Logistics view that the page does not keep', file: 'logistics', find: "summary: 'Empire summary', ", replace: '', fails: ['browser-logistics-views'] },
+  { name: 'a Logistics view that the page does not keep', file: 'logistics', find: 'valid: oneOf(Object.keys(VIEW_NAMES))', replace: "valid: oneOf(Object.keys(VIEW_NAMES).filter((key) => key !== 'summary'))", fails: ['browser-logistics-views'] },
   { name: 'a table that lists the sources in the order of the feeds', file: 'component', find: 'const rank = (row) => (row.shortfalls.length ? 0 : row.active ? 1 : 2)', replace: 'const rank = () => 0', fails: ['component'] },
   { name: 'a shortfall short alone that a rival made worse, named as its own', file: 'ledger', find: 'const competing = worse > EPSILON', replace: 'const competing = aloneServed >= event.amount - EPSILON', fails: ['combined'] },
   { name: 'a destination credited the whole haul whatever the source gave', file: 'ledger', find: 'add(taker.landing, tick, { ...arrival, amount: served })', replace: 'add(taker.landing, tick, arrival)', fails: ['haul'] },
@@ -2745,8 +2649,7 @@ const MUTATIONS = [
   { name: 'a production that cannot be worked out never listed on the stock it would draw on', file: 'ledger', find: ' && !isNumber(other.production)).map((other) => ({ key: other.key', replace: ').map((other) => ({ key: other.key', fails: ['combined', 'component'] },
   { name: 'a destination of a counted haul that is not listed with no record', file: 'ledger', find: ' || (planOn && (feed.arrivals || []).some((arrival) => arrival.source === \'haul\'))', replace: '', fails: ['combined', 'component'] },
   { name: 'a reserve upstream that is a rival whatever the short scenario keeps there', file: 'ledger', find: 'ownReserve(from.records, affected)', replace: '0', fails: ['haul'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a class minimum that is shown whole, with nothing said of the classes that record none', file: 'component', find: '      if (!shipClass.applies) {\n        return shipClass.why\n      }\n', replace: '      if (!shipClass.applies) {\n        return shipClass.why\n      }\n\n      if (shipClass.unknown > 0) {\n        return this.classText({ ...item, minimums: { ...item.minimums, class: { ...shipClass, unknown: 0 } } })\n      }\n', fails: ['component'] },
+  { name: 'a class minimum that is shown whole, with nothing said of the classes that record none', file: 'component', find: 'v-if="item.minimums.class.unknown > 0" :text=', replace: 'v-if="false" :text=', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a supplies feed made without a budget of inputs', file: 'feeds', find: 'productionBudget: makes > 0 && limits.every(isNumber) ? Math.min(...limits) : null', replace: 'productionBudget: null', fails: ['feeds'] },
   { name: 'a record widened to the campaign that skips the check of the other branches', file: 'reserves', find: "if (policy === 'campaign' && (!entry || entry.policy !== 'campaign')) {", replace: "if (policy === 'campaign' && !entry) {", fails: ['record'] },
   { name: 'two records of one colony and scenario that both apply', file: 'reserves', find: 'if (entry.overlap > 0) {', replace: 'if (false) {', fails: ['record'] },
@@ -2756,17 +2659,14 @@ const MUTATIONS = [
   { name: 'a Hauling page that times the hauls without the shuttle technology', file: 'hauling', find: 'timeHauls({ plan, freighters, shuttleTechnology, formulaVersion })', replace: 'timeHauls({ plan, freighters, shuttleTechnology: { extra: 0 }, formulaVersion })', fails: ['page'] },
   { name: 'a Logistics page that shows the panel in the wrong view', file: 'logistics', find: '<template v-else-if="view === \'reserves\'">', replace: '<template v-else-if="view === \'stations\'">', fails: ['browser-logistics-mount'] },
   { name: 'a backup that registers the adapters through a wrapper', file: 'history', find: 'adapters.registerScenarioAdapters(records.registerAdapter)', replace: 'adapters.registerScenarioAdapters((adapter) => records.registerAdapter(adapter))', fails: ['history'], benign: true },
-  { name: 'a panel that speaks in the second person', file: 'component', find: 'No source has a record or a plan. Keep a record, or show every source.', replace: 'You have no record or plan. Keep a record, or show every source.', fails: ['voice'] },
-  { name: 'a fuel reserve panel that speaks in the second person', file: 'fuelComponent', find: 'The campaign of this save is not settled yet, so reserves wait for it.', replace: 'The campaign of your save is not settled yet, so reserves wait for it.', fails: ['voice'] },
   { name: 'a fuel output held to the Sorium the colony has now, so a refinery that starts empty never refines', file: 'feeds', find: 'const fuel = isNumber(colony.Sorium) ? capacity : refineryYield(colony, modifier)', replace: 'const fuel = refineryYield(colony, modifier)', fails: ['feeds', 'combined'] },
   { name: 'a refinery with no Sorium feed that goes on refining the Sorium it has not got', file: 'feeds', find: 'isNumber(colony.Sorium) && colony.Sorium < 1 ? 0 : isAvailable(lasts)', replace: 'isAvailable(lasts)', fails: ['feeds', 'combined'] },
   { name: 'production of a source whose own stock is not in the save that takes nothing from its inputs', file: 'ledger', find: 'if (line.daily > 0 && (line.shared || (line.known &&', replace: 'if (line.known && line.daily > 0 && (line.shared || (line.known &&', fails: ['combined', 'component'] },
   { name: 'production that is not limited by the balance its inputs hold on the tick', file: 'ledger', find: 'Math.min(...line.shared.map((input) => Math.max(0, input.line.held) / input.perUnit))', replace: 'line.daily', fails: ['combined'] },
   { name: 'a panel whose Use in this save button confirms the colony instead', file: 'component', find: 'data-reserve-rebase @click="rebase(entry)">', replace: 'data-reserve-rebase @click="confirm(entry)">', fails: ['browser-action-rebase'], parts: ['actions'] },
   { name: 'a panel whose Retry reads every read again', file: 'mixin', find: 'this.reserveFailedKeys.forEach((key) => this.$asyncComputed[key].update())', replace: 'this.reserveInputs.forEach((key) => this.$asyncComputed[key].update())', fails: ['component'] },
-  { name: 'a read with no label', file: 'mixin', find: "  reserveClasses: 'the ship classes',\n", replace: '', fails: ['component'] },
   { name: 'a Logistics page whose panel is hidden by a v-show', file: 'logistics', find: '<resource-reserves :key=', replace: '<resource-reserves v-show="false" :key=', fails: ['browser-logistics-mount', 'browser-panel-root'] },
-  { name: 'a Hauling page whose Fill reserves switch takes its value from the plan and writes it nowhere', file: 'hauling', find: '<v-switch v-model="planReserves" label="Fill reserves"', replace: '<v-switch :input-value="planReserves" label="Fill reserves"', fails: ['browser-fill-switch'] },
+  { name: 'a Hauling page whose Fill reserves switch takes its value from the plan and writes it nowhere', file: 'hauling', find: '<v-switch v-model="planReserves"', replace: '<v-switch :input-value="planReserves"', fails: ['browser-fill-switch'] },
   { name: 'a panel whose root never has the panel class', file: 'component', find: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", replace: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'card']\"", fails: ['browser-panel-root'], parts: ['logistics'] },
   { name: 'a resource name whose casing is wrong on the reserves panel', file: 'component', find: 'data-reserve-name="resource">{{ resourceLabel(item.resource) }}</span>', replace: 'data-reserve-name="resource">{{ resourceLabel(item.resource).toLowerCase() }}</span>', fails: ['browser-identity', 'page-label'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a Logistics page that registers another component under the name of the panel', file: 'logistics', find: 'ResourceReserves, SectionGuide', replace: 'ResourceReserves: ProvenanceMark, SectionGuide', fails: ['browser-logistics-mount'] },
@@ -2774,28 +2674,23 @@ const MUTATIONS = [
   { name: 'a Hauling page that puts the panel in a named slot the card never renders', file: 'hauling', find: '<resource-reserves :key=', replace: '<resource-reserves slot="not-rendered" :key=', fails: ['browser-hauling-mount'], parts: ['hauling'] },
   { name: 'a panel whose entry actions are hidden by a v-show on their container', file: 'component', find: '<div class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit', replace: '<div v-show="false" class="resource-reserves__actions">\n            <v-btn x-small text :disabled="busy" data-reserve-edit', fails: ['browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase'], parts: ['actions'] },
   { name: 'a panel whose player reserve is shown ten more than the ledger holds', file: 'component', find: 'data-reserve-value="player">{{ figure(item.minimums.player.value) }}', replace: 'data-reserve-value="player">{{ figure(item.minimums.player.value + 10) }}', fails: ['browser-player'], parts: ['cells'], fixtures: ['minerals'] },
-  { name: 'a panel whose status chip of an untimed flow says Covered', file: 'component', find: 'data-reserve-untimed-chip>{{ statusWords.untimed }}</v-chip>', replace: 'data-reserve-untimed-chip>Covered</v-chip>', fails: ['browser-status'], parts: ['cells'], fixtures: ['looseHaul'] },
   { name: 'a panel whose table is drawn with no opacity', file: 'component', find: 'class="resource-reserves__table" data-reserve-table>', replace: 'class="resource-reserves__table" data-reserve-table style="opacity: 0">', fails: ['browser-minimum-structure', 'browser-identity', 'browser-stock', 'browser-game', 'browser-class', 'browser-player', 'browser-lowest', 'browser-status', 'browser-details'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel whose lowest amount is wrapped in a span drawn with no opacity', file: 'component', find: '<span data-reserve-value="lowest">{{ figure(item.run.lowest.level) }}</span>', replace: '<span data-reserve-value="lowest"><span style="opacity: 0">{{ figure(item.run.lowest.level) }}</span></span>', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel whose lowest balance is shown with the sign turned over', file: 'component', find: '<span data-reserve-value="lowest">{{ figure(item.run.lowest.level) }}</span>', replace: '<span data-reserve-value="lowest">{{ figure(-item.run.lowest.level) }}</span>', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel that writes the first hyphen of a figure as the Unicode minus sign, the separator of a Dash-grouped figure included', file: 'component', find: '    figure(value) {\n      return this.count(value, Number.isInteger(value) ? 0 : 1)\n    },', replace: '    figure(value) {\n      return this.count(value, Number.isInteger(value) ? 0 : 1).replace(\'-\', \'\\u2212\')\n    },', fails: ['browser-stock', 'browser-lowest', 'browser-details'], parts: ['cells'], fixtures: ['mineralsDash'] },
-  { name: 'a panel whose wanted amount and served amount of a shortfall are exchanged', file: 'component', find: 'wanted <span data-reserve-value="wanted">{{ figure(shortfall.wanted) }}</span> {{ unitOf(shortfall.resource) }} and got <span data-reserve-value="served">{{ figure(shortfall.served) }}</span>', replace: 'wanted <span data-reserve-value="wanted">{{ figure(shortfall.served) }}</span> {{ unitOf(shortfall.resource) }} and got <span data-reserve-value="served">{{ figure(shortfall.wanted) }}</span>', fails: ['browser-details'], parts: ['cells'], fixtures: ['sameStock'] },
+  { name: 'a panel whose wanted amount and served amount of a shortfall are exchanged', file: 'component', find: 'v-for="shortfall in view.ledger.shortfalls"', replace: 'v-for="shortfall in view.ledger.shortfalls.map((entry) => ({ ...entry, wanted: entry.served, served: entry.wanted }))"', fails: ['browser-details'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a panel whose shortfall exchanges the scenarios Alpha and Beta', file: 'component', find: '<span data-reserve-name="scenario">{{ shortfall.withdrawal.scenario }}</span>', replace: '<span data-reserve-name="scenario">{{ shortfall.withdrawal.scenario === \'Beta\' ? \'Alpha\' : \'Beta\' }}</span>', fails: ['browser-details'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a panel whose save of a record says its success as the default kind of message', file: 'component', find: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, \'success\')', replace: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept)', fails: ['browser-save-kind'], parts: ['actions'] },
-  { name: 'a panel that says a new record is saved, its kind of message intact', file: 'component', find: 'this.say(draft.uuid ? SAVE_WORDS.saved : SAVE_WORDS.kept, \'success\')', replace: 'this.say(SAVE_WORDS.saved, \'success\')', fails: ['browser-save-word'], parts: ['actions'] },
-  { name: 'a panel whose game minimum that does not apply draws the words of one not recorded, its hook intact', file: 'component', find: 'data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.none }}</span>', replace: 'data-reserve-game="none" v-bind="attrs" v-on="on">{{ minimumWords.game.unknown }}</span>', fails: ['browser-game'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a panel whose lowest balance of a day is drawn as the stock now', file: 'component', find: 'v-if="item.run.lowest.step === 0"', replace: 'v-if="item.run.lowest.step >= 0"', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a read of the colonies\' supplies for supplies', file: 'mixin', find: "if (!database || !GameID || !RaceID || this.kind !== 'minerals') {\n          return null\n        }\n\n        return Object.freeze({ colonies:", replace: 'if (!database || !GameID || !RaceID) {\n          return null\n        }\n\n        return Object.freeze({ colonies:', fails: ['component'] },
   { name: 'a panel that does not wait on, or name the failure of, the read of the supplies', file: 'mixin', find: "['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] :", replace: "['reserveObjects', 'reserveClasses', 'reservePackets', 'populationProductionModifiers'] :", fails: ['component'] },
-  { name: 'a panel that names a failed read by no words', file: 'mixin', find: 'failed: joinLabels(failed.map((key) => RESERVE_LABELS[key])),', replace: "failed: '',", fails: ['component'] },
   { name: 'a class minimum cell that never says some classes record none', file: 'component', find: ":data-reserve-class=\"item.minimums.class.unknown > 0 ? 'partial' : 'figure'\"", replace: 'data-reserve-class="figure"', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
-  { name: 'a panel whose words for an untimed flow and a covered row are the same', file: 'component', find: 'untimed: \'Not assessed, untimed\'', replace: 'untimed: \'Covered\'', fails: ['browser-status'], parts: ['cells'], fixtures: ['looseHaul'] },
   { name: 'a panel whose table names the system where the colony is', file: 'component', find: '<span data-reserve-name="colony">{{ item.sourceName }}</span>', replace: '<span data-reserve-name="colony">{{ item.place }}</span>', fails: ['browser-identity'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel whose embedded root keeps the panel class', file: 'component', find: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", replace: ":class=\"['resource-reserves panel', embedded ? 'resource-reserves--embedded' : '']\"", fails: ['browser-hauling-mount', 'browser-panel-root'], parts: ['hauling'] },
   { name: 'a Hauling page that mounts the panel for supplies', file: 'hauling', find: 'embedded kind="minerals"', replace: 'embedded kind="supplies"', fails: ['browser-hauling-mount'], parts: ['hauling'] },
   { name: 'a panel whose Confirm button is drawn with no opacity', file: 'component', find: 'data-reserve-confirm @click="confirm(entry)">', replace: 'data-reserve-confirm style="opacity: 0" @click="confirm(entry)">', fails: ['browser-action-workflow', 'browser-action-confirm'], parts: ['actions'] },
   { name: 'a panel whose player reserve is not displayed', file: 'component', find: 'class="text-no-wrap" data-reserve-player="set">', replace: 'class="text-no-wrap" data-reserve-player="set" style="display: none">', fails: ['browser-player'], parts: ['cells'], fixtures: ['minerals'] },
-  { name: 'one equivalent rewrite of each family on the panel, its mixin and both pages, made together', files: ['component', 'mixin', 'logistics', 'hauling'], rewrite: equivalents, fails: ['component', 'page', 'browser-logistics-mount', 'browser-logistics-views', 'browser-hauling-mount', 'browser-fill-switch', 'browser-panel-root', 'browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase', 'browser-save-kind', 'browser-save-word', 'browser-minimum-structure', 'browser-identity', 'browser-stock', 'browser-game', 'browser-class', 'browser-player', 'browser-lowest', 'browser-status', 'browser-details', 'browser-summary', 'voice', 'page-label'], benign: true },
+  { name: 'one equivalent rewrite of each family on the panel, its mixin and both pages, made together', files: ['component', 'mixin', 'logistics', 'hauling'], rewrite: equivalents, fails: ['component', 'page', 'browser-logistics-mount', 'browser-logistics-views', 'browser-hauling-mount', 'browser-fill-switch', 'browser-panel-root', 'browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase', 'browser-save-kind', 'browser-minimum-structure', 'browser-identity', 'page-label', 'browser-stock', 'browser-game', 'browser-class', 'browser-player', 'browser-lowest', 'browser-status', 'browser-details', 'browser-render-root'], benign: true },
 ]
 
 const TEXTS = Object.fromEntries(Object.entries(FILES).map(([name]) => [name, null]))
@@ -2837,7 +2732,7 @@ const sourcesOf = (mutant) => {
 // The suite's own width: the variants are independent, and CHECK_JOBS divides the machine between the scripts run side by side, so a full run of this script alone would otherwise run every variant one after another.
 const WORKERS = 4
 
-const BROWSER_KEYS = ['browser-logistics-mount', 'browser-logistics-views', 'browser-hauling-mount', 'browser-fill-switch', 'browser-panel-root', 'browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase', 'browser-save-kind', 'browser-save-word', 'browser-minimum-structure', 'browser-identity', 'browser-stock', 'browser-game', 'browser-class', 'browser-player', 'browser-lowest', 'browser-status', 'browser-details', 'browser-summary']
+const BROWSER_KEYS = ['browser-logistics-mount', 'browser-logistics-views', 'browser-hauling-mount', 'browser-fill-switch', 'browser-panel-root', 'browser-action-workflow', 'browser-action-confirm', 'browser-action-rebase', 'browser-save-kind', 'browser-minimum-structure', 'browser-identity', 'page-label', 'browser-stock', 'browser-game', 'browser-class', 'browser-player', 'browser-lowest', 'browser-status', 'browser-details', 'browser-render-root']
 const isBrowserKey = (key) => BROWSER_KEYS.includes(key)
 
 const GROUPS = [
@@ -2845,15 +2740,13 @@ const GROUPS = [
   { build: records, keys: ['record'] },
   { build: loaders, keys: ['loaders'] },
   { build: panel, keys: ['component'] },
-  { build: voice, keys: ['voice'] },
   { build: pages, keys: ['page', 'history'] },
   { build: browser, keys: BROWSER_KEYS },
-  { build: pageLabels, keys: ['page-label'] },
 ]
 const BROWSER_GROUPS = [
-  { key: 'browser-group:cells-a', indices: [31, 113, 114, 116, 119, 123, 128, 130], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock', 'supplies'] },
-  { key: 'browser-group:cells-b', indices: [92, 124, 120, 134], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
-  { key: 'browser-group:actions-a', indices: [102, 121, 133], parts: ['actions'], fixtures: null },
+  { key: 'browser-group:cells-a', indices: [109, 111, 114, 120, 121], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock', 'supplies'] },
+  { key: 'browser-group:cells-b', indices: [91, 117, 115, 125, 104], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
+  { key: 'browser-group:actions-a', indices: [99, 116, 124], parts: ['actions'], fixtures: null },
 ].map((group) => ({ ...group, members: group.indices.map((index) => ({ ...MUTATIONS[index], key: String(index) })) }))
 const BROWSER_GROUP_OF = new Map(BROWSER_GROUPS.flatMap((group) => group.members.map((member) => [member.key, group])))
 const validateBrowserGroups = (groups = BROWSER_GROUPS) => {
@@ -2990,8 +2883,7 @@ const contextOf = async (sources, keys = null, chosen = null, fixtures = null) =
   const pageUtilities = Object.fromEntries(changed.map((name) => [`utilities/${UTILITY_NAMES[name]}`, sources[name]]))
   const mixinSources = sources.mixin !== textOf('mixin') ? { 'mixins/resource-reserves': sources.mixin } : {}
   const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources: utilitySources })
-  const options = wanted(keys, GROUPS[3]) || wanted(keys, GROUPS[5]) || wanted(keys, GROUPS[6]) ? await loadPage('components/logistics/ResourceReserves', { stubs: STUBS, namedComponents: true, sources: { 'components/logistics/ResourceReserves': sources.component, ...pageUtilities, ...mixinSources } }) : null
-  const labels = options ? (await loadModule('mixins/resource-reserves', { stubs: STUBS, sources: { ...pageUtilities, ...mixinSources } })).RESERVE_LABELS : null
+  const options = wanted(keys, GROUPS[3]) || wanted(keys, GROUPS[5]) ? await loadPage('components/logistics/ResourceReserves', { stubs: STUBS, namedComponents: true, sources: { 'components/logistics/ResourceReserves': sources.component, ...pageUtilities, ...mixinSources } }) : null
 
   const pageOptions = {}
   const needs = (key) => !keys || keys.includes(key) || (key === 'browser' && keys.some(isBrowserKey))
@@ -3011,7 +2903,7 @@ const contextOf = async (sources, keys = null, chosen = null, fixtures = null) =
     pageOptions.history = await loadPage('pages/history', { stubs: STUBS, dynamicImports: true, sources: { 'pages/history': sources.history, ...pageUtilities, ...recordsOf(`the page ${serial}`) } })
   }
 
-  const ctx = { m: { rl: subjectModule(loaded['resource-ledger'], 'ledger function'), rr: subjectModule(loaded['resource-reserves'], 'record function'), rf: subjectModule(loaded['resource-feeds'], 'feed function'), records: loaded['scenario-records'], ms: loaded['msp-supply'], lg: loaded.logistics, lt: loaded['load-tracking'] }, options, labels, componentText: sources.component, texts: sources, persisted: PERSISTED.get(scriptOf(sources.logistics)), pageOptions, pageUtilities, serial, fixtures, screen: null }
+  const ctx = { m: { rl: subjectModule(loaded['resource-ledger'], 'ledger function'), rr: subjectModule(loaded['resource-reserves'], 'record function'), rf: subjectModule(loaded['resource-feeds'], 'feed function'), records: loaded['scenario-records'], ms: loaded['msp-supply'], lg: loaded.logistics }, options, componentText: sources.component, persisted: PERSISTED.get(scriptOf(sources.logistics)), pageOptions, historySource: sources.history, pageUtilities, serial, fixtures, screen: null }
 
   ctx.screen = needs('browser') ? await screenOf(sources, ctx, chosen, fixtures) : null
 

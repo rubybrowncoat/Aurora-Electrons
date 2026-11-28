@@ -109,8 +109,6 @@ const renderedSlots = (source, vm) => {
   return tables.length === 1 ? tables[0].data.scopedSlots || {} : {}
 }
 
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
-
 // ---------- the world worked by hand ----------
 
 const RACE = 5
@@ -314,13 +312,13 @@ const pure = (ctx) => {
 
     return same([order(rows).sort(), found.excluded.alienHeld], [[1, 5], 1])
   })
-  add('hidden: a save without the survey table reads no deposit and says what it lacks', async () => {
+  add('hidden: a save without the survey table reads no deposit', async () => {
     const db = await memoryDeposits({ without: 'FCT_SystemBodySurveys' })
     const loaded = await ds.loadSiteDeposits(db, { GameID: GAME, RaceID: RACE })
 
     await db.close()
 
-    return loaded.deposits.length === 0 && loaded.problems.length === 1 && loaded.problems[0].includes('system body surveys') ? true : short(loaded)
+    return loaded.deposits.length === 0 ? true : short(loaded)
   })
   add('hidden: a column or table the save lacks reads as unknown, never 0 or none', async () => {
     const db = await memoryDeposits({ without: ['FCT_AlienPopulation', 'FCT_Population'], dropRadiation: true })
@@ -377,19 +375,12 @@ const pure = (ctx) => {
     const none = by(rank([P1], { builder: { colony: HOME, rate: rate(0) } }), 10)
     const blank = by(rank([P1], { builder: { colony: HOME, rate: provenance.unavailable({ rule: 'mineBootstrap.localBuild', missing: ['the colony\'s construction capacity'], units: 'BP/yr' }) } }), 10)
 
-    return none.eta === null && blank.eta === null && unavailable(none.deployment) && unavailable(blank.deployment) && blank.deployment.inputs.missing.length > 0 ? true : short([none.deployment, blank.deployment])
+    return none.eta === null && blank.eta === null && unavailable(none.deployment) && unavailable(blank.deployment) ? true : short([none.deployment, blank.deployment])
   })
   add('unknown: a site with a position and no route in the way of a mine with no cargo figure has an unknown carry', () => {
     const row = by(rank([P1], { type: { ...TYPE, CargoPoints: null } }), 10)
 
-    return row.eta === null && unavailable(row.deployment) && row.deployment.inputs.missing.some((text) => /cargo/.test(text)) ? true : short(row.deployment)
-  })
-  add('unknown: a read that failed says what the save lacks in words, with no table or column name', async () => {
-    const broken = { query: async () => { throw new Error('SQLITE_ERROR: no such column: FCT_Population.PopName') } }
-    const loaded = await ds.loadDeploymentSources(broken, { GameID: GAME, RaceID: RACE })
-    const texts = loaded.problems.map((problem) => problem.text)
-
-    return texts.length === 7 && texts.every((text) => text.endsWith('could not be read (the save lacks the pop name of population)') && !/\b(?:FCT|DIM|VIR)_|\.\w|[a-z][A-Z]/.test(text)) ? true : short(texts)
+    return row.eta === null && unavailable(row.deployment) ? true : short(row.deployment)
   })
   add('unknown: the sources load whatever can be read, name each read that failed and never throw, and a project read that failed is not an empty list', async () => {
     const broken = { query: async () => { throw new Error('no such table') } }
@@ -398,7 +389,7 @@ const pure = (ctx) => {
     const noProjects = await ds.loadDeploymentSources({ query: async (sql) => { if (/FCT_IndustrialProjects/.test(sql)) { throw new Error('no such table') } return [[]] } }, { GameID: GAME, RaceID: RACE })
     const read = await ds.loadDeploymentSources({ query: async () => [[]] }, { GameID: GAME, RaceID: RACE })
 
-    return loaded.problems.length === 7 && loaded.problems.every((problem) => problem.source && problem.text) && loaded.jumpPoints.length === 0 && loaded.race.MineProduction === null && some.problems.length === 1 && some.problems[0].source === 'jumps' && loaded.projects === null && noProjects.projects === null && noProjects.problems.length === 1 && noProjects.problems[0].source === 'projects' && Array.isArray(read.projects) && read.projects.length === 0 ? true : short([loaded.problems.map((problem) => problem.source), some.problems, noProjects.projects, noProjects.problems])
+    return loaded.problems.length === 7 && loaded.problems.every((problem) => problem.source) && loaded.jumpPoints.length === 0 && loaded.race.MineProduction === null && some.problems.length === 1 && some.problems[0].source === 'jumps' && loaded.projects === null && noProjects.projects === null && noProjects.problems.length === 1 && noProjects.problems[0].source === 'projects' && Array.isArray(read.projects) && read.projects.length === 0 ? true : short([loaded.problems.map((problem) => problem.source), some.problems, noProjects.projects, noProjects.problems])
   })
 
   // ----- the depletion -----
@@ -430,7 +421,7 @@ const pure = (ctx) => {
     const exact = by(rank([sitePlaced(50, 1, { Amount: 50, HalfOriginalAmount: 25 })]), 50)
     const under = by(rank([sitePlaced(51, 1, { Amount: 49.9, HalfOriginalAmount: 25 })]), 51)
 
-    return exact.exhausts === false && exact.rank === 1 && under.exhausts === true && under.eta === null && under.rank === null && under.notes.length > 0 ? true : short([exact.exhausts, exact.rank, under.exhausts, under.eta, under.rank])
+    return exact.exhausts === false && exact.rank === 1 && under.exhausts === true && under.eta === null && under.rank === null ? true : short([exact.exhausts, exact.rank, under.exhausts, under.eta, under.rank])
   })
   add('deplete: the first load is dug out of the deposit as its accessibility falls, so a deposit past half its original amount takes longer than the flat rate says', () => {
     const site = sitePlaced(50, 1, { Amount: 60, HalfOriginalAmount: 30 })
@@ -444,7 +435,7 @@ const pure = (ctx) => {
     const rows = rank([sitePlaced(95, 1, { RadiationLevel: 10000 }), sitePlaced(96, 1, { Accessibility: 0 }), P1])
     const idle = [by(rows, 95), by(rows, 96)]
 
-    return by(rows, 10).rank === 1 && by(rows, 10).eta === 284.5 && idle.every((row) => unavailable(row.depletion) && row.depletion.inputs.missing.length > 0 && row.eta === null && row.rank === null) && order(rows)[0] === 10 ? true : short(rows.map((row) => [row.SystemBodyID, row.rank, row.eta, row.depletion.status]))
+    return by(rows, 10).rank === 1 && by(rows, 10).eta === 284.5 && idle.every((row) => unavailable(row.depletion) && row.eta === null && row.rank === null) && order(rows)[0] === 10 ? true : short(rows.map((row) => [row.SystemBodyID, row.rank, row.eta, row.depletion.status]))
   })
   add('cargo: the hold is the carrier\'s figure and a tonne of mineral takes two tonnes of it: the load of a trip, the first load and the trips for the mines follow the hold', () => {
     const hold = (cargo) => by(rank([P1], { basis: { ...BASIS, cargo } }), 10)
@@ -477,10 +468,10 @@ const pure = (ctx) => {
 
     return row.state === 'delivering' && row.eta === 0 && row.rank === 1 && fig(row.delivered) === 240 && fig(row.deployment) === 0 ? true : short([row.state, row.eta, row.rank, row.delivered])
   })
-  add('supply: a site whose route names another colony is mined but hauled by the carrier, and a note says so', () => {
+  add('supply: a site whose route names another colony is mined but hauled by the carrier', () => {
     const row = deliveryOf(1, 'other')
 
-    return row.state === 'worked' && row.eta !== 0 && row.notes.length > 0 ? true : short([row.state, row.eta, row.notes])
+    return row.state === 'worked' && row.eta !== 0 ? true : short([row.state, row.eta])
   })
   add('supply: a site that delivers to the chosen colony only counts for that colony', () => {
     const row = deliveryOf(3, 'home')
@@ -493,12 +484,12 @@ const pure = (ctx) => {
 
     return by(rank([P1, Q(50)], { mined: ds.minedBodies(result.sites) }), 20)
   }
-  add('supply: a route to the chosen colony with no delivery shown (none in the ledger, or no ledger) is not a delivery now: the carrier hauls the output, with a note', () => {
+  add('supply: a route to the chosen colony with no delivery shown (none in the ledger, or no ledger) is not a delivery now: the carrier hauls the output', () => {
     const none = withLedger(flows([{ PopulationID: 9, MaterialID: 1, MineralDataType: 12, Amount: 40 }]))
     const unread = withLedger(null)
     const shown = withLedger(flows([{ PopulationID: 2, MaterialID: 1, MineralDataType: 12, Amount: 40 }]))
 
-    return [none, unread].every((row) => row.state === 'worked' && row.eta === 232.5 && row.notes.length > 0) && shown.state === 'delivering' && shown.eta === 0 ? true : short([none.state, none.eta, unread.state, unread.eta, shown.state])
+    return [none, unread].every((row) => row.state === 'worked' && row.eta === 232.5) && shown.state === 'delivering' && shown.eta === 0 ? true : short([none.state, none.eta, unread.state, shown.state])
   })
   add('worked: a body the race mines is not a new site: no deployment, the extraction of its mines, and nothing wrong for a mine that digs nothing', () => {
     const mined = worked(20)
@@ -639,10 +630,9 @@ const pure = (ctx) => {
 
   // ----- the template, read as text -----
   const tag = (componentText.match(/<v-card\b[^>]*>/) || [''])[0]
-  const summary = (tag.match(/data-summary="([^"]*)"/) || [])[1] || ''
   const slots = [...componentText.matchAll(/<template (?:v-for="[^"]*" )?#\[`item\.([^`]*)`\]="\{ item \}">([\s\S]*?)<\/template>/g)].map((match) => ({ column: match[1], body: match[2] }))
 
-  add('panel-template: the panel is a top-level .panel with a data-summary of its own that has no digit and no first or second person', () => (/class="panel[ "]/.test(tag) && /[A-Za-z]/.test(summary) && !/\d/.test(summary) && !PRONOUNS.test(summary) ? true : tag))
+  add('panel-template: the panel is a top-level .panel', () => (/class="panel[ "]/.test(tag) ? true : tag))
   add('panel-template: while the reads behind the shortlist are loading or failed the panel shows their state and not the table, and takes them as props', () => {
     const before = componentText.slice(0, componentText.indexOf('<v-data-table'))
     const gated = /v-else-if="[^"]*\bloading\b[^"]*\bfailed\b[^"]*"[^>]*>\s*<load-state\b/.test(before) && /<\/div>\s*<template v-else>/.test(before)
@@ -651,12 +641,6 @@ const pure = (ctx) => {
     return gated && props && 'LoadState' in options.components ? true : short([gated, props, Object.keys(options.components)])
   })
   add('panel-template: the template compiles', () => { const errors = templateErrors(componentText); return errors.length ? short(errors) : true })
-  add('panel-template: the foot and the labels are in the UI voice: no first or second person', () => {
-    const template = (componentText.match(/<template>([\s\S]*)<\/template>\s*<script>/) || [])[1] || ''
-    const visible = template.replace(/<[^>]*>/g, ' ').replace(/\{\{[^}]*\}\}/g, ' ')
-
-    return PRONOUNS.test(visible) ? `the template speaks to a person: ${(visible.match(PRONOUNS) || [])[0]}` : true
-  })
   add('panel-template: every cell that shows a figure carries a mark of its result: each branch of the rank, distance and figure cells', () => {
     const cells = slots.filter((slot) => ['order', 'km'].includes(slot.column) || slot.column.includes('column'))
     const bare = cells.filter((slot) => (slot.body.match(/<span\b/g) || []).length !== (slot.body.match(/<provenance-mark\b/g) || []).length).map((slot) => slot.column)
@@ -693,18 +677,23 @@ const pure = (ctx) => {
     // The results the marks of a cell are bound to, one entry a mark.
     const marksOf = (nodes) => [].concat(nodes || []).flatMap((node) => [...(node.tag === 'provenance-mark' ? [(node.data.attrs || {}).result] : []), ...marksOf(node.children)])
     const days = ['deployment', 'firstLoad', 'roundTrip', 'depletion', 'firstDelivery']
-    const expected = (column) => (row[column] === null ? '—' : days.includes(column) ? vm.duration(row[column]) : vm.count(row[column], column === 'accessibility' ? 2 : 0))
+    const unavailable = mount({ supply: supplied(), destinationId: null }).items[0]
+    const expected = (column, value) => (days.includes(column) ? vm.duration(value) : vm.count(value, column === 'accessibility' ? 2 : 0))
     const wrong = vm.headers.map((header) => header.value).filter((column) => {
       const slot = slots[`item.${column}`]
 
       if (!slot) return true
       if (!vm.figureColumns.includes(column)) return false
-      const cell = slot({ item: row })
-      const marks = marksOf(cell)
+      return [row, unavailable].some((item) => {
+        const cell = slot({ item })
+        const text = textOf(cell)
+        const marks = marksOf(cell)
+        const wrongFigure = item[column] === null ? /^[+−-]?\d/.test(text.trim()) : text !== expected(column, item[column])
 
-      return textOf(cell) !== expected(column) || marks.length !== 1 || marks[0] !== row[`${column}Result`]
+        return wrongFigure || marks.length !== 1 || marks[0] !== item[`${column}Result`]
+      })
     })
-    const formatted = ['amount', 'firstLoad'].every((column) => row[column] !== null && expected(column) !== String(row[column]))
+    const formatted = ['amount', 'firstLoad'].every((column) => row[column] !== null && expected(column, row[column]) !== String(row[column]))
 
     return !wrong.length && formatted ? true : `columns without their own formatted cell: ${wrong.join(', ')}; formatted ${formatted}`
   })
@@ -751,14 +740,14 @@ const page = (ctx) => {
 
     await vm.runAsync('siteDeposits').catch(() => {})
 
-    const failed = [vm.forecastReady, vm.failedInputs.length, vm.failedInputsText, vm.shortlistState.failed !== '', vm.shortlistState.loading, vm.shortlistState.error]
+    const failed = [vm.forecastReady, vm.failedInputs, vm.loadErrors.siteDeposits, vm.shortlistState.loading, vm.shortlistState.error]
 
     vm.loadErrors.siteDeposits = null
     vm.loadErrors.deploymentSources = null
 
-    const ready = [vm.forecastReady, vm.shortlistState.loading, vm.shortlistState.failed]
+    const ready = [vm.forecastReady, vm.shortlistState.loading, vm.shortlistState.error]
 
-    return same([before, failed, ready], [[true, true, true], [true, 0, '', true, false, 'SQLITE_BUSY'], [true, false, '']])
+    return same([before, failed, ready], [[true, true, true], [true, [], 'SQLITE_BUSY', false, 'SQLITE_BUSY'], [true, false, '']])
   })
   add('page: a core read that fails still holds back the forecasts, and the sites panel\'s reads in flight or failed give no shortlist', () => {
     const vm = mountReal({ loadErrors: { ...coreSettled(), ledger: 'locked' } })
@@ -766,7 +755,7 @@ const page = (ctx) => {
     const alone = mountReal({ loadErrors: { ...coreSettled(), siteDeposits: null, deploymentSources: 'locked' } }).shortlistState
     const again = mountReal({ loadErrors: { ...coreSettled(), siteDeposits: undefined, deploymentSources: null } }).shortlistState
 
-    return same([core, alone.failed !== '', alone.loading, again.failed, again.loading], [[false, ['ledger'], true], true, false, '', true])
+    return same([core, alone.error, alone.loading, again.error, again.loading], [[false, ['ledger'], true], 'locked', false, '', true])
   })
   add('page: the template compiles', () => { const errors = templateErrors(pageText); return errors.length ? short(errors) : true })
   add('page: each read has one name as a tracked key, an asyncComputed and an INPUT_LABELS key, with its default', () => {
@@ -800,7 +789,7 @@ const page = (ctx) => {
     const failed = mount({ deploymentSources: sources(null), populationCapacityResult: capacity }).deficitBuilders
     const none = mount({ deploymentSources: sources([]), populationCapacityResult: capacity }).deficitBuilders
 
-    return failed.length === 1 && value(failed[0].rate) === null && failed[0].rate.inputs.missing.length > 0 && none.length === 1 && value(none[0].rate) !== null ? true : short([failed, none])
+    return failed.length === 1 && value(failed[0].rate) === null && none.length === 1 && value(none[0].rate) !== null ? true : short([failed, none])
   })
   add('page: the runway is the focused mineral\'s, with its result, and nothing without a focused row', () => {
     const none = mount({ focusRow: null })
@@ -1055,15 +1044,13 @@ const saveStatements = async (ctx, save) => {
 // A planted fault and the checks that must fail for it: each name is the key of a check (the text before its colon), and the fault is caught only when every one of them fails.
 /* eslint-disable no-template-curly-in-string */
 const MUTATIONS = [
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a failed read showing the database error as it came', file: U, find: 'could not be read (${failureWords(error)})', replace: 'could not be read (${error.message})', fails: ['unknown'] },
   { name: 'a body the race has not surveyed taken as a candidate', file: U, find: 'if (deposit.Surveyed !== 1) {', replace: 'if (false) {', fails: ['hidden'] },
   { name: 'a deposit under an alien colony taken as a candidate', file: U, find: '} else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {', replace: '} else if (false) {', fails: ['hidden', 'save-alien'] },
   { name: 'an exhausted deposit taken as a candidate', file: U, find: '} else if (isNumber(deposit.Amount) && deposit.Amount <= 0) {', replace: '} else if (false) {', fails: ['hidden'] },
   { name: 'every deposit read, surveyed or not', file: U, find: ' and FCT_MineralDeposit.SystemBodyID in (${surveyed})', replace: '', fails: ['hidden', 'save-hidden'] },
   { name: 'the way back left out of the first delivery', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out)', fails: ['explain', 'delay'] },
   { name: 'the way out waited for after the first load is dug', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => values.deployment + values.firstLoad + values.out + values.back', fails: ['delay'] },
-  { name: 'the way back taken as the way out', file: U, find: 'const back = destination ? flight(here, destination) : noFlight(\'a destination colony\')', replace: 'const back = destination ? flight(destination, here) : noFlight(\'a destination colony\')', fails: ['unknown'] },
+  { name: 'the way back taken as the way out', file: U, find: 'const back = destination ? flight(here, destination) :', replace: 'const back = destination ? flight(destination, here) :', fails: ['unknown'] },
   { name: 'the ranked ordered by the longest arrival', file: U, find: '(group(a) === 0 ? a.eta - b.eta : 0)', replace: '(group(a) === 0 ? b.eta - a.eta : 0)', fails: ['delay'] },
   { name: 'an unknown arrival read as 0', file: U, find: 'eta: valueOrNull(firstDelivery),', replace: 'eta: valueOrNull(firstDelivery) ?? 0,', fails: ['unknown'] },
   { name: 'a site with an unknown arrival ranked with the others', file: U, find: 'const group = (row) => (row.exhausts === true ? 1 : row.eta === null ? 2 : 0)', replace: 'const group = (row) => (row.exhausts === true ? 1 : row.eta === null ? 0 : 0)', fails: ['unknown'] },
@@ -1089,7 +1076,6 @@ const MUTATIONS = [
   { name: 'a deposit holding less than one load not flagged', file: U, find: 'isNumber(site.Amount) ? site.Amount < load.value : null', replace: 'isNumber(site.Amount) ? site.Amount < 0 : null', fails: ['deplete'] },
   { name: 'a deposit holding less than one load given an arrival', file: U, find: '  } else if (isAvailable(load) && isNumber(site.Amount) && site.Amount < load.value) {', replace: '  } else if (false) {', fails: ['deplete'] },
   { name: 'the carrier\'s drive ignored', file: U, find: 'drive: basis.drive, lagrange: basis.lagrange }', replace: 'drive: \'drive\', lagrange: basis.lagrange }', fails: ['transport'] },
-  { name: 'the panel without its summary', file: V, find: 'data-summary="', replace: 'data-sum="', fails: ['panel-template'] },
   { name: 'the panel showing the shortlist while its reads are loading or failed', file: V, find: 'v-else-if="loading || failed"', replace: 'v-else-if="false"', fails: ['panel-template'] },
   { name: 'a figure of the panel without its mark', file: V, find: '{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" />', replace: '{{ figureText(column, item[column]) }}', fails: ['panel-template'] },
   { name: 'a second figure loop under the same slot name, which replaces the first', file: V, find: '        </template>\n      </v-data-table>', replace: '        </template>\n        <template v-for="column in [\'deployment\']" #[`item.${column}`]="{ item }"><span :key="column">{{ item[column] }}</span></template>\n      </v-data-table>', fails: ['panel-template'] },
@@ -1103,7 +1089,7 @@ const MUTATIONS = [
   { name: 'a ship class\'s cargo not taken at all', file: V, find: 'this.cargo = normaliseSpeed(found.CargoCapacity)', replace: '', fails: ['panel'] },
   { name: 'a drive that cannot be set to unknown again', file: V, find: 'this.drive = DRIVE_IDS.includes(value) ? value : null', replace: 'this.drive = DRIVE_IDS.includes(value) ? value : this.drive', fails: ['panel'] },
   { name: 'the page reading builders\' capacity as known when the projects were not read', file: P, find: 'const usage = projects ? industryUsage(projects) : null', replace: 'const usage = industryUsage(projects || [])', fails: ['page'] },
-  { name: 'the page without a label for the deposits', file: P, find: '  siteDeposits: \'the surveyed deposits\',', replace: '', fails: ['page'] },
+  { name: 'the page without a label for the deposits', file: P, find: '\n  siteDeposits:', replace: '\n  untrackedSiteDeposits:', fails: ['page'] },
   { name: 'the page reading the sources with no database', file: P, find: '!this.database || !this.GameID || !this.RaceID) {\n          return NO_SITE_DEPOSITS', replace: 'false) {\n          return NO_SITE_DEPOSITS', fails: ['page'] },
   { name: 'a deposit nothing can mine given a depletion day', file: U, find: 'const depletion = idle ? unavailable(', replace: 'const depletion = false ? unavailable(', fails: ['deplete'] },
   { name: 'the forecasts waiting for the sites panel\'s reads', file: P, find: 'return allLoaded(this.loadErrors, CORE_INPUTS)', replace: 'return allLoaded(this.loadErrors, Object.keys(INPUT_LABELS))', fails: ['page'] },

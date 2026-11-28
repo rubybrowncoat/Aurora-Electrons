@@ -328,7 +328,7 @@ const statusFor = (app, ruleId, version) => {
 }
 
 // What the page shows of one ship, in the rule's three states: it works, it does not, or the output is unknown (an unsurveyed body, or a missing module or tank count).
-const pageState = (page) => (page.unknown ? 'unknown' : page.idle === null ? 'works' : 'idle')
+const pageState = (page) => (page.unknown ? 'unknown' : page.limit === null ? 'idle' : 'works')
 
 // The same three states for the rule: a body the race has not surveyed hides the deposit, so a ship that would otherwise be working or lack Sorium is unknown there.
 const ruleState = (state) => (state.body && !state.known && (state.status === 'works' || state.status === 'no Sorium') ? 'unknown' : state.status === 'works' ? 'works' : 'idle')

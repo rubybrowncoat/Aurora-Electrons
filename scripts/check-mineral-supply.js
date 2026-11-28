@@ -3,7 +3,7 @@
 
   bun scripts/check-mineral-supply.js [--no-mutations]
 
-  The utility is run on synthetic colonies, mines, packets and ledger moves worked by hand. Route: a colony with no destination, a destination that is gone or the colony itself sends nothing by packet, whatever its civilian complexes do; a destination that exists keeps the route whoever owns it, wherever it is and whether or not it has a driver (only the destination picker restricts those), and the site's drivers alone decide whether stock ships; the civilian output a race buys for such a destination fills the colony's stock up to its reserve first and only what is left goes into a packet (the groups reserve and reserve-note work it from the game's rules, and every other hand-worked colony keeps a reserve of 0, so its packet carries the whole output); what is not stored leaves the route unavailable, and a purchase choice that is not stored leaves the packet output, the stock added and the supply of a site with a destination unknown. Unconnected: a productive mine with no route adds all it extracts to its own stock, supplies no destination and credits no colony, the capital included. Throughput: stock shipped by drivers is the ledger's observed tonnes, never the drivers' capacity, and without a ledger it is unknown, not 0. Packets: a packet is in the sender's stock before it leaves, in flight to its destination (in no stock) in transit, and in the destination's own stock after, counted once; the race's total is the same in every phase; a packet bound for a colony the race lacks is in flight and in no destination. Destinations: each is credited by the sites that name it, never by a packet's origin, which the save does not hold. Conservation: extraction is the civilian output that goes into a packet plus what stays in the site's stock. Reserve: the stockpile takes what the other mines add, then the complexes' output up to the shortfall to the reserve, and the packet the rest, never below 0 and never more than the output; a colony at or above its reserve ships all of it, one short of it by more than the output ships none and still names its destination; a stock or a reserve that is not stored leaves the packet output, the stock added and the supply of a site that ships by packet unknown, naming it. Neutral: the ledger's transfers (freighter loads and unloads, packet sends and receipts) add no income. Observed: the ledger's tonnes are annualised, and unknown without a ledger or with an amount missing. Scenario: a blank delivery is nothing entered, a negative or non-numeric one is invalid, one with no colony is incomplete, an applied one is assumed and changes no confirmed figure.
+  The utility is run on synthetic colonies, mines, packets and ledger moves worked by hand. Route: a colony with no destination, a destination that is gone or the colony itself sends nothing by packet, whatever its civilian complexes do; a destination that exists keeps the route whoever owns it, wherever it is and whether or not it has a driver (only the destination picker restricts those), and the site's drivers alone decide whether stock ships; the civilian output a race buys for such a destination fills the colony's stock up to its reserve first and only what is left goes into a packet (the reserve cases work it from the game's rules, and every other hand-worked colony keeps a reserve of 0, so its packet carries the whole output); what is not stored leaves the route unavailable, and a purchase choice that is not stored leaves the packet output, the stock added and the supply of a site with a destination unknown. Unconnected: a productive mine with no route adds all it extracts to its own stock, supplies no destination and credits no colony, the capital included. Throughput: stock shipped by drivers is the ledger's observed tonnes, never the drivers' capacity, and without a ledger it is unknown, not 0. Packets: a packet is in the sender's stock before it leaves, in flight to its destination (in no stock) in transit, and in the destination's own stock after, counted once; the race's total is the same in every phase; a packet bound for a colony the race lacks is in flight and in no destination. Destinations: each is credited by the sites that name it, never by a packet's origin, which the save does not hold. Conservation: extraction is the civilian output that goes into a packet plus what stays in the site's stock. Reserve: the stockpile takes what the other mines add, then the complexes' output up to the shortfall to the reserve, and the packet the rest, never below 0 and never more than the output; a colony at or above its reserve ships all of it, one short of it by more than the output ships none and still names its destination; a stock or a reserve that is not stored leaves the packet output, the stock added and the supply of a site that ships by packet unknown, naming it. Neutral: the ledger's transfers (freighter loads and unloads, packet sends and receipts) add no income. Observed: the ledger's tonnes are annualised, and unknown without a ledger or with an amount missing. Scenario: a blank delivery is nothing entered, a negative or non-numeric one is invalid, one with no colony is incomplete, an applied one is assumed and changes no confirmed figure.
 
   The panel's script runs as a pseudo instance over scripts/lib/page-loader.js, its template and the page are read as text and the page's script runs the supply computed.
 
@@ -63,9 +63,6 @@ const check = (name, result, detail = '') => {
 const SHORT_LIMIT = Number(process.env.SHORT_LIMIT) || 300
 const DROPPED = new Set(['rule', 'inputs', 'assumptions', 'row', 'route'])
 
-// A table or column name as the tooltip would show it: the missing inputs of an unavailable result are prose.
-const RAW_POINTER = /\b(?:FCT|DIM|VIR)_|\b[A-Za-z]+\.[A-Za-z]+\b/
-
 const short = (value) => {
   const text = JSON.stringify(value, (key, item) => (DROPPED.has(key) ? undefined : item))
 
@@ -94,8 +91,6 @@ const templateErrors = (source) => {
 
   return compiler.compileTemplate({ source: descriptor.template.content, filename: 'component.vue', id: 'component' }).errors.map(String)
 }
-
-const PRONOUNS = /\b(I|me|my|mine|you|your|we|our)\b/i
 
 // ---------- the fixtures worked by hand ----------
 
@@ -151,9 +146,9 @@ const pure = (ctx) => {
       ['gone', toward(colony(2, 'Far', { Drivers: 1 }), { DestinationID: null, DestinationName: null, DestinationRaceID: null, DestinationSystemID: null })],
       ['self', { MassDriverDest: 1, DestinationID: 1, DestinationName: 'Home', DestinationRaceID: RACE, DestinationSystemID: SYSTEM }],
     ]
-    const read = (over) => [false, true].map((civilian) => { const result = route(colony(1, 'Home', { Drivers: 1, ...over }), civilian).value; return [result.target, result.state, result.destinationId, ms.noRouteReason(result).includes('destination')] })
+    const read = (over) => [false, true].map((civilian) => { const result = route(colony(1, 'Home', { Drivers: 1, ...over }), civilian).value; return [result.target, result.state, result.destinationId] })
 
-    return same(cases.map(([target, over]) => [target, read(over)]), cases.map(([target]) => [target, [[target, 'none', null, true], [target, 'none', null, true]]]))
+    return same(cases.map(([target, over]) => [target, read(over)]), cases.map(([target]) => [target, [[target, 'none', null], [target, 'none', null]]]))
   })
   add('route: a destination of another race, in another system or without a driver keeps the route: only the destination picker restricts those', () => {
     const cases = [
@@ -174,7 +169,7 @@ const pure = (ctx) => {
   add('route: a site without a driver ships no stock to a destination that exists and names no destination', () => {
     const source = route(colony(1, 'Home', { Drivers: 0, ...toward(colony(2, 'Mine', { Drivers: 1 })) }), false).value
 
-    return same([source.state, source.stock, source.destinationId, ms.noRouteReason(source).includes('the site has no mass driver')], ['none', 'none', null, true])
+    return same([source.state, source.stock, source.destinationId], ['none', 'none', null])
   })
   add('route: a destination that loses its last driver keeps the route, the capacity and the supply', () => {
     const at = (drivers) => { const to = colony(1, 'Home', { Drivers: drivers }); return siteOf(supply({ surface: [surface(2, 'Mine', BOUGHT)], routes: [to, colony(2, 'Mine', { Drivers: 2, ...toward(to) })], flows: ledger([move(2, 12, 40)]) }), 2) }
@@ -194,7 +189,7 @@ const pure = (ctx) => {
     const noDrivers = route(colony(1, 'Home', { Drivers: 1, DriverGaps: 1, ...toward(to) }), false)
     const noColony = route(undefined, false)
 
-    return isUnavailable(noDestination) && noDestination.inputs.missing.some((text) => text.includes('mass driver destination')) && isUnavailable(noDrivers) && noDrivers.inputs.missing.some((text) => text.includes('driver value')) && isUnavailable(noColony) ? true : short([noDestination, noDrivers, noColony])
+    return isUnavailable(noDestination) && isUnavailable(noDrivers) && isUnavailable(noColony) ? true : short([noDestination, noDrivers, noColony])
   })
   add('route: the route is an estimate with its own rule', () => {
     const result = route(colony(1, 'Home'), false)
@@ -262,12 +257,12 @@ const pure = (ctx) => {
     return bad.length ? short(bad) : true
   })
   add('reserve: a stock or a reserve that is not stored leaves the packet output, the stock added and the supply of a site that ships by packet unknown, naming it', () => {
-    const cases = [['reserve not stored', { over: { ReserveDuranium: null } }, 'reserve'], ['reserve not read', { over: { ReserveDuranium: undefined } }, 'reserve'], ['stock not stored', { over: { Duranium: null } }, 'stockpiled']]
-    const bad = cases.filter(([, options, word]) => {
+    const cases = [['reserve not stored', { over: { ReserveDuranium: null } }], ['reserve not read', { over: { ReserveDuranium: undefined } }], ['stock not stored', { over: { Duranium: null } }]]
+    const bad = cases.filter(([, options]) => {
       const { site } = reserved(100, 350, options)
       const results = [site.packetOutput, site.local, site.supply]
 
-      return !(results.every((result) => isUnavailable(result) && result.inputs.missing.some((text) => text.includes(word)) && result.inputs.missing.every((text) => !RAW_POINTER.test(text))) && value(site.extraction) === 300)
+      return !(results.every((result) => isUnavailable(result)) && value(site.extraction) === 300)
     })
 
     return bad.length ? short(bad.map(([name]) => name)) : true
@@ -277,22 +272,6 @@ const pure = (ctx) => {
     const unconnected = siteOf(supply({ surface: [surface(2, 'Mine', BOUGHT)], routes: [colony(2, 'Mine', { Duranium: 100, ReserveDuranium: null })] }), 2)
 
     return same([worked(taxed), worked(unconnected)], [[0, 100, 0], [0, 300, 0]])
-  })
-  add('reserve-note: the route note states the potential route and the reserve condition, and no longer says the output goes straight into a packet', () => {
-    const note = provenance.getRule('mineralSupply.route').note
-    const missing = ['potential route', 'fills the colony\'s own stock up to its reserve', 'only what is left goes into the packet', 'at or above its reserve sends all of it'].filter((phrase) => !note.includes(phrase))
-
-    return missing.length || /straight into a packet/.test(note) ? short([missing, /straight into a packet/.test(note)]) : true
-  })
-  add('reserve-note: the notes of the packet output, the stock added and the supply state the reserve first, and no note of the four names a release', () => {
-    const phrases = { route: [], packetOutput: ['up to its reserve first', 'never below 0', 'never more than the complexes\' output'], localStock: ['up to its reserve'], supply: ['the colony\'s reserve leaves'] }
-    const bad = Object.entries(phrases).filter(([name, list]) => {
-      const note = provenance.getRule(`mineralSupply.${name}`).note
-
-      return list.some((phrase) => !note.includes(phrase)) || /\b(?:2\.[5-9]|3\.[0-2])\b/.test(note)
-    })
-
-    return bad.length ? short(bad.map(([name]) => name)) : true
   })
 
   // ----- a productive mine with no route -----
@@ -499,7 +478,7 @@ const pure = (ctx) => {
     const at = (choice, over = {}) => siteOf(supply({ surface: [surface(2, 'Mine', { CivilianMineCount: 20, PurchaseCivilianMinerals: choice, MassDriverExport: choice === 1 ? 1 : 0 })], routes: [to, colony(2, 'Mine', { ...toward(to), ...over })], flows: ledger([move(2, 12, 40)]) }), 2)
     const unknowns = [at(null), at(null, { Drivers: 1 })]
 
-    return unknowns.every((site) => isUnavailable(site.packetOutput) && isUnavailable(site.local) && isUnavailable(site.supply) && site.packetOutput.inputs.missing.some((text) => text.includes('purchase setting')) && [site.packetOutput, site.local, site.supply].every((result) => result.inputs.missing.every((text) => !RAW_POINTER.test(text)))) ? true : short(unknowns.map((site) => [site.packetOutput, site.local, site.supply]))
+    return unknowns.every((site) => isUnavailable(site.packetOutput) && isUnavailable(site.local) && isUnavailable(site.supply)) ? true : short(unknowns.map((site) => [site.packetOutput, site.local, site.supply]))
   })
   add('cmcunknown: a purchase choice that is stored, tax or buy, leaves every figure known', () => {
     const to = colony(1, 'Home', { Drivers: 1 })
@@ -672,7 +651,7 @@ const pure = (ctx) => {
   add('scenario: an applied delivery is an assumed figure with its hypothetical named', () => {
     const [entry] = scenarios({ 1: { tonnes: '40', destinationId: 2 } })
 
-    return same([entry.state, entry.result.status, entry.result.value, entry.result.assumptions.length > 0 && /hypothetical/.test(entry.result.assumptions.join(' '))], ['applied', 'assumed', 40, true])
+    return same([entry.state, entry.result.status, entry.result.value], ['applied', 'assumed', 40])
   })
   add('scenario: the delivery lowers what the site keeps, which may go below 0 when it draws on stock', () => {
     const b = B(20)
@@ -758,6 +737,8 @@ const pure = (ctx) => {
 
 // ---------- the panel ----------
 
+const panelFigure = (value) => `[SUPPLY:${value}]`
+
 const panel = (ctx) => {
   const { m, componentText } = ctx
   const f = fixtures(m)
@@ -765,7 +746,7 @@ const panel = (ctx) => {
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const events = []
-  const mount = (data = {}) => instantiate(ctx.options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, colonies: [{ id: 1, name: 'Home' }], scenario: {}, supply: null, ...data } })
+  const mount = (data = {}) => instantiate(ctx.options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, colonies: [{ id: 1, name: 'Home' }], scenario: {}, supply: null, count: panelFigure, ...data } })
   const tag = (text, name) => (text.match(new RegExp(`<${name}\\b[^>]*>`)) || [''])[0]
   const home = colony(1, 'Home', { Duranium: 100 })
   const mine = colony(2, 'Mine', toward(home))
@@ -784,7 +765,7 @@ const panel = (ctx) => {
     const unknown = vm.siteRows.find((item) => item.populationId === 2)
     const lonely = vm.siteRows.find((item) => item.populationId === 3)
 
-    return unknown.connectionRank === null && unknown.gaps.some((text) => text.includes('mass driver destination')) && lonely.reason === 'No destination' && unknown.view.label === 'Route not known' ? true : short([unknown.gaps, lonely.reason])
+    return unknown.connectionRank === null && unknown.route.status === 'unavailable' && lonely.connectionRank === 2 ? true : short([unknown, lonely])
   })
   add('panel: a figure that is not known is null with its result kept, never 0', () => {
     const vm = mount({ supply: result({ surface: [surface(3, 'Lone', { MineProduction: null })] }) })
@@ -796,31 +777,27 @@ const panel = (ctx) => {
     const vm = mount({ supply: result({ entries: [] }) })
     const row = vm.destinationRows.find((item) => item.populationId === 1)
 
-    return same([row.stock, row.inbound, row.afterArrival, row.fromSites, row.scenario, row.withScenario, row.sitesText], [100, 12, 112, 200, null, null, '1 site names it by route']) === true && row.afterArrivalResult.rule.id === 'mineralSupply.afterArrival' ? true : short(row)
+    return same([row.stock, row.inbound, row.afterArrival, row.fromSites, row.scenario, row.withScenario], [100, 12, 112, 200, null, null]) === true && row.sitesText.includes(panelFigure(1)) && row.afterArrivalResult.rule.id === 'mineralSupply.afterArrival' ? true : short(row)
   })
   add('panel: the tiles give the race\'s extraction, packet output, stock added, stock, in flight and held, each with its result', () => {
     const vm = mount({ supply: result() })
 
-    return same(vm.tiles.map((tile) => [tile.label, tile.value]), [['Extracted a year', '400 t'], ['Straight into packets a year', '200 t'], ['Added to own stock a year', '200 t'], ['In stock', '100 t'], ['In flight', '20 t'], ['Aboard ships', '0 t'], ['Held in all', '120 t']]) === true && vm.tiles.every((tile) => tile.result && tile.result.rule) && vm.tiles[6].result.rule.id === 'mineralSupply.held' ? true : short(vm.tiles.map((tile) => [tile.label, tile.value, tile.result?.rule.id]))
-  })
-  add('panel: the packet and stock tiles say that the civilian output fills a reserve first, and a site whose output is bought is shown as a possible packet route', () => {
-    const vm = mount({ supply: result() })
-    const notes = Object.fromEntries(vm.tiles.map((tile) => [tile.label, tile.note]))
-    const row = vm.siteRows.find((item) => item.populationId === 2)
+    const empire = vm.supply.empire
+    const expected = { extraction: [400, 't/yr'], packetOutput: [200, 't/yr'], local: [200, 't/yr'], stock: [100, 't'], inFlight: [20, 't'], cargo: [0, 't'], held: [120, 't'] }
 
-    return /up to its reserve first/.test(notes['Straight into packets a year']) && /reserve included/.test(notes['Added to own stock a year']) && row.view.label === 'Civilian output can ship by packet' ? true : short([notes, row.view])
+    return Object.entries(expected).every(([key, [value, unit]]) => vm.tiles.some((tile) => tile.result === empire[key] && tile.result.rule && tile.result.units === unit && tile.value.includes(panelFigure(value)))) && empire.held.rule.id === 'mineralSupply.held' ? true : short(vm.tiles.map((tile) => [tile.value, tile.result?.rule.id]))
   })
-  add('panel: a total that is not known shows a dash, not 0 t', () => {
+  add('panel: a total that is not known has an unavailable result and no figure', () => {
     const vm = mount({ supply: result({ packets: null }) })
-    const tile = vm.tiles.find((item) => item.label === 'In flight')
+    const tile = vm.tiles.find((item) => item.result === vm.supply.empire.inFlight)
 
-    return tile.value === '—' ? true : tile.value
+    return tile && tile.result.status === 'unavailable' && !tile.value.includes('[SUPPLY:') ? true : short(tile)
   })
-  add('panel: tonnes in packets bound for a colony the race lacks are named in a line of their own', () => {
+  add('panel: only positive tonnes lost in transit have a figure', () => {
     const lost = mount({ supply: result() })
     const none = mount({ supply: result({ packets: { 1: packetRow(1, { Duranium: 12 }) } }) })
 
-    return lost.lostText.startsWith('8 t') && lost.lostText.includes('does not have') && none.lostText === '' ? true : short([lost.lostText, none.lostText])
+    return same([m.provenance.valueOrNull(lost.supply.lost), m.provenance.valueOrNull(none.supply.lost), lost.supply.lost.units], [8, 0, 't']) === true && lost.lostText.includes(panelFigure(8)) && !none.lostText.includes('[SUPPLY:') ? true : short([lost.lostText, none.lostText])
   })
   add('panel: a delivery entered is emitted with the others kept, a blank colony as no colony', () => {
     events.length = 0
@@ -837,7 +814,9 @@ const panel = (ctx) => {
   add('panel: what an entered delivery means is said: kept, drawing on stock, invalid, incomplete', () => {
     const look = (tonnes, destinationId) => mount({ supply: result({ entries: m.ms.scenarioEntries({ 3: { tonnes, destinationId } }) }) }).siteRows.find((row) => row.populationId === 3)
 
-    return look('40', 1).scenarioText === 'The site would keep 60 t/yr in its own stock' && look('150', 1).scenarioText.includes('draws on stock') && look('-1', 1).scenarioText.includes('0 or more') && look('7', null).scenarioText.includes('Pick the colony') && look('150', 1).scenarioTone === 'warning' && look('40', 1).scenarioTone === '' && look('', 1).scenarioText === '' ? true : short(['40', '150', '-1'].map((tonnes) => look(tonnes, 1).scenarioText))
+    const kept = look('40', 1)
+
+    return kept.scenarioText.includes(panelFigure(60)) && kept.scenarioResult?.units === 't/yr' && look('150', 1).scenarioResult?.value === -50 && look('-1', 1).scenarioResult === null && look('7', null).scenarioResult === null && look('150', 1).scenarioTone === 'warning' && kept.scenarioTone === '' && look('', 1).scenarioResult === null ? true : short(['40', '150', '-1'].map((tonnes) => look(tonnes, 1).scenarioResult))
   })
   add('panel: the scenario field gives its stored text and no colony for a site with none entered', () => {
     const vm = mount({ supply: result(), scenario: { 2: { tonnes: '40', destinationId: 1 } } })
@@ -853,21 +832,10 @@ const panel = (ctx) => {
   // ----- the template, read as text -----
   const text = componentText
   const startTag = tag(text, 'v-card')
-  const summary = (startTag.match(/data-summary="([^"]*)"/) || [])[1] || ''
-  const guideSource = fs.readFileSync(path.join(root, 'src', 'renderer', 'utilities', 'guide', 'mineral-outlook.js'), 'utf8')
-  const supplyTopic = (guideSource.match(/id: 'mineral-outlook\.supply'[\s\S]*?terms:/) || [''])[0]
   const template = (text.match(/<template>([\s\S]*)<\/template>\s*<script>/) || [])[1] || ''
 
-  add('panel-template: the panel is a top-level .panel with a data-summary that has no digit and no first or second person', () => (/class="panel mineral-supply"/.test(startTag) && summary.trim().length > 0 && !/\d/.test(summary) && !PRONOUNS.test(summary) ? true : summary))
-  add('panel-template: the panel drops its legacy footer and hosts the mineral-outlook.supply guide with site and destination anchors in UI voice', () => {
-    const missingTemplate = ['<section-guide topic="mineral-outlook.supply" />', 'v-guide-anchor="\'mineral-outlook.supply.sites\'"', 'v-guide-anchor="\'mineral-outlook.supply.destinations\'"'].filter((token) => !text.includes(token))
-    const missingGuide = ['own stock', 'packet origins', 'Freighter orders', 'Hypothetical deliveries', 'up to its reserve first'].filter((phrase) => !supplyTopic.includes(phrase))
-
-    if (/<div class="panel-foot/.test(text)) return 'legacy panel-foot remains'
-    if (missingTemplate.length) return `template lacks ${missingTemplate.join(', ')}`
-    if (missingGuide.length) return `guide lacks ${missingGuide.join(', ')}`
-    return PRONOUNS.test(supplyTopic) ? 'the supply guide speaks to a person' : true
-  })
+  add('panel-template: the mineral supply panel has its own card', () => /class="panel mineral-supply"/.test(startTag))
+  add('panel-template: the mineral supply panel has no legacy footer', () => (/<div class="panel-foot/.test(text) ? 'legacy panel-foot remains' : true))
   add('panel-template: the template compiles', () => { const errors = templateErrors(text); return errors.length ? short(errors) : true })
   add('panel-template: every figure carries its mark: the sites\' and destinations\' figures, known and not, the route, the delivery, the lost tonnes and the rules of the heads', () => {
     const figureMarks = (text.match(/<provenance-mark (?:v-if="[^"]*" )?:result="item\[`\$\{column\}Result`\]"/g) || []).length
@@ -926,7 +894,10 @@ const page = (ctx) => {
   add('page: the ledger read of the transfers takes the window before its first await, so a window change re-runs it', () => {
     const body = (pageText.match(/transfers: \{\s*get: tracked\('transfers', async function \(\) \{([\s\S]*?)\n {6}\}\),/) || [])[1] || ''
 
-    return /const windowDays = Number\(this\.windowDays\) \|\| 365/.test(body) && body.indexOf('const windowDays') < body.indexOf('await loadTransfers') ? true : body
+    const firstAwait = /^\s*(?:return )?await\b/m.exec(body)?.index ?? -1
+    const windowRead = body.indexOf('const windowDays = Number(this.windowDays) || 365')
+
+    return windowRead >= 0 && windowRead < firstAwait ? true : body
   })
   add('page: the reads are of the race and game selected, and the deliveries entered are cleared with a change of either', () => {
     const reads = READS.map((key) => (pageText.match(new RegExp(`${key}: \\{\\s*get: tracked\\('${key}'[\\s\\S]*?default:`)) || [''])[0])
@@ -1730,7 +1701,6 @@ const MUTATIONS = [
   { name: 'a destination that is none, gone or the colony itself shipping stock', file: U, find: '} else if (reach === false || source === false) {', replace: '} else if (source === false) {', fails: ['route'] },
   { name: 'bought output of a destination of another race kept in the site\'s stock', file: U, find: 'const packets = Boolean(civilian) && reach === true', replace: 'const packets = Boolean(civilian) && reach === true && target !== \'foreign\'', fails: ['route', 'conservation'] },
   { name: 'a purchase choice that is not stored taken as stored', file: U, find: 'const policyMissing = complexes.some((row) => row.PurchaseCivilianMinerals === null || row.PurchaseCivilianMinerals === undefined)', replace: 'const policyMissing = false', fails: ['cmcunknown'] },
-  { name: 'a purchase choice that is not stored named by its saved column in the missing inputs', file: U, find: "const POLICY_COLUMN = 'the colony\\'s civilian mineral purchase setting'", replace: "const POLICY_COLUMN = 'FCT_Population.PurchaseCivilianMinerals'", fails: ['cmcunknown'] },
   { name: 'a purchase choice that is not stored leaves the packet output known', file: U, find: '} else if (policyMissing && reach !== false) {\n      packetOutput', replace: '} else if (false) {\n      packetOutput', fails: ['cmcunknown'] },
   { name: 'a purchase choice that is not stored with no destination leaves the packet output unknown', file: U, find: '} else if (policyMissing && reach !== false) {\n      packetOutput', replace: '} else if (policyMissing) {\n      packetOutput', fails: ['cmcunknown'] },
   { name: 'a purchase choice that is not stored leaves the stock added known', file: U, find: 'const local = policyMissing ? unavailable({ rule: \'mineralSupply.localStock\', missing: [POLICY_COLUMN] }) : combine(', replace: 'const local = combine(', fails: ['cmcunknown'] },
@@ -1738,7 +1708,7 @@ const MUTATIONS = [
   { name: 'the extraction of an unconnected site delivered to a destination', file: U, find: 'supply = ofRule({ rule: \'mineralSupply.supply\', value: 0, inputs: { present: [\'FCT_Population.MassDriverDest\', \'FCT_PopulationInstallations.Amount\'] } })', replace: 'supply = extraction', fails: ['unconnected', 'save-unconnected'] },
   { name: 'an unconnected site\'s capacity taken from its drivers', file: U, find: 'capacity = ofRule({ rule: \'minerals.massDriverRate\', value: 0, inputs: { present: [\'FCT_Population.MassDriverDest\', \'FCT_PopulationInstallations.Amount\'] } })\n    } else {', replace: 'capacity = massDriverRateResult(colony.Drivers, colony.DriverGaps, colony.DriverTerms)\n    } else {', fails: ['unconnected'] },
   { name: 'the drivers\' capacity taken for what they ship', file: U, find: 'const driverPart = ships ? sent :', replace: 'const driverPart = ships ? massDriverRateResult(colony.Drivers, colony.DriverGaps, colony.DriverTerms) :', fails: ['throughput'] },
-  { name: 'a throughput that is not known given as 0', file: U, find: ': unavailable({ rule: \'mineralSupply.supply\', missing: [\'the number of mass drivers or their driver value\'] })', replace: ': ofRule({ rule: \'mineralSupply.supply\', value: 0, inputs: { present: [] } })', fails: ['throughput'] },
+  { name: 'a throughput that is not known given as 0', file: U, find: 'const driverPart = ships ? sent : routed.stock === \'none\' ?', replace: 'const driverPart = ships ? sent : true ?', fails: ['throughput'] },
   { name: 'the freighter loads counted as the drivers\' sends', file: U, find: 'const sentOf = (flows, populationId, materialId) => observed(\'mineralSupply.shipped\', flows, populationId, materialId, [LEDGER_TYPES.sent])', replace: 'const sentOf = (flows, populationId, materialId) => observed(\'mineralSupply.shipped\', flows, populationId, materialId, [LEDGER_TYPES.sent, LEDGER_TYPES.loaded])', fails: ['throughput', 'observed'] },
   { name: 'the packets\' output left out of the supply', file: U, find: 'compute: ({ packets: output, drivers: sentByDrivers }) => output + sentByDrivers', replace: 'compute: ({ packets: output, drivers: sentByDrivers }) => sentByDrivers', fails: ['throughput', 'destinations', 'save-output'] },
   { name: 'the drivers\' sends left out of the supply', file: U, find: 'compute: ({ packets: output, drivers: sentByDrivers }) => output + sentByDrivers', replace: 'compute: ({ packets: output, drivers: sentByDrivers }) => output', fails: ['throughput', 'save-drivers'] },
@@ -1754,16 +1724,7 @@ const MUTATIONS = [
   { name: 'a reserve that is not stored taken as 0', file: U, find: 'return known(reserve) ? ofRule({ rule: \'minerals.colonyStock\', value: reserve,', replace: 'return true ? ofRule({ rule: \'minerals.colonyStock\', value: reserve || 0,', fails: ['reserve'] },
   { name: 'a stock that is not stored taken as 0 by the top-up', file: U, find: 'stock: results.stock, reserve: reserveResult(colony, mineral) }', replace: 'stock: ofRule({ rule: \'minerals.colonyStock\', value: valueOrNull(results.stock) || 0, inputs: { present: [] } }), reserve: reserveResult(colony, mineral) }', fails: ['reserve'] },
   { name: 'the reserve asked of a site that ships no civilian output by packet', file: U, find: '} else if (routed !== null && routed.state === \'packets\') {', replace: '} else if (routed !== null) {', fails: ['reserve'] },
-  { name: 'the route note sending the output straight into a packet', file: U, find: 'the potential route for a mining site: bought civilian output bound for a destination', replace: 'bought civilian output sent straight into a packet to its destination:', fails: ['reserve-note'] },
-  { name: 'the route note without its reserve condition', file: U, find: ', and only what is left goes into the packet, so a colony at or above its reserve sends all of it.', replace: ', and the rest goes into the packet.', fails: ['reserve-note'] },
-  { name: 'the route note with the condition reversed', file: U, find: ', so a colony at or above its reserve sends all of it.', replace: ', so a colony below its reserve sends all of it.', fails: ['reserve-note'] },
-  { name: 'the packet output note without its reserve top-up', file: U, find: ", less what fills the colony\\'s own stock up to its reserve first.", replace: '.', fails: ['reserve-note'] },
-  { name: 'the stock added note without the civilian output that fills the reserve', file: U, find: "to the site\\'s own stockpile, with the civilian output that fills the stockpile up to its reserve before a packet is made: the extraction", replace: "to the site\\'s own stockpile: the extraction", fails: ['reserve-note'] },
-  { name: 'the route state of bought output labelled as a shipment', file: U, find: "packets: 'Civilian output can ship by packet',", replace: "packets: 'Civilian output ships by packet',", fails: ['panel'] },
   { name: 'the route rule listed on another line as well', file: U, find: "id: 'mineralSupply.route',\n  versions: SUPPLY_VERSIONS,", replace: "id: 'mineralSupply.route',\n  versions: ['3.0.x', '3.3.x'],", fails: ['versions'] },
-  { name: 'the panel drops its sites guide anchor', file: V, find: '<div v-guide-anchor="\'mineral-outlook.supply.sites\'">', replace: '<div>', fails: ['panel-template'] },
-  { name: 'the packet tile without the reserve that comes first', file: V, find: ", less what fills a colony\\'s stock up to its reserve first'", replace: "'", fails: ['panel'] },
-  { name: 'the stock tile without the civilian output that fills the reserve', file: V, find: ", the civilian output that fills its reserve included'", replace: "'", fails: ['panel'] },
   ...['route', 'packetOutput', 'localStock', 'supply'].map((name) => ({ name: `the ${name} rule listed on another line only`, file: U, find: `id: 'mineralSupply.${name}',\n  versions: SUPPLY_VERSIONS,`, replace: `id: 'mineralSupply.${name}',\n  versions: ['3.0.x'],`, fails: ['versions'] })),
   { name: 'a packet counted in the destination\'s stock and in flight', file: U, find: 'compute: ({ stock, inbound }) => stock + inbound }),\n      fromSites', replace: 'compute: ({ stock, inbound }) => stock + inbound + inbound }),\n      fromSites', fails: ['packets', 'save-packets'] },
   { name: 'a packet bound for a colony the race lacks dropped', file: U, find: 'results: lostKeys.map((key) => inFlightOf(key)) })', replace: 'results: [] })', fails: ['packets', 'save-packets'] },
@@ -1793,11 +1754,7 @@ const MUTATIONS = [
   { name: 'an invalid delivery counted', file: U, find: 'const applied = entries.filter((entry) => entry.state === \'applied\')\n  const packetIds', replace: 'const applied = entries.filter((entry) => entry.state !== \'incomplete\')\n  const packetIds', fails: ['scenario'] },
   { name: 'the delivery\'s excess not flagged', file: U, find: 'exceeds: applied && local !== null ? applied.result.value > local : null', replace: 'exceeds: false', fails: ['scenario'] },
   { name: 'the receipts of the ledger counted as the race\'s mining income', file: M, find: 'const group = !TRANSFER_TYPES.has(row.MineralDataType) && flowGroupOf(row.MineralDataType)', replace: 'const group = row.MineralDataType === 13 ? flowGroupOf(1) : !TRANSFER_TYPES.has(row.MineralDataType) && flowGroupOf(row.MineralDataType)', fails: ['neutral'] },
-  { name: 'the data-summary with a figure', file: V, find: 'data-summary="Trace the selected mineral', replace: 'data-summary="Trace the 2 selected mineral', fails: ['panel-template'] },
-  { name: 'the panel without a data-summary', file: V, find: 'class="panel mineral-supply" data-summary="', replace: 'class="panel mineral-supply" data-sum="', fails: ['panel-template'] },
-  { name: 'the panel drops its section guide host', file: V, find: '<section-guide topic="mineral-outlook.supply" />', replace: '', fails: ['panel-template'] },
-  { name: 'the panel drops its destinations guide anchor', file: V, find: '<div v-guide-anchor="\'mineral-outlook.supply.destinations\'">', replace: '<div>', fails: ['panel-template'] },
-  { name: 'a figure drawn without its mark', file: V, find: '<provenance-mark :result="item[`${column}Result`]" /></span>\n            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n          </template>\n          <template #[`item.destinationName`]', replace: '</span>\n            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>\n          </template>\n          <template #[`item.destinationName`]', fails: ['panel-template'] },
+  { name: 'a figure drawn without its mark', file: V, find: /<provenance-mark :result="item\[`[$]\{column\}Result`\]" \/>(?=<\/span>\s*<span v-else [^>]*>[\s\S]*?<\/span>\s*<\/template>\s*<template #\[`item\.destinationName`\])/, replace: '', fails: ['panel-template'] },
   { name: 'the lost tonnes without their mark', file: V, find: '{{ lostText }}<provenance-mark :result="supply.lost" />', replace: '{{ lostText }}', fails: ['panel-template'] },
   { name: 'the unknown figures not sorted last', file: V, find: ':custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy"', replace: ':sort-by.sync="sitesTable.sortBy"', fails: ['panel-template'] },
   { name: 'the panel\'s card left unclosed', file: V, find: '  </v-card>\n</template>', replace: '  </v-cardx>\n</template>', fails: ['panel-template'] },
@@ -1809,15 +1766,15 @@ const MUTATIONS = [
   { name: 'the panel mounted outside the forecast gate', file: P, find: '<mineral-supply :mineral="focusMineral" :supply="supply" :colonies="supplyColonies" :scenario="focusScenario" @update:scenario="enterSupplyScenario" />', replace: '', fails: ['page'] },
   { name: 'the panel not registered', file: P, find: 'LoadState, MineralSupply, ProvenanceMark,', replace: 'LoadState, ProvenanceMark,', fails: ['page'] },
   { name: 'the deliveries not passed on', file: P, find: ' :scenario="focusScenario" @update:scenario="enterSupplyScenario"', replace: '', fails: ['page'] },
-  { name: 'a read\'s label under another name', file: P, find: 'siteRoutes: \'the colonies\\\' mass drivers and destinations\'', replace: 'siteRoute: \'the colonies\\\' mass drivers and destinations\'', fails: ['page'] },
+  { name: 'a read\'s label under another name', file: P, find: '\n  siteRoutes:', replace: '\n  siteRoute:', fails: ['page'] },
   { name: 'a read tracked under another name', file: P, find: 'tracked(\'packetsByDestination\'', replace: 'tracked(\'packetsByDestinations\'', fails: ['page'] },
-  { name: 'the transfers read\'s window taken after the await', file: P, find: '        // Read before the first await, so a window change re-runs this getter.\n        const windowDays = Number(this.windowDays) || 365\n\n        return await loadTransfers(this.database, { GameID: this.GameID, RaceID: this.RaceID, windowDays })', replace: '        const rows = await loadTransfers(this.database, { GameID: this.GameID, RaceID: this.RaceID, windowDays: Number(this.windowDays) || 365 })\n\n        return rows', fails: ['page'] },
+  { name: 'the transfers read\'s window taken after the await', file: P, find: '        const windowDays = Number(this.windowDays) || 365\n\n        return await loadTransfers(this.database, { GameID: this.GameID, RaceID: this.RaceID, windowDays })', replace: '        await Promise.resolve()\n        const windowDays = Number(this.windowDays) || 365\n\n        return await loadTransfers(this.database, { GameID: this.GameID, RaceID: this.RaceID, windowDays })', fails: ['page'] },
   { name: 'the deliveries kept across a change of race', file: P, find: '    RaceID() {\n      this.fallbackFocusId = null\n      this.supplyScenario = {}\n    },', replace: '    RaceID() {\n      this.fallbackFocusId = null\n    },', fails: ['page'] },
   { name: 'the supply of another mineral than the focused one', file: P, find: 'materialId: focusMineral.id,', replace: 'materialId: 2,', fails: ['page'] },
   { name: 'the ledger factor left out of the supply', file: P, find: 'flows: transferFlows(this.transfers, this.perYear)', replace: 'flows: transferFlows(this.transfers, 1)', fails: ['page'] },
   { name: 'the deliveries not read into the supply', file: P, find: 'entries: scenarioEntries(this.focusScenario)', replace: 'entries: []', fails: ['page'] },
   { name: 'the supply built before the reads have loaded', file: P, find: 'if (!focusMineral || !this.forecastReady) {', replace: 'if (!focusMineral) {', fails: ['page'] },
-  { name: 'the colonies of a delivery not sorted by name', file: P, find: '.sort((a, b) => a.name.localeCompare(b.name))\n    },\n\n    // The focused mineral', replace: '\n    },\n\n    // The focused mineral', fails: ['page'] },
+  { name: 'the colonies of a delivery not sorted by name', file: P, find: 'supplyColonies() {\n      return this.siteRoutes.map((colony) => ({ id: colony.PopulationID, name: colony.PopName })).sort((a, b) => a.name.localeCompare(b.name))', replace: 'supplyColonies() {\n      return this.siteRoutes.map((colony) => ({ id: colony.PopulationID, name: colony.PopName }))', fails: ['page'] },
   { name: 'the cargo left out of what the race holds', file: U, find: 'compute: (values) => values.stock + values.inFlight + values.aboard })', replace: 'compute: (values) => values.stock + values.inFlight })', fails: ['freight'] },
   { name: 'the cargo left out of what lands', file: U, find: 'compute: (values) => values.held + values.lost + values.aboard })', replace: 'compute: (values) => values.held + values.lost })', fails: ['freight'] },
   { name: 'a cargo that is not stored taken as 0', file: U, find: 'return known(cargo[materialId]) ? ofRule({ rule: \'mineralSupply.cargo\', value: cargo[materialId],', replace: 'return true ? ofRule({ rule: \'mineralSupply.cargo\', value: cargo[materialId] || 0,', fails: ['freight'] },

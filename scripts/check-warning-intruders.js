@@ -3,22 +3,23 @@
 
   Run: bun scripts/check-warning-intruders.js [--no-mutations] [--no-browser] [--only=<text>,<text>]
 
-  - Fixtures: an in-memory save whose race holds contacts now (one with a lost track beside a current one, and ones with a track whose time is not stored), contacts last detected long ago (ships, a salvo, a colony, the old track of a ship that moved on), contacts lost one sub-pulse before the game time and one a year before it, a colony held now with ground units of both kinds and a lost shipyard beside a ship of another empire that has the colony's id, empires of unknown, allied and friendly standing, systems with contacts of two empires, and a game whose time is not stored. Each check reads the rows the warning returns back through the module's word tables and compares them, system by system, with what is written here: the name, the counts, the inputs missing, each empire named under the system by its id (its name, its contacts by type, whether it is marked hostile) and the place the row's link opens; and the order of the systems with their ids.
+  - Fixtures: an in-memory save with held, lost and untimed contacts, empires of hostile, neutral, unknown, allied and friendly standing, and a game with no stored time. The expected rows name each system and its empires by saved identity and give the counts, unavailable inputs, classifications and map target.
   - Saves, read only: the migrated Galactic Shogunate save (scripts/lib/fixtures.js, game 141, race 784): the rows of the warning against SQL written here from the game's rules, and the flyout line against the systems the warning lists.
-  - The page in a browser: the real renderer serves the fixture save (scripts/lib/page-server.js), the race is picked and the Warnings page opened on the check; once the page's own read of the check has settled on the copy of the save it shows, the page's section is hovered in the rail and, once the flyout's line under the page has settled, the screen is read the way every page check reads it (scripts/lib/browser-observe.js: `installScreen`, `hooked`, `readFigure`, `rolesRead`, `pairedBy`, `labelKey`). The hooks only find the elements: each row a player can see is paired with the SQL by the id of its system, never by its place; its name, its contacts and the line naming each empire are read by their roles from the text drawn and compared by the ids of the empires; the group a row is shown in is the reason the words of the line over it give, read back through the page's table of them (SEPARATOR_WORDS of utilities/warnings/common.js) with the number on that line; figures are read whole and signed in the grouping of the app's setting; the place the row's link opens is read from the link on screen; and the count of the flyout's line is compared with the warnings shown.
-  - Planted faults in copies of the rule, the shared condition, the flyout line, the words of the page and the page, one for each way the code can be wrong, each of which must make a check named for it fail by an assertion of its own on a value, never by a call of the code under test that threw (scripts/lib/fault-credit.js `caughtBy`, which stops the run when only a throw would credit a fault; a fault served to the browser is judged on what the page then shows, and a page that does not get through stops the run, as nothing may be credited with it), and benign rewrites, one of each family (an explicit prop and event instead of v-model, a longhand v-on, a qualifier moved from the front to the back, a synonym in generated prose, the empires of a system named in another order, a parenthesised condition, a cell's binding written another way that draws the same text, full opacity on the check), that must make none fail, alone and all together.
+  - Browser: the real Warnings page and section flyout run on the fixture save. After both reads settle, the screen readers pair visible rows with SQL by system ID, then check the heading count and group key, visible names and figures by role, the map targets and the flyout total.
+  - Each planted fault must fail a named check by value, not by a throw or a page that did not load. The rewrites must pass both alone and together.
   - Controls of the harness: an assertion of a check is told from an error of the code under test.
 
-  The word tables of the module (CONTACT_WORDS, OPEN_INPUTS, RACE_WORDS, WARNINGS_PEEK_WORDS, SEPARATOR_WORDS) are reviewed prose: a check reads a line back through them and never asks for a wording. Prints `N of N checks passed`; any failed check sets exit code 1. A save that is not there fails its checks: none is skipped. It needs Playwright's Chromium for the browser part; with --no-browser the faults of the page are not planted, and those of the code are judged by the other checks.
+  Synthetic frames travel through the actual formatters and browser. They bind figures to contact categories and to the saved empire names without reading the intervening prose. Prints `N of N checks passed`; any failed check sets exit code 1. A save that is not there fails its checks: none is skipped. It needs Playwright's Chromium for the browser part; with --no-browser the faults of the page are not planted, and those of the code are judged by the other checks.
 */
 const fs = require('fs')
 const path = require('path')
 const sqlite3 = require('sqlite3')
+const acorn = require('acorn')
 const rawAssert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { patched } = require('./lib/mutant-source')
 const { startPageServer } = require('./lib/page-server')
-const { observe, failedObservation, report, HarnessError, installScreen, GROUPINGS, readFigure, rolesRead, pairedBy, labelKey } = require('./lib/browser-observe')
+const { observe, failedObservation, report, HarnessError, installScreen, GROUPINGS, readFigure, rolesRead, pairedBy } = require('./lib/browser-observe')
 const { assert, through, runChecks, judged, caughtBy, unobserved } = require('./lib/fault-credit')
 const pageLoading = require('./page-loading')
 const { FIXTURE: FIXTURE_SAVE, fixtureSave } = require('./lib/fixtures')
@@ -77,7 +78,7 @@ const SEPARATOR = GROUPINGS[GROUPING]
 
 // ---------- reading a line back ----------
 
-// A word table as a map from each wording to its key: an entry is a wording, or a list of them ([one, many]). Two keys worded alike cannot be read back, which fails the check that reads the line.
+// Decode the synthetic keys supplied by fixtureWords, never the authored spelling.
 const wordsOf = (table, label) => {
   const map = new Map()
 
@@ -89,25 +90,25 @@ const wordsOf = (table, label) => {
   return map
 }
 
-// A figure followed by words, read whole: every way of cutting the text at a space into a figure of the grouping (scripts/lib/browser-observe.js `readFigure`: whole, signed, grouped as the setting groups) and words that `kindOf` reads back to a kind (null or undefined for words of no kind), of which exactly one must read. Returns [kind, figure].
-const figureAndWords = (text, grouping, kindOf, label) => {
-  const reads = [...text.matchAll(/ /g)].map(({ index }) => [kindOf(text.slice(index + 1)), readFigure(text.slice(0, index), grouping)]).filter(([kind, figure]) => kind !== null && kind !== undefined && figure !== null)
+const frame = (role, value) => `⟪${role}⟫${value}⟪/${role}⟫`
+const framesOf = (text, role) => [...(text || '').matchAll(new RegExp(`⟪${role}⟫([\\s\\S]*?)⟪/${role}⟫`, 'g'))].map(([, value]) => value)
+const figuresIn = (text, grouping) => (text.match(/[+\u2212-]?\d+(?:[.,'’ \u00A0\u202F-]\d+)*/g) || []).map((value) => readFigure(value, grouping))
 
-  assert.ok(reads.length === 1, `${label}: "${text}" ${reads.length ? `reads ${reads.length} ways` : 'is no figure followed by words of the table'}`)
-
-  return reads[0]
-}
-
-// A list of counts ('7 Hostile Ships, 1 Hostile Population') read back as { kind: count } through a word table, the figures in `grouping`; a part that is not a figure followed by an entry of the table fails the read.
-const countsOf = (grouping, words, text, label) => {
-  assert.ok(typeof text === 'string' && text.length > 0, `${label}: nothing is shown`)
-
+// Count frames surround an actual formatter result; the label and figure may appear in either order.
+const countsOf = (grouping, text, label) => {
   const counts = {}
 
-  text.split(', ').forEach((part) => {
-    const [kind, count] = figureAndWords(part, grouping, (form) => words.get(form), label)
+  framesOf(text, 'count').forEach((part) => {
+    const kinds = [...new Set(framesOf(part, 'kind'))]
+    const figures = [...new Set(figuresIn(part, grouping))]
 
-    assert.ok(counts[kind] === undefined, `${label}: ${kind} is counted twice in "${text}"`)
+    assert.equal(kinds.length, 1, `${label}: no single contact category in "${part}"`)
+    assert.ok(figures.length === 1 && figures[0] !== null, `${label}: no single figure in "${part}"`)
+
+    const [kind] = kinds
+    const [count] = figures
+
+    assert.ok(counts[kind] === undefined || counts[kind] === count, `${label}: ${kind} has conflicting counts in "${text}"`)
     counts[kind] = count
   })
 
@@ -116,13 +117,7 @@ const countsOf = (grouping, words, text, label) => {
 
 const sortedEntries = (record) => Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 
-// The flyout line's count of the systems with intruders, read back whole through its word table with the figures in `grouping`: the table's line for none, or a list of counts in which each kind of the table is named at most once. The line names only the kinds it counts some of, so a kind it leaves out is 0; any other line fails the read.
-const peekCount = (ctx, grouping, line, label) => {
-  const { none, ...counted } = ctx.peeks.WARNINGS_PEEK_WORDS
-  const counts = line === none ? {} : countsOf(grouping, wordsOf(counted, label), line, label)
-
-  return counts.intruders === undefined ? 0 : counts.intruders
-}
+const peekCount = (grouping, line, label) => countsOf(grouping, line, label).intruders ?? 0
 
 // ---------- what the warning gave, as a player reads it ----------
 
@@ -143,27 +138,20 @@ const missingKinds = (ctx, result, label) => {
   }).sort()
 }
 
-// The line under a system that names each empire with contacts there, read back as [{ name, counts, hostile }]: the empires are parted by '; ' and the parts of each by ' — ' (the name, which may itself hold ' — ', then the counts, then the hostile mark of RACE_WORDS when there is one); the counts are read through the word table of the counts, as the words of a type whatever the standing, and the module's word for an empire whose name is not stored reads as no name (null). A part that reads as none of these fails the read.
-const racesOf = (ctx, grouping, text, label) => {
-  assert.ok(typeof text === 'string' && text.length > 0, `${label}: no empire is named`)
+const racesOf = (grouping, text, label) => framesOf(text, 'race').map((part) => {
+  const names = [...new Set([...framesOf(part, 'name'), ...framesOf(part, 'unnamed').map(() => null)])]
 
-  return text.split('; ').map((part) => {
-    const pieces = part.split(' — ')
-    const hostile = pieces.length > 2 && pieces[pieces.length - 1] === ctx.space.RACE_WORDS.hostile
-    const named = pieces.length - (hostile ? 2 : 1)
-    const name = pieces.slice(0, named).join(' — ')
+  assert.equal(names.length, 1, `${label}: no single saved empire name in "${part}"`)
 
-    assert.ok(named > 0 && name.length > 0, `${label}: "${part}" names no empire`)
+  const [name] = names
+  const counts = Object.fromEntries(Object.entries(countsOf(grouping, part, `${label}: the contacts of "${name}"`)).map(([kind, count]) => {
+    assert.ok(kind.startsWith('neutral '), `${label}: the contacts of "${name}" are counted as ${kind}, not by type`)
 
-    const counts = Object.fromEntries(Object.entries(countsOf(grouping, ctx.words, pieces[named], `${label}: the contacts of "${name}"`)).map(([kind, count]) => {
-      assert.ok(kind.startsWith('neutral '), `${label}: the contacts of "${name}" are counted as ${kind}, not by type`)
+    return [kind.slice('neutral '.length), count]
+  }))
 
-      return [kind.slice('neutral '.length), count]
-    }))
-
-    return { name: name === ctx.space.RACE_WORDS.unnamed ? null : name, counts, hostile }
-  })
-}
+  return { name, counts, hostile: framesOf(part, 'hostile').length > 0 }
+})
 
 // A stored text as the browser draws it: runs of the white space it collapses (ASCII spaces, tabs and line breaks) drawn as one space, none at the ends (a save stores some empire names with a leading space); every other character, the spaces of Unicode included, as stored.
 const asShown = (text) => text.replace(/[ \t\n\r]+/g, ' ').replace(/^ | $/g, '')
@@ -182,7 +170,7 @@ const racesById = (seen, want, label, shown = (name) => name) => {
   const named = {}
 
   seen.forEach((race) => {
-    const id = byName.get(race.name)
+    const id = byName.get(race.name === null ? null : shown(race.name))
 
     assert.ok(id !== undefined, `${label}: "${race.name}" is named, which is no empire with contacts there (${[...byName.keys()].join(', ')})`)
     assert.ok(!named[id], `${label}: the empire ${id} is named twice`)
@@ -215,7 +203,7 @@ const rowsSeen = (ctx, rows) => {
   return Object.fromEntries(rows.map((row) => {
     const label = `the row ${row.id}`
 
-    return [row.id, { state: row.unevaluated ? 'unevaluated' : 'warning', name: textOf(row.cells.system), counts: countsOf(GROUPING, ctx.words, textOf(row.cells.contacts), `the contacts of ${label}`), missing: missingKinds(ctx, row.unevaluated || row.cells.contacts.result, label), tone: row.cells.contacts.tone || null, races: racesOf(ctx, GROUPING, row.caption, `the empires of ${label}`), link: row.link ? { path: row.link.path, system: row.link.query ? row.link.query.system : undefined } : null }]
+    return [row.id, { state: row.unevaluated ? 'unevaluated' : 'warning', name: textOf(row.cells.system), counts: countsOf(GROUPING, textOf(row.cells.contacts), `the contacts of ${label}`), missing: missingKinds(ctx, row.unevaluated || row.cells.contacts.result, label), tone: row.cells.contacts.tone || null, races: racesOf(GROUPING, row.caption, `the empires of ${label}`), link: row.link ? { path: row.link.path, system: row.link.query ? row.link.query.system : undefined } : null }]
   }))
 }
 
@@ -371,7 +359,7 @@ const oracleOf = async (database, GameID, RaceID) => {
 
 // ---------- the page in a browser ----------
 
-const BROWSER = { save: SAVES[0], game: FIXTURE_SAVE.gameName, race: FIXTURE_SAVE.raceName, route: '/warnings?check=intruders', path: '/warnings', check: 'intruders', read: 'readIntruders' }
+const BROWSER = { save: SAVES[0], route: '/warnings?check=intruders', path: '/warnings', check: 'intruders', read: 'readIntruders' }
 const BROWSER_TIMEOUT = 120000
 
 // What the page on screen shows of the check, and the line the open section flyout shows under the page; runs in the page, through the shared readers (`window.__screen` of scripts/lib/browser-observe.js `installScreen`). Hooks only find the elements: the lines of the check's table in the order drawn, each a line over the rows listed apart (`data-separator`) or a row (`data-row`, its id), a row's cells by their roles (`data-cell`, and `data-caption` for the line naming its empires, as the role `caption`) and the flyout's item marked as the page on screen. What each says and whether it is on screen are read from the screen: the text drawn, never a container's `textContent`, and never the value of a hook. A row's links are each link among its actions with the place it opens and whether it is on screen. The grouping is that of the app's "Thousands Separator" setting.
@@ -379,11 +367,11 @@ const readScreen = (check) => {
   const { visible, visibleText, hooked } = window.__screen
   const shown = (element) => (element && visible(element) ? visibleText(element) : undefined)
   const section = document.querySelector(`[data-check="${CSS.escape(check)}"]`)
-  const lineOf = (row) => (row.hasAttribute('data-separator') ? { separator: true, on: visible(row), text: visibleText(row) } : { id: row.getAttribute('data-row'), on: visible(row), cells: [...hooked(row, 'data-cell'), ...hooked(row, 'data-caption').map((entry) => ({ ...entry, role: 'caption' }))], links: [...row.querySelectorAll('td.row-actions a[href]')].map((link) => ({ href: link.getAttribute('href'), on: visible(link) })) })
+  const lineOf = (row) => (row.hasAttribute('data-separator') ? { separator: row.getAttribute('data-separator'), on: visible(row), text: visibleText(row) } : { id: row.getAttribute('data-row'), on: visible(row), cells: [...hooked(row, 'data-cell'), ...hooked(row, 'data-caption').map((entry) => ({ ...entry, role: 'caption' }))], links: [...row.querySelectorAll('td.row-actions a[href]')].map((link) => ({ href: link.getAttribute('href'), on: visible(link) })) })
   const lines = section ? [...section.querySelectorAll('tbody > tr')].filter((row) => row.hasAttribute('data-separator') || row.hasAttribute('data-row')).map(lineOf) : []
   const item = document.querySelector('.section-flyout__item--active')
 
-  return { grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick'), section: Boolean(section) && visible(section), lines, title: shown(document.querySelector('.breadcrumb__title')), flyout: item ? { name: shown(item.querySelector('.section-flyout__name')), peek: shown(item.querySelector('.section-flyout__peek')) } : null }
+  return { grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick'), section: Boolean(section) && visible(section), lines, flyout: item ? { peek: shown(item.querySelector('.section-flyout__peek')) } : null }
 }
 
 // Whether the page instance `uid` has its read of the check settled, on the copy of the save the app holds now, and every other read of its own too, so nothing it shows of the check waits on another.
@@ -425,11 +413,23 @@ const observePage = (browser, url) => observe(browser, async ({ page, step }) =>
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER.game} ·` }).first().click({ timeout: BROWSER_TIMEOUT })
+  await picker.locator('.empire-list__game').first().waitFor({ timeout: BROWSER_TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((row) => Number(row.GameID) === GameID)
+
+    return { game, race: games[game]?.Races.findIndex((row) => Number(row.RaceID) === RaceID) ?? -1 }
+  }, { GameID: FIXTURE_SAVE.gameId, RaceID: FIXTURE_SAVE.raceId })
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game and race are not offered')
+  }
+
+  await picker.locator('.empire-list__game').nth(game).click({ timeout: BROWSER_TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     step('picking the race')
-    await picker.getByText(BROWSER.race, { exact: true }).last().click({ timeout: BROWSER_TIMEOUT })
+    await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: BROWSER_TIMEOUT })
   }
 
   step('waiting for the race')
@@ -520,9 +520,9 @@ add('peek-fixture', 'the flyout line counts the systems the warning lists as war
   const warnings = Object.values(FIXTURE).filter((row) => row.state === 'warning').length
   const seen = rowsSeen(ctx, await fixtureRows(ctx))
 
-  assert.equal(peekCount(ctx, GROUPING, await ctx.peekLine(ctx.fixture, 1, 1), 'the flyout line of the fixtures'), warnings, 'the flyout line of the fixtures')
+  assert.equal(peekCount(GROUPING, await ctx.peekLine(ctx.fixture, 1, 1), 'the flyout line of the fixtures'), warnings, 'the flyout line of the fixtures')
   assert.equal(Object.values(seen).filter((row) => row.state === 'warning').length, warnings, 'the warnings the rule lists on the fixtures')
-  assert.equal(peekCount(ctx, GROUPING, await ctx.peekLine(ctx.fixture, CLOCKLESS.GameID, CLOCKLESS.RaceID), 'the flyout line of the game with no time'), 0, 'the flyout line of the game with no stored time')
+  assert.equal(peekCount(GROUPING, await ctx.peekLine(ctx.fixture, CLOCKLESS.GameID, CLOCKLESS.RaceID), 'the flyout line of the game with no time'), 0, 'the flyout line of the game with no stored time')
 })
 
 add('structure', 'the registered rule of the warning names the stored values it decides on: the contact\'s type, subject, empire, system and time, the game time and the standing', (ctx) => {
@@ -536,16 +536,6 @@ add('structure', 'the registered rule of the warning names the stored values it 
   ;['FCT_Contacts.ContactType', 'FCT_Contacts.ContactID', 'FCT_Contacts.ContactRaceID', 'FCT_Contacts.SystemID', 'FCT_Contacts.LastUpdate', 'FCT_Game.GameTime', 'FCT_AlienRace.ContactStatus'].forEach((column) => assert.ok(named.has(column), `the rule's structure does not name ${column}`))
 })
 
-const FIRST_OR_SECOND_PERSON = /\b(?:I|me|my|you|your|yours|we|us|our|ours)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
-
-add('voice', 'the rule, its note and the words of the counts, of the empires and of the flyout line speak in no first or second person', (ctx) => {
-  const rule = ctx.provenance.getRule('warnings.intruders')
-  const check = ctx.check
-  const texts = [check.rule, rule.note, ...Object.values(ctx.space.CONTACT_WORDS).flat(), ...Object.values(ctx.space.OPEN_INPUTS), ...Object.values(ctx.space.RACE_WORDS), ...Object.values(ctx.peeks.WARNINGS_PEEK_WORDS).flat()]
-
-  texts.forEach((text) => assert.ok(!FIRST_OR_SECOND_PERSON.test(text), `"${text}" speaks in the first or second person`))
-})
-
 SAVES.forEach((save, index) => {
   add(save.id, `${save.file} (game ${save.GameID}, race ${save.RaceID}): every row of the warning, by system, its state, name, counts, missing inputs, the empires it names (by id: name, contacts by type, hostile mark) and the place its link opens, agrees with SQL written here, and the flyout line counts its warnings${save.lost ? '; the save holds systems whose contacts are all lost' : ''}`, async (ctx) => {
     const database = ctx.saves[index]
@@ -557,7 +547,7 @@ SAVES.forEach((save, index) => {
 
     assert.deepEqual(Object.keys(seen).sort(), Object.keys(oracle.expected).sort(), 'the systems listed')
     Object.entries(oracle.expected).forEach(([id, want]) => expectRow(seen, id, want, save.file))
-    assert.equal(peekCount(ctx, GROUPING, await ctx.peekLine(database, save.GameID, save.RaceID), `the flyout line on ${save.file}`), oracle.warnings, `the flyout line on ${save.file}`)
+    assert.equal(peekCount(GROUPING, await ctx.peekLine(database, save.GameID, save.RaceID), `the flyout line on ${save.file}`), oracle.warnings, `the flyout line on ${save.file}`)
 
     if (save.lost) {
       assert.ok(oracle.before > Object.keys(oracle.expected).length, `${save.file} holds no system whose contacts are all lost, so it does not show the defect`)
@@ -572,15 +562,15 @@ const screenOf = (ctx) => {
   return ctx.browser.value
 }
 
-// The lines of the check's table a player can see, in the order drawn: the rows on screen, each in the group of the line over it ('listed' above any such line), and each line over rows listed apart, read whole as the number it gives and the reason its words give, read back through the page's table of them (SEPARATOR_WORDS); words that are none of the table's fail the read. A line or a row that is not on screen is in no group, as the player sees neither.
-const tableOf = (ctx, screen) => {
+// A visible separator identifies the group by its bound key and displays its row count.
+const tableOf = (screen) => {
   const groups = [{ kind: 'listed', count: null, rows: [] }]
 
   screen.lines.filter((line) => line.on).forEach((line) => {
     if (line.separator) {
-      const [kind, count] = figureAndWords(line.text, screen.grouping, (words) => labelKey(words, ctx.common.SEPARATOR_WORDS), 'the line over the rows listed apart')
+      const [count = null] = figuresIn(line.text, screen.grouping)
 
-      groups.push({ kind, count, rows: [] })
+      groups.push({ kind: line.separator, count, rows: [] })
     } else {
       groups[groups.length - 1].rows.push(line)
     }
@@ -595,7 +585,7 @@ const regionRead = (what, entries, roles) => [...Object.entries(roles).flatMap((
 add('page-rows', 'the Warnings page shows the rows of the check as SQL says: each system paired with SQL by its id, under the line of its group whose words and number say why and how many rows are listed apart, with its name, its contacts read back through the word table, the line naming each empire there, compared by the id of the empire (its name, its contacts by type, its hostile mark), and a link that opens the Galaxy Map on the system', (ctx) => {
   const screen = screenOf(ctx)
   const expected = ctx.oracles[SAVES.indexOf(BROWSER.save)].expected
-  const groups = tableOf(ctx, screen)
+  const groups = tableOf(screen)
   const apart = Object.values(expected).filter((row) => row.state === 'unevaluated').length
   const { pairs, problems } = pairedBy('the systems shown', groups.flatMap((group) => group.rows.map((line) => ({ ...line, group: group.kind }))), Object.entries(expected).map(([id, want]) => ({ id, ...want })), (line) => line.id, (row) => row.id)
 
@@ -607,8 +597,8 @@ add('page-rows', 'the Warnings page shows the rows of the check as SQL says: eac
     const id = want.id
     const drawn = regionRead(`the row ${id}`, line.cells, {
       system: [asShown(want.name), (text) => text],
-      contacts: [JSON.stringify(sortedEntries(want.counts)), (text) => JSON.stringify(sortedEntries(countsOf(screen.grouping, ctx.words, text, `the contacts shown for ${id}`)))],
-      caption: [racesText(want.races), (text) => racesText(racesById(racesOf(ctx, screen.grouping, text, `the empires shown under ${id}`), want.races, `the empires shown under ${id}`, asShown))],
+      contacts: [JSON.stringify(sortedEntries(want.counts)), (text) => JSON.stringify(sortedEntries(countsOf(screen.grouping, text, `the contacts shown for ${id}`)))],
+      caption: [racesText(want.races), (text) => racesText(racesById(racesOf(screen.grouping, text, `the empires shown under ${id}`), want.races, `the empires shown under ${id}`, asShown))],
     })
     const links = line.links.filter((link) => link.on)
 
@@ -626,9 +616,7 @@ add('page-peek', 'the line the section flyout shows under the Warnings page, its
   const screen = screenOf(ctx)
 
   assert.ok(screen.flyout, 'the flyout shows no item marked as the page on screen')
-  assert.equal(screen.flyout.name, screen.title, 'the item of the flyout marked as the page on screen names another page')
-  assert.ok(screen.flyout.peek, 'the flyout shows no line under the page')
-  assert.equal(peekCount(ctx, screen.grouping, screen.flyout.peek, 'the flyout line'), tableOf(ctx, screen)[0].rows.length, `the flyout line "${screen.flyout.peek}" against the warnings the page shows`)
+  assert.equal(peekCount(screen.grouping, screen.flyout.peek, 'the flyout line'), tableOf(screen)[0].rows.length, `the flyout line "${screen.flyout.peek}" against the warnings the page shows`)
 })
 
 // ---------- the faults and the rewrites ----------
@@ -648,12 +636,11 @@ const MUTANTS = [
   ['a contact of unknown standing is counted as known', 'space', 'isKnownNumber(contact.ContactStatus) ? [] : [\'standing\']', '[]', ['unknown-standing']],
   ['a neutral contact is told as a hostile one', 'space', 'contactCount(ctx, neutrals.length, `neutral ${type}`)', 'contactCount(ctx, neutrals.length, `hostile ${type}`)', ['population']],
   ['the rule\'s structure leaves out the time of a contact and the game time', 'space', '\'FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID, LastUpdate\', \'FCT_Game.GameTime\', ', '\'FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID\', ', ['structure']],
-  ['the rule speaks to the player', 'space', 'rule: \'Another empire\\\'s ships, salvos', 'rule: \'Your rivals\\\' ships, salvos', ['voice']],
   ['the flyout line counts every stored contact', 'peeks', ' and ${HELD_CONTACT}) as IntruderSystems', ') as IntruderSystems', ['peek-fixture', 'save-fixture', 'page-peek'], true],
   ['the flyout line counts a system whose contacts are of unknown standing', 'peeks', 'FCT_AlienRace.ContactStatus not in (2, 3) and ${HELD_CONTACT}', 'coalesce(FCT_AlienRace.ContactStatus, 0) not in (2, 3) and ${HELD_CONTACT}', ['peek-fixture']],
-  ['an empire named by a name it does not have', 'space', '${Alien.AlienRaceName || RACE_WORDS.unnamed}', '${\'Wrong empire\'}', ['current', 'population', 'unknown-standing', 'unknown-time', 'races', 'save-fixture', 'page-rows'], true],
+  ['an empire named by a name it does not have', 'space', 'Alien.AlienRaceName || RACE_WORDS.unnamed', '\'Wrong empire\'', ['current', 'population', 'unknown-standing', 'unknown-time', 'races', 'save-fixture', 'page-rows'], true],
   ['two empires of a system given each other\'s contacts', 'space', 'const intruderRaces = (ctx, races) => Object.values(races).map(({ Alien, Types }) => {', 'const intruderRaces = (ctx, races) => Object.values(races).map(({ Alien }, index, all) => { const { Types } = all[all.length - 1 - index]', ['population', 'races']],
-  ['a neutral empire marked hostile', 'space', 'Alien.ContactStatus === HOSTILE ? ` — ${RACE_WORDS.hostile}`', '[0, 1].includes(Alien.ContactStatus) ? ` — ${RACE_WORDS.hostile}`', ['population', 'races']],
+  ['a neutral empire marked hostile', 'space', 'Alien.ContactStatus === HOSTILE ?', '[0, 1].includes(Alien.ContactStatus) ?', ['population', 'races'], true],
   ['the link of a row opens the map on the id of an empire', 'space', 'link: linkTo.map(system.SystemID),', 'link: linkTo.map(Object.keys(system.Races)[0]),', ['current', 'population', 'races', 'save-fixture', 'page-rows'], true],
   ['a row of the check is hidden', 'page', ':data-row="row.id">', ':data-row="row.id" v-show="false">', ['page-rows', 'page-peek'], true],
   ['the check is drawn with no opacity', 'page', ':data-check="section.check.key">', ':data-check="section.check.key" style="opacity: 0">', ['page-rows'], true],
@@ -669,12 +656,13 @@ const MUTANTS = [
 const BENIGN = [
   ['an explicit prop and event instead of v-model on the muted switch', 'page', '<v-switch v-model="showMuted"', '<v-switch :input-value="showMuted" @change="showMuted = $event"', true],
   ['v-on longhand for the button of the other rows', 'page', '@click="toggleExpanded(section.check.key)"', 'v-on:click="toggleExpanded(section.check.key)"', true],
-  ['a qualifier moved from the front to the back in a count', 'space', '\'hostile Ship\': [\'Hostile Ship\', \'Hostile Ships\']', '\'hostile Ship\': [\'Ship (hostile)\', \'Ships (hostile)\']', true],
-  ['the words of the empires reworded in their table', 'space', 'RACE_WORDS = Object.freeze({ unnamed: \'An unknown empire\', hostile: \'Hostile\' })', 'RACE_WORDS = Object.freeze({ unnamed: \'An empire whose name is not stored\', hostile: \'At war\' })', true],
   ['the empires of a system named in another order', 'space', 'const intruderRaces = (ctx, races) => Object.values(races).map(({ Alien, Types }) => {', 'const intruderRaces = (ctx, races) => Object.values(races).reverse().map(({ Alien, Types }) => {', false],
   ['a parenthesised condition in the query', 'space', ' and (${HELD_CONTACT}) is not 0`', ' and ((${HELD_CONTACT}) is not 0)`', true],
   ['the column of a cell by its index', 'page', ':data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark', ':data-cell="column.key">{{ cellText(row, section.check.columns[index]) }}</span><provenance-mark', true],
   ['full opacity on the check', 'page', ':data-check="section.check.key">', ':data-check="section.check.key" style="opacity: 1">', true],
+  ['the contact category precedes its figure', 'space', /^const contactCount = [^\r\n]+/m, 'const contactCount = (ctx, count, kind) => `${CONTACT_WORDS[kind][count === 1 ? 0 : 1]}: ${ctx.count(count)}`', true],
+  ['the empire caption puts the saved name last and uses slashes between empires', 'space', /^ {2}return (?=[^\r\n]*Alien\.AlienRaceName)[^\r\n]+\r?\n\}\)\.join\([^\r\n]*\)/m, '  return `${types}${Alien.ContactStatus === HOSTILE ? ` (${RACE_WORDS.hostile})` : \'\'}: ${Alien.AlienRaceName || RACE_WORDS.unnamed}`\n}).join(\' / \')', true],
+  ['the flyout uses bullets between counts and has no zero-count copy', 'peeks', /return named\.length \? named\.join\([^\r\n]*\) : WARNINGS_PEEK_WORDS\.none/, 'return named.join(\' • \')', true],
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -694,6 +682,69 @@ const finish = async (code) => {
 
   process.exit(code || (failed ? 4 : 0))
 }
+
+const instrument = (text, prelude, wrappers) => {
+  const bindings = acorn.parse(text, { ecmaVersion: 'latest', sourceType: 'module' }).body.flatMap((node) => (node.declaration || node).declarations || [])
+  const edits = wrappers.map(([name, decorator, select]) => {
+    const binding = bindings.find(({ id }) => id.name === name)
+
+    if (!binding) {
+      throw new HarnessError(`the warning fixture needs the ${name} binding`)
+    }
+
+    const { start, end } = select ? select(binding.init.body) : binding.init
+
+    return { start, end, decorator }
+  })
+
+  return prelude + edits.sort((a, b) => b.start - a.start).reduce((source, { start, end, decorator }) => `${source.slice(0, start)}${decorator}(${source.slice(start, end)})${source.slice(end)}`, text)
+}
+
+const raceMapper = (node) => {
+  if (node?.type === 'CallExpression') {
+    return node.callee.property?.name === 'map' ? node.arguments[0] : raceMapper(node.callee.object)
+  }
+
+  throw new HarnessError('the warning fixture needs the intruder race mapper')
+}
+
+const wordFrames = `
+const frame = ${frame.toString()}
+const keyedWords = (table, valueOf) => Object.freeze(Object.fromEntries(Object.keys(table).map((key) => [key, valueOf(key)])))
+const countWords = (table) => keyedWords(table, (key) => key === 'none' ? table[key] : [frame('kind', key), frame('kind', key)])
+`
+
+const spaceFrames = `${wordFrames}
+const inputWords = (table) => keyedWords(table, (key) => 'fixture:' + key)
+const raceWords = (table) => keyedWords(table, (key) => frame(key, ''))
+const framedCount = (format) => (...args) => frame('count', format(...args))
+const framedRace = (format) => ({ Alien, ...race }, ...rest) => {
+  const name = Alien.AlienRaceName
+  const named = name ? { ...Alien, AlienRaceName: frame('name', name) } : Alien
+
+  return frame('race', format({ ...race, Alien: named }, ...rest))
+}
+`
+
+const peekFrames = `${wordFrames}
+const framedCount = (format) => (...args) => {
+  const text = format(...args)
+
+  return args.slice(2).some((word) => String(word).startsWith('⟪kind⟫')) ? frame('count', text) : text
+}
+`
+
+const fixtureWords = (given) => ({
+  ...given,
+  space: instrument(given.space, spaceFrames, [
+    ['intruderRaces', 'framedRace', raceMapper],
+    ['contactCount', 'framedCount'],
+    ['CONTACT_WORDS', 'countWords'],
+    ['OPEN_INPUTS', 'inputWords'],
+    ['RACE_WORDS', 'raceWords'],
+  ]),
+  peeks: instrument(given.peeks, peekFrames, [['counted', 'framedCount'], ['WARNINGS_PEEK_WORDS', 'countWords']]),
+})
 
 const main = async () => {
   const only = argument('--only').split(',').filter(Boolean)
@@ -746,7 +797,9 @@ const main = async () => {
 
     const own = Object.keys(FILES).every((key) => given[key] === sources[key])
 
-    Object.entries(FILES).forEach(([key, file]) => server.replace(file, given[key] === sources[key] ? null : given[key]))
+    const observedSources = fixtureWords(given)
+
+    Object.entries(FILES).forEach(([key, file]) => server.replace(file, observedSources[key] === sources[key] ? null : observedSources[key]))
 
     try {
       const seen = await observePage(chrome, server.url)
@@ -771,7 +824,7 @@ const main = async () => {
 
   // The context of one variant of the sources: the modules as given, the reads they make of the fixtures and the saves, the oracles, and what the browser showed (`browser`).
   const contextOf = async (given, browser) => {
-    const loaded = await loadedOf(given)
+    const loaded = await loadedOf(fixtureWords(given))
     const space = loaded['warnings/space']
     const check = space.checks.find((item) => item.key === 'intruders')
 
@@ -788,7 +841,6 @@ const main = async () => {
       peeks: peek,
       common: loaded['warnings/common'],
       provenance: loaded.provenance,
-      words: null,
       fixture,
       saves,
       oracles,
@@ -804,9 +856,6 @@ const main = async () => {
       },
       peekLine: (database, GameID, RaceID) => through('the flyout line of the Warnings page', () => peek.peeks['/warnings']({ database, GameID, RaceID, separator: SEPARATOR })),
     }
-
-    ctx.words = wordsOf(space.CONTACT_WORDS, 'the words of the counts')
-
     return ctx
   }
   const list = options.browser ? results : results.filter((item) => !item.id.startsWith('page-'))

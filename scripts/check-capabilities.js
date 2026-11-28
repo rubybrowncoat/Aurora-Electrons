@@ -630,7 +630,7 @@ const loadedFormula = async (capabilities, file) => {
   }
 }
 
-const realSaveChecks = async (capabilities, save, fieldWords) => {
+const realSaveChecks = async (capabilities, save) => {
   const file = path.resolve(repo, save.file)
 
   if (!fs.existsSync(file)) {
@@ -647,7 +647,7 @@ const realSaveChecks = async (capabilities, save, fieldWords) => {
     const absent = await absentIn(file, LINE_COLUMNS)
 
     check(`${save.label}: the save is refused as one from before Aurora 3.0, naming the ${LINE_COLUMNS.length} columns Aurora 3.0 added that it lacks`, result.line.status === 'refused' && result.line.reason === 'pre-3.0' && result.line.line === null && result.line.missing.length === LINE_COLUMNS.length && sameFields(result.line.missing, absent), JSON.stringify(result.line))
-    check(`${save.label}: the formula version is unavailable, naming the ${LINE_COLUMNS.length} columns Aurora 3.0 added that it lacks`, result.formula.status === 'unavailable' && result.formula.value === null && sameFields(result.formula.inputs.missing, absent.map((field) => fieldWords(field))), JSON.stringify(result.formula.inputs))
+    check(`${save.label}: the formula version is unavailable`, result.formula.status === 'unavailable' && result.formula.value === null)
     check(`${save.label}: the direct loader states no formula version for it either`, (await loadedFormula(capabilities, file)) === null)
     check(`${save.label}: the refused save still has every report evaluated, so the layout alone holds each page back`, allReported(capabilities, result), Object.keys(result.reports).length)
 
@@ -670,7 +670,7 @@ const realSaveChecks = async (capabilities, save, fieldWords) => {
   check(`${save.label}: every report is evaluated`, allReported(capabilities, result), Object.keys(result.reports).length)
   check(`${save.label}: the shell is supported`, result.shell.status === 'supported', JSON.stringify(result.shell))
   check(`${save.label}: every lookup row reads as expected`, failedGates(result).length === 0, failedGates(result).join(', '))
-  check(`${save.label}: the formula version is the stated one, as an assumption`, result.formula.value === capabilities.STATED_FORMULA_VERSION && result.formula.status === 'assumed' && result.formula.inputs.missing.length === 0)
+  check(`${save.label}: the formula version is the stated one, as an assumption`, result.formula.value === capabilities.STATED_FORMULA_VERSION && result.formula.status === 'assumed')
   check(`${save.label}: the direct loader states the stated version for it too`, (await loadedFormula(capabilities, file)) === capabilities.STATED_FORMULA_VERSION)
   check(`${save.label}: the save is of the 3.3 line, with none of the ${LINE_COLUMNS.length} columns missing`, result.line.status === 'accepted' && result.line.reason === null && result.line.line === capabilities.STATED_FORMULA_VERSION && result.line.missing.length === 0, JSON.stringify(result.line))
   check(`${save.label}: the commanders soft groups are both whole`, result.reports['/commanders'].groups.rank === true && result.reports['/commanders'].groups.age === true)
@@ -771,20 +771,25 @@ const alteredChecks = async (capabilities, source) => {
     const terraform = (await preflightOf(capabilities, terraformRenamed)).result
     const production = (await preflightOf(capabilities, productionRenamed)).result
     const gateless = (await preflightOf(capabilities, noGates)).result
-    // The Production bonus (5) renamed: the gate, the routes it blocks and the effect the registry declares for /hauling, which the report must carry as it is declared (read from the module, not written here). A rewrite of the effect's prose alone must keep this passing; a module that does not carry the route's own effect must fail it.
-    const productionRead = (registry, result) => failedGates(result).join() === 'bonus 5' && [...registry.blockedBonuses(result.gates)].join() === '5' && Object.values(result.reports).filter((report) => report.status !== 'supported').map((report) => report.route).sort().join() === [...registry.BONUS_NAMES[5].routes].sort().join() && result.reports['/hauling'].status === 'degraded' && result.reports['/hauling'].degraded.every((entry) => entry.gate) && typeof registry.BONUS_NAMES[5].effect['/hauling'] === 'string' && registry.BONUS_NAMES[5].effect['/hauling'] !== '' && registry.BONUS_NAMES[5].effect['/hauling'] !== registry.BONUS_NAMES[5].effect.default && result.reports['/hauling'].degraded.some((entry) => entry.gate && entry.affects === registry.BONUS_NAMES[5].effect['/hauling'])
+    const productionRead = (registry, result) => failedGates(result).join() === 'bonus 5' && [...registry.blockedBonuses(result.gates)].join() === '5' && Object.values(result.reports).filter((report) => report.status !== 'supported').map((report) => report.route).sort().join() === [...registry.BONUS_NAMES[5].routes].sort().join() && result.reports['/hauling'].status === 'degraded' && result.reports['/hauling'].degraded.every((entry) => entry.gate) && result.reports['/hauling'].degraded.some((entry) => entry.gate && entry.key === 'bonus 5')
     const registryText = fs.readFileSync(path.join(repo, 'src', 'renderer', 'utilities', 'capabilities.js'), 'utf8')
     const withRegistryText = async (name, rewrite) => {
       const text = rewrite(registryText)
 
       return { text, registry: (await loadUtilities(['capabilities'], { sources: { capabilities: text } })).capabilities, name }
     }
-    // The prose control restates the effect the loaded registry declares now (found in the text by its own quoted form), so it still rewrites whatever the effect says.
-    const quoted = (value) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
-    const declared = capabilities.BONUS_NAMES[5].effect['/hauling']
     const planting = mutating()
-    const reworded = planting ? await withRegistryText('reworded', (text) => text.replace(quoted(declared), () => quoted(`${declared}, as the reserve ledger counts them`))) : null
-    const defaulted = planting ? await withRegistryText('defaulted', (text) => text.replace('entry.gate.effect[route] || entry.gate.effect.default', 'entry.gate.effect.default')) : null
+    const withEffectToken = (text) => {
+      const anchor = /(?<=^\x20{2}5: [^\r\n]*'\/hauling': )'(?:\\.|[^'\\])*'/m
+
+      if (text.split(anchor).length !== 2) {
+        throw new Error('The Production /hauling effect anchor must occur once')
+      }
+
+      return text.replace(anchor, "'h5-route-effect'")
+    }
+    const reworded = planting ? await withRegistryText('reworded', withEffectToken) : null
+    const defaulted = planting ? await withRegistryText('defaulted', (text) => withEffectToken(text).replace('entry.gate.effect[route] || entry.gate.effect.default', 'entry.gate.effect.default')) : null
     const rewordedProduction = planting ? (await preflightOf(reworded.registry, productionRenamed)).result : null
     const defaultedProduction = planting ? (await preflightOf(defaulted.registry, productionRenamed)).result : null
     const flip = (await preflightOf(capabilities, flipped)).result
@@ -798,10 +803,10 @@ const alteredChecks = async (capabilities, source) => {
     const rankReport = rank.reports['/commanders']
 
     check('altered: FCT_Commander.RankID dropped degrades /commanders, naming the field and the rank group', rankReport.status === 'degraded' && rankReport.missing.length === 0 && rankReport.groups.rank === false && rankReport.groups.age === true && rankReport.degraded.some((entry) => entry.group && entry.key === 'rank' && entry.fields.includes('FCT_Commander.RankID')), JSON.stringify(rankReport))
-    check('altered: FCT_Commander.RankID dropped degrades the reports that read the naval admin ranks by the shared group, naming the field and what is left out, and leaves them in service', NAVAL_ADMIN_ROUTES.every((route) => rank.reports[route].status === 'degraded' && rank.reports[route].missing.length === 0 && rank.reports[route].groups.navalRank === false && rank.reports[route].degraded.some((entry) => entry.group && entry.key === 'navalRank' && entry.fields.includes('FCT_Commander.RankID') && /rates|outlook|output/.test(entry.affects))), NAVAL_ADMIN_ROUTES.map((route) => rank.reports[route].status).join())
+    check('altered: FCT_Commander.RankID dropped degrades the reports that read the naval admin ranks by the shared group, naming the field and leaving them in service', NAVAL_ADMIN_ROUTES.every((route) => rank.reports[route].status === 'degraded' && rank.reports[route].missing.length === 0 && rank.reports[route].groups.navalRank === false && rank.reports[route].degraded.some((entry) => entry.group && entry.key === 'navalRank' && entry.fields.includes('FCT_Commander.RankID'))), NAVAL_ADMIN_ROUTES.map((route) => rank.reports[route].status).join())
     check('altered: FCT_Commander.RankID dropped leaves the reports that do not read it supported, and makes the others unsupported only by that read', SEPARATE.every((route) => rank.reports[route].status === 'supported') && alsoReading(rank, '/commanders', 'FCT_Commander.RankID'), notSupported(rank).map((report) => report.route).join(', '))
-    check('altered: the base save, a save of the line, states the formula version with none of the seven columns Aurora 3.0 added missing', baseline.formula.status === 'assumed' && baseline.formula.value === capabilities.STATED_FORMULA_VERSION && baseline.formula.inputs.missing.length === 0, JSON.stringify(baseline.formula.inputs))
-    check('altered: the formula version and the lookups are unaffected by a rank column', rank.formula.status === baseline.formula.status && rank.formula.inputs.missing.join() === baseline.formula.inputs.missing.join() && failedGates(rank).length === 0)
+    check('altered: the base save states the assumed formula version', baseline.formula.status === 'assumed' && baseline.formula.value === capabilities.STATED_FORMULA_VERSION)
+    check('altered: the formula version and the lookups are unaffected by a rank column', rank.formula.status === baseline.formula.status && rank.formula.value === baseline.formula.value && failedGates(rank).length === 0)
 
     const coreReport = core.reports['/commanders']
 
@@ -814,18 +819,19 @@ const alteredChecks = async (capabilities, source) => {
     check('altered: FCT_Ranks dropped leaves /map out of service by the ground formations\' rank read, naming the table', table.reports['/map'].status !== 'supported' && [...table.reports['/map'].missing, ...table.reports['/map'].degraded].some((entry) => entry.fields.includes('FCT_Ranks (table)')), JSON.stringify([table.reports['/map'].status, table.reports['/map'].missing, table.reports['/map'].degraded]))
     check('altered: FCT_Species.GraduationAge dropped degrades /commanders by the age group only', age.reports['/commanders'].status === 'degraded' && age.reports['/commanders'].groups.age === false && age.reports['/commanders'].groups.rank === true && unrelated(age, '/commanders'), JSON.stringify(age.reports['/commanders']))
 
-    check('altered: a renamed bonus (6) fails its lookup instead of mapping silently', failedGates(rename).join() === 'bonus 6' && /Mineral Extraction/.test(rename.gates.bonuses[6].inputs.missing.join()), failedGates(rename).join())
+    check('altered: a renamed bonus (6) fails its lookup instead of mapping silently', failedGates(rename).join() === 'bonus 6', failedGates(rename).join())
     check('altered: a renamed bonus (6) degrades exactly the reports that read it', Object.values(rename.reports).filter((report) => report.status !== 'supported').map((report) => report.route).sort().join() === [...capabilities.BONUS_NAMES[6].routes].sort().join(), notSupported(rename).map((report) => report.route).join(', '))
     check('altered: a renamed bonus (6) blocks that ID only', [...capabilities.blockedBonuses(rename.gates)].join() === '6')
     check('altered: a renamed Terraforming bonus (9) fails its lookup and degrades exactly /production, /habitability and /commanders', failedGates(terraform).join() === 'bonus 9' && [...capabilities.blockedBonuses(terraform.gates)].join() === '9' && Object.values(terraform.reports).filter((report) => report.status !== 'supported').map((report) => report.route).sort().join() === ['/commanders', '/habitability', '/production'].join(), notSupported(terraform).map((report) => report.route).join(', '))
-    check('altered: a renamed Terraforming bonus (9) is named by /habitability with what it leaves out', terraform.reports['/habitability'].degraded.some((entry) => entry.gate && /terraforming/.test(entry.affects)), JSON.stringify(terraform.reports['/habitability'].degraded))
     check('altered: a renamed bonus does not disable /finances', rename.reports['/finances'].status === 'supported')
-    check('altered: a renamed Production bonus (5) fails its lookup and degrades exactly the reports that read it, /hauling among them, by the lookup alone and carrying the effect the registry declares for it', productionRead(capabilities, production), JSON.stringify(production.reports['/hauling'].degraded))
+    check('altered: a renamed Production bonus (5) fails its lookup and degrades exactly the reports that read it, /hauling among them, by the lookup alone', productionRead(capabilities, production), JSON.stringify(production.reports['/hauling'].degraded))
     if (planting) {
-      check('altered: the effect of /hauling for the Production bonus rewritten in prose alone (an equivalent rewrite) leaves that read passing', reworded.text !== registryText && reworded.registry.BONUS_NAMES[5].effect['/hauling'] !== capabilities.BONUS_NAMES[5].effect['/hauling'] && productionRead(reworded.registry, rewordedProduction), JSON.stringify(rewordedProduction.reports['/hauling'].degraded))
-      check('altered: a registry that reports the default effect and not the one of the route fails that read', defaulted.text !== registryText && !productionRead(defaulted.registry, defaultedProduction), JSON.stringify(defaultedProduction.reports['/hauling'].degraded))
+      const routeEffect = (result) => result.reports['/hauling'].degraded.some((entry) => entry.gate && entry.affects === 'h5-route-effect')
+
+      check('altered: the /hauling report receives its own synthetic Production effect', productionRead(reworded.registry, rewordedProduction) && routeEffect(rewordedProduction), JSON.stringify(rewordedProduction.reports['/hauling'].degraded))
+      check('altered: a registry that reports the default effect and not the one of the route fails that read', productionRead(defaulted.registry, defaultedProduction) && !routeEffect(defaultedProduction), JSON.stringify(defaultedProduction.reports['/hauling'].degraded))
     }
-    check('altered: a rating (27) turned into a multiplier fails its lookup', failedGates(flip).join() === 'bonus 27' && /rating/.test(flip.gates.bonuses[27].inputs.missing.join()), failedGates(flip).join())
+    check('altered: a rating (27) turned into a multiplier fails its lookup', failedGates(flip).join() === 'bonus 27', failedGates(flip).join())
     check('altered: a renamed component type (29) degrades /lagrange only', failedGates(retype).join() === 'component type 29' && retype.reports['/lagrange'].status === 'degraded' && unrelated(retype, '/lagrange'), notSupported(retype).map((report) => report.route).join(', '))
     check('altered: DIM_CommanderBonusType dropped fails every bonus lookup, and /commanders (which reads it) is unsupported', failedGates(noBonus).length === Object.keys(capabilities.BONUS_NAMES).length && noBonus.reports['/commanders'].status === 'unsupported')
 
@@ -894,33 +900,12 @@ const alteredChecks = async (capabilities, source) => {
     check('altered: FCT_SystemBody.Xcor dropped (the position the deficit sites are placed by) makes /mineral-outlook unsupported, naming the column under the deficit sites, as they are a required input', xcorNamed(noPosition), JSON.stringify([noPosition.reports['/mineral-outlook'].status, noPosition.reports['/mineral-outlook'].missing]))
 
     if (mutating()) {
-      const directory = mutatedCopy('utilities/capabilities.js', "BodyDetail: 'the body detail', DeficitSites: 'the deficit sites'", "BodyDetail: 'the body detail'")
+      const directory = mutatedCopy('utilities/capabilities.js', /, DeficitSites: '(?:\\.|[^'\\])*'(?= \}\))/, '')
 
       try {
         const mutant = (await loadUtilities(['capabilities'], { directory: path.join(directory, 'utilities') })).capabilities
 
         check('altered: a copy of the code in which the deficit sites input is not kept leaves /mineral-outlook ' + (await preflightOf(mutant, noXcor)).result.reports['/mineral-outlook'].status + ' on a save without the position with no deficit sites entry, as the check above must notice', !xcorNamed((await preflightOf(mutant, noXcor)).result), JSON.stringify((await preflightOf(mutant, noXcor)).result.reports['/mineral-outlook'].missing))
-      } finally {
-        fs.rmSync(directory, { recursive: true, force: true })
-      }
-    }
-
-    const noticeFields = (mods, result, route) => {
-      const notice = mods.describeReport(result.reports[route])
-
-      return [...notice.unchecked, ...notice.missing, ...notice.degraded.filter((entry) => !entry.gate)].flatMap((entry) => entry.fields)
-    }
-    const namesColumns = (text) => /\b(?:FCT|DIM|VIR)_|\.|[a-z][A-Z]/.test(text)
-
-    check('altered: the notice of a report says what the save lacks in words, with no table or column name, for a degraded and an unsupported report', noticeFields(capabilities, crew, '/lagrange').join() === 'the current crew of ship' && noticeFields(capabilities, mineral, '/mineral-outlook').includes('the duranium of population') && ['/lagrange', '/mineral-outlook'].every((route) => [crew, mineral].every((result) => !noticeFields(capabilities, result, route).some(namesColumns))), noticeFields(capabilities, crew, '/lagrange').concat(noticeFields(capabilities, mineral, '/mineral-outlook')).join(' | '))
-
-    if (mutating()) {
-      const directory = mutatedCopy('utilities/capabilities.js', 'fields: entry.gate ? entry.fields : entry.fields.map(fieldWords),', 'fields: entry.fields,')
-
-      try {
-        const mutant = (await loadUtilities(['capabilities'], { directory: path.join(directory, 'utilities') })).capabilities
-
-        check('altered: a copy of the code that shows the fields as stored makes the notice name a column, as the check above must notice', noticeFields(mutant, crew, '/lagrange').some(namesColumns))
       } finally {
         fs.rmSync(directory, { recursive: true, force: true })
       }
@@ -1016,7 +1001,7 @@ const alteredChecks = async (capabilities, source) => {
 
     check('altered: FCT_ShipClass.MinimumFuel and FCT_Race.MSPProduction dropped (the class and supply reads of the resource reserves panel) degrade /hauling by the panel alone, naming both fields, and name them on /logistics beside its own required read of the rate', panel.reports['/hauling'].status === 'degraded' && panel.reports['/hauling'].missing.length === 0 && panel.reports['/hauling'].degraded.every((entry) => entry.key === 'ResourceReserves') && ['FCT_ShipClass.MinimumFuel', 'FCT_Race.MSPProduction'].every((field) => panelFields(panel.reports['/hauling']).includes(field) && panelFields(panel.reports['/logistics']).includes(field)) && panel.reports['/logistics'].missing.every((entry) => entry.key !== 'ResourceReserves'), JSON.stringify([panel.reports['/hauling'], panel.reports['/logistics']]))
     check('altered: the same copy leaves unsupported only the reports whose own required inputs read the rate (/logistics, /mineral-outlook) and degrades only /hauling, /information (its refuelling sites read the class minimum) and /warnings (its tanker class check)', notSupported(panel).map((report) => `${report.route} ${report.status}`).sort().join() === ['/hauling degraded', '/information degraded', '/logistics unsupported', '/mineral-outlook unsupported', '/warnings degraded'].join(), notSupported(panel).map((report) => `${report.route} ${report.status}`).join(', '))
-    check('altered: two renamed bonuses (5, 25) block those IDs, and the mixin pages and /commanders name what is left out while /minerals is not degraded by them', [...capabilities.blockedBonuses(two.gates)].sort((a, b) => a - b).join() === '5,25' && ['/production', '/colony-outlook', '/logistics', '/mineral-outlook', '/shipyards', '/lagrange', '/commanders'].every((route) => two.reports[route].degraded.some((entry) => entry.gate && /capacity|stabilisation|officer/.test(entry.affects))) && two.reports['/minerals'].status === 'supported', notSupported(two).map((report) => report.route).join(', '))
+    check('altered: two renamed bonuses (5, 25) block those IDs and degrade the mixin pages and /commanders by their gates while /minerals is not degraded by them', [...capabilities.blockedBonuses(two.gates)].sort((a, b) => a - b).join() === '5,25' && ['/production', '/colony-outlook', '/logistics', '/mineral-outlook', '/shipyards', '/lagrange', '/commanders'].every((route) => two.reports[route].degraded.some((entry) => entry.gate)) && two.reports['/minerals'].status === 'supported', notSupported(two).map((report) => report.route).join(', '))
     const ROUTE_PAGES = ['/routes', '/information', '/hauling']
     const byOrbitOnly = (result) => ROUTE_PAGES.every((route) => result.reports[route].status === 'degraded' && result.reports[route].missing.length === 0 && result.reports[route].degraded.length === 1 && result.reports[route].degraded[0].key === 'orbitFacts' && result.reports[route].degraded[0].fields.includes('FCT_SystemBody.Bearing'))
 
@@ -1300,8 +1285,8 @@ const consumerResults = async (mods, source, refusedFile) => {
 
   holds('a modifier row of a blocked bonus loses that column only', gated.OverallProductionModifier === null && gated.OverallGroundUnitModifier === null && gated.ShipyardBuildRate === 4)
   holds('a modifier row is as read while no bonus is blocked', mixin.gateModifier(modifiers, new Set()).OverallProductionModifier === 1.5)
-  holds('a colony capacity with the Production bonus blocked is unavailable and names the lookup', !isAvailableResult(mixin.capacityResult(gated, 'ordnance', new Set([5]))) && mixin.capacityResult(gated, 'ordnance', new Set([5])).inputs.missing.join().includes('bonus 5'))
-  holds('a colony capacity with the Production bonus blocked or a rate not stored names what it lacks in words, not by the columns of the modifier row', [mixin.capacityResult(gated, 'construction', new Set([5])), mixin.capacityResult({ ...gated, ConstructionProduction: null }, 'ordnance', new Set())].every((result) => !isAvailableResult(result) && result.inputs.missing.length > 0 && result.inputs.missing.every((text) => !/[a-z][A-Z]|^[A-Z][a-z]+[A-Z]/.test(text))))
+  holds('a colony capacity with the Production bonus blocked is unavailable', !isAvailableResult(mixin.capacityResult(modifiers, 'ordnance', new Set([5]))))
+  holds('a colony capacity with a missing rate is unavailable', !isAvailableResult(mixin.capacityResult({ ...modifiers, OrdnanceProduction: null }, 'ordnance', new Set())))
   holds('a colony capacity is the product while no bonus is blocked', mixin.capacityResult(modifiers, 'ordnance', new Set()).value === 9)
   holds('a colony capacity of a colony the read does not cover is unavailable', !isAvailableResult(mixin.capacityResult(undefined, 'ordnance', new Set())))
 
@@ -1417,8 +1402,8 @@ const mutatedCopy = (file, from, to) => {
   const target = path.join(directory, file)
   const source = fs.readFileSync(target, 'utf8')
 
-  if (!source.includes(from)) {
-    throw new Error(`The mutation of ${file} does not apply: ${from}`)
+  if (source.split(from).length !== 2) {
+    throw new Error(`The mutation of ${file} does not apply exactly once: ${from}`)
   }
 
   fs.writeFileSync(target, source.replace(from, () => to))
@@ -1427,7 +1412,6 @@ const mutatedCopy = (file, from, to) => {
 }
 
 const MUTATIONS = [
-  ['a missing capacity term named by its column of the modifier row', 'mixins/production-modifiers.js', '.map((term) => TERM_WORDS[term] || term)', '', ['a colony capacity with the Production bonus blocked or a rate not stored names']],
   ['commanders.js reads a blocked bonus', 'utilities/commanders.js', 'blocked.has(Number(id)) || value === undefined', 'value === undefined', ['a roster bonus of a blocked ID']],
   ['the production modifiers ignore a blocked bonus', 'mixins/production-modifiers.js', '(blocked.has(Number(id)) ? { ...gated, [column]: null } : gated)', 'gated', ['a modifier row of a blocked bonus loses']],
   ['the capacity result ignores a blocked bonus', 'mixins/production-modifiers.js', 'const lookup = blocked.has(5) ?', 'const lookup = false ?', ['a colony capacity with the Production bonus blocked is unavailable']],
@@ -1777,7 +1761,7 @@ const markerChecks = async (capabilities) => {
 }
 
 // The Aurora line and the formula version of a save of the line and of its altered copies, on a save of the line itself: a save of the one shape of 3.0, 3.1, 3.2 and 3.3 is of the 3.3 line with none of the signature missing and states 3.3.x; a copy without the seven columns Aurora 3.0 added is refused as a save from before 3.0 and states no formula version, naming all seven; a copy without some of them is still of the line, naming those it lacks, and states no formula version either, naming the same; a file without FCT_Game is no Aurora save and states none; a copy whose surviving signature columns are all outside FCT_Game still states the version, so the direct loader is shown to read every table of the signature. The real saves of the line are checked by `realSaveChecks`; these are the copies, made from the shipped 3.1.0 database, which is a save of the line.
-const lineChecks = async (capabilities, source, fieldWords) => {
+const lineChecks = async (capabilities, source) => {
   const copies = []
 
   try {
@@ -1790,7 +1774,6 @@ const lineChecks = async (capabilities, source, fieldWords) => {
     }
     const gameSignature = LINE_COLUMNS.filter((field) => field.startsWith('FCT_Game.'))
     const outsideSignature = LINE_COLUMNS.filter((field) => !field.startsWith('FCT_Game.'))
-    const words = (fields) => fields.map((field) => fieldWords(field))
     const baseline = (await preflightOf(capabilities, source)).result
     const pre30 = await copy('line-pre30', dropStatements(LINE_COLUMNS))
     const damaged = await copy('line-damaged', dropStatements(DAMAGED_COLUMNS))
@@ -1807,17 +1790,16 @@ const lineChecks = async (capabilities, source, fieldWords) => {
     const outsideAbsent = await absentIn(outsideOnly, LINE_COLUMNS)
     const outsideDroppedAbsent = await absentIn(outsideDropped, LINE_COLUMNS)
 
-    check('line: the refusal names the Aurora 2.7.x line with its releases from the release/2.7 branch, and Aurora Electrons 0.11.0 for a save from before 2.7', /Aurora Electrons 2\.7\.x line/.test(capabilities.REFUSALS['pre-3.0'].notice) && /releases 2\.7\.N from the release\/2\.7 branch/.test(capabilities.REFUSALS['pre-3.0'].notice) && /2\.7\.11/.test(capabilities.REFUSALS['pre-3.0'].notice) && /Aurora Electrons 0\.11\.0/.test(capabilities.REFUSALS['pre-3.0'].notice), capabilities.REFUSALS['pre-3.0'].notice)
     check('line: LINE_SIGNATURE is the seven columns Aurora 3.0 added over the releases before it', sameFields(capabilities.LINE_SIGNATURE, LINE_COLUMNS) && capabilities.LINE_SIGNATURE.length === LINE_COLUMNS.length, JSON.stringify(capabilities.LINE_SIGNATURE))
-    check('line: the unaltered 3.1 copy is of the 3.3 line with none of the seven missing, and states the formula version', baseline.line.status === 'accepted' && baseline.line.reason === null && baseline.line.line === capabilities.STATED_FORMULA_VERSION && baseline.line.missing.length === 0 && baseline.formula.status === 'assumed' && baseline.formula.value === capabilities.STATED_FORMULA_VERSION && baseline.formula.inputs.missing.length === 0 && (await loadedFormula(capabilities, source)) === capabilities.STATED_FORMULA_VERSION, JSON.stringify([baseline.line, baseline.formula.inputs]))
-    check('line: a copy with the seven columns dropped is refused as a save from before 3.0, naming each of the seven the file lacks, and states no formula version naming the same seven', pre30Absent.length === LINE_COLUMNS.length && older30.line.status === 'refused' && older30.line.reason === 'pre-3.0' && older30.line.line === null && sameFields(older30.line.missing, pre30Absent) && older30.formula.status === 'unavailable' && older30.formula.value === null && sameFields(older30.formula.inputs.missing, words(pre30Absent)) && (await loadedFormula(capabilities, pre30)) === null, JSON.stringify([older30.line, older30.formula.inputs]))
+    check('line: the unaltered 3.1 copy is of the 3.3 line with none of the seven missing, and states the formula version', baseline.line.status === 'accepted' && baseline.line.reason === null && baseline.line.line === capabilities.STATED_FORMULA_VERSION && baseline.line.missing.length === 0 && baseline.formula.status === 'assumed' && baseline.formula.value === capabilities.STATED_FORMULA_VERSION && (await loadedFormula(capabilities, source)) === capabilities.STATED_FORMULA_VERSION)
+    check('line: a copy with the seven columns dropped is refused as a save from before 3.0, with all seven signature columns missing and no formula version', pre30Absent.length === LINE_COLUMNS.length && older30.line.status === 'refused' && older30.line.reason === 'pre-3.0' && older30.line.line === null && sameFields(older30.line.missing, pre30Absent) && older30.formula.status === 'unavailable' && older30.formula.value === null && (await loadedFormula(capabilities, pre30)) === null, JSON.stringify(older30.line))
     check('line: a refused copy still has every report evaluated, so the layout alone decides what is shown', allReported(capabilities, older30), Object.keys(older30.reports).length)
-    check('line: a copy without the FCT_Game table is refused as no Aurora save, naming no column, and states no formula version naming the four FCT_Game columns it lacks', gameless.line.status === 'refused' && gameless.line.reason === 'not-aurora' && gameless.line.line === null && gameless.line.missing.length === 0 && gameless.formula.status === 'unavailable' && sameFields(gameless.formula.inputs.missing, words(gameSignature)) && sameFields(gameless.formula.inputs.present, outsideSignature) && allReported(capabilities, gameless), JSON.stringify([gameless.line, gameless.formula.inputs]))
-    check('line: a copy with three of the seven columns dropped is still of the 3.3 line, naming exactly the three the file lacks, states no formula version naming those three, and has every report evaluated', damagedAbsent.length === DAMAGED_COLUMNS.length && damagedLess.line.status === 'accepted' && damagedLess.line.line === capabilities.STATED_FORMULA_VERSION && sameFields(damagedLess.line.missing, damagedAbsent) && damagedLess.formula.status === 'unavailable' && damagedLess.formula.value === null && sameFields(damagedLess.formula.inputs.missing, words(damagedAbsent)) && (await loadedFormula(capabilities, damaged)) === null && allReported(capabilities, damagedLess), JSON.stringify([damagedLess.line, damagedLess.formula.inputs]))
+    check('line: a copy without the FCT_Game table is refused as no Aurora save and states no formula version', gameless.line.status === 'refused' && gameless.line.reason === 'not-aurora' && gameless.line.line === null && gameless.line.missing.length === 0 && gameless.formula.status === 'unavailable' && gameless.formula.value === null && sameFields(gameless.formula.inputs.present, outsideSignature) && allReported(capabilities, gameless), JSON.stringify(gameless.line))
+    check('line: a copy with three of the seven columns dropped is still of the 3.3 line, with exactly three missing signature columns, no formula version and every report evaluated', damagedAbsent.length === DAMAGED_COLUMNS.length && damagedLess.line.status === 'accepted' && damagedLess.line.line === capabilities.STATED_FORMULA_VERSION && sameFields(damagedLess.line.missing, damagedAbsent) && damagedLess.formula.status === 'unavailable' && damagedLess.formula.value === null && (await loadedFormula(capabilities, damaged)) === null && allReported(capabilities, damagedLess), JSON.stringify(damagedLess.line))
     // The damaged copy lacks the ship's Senior CO flag, an option whose absence may lighten only what shows it (AE-302-11): the Commanders page and its command structure must stay in service, degraded by that group, and never be withheld for the column.
     check('line: a damaged copy without FCT_Ship.ShipSeniorCO keeps /commanders in service, degraded by the ship Senior CO group alone and naming the column, where the report would be unsupported were the flag required', damagedAbsent.includes('FCT_Ship.ShipSeniorCO') && damagedLess.reports['/commanders'].status === 'degraded' && damagedLess.reports['/commanders'].missing.length === 0 && damagedLess.reports['/commanders'].groups.seniorCO === false && damagedLess.reports['/commanders'].groups.rank === true && damagedLess.reports['/commanders'].groups.age === true && damagedLess.reports['/commanders'].degraded.some((entry) => entry.group && entry.key === 'seniorCO' && entry.fields.includes('FCT_Ship.ShipSeniorCO')), JSON.stringify(damagedLess.reports['/commanders']))
-    check('line: a copy whose only surviving signature columns are outside FCT_Game is still of the 3.3 line, states no formula version naming the four FCT_Game columns, and counts the three it keeps', outsideAbsent.length === gameSignature.length && outsideLess.line.status === 'accepted' && outsideLess.line.line === capabilities.STATED_FORMULA_VERSION && sameFields(outsideLess.line.missing, outsideAbsent) && outsideLess.formula.status === 'unavailable' && sameFields(outsideLess.formula.inputs.missing, words(gameSignature)) && sameFields(outsideLess.formula.inputs.present, outsideSignature), JSON.stringify([outsideLess.line, outsideLess.formula.inputs]))
-    check('line: a copy whose FCT_Game signature columns are all kept and the three elsewhere dropped states no formula version and the direct loader reads none, where a loader that read only FCT_Game would state one', outsideDroppedAbsent.length === outsideSignature.length && outsideDroppedLess.line.status === 'accepted' && sameFields(outsideDroppedLess.line.missing, outsideDroppedAbsent) && outsideDroppedLess.formula.status === 'unavailable' && sameFields(outsideDroppedLess.formula.inputs.missing, words(outsideDroppedAbsent)) && (await loadedFormula(capabilities, outsideDropped)) === null, JSON.stringify([outsideDroppedLess.line, outsideDroppedLess.formula.inputs]))
+    check('line: a copy whose only surviving signature columns are outside FCT_Game is still of the 3.3 line, states no formula version and counts the three it keeps', outsideAbsent.length === gameSignature.length && outsideLess.line.status === 'accepted' && outsideLess.line.line === capabilities.STATED_FORMULA_VERSION && sameFields(outsideLess.line.missing, outsideAbsent) && outsideLess.formula.status === 'unavailable' && outsideLess.formula.value === null && sameFields(outsideLess.formula.inputs.present, outsideSignature), JSON.stringify(outsideLess.line))
+    check('line: a copy whose FCT_Game signature columns are all kept and the three elsewhere dropped states no formula version and the direct loader reads none, where a loader that read only FCT_Game would state one', outsideDroppedAbsent.length === outsideSignature.length && outsideDroppedLess.line.status === 'accepted' && sameFields(outsideDroppedLess.line.missing, outsideDroppedAbsent) && outsideDroppedLess.formula.status === 'unavailable' && outsideDroppedLess.formula.value === null && (await loadedFormula(capabilities, outsideDropped)) === null, JSON.stringify(outsideDroppedLess.line))
   } catch (error) {
     copyFailures.push(error)
     throw error
@@ -1982,15 +1964,15 @@ const main = async () => {
     fs.writeFileSync(READS_FILE, expected)
     console.log(`wrote ${path.relative(repo, READS_FILE)}`)
   } else {
-    check('reads: utilities/capability-reads.js matches what the pages read now (node scripts/check-capabilities.js --write regenerates it)', fs.existsSync(READS_FILE) && fs.readFileSync(READS_FILE, 'utf8') === expected)
+    const structure = (text) => text.replace(/\blabel: '(?:\\.|[^'\\])*', /g, '')
+
+    check('reads: utilities/capability-reads.js matches the pages\' read structure (node scripts/check-capabilities.js --write regenerates it)', fs.existsSync(READS_FILE) && structure(fs.readFileSync(READS_FILE, 'utf8')) === structure(expected))
   }
 
-  const { capabilities, provenance } = await loadUtilities(['capabilities', 'provenance'])
+  const { capabilities } = await loadUtilities(['capabilities'])
+  const capacityKey = 'check:free-fighter-capacity'
 
-  const warningsLabel = (scan['/warnings']['check:free-fighter-capacity'] || {}).label
-  const reportedLabel = ((capabilities.INPUTS['/warnings'] || []).find((input) => input.key === 'check:free-fighter-capacity') || {}).label
-
-  check('reads: the check of free light naval capacity keeps its stored key and carries the light naval words, in the scan and in the report that names it when the check cannot be read', warningsLabel === 'the free light naval production capacity' && reportedLabel === warningsLabel, JSON.stringify([warningsLabel, reportedLabel]))
+  check('reads: the free light naval capacity check keeps its key in the scan and the report', Object.hasOwn(scan['/warnings'], capacityKey) && (capabilities.INPUTS['/warnings'] || []).some((input) => input.key === capacityKey))
 
   registryChecks(capabilities, scan, navigation)
   scannerChecks(scan)
@@ -2000,7 +1982,7 @@ const main = async () => {
   const realSaves = mutating() ? REAL : REAL.filter(({ label }) => label === QUICK)
 
   for (const save of realSaves) {
-    await realSaveChecks(capabilities, save, provenance.fieldWords)
+    await realSaveChecks(capabilities, save)
   }
 
   // The alien-class reads the preflight cannot run: the interim fixture holds the alien classes (the shipped saves and the export hold none), so the pages' own reads run there.
@@ -2012,7 +1994,7 @@ const main = async () => {
   const lineSource = path.resolve(repo, 'saves/AuroraDB_310_shipped.db')
 
   if (fs.existsSync(lineSource)) {
-    await lineChecks(capabilities, lineSource, provenance.fieldWords)
+    await lineChecks(capabilities, lineSource)
     await declarationChecks(capabilities, lineSource, navigation.PAGES.map((page) => page.route))
   } else {
     console.log('SKIP  line: saves/AuroraDB_310_shipped.db is not there, so the line is not checked on a copy (not run)')

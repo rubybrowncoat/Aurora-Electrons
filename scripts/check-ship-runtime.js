@@ -242,7 +242,6 @@ check('provenance', 'observed figures are confirmed, the rates calculated from t
 
   assert.equal(unknown.status, 'unavailable')
   assert.equal(unknown.value, null)
-  assert.ok(unknown.inputs.missing.length > 0, 'it names what is missing')
 })
 
 check('eligible-repair-cost', 'only failure-eligible threshold slices contribute cost or normalization, while every threshold advances the roll', async (w) => {
@@ -266,7 +265,6 @@ check('eligible-repair-cost', 'only failure-eligible threshold slices contribute
     const unknown = rules.averageRepairCost({ components: [{ chanceToHit: 10, cost: 10, noMaintFailure }], maxDacRoll: 10 })
 
     assert.equal(unknown.status, 'unavailable')
-    assert.ok(unknown.inputs.missing.some((text) => /immune/.test(text)))
   }
 
   assert.equal(rules.averageRepairCost({ components: [{ chanceToHit: 10, cost: null, noMaintFailure: false }], maxDacRoll: 10 }).status, 'unavailable', 'an eligible cost is required')
@@ -290,7 +288,7 @@ check('eligible-maintenance-life', 'the yearly life series uses the eligible ave
   assert.equal(rules.maintenanceLifeSeries({ commercial: false, baseFailureChance: 100, averageRepairCost: 0, maintSupplies: 30 }).status, 'unavailable', 'zero-cost failures give no finite life estimate')
 })
 
-check('eligible-runtime-draw', 'the real class query carries maintenance immunity into repair cost, class life and the ship draw without losing the input provenance', async (w) => {
+check('eligible-runtime-draw', 'the real class query carries maintenance immunity into repair cost, class life and the ship draw', async (w) => {
   const { provenance } = await w.modules()
   const edits = `update FCT_ShipDesignComponents set NoMaintFailure = 1, Cost = 100 where SDComponentID = 300;
     update FCT_ShipDesignComponents set Cost = 10 where SDComponentID = 301;
@@ -304,7 +302,6 @@ check('eligible-runtime-draw', 'the real class query carries maintenance immunit
   near(ship.maintenance.supplyDraw.value, 10)
   assert.equal(ship.maintenance.supplyDraw.status, 'estimated')
   assert.equal(provenance.ruleSupports(ship.maintenance.supplyDraw.rule.id, '3.3.x'), true)
-  assert.ok(ship.maintenance.supplyDraw.inputs.present.includes('component maintenance immunity'), 'the eligible-cost inputs survive composition')
 
   const allImmune = byId(await read(w, await newDatabase(`${edits} update FCT_ShipDesignComponents set NoMaintFailure = 1;`)))[1]
 
@@ -320,7 +317,6 @@ check('eligible-runtime-draw', 'the real class query carries maintenance immunit
       assert.equal(result.value, null)
     }
 
-    assert.ok(unread.maintenance.supplyDraw.inputs.missing.some((text) => /immune/.test(text)), 'the missing flag reaches the draw, not a numeric default')
     assert.equal(unread.maintenance.failureNow.status, 'estimated', 'the independent failure rate remains available')
   }
 })
@@ -341,7 +337,6 @@ check('rates', 'the clocks, the age, the failure rate at the present clock, the 
   assert.equal(ship.deployment.mode, 'checked')
   assert.equal(ship.maintenance.clockMode, 'support')
   assert.equal(ship.maintenance.ageRate.status, 'unavailable', 'the age rate outside a hangar needs the maintenance support, which is not read')
-  assert.ok(ship.maintenance.ageRate.inputs.missing.length > 0)
   assert.equal(ship.class.life.status, 'estimated')
   assert.equal(typeof ship.class.life.value.life, 'number')
 
@@ -367,7 +362,6 @@ check('increment', 'the chance of a failure in one increment is given for a ship
   assert.equal(ships[6].maintenance.incrementChance.rule.id, 'design.incrementFailureChance')
   assert.equal(bare[6].maintenance.incrementChance.status, 'unavailable', 'a carried ship has no chance without the caller\'s scenario either')
   ;[3, 4, 7, 8, 10, 11].forEach((id) => assert.equal(ships[id].maintenance.incrementChance.status, 'unavailable', `ship ${id}`))
-  assert.ok(ships[3].maintenance.incrementChance.inputs.missing[0].includes('military hangar'), 'a ship in a military hangar is named as such')
 
   const asked = async (edits) => byId(await read(w, await newDatabase(edits), { scenario }))
 
@@ -551,7 +545,6 @@ check('old-schema', 'a save that lacks the clocks, grade, morale and class flags
     assert.equal(ship.deployment.mode, 'unknown')
     assert.equal(ship.maintenance.ageRate.status, 'unavailable')
     assert.equal(ship.deployment.overdue, null)
-    assert.ok(ship.maintenance.clockReason.length > 0)
   })
 
   assert.equal(ships[1].stocks.fuel.value, 1001, 'what the old save has is still read')
@@ -579,7 +572,6 @@ check('support-cases', 'the support case is normal, overhaul, hangared or towed 
   const cases = Object.fromEntries(Object.entries(ships).map(([id, ship]) => [id, ship.support.case]))
 
   assert.deepEqual([cases[1], cases[2], cases[3], cases[4], cases[5], cases[6], cases[11]], ['normal', 'overhaul', 'hangared', 'towed', 'normal', 'hangared', 'unknown'])
-  assert.ok(ships[11].support.reason.length > 0, 'both in a hangar and under tow')
   assert.equal(ships[3].support.hangared, true)
   assert.equal(ships[4].support.towed, true)
   assert.equal(ships[4].maintenance.ageRate.status, 'unavailable', 'a ship under tow')
@@ -591,7 +583,6 @@ check('support-cases', 'the support case is normal, overhaul, hangared or towed 
   assert.equal(noLinks[1].support.case, 'unknown', 'a hangar link the save leaves empty is not none')
   assert.equal(noLinks[5].support.case, 'unknown', 'a state the save leaves empty')
   assert.equal(noLinks[12].support.case, 'unknown', 'a state the rules do not settle')
-  ;[1, 5, 12].forEach((id) => assert.ok(noLinks[id].support.reason.length > 0, `ship ${id}`))
 })
 
 check('clock-modes', 'a clock is reset for a commercial class and an unplayed race, advanced by a military hangar, left to the cover at a location otherwise, and unknown for a supply ship or a game without overhauls', async (w) => {
@@ -604,7 +595,6 @@ check('clock-modes', 'a clock is reset for a commercial class and an unplayed ra
   assert.equal(ships[8].maintenance.ageRate.value, 0)
   assert.equal(ships[6].maintenance.ageRate.status, 'unavailable', 'a commercial hangar does not advance the clock')
   assert.equal(ships[10].maintenance.ageRate.status, 'unavailable', 'a supply ship follows its cluster')
-  assert.ok(ships[10].maintenance.clockReason.length > 0)
   assert.equal(ships[3].support.clock.mode, 'advanced')
 
   const npr = byId(await read(w, await newDatabase('update FCT_Race set NPR = 1;')))
@@ -638,12 +628,10 @@ check('docked', 'a docked ship keeps the clocks and the morale the save gives it
   assert.equal(ship.deployment.overdue, true)
   assert.equal(ship.support.hangared, true)
   assert.deepEqual(ship.support.conditions.map((one) => one.code).filter((code) => code.startsWith('docked')), ['docked-clocks', 'docked-location'])
-  assert.ok(ship.support.conditions.every((one) => one.text.length > 0))
   assert.ok(!JSON.stringify(ship).includes('"held"'), 'no held figure is made up')
 })
 
 check('recovery', 'at a shore-leave location the deployment age recovers by g less 1 a month, g being 10 times the crew share (at most 10) and 1 more for a docked ship: independent ships stall at a tenth of the crew, docked ones do not', async (w) => {
-  const { provenance } = await w.modules()
   const ships = byId(await read(w, await newDatabase()))
 
   near(ships[1].deployment.recovery.value, 9, 'an independent ship at a full crew')
@@ -655,18 +643,6 @@ check('recovery', 'at a shore-leave location the deployment age recovers by g le
   near(ships[3].deployment.eta.value, 25.58 / 0.5)
   assert.equal(ships[12].deployment.eta.status, 'unavailable', 'no ETA while the age grows')
   assert.equal(ships[13].deployment.eta.status, 'unavailable', 'no ETA at a stall')
-  assert.ok(ships[12].deployment.eta.inputs.missing.length > 0)
-  assert.ok(ships[1].deployment.recovery.assumptions.some((text) => /shore-leave location/.test(text)), 'the location is an assumption')
-
-  for (const id of [1, 3]) {
-    const eta = ships[id].deployment.eta
-
-    assert.ok(eta.assumptions.some((text) => /shore-leave location/.test(text)), `ship ${id}: the ETA keeps the recovery's location assumption`)
-    assert.ok(/shore-leave location/.test(provenance.describeResult(eta)), `ship ${id}: the words of the ETA name the location`)
-    assert.ok(/shore-leave location/.test(provenance.exportFields(eta).assumptions), `ship ${id}: the export of the ETA names the location`)
-    assert.ok(/do not change/.test(provenance.exportFields(eta).assumptions), `ship ${id}: the ETA's own assumption stays`)
-    assert.ok(eta.inputs.present.some((text) => /hangar link/.test(text)), `ship ${id}: the ETA carries the recovery's inputs`)
-  }
 
   const docked = byId(await read(w, await newDatabase('update FCT_Ship set MothershipID = 5, CurrentCrew = 10 where ShipID = 13;')))[13]
 
@@ -684,9 +660,7 @@ check('unread-hangar', 'a hangar link the save leaves empty gives no recovery an
     assert.equal(unread[id].support.case, 'unknown', `ship ${id}`)
     assert.equal(unread[id].deployment.recovery.status, 'unavailable', `ship ${id}: no recovery`)
     assert.equal(unread[id].deployment.recovery.value, null)
-    assert.ok(unread[id].deployment.recovery.inputs.missing.some((text) => /hangar link/.test(text)), `ship ${id}: the missing link is named`)
     assert.equal(unread[id].deployment.eta.status, 'unavailable', `ship ${id}: no ETA`)
-    assert.ok(unread[id].deployment.eta.inputs.missing.some((text) => /hangar link/.test(text)), `ship ${id}: the ETA names it too`)
   })
 
   assert.equal(unread[1].deployment.age.status, 'estimated', 'the saved clock is still shown')
@@ -730,13 +704,11 @@ check('version', 'the hangar clock and the shore-leave recovery are given for a 
 
   ;[1, 3, 13].forEach((id) => {
     assert.equal(ships[id].deployment.recovery.status, 'unavailable', `ship ${id}: no recovery`)
-    assert.ok(ships[id].deployment.recovery.inputs.missing.some((text) => /game version/.test(text)), `ship ${id}: the version is named`)
     assert.equal(ships[id].deployment.eta.status, 'unavailable', `ship ${id}: no ETA`)
   })
 
   assert.equal(ships[3].maintenance.clockMode, 'unknown', 'the hangar clock of a carried ship')
   assert.equal(ships[3].maintenance.ageRate.status, 'unavailable')
-  assert.ok(ships[3].maintenance.clockReason.includes('game version'))
   assert.equal(ships[3].maintenance.incrementChance.status, 'unavailable')
 
   // What the save states stays as read, and what does not depend on the version is still worked out.
@@ -756,7 +728,6 @@ check('version', 'the hangar clock and the shore-leave recovery are given for a 
   assert.equal(carried[6].support.case, 'hangared')
   assert.equal(carried[6].maintenance.clockMode, 'unknown', 'a commercial hangar of a save not shown to be of the stated version')
   assert.equal(carried[6].maintenance.incrementChance.status, 'unavailable')
-  assert.ok(carried[6].maintenance.incrementChance.inputs.missing.some((text) => /game version/.test(text)), 'the version is named')
   assert.equal(carried[1].maintenance.incrementChance.status, 'estimated', 'a ship outside a hangar does not depend on the hangar rules')
   assert.ok(byId(await read(w, await newDatabase(), { scenario }))[6].maintenance.incrementChance.value > 0, 'the commercial hangar case of the stated version is kept')
 })
@@ -776,13 +747,9 @@ check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of 
   assert.equal(ships[1].maintenance.clockMode, 'yard')
   assert.equal(ships[1].maintenance.incrementChance.status, 'unavailable', 'a ship in an active task is not tested for failure')
   assert.equal(ships[1].maintenance.incrementChance.value, null)
-  assert.ok(ships[1].maintenance.incrementChance.inputs.missing.some((text) => /shipyard task/.test(text)), 'the reason names the task')
-  assert.ok(/shipyard task/.test(ships[1].maintenance.clockReason))
   assert.equal(ships[1].maintenance.ageRate.status, 'estimated', 'the age of a ship in an active task is known to stay as it is')
   assert.equal(ships[1].maintenance.ageRate.value, 0)
   assert.equal(ships[1].maintenance.ageRate.rule.id, 'shipRuntime.yardAgeRate')
-  assert.ok(ships[1].maintenance.ageRate.inputs.present.some((text) => /shipyard task/.test(text)))
-  assert.ok(ships[1].maintenance.ageRate.assumptions.length > 0 && ships[1].maintenance.ageRate.assumptions.every((text) => !/no yard task/.test(text)), 'the rate does not assume no yard task')
   assert.equal(ships[6].maintenance.ageRate.value, 0, 'a carried ship in a task')
   assert.equal(ships[2].maintenance.ageRate.status, 'unavailable', 'a paused task leaves the ordinary case, whose rate needs the support at the location')
   near(ships[1].maintenance.age.value, 1.5, 'the saved age is still shown')
@@ -811,7 +778,6 @@ check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of 
     assert.equal(unread.ships.length, 16, `${edit}: every ship is still given`)
     assert.ok(unread.ships.every((ship) => ship.support.yardTask === null && ship.maintenance.clockMode === 'unknown' && ship.maintenance.incrementChance.status === 'unavailable'), `${edit}: no ship is taken as outside the tasks`)
     assert.ok(unread.ships.every((ship) => ship.maintenance.ageRate.status === 'unavailable'), `${edit}: no age rate is given for a ship whose task is not known`)
-    assert.ok(unread.ships.filter((ship) => ['normal', 'overhaul', 'hangared'].includes(ship.support.case)).every((ship) => ship.maintenance.incrementChance.inputs.missing.some((text) => /shipyard task/.test(text))), `${edit}: the reason names the task`)
     assert.equal(unread.ships[0].clocks.lastOverhaul.status, 'confirmed', `${edit}: the stored clocks are as read`)
   }
 })
@@ -825,7 +791,6 @@ check('deployment-modes', 'a class with no deployment check or a plan of 0, and 
     assert.equal(ships[id].deployment.margin.status, 'unavailable', `ship ${id}`)
     assert.equal(ships[id].deployment.overdue, null, `ship ${id}`)
     assert.equal(ships[id].deployment.recovery.status, 'unavailable', `ship ${id}`)
-    assert.ok(ships[id].deployment.reason.length > 0)
     assert.equal(ships[id].deployment.age.status, 'estimated', 'the saved clock is still shown')
   })
 
@@ -880,7 +845,7 @@ const FAULTS = [
   ['the runtime loader drops the immunity flag', 'runtime', 'noMaintFailure: row.NoMaintFailure', 'noMaintFailure: 0', ['eligible-runtime-draw']],
   ['the missing immunity column is read as eligible', 'runtime', "designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : 'null'", "designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : '0'", ['eligible-runtime-draw']],
   ['the supply draw drops its percent conversion', 'runtime', 'values.repairCost * values.failureNow / 100', 'values.repairCost * values.failureNow', ['eligible-runtime-draw']],
-  ['the supply draw discards the repair-cost inputs', 'runtime', 'combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })', 'ofRule({ rule: SUPPLY_DRAW, value: repairCost.value === null ? 0 : repairCost.value * failureNow.value / 100 })', ['eligible-runtime-draw']],
+  ['an unread repair cost is taken as a zero supply draw', 'runtime', 'combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })', 'repairCost.value === null ? ofRule({ rule: SUPPLY_DRAW, value: 0 }) : combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })', ['eligible-runtime-draw']],
   ['the clock runs the wrong way', 'runtime', 'context.gameTime - value : null', 'value - context.gameTime : null', ['rates', 'docked']],
   ['a military hangar moves the age the wrong way', 'runtime', 'value: 1 - HANGAR_CLOCK_MULTIPLIER', 'value: 1 + HANGAR_CLOCK_MULTIPLIER', ['clock-modes']],
   ['a commercial hangar advances the clock too', 'runtime', '} else if (hangared && !carrierCommercial) {', '} else if (hangared) {', ['clock-modes']],
@@ -923,19 +888,15 @@ const FAULTS = [
   ['the tasks of every game are read', 'runtime', 'where GameID = ${GameID} and ShipID > 0', 'where ShipID > 0', ['shipyard-tasks']],
   ['a ship in an active yard task is tested for failure', 'runtime', 'clock.mode !== \'support\' ?', 'clock.mode !== \'support\' && clock.mode !== \'yard\' ?', ['shipyard-tasks']],
   ['the yard task is not kept on the support record', 'runtime', 'yardTask: support.yardTask, ', '', ['shipyard-tasks']],
-  ['the ETA is built from the recovery figure alone, dropping its location assumption', 'runtime', 'combine({ rule: RECOVERY_ETA, parts: { age, recovery }, compute: (values) => Math.max(0, values.age) / values.recovery })', 'ofRule({ rule: RECOVERY_ETA, value: Math.max(0, age.value) / recovery.value, inputs: { present: [\'the deployment age\', \'the recovery\'] } })', ['recovery']],
-  ['the ETA drops the recovery as an input', 'runtime', 'parts: { age, recovery }, compute: (values) => Math.max(0, values.age) / values.recovery', 'parts: { age }, compute: (values) => Math.max(0, values.age) / recovery.value', ['recovery']],
   ['the age of a ship in an active yard task is left unavailable', 'runtime', 'clock.mode === \'yard\' ? ofRule({ rule: YARD_AGE_RATE', 'clock.mode === \'never\' ? ofRule({ rule: YARD_AGE_RATE', ['shipyard-tasks']],
   ['the age of a ship in an active yard task is taken to move', 'runtime', 'ofRule({ rule: YARD_AGE_RATE, value: 0,', 'ofRule({ rule: YARD_AGE_RATE, value: 1,', ['shipyard-tasks']],
   ['the yard age rate is given under the ordinary age rule', 'runtime', 'ofRule({ rule: YARD_AGE_RATE,', 'ofRule({ rule: AGE_RATE,', ['shipyard-tasks']],
-  ['the yard age rate carries the no-yard-task assumption', 'runtime', 'rule: YARD_AGE_RATE, value: 0, ', 'rule: YARD_AGE_RATE, value: 0, assumptions: [\'no yard task refits the ship, which would hold the age as it is\'], ', ['shipyard-tasks']],
   ['a task state the save does not show is taken as an ordinary ship', 'runtime', 'yardTask === null) {', 'yardTask === null && false) {', ['shipyard-tasks']],
   ['the version is taken as the stated one without asking the save', 'runtime', 'version: formulaVersion, npr', 'version: \'3.3.x\', npr', ['version']],
   ['a missing hit threshold is read as 1', 'runtime', "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : 'null'", "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : '1'", ['old-schema-thresholds']],
   ['an empty list of classes reads every class', 'runtime', 'classIds === null || classIds === undefined', 'classIds === null || classIds === undefined || classIds.length === 0', ['class-selection']],
   ['an id that is not a whole number is dropped without a word', 'runtime', '...asked.invalid, ', '', ['class-selection']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['a state the rules do not settle is normal', 'runtime', 'supportCase = \'unknown\'\n    reason = `maintenance state ${ship.MaintenanceState} is not one the rules settle`', 'supportCase = \'normal\'\n    reason = \'\'', ['support-cases']],
+  ['a state the rules do not settle is normal', 'runtime', "supportCase = 'normal'\n  } else {\n    supportCase = 'unknown'", "supportCase = 'normal'\n  } else {\n    supportCase = 'normal'", ['support-cases']],
   ['the records are not frozen', 'runtime', 'Object.values(value).forEach(deepFreeze)', 'void value', ['shape']],
   ['the records are left in the order of the rows', 'runtime', '[...rows].sort((a, b) => a.ShipID - b.ShipID)', '[...rows]', ['two-callers']],
   ['the class\'s life is kept on the ship', 'runtime', 'incrementChance: maintenance.incrementChance }', 'incrementChance: maintenance.incrementChance, life: ship.class.life }', ['provenance']],

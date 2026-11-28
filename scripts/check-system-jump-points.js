@@ -75,7 +75,7 @@ const fixtureDataset = () => {
     copyOf: fixturePath(),
     original: fixturePath(),
     game,
-    names: { game: FIXTURE.gameName, race: FIXTURE.raceName },
+    ids: { gameId: game, raceId: player },
     race: { player, ancients: other },
     system: chosen.system,
     point: { hidden: chosen.hidden, gated: gated.id },
@@ -366,28 +366,35 @@ const readScene = () => {
   }
 }
 
-const openApp = async (page, url, step, names) => {
+const openApp = async (page, url, step, ids) => {
   step('opening the app')
   await page.goto(url, { timeout: TIMEOUT })
   await installScreen(page)
 
-  const picker = page.locator('.empire-list').first()
+  step('picking the game and race')
+  const choice = await page.waitForFunction(({ gameId, raceId }) => {
+    const picker = document.querySelector('.empire-list')?.__vue__
+    const game = picker?.games.find((entry) => entry.GameID === gameId)
+    const headings = picker?._vnode.children
+    const races = headings?.find((node) => node.key === `races-${gameId}`)
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${names.game} ·` }).first().click({ timeout: TIMEOUT })
+    if (!game?.Races.some((race) => race.RaceID === raceId)) return null
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(names.race, { exact: true }).last().click({ timeout: TIMEOUT })
-  }
+    return game.Races.length === 1 ? headings.find((node) => node.key === `game-${gameId}`)?.elm : races?.children.find((node) => node.key === `race-${raceId}`)?.elm
+  }, ids, { timeout: TIMEOUT })
 
+  await choice.asElement().click({ timeout: TIMEOUT })
   step('waiting for the save of the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ gameId, raceId }) => {
+    const { GameID, RaceID, racePrefix } = window.$app.$store.getters
+
+    return GameID === gameId && RaceID === raceId && Boolean(racePrefix)
+  }, ids, { timeout: TIMEOUT })
 }
 
 // The System view of the system as a player opens it: the map on the system, then the button of its side panel.
-const observePage = (browser, url, { names, system }) => observe(browser, async ({ page, step }) => {
-  await openApp(page, url, step, names)
+const observePage = (browser, url, { ids, system }) => observe(browser, async ({ page, step }) => {
+  await openApp(page, url, step, ids)
 
   step('opening the map on the system')
   await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), `/map?system=${system}`)
@@ -396,7 +403,13 @@ const observePage = (browser, url, { names, system }) => observe(browser, async 
   await page.waitForFunction(`!(${pageLoading})()`, null, { timeout: TIMEOUT })
 
   step('opening the System view')
-  await page.getByRole('button', { name: 'System view', exact: true }).first().click({ timeout: STEP })
+  const button = await page.waitForFunction(() => [...document.querySelectorAll('.map-side .side-actions button')].find((element) => {
+    const click = element.__vue__?.$vnode.componentOptions?.listeners?.click
+
+    return /\bopenSystemView\(/.test(String(click?.fns || click))
+  }), null, { timeout: STEP })
+
+  await button.asElement().click({ timeout: STEP })
 
   step('waiting for the scene of the System view')
   await page.waitForFunction(() => {
@@ -455,11 +468,13 @@ const PAGE_CHECKS = [
 // ---------- the faults and the rewrites ----------
 
 const swap = (from, to, count = 1) => (text) => {
-  if (text.split(from).length !== count + 1) {
+  const matches = typeof from === 'string' ? text.split(from).length - 1 : [...text.matchAll(new RegExp(from.source, 'g'))].length
+
+  if (matches !== count) {
     throw new Error(`The variant must apply ${count === 1 ? 'exactly once' : `${count} times`} to the file: ${from}`)
   }
 
-  return text.split(from).join(to)
+  return typeof from === 'string' ? text.split(from).join(to) : text.replace(from, to)
 }
 
 /* eslint-disable no-template-curly-in-string */
@@ -490,7 +505,7 @@ const MODULE_FAULTS = [
 const MODULE_BENIGN = [
   { name: 'the explored test of the module parenthesised', file: MODULE, change: swap('const explored = Number(point.Explored) === 1', 'const explored = (Number(point.Explored) === 1)') },
   { name: 'the conditions of the read in the other order', file: MODULE, change: swap('where FCT_JumpPoint.GameID = ${GameID} and FCT_JumpPoint.SystemID = ${SystemID}`', 'where FCT_JumpPoint.SystemID = ${SystemID} and FCT_JumpPoint.GameID = ${GameID}`') },
-  { name: 'the word for a far side not explored in other words', file: WORDS, words: true, change: swap("unexplored: 'Unexplored',", "unexplored: 'Not yet explored',") },
+  { name: 'the word for a far side not explored in other words', file: WORDS, words: true, change: swap(/(export const FAR_SIDE_TEXT = Object\.freeze\(\{[^}]*\bunexplored: )[^\n]+/, '$1"{fixture:unexplored}",') },
 ]
 
 const BEFORE = [
@@ -503,13 +518,13 @@ const PAGE_FAULTS = [
   { name: 'the view draws the far name of a point not explored, as it once did', file: MODULE, change: OLD_READ, fails: ['p-labels'] },
   { name: 'the view takes a gate to be a strength of 1000', file: MODULE, change: swap('gate: point.JumpGateStrength > 0,', 'gate: point.JumpGateStrength >= 1000,'), fails: ['p-gate'] },
   { name: 'the view outlines every point as a gate', file: VIEW, change: swap('if (hasGate) {', 'if (true) {'), fails: ['p-gate'] },
-  { name: 'the view draws the same word on every point', file: VIEW, change: swap('const labelText = look.label', "const labelText = 'Unexplored'"), fails: ['p-labels'] },
+  { name: 'the view draws the same word on every point', file: VIEW, change: swap('const labelText = look.label', 'const labelText = "{fixture:wrong-point}"'), fails: ['p-labels'] },
   { name: 'the view reads every column of every point of the system', file: VIEW, change: swap('const jumpPoints = await loadSystemJumpPoints(this.database, { GameID: this.GameID, RaceID: this.RaceID, SystemID: this.$props.systemId }).then((items) => {', 'const jumpPoints = await this.database.query(`select * from FCT_JumpPoint where SystemID = ${this.$props.systemId} and GameID = ${this.GameID}`).then(([items]) => {'), fails: ['p-fields'] },
 ]
 
 const PAGE_BENIGN = [
   { name: 'the gate of the marker parenthesised', file: VIEW, change: swap('const hasGate = look.gate', 'const hasGate = (look.gate)') },
-  { name: 'the word for a far side not explored in other words, read through the module\'s table', file: WORDS, words: true, change: swap("unexplored: 'Unexplored',", "unexplored: 'Not yet explored',") },
+  { name: 'the word for a far side not explored in other words, read through the module\'s table', file: WORDS, words: true, change: swap(/(export const FAR_SIDE_TEXT = Object\.freeze\(\{[^}]*\bunexplored: )[^\n]+/, '$1"{fixture:unexplored}",') },
 ]
 /* eslint-enable no-template-curly-in-string */
 

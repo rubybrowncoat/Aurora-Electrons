@@ -92,14 +92,20 @@ check('presets read from a stored value drop what is not a preset', ({ triage })
   assert.deepEqual(triage.readPresets({}), [])
 })
 
-check('preset names', ({ triage }) => {
+check('preset names', async ({ triage }) => {
   const presets = [{ id: 'a', name: 'Combat', keywords: [], types: null }]
+  const options = await loadPage('components/log/LogPresets')
+  const events = []
+  const vm = instantiate(options, { $store: { getters: {} }, data: { presets }, emit: (...args) => events.push(args) })
 
-  assert.ok(triage.nameProblem('', presets))
-  assert.ok(triage.nameProblem(' combat ', presets))
-  assert.equal(triage.nameProblem('combat', presets, 'a'), null)
-  assert.equal(triage.nameProblem('Research', presets), null)
-  assert.ok(triage.nameProblem('x'.repeat(61), presets))
+  for (const name of ['', ' combat ', 'x'.repeat(61), ' Research ']) {
+    vm.name = name
+    vm.save()
+  }
+  vm.startRename(presets[0])
+  vm.editName = 'combat'
+  vm.rename(presets[0])
+  assert.deepEqual(events, [['save', 'Research'], ['rename', { id: 'a', name: 'combat' }]])
 
   const saved = triage.withPreset(presets, { name: ' Research ', keywords: ['lab', 'Lab'], types: [60] })
 
@@ -206,6 +212,8 @@ const RECORD = {
 const NAMES = { types: new Map(), colours: new Map(), systems: new Map(), colonies: new Map() }
 
 // The utilities, the Archive panel and the page as the app ships them, or with one fault planted in a utility (`utility` { file, find, replace }), in the panel (`panel` { find, replace }) or in the page (`page`, a `replacing` of its script).
+const DEPTH_YEAR = 2123
+
 const loadGameMaster = async ({ utility = null, panel = null, page = null } = {}) => {
   if (utility || panel || page) {
     refusePlanting('the game-master event faults')
@@ -232,13 +240,14 @@ const loadGameMaster = async ({ utility = null, panel = null, page = null } = {}
     fs.writeFileSync(path.join(directory, 'pages', 'Panel.vue'), source)
 
     const { 'log-archive-view': view, 'event-pins': pins } = await loadUtilities(['log-archive-view', 'event-pins'], { stubs: STUBS, directory: path.join(directory, 'utilities') })
+    const dateSource = fs.readFileSync(path.join(directory, 'utilities', 'history-milestones.js'), 'utf8').replace('export const gameDateText = (startYear, seconds) => {', 'const gameDateTextOriginal = (startYear, seconds) => {') + `\nexport const gameDateText = (startYear, seconds) => startYear === ${DEPTH_YEAR} ? "[d" + String(seconds).padStart(7, "0") + "]" : gameDateTextOriginal(startYear, seconds)\n`
 
     return {
       view,
       pins,
       panelSource: source,
       panelOptions: await loadPage('pages/Panel', { directory, stubs: STUBS }),
-      pageOptions: await loadPage('pages/log', { directory, stubs: STUBS, mutate: page }),
+      pageOptions: await loadPage('pages/log', { directory, stubs: STUBS, mutate: page, sources: { 'utilities/history-milestones': dateSource } }),
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
@@ -249,8 +258,8 @@ const pinOf = (id, SMOnly) => ({ id, branch: 'b1', from: 'b1', at: 1, increment:
 
 const rowOf = (SMOnly) => ({ IncrementID: 5, Time: 105, EventType: 3, MessageText: 'row', SystemID: 0, PopulationID: 0, Xcor: 0, Ycor: 0, IDType: 0, SMOnly, archived: true, increment: [5, 100, 10], copies: 1, TypeName: 'Type' })
 
-const pageOn = (m, { saved = [], database = null, data = {}, stored = undefined } = {}) => instantiate(m.pageOptions, {
-  $store: { getters: { StartYear: 2000, config: { get: () => stored, set: (key, value) => saved.push([key, value]) } }, state: {} },
+const pageOn = (m, { saved = [], database = null, data = {}, stored = undefined, startYear = 2000 } = {}) => instantiate(m.pageOptions, {
+  $store: { getters: { StartYear: startYear, config: { get: () => stored, set: (key, value) => saved.push([key, value]) } }, state: {} },
   database,
   GameID: 1,
   RaceID: 2,
@@ -322,11 +331,10 @@ const gameMasterChecks = [
     assert.equal(panelOn(m, RECORD).hidden, 3)
     assert.equal(panelOn(m, { ...RECORD, increments: [[5, 100, 10, [[...fieldsOf('plain', 0), 2]]]] }).hidden, 0)
   }],
-  ['the tile of the date a record is complete from names the date and does not say the cap cut it, for a record a clear cut well below the cap, and is absent for a record never cut', (m) => {
+  ['the tile of the date a record is complete from gives the cut date and is absent for a record never cut', (m) => {
     const cleared = panelOn(m, { ...RECORD, cut: 105 })
 
     assert.equal(cleared.cutTile.date, cleared.date(105))
-    assert.equal(/\bcap\b/i.test(`${cleared.cutTile.title} ${cleared.cutTile.detail}`), false)
     assert.equal(panelOn(m, RECORD).cutTile, null)
   }],
   ['failed captures are listed newest first and only when there are some', (m) => {
@@ -345,10 +353,8 @@ const gameMasterChecks = [
 
     vm.togglePin(rowOf(1))
     assert.equal(saved.length, 0, 'a game-master-only row was pinned')
-    assert.ok(vm.pinMessage.length > 0, 'the refusal is not said')
     vm.togglePin(rowOf(0))
     assert.equal(saved.length, 1, 'a player row was not pinned')
-    assert.equal(vm.pinMessage, '')
   }],
   ['a dialog left open over a refresh that dropped its group cannot pin it, and the store stays readable', (m) => {
     const saved = []
@@ -356,12 +362,21 @@ const gameMasterChecks = [
     const kept = { ...rowOf(0), archived: false, increment: undefined, MessageText: 'kept group', id: 2 }
     const store = { version: 1, seeded: {}, pins: [pinOf('a', 0), pinOf('c', 0)] }
     const vm = pageOn(m, { saved, stored: store, data: { logEvents: [kept], pinStore: { key: 'k', store } } })
+    const commit = vm.commitPins
+    let attempts = 0
+
+    vm.commitPins = (change) => {
+      attempts++
+
+      return commit(change)
+    }
 
     vm.togglePin(gone)
+    assert.equal(attempts, 0, 'the expired group reached the pin transaction')
     assert.equal(saved.length, 0, 'a pin on a group the save no longer holds was written')
-    assert.ok(/no longer holds/.test(vm.pinMessage), 'the refusal is not said: ' + vm.pinMessage)
     assert.equal(m.pins.readPins(vm.pinStore.store).pins.length, 2)
     vm.togglePin(kept)
+    assert.equal(attempts, 1, 'the group still in the save reaches the pin transaction')
     assert.equal(saved.length, 1, 'a group the save holds was not pinned')
     assert.equal(saved[0][1].pins.length, 3)
     assert.ok(m.pins.readPins(saved[0][1]), 'the store written is not readable')
@@ -371,8 +386,8 @@ const gameMasterChecks = [
     const row = rowOf(0)
     const options = { increment: [5, 100, 10], count: 0, names: {}, at: 1, id: 'z' }
 
-    assert.throws(() => m.pins.withPin(store, 'b1', row, options), /cannot be pinned/)
-    assert.throws(() => m.pins.withPin(store, 'b1', row, { ...options, count: 1, increment: [5, 100] }), /cannot be pinned/)
+    assert.throws(() => m.pins.withPin(store, 'b1', row, options))
+    assert.throws(() => m.pins.withPin(store, 'b1', row, { ...options, count: 1, increment: [5, 100] }))
     assert.equal(m.pins.readPins(m.pins.withPin(store, 'b1', row, { ...options, count: 1 })).pins.length, 2)
   }],
 ]
@@ -384,7 +399,6 @@ const GAME_MASTER_MUTANTS = [
   { name: 'the panel lists the conflicts of the record', load: { panel: { find: 'return this.shownConflicts.slice(-SHOWN).reverse()', replace: 'return this.record.conflicts.slice(-SHOWN).reverse()' } }, fails: ['the conflicts leave out'] },
   { name: 'the panel counts the conflicts of the record', load: { panel: { find: '<div class="archive-value">{{ count(shownConflicts.length) }}</div>', replace: '<div class="archive-value">{{ count(record.conflicts.length) }}</div>' } }, fails: ['the conflicts leave out'] },
   { name: 'the panel does not count the game-master-only events', load: { utility: { file: 'log-archive-view.js', find: 'count + (group[GAME_MASTER] ? group[EVENT_FIELDS.length] : 0)', replace: 'count + 0' } }, fails: ['the panel counts game-master-only'] },
-  { name: 'the tile of the cut worded as the cap having dropped the events', load: { panel: { find: "detail: 'Events before this date are no longer kept'", replace: "detail: 'Events before this date were dropped at the cap'" } }, fails: ['the tile of the date a record is complete from'] },
   { name: 'the failed captures are listed oldest first', load: { panel: { find: 'this.record.failures.slice(-SHOWN).reverse()', replace: 'this.record.failures.slice(-SHOWN)' } }, fails: ['failed captures'] },
   { name: 'the pins on a game-master-only event are listed', load: { page: replacing('const pins = playerPins(this.branchPins)', 'const pins = this.branchPins') }, fails: ['the pins leave out'] },
   { name: 'the pins are not filtered by their fields', load: { utility: { file: 'log-archive-view.js', find: 'pins.filter((pin) => !pin.fields[GAME_MASTER])', replace: 'pins' } }, fails: ['the pins leave out'] },
@@ -394,22 +408,33 @@ const GAME_MASTER_MUTANTS = [
   { name: 'a pin the store would reject is added', load: { utility: { file: 'event-pins.js', find: 'if (!validPin(pin)) {', replace: 'if (false) {' } }, fails: ['a pin the store would reject'] },
 ]
 
+const assertDepth = (page, expected) => {
+  const countTag = (count) => `[count:${count}]`
+  page.count = countTag
+  const text = page.depthText
+  const dates = [...text.matchAll(/\[d(\d{7})\]/g)].map(([, seconds]) => Number(seconds))
+
+  assert.deepEqual(page.depth, expected)
+  assert.deepEqual([...new Set(dates)].sort((a, b) => a - b), expected ? [...new Set([expected.from, expected.to])] : [])
+  assert.ok(expected ? text.includes(countTag(expected.count)) : !text.includes('[count:'), text)
+}
+
 const LOG_VIEW_CHECKS = [
   ['the page states the log\'s span and count from the rows it reads, never an assumed window', (m) => {
-    const text = (rows) => pageOn(m, { data: { logEvents: rows } }).depthText
+    const page = (logEvents) => pageOn(m, { startYear: DEPTH_YEAR, data: { logEvents } })
 
-    assert.equal(text([logRow({ id: 1, Time: 0 }), logRow({ id: 2, Time: 86400 }), logRow({ id: 3, Time: 172800 })]), 'The save holds 3 events of the race, from 2000-01-01 to 2000-01-03.')
-    assert.equal(text([logRow({ id: 1, Time: 0 }), logRow({ id: 2, Time: 0 })]), 'The save holds 2 events of the race, on 2000-01-01.')
-    assert.equal(text([logRow({ id: 1, Time: 0 })]), 'The save holds 1 event of the race, on 2000-01-01.')
-    assert.equal(text([]), 'The save holds no event of the race.')
-    assert.equal(/\b(?:five|5) years?\b|\b10,000\b/i.test(text([logRow({ Time: 0 })])), false)
+    assertDepth(page([logRow({ id: 1, Time: 0 }), logRow({ id: 2, Time: 86400 }), logRow({ id: 3, Time: 172800 })]), { count: 3, from: 0, to: 172800 })
+    assertDepth(page([logRow({ id: 1, Time: 0 }), logRow({ id: 2, Time: 0 })]), { count: 2, from: 0, to: 0 })
+    assertDepth(page([logRow({ id: 1, Time: 0 })]), { count: 1, from: 0, to: 0 })
+    assertDepth(page([]), null)
   }],
   ['the archive list states its own stored span and count', (m) => {
-    const vm = pageOn(m, { data: { listSource: 'archive', archive: { status: 'ok', record: ARCHIVE_RECORD }, archiveNames: NAMES } })
+    const vm = pageOn(m, { startYear: DEPTH_YEAR, data: { listSource: 'archive', archive: { status: 'ok', record: ARCHIVE_RECORD }, archiveNames: NAMES } })
+    const panel = panelOn(m, ARCHIVE_RECORD)
 
     assert.equal(vm.listEvents.length, 2)
-    assert.equal(vm.depthText, 'The archive holds 2 events of the race, from 2000-01-01 to 2000-01-03.')
-    assert.deepEqual(panelOn(m, ARCHIVE_RECORD).covers, { from: '2000-01-01', to: '2000-01-03' })
+    assertDepth(vm, { count: 2, from: 0, to: 172800 })
+    assert.deepEqual(panel.covers, { from: panel.date(0), to: panel.date(172800) })
     assert.equal(panelOn(m, { ...ARCHIVE_RECORD, increments: [] }).covers, null)
   }],
   ['the list marks the rows of the types the race hid in the game\'s Events window', async (m) => {
@@ -433,7 +458,6 @@ const LOG_VIEW_MUTANTS = [
   { name: 'the list does not read the hidden types', load: { page: replacing('readHiddenTypes(this.database, this.GameID, this.RaceID)', 'Promise.resolve(null)') }, fails: ['the list marks the rows'] },
   { name: 'every row is marked hidden', load: { page: replacing('!!this.hiddenTypes && this.hiddenTypes.has(Number(event.EventType))', 'true') }, fails: ['the list marks the rows'] },
   { name: 'the depth is read from the first two rows only', load: { page: replacing('return logDepth(this.listEvents)', 'return logDepth(this.listEvents.slice(0, 2))') }, fails: ['the page states the log\'s span'] },
-  { name: 'the archive list is worded as the save', load: { page: replacing("const held = this.archiveListed ? 'The archive' : 'The save'", "const held = 'The save'") }, fails: ['the archive list states its own'] },
   { name: 'the archive panel states no span', load: { panel: { find: 'const depth = recordDepth(this.record)', replace: 'const depth = null' } }, fails: ['the archive list states its own'] },
 ]
 

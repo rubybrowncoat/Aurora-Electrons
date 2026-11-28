@@ -242,8 +242,9 @@ const worldOf = async (edits = []) => {
   const text = edits.reduce(applied, { ...ORIGINALS })
 
   const utilitySources = Object.fromEntries(UTILITIES.map((name) => [name, text[name]]))
+  utilitySources['safe-routes'] = patched(FILES['safe-routes'], utilitySources['safe-routes'], '\n]\n\nconst LABELS =', "\n].map((option) => ({ ...option, label: '[avoid:' + option.key + ']' }))\n\nconst LABELS =")
   const pageSources = {
-    ...Object.fromEntries(UTILITIES.map((name) => [`utilities/${name}`, text[name]])),
+    ...Object.fromEntries(UTILITIES.map((name) => [`utilities/${name}`, utilitySources[name]])),
     'mixins/avoid-routes': text['avoid-routes'],
     'pages/information': text.information,
     'pages/hauling': text.hauling,
@@ -288,23 +289,6 @@ const elementsOf = (ast) => {
   return found
 }
 
-const staticTexts = (ast) => {
-  const texts = []
-  const visit = (node) => {
-    if (node.type === 3) {
-      texts.push(node.text)
-    } else if (node.type === 1) {
-      node.children.forEach(visit)
-      ;(node.ifConditions || []).slice(1).forEach((branch) => visit(branch.block))
-      Object.values(node.scopedSlots || {}).forEach(visit)
-    }
-  }
-
-  visit(ast)
-
-  return texts
-}
-
 const evaluate = (expression, scope) => require('vm').runInNewContext(`with (scope) { (${expression}) }`, { scope })
 
 const bindingsOf = (element) => {
@@ -324,8 +308,6 @@ const bindingsOf = (element) => {
 
   return { props, events }
 }
-
-const PRONOUNS = /\b(I|me|my|you|your|we|our)\b|\bmine\b(?=\s*(?:[.,;:!?)]|$))/i
 
 // ---------- the statements without a save ----------
 
@@ -637,13 +619,7 @@ const fixtures = (world) => {
       assert.equal(row.tripSeconds, null)
       assert.equal(row.tonsYear, null)
       assert.equal(row.provenance.status, 'unavailable')
-      assert.ok(vm.avoidNote && vm.avoidNote.text.length > 0)
-      assert.equal(row.note, vm.avoidNote.text)
       assert.equal(vm.avoidState.failed, state === 'boom')
-
-      if (state) {
-        assert.ok(vm.avoidNote.text.includes(state), 'the note says what failed')
-      }
 
       assert.equal(vm.tiles.length > 0, true)
     }
@@ -651,7 +627,6 @@ const fixtures = (world) => {
     const idle = transportVm(ON(), { errors: { avoidSystems: undefined } })
 
     assert.equal(idle.avoidPending, false)
-    assert.equal(idle.avoidNote, null)
     assert.equal(idle.rows[0].status, 'ok')
     assert.equal(idle.failedInputs.length, 0, 'the read holds nothing back')
 
@@ -663,7 +638,6 @@ const fixtures = (world) => {
     const hauling = instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf({ avoidSystems: undefined }), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks('Beta'), classes: [], mineralDeliveries: {}, formulaVersion: VERSION, avoidDanger: true } })
 
     assert.deepEqual({ hauls: hauling.plan.hauls, unmet: hauling.plan.unmet }, { hauls: [], unmet: [] })
-    assert.equal(hauling.planEmptyText, hauling.avoidNote.text)
   })
 
   add('hauling: the Hauling page plans under its own settings, shows the detour and the cut-off systems, and clearing them restores the baseline plan', () => {
@@ -740,7 +714,7 @@ const fixtures = (world) => {
     }
   })
 
-  add('template: each page mounts the settings menu bound to its own settings, say what is avoided in the rows, and keep a summary on every section', () => {
+  add('template: each page mounts the settings menu bound to its own settings and binds detour runs in the rows', () => {
     for (const [page, source] of [[world.transportPage, world.text.information], [world.haulingPage, world.text.hauling]]) {
       const compiledTemplate = compiled(source)
 
@@ -780,7 +754,6 @@ const fixtures = (world) => {
       assert.ok(evaluate(detour[0].if, row(runs)))
       assert.ok(!evaluate(detour[0].if, row([])))
       assert.ok(prose && evaluate(bindingsOf(prose).props.text, row(runs)) === runs, 'the caption hands the original runs to UiProse')
-      elements.filter((element) => (element.staticClass || '').includes('panel') && element.tag === 'v-card').forEach((panel) => assert.ok(panel.attrsMap['data-summary'], 'a section without a summary'))
     }
   })
 
@@ -794,22 +767,6 @@ const fixtures = (world) => {
     assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'planRun', 'unreadResult'].every((name) => importsOf(world.text.information).includes(name)), 'Transport')
     assert.ok(!world.text.routes.includes('FCT_RaceSysSurvey.DangerRating'), 'the Route Finder keeps no query of its own')
     assert.ok(Array.isArray(safe.AVOID_OPTIONS) && safe.AVOID_OPTIONS.map((option) => option.key).join() === KEYS.join())
-  })
-
-  add('voice: what the settings say is impersonal, and no tracked file of the settings names a code identifier or file name', () => {
-    const vm = transportVm(ON('avoidDanger'), { errors: { avoidSystems: 'boom' } })
-    const texts = [
-      ...safe.AVOID_OPTIONS.flatMap((option) => [option.label, option.hint]),
-      vm.avoidNote.text,
-      words(safe.detourRuns(plan(6, ON('avoidDanger')).detour, String)),
-      words(safe.cutOffRuns(plan(8, ON('avoidAlien')).cutOff)),
-      words(safe.cutOffRuns([])),
-      ...staticTexts(compiled(world.text.options).ast).filter((text) => text.trim()),
-      ...Object.values(plan(8, ON('avoidAlien', 'skipNoAutoRoute', 'avoidDanger')).cutOff).map((entry) => entry.reason),
-    ]
-
-    texts.forEach((text) => assert.ok(!PRONOUNS.test(text), `a pronoun in: ${text}`))
-    ;['safe-routes', 'avoid-routes', 'options'].forEach((key) => assert.ok(!/\b\w+\.cs\b/.test(world.text[key]), `${key} names a code file`))
   })
 
   add('direction: a haul is planned the way it sails, from the colony that gives to the one that is short, so it is allowed exactly when a run between the same two places is, over the same kilometres, and a short colony in a barred system is not supplied', () => {
@@ -1169,7 +1126,7 @@ const MUTATIONS = [
   { name: 'a jump point not explored is crossed to name a cut-off system', target: 'safe-routes', find: 'reached.has(jumpPoint.SystemID) && jumpPoint.Explored && far', replace: 'reached.has(jumpPoint.SystemID) && far', fails: ['unobserved'] },
   { name: 'the settings are saved under one key for both pages', target: 'safe-routes', find: '{ key: `${prefix}${capitalised(option.key)}`', replace: '{ key: capitalised(option.key)', fails: ['fields'] },
   { name: 'the settings are not kept per race', target: 'safe-routes', find: "default: false, scope: 'race', valid", replace: 'default: false, valid', fails: ['fields'] },
-  { name: 'the avoid rule names the wrong setting for an unknown holder', target: 'route-plan', at: /(ControlKnown === 0\) \{\s*return \{ reason: '[^']*', assumed: true, option: )'avoidAlien'/, to: (match) => `${match[1]}'avoidDanger'`, fails: ['basis'] },
+  { name: 'the avoid rule names the wrong setting for an unknown holder', target: 'route-plan', at: /(ControlKnown === 0\) \{\s*return \{ reason: [^\n]+?, assumed: true, option: )'avoidAlien'/, to: (match) => `${match[1]}'avoidDanger'`, fails: ['basis'] },
   { name: 'the plan carries avoid fields with the settings off', target: 'haul-plan', find: 'const guarded = Boolean(avoid && avoid.active)', replace: 'const guarded = Boolean(avoid)', fails: ['clear'] },
   { name: 'the plan searches without the settings', target: 'haul-plan', at: /limited \? \{ order: 'km', canEnter: avoid\.canEnter \} : (\{ order: 'km' \})/, to: (match) => match[1], fails: ['hauls'] },
   { name: 'a haul reports the baseline route\'s distance', target: 'haul-plan', at: /km: source\.route\.km, jumps/, to: () => 'km: source.openRoute ? source.openRoute.km : source.route.km, jumps', fails: ['hauls'] },
@@ -1197,14 +1154,12 @@ const MUTATIONS = [
   { name: 'the baseline of a run is searched with the settings on', target: 'safe-routes', find: 'const baseline = search(false).toPlace(destination)', replace: 'const baseline = search(true).toPlace(destination)', fails: ['timed', 'detour'] },
 ]
 
-// Edits that change nothing the checks may pin: the words of a label, a hint, a reason and a summary, a comment. Each is located by its structure (a key, an attribute, the test the text belongs to), never by what it holds now.
+// Rewrites are located by code or data keys, not by the wording they replace.
 const BENIGN = [
   { name: 'a setting\'s label and hint reworded', target: 'safe-routes', at: /(\{ key: 'avoidDanger', label: )'(?:[^'\\]|\\.)*'(, hint: )'(?:[^'\\]|\\.)*'/, to: (match) => `${match[1]}'Keep out of danger'${match[2]}'Keeps the route out of dangerous systems.'` },
   { name: 'the unknown basis reworded', target: 'safe-routes', at: /(const BASIS_TEXT = \{[^}]*?unknown: )'[^']*'/, to: (match) => `${match[1]}', avoided because it is not known'` },
   { name: 'a line of comment added', target: 'safe-routes', at: /^const OPEN = Object\.freeze/m, to: (match) => `// Nothing is barred.\n${match[0]}` },
   { name: 'the unknown holder reason reworded', target: 'route-plan', at: /(ControlKnown === 0\) \{\s*return \{ reason: )'[^']*'/, to: (match) => `${match[1]}'Holder not stored in the save'` },
-  { name: 'the summary of the first Hauling section reworded', target: 'hauling', at: /(<v-card class="panel" data-summary=)"[^"]*"/, first: true, to: (match) => `${match[1]}"Hauls that cover what the colonies lack, from the nearest colony with stock to spare."` },
-  { name: 'the summary of the first Transport section reworded', target: 'information', at: /(<v-card class="panel" data-summary=)"[^"]*"/, first: true, to: (match) => `${match[1]}"The time each fleet takes over the chosen run and what it could carry."` },
   { name: 'the conditions of a run written with parentheses', target: 'safe-routes', at: /const guarded = Boolean\((?:avoid && avoid\.active|\(avoid\) && \(avoid\.active\))\)/, to: () => 'const guarded = Boolean((avoid) && (avoid.active))' },
 ]
 

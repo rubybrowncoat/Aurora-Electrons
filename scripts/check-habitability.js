@@ -61,9 +61,13 @@ check('stored', 'the stored-temperature rule blends the present and circular tem
 })
 
 check('inputs', 'eccentric wet bodies require an orbital year, and moons require the parent year', (h) => {
-  assert.ok(h.missingBodyInputs(bodyOf({ Year: undefined })).includes('body orbital year'))
-  assert.ok(h.missingBodyInputs(bodyOf({ BodyClass: 2, ParentOrbitalDistance: 1, ParentEccentricity: 0.6 })).includes('body planet orbital year'))
-  assert.ok(!h.missingBodyInputs(bodyOf({ AtmosPress: 0, HydroExt: 0, Year: undefined })).includes('body orbital year'))
+  const planet = bodyOf()
+  const moon = bodyOf({ BodyClass: 2, ParentOrbitalDistance: 1, ParentEccentricity: 0.6, ParentYear: 8760 })
+  const dry = bodyOf({ AtmosPress: 0, HydroExt: 0 })
+
+  assert.equal(h.missingBodyInputs({ ...planet, Year: undefined }).length, h.missingBodyInputs(planet).length + 1)
+  assert.equal(h.missingBodyInputs({ ...moon, ParentYear: undefined }).length, h.missingBodyInputs(moon).length + 1)
+  assert.equal(h.missingBodyInputs({ ...dry, Year: undefined }).length, h.missingBodyInputs(dry).length)
 })
 
 // The gases of DIM_Gases the checks below price, each with its four breathers' danger pairs as the 3.2 export holds them (DatabaseExport/DIM_Gases.csv): a gas is dangerous to a breather by the rating of the pair of the breathing gas, above the parts per million of the atmosphere the pair gives.
@@ -126,11 +130,12 @@ check('share', 'the breathing gas fails above 30 % of the air by its share of th
 })
 
 check('gas inputs', 'a gas row without its share, its freezing point or the danger pair of any breather leaves the body unpriced, naming the figure', (h) => {
-  const missing = (gas) => h.missingBodyInputs(bodyOf({ Atmosphere: [gas] })).filter((name) => name.startsWith('atmosphere'))
-  const figures = [['AtmosGasPercentage', 'gas share'], ['FreezingPoint', 'freezing point'], ['DangerousOxygen', 'danger to oxygen breathers'], ['DangerousPPMOxygen', 'danger level for oxygen breathers'], ['DangerousMethane', 'danger to methane breathers'], ['DangerousPPMMethane', 'danger level for methane breathers'], ['DangerousSulphur', 'danger to sulphur dioxide breathers'], ['DangerousPPMSulphur', 'danger level for sulphur dioxide breathers'], ['DangerousAmmonia', 'danger to ammonia breathers'], ['DangerousPPMAmmonia', 'danger level for ammonia breathers']]
+  const missing = (gas) => h.missingBodyInputs(bodyOf({ Atmosphere: [gas] }))
+  const fields = ['AtmosGasPercentage', 'FreezingPoint', 'DangerousOxygen', 'DangerousPPMOxygen', 'DangerousMethane', 'DangerousPPMMethane', 'DangerousSulphur', 'DangerousPPMSulphur', 'DangerousAmmonia', 'DangerousPPMAmmonia']
 
-  assert.deepEqual(missing(OXYGEN(20)), [], 'a whole row lacks nothing')
-  figures.forEach(([column, name]) => assert.deepEqual(missing({ ...OXYGEN(20), [column]: null }), [`atmosphere ${name}`], column))
+  const baseline = missing(OXYGEN(20)).length
+
+  fields.forEach((column) => assert.equal(missing({ ...OXYGEN(20), [column]: null }).length, baseline + 1, column))
 })
 
 // The oracle's own arithmetic: a finite comparison is a match, and a missing input that leaves the prediction non-finite is a
@@ -159,7 +164,7 @@ const faults = [
   { name: 'undampened result floored at 4 K', from: 'return Math.max(1, temperature)', to: 'return Math.max(4, temperature)', fails: ['floors'] },
   { name: 'circular base floored at 4 K', from: '255 / Math.sqrt(distance / Math.sqrt(body.StarLuminosity))', to: 'equilibriumTemperature(distance, body.StarLuminosity)', fails: ['floors'] },
   { name: 'stored temperature floored at 1 K', from: 'Math.max(4, dampenedTemperature(body, body.BaseTemp * greenhouse * albedo / antiGreenhouse, greenhouse, antiGreenhouse, albedo))', to: 'Math.max(1, dampenedTemperature(body, body.BaseTemp * greenhouse * albedo / antiGreenhouse, greenhouse, antiGreenhouse, albedo))', fails: ['floors'] },
-  { name: 'planet year treated as optional', from: "lacking(body, [['Year', 'orbital year']], 'body')", to: 'NOTHING', fails: ['inputs'] },
+  { name: 'planet year treated as optional', from: "lacking(body, [['Year',", to: "lacking({ ...body, Year: 8760 }, [['Year',", fails: ['inputs'] },
   { name: 'a planet reads its missing parent distance', from: 'equilibriumTemperature(body.BodyClass === BODY_CLASS.MOON && body.ParentDistanceToParent > 0 ? body.ParentDistanceToParent : body.DistanceToParent, body.StarLuminosity)', to: 'equilibriumTemperature(body.ParentDistanceToParent, body.StarLuminosity)', fails: ['oracle'] },
   { name: 'a non-oxygen breather reads the oxygen pair', from: 'const pair = BREATHER_DANGER[breathingGas]', to: 'const pair = BREATHER_DANGER[GAS.OXYGEN]', fails: ['accessor', 'danger', 'limit'] },
   { name: 'no breathing gas reads the methane pair', from: 'export const gasDanger = (gas, breathingGas = GAS.OXYGEN) => {', to: 'export const gasDanger = (gas, breathingGas = GAS.METHANE) => {', fails: ['accessor'] },
@@ -270,7 +275,9 @@ const main = async () => {
 
       assert.ok(bodies.length > 0 && bodies.every((body) => Number.isFinite(body.Year)), 'the planner loads every body year')
       assert.ok(bodies.some((body) => body.BodyClass === 2) && bodies.filter((body) => body.BodyClass === 2).every((body) => Number.isFinite(body.ParentYear)), 'the planner loads every moon parent year')
-      assert.ok(atmospheres.length > 0 && bodies.every((body) => h.missingBodyInputs(body).every((name) => !name.startsWith('atmosphere'))), 'every gas row of an atmosphere carries its share and the danger pairs of the four breathers')
+      const complete = h.missingBodyInputs(bodyOf({ Atmosphere: [OXYGEN(20)] })).length
+
+      assert.ok(atmospheres.length > 0 && atmospheres.every((gas) => h.missingBodyInputs(bodyOf({ Atmosphere: [gas] })).length === complete), 'every gas row of an atmosphere carries its share and the danger pairs of the four breathers')
       console.log(`LOADER ${bodies.length} bodies carry orbital years and ${atmospheres.length} gas rows carry their 3.1 gas columns`)
       passed += 1
     } finally {

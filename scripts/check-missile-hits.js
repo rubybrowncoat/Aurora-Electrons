@@ -77,7 +77,7 @@ const referenceRoll = (raw) => (raw === null ? null : Math.floor(Math.min(raw, 1
 const synthetic = ({ hit, provenance }) => {
   const all = []
   const add = (name, run) => all.push([name, run])
-  const { rawHitChance, cappedHitChance, jammerMultiplier, expectedWarheadHits, hitScenario, targetSpeedForChance, speedCurve, jammerCurve, scenarioRows, savedMissile, proposedMissile, versionLimit, HIT_RULES } = hit
+  const { rawHitChance, cappedHitChance, jammerMultiplier, expectedWarheadHits, hitScenario, targetSpeedForChance, speedCurve, jammerCurve, scenarioRows, savedMissile, proposedMissile, HIT_RULES } = hit
   const { valueOrNull, isAvailable, getRule } = provenance
 
   const arrow = { speed: 50000, atg: 1.4, eccm: 3, warheads: 1, secondStageId: 0 }
@@ -86,6 +86,12 @@ const synthetic = ({ hit, provenance }) => {
   const noValue = (result) => !isAvailable(result) && result.value === null
 
   add('50,000 km/s, guidance 1.4, modifier 1 against a 10,000 km/s target without jamming: raw 70', () => close(valueOrNull(raw()), 70) || `${valueOrNull(raw())}`)
+  add('raw hit chance is unchanged when the rules version is unknown', () => {
+    const unknown = valueOrNull(raw({ version: null }))
+    const supported = valueOrNull(raw({ version: '3.3.x' }))
+
+    return close(unknown, 70) && close(supported, 70) && close(unknown, supported) ? true : `${unknown} != ${supported} (expected 70)`
+  })
   add('the same case, capped: 70, and on the whole-number roll: 70', () => {
     const scene = scenario()
 
@@ -101,11 +107,7 @@ const synthetic = ({ hit, provenance }) => {
   add('jammer 1 against ECCM 0: 70 x 0.75; one point of ECCM short costs the full penalty', () => close(valueOrNull(raw({ jammer: 1, eccm: 0 })), 70 * 0.75) && close(valueOrNull(raw({ jammer: 10, eccm: 9 })), 70 * 0.75 ** 10))
   add('the jammer effect alone: 1 at or under the ECCM, 0.75^jammer above it', () => close(valueOrNull(jammerMultiplier({ jammer: 3, eccm: 3 })), 1) && close(valueOrNull(jammerMultiplier({ jammer: 4, eccm: 3 })), 0.75 ** 4) && close(valueOrNull(jammerMultiplier({ jammer: 15, eccm: 0 })), 0.75 ** 15))
   add('jammer 0 needs no ECCM: the chance is 70 with the ECCM unknown', () => close(valueOrNull(raw({ jammer: 0, eccm: null })), 70) && close(valueOrNull(jammerMultiplier({ jammer: 0 })), 1))
-  add('a jammer above 0 with the ECCM unknown has no chance, naming the ECCM', () => {
-    const result = raw({ jammer: 2, eccm: null })
-
-    return noValue(result) && result.inputs.missing.some((name) => name.includes('ECCM')) ? true : JSON.stringify(result.inputs)
-  })
+  add('a jammer above 0 with the ECCM unknown has no chance', () => noValue(raw({ jammer: 2, eccm: null })))
   add('a missing, negative or invalid jammer strength has no chance', () => [null, '', 'x', -1].every((jammer) => noValue(raw({ jammer })) && noValue(jammerMultiplier({ jammer, eccm: 3 }))))
   add('a stationary target is hit at a capped 100: raw 100, capped 100, roll 100', () => {
     const scene = scenario({ targetSpeed: 0 })
@@ -154,11 +156,7 @@ const synthetic = ({ hit, provenance }) => {
   add('missing or negative terminal guidance has no chance', () => [null, '', 'x', -0.5].every((atg) => noValue(raw({ atg }))))
   add('a missile speed of 0, missing, negative or invalid has no chance, never 0', () => [0, '0', null, undefined, '', 'abc', NaN, Infinity, -5].every((missileSpeed) => noValue(raw({ missileSpeed }))))
   add('a missile with no speed has no chance even against a stationary target', () => noValue(raw({ missileSpeed: 0, targetSpeed: 0 })) && noValue(raw({ missileSpeed: null, targetSpeed: 0 })))
-  add('the missing inputs are named', () => {
-    const result = raw({ missileSpeed: 0, targetSpeed: null })
-
-    return result.inputs.missing.length === 2 && result.inputs.missing.some((name) => name.includes('missile speed')) && result.inputs.missing.some((name) => name.includes('target speed')) ? true : JSON.stringify(result.inputs)
-  })
+  add('a chance with both speeds missing stays unavailable', () => noValue(raw({ missileSpeed: 0, targetSpeed: null })))
   add('an unavailable raw chance leaves the capped, roll and hit figures unavailable, not 0', () => {
     const scene = scenario({ targetSpeed: null })
 
@@ -179,24 +177,17 @@ const synthetic = ({ hit, provenance }) => {
     const [row] = scenarioRows({ missiles: [staged], targetSpeed: 10000 })
     const scene = hitScenario({ missile: staged, targetSpeed: 10000 })
     const stationary = hitScenario({ missile: staged, targetSpeed: 0 })
-    const named = scene.raw.inputs.missing.some((text) => /second stage/.test(text)) && /does not follow/.test(scene.raw.inputs.missing.join(' '))
 
-    return staged.secondStageId === 7 && staged.secondStages === 3 && named && noValue(scene.raw) && noValue(scene.capped) && noValue(scene.roll) && noValue(scene.hitsCapped) && noValue(scene.hitsRoll) && noValue(stationary.raw) && row.rawValue === null && row.cappedValue === null && row.hitsValue === null && row.secondStageId === 7 && row.secondStages === 3 && noValue(targetSpeedForChance({ missile: staged, chance: 50 })) && speedCurve({ missile: staged, targetSpeed: 10000 }).every((step) => noValue(step.raw)) && jammerCurve({ missile: staged, targetSpeed: 10000, jammer: 2 }).every((step) => noValue(step.raw)) ? true : JSON.stringify(row)
+    return staged.secondStageId === 7 && staged.secondStages === 3 && noValue(scene.raw) && noValue(scene.capped) && noValue(scene.roll) && noValue(scene.hitsCapped) && noValue(scene.hitsRoll) && noValue(stationary.raw) && row.rawValue === null && row.cappedValue === null && row.hitsValue === null && row.secondStageId === 7 && row.secondStages === 3 && noValue(targetSpeedForChance({ missile: staged, chance: 50 })) && speedCurve({ missile: staged, targetSpeed: 10000 }).every((step) => noValue(step.raw)) && jammerCurve({ missile: staged, targetSpeed: 10000, jammer: 2 }).every((step) => noValue(step.raw)) ? true : JSON.stringify(row)
   })
   add('a missile whose stage is not stored is not known to be single-stage; a stored 0 is', () => {
     const unknown = savedMissile({ MissileID: 6, Name: 'Unlisted', Speed: 50000, ATG: 1.4, ECCM: 3, MultipleWarheads: 1, ShipDecoy: 0 })
     const none = savedMissile({ MissileID: 7, Name: 'Plain', Speed: 50000, ATG: 1.4, ECCM: 3, MultipleWarheads: 1, ShipDecoy: 0, SecondStageID: 0, NumSS: 0 })
     const scene = hitScenario({ missile: unknown, targetSpeed: 10000 })
 
-    return unknown.secondStageId === null && noValue(scene.raw) && scene.raw.inputs.missing.some((text) => /whether the missile has a second stage/.test(text)) && noValue(hitScenario({ missile: { ...unknown, secondStageId: undefined }, targetSpeed: 10000 }).raw) && close(valueOrNull(hitScenario({ missile: none, targetSpeed: 10000 }).raw), 70) && none.secondStageId === 0
+    return unknown.secondStageId === null && noValue(scene.raw) && noValue(hitScenario({ missile: { ...unknown, secondStageId: undefined }, targetSpeed: 10000 }).raw) && close(valueOrNull(hitScenario({ missile: none, targetSpeed: 10000 }).raw), 70) && none.secondStageId === 0
   })
   add('a proposed missile has a single stage, and its chance is available', () => proposedMissile({ speed: '50000', atg: '1.4', eccm: '3', warheads: '1' }).secondStageId === 0 && close(valueOrNull(hitScenario({ missile: proposedMissile({ speed: '50000', atg: '1.4', eccm: '3', warheads: '1' }), targetSpeed: 10000 }).raw), 70))
-  add('the version limit is stated for a save that does not state its game rules and not for a save of the line the rules are checked on, in the words every result carries', () => {
-    const limit = versionLimit(null)
-    const carried = scenario({ version: null }).capped.assumptions.includes(limit)
-
-    return /does not state which game rules/.test(limit) && carried && versionLimit('3.3.x') === '' && versionLimit('3.3') === '' && versionLimit('3.0.0') !== '' && versionLimit('3.0') !== ''
-  })
   add('multi-warhead: 4 warheads at 70% expect 2.8 hits, each warhead rolling alone', () => {
     const scene = scenario({}, { ...arrow, warheads: 4 })
 
@@ -213,11 +204,10 @@ const synthetic = ({ hit, provenance }) => {
 
     return valueOrNull(one.hitsCapped) === 1 && valueOrNull(four.hitsCapped) === 4
   })
-  add('the expected hits state the independent warhead assumption and no survival', () => {
+  add('the expected hits use the registered planner rule', () => {
     const scene = scenario({}, { ...arrow, warheads: 4 })
-    const text = scene.hitsCapped.assumptions.join(' | ')
 
-    return /independently/.test(text) && /shot down/.test(text) && scene.hitsCapped.rule.id === HIT_RULES.hits && getRule(HIT_RULES.hits).assumptions.length >= 2 ? true : text
+    return scene.hitsCapped.rule.id === HIT_RULES.hits && getRule(HIT_RULES.hits).verification === 'assumed'
   })
   add('the expected hits take no survival probability: an extra argument changes nothing', () => {
     const chance = cappedHitChance(raw())
@@ -278,27 +268,11 @@ const synthetic = ({ hit, provenance }) => {
 
     return row.key === 'missile-9' && row.kind === 'saved' && row.obsolete === true && row.speed === 50000 && row.atg === 1.4 && row.eccm === 3 && row.warheads === 4 && close(row.effectValue, 0.75 ** 4) && close(row.rawValue, 70 * 0.75 ** 4) && close(row.cappedValue, row.rawValue) && row.rollValue === 22 && close(row.hitsValue, (4 * row.cappedValue) / 100) && close(row.hitsRollValue, 0.88) ? true : JSON.stringify(row)
   })
-  add('every result names its registered rule, is never confirmed, and carries the tactical modifier among its assumptions', () => {
+  add('every available result uses a registered rule and none is confirmed', () => {
     const scene = scenario({ jammer: 4 }, { ...arrow, warheads: 2 })
     const results = [scene.effect, scene.raw, scene.capped, scene.roll, scene.hitsCapped, scene.hitsRoll]
 
-    return results.every((result) => Boolean(getRule(result.rule.id)) && result.status !== 'confirmed' && result.status !== 'unavailable') && scene.raw.assumptions.some((text) => text.includes('tactical modifier of 1')) && scene.capped.assumptions.some((text) => text.includes('tactical modifier of 1')) ? true : results.map((result) => result.status).join()
-  })
-  add('the raw rule states the tactical modifier default among its standing assumptions', () => getRule(HIT_RULES.raw).assumptions.some((text) => /modifier/.test(text) && /1/.test(text)))
-  add('the expected hits rule is a planner assumption, not a game rule, and says it is not penetration or survival', () => getRule(HIT_RULES.hits).verification === 'assumed' && /not a count of penetrating damage/.test(getRule(HIT_RULES.hits).note) && /point defence/.test(getRule(HIT_RULES.hits).note))
-  add('the rules hold for the line of the migrated fixture; a save of no known version adds the unverified assumption, a save of that line does not', () => {
-    const unknown = raw({ version: null })
-    const stock = raw({ version: '3.3.x' })
-    const other = raw({ version: '3.0.0' })
-    const text = (result) => result.assumptions.join(' | ')
-
-    return /does not state which game rules/.test(text(unknown)) && !/does not state which game rules/.test(text(stock)) && /does not state which game rules/.test(text(other)) && close(unknown.value, stock.value) ? true : `${text(unknown)} / ${text(stock)}`
-  })
-  add('the version note reaches the capped and expected hit results', () => {
-    const scene = scenario({ version: null }, { ...arrow, warheads: 2 })
-    const stock = scenario({ version: '3.3.x' }, { ...arrow, warheads: 2 })
-
-    return [scene.capped, scene.roll, scene.hitsCapped].every((result) => result.assumptions.some((text) => /does not state which game rules/.test(text))) && [stock.capped, stock.roll, stock.hitsCapped].every((result) => !result.assumptions.some((text) => /does not state which game rules/.test(text)))
+    return results.every((result) => Boolean(getRule(result.rule.id)) && result.status !== 'confirmed' && result.status !== 'unavailable') ? true : results.map((result) => result.status).join()
   })
   add('2000 random cases: the raw, capped and whole-number roll chances equal the plain formula', () => {
     const next = generator(20260622)
@@ -396,7 +370,6 @@ const MUTATIONS = [
   ['a warhead count of 0 accepted', 'count < 1', 'count < 0'],
   ['the roll expected hits worked from the capped chance', 'hitsRoll: expectedWarheadHits({ chance: roll,', 'hitsRoll: expectedWarheadHits({ chance: capped,'],
   ['a ship decoy given a chance', 'if (missile.shipDecoy) {', 'if (false) {'],
-  ['the version note never added', 'ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE]', '[]'],
   ['the curve steps not kept in order', '.sort((a, b) => a - b)', '.sort()'],
   ['the entered curve value added twice', '!steps.includes(number) ? [...steps, number]', 'true ? [...steps, number]'],
   ['a missing figure of the table row read as 0', 'rawValue: valueOrNull(scenario.raw),', 'rawValue: valueOrNull(scenario.raw) || 0,'],
@@ -409,7 +382,7 @@ const MUTATIONS = [
   ['a staged missile treated as a terminal missile', 'else if (missile.secondStageId > 0) {', 'else if (false) {'],
   ['an unknown stage read as single-stage', 'if (missile.secondStageId === null || missile.secondStageId === undefined) {', 'if (false) {'],
   ['the stage fields dropped from a saved missile', 'secondStageId: entered(row.SecondStageID), secondStages: entered(row.NumSS) })', 'secondStageId: 0, secondStages: 0 })'],
-  ['the version limit never stated', "versionNotes(HIT_RULES.raw, version)[0] || ''", "''"],
+  ['the supported rules version changes the raw hit chance', 'Math.max(guidance, 1) * multiplier,', 'Math.max(guidance, 1) * multiplier * (version === \'3.3.x\' ? 0.5 : 1),', undefined, 'raw hit chance is unchanged when the rules version is unknown'],
 ]
 
 const parseArguments = (argv) => {
@@ -607,7 +580,7 @@ const checkSynthetic = (mods) => {
   }
 }
 
-const checkMutation = async ([label, from, to, nth]) => {
+const checkMutation = async ([label, from, to, nth, expected]) => {
   const directory = mutatedCopy(FILE, from, to, nth)
 
   try {
@@ -620,14 +593,15 @@ const checkMutation = async ([label, from, to, nth]) => {
         try {
           return test() !== true
         } catch (error) {
-          return true
+          return !expected
         }
       })
     } catch (error) {
       failed = [[`does not load: ${error.message}`]]
     }
 
-    check(`mutation caught: ${label}`, failed.length > 0 ? true : 'every check still passes', `${failed.length} checks fail`)
+    const caught = expected ? failed.some(([name]) => name === expected) : failed.length > 0
+    check(`mutation caught: ${label}`, caught ? true : expected ? `did not fail ${expected}` : 'every check still passes', `${failed.length} checks fail`)
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }

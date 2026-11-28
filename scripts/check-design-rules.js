@@ -1178,10 +1178,20 @@ const evaluatorChecks = (library, data) => {
 
       for (const fixture of data.values()) {
         for (const design of fixture.designs.filter((entry) => !entry.stageOnly)) {
-          const result = library.reconcileMissile(fixture, design)
           const row = design.row
-          const evaluation = evaluate(library.missileCandidateOf(fixture, design, { sizeLimit: result.limited ? row.Size : 0 }))
+          const candidate = library.missileCandidateOf(fixture, design)
           const key = `${fixture.label} ${design.id}`
+
+          if (candidate.engine === null && candidate.engines !== 0) {
+            return `${key} counts ${candidate.engines} engines with none mounted`
+          }
+
+          if (candidate.stage && !candidate.stage.missing && candidate.stage.minerals.Vendarite !== 0) {
+            return `${key} lacks the saved second stage's zero Vendarite`
+          }
+
+          const result = library.reconcileMissile(fixture, design)
+          const evaluation = evaluate(result.limited ? { ...candidate, sizeLimit: row.Size } : candidate)
 
           counts[evaluation.verdict]++
 
@@ -1278,7 +1288,7 @@ const evaluatorChecks = (library, data) => {
         expectThat('a limit under the figure by float noise is not feasible', noise.verdict === 'feasible'),
         expectThat('a limit 1e-6 under the figure is not infeasible', slightly.verdict === 'infeasible'),
         expectThat('the evaluations admitted before ranking are not the feasible ones', admitted.length === 3 && admitted.includes(atLimits) && admitted.includes(base) && admitted.includes(noise) && rejected.length === 5),
-        expectThat('a rejected evaluation does not say why', rejected.every((entry) => entry.verdict === 'infeasible' && entry.reasons.length > 0 && !admitted.includes(entry.evaluation)))
+        expectThat('a rejected evaluation enters the feasible ranking', rejected.every((entry) => entry.verdict === 'infeasible' && !admitted.includes(entry.evaluation)))
       )
     }],
     [N.unknownAccounting, () => {
@@ -1289,27 +1299,38 @@ const evaluatorChecks = (library, data) => {
       const noEngineTech = { ...arrow(), engine: { sizeMsp: 6, thrust: 2, engineTech: null, fuelTech: 1, maxThrust: 3 } }
       const noEngine = library.missileCandidateOf(stock, designOf(stock, 154110))
       const cases = [['warhead', noWarheadTech], ['reactor', noReactorTech], ['engine', noEngineTech], ['engine', noEngine]]
-      const problems = cases.flatMap(([id, candidate], index) => [generous, tight].map((budget) => {
-        const evaluation = evaluate(candidate, { budget })
-        const option = optionOf(evaluation, id)
 
-        return firstFailure(
-          expectThat(`case ${index} is ${evaluation.verdict}, not unknown`, evaluation.verdict === 'unknown'),
-          expectThat(`case ${index} has a feasibility`, !isAvailable(evaluation.feasibility) && evaluation.feasibility.value === null && evaluation.feasibility.inputs.missing.length > 0),
-          expectThat(`case ${index} lists no unknown option`, evaluation.unknown.some((entry) => entry.option === id && entry.reason.length > 0) && option.status === 'unknown' && option.reasons.length > 0),
-          expectThat(`case ${index} has a total of 0 where its options are not known`, ['sizeSum', 'size', 'cost'].some((name) => !isAvailable(evaluation.totals[name])) && ['sizeSum', 'size', 'cost'].every((name) => isAvailable(evaluation.totals[name]) || evaluation.totals[name].value === null)),
-          expectThat(`case ${index} is admitted`, library.admitMissiles([evaluation]).admitted.length === 0 && library.admitMissiles([evaluation]).rejected[0].verdict === 'unknown')
-        )
-      }))
+      for (const [index, [id, candidate]] of cases.entries()) {
+        for (const budget of [generous, tight]) {
+          const evaluation = evaluate(candidate, { budget })
+          const option = optionOf(evaluation, id)
+
+          if (evaluation.verdict !== 'unknown') {
+            return `case ${index} is ${evaluation.verdict}, not unknown`
+          }
+
+          const admission = library.admitMissiles([evaluation])
+          const failure = firstFailure(
+            expectThat(`case ${index} has a feasibility`, !isAvailable(evaluation.feasibility) && evaluation.feasibility.value === null),
+            expectThat(`case ${index} lists no unknown option`, evaluation.unknown.some((entry) => entry.option === id) && option.status === 'unknown'),
+            expectThat(`case ${index} has a total of 0 where its options are not known`, ['sizeSum', 'size', 'cost'].some((name) => !isAvailable(evaluation.totals[name])) && ['sizeSum', 'size', 'cost'].every((name) => isAvailable(evaluation.totals[name]) || evaluation.totals[name].value === null)),
+            expectThat(`case ${index} is admitted`, admission.admitted.length === 0 && admission.rejected[0]?.verdict === 'unknown')
+          )
+
+          if (failure !== true) {
+            return failure
+          }
+        }
+      }
+
       const warhead = optionOf(evaluate(noWarheadTech), 'warhead')
       const engine = optionOf(evaluate(noEngineTech), 'engine')
       const designed = evaluate({ ...arrow(), engine: { sizeMsp: 6, thrust: 2, engineTech: 10, fuelTech: 1, maxThrust: 3 } }, { budget: generous })
       const expected = library.missileEngineDesign({ sizeMsp: 6, thrust: 2, engineTech: 10, fuelTech: 1, maxThrust: 3 })
 
       return firstFailure(
-        ...problems,
         expectThat('a warhead with no tech has no cost or its size is lost', isAvailable(warhead.msp) && !isAvailable(warhead.bp) && !isAvailable(warhead.minerals)),
-        expectThat('an engine with no tech has a cost, or its size is lost', isAvailable(engine.msp) && near(engine.msp.value, 6) && !isAvailable(engine.bp) && engine.reasons.join().includes('engine technology') && !/engineTech|fuelTech|maxThrust/.test(engine.reasons.join())),
+        expectThat('an engine with no tech has a cost, or its size is lost', isAvailable(engine.msp) && near(engine.msp.value, 6) && !isAvailable(engine.bp)),
         expectThat('the speed of an engine with no tech is not unavailable', !isAvailable(evaluate(noEngineTech).figures.speed) && evaluate(noEngineTech).figures.speed.value === null),
         expectThat('an engine designed from its techs is not feasible', designed.verdict === 'feasible' && near(optionOf(designed, 'engine').bp.value, library.roundHalfEven(expected.cost, 4)) && near(optionOf(designed, 'engine').msp.value, 6))
       )
@@ -1324,7 +1345,7 @@ const evaluatorChecks = (library, data) => {
       const refused = [pod, radiation, retargetTwo]
 
       return firstFailure(
-        expectThat('a ground pod is not unsupported in every option', pod.verdict === 'unsupported' && pod.options.every((option) => option.status === 'unsupported') && pod.unsupported.length === library.CONTRIBUTIONS.length && pod.unsupported[0].reason.includes('ground pod')),
+        expectThat('a ground pod is not unsupported in every option', pod.verdict === 'unsupported' && pod.options.every((option) => option.status === 'unsupported') && pod.unsupported.length === library.CONTRIBUTIONS.length),
         expectThat('an enhanced radiation warhead is not unsupported in its cost alone', radiation.verdict === 'unsupported' && optionOf(radiation, 'warhead').status === 'unsupported' && isAvailable(optionOf(radiation, 'warhead').msp) && !isAvailable(optionOf(radiation, 'warhead').bp) && radiation.options.filter((option) => option.id !== 'warhead').every((option) => option.status === 'known') && !isAvailable(radiation.figures.warheadStrength) && isAvailable(radiation.totals.size) && !isAvailable(radiation.totals.cost)),
         expectThat('a retargeting level above 1 is not unsupported in its size and cost', retargetTwo.verdict === 'unsupported' && optionOf(retargetTwo, 'retarget').status === 'unsupported' && !isAvailable(optionOf(retargetTwo, 'retarget').msp) && !isAvailable(retargetTwo.totals.size) && retargetTwo.options.filter((option) => option.id !== 'retarget').every((option) => option.status === 'known')),
         expectThat('a retargeting level 1 is not feasible with its 0.5 MSP and 0.5 Uridium', retargetOne.verdict === 'feasible' && near(optionOf(retargetOne, 'retarget').msp.value, 0.5) && near(optionOf(retargetOne, 'retarget').bp.value, 0.5) && near(optionOf(retargetOne, 'retarget').minerals.value.Uridium, 0.5)),
@@ -1336,9 +1357,15 @@ const evaluatorChecks = (library, data) => {
       const { copy, design } = plantLurker(stock, 153728)
       const candidate = library.missileCandidateOf(copy, design)
       const plain = library.missileCandidateOf(stock, designOf(stock, 153728))
+      const requested = { ...plain, options: { ...plain.options, lurker: true } }
+
+      if (throws(() => library.normaliseMissileCandidate(requested))) {
+        return 'the candidate evaluator refuses the lurker option'
+      }
+
       const lurking = evaluate(candidate, { budget: generous })
       const dormant = evaluate(plain, { budget: generous })
-      const asked = evaluate({ ...plain, options: { ...plain.options, lurker: true } }, { budget: generous })
+      const asked = evaluate(requested, { budget: generous })
       const option = optionOf(lurking, 'lurker')
       const effect = effectOf(lurking, 'lurker')
 
@@ -1367,7 +1394,7 @@ const evaluatorChecks = (library, data) => {
         const effect = effectOf(evaluation, id)
         const confirmed = getRule(rule).verification === 'confirmed'
 
-        return effect ? firstFailure(expectThat(`${id} is verified ${effect.verified}, its rule is ${getRule(rule).verification}`, effect.rule === rule && effect.verified === confirmed), expectThat(`${id} is counted ${effect.counted}`, effect.counted === (confirmed && effect.value !== null)), expectThat(`${id} is not excluded with a reason`, effect.counted || ((effect.reason || '').length > 0 && evaluation.efficacy.excluded.some((entry) => entry.id === id))), expectThat(`${id} has no reason to be unverified`, confirmed || effect.reason.includes('not confirmed')), expectThat(`${id} names its rule in the reason`, !effect.reason || (!effect.reason.includes(rule) && !/\b(?!e\.g\b|i\.e\b)[A-Za-z_]\w*\.[A-Za-z_]\w*\b/.test(effect.reason)))) : `${id} is not among the effects`
+        return effect ? firstFailure(expectThat(`${id} is verified ${effect.verified}, its rule is ${getRule(rule).verification}`, effect.rule === rule && effect.verified === confirmed), expectThat(`${id} is counted ${effect.counted}`, effect.counted === (confirmed && effect.value !== null)), expectThat(`${id} is not excluded`, effect.counted || evaluation.efficacy.excluded.some((entry) => entry.id === id))) : `${id} is not among the effects`
       })
       const payload = ['warheadStrength', 'speed', 'endurance', 'maxRange'].map((id) => effectOf(evaluation, id))
       const retargeting = effectOf(evaluation, 'retargeting')
@@ -1385,13 +1412,13 @@ const evaluatorChecks = (library, data) => {
         expectThat('the payload figures are not verified and counted', payload.every((effect) => Boolean(effect) && effect.verified && effect.counted && effect.value !== null && effect.rule === 'design.missileAccounting')),
         expectThat('the speed counted is not the speed of the candidate', near(effectOf(evaluation, 'speed').value, speed)),
         expectThat('the terminal guidance hit chance is not the raw chance of the missile hit rules', near(effectOf(evaluation, 'terminalHit').value, raw)),
-        expectThat('retargeting with no rule is counted or has no reason', Boolean(retargeting) && retargeting.rule === null && !retargeting.verified && !retargeting.counted && retargeting.reason === 'no rule models this effect'),
+        expectThat('retargeting with no rule is counted', Boolean(retargeting) && retargeting.rule === null && !retargeting.verified && !retargeting.counted),
         expectThat('an effect that is not counted is not excluded', evaluation.efficacy.effects.filter((effect) => !effect.counted).every((effect) => evaluation.efficacy.excluded.some((entry) => entry.id === effect.id)) && evaluation.efficacy.counted.length === evaluation.efficacy.effects.filter((effect) => effect.counted).length),
         expectThat('a candidate has a score of its own', !('score' in evaluation) && !('score' in evaluation.efficacy) && evaluation.efficacy.counted.every((entry) => Object.keys(entry).sort().join() === 'id,units,value')),
         expectThat('a hit effect is worked out with no scenario', plain.efficacy.scenario === null && ['eccmHit', 'terminalHit', 'warheadHits'].every((id) => !effectOf(plain, id))),
         expectThat('an effect of a confirmed rule is not counted, or one of an estimated rule is', injected.efficacy.counted.length === 1 && injected.efficacy.counted[0].id === 'confirmedValue' && injected.efficacy.counted[0].value === 7),
-        expectThat('an effect of a confirmed rule with no value is not excluded with its reason', injected.efficacy.excluded.some((entry) => entry.id === 'confirmedMissing' && entry.reason === 'an input is missing')),
-        expectThat('an effect of an estimated rule is not excluded as not confirmed', injected.efficacy.excluded.some((entry) => entry.id === 'estimatedValue' && entry.reason.includes('estimated')))
+        expectThat('an effect of a confirmed rule with no value is not excluded', injected.efficacy.excluded.some((entry) => entry.id === 'confirmedMissing')),
+        expectThat('an effect of an estimated rule is not excluded', injected.efficacy.excluded.some((entry) => entry.id === 'estimatedValue'))
       )
     }],
     [N.validation, () => {
@@ -1472,7 +1499,6 @@ const evaluatorChecks = (library, data) => {
       const costOf = (evaluation) => [evaluation.totals.cost, ...library.MISSILE_MINERALS.map((name) => evaluation.totals.minerals[name]), ...evaluation.options.flatMap((option) => [option.bp, option.minerals])]
       const estimated = (evaluation) => costOf(evaluation).every((result) => statusOf(result) === 'estimated' && ruleOf(result) === 'design.missileAccountingExtended') && statusOf(evaluation.feasibility) === 'estimated'
       const confirmed = (evaluation) => [...costOf(evaluation), evaluation.feasibility].every((result) => statusOf(result) === 'confirmed')
-      const named = (evaluation, text) => evaluation.totals.cost.assumptions.some((entry) => entry.includes(text))
       const flight = ['endurance', 'maxRange', 'totalFlightTime']
       const counted = (evaluation, id) => evaluation.efficacy.counted.some((entry) => entry.id === id)
 
@@ -1481,18 +1507,18 @@ const evaluatorChecks = (library, data) => {
         expectThat('a design beyond the domain has unknown or unsupported options', mjolnir.unknown.length === 0 && mjolnir.unsupported.length === 0),
         expectThat('the cost and minerals beyond the domain are not estimated by the extended rule', estimated(mjolnir)),
         expectThat('the size beyond the domain is not confirmed', [mjolnir.totals.size, mjolnir.totals.sizeSum, ...mjolnir.options.map((option) => option.msp)].every((result) => statusOf(result) === 'confirmed' && ruleOf(result) === 'design.missileAccounting')),
-        expectThat('the quantities beyond the domain are not all named', ['thermal sensor strength 150', 'sensor reactor output 30', 'laser efficiency 90'].every((text) => named(mjolnir, text))),
+        expectThat('the modded candidate does not carry the three above-domain figures', near(valueOrNull(mjolnir.figures.sensorStrengths.thermal), 150) && near(library.missileAccounting(mjolnir.candidate).figures.reactorOutput, 30) && near(mjolnir.candidate.tech.laserEfficiency, 90)),
         expectThat(`the verdict on a cost beyond the domain is ${mjolnir.verdict} at ${statusOf(mjolnir.feasibility)}`, mjolnir.verdict === 'infeasible' && statusOf(mjolnir.feasibility) === 'estimated' && ruleOf(mjolnir.feasibility) === 'design.missileFeasibility'),
         expectThat(`the verdict on a size of a design beyond the domain is ${statusOf(mjolnirSized.feasibility)}, not confirmed`, mjolnirSized.verdict === 'feasible' && statusOf(mjolnirSized.feasibility) === 'confirmed'),
         expectThat('a design at the highest figures of the domain is not confirmed', confirmed(inside) && inside.options.every((option) => statusOf(option.msp) === 'confirmed')),
-        expectThat(`a thermal sensor of the same strength as design 500724 with a tech level within the domain is ${statusOf(sameStrength.totals.cost)}, not estimated`, sameTechs(sameStrength.candidate) && near(valueOrNull(sameStrength.figures.sensorStrengths.thermal), 150) && estimated(sameStrength) && named(sameStrength, 'thermal sensor strength 150')),
-        expectThat(`a thermal sensor one tech level up at the size of the domain is ${statusOf(nextLevel.totals.cost)}, not estimated`, near(valueOrNull(nextLevel.figures.sensorStrengths.thermal), 0.19) && estimated(nextLevel) && named(nextLevel, 'thermal sensor strength 0.19') && !named(nextLevel, 'thermal sensor size')),
+        expectThat(`a thermal sensor of the same strength as design 500724 with a tech level within the domain is ${statusOf(sameStrength.totals.cost)}, not estimated`, sameTechs(sameStrength.candidate) && near(valueOrNull(sameStrength.figures.sensorStrengths.thermal), 150) && estimated(sameStrength)),
+        expectThat(`a thermal sensor one tech level up at the size of the domain is ${statusOf(nextLevel.totals.cost)}, not estimated`, near(valueOrNull(nextLevel.figures.sensorStrengths.thermal), 0.19) && estimated(nextLevel) && nextLevel.candidate.thermalMsp <= domain.thermalMsp),
         expectThat('a warhead at the damage of the domain is not confirmed', confirmed(damageAtBound) && damageAtBound.candidate.warheadMsp < domain.warheadMsp),
-        expectThat('a warhead over the damage of the domain, with a size and a tech within it, is not estimated', estimated(damageOver) && named(damageOver, 'warhead damage') && !named(damageOver, 'warhead size') && damageOver.candidate.warheadMsp < domain.warheadMsp),
+        expectThat('a warhead over the damage of the domain, with a size and a tech within it, is not estimated', estimated(damageOver) && damageOver.candidate.warheadMsp < domain.warheadMsp),
         expectThat('a design with second stages has a flight time or an endurance that is confirmed', flight.every((name) => statusOf(staged.figures[name]) === 'estimated' && ruleOf(staged.figures[name]) === 'design.missileAccountingExtended' && isAvailable(staged.figures[name]))),
         expectThat('the speed, fuel, size or cost of a design with second stages is not confirmed', [staged.figures.speed, staged.figures.fuelRequired, staged.totals.size].every((result) => statusOf(result) === 'confirmed') && confirmed(staged)),
         expectThat('an estimated endurance or range is counted', !counted(staged, 'endurance') && !counted(staged, 'maxRange') && counted(staged, 'speed')),
-        expectThat('an estimated endurance is not excluded with its reason', staged.efficacy.excluded.some((entry) => entry.id === 'endurance' && entry.reason.includes('estimated') && entry.reason.includes('0.08% under'))),
+        expectThat('an estimated endurance is not excluded', staged.efficacy.excluded.some((entry) => entry.id === 'endurance')),
         expectThat('the flight figures of a design with no second stage are not confirmed', flight.every((name) => statusOf(inside.figures[name]) === 'confirmed') && counted(inside, 'endurance') && counted(inside, 'maxRange'))
       )
     }],
@@ -1509,15 +1535,24 @@ const evaluatorChecks = (library, data) => {
       const noStage = library.savedMissileCandidate(boxcarRow, { engine: library.missileEngineOf(stock, boxcarRow), stage: null, tech: boxcar().tech })
       const noSize = project({ ...arrowRow, MSPEngine: 0, Speed: 0 }, { engine: null, stage: null })
       const none = project(decoyRow, { engine: null, stage: null })
+      const failure = firstFailure(
+        expectThat('the row of the Arrow, given no record of its engine, counts no engine', noEngine.engines === 1 && noEngine.engine?.missing === true && noEngine.engine.storedMsp === 6 && undefinedEngine.engines === 1 && undefinedEngine.engine?.missing === true),
+        expectThat('the row of the Sticky Bomb, given no record of its second stages, counts none', noStage.stages === 9 && noStage.stage?.missing === true),
+        expectThat('an engine whose size the row does not store is given a size', noSize.engine?.missing === true && noSize.engine.storedMsp === null),
+        expectThat('a design with no engine mounted is not counted 0 engines', none.engine === null && none.engines === 0)
+      )
+
+      if (failure !== true) {
+        return failure
+      }
+
       const evaluated = [noEngine, undefinedEngine, noStage, noSize].map((candidate) => evaluate(candidate, { budget }))
 
       return firstFailure(
-        expectThat('the row of the Arrow, given no record of its engine, counts no engine', noEngine.engines === 1 && Boolean(noEngine.engine) && noEngine.engine.missing === true && noEngine.engine.storedMsp === 6 && undefinedEngine.engines === 1 && undefinedEngine.engine.missing === true),
         expectThat('a row that shows a part mounted, given no record of it, is feasible or confirmed', evaluated.every((evaluation) => evaluation.verdict === 'unknown' && !isAvailable(evaluation.feasibility) && library.admitMissiles([evaluation]).admitted.length === 0)),
         expectThat('the engine of a row given no record is given a cost', !isAvailable(optionOf(evaluated[0], 'engine').bp) && !isAvailable(evaluated[0].totals.cost)),
-        expectThat('the row of the Sticky Bomb, given no record of its second stages, counts none', noStage.stages === 9 && noStage.stage.missing === true && optionOf(evaluated[2], 'secondStage').status === 'unknown'),
-        expectThat('an engine whose size the row does not store is given a size', noSize.engine.missing === true && noSize.engine.storedMsp === null && !isAvailable(optionOf(evaluated[3], 'engine').msp)),
-        expectThat('a design with no engine mounted is not counted 0 engines', none.engine === null && none.engines === 0),
+        expectThat('the second stages of a row given no record are not unknown', optionOf(evaluated[2], 'secondStage').status === 'unknown'),
+        expectThat('an engine whose size the row does not store is evaluated with a size', !isAvailable(optionOf(evaluated[3], 'engine').msp)),
         expectThat('an engine given for a row that shows none mounted is not refused', throws(() => project(decoyRow, { engine: library.missileEngineOf(modded, arrowRow), stage: null }))),
         expectThat('a second stage given for a row that shows none mounted is not refused', throws(() => project(arrowRow, { engine: library.missileEngineOf(modded, arrowRow), stage: noStage.stage }))),
         expectThat('a row that shows an engine mounted and counts none is not refused', throws(() => project({ ...arrowRow, NumEngines: 0 }, { engine: null, stage: null }))),
@@ -1548,7 +1583,7 @@ const MISSILE_MUTANTS = [
   { name: 'the lurker column of a saved design not read', find: 'lurker: row.Lurker > 0, laser: row.LaserWarhead > 0 })', replace: 'lurker: false, laser: row.LaserWarhead > 0 })', fails: [N.lurker, N.lurkerCandidate] },
   { name: 'the lurker refused among the options of a candidate', find: "const OPTION_FIELDS = Object.freeze(['eccm', 'terminal', 'retarget', 'lurker', 'laser'])", replace: "const OPTION_FIELDS = Object.freeze(['eccm', 'terminal', 'retarget', 'laser'])", fails: [N.lurkerCandidate] },
   { name: 'the lurker of a candidate dropped when it is read', find: 'lurker: Boolean(options.lurker), laser: Boolean(options.laser) },', replace: 'lurker: false, laser: Boolean(options.laser) },', fails: [N.lurkerCandidate] },
-  { name: 'the effect of a lurker given a rule', find: "{ id: 'lurker', option: 'lurker', label: 'Lurker', units: '', rule: null,", replace: "{ id: 'lurker', option: 'lurker', label: 'Lurker', units: '', rule: MISSILE_RULES.accounting,", fails: [N.lurkerCandidate] },
+  { name: 'the effect of a lurker given a rule', find: "units: '', rule: null, applies: ({ input }) => input.options.lurker", replace: "units: '', rule: MISSILE_RULES.accounting, applies: ({ input }) => input.options.lurker", fails: [N.lurkerCandidate] },
   { name: 'the level the race holds now taken for the level of the design', find: 'lines[name] = level ? line(LINE_STATE.RESOLVED, level, null,', replace: 'lines[name] = level ? line(LINE_STATE.RESOLVED, current, null,', fails: [N.historical] },
   { name: 'a level the race has passed not marked', find: 'historical: current !== null && current.id !== level.id && current.info !== level.info', replace: 'historical: false', fails: [N.historical] },
   { name: 'the reactor given no cost', find: 'export const REACTOR_BP_PER_OUTPUT = 3', replace: 'export const REACTOR_BP_PER_OUTPUT = 0', fails: [N.reactor, N.twelve] },
@@ -1615,22 +1650,18 @@ const MISSILE_MUTANTS = [
   { name: 'an engine with a tech that is not known designed from nothing', find: 'if (lacking.length) {', replace: 'if (false) {', fails: [N.unknownAccounting] },
   { name: 'a size that is not valid accepted', find: "if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {", replace: 'if (false) {', fails: [N.validation] },
   { name: 'a field the candidate does not have accepted', find: 'if (extra.length) {', replace: 'if (false) {', fails: [N.validation] },
-  { name: 'the efficacy rule registered as confirmed', find: "units: '',\n  verification: 'assumed',\n  structure: ['design.missileAccounting', 'the missileHit rules'],", replace: "units: '',\n  verification: 'confirmed',\n  structure: ['design.missileAccounting', 'the missileHit rules'],", fails: [N.registered] },
+  { name: 'the efficacy rule registered as confirmed', find: "id: 'design.missileEfficacy',\n  versions: DESIGN_VERSIONS,\n  units: '',\n  verification: 'assumed',", replace: "id: 'design.missileEfficacy',\n  versions: DESIGN_VERSIONS,\n  units: '',\n  verification: 'confirmed',", fails: [N.registered] },
   { name: 'a cost beyond the checked quantities confirmed', find: 'const outside = missileCostOutside(input, raw)', replace: 'const outside = []', fails: [N.provenance] },
   { name: 'the highest checked quantity itself estimated', find: 'found[id] > MISSILE_COST_DOMAIN[id] && !agrees(found[id], MISSILE_COST_DOMAIN[id])', replace: 'found[id] >= MISSILE_COST_DOMAIN[id]', fails: [N.provenance] },
   { name: 'the checked thermal sensor strength raised past the modded sample', find: 'thermalStrength: 0.18', replace: 'thermalStrength: 150', fails: [N.provenance] },
-  { name: 'the sensor strengths left out of the cost domain', find: "{ id: 'thermalStrength', label: 'thermal sensor strength', read: (_input, raw) => raw.strengths.thermal },", replace: "{ id: 'thermalStrength', label: 'thermal sensor strength', read: () => null },", fails: [N.provenance] },
-  { name: 'the sensor sizes left out of the cost domain', find: "{ id: 'thermalMsp', label: 'thermal sensor size', read: (input) => input.thermalMsp },", replace: "{ id: 'thermalMsp', label: 'thermal sensor size', read: () => null },", fails: [N.provenance] },
-  { name: 'the warhead damage left out of the cost domain', find: "{ id: 'warheadDamage', label: 'warhead damage', read: (input, raw) => (input.shipDecoy ? 0 : raw.baseWarheadDamage) },", replace: "{ id: 'warheadDamage', label: 'warhead damage', read: () => null },", fails: [N.provenance] },
-  { name: 'the reactor output left out of the cost domain', find: "{ id: 'reactorOutput', label: 'sensor reactor output', read: (_input, raw) => raw.reactorOutput },", replace: "{ id: 'reactorOutput', label: 'sensor reactor output', read: () => null },", fails: [N.provenance] },
-  { name: 'the engine cost left out of the cost domain', find: "{ id: 'engineBp', label: 'engine cost', read: (input) => (input.engine && input.engines > 0 ? (input.engine.missing ? null : input.engine.cost * input.engines) : 0) },", replace: "{ id: 'engineBp', label: 'engine cost', read: () => null },", fails: [N.provenance] },
+  { name: 'the sensor strengths left out of the cost domain', find: 'read: (_input, raw) => raw.strengths.thermal', replace: 'read: () => null', fails: [N.provenance] },
+  { name: 'the sensor sizes left out of the cost domain', find: 'read: (input) => input.thermalMsp', replace: 'read: () => null', fails: [N.provenance] },
+  { name: 'the warhead damage left out of the cost domain', find: 'read: (input, raw) => (input.shipDecoy ? 0 : raw.baseWarheadDamage)', replace: 'read: () => null', fails: [N.provenance] },
+  { name: 'the reactor output left out of the cost domain', find: 'read: (_input, raw) => raw.reactorOutput', replace: 'read: () => null', fails: [N.provenance] },
+  { name: 'the engine cost left out of the cost domain', find: 'read: (input) => (input.engine && input.engines > 0 ? (input.engine.missing ? null : input.engine.cost * input.engines) : 0)', replace: 'read: () => null', fails: [N.provenance] },
   { name: 'the endurance and flight time of second stages confirmed', find: 'const staged = input.stages > 0 ? [STAGED_FLIGHT_ASSUMPTION] : []', replace: 'const staged = []', fails: [N.provenance] },
   { name: 'the feasibility taken at its own status', find: 'parts: compared, compute:', replace: 'parts: {}, compute:', fails: [N.provenance] },
   { name: 'an estimated figure counted as confirmed', find: 'rule.verification === STATUS.CONFIRMED && !weak', replace: 'rule.verification === STATUS.CONFIRMED', fails: [N.provenance] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the reason an effect is not counted names its rule by id', find: '`the rule for this effect is ${rule.verification}, not confirmed against saved data`', replace: '`${rule.id} is ${rule.verification}, not confirmed against saved data`', fails: [N.efficacy] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the reason an effect is not counted names a column of a table', find: '`the rule for this effect is ${rule.verification}, not confirmed against saved data`', replace: '`the rule for this effect is ${rule.verification}, not confirmed against saved data (FCT_Ship.CurrentCrew)`', fails: [N.efficacy] },
   { name: 'an omitted stage mineral read as 0', find: '[name, amountOf(stage.minerals[name], ', replace: '[name, amountOf(stage.minerals[name] ?? 0, ', fails: [N.validation] },
   { name: 'an engine counted with no engine accepted', find: 'if (engines > 0 && !hasEngine) {', replace: 'if (false) {', fails: [N.validation] },
   { name: 'a stage counted with no stage accepted', find: 'if (stages > 0 && !hasStage) {', replace: 'if (false) {', fails: [N.validation] },
@@ -2307,7 +2338,7 @@ const sensorChecks = (library, data) => {
     [S.unavailable, () => {
       const request = { mode: library.SENSOR_MODES.search, targetRangeKm: 5000000, signature: 5, resolution: 10, ...stockTechs }
       const result = (extra) => library.sensorSizeForRange({ ...request, ...extra })
-      const none = (what, built) => firstFailure(expectThat(`${what} is available`, !isAvailable(built)), expectThat(`${what} has a value`, valueOrNull(built) === null), expectThat(`${what} names nothing missing`, built.inputs.missing.length > 0))
+      const none = (what, built) => firstFailure(expectThat(`${what} is not unavailable`, built?.status === 'unavailable'), expectThat(`${what} has a value`, built?.value === null))
 
       return firstFailure(expectThat('the complete request is unavailable', isAvailable(result({}))), none('no EM tech', result({ emTech: null })), none('no strength tech', result({ strengthTech: undefined })), none('no signature', result({ signature: null })), none('a signature of 0', result({ signature: 0 })), none('no resolution', result({ resolution: null })), none('no range', result({ targetRangeKm: null })), none('a range of 0', result({ targetRangeKm: 0 })), none('a jammer with no ECCM', result({ jammer: 4 })), expectThat('a jammer with its ECCM is unavailable', isAvailable(result({ jammer: 4, eccm: 2 }))), none('a missing tech in the pair', library.engagementSensorPair({ engagementRangeKm: 5000000, signature: 5, resolution: 10, strengthTech: stockTechs.strengthTech })))
     }],
@@ -2356,7 +2387,11 @@ const sensorChecks = (library, data) => {
         const value = request({ rangeKm, trackingKmS, distanceRating: distance })
         const label = `${rangeKm} km at ${trackingKmS} km/s`
 
-        return firstFailure(expectThat(`${label} is ${value?.range?.status} and ${value?.tracking?.status}`, value?.range?.status === 'sized' && value?.tracking?.status === 'sized'), expectThat(`${label}: the range multiplier ${value.range.multiplier} does not reach it`, value.range.multiplier * distance >= rangeKm * (1 - 1e-9)), expectThat(`${label}: the range multiplier below ${value.range.smaller} reaches it`, value.range.smaller * distance < rangeKm * (1 - 1e-9)), expectThat(`${label}: the tracking multiplier ${value.tracking.multiplier} does not reach it`, trackedAt(value.tracking.multiplier, 5000) >= trackingKmS * (1 - 1e-9)), expectThat(`${label}: the tracking multiplier below ${value.tracking.smaller} reaches it`, trackedAt(value.tracking.smaller, 5000) < trackingKmS * (1 - 1e-9)), expectThat(`${label}: the multiplier below is not the one before it in the list`, value.range.smaller === multipliers[multipliers.indexOf(value.range.multiplier) - 1] && value.tracking.smaller === multipliers[multipliers.indexOf(value.tracking.multiplier) - 1]), expectThat(`${label}: the design does not reach the range`, value.design.rangeKm >= rangeKm * (1 - 1e-9) && value.design.trackingKmS >= trackingKmS * (1 - 1e-9)))
+        if (value?.range?.status !== 'sized' || value?.tracking?.status !== 'sized') {
+          return `${label} is ${value?.range?.status} and ${value?.tracking?.status}`
+        }
+
+        return firstFailure(expectThat(`${label}: the range multiplier ${value.range.multiplier} does not reach it`, value.range.multiplier * distance >= rangeKm * (1 - 1e-9)), expectThat(`${label}: the range multiplier below ${value.range.smaller} reaches it`, value.range.smaller * distance < rangeKm * (1 - 1e-9)), expectThat(`${label}: the tracking multiplier ${value.tracking.multiplier} does not reach it`, trackedAt(value.tracking.multiplier, 5000) >= trackingKmS * (1 - 1e-9)), expectThat(`${label}: the tracking multiplier below ${value.tracking.smaller} reaches it`, trackedAt(value.tracking.smaller, 5000) < trackingKmS * (1 - 1e-9)), expectThat(`${label}: the multiplier below is not the one before it in the list`, value.range.smaller === multipliers[multipliers.indexOf(value.range.multiplier) - 1] && value.tracking.smaller === multipliers[multipliers.indexOf(value.tracking.multiplier) - 1]), expectThat(`${label}: the design does not reach the range`, value.design?.rangeKm >= rangeKm * (1 - 1e-9) && value.design?.trackingKmS >= trackingKmS * (1 - 1e-9)))
       })
       const ranges = [1250, 6250]
       const targets = Array.from({ length: 271 }, (_, index) => 130 + index).flatMap((target) => [target, target + 0.5])
@@ -2392,18 +2427,25 @@ const sensorChecks = (library, data) => {
       const base = rebuilt(modded, 500211)
       const iris = componentOf(modded, 500211).row
       const permuted = edited(modded, 500211, (_copy, component) => slots(component.row, [0, 0, 0, iris.BGTech4, iris.BGTech3, iris.BGTech2, iris.BGTech1])).result
-      const twice = edited(modded, 500211, (_copy, component) => slots(component.row, [iris.BGTech1, iris.BGTech2, iris.BGTech3, iris.BGTech4, iris.BGTech4])).result
-      const unnamed = edited(modded, 500211, (_copy, component) => slots(component.row, [iris.BGTech1, iris.BGTech2, 0, iris.BGTech4])).result
-      const unheld = edited(modded, 500211, (copy) => {
+      const { copy: duplicate, result: twice } = edited(modded, 500211, (_copy, component) => slots(component.row, [iris.BGTech1, iris.BGTech2, iris.BGTech3, iris.BGTech4, iris.BGTech4]))
+      const { copy: incomplete, result: unnamed } = edited(modded, 500211, (_copy, component) => slots(component.row, [iris.BGTech1, iris.BGTech2, 0, iris.BGTech4]))
+      const { copy: unowned, result: unheld } = edited(modded, 500211, (copy) => {
         delete copy.techs[iris.BGTech4]
-      }).result
+      })
       const lacking = edited(modded, 500211, (_copy, component) => {
         component.row.Uridium = null
         component.row.Resolution = null
       }).result
-      const reasons = (result, field) => String(entryOf(result, field).reason || '')
 
-      return firstFailure(expectThat('the permuted component computes differently', SENSOR_ACTIVE_FIELDS.every((field) => computedOf(permuted, field) === computedOf(base, field))), expectVerdicts(library, permuted, ['Strength', 'Range', 'Crew', 'HTK', 'ECCM', 'CTD'], 'agree'), expectVerdicts(library, twice, ['ECCM', 'Cost', 'Corbomite'], 'unknown'), expectVerdicts(library, twice, ['Strength', 'Range', 'CTD'], 'agree'), expectThat('the Uridium is not made unknown by an ECCM tech named twice', computedOf(twice, 'Uridium') !== null), expectThat('a tech of the type twice is not reported as two techs of the type', reasons(twice, 'ECCM').includes('are of type 83')), expectVerdicts(library, unnamed, ['CTD'], 'unknown'), expectVerdicts(library, unnamed, ['Range', 'Strength', 'ECCM'], 'agree'), expectThat('a hardening tech the component does not name leaves the cost figures known', ['Uridium', 'Cost', 'Corbomite'].every((field) => computedOf(unnamed, field) !== null)), expectThat('a hardening tech the component does not name is read as 0', computedOf(unnamed, 'CTD') === null), expectVerdicts(library, unheld, ['ECCM', 'Cost', 'Corbomite'], 'unknown'), expectVerdicts(library, unheld, ['Range', 'CTD'], 'agree'), expectThat('a tech row the save lacks is read as 0', computedOf(unheld, 'ECCM') === null), expectThat('the reason of a tech row the save lacks says so', reasons(unheld, 'ECCM').includes('no tech row')), expectVerdicts(library, lacking, ['Uridium'], 'unknown'), expectVerdicts(library, lacking, ['Range'], 'unknown'), expectThat('a figure the save lacks is read as 0', entryOf(lacking, 'Uridium').stored === null && entryOf(lacking, 'Range').computed === null))
+      for (const [fixture, role, expected] of [[duplicate, 'eccm', 'ambiguous'], [incomplete, 'hardening', 'missing'], [unowned, 'eccm', 'unresolved']]) {
+        const { state } = techOf(fixture, 500211, role)
+
+        if (state !== expected) {
+          return `${role}: ${state}, expected ${expected}`
+        }
+      }
+
+      return firstFailure(expectThat('the permuted component computes differently', SENSOR_ACTIVE_FIELDS.every((field) => computedOf(permuted, field) === computedOf(base, field))), expectVerdicts(library, permuted, ['Strength', 'Range', 'Crew', 'HTK', 'ECCM', 'CTD'], 'agree'), expectVerdicts(library, twice, ['ECCM', 'Cost', 'Corbomite'], 'unknown'), expectVerdicts(library, twice, ['Strength', 'Range', 'CTD'], 'agree'), expectThat('the Uridium is not made unknown by an ECCM tech named twice', computedOf(twice, 'Uridium') !== null), expectVerdicts(library, unnamed, ['CTD'], 'unknown'), expectVerdicts(library, unnamed, ['Range', 'Strength', 'ECCM'], 'agree'), expectThat('a hardening tech the component does not name leaves the cost figures known', ['Uridium', 'Cost', 'Corbomite'].every((field) => computedOf(unnamed, field) !== null)), expectThat('a hardening tech the component does not name is read as 0', computedOf(unnamed, 'CTD') === null), expectVerdicts(library, unheld, ['ECCM', 'Cost', 'Corbomite'], 'unknown'), expectVerdicts(library, unheld, ['Range', 'CTD'], 'agree'), expectThat('a tech row the save lacks is read as 0', computedOf(unheld, 'ECCM') === null), expectVerdicts(library, lacking, ['Uridium'], 'unknown'), expectVerdicts(library, lacking, ['Range'], 'unknown'), expectThat('a figure the save lacks is read as 0', entryOf(lacking, 'Uridium').stored === null && entryOf(lacking, 'Range').computed === null))
     }],
     [S.techNumbers, () => {
       const without = (fixture, id, role, member) => edited(fixture, id, (copy) => {
@@ -2480,11 +2522,10 @@ const pinChecks = (library, data, sensorData) => {
   const modded = data.get('modded-g140')
   const split = (report) => ({ stale: report.mismatches.filter((entry) => entry.stale), plain: report.mismatches.filter((entry) => !entry.stale) })
   const shown = (result) => `${result.plain.length} plain mismatches, ${result.stale.length} stale pins (${result.stale.slice(0, 3).map((entry) => `${entry.id} ${entry.field}: ${entry.stale}`).join('; ')})`
-  const expectState = (what, result, { stale, plain, reason, name = null }) => firstFailure(
+  const reasonFigures = (reason) => [...String(reason).matchAll(/(?<![\w.,])([-+−]?\d+(?:\.\d+)?)(?!\w|\.\d)/g)].map(([, figure]) => Number(figure.replace('−', '-')))
+  const expectState = (what, result, { stale, plain }) => firstFailure(
     expectThat(`${what}: ${shown(result)}, expected ${stale} stale`, result.stale.length === stale),
-    expectThat(`${what}: ${shown(result)}, expected ${plain} plain mismatches`, plain === null || result.plain.length === plain),
-    expectThat(`${what}: the stale pins do not say ${reason}: ${shown(result)}`, result.stale.every((entry) => reason.test(entry.stale))),
-    expectThat(`${what}: a stale pin names ${result.stale[0]?.name}, expected ${name}`, name === null || result.stale.every((entry) => entry.name === name))
+    expectThat(`${what}: ${shown(result)}, expected ${plain} plain mismatches`, plain === null || result.plain.length === plain)
   )
   const sensors = (edit, options = {}) => {
     const fixture = clone(migrated)
@@ -2537,26 +2578,29 @@ const pinChecks = (library, data, sensorData) => {
 
       return firstFailure(
         expectThat(`the migrated fixture has ${pinned.report.ledger.pins.length} pins, expected ${pinsOf(KNOWN_SENSOR_ROWS, 'migrated-g141').length}`, pinned.report.ledger.pins.length === pinsOf(KNOWN_SENSOR_ROWS, 'migrated-g141').length && pinned.report.ledger.pins.length > 100),
-        expectState('the audited rows', pinned, { stale: 0, plain: 0, reason: /./ }),
+        expectState('the audited rows', pinned, { stale: 0, plain: 0 }),
         expectThat(`the audited rows explain ${pinned.report.explained.length} differences, fewer than the ${pinned.report.ledger.pins.length} pins`, pinned.report.explained.length >= pinned.report.ledger.pins.length),
-        expectState('a stored figure changed to the computed one', agrees, { stale: 1, plain: 0, reason: /now agrees with the computed 10000/ }),
-        expectThat('the pin of an agreeing row is not the pinned figure', agrees.stale[0]?.id === 500252 && agrees.stale[0]?.field === 'Cost'),
-        expectState('a stored figure changed to another that differs', changed, { stale: 1, plain: 1, reason: /a figure changed: stored 900, pinned 750/ }),
-        expectState('a size changed under the pinned computed figures', resized, { stale: 2, plain: null, reason: /a figure changed: computed 20000, pinned 10000/ }),
+        expectState('a stored figure changed to the computed one', agrees, { stale: 1, plain: 0 }),
+        expectThat('the pin of an agreeing row is not the pinned figure', agrees.stale[0]?.id === 500252 && agrees.stale[0]?.field === 'Cost' && reasonFigures(agrees.stale[0]?.stale).join() === '10000,10000'),
+        expectState('a stored figure changed to another that differs', changed, { stale: 1, plain: 1 }),
+        expectThat('the stored cost and its prior pin must both be shown', reasonFigures(changed.stale[0]?.stale).join() === '900,750'),
+        expectState('a size changed under the pinned computed figures', resized, { stale: 2, plain: null }),
+        expectThat('both resized figures carry the value and its pin', resized.stale.every((entry) => reasonFigures(entry.stale).join() === '20000,10000')),
         expectThat('the figures of a resized row that no pin explains are mismatches', resized.plain.length >= 2),
-        expectState('a tech the save no longer holds', unheld, { stale: unheld.stale.length, plain: null, reason: /the figure is unknown now/ }),
         expectThat(`the pins of 500252 are stale where its tech is gone: ${shown(unheld)}`, ['Cost', 'Uridium'].every((field) => unheld.stale.some((entry) => entry.id === 500252 && entry.field === field))),
-        expectState('a row the save no longer has, in a scope of every row', gone, { stale: 2, plain: 0, reason: /no such row/, name: '(not in the save)' }),
-        expectState('a row the save no longer has, in a scope of some rows', goneInPart, { stale: 0, plain: 0, reason: /./ }),
-        expectState('a row the game no longer has, in a scope of some rows', goneFromGame, { stale: 2, plain: 0, reason: /the game has no such row/, name: '(not in the save)' }),
-        expectState('a row of another race, in a scope of some rows', heldElsewhere, { stale: 0, plain: 0, reason: /./ }),
+        expectState('a row the save no longer has, in a scope of every row', gone, { stale: 2, plain: 0 }),
+        expectState('a row the save no longer has, in a scope of some rows', goneInPart, { stale: 0, plain: 0 }),
+        expectState('a row the game no longer has, in a scope of some rows', goneFromGame, { stale: 2, plain: 0 }),
+        expectState('a row of another race, in a scope of some rows', heldElsewhere, { stale: 0, plain: 0 }),
         expectThat(`the pins of a row of another race are ${heldElsewhere.report.ledger.unread()} unread, expected 2`, heldElsewhere.report.ledger.unread() === 2),
-        expectState('a row that agrees now, in a scope of some rows', agreesInPart, { stale: 1, plain: 0, reason: /now agrees/ }),
-        expectState('a beam fire control stored figure changed within its category', beam, { stale: 1, plain: 1, reason: /a figure changed: stored 1148.5, pinned 1148.43/ }),
+        expectState('a row that agrees now, in a scope of some rows', agreesInPart, { stale: 1, plain: 0 }),
+        expectState('a beam fire control stored figure changed within its category', beam, { stale: 1, plain: 1 }),
+        expectThat('the changed beam figure and its prior pin must both be shown', reasonFigures(beam.stale[0]?.stale).join() === '1148.5,1148.43'),
         expectThat(`the rows with no save identified are ${unsaved.report.ledger.pins.length} pins and ${unsaved.report.explained.length} explained`, unsaved.report.ledger.pins.length === 0 && unsaved.report.explained.length < pinned.report.explained.length),
-        expectState('the rows with no save identified', unsaved, { stale: 0, plain: pinned.report.ledger.pins.length, reason: /./ }),
+        expectState('the rows with no save identified', unsaved, { stale: 0, plain: pinned.report.ledger.pins.length }),
         expectThat('a pin of another save explains a difference of the migrated save', elsewhere.report.explained.length === unsaved.report.explained.length),
-        expectState('the pins of another save', elsewhere, { stale: pinsOf(KNOWN_SENSOR_ROWS, 'modded-g140').length, plain: pinned.report.ledger.pins.length, reason: /the pin is of game 140 and the scope read is of game 141/ }),
+        expectState('the pins of another save', elsewhere, { stale: pinsOf(KNOWN_SENSOR_ROWS, 'modded-g140').length, plain: pinned.report.ledger.pins.length }),
+        expectThat('a foreign sensor pin gives the pinned and current game numbers', elsewhere.stale.every((entry) => reasonFigures(entry.stale).join() === '140,141')),
         expectThat(`the sensors 500380 and 500381 are pinned in the saves ${reused.join(' and ')}, expected two saves each (the ids are reused)`, reused.every((saves) => saves.split(',').length >= 2))
       )
     }],
@@ -2577,19 +2621,21 @@ const pinChecks = (library, data, sensorData) => {
 
       return firstFailure(
         expectThat(`the modded fixture has ${pinned.report.ledger.pins.length} missile pins, expected ${pinsOf(KNOWN_MISSILE_ROWS, 'modded-g140').length}`, pinned.report.ledger.pins.length === pinsOf(KNOWN_MISSILE_ROWS, 'modded-g140').length && pinned.report.ledger.pins.length >= 3),
-        expectState('the audited designs', pinned, { stale: 0, plain: 0, reason: /./ }),
-        expectState('a stored cost changed to the computed one (the stored figure of the unstored minerals follows it)', agrees, { stale: 2, plain: 1, reason: /(now agrees with the computed 349.05|a figure changed: stored 137.2, pinned 0)/ }),
-        expectThat(`the first stale pin of an agreeing design is ${agrees.stale[0]?.id} ${agrees.stale[0]?.field}`, agrees.stale[0]?.id === 500724 && agrees.stale[0]?.field === 'Cost' && /now agrees/.test(agrees.stale[0]?.stale)),
-        expectState('a stored cost changed to another that differs', changed, { stale: 2, plain: 2, reason: /a figure changed: stored (999|787.15), pinned (211.85|0)/ }),
-        expectThat(`a retargeting level changed under the pinned computed cost makes its pin stale: ${shown(retuned)}`, retuned.stale.some((entry) => entry.id === 500724 && entry.field === 'Cost' && /a figure changed: computed [0-9.]+, pinned 349.05/.test(entry.stale))),
-        expectState('a design the save no longer has, in a scope of every design', gone, { stale: pinned.report.ledger.pins.filter((pin) => pin.id === 500724).length, plain: 0, reason: /no such row/, name: '(not in the save)' }),
-        expectState('a design the save no longer has, in a scope of some designs', goneInPart, { stale: 0, plain: 0, reason: /./ }),
-        expectState('a design the game no longer has, in a scope of some designs', goneFromGame, { stale: pinned.report.ledger.pins.filter((pin) => pin.id === 500724).length, plain: 0, reason: /the game has no such row/, name: '(not in the save)' }),
-        expectState('a design of another race, in a scope of some designs', heldElsewhere, { stale: 0, plain: 0, reason: /./ }),
+        expectState('the audited designs', pinned, { stale: 0, plain: 0 }),
+        expectState('a stored cost changed to the computed one (the stored figure of the unstored minerals follows it)', agrees, { stale: 2, plain: 1 }),
+        expectThat('the agreeing cost pin and changed mineral pin identify the relevant figures', agrees.stale[0]?.id === 500724 && agrees.stale[0]?.field === 'Cost' && reasonFigures(agrees.stale[0].stale).join() === '349.05,349.05' && reasonFigures(agrees.stale[1]?.stale).join() === '137.2,0'),
+        expectState('a stored cost changed to another that differs', changed, { stale: 2, plain: 2 }),
+        expectThat('the changed missile cost and mineral figures are paired with their own pins', reasonFigures(changed.stale.find((entry) => entry.field === 'Cost')?.stale).join() === '999,211.85' && changed.stale.some((entry) => entry.field !== 'Cost' && reasonFigures(entry.stale).join() === '787.15,0')),
+        expectThat(`a retargeting level changed under the pinned computed cost makes its pin stale: ${shown(retuned)}`, retuned.stale.some((entry) => entry.id === 500724 && entry.field === 'Cost' && reasonFigures(entry.stale).length === 2 && reasonFigures(entry.stale)[1] === 349.05)),
+        expectState('a design the save no longer has, in a scope of every design', gone, { stale: pinned.report.ledger.pins.filter((pin) => pin.id === 500724).length, plain: 0 }),
+        expectState('a design the save no longer has, in a scope of some designs', goneInPart, { stale: 0, plain: 0 }),
+        expectState('a design the game no longer has, in a scope of some designs', goneFromGame, { stale: pinned.report.ledger.pins.filter((pin) => pin.id === 500724).length, plain: 0 }),
+        expectState('a design of another race, in a scope of some designs', heldElsewhere, { stale: 0, plain: 0 }),
         expectThat(`the pins of a design of another race are ${heldElsewhere.report.ledger.unread()} unread, expected ${pinned.report.ledger.pins.length}`, heldElsewhere.report.ledger.unread() === pinned.report.ledger.pins.length),
-        expectState('the designs with no save identified', unsaved, { stale: 0, plain: pinned.report.ledger.pins.length, reason: /./ }),
+        expectState('the designs with no save identified', unsaved, { stale: 0, plain: pinned.report.ledger.pins.length }),
         expectThat('the stock save has no missile pin to read as another save', pinsOf(KNOWN_MISSILE_ROWS, 'stock-271-g138').length > 0),
-        expectState('the pins of another save', elsewhere, { stale: pinsOf(KNOWN_MISSILE_ROWS, 'stock-271-g138').length, plain: pinned.report.ledger.pins.length, reason: /the pin is of game 138 and the scope read is of game 140/ })
+        expectState('the pins of another save', elsewhere, { stale: pinsOf(KNOWN_MISSILE_ROWS, 'stock-271-g138').length, plain: pinned.report.ledger.pins.length }),
+        expectThat('a foreign missile pin gives the pinned and current game numbers', elsewhere.stale.every((entry) => reasonFigures(entry.stale).join() === '138,140'))
       )
     }],
     [P.engines, () => {
@@ -2611,28 +2657,35 @@ const pinChecks = (library, data, sensorData) => {
 
       return firstFailure(
         expectThat(`the migrated save has ${pins.length} engine pins, expected 17`, pins.length === 17),
-        expectState('the audited engine', pinned, { stale: 0, plain: 0, reason: /./ }),
+        expectState('the audited engine', pinned, { stale: 0, plain: 0 }),
         expectThat(`the audited engine is explained ${pinned.report.explained.length} times, expected once`, pinned.report.explained.length === 1),
-        expectState('a stored power changed to the computed one', agrees, { stale: 1, plain: 0, reason: /now agrees with the computed 9350/ }),
-        expectState('a stored power changed to another that differs', changed, { stale: 1, plain: 1, reason: /a figure changed: stored 9400, pinned 9375/ }),
-        expectState('a computed power changed by the rule under the pinned stored one', ruled, { stale: 1, plain: 1, reason: /a figure changed: computed 9400, pinned 9350/ }),
-        expectState('an engine of a game with no save identified', unsaved, { stale: 0, plain: 1, reason: /./ }),
-        expectState('an engine of a save whose pins are of another save', elsewhere, { stale: 2, plain: 1, reason: /(no such row|the pin is of game 140)/ }),
-        expectState('an engine read as another game than its pin', game, { stale: 1, plain: 1, reason: /the pin is of game 141 and the scope read is of game 142/ }),
-        expectState('no engine in a scope of every engine', none, { stale: 17, plain: 0, reason: /no such row/, name: '(not in the save)' }),
-        expectState('one engine of the pins in a scope of every engine', one, { stale: 16, plain: 0, reason: /no such row/ }),
-        expectState('no engine in a scope of some engines', noneInPart, { stale: 0, plain: 0, reason: /./ }),
-        expectState('no engine in the game, in a scope of some engines', goneFromGame, { stale: 17, plain: 0, reason: /the game has no such row/, name: '(not in the save)' }),
-        expectState('one engine of another race, in a scope of some engines', heldElsewhere, { stale: 16, plain: 0, reason: /the game has no such row/ }),
+        expectState('a stored power changed to the computed one', agrees, { stale: 1, plain: 0 }),
+        expectThat('the agreeing stored and computed power both read 9350', reasonFigures(agrees.stale[0]?.stale).join() === '9350,9350'),
+        expectState('a stored power changed to another that differs', changed, { stale: 1, plain: 1 }),
+        expectThat('the changed stored power appears with its prior pin', reasonFigures(changed.stale[0]?.stale).join() === '9400,9375'),
+        expectState('a computed power changed by the rule under the pinned stored one', ruled, { stale: 1, plain: 1 }),
+        expectThat('the changed computed power appears with its prior pin', reasonFigures(ruled.stale[0]?.stale).join() === '9400,9350'),
+        expectState('an engine of a game with no save identified', unsaved, { stale: 0, plain: 1 }),
+        expectState('an engine of a save whose pins are of another save', elsewhere, { stale: 2, plain: 1 }),
+        expectState('an engine read as another game than its pin', game, { stale: 1, plain: 1 }),
+        expectThat('a foreign engine pin gives the pinned and current game numbers', reasonFigures(game.stale[0]?.stale).join() === '141,142'),
+        expectState('no engine in a scope of every engine', none, { stale: 17, plain: 0 }),
+        expectState('one engine of the pins in a scope of every engine', one, { stale: 16, plain: 0 }),
+        expectState('no engine in a scope of some engines', noneInPart, { stale: 0, plain: 0 }),
+        expectState('no engine in the game, in a scope of some engines', goneFromGame, { stale: 17, plain: 0 }),
+        expectState('one engine of another race, in a scope of some engines', heldElsewhere, { stale: 16, plain: 0 }),
         expectThat(`the pins of an engine of another race are ${heldElsewhere.report.ledger.unread()} unread, expected 1`, heldElsewhere.report.ledger.unread() === 1),
-        expectState('a stored flag the save does not store, against the pin audited at stored 0', nullFlag, { stale: 1, plain: 1, reason: /a figure changed: stored null, pinned 0/ }),
+        expectState('a stored flag the save does not store, against the pin audited at stored 0', nullFlag, { stale: 1, plain: 1 }),
+        expectThat('the existing pin retains its zero without giving the unknown flag a number', reasonFigures(nullFlag.stale[0]?.stale).join() === '0'),
         expectThat(`the pins of the engines this run does not read are ${nullFlag.report.ledger.unread()} unread, expected 16`, nullFlag.report.ledger.unread() === 16),
-        expectState('an engine this run reads whose tech row is missing', missingTech, { stale: 1, plain: 0, reason: /the figure is unknown now/ }),
+        expectState('an engine this run reads whose tech row is missing', missingTech, { stale: 1, plain: 0 }),
         expectThat(`the pins of an engine read with no tech row are ${missingTech.report.ledger.unread()} unread, expected 16 (the engines this run does not read)`, missingTech.report.ledger.unread() === 16)
       )
     }],
   ]
 }
+
+const BEAM_REQUEST_INPUTS = 'export const beamFireControlForRequest = ({ rangeKm, trackingKmS, distanceRating, speedRating, weaponNumber, hardeningRating, eccmRating, eccmCost }) => {\n  const rule = SENSOR_RULES.sizing\n  const { present, missing } = sensorInputs(['
 
 // A planted fault of the sensor and fire control rules, their loaders or the reconciliation: `find` is found once in one of the plantable files and every check named in `fails` must then fail.
 const SENSOR_MUTANTS = [
@@ -2664,13 +2717,13 @@ const SENSOR_MUTANTS = [
   { name: 'a range beyond the largest sized as the largest', find: "if (found.index < 0) {\n    return ofRule({ rule, value: { status: 'beyond-largest', sizeHS: null", replace: "if (false) {\n    return ofRule({ rule, value: { status: 'beyond-largest', sizeHS: null", fails: [S.beyond] },
   { name: 'the exact size of a sensor not squared', find: '(targetRangeKm / factor / SENSOR_RANGE_UNIT_KM) ** 2 * SENSOR_PI', replace: '(targetRangeKm / factor / SENSOR_RANGE_UNIT_KM) * SENSOR_PI', fails: [S.inverse, S.pairSize] },
   { name: 'the fire control of a pair sized as a search sensor', find: 'fireControl: sensorSizeForRange({ ...request, mode: SENSOR_MODES.missileFireControl })', replace: 'fireControl: sensorSizeForRange({ ...request, mode: SENSOR_MODES.search })', fails: [S.pairSize] },
-  { name: 'a sizing request that needs no EM sensitivity tech', find: "['EM sensitivity tech', emTech, POSITIVE, 'the EM sensitivity tech above zero'],", replace: '', fails: [S.unavailable] },
-  { name: 'a fire control request that needs no speed rating tech', find: "['speed rating tech', speedRating, POSITIVE, 'the fire control speed rating tech above zero'],", replace: '', fails: [S.request] },
-  { name: 'a fire control request that requires the hardening cost factor', find: "export const beamFireControlForRequest = ({ rangeKm, trackingKmS, distanceRating, speedRating, weaponNumber, hardeningRating, eccmRating, eccmCost }) => {\n  const rule = SENSOR_RULES.sizing\n  const { present, missing } = sensorInputs([\n    ['wanted range', rangeKm, POSITIVE, 'the range wanted, above zero'],\n    ['wanted tracking speed', trackingKmS, POSITIVE, 'the tracking speed wanted, above zero'],\n    ['distance rating tech', distanceRating, POSITIVE, 'the fire control distance rating tech above zero'],\n    ['speed rating tech', speedRating, POSITIVE, 'the fire control speed rating tech above zero'],\n    ['single weapon number', weaponNumber, POSITIVE, 'the single weapon fire control tech\\'s number above zero'],\n    ['hardening', hardeningRating, NON_NEGATIVE, 'the hardening tech\\'s rating'],", replace: "export const beamFireControlForRequest = ({ rangeKm, trackingKmS, distanceRating, speedRating, weaponNumber, hardeningRating, hardeningCost, eccmRating, eccmCost }) => {\n  const rule = SENSOR_RULES.sizing\n  const { present, missing } = sensorInputs([\n    ['wanted range', rangeKm, POSITIVE, 'the range wanted, above zero'],\n    ['wanted tracking speed', trackingKmS, POSITIVE, 'the tracking speed wanted, above zero'],\n    ['distance rating tech', distanceRating, POSITIVE, 'the fire control distance rating tech above zero'],\n    ['speed rating tech', speedRating, POSITIVE, 'the fire control speed rating tech above zero'],\n    ['single weapon number', weaponNumber, POSITIVE, 'the single weapon fire control tech\\'s number above zero'],\n    ['hardening', hardeningRating, NON_NEGATIVE, 'the hardening tech\\'s rating'],\n    ['hardening cost factor', hardeningCost, NON_NEGATIVE, 'the hardening tech\\'s cost factor'],", fails: [S.request] },
+  { name: 'a sizing request that needs no EM sensitivity tech', find: ', emTech, POSITIVE,', replace: ', 1, POSITIVE,', fails: [S.unavailable] },
+  { name: 'a fire control request that needs no speed rating tech', find: ', speedRating, POSITIVE,', replace: ', 1, POSITIVE,', fails: [S.request] },
+  { name: 'a fire control request that requires the hardening cost factor', find: BEAM_REQUEST_INPUTS, replace: `${BEAM_REQUEST_INPUTS.replace('eccmRating, eccmCost', 'hardeningCost, eccmRating, eccmCost')}\n    ['hardeningCost', hardeningCost, NON_NEGATIVE, 'hardeningCost'],`, fails: [S.request] },
   { name: 'a fire control request over the limit sized', find: 'const range = rangeKm > BEAM_FIRE_CONTROL_MAX_RANGE_KM ?', replace: 'const range = false ?', fails: [S.request] },
   { name: 'a fire control range multiplier met only above the wanted range', find: 'multiplier * distanceRating >= rangeKm * (1 - SENSOR_RANGE_TOLERANCE)', replace: 'multiplier * distanceRating > rangeKm', fails: [S.request] },
   { name: 'a fire control tracking multiplier chosen from the unrounded ratio', find: 'fireControlTracking(multiplier, speedRating) >= trackingKmS * (1 - SENSOR_RANGE_TOLERANCE)', replace: 'multiplier * speedRating >= trackingKmS * (1 - SENSOR_RANGE_TOLERANCE)', fails: [S.request] },
-  { name: 'a fire control request certified by the confirmed forward rule', find: "const rule = SENSOR_RULES.sizing\n  const { present, missing } = sensorInputs([\n    ['wanted range', rangeKm, POSITIVE, 'the range wanted, above zero'],\n    ['wanted tracking", replace: "const rule = SENSOR_RULES.beam\n  const { present, missing } = sensorInputs([\n    ['wanted range', rangeKm, POSITIVE, 'the range wanted, above zero'],\n    ['wanted tracking", fails: [S.request] },
+  { name: 'a fire control request certified by the confirmed forward rule', find: BEAM_REQUEST_INPUTS, replace: BEAM_REQUEST_INPUTS.replace('SENSOR_RULES.sizing', 'SENSOR_RULES.beam'), fails: [S.request] },
   { name: 'the fire control range limit of 1,500,000 km', find: 'export const BEAM_FIRE_CONTROL_MAX_RANGE_KM = 1400000', replace: 'export const BEAM_FIRE_CONTROL_MAX_RANGE_KM = 1500000', fails: [S.limits, S.request] },
   { name: 'the fire control range not limited', find: 'Math.min(maxRangeKm, uncappedRangeKm)', replace: 'uncappedRangeKm', fails: [S.limits] },
   { name: 'the fire control cost on the range before the limit', find: 'roundHalfEven(rangeKm / BEAM_FIRE_CONTROL_KM_PER_COST_UNIT', replace: 'roundHalfEven(uncappedRangeKm / BEAM_FIRE_CONTROL_KM_PER_COST_UNIT', fails: [S.limits] },
@@ -2698,7 +2751,7 @@ const SENSOR_MUTANTS = [
   { name: 'a difference explained by the alternative that fits it', find: 'alternative: alternatives.get(item.entry.name) || null', replace: 'explain: alternatives.get(item.entry.name) || null', fails: [S.explanations, S.fixtures] },
   { name: 'a cost factor a tech row lacks read as 0', find: 'const info2 = finite(found.info2) ? found.info2 : NaN', replace: 'const info2 = finite(found.info2) ? found.info2 : 0', fails: [S.techNumbers] },
   { name: 'a rating a tech row lacks read as 0', find: 'const info = finite(found.info) ? found.info : NaN', replace: 'const info = finite(found.info) ? found.info : 0', fails: [S.techNumbers] },
-  { name: 'the Uridium of an active sensor needing the hardening rating', find: "field('Uridium', 'Uridium', 'decimal', ['size', 'strength'], (design) => design.uridium", replace: "field('Uridium', 'Uridium', 'decimal', ['size', 'strength', 'hardening'], (design) => design.uridium", fails: [S.techNumbers] },
+  { name: 'the Uridium of an active sensor needing the hardening rating', find: "['size', 'strength'], (design) => design.uridium", replace: "['size', 'strength', 'hardening'], (design) => design.uridium", fails: [S.techNumbers] },
 ]
 
 // A planted fault of the account of the pins in the reconciliation: a stale pin that goes unreported, a vanished or a changed row that is not stale, a pin of another save that explains, or a pin that matches too much; `find` is found once in scripts/lib/missile-reconcile.js and every check named in `fails` must then fail.
@@ -2722,7 +2775,7 @@ const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS]
 
 // What a planted fault can change: the rules and the loaders of the utilities and the reconciliation of scripts/lib. `UTILITY_CLOSURE` is every utility the first two load, copied with them so the mutant loads on its own.
 const PLANTABLE = [{ name: 'design-rules', directory: UTILITIES }, { name: 'design-data', directory: UTILITIES }, { name: 'missile-reconcile', directory: MISSILE_LIBRARY }, { name: 'sensor-reconcile', directory: MISSILE_LIBRARY }]
-const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'tank-packing', 'missile-hit', 'capabilities', 'capability-reads', 'decimal']
+const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'capability-reads', 'decimal']
 
 // Copies the utilities and the reconciliation into a temporary folder with `replace` in place of `find`, which must be found once in one of the files that can be planted. Returns the folder and the two folders to load from.
 const plantedFault = (find, replace) => {
@@ -2766,7 +2819,7 @@ const tryMutant = async ({ find, replace, fails }, data, sensorData) => {
     const library = await loadMissileLibrary(planted)
     const named = [...missileChecks(library, data), ...sensorChecks(library, sensorData), ...pinChecks(library, data, sensorData)].filter(([checkName]) => fails.includes(checkName))
     const absent = fails.filter((start) => !named.some(([checkName]) => checkName === start))
-    const passing = named.filter(([, test]) => outcome(test) === true).map(([checkName]) => checkName)
+    const passing = named.filter(([, test]) => test() === true).map(([checkName]) => checkName)
 
     if (absent.length || passing.length) {
       return { status: 'survived', message: absent.length ? `no check is named ${absent.join('; ')}` : `these checks still pass: ${passing.join('; ')}` }

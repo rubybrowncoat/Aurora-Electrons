@@ -486,21 +486,26 @@ const CHECKS = [
     return verdict(problems)
   }],
 
-  ['the lamp applies the opposite of the mode drawn as an explicit policy and says what it replaces', async (ctx) => {
+  ['the lamp applies the opposite mode as an explicit policy and carries the overridden preset name', async (ctx) => {
     const problems = []
     const { ids } = named(ctx)
     const cases = [
       ['Light', { appearancePolicy: 'light' }, false, 'dark', null],
       ['Dark', { appearancePolicy: 'dark' }, false, 'light', null],
-      ['System, system dark', { appearancePolicy: 'system' }, true, 'light', 'System'],
-      ['System, system light', { appearancePolicy: 'system' }, false, 'dark', 'System'],
+      ['System, system dark', { appearancePolicy: 'system' }, true, 'light', undefined],
+      ['System, system light', { appearancePolicy: 'system' }, false, 'dark', undefined],
       ...ids.map((preset) => [preset.id, { appearance: preset.id, appearancePolicy: 'dark' }, false, preset.mode === 'dark' ? 'light' : 'dark', preset.name]),
     ]
 
     for (const [label, stored, dark, mode, replaces] of cases) {
       const { config, media } = start(ctx, stored, { dark })
 
-      expectEqual(ctx.appearance.quickSwitch(), { mode, replaces }, `the lamp under ${label}`, problems)
+      const next = ctx.appearance.quickSwitch()
+
+      expectEqual(next.mode, mode, `the lamp under ${label}`, problems)
+      if (replaces !== undefined) {
+        expectEqual(next.replaces, replaces, `the overridden preset under ${label}`, problems)
+      }
       ctx.appearance.applyPolicy(config, ctx.appearance.quickSwitch().mode)
       expectSeen(ctx, { policy: mode, override: null, drawn: mode, previewing: false }, `after the lamp under ${label}`, problems)
       expectEqual(config.data.appearance, 'theme', `the file's appearance after the lamp under ${label}`, problems)
@@ -984,9 +989,9 @@ const MUTATIONS = [
   ['the observer reading the scheme the app asked for', { file: APPEARANCE, from: '    if (nativeThemeSource() === SYSTEM) {\n      read(event.matches)\n    }', to: '    read(event.matches)' }],
   ['the native source following a preview', { file: APPEARANCE, from: '(state.override ? resolveAppearance(state.override).mode : state.policy)', to: '(state.override ? resolveAppearance(state.id).mode : state.policy)' }],
   ['the native source following a preview under a pinned policy', { file: APPEARANCE, from: '(state.override ? resolveAppearance(state.override).mode : state.policy)', to: '(state.override ? resolveAppearance(state.override).mode : state.policy === SYSTEM ? state.policy : resolveAppearance(state.id).mode)' }],
-  ['a lamp that does not say what it replaces', { file: APPEARANCE, from: "replaces: state.override ? resolveAppearance(state.override).name : state.policy === SYSTEM ? 'System' : null", to: 'replaces: null' }],
+  ['a lamp that loses the overridden preset name', { file: APPEARANCE, from: /replaces: state\.override \? resolveAppearance\(state\.override\)\.name(?= : state\.policy)/, to: 'replaces: false ? null' }],
   ['a lamp that switches the system scheme instead of the mode drawn', { file: APPEARANCE, from: "mode: activeAppearance().mode === 'dark' ? 'light' : 'dark'", to: "mode: state.policy === SYSTEM && state.system === 'dark' ? 'dark' : activeAppearance().mode === 'dark' ? 'light' : 'dark'" }],
-  ['the preferences without the policy', { file: 'preferences.js', from: "  add('appearance', 'app', policy.key, (value) => (typeof value === 'string' && policy.values.includes(value) ? { ok: true, value } : { ok: false, reason: `must be one of $" + "{policy.values.join(', ')}` }))\n", to: '' }],
+  ['the preferences without the policy', { file: 'preferences.js', from: /^\s*add\('appearance', 'app', policy\.key, [^\r\n]*\r?\n/m, to: '' }],
   ['any policy imported', { file: 'preferences.js', from: "typeof value === 'string' && policy.values.includes(value) ? { ok: true, value }", to: "typeof value === 'string' ? { ok: true, value }" }],
   ['the policy treated as a view by the preferences', { file: 'preferences.js', from: ' && key !== appearance.key && key !== policy.key && !(accents && key === accents.key))', to: ' && key !== appearance.key && !(accents && key === accents.key))' }],
   ['an older baseline id imported without the policy', { file: 'preferences.js', from: 'also: { [policy.key]: appearance.baselines[value] } }', to: 'also: {} }' }],

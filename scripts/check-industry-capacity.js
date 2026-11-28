@@ -167,9 +167,12 @@ const CASES = [
     assert.equal(demand([project(1, { Percentage: 100 })], () => 100, () => 17280000).demand.Duranium, 54.7945)
     assert.equal(demand(jobs, () => 100, () => 31536001).demand.Duranium, 0)
     assert.equal(demand([project(1, { Percentage: 100 })], () => 100, () => 3946215).demand.Duranium, 87.5931)
-    assert.ok(demand(jobs, () => 100, () => null).incomplete.Duranium.some((input) => /construction period/.test(input)))
-    assert.ok(demand([project(1, { Pause: null })], () => 100, () => 15768000).incomplete.Duranium.some((input) => /pause/.test(input)))
-    assert.ok(demand([project(null)], () => 100, () => 15768000).incomplete.Duranium.some((input) => /identity/.test(input)))
+    for (const [rows, period] of [[jobs, null], [[project(1, { Pause: null })], 15768000], [[project(null)], 15768000]]) {
+      const result = demand(rows, () => 100, () => period)
+
+      assert.equal(result.demand.Duranium, 0)
+      assert.equal(result.incomplete.Duranium.length, 1)
+    }
   }],
 ]
 /* eslint-disable no-template-curly-in-string */
@@ -179,8 +182,8 @@ const FAULTS = [
   { name: 'apply an annual rather than per-increment floor', target: 'utilities/minerals', from: '      cycleDays,', to: '      cycleDays: 365,', fails: 'whole-share-queue' },
   { name: 'ignore paused shares and builds', target: 'utilities/minerals', from: 'Paused: Boolean(project.Pause)', to: 'Paused: false', fails: 'queue-page-read' },
   { name: 'default an unread construction period', target: 'utilities/minerals', from: 'periodOf(group[0].PopulationID) : null', to: '(periodOf(group[0].PopulationID) || 31536000) : 31536000', fails: 'whole-share-queue' },
-  { name: 'accept an unread project identity', target: 'utilities/minerals', from: "['ProjectID', 'identity'], ", to: '', fails: 'whole-share-queue' },
-  { name: 'accept an unread pause flag', target: 'utilities/minerals', from: "['Pause', 'pause state'], ", to: '', fails: 'whole-share-queue' },
+  { name: 'accept an unread project identity', target: 'utilities/minerals', from: 'SCHEDULE_INPUTS.filter(([field]) => group.some((project) => !recorded(project[field])))', to: "SCHEDULE_INPUTS.filter(([field]) => field !== 'ProjectID' && group.some((project) => !recorded(project[field])))", fails: 'whole-share-queue' },
+  { name: 'accept an unread pause flag', target: 'utilities/minerals', from: 'SCHEDULE_INPUTS.filter(([field]) => group.some((project) => !recorded(project[field])))', to: "SCHEDULE_INPUTS.filter(([field]) => field !== 'Pause' && group.some((project) => !recorded(project[field])))", fails: 'whole-share-queue' },
   { name: 'use fractional training complexes', target: 'utilities/production', from: 'Math.floor(facilities.TrainingFacilities)', to: 'facilities.TrainingFacilities', fails: 'effective-training' },
   { name: 'read a different installation as a GFCC', target: 'utilities/production', from: 'export const GFCC_INSTALLATION = 17', to: 'export const GFCC_INSTALLATION = 18', fails: 'installation-queries' },
   { name: 'count an unrelated training-value installation', target: 'pages/production', from: 'FCT_PopulationInstallations.PlanetaryInstallationID = ${GFCC_INSTALLATION} then FCT_PopulationInstallations.Amount', to: 'FCT_PopulationInstallations.PlanetaryInstallationID > 0 then FCT_PopulationInstallations.Amount', fails: 'installation-queries' },

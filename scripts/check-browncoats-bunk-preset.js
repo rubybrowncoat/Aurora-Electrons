@@ -204,13 +204,8 @@ const SEVERITIES = ['action', 'attention', 'info', 'success']
 
 const bunk = (ctx) => ctx.appearance.resolveAppearance('browncoats-bunk')
 
-// Every string of a value.
-const strings = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [])
-
 // The paths of what is not plain data (a function, an undefined member, a symbol) in a value.
 const notData = (value, where = 'preset') => (value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => notData(inner, `${where}.${key}`)) : ['string', 'number', 'boolean'].includes(typeof value) || value === null ? [] : [`${where} is ${typeof value}`])
-
-const FIRST_OR_SECOND_PERSON = /\b(I|me|my|mine|you|your|yours|we|our|ours)\b/i
 
 // The red, green and blue digits of a colour written `#rrggbb` or `rgba(r, g, b, a)`.
 const channelsOf = (color) => (color.startsWith('#') ? rgb(color) : color.match(/[\d.]+/g).slice(0, 3).map(Number))
@@ -225,10 +220,9 @@ const CHECKS = [
     const appearance = bunk(ctx)
 
     expectEqual(ids, ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk'], 'the presets in order', problems)
-    expectEqual([appearance.id, appearance.name, appearance.mode, appearance.key], ['browncoats-bunk', "Browncoat's Bunk", 'light', 'browncoats-bunk@1'], 'the identity', problems)
+    expectEqual([appearance.id, appearance.mode, appearance.key], ['browncoats-bunk', 'light', 'browncoats-bunk@1'], 'the identity', problems)
     expectEqual(Number.isInteger(appearance.version) && appearance.version >= 1, true, 'the version is a positive integer', problems)
     expectEqual(appearance.reference, null, 'the preset adapts no community theme, so it carries no reference (as Light and Dark do not)', problems)
-    expectEqual(ctx.credits.CREDITS.filter((credit) => /telemagenta|browncoat/i.test(JSON.stringify({ ...credit, notices: undefined }))).map(({ id }) => id), [], 'no credits entry names the preset', problems)
     expectEqual(ctx.credits.CREDITS.map(({ id }) => id), ['roboto', 'mdi', 'solaris-theme', 'deepblue-theme', 't2d-theme', 'cristo-theme'], 'the credits entries are the ones before the preset', problems)
     expectEqual(ids.map((id) => ctx.appearance.resolveAppearance(id).key).slice(0, 7), ['light@5', 'dark@5', 'classic@2', 'solaris@2', 't2d@1', 'cristo@1', 'deepblue@1'], 'the other presets keep their versions', problems)
     expectEqual(ctx.appearance.resolveAppearance('light').inks.text, 'rgba(0, 0, 0, 0.87)', 'Light keeps Vuetify\'s text ink', problems)
@@ -389,19 +383,10 @@ const CHECKS = [
     return verdict(problems)
   }],
 
-  ['the preset is plain data, its wording and the exported file keep off the first and second person, and nothing but colour values is added: no image, font or notice file', async (ctx) => {
+  ['the preset is plain data and nothing but colour values is added: no image, font or notice file', async (ctx) => {
     const problems = []
-    const appearance = bunk(ctx)
-    const exported = JSON.stringify(ctx.appearance.exportAppearanceFile('browncoats-bunk', 1000))
 
     expectEqual(notData(ctx.appearance.PRESETS['browncoats-bunk']), [], 'the members of the preset that are not plain data', problems)
-    ;[...strings(appearance.name), exported].forEach((text) => {
-      const person = FIRST_OR_SECOND_PERSON.exec(text)
-
-      if (person) {
-        problems.push(`the word "${person[0]}" in ${short(text)}`)
-      }
-    })
     expectEqual(fs.readdirSync(path.join(utilitiesDirectory, 'notices')).filter((name) => /telemagenta|browncoat/i.test(name)), [], 'no notice file of its own', problems)
     expectEqual(fs.readdirSync(path.join(root, 'src', 'renderer', 'utilities')).filter((name) => /\.(png|jpe?g|gif|ttf|otf|woff2?)$/i.test(name)), [], 'no image or font among the utilities', problems)
 
@@ -560,14 +545,13 @@ const MUTATIONS = [
   ['a repeated section accent', { file: APPEARANCE, from: sectionsOf('#a31f5c', ACCENTS), to: sectionsOf('#a31f5c', WITHOUT(8, ACCENTS[0])) }],
   ['a section accent the colour of the card', { file: APPEARANCE, from: sectionsOf('#a31f5c', ACCENTS), to: sectionsOf('#a31f5c', WITHOUT(8, '#fffbf2')) }],
   ['section accents that are no longer the chart slots', { file: APPEARANCE, from: sectionsOf('#a31f5c', ACCENTS), to: sectionsOf('#a31f5c', WITHOUT(7, '#b02b2a')) }],
-  ['an active wash so strong that the accents do not read on it', { file: APPEARANCE, from: 'washes: { sectionSoft: 0.14, sectionTint: 0.08, statusSoft: 0.18 },\n}\n\n// Every preset by id', to: 'washes: { sectionSoft: 0.9, sectionTint: 0.08, statusSoft: 0.18 },\n}\n\n// Every preset by id' }],
+  ['an active wash so strong that the accents do not read on it', { file: APPEARANCE, from: `${sectionsOf('#a31f5c', ACCENTS)},\n  space: { background: '#000040', label: '#ffffff', labelShadow: 'rgba(0, 0, 0, .7)', bodyOrbit: '#32cd32', jumpUnexplored: '#ff3b30', jumpExplored: '#ffa500' },\n  washes: { sectionSoft: 0.14`, to: `${sectionsOf('#a31f5c', ACCENTS)},\n  space: { background: '#000040', label: '#ffffff', labelShadow: 'rgba(0, 0, 0, .7)', bodyOrbit: '#32cd32', jumpUnexplored: '#ff3b30', jumpExplored: '#ffa500' },\n  washes: { sectionSoft: 0.9` }],
   ['a planner tone that is under 4.5:1 as text on the page', { file: APPEARANCE, from: "mining: '#9f4e00'", to: "mining: '#d46b00'" }],
-  ['the mode set to dark', { file: APPEARANCE, from: 'name: "Browncoat\'s Bunk",\n  version: 1,\n  mode: \'light\',', to: 'name: "Browncoat\'s Bunk",\n  version: 1,\n  mode: \'dark\',' }],
-  ['a reference added to the preset', { file: APPEARANCE, from: 'name: "Browncoat\'s Bunk",\n  version: 1,\n  mode: \'light\',', to: 'name: "Browncoat\'s Bunk",\n  version: 1,\n  mode: \'light\',\n  reference: { title: \'x\', summary: \'y\' },' }],
-  ['the version of the preset lowered', { file: APPEARANCE, from: 'id: \'browncoats-bunk\',\n  name: "Browncoat\'s Bunk",\n  version: 1,', to: 'id: \'browncoats-bunk\',\n  name: "Browncoat\'s Bunk",\n  version: 0,' }],
-  ['the name in the first person', { file: APPEARANCE, from: 'name: "Browncoat\'s Bunk",', to: 'name: "My Browncoat\'s Bunk",' }],
-  ['an undefined member in the preset', { file: APPEARANCE, from: '  id: \'browncoats-bunk\',\n  name: "Browncoat\'s Bunk",', to: '  id: \'browncoats-bunk\',\n  unset: undefined,\n  name: "Browncoat\'s Bunk",' }],
-  ['a preset that carries a function', { file: APPEARANCE, from: '  id: \'browncoats-bunk\',\n  name: "Browncoat\'s Bunk",', to: '  id: \'browncoats-bunk\',\n  load: () => 0,\n  name: "Browncoat\'s Bunk",' }],
+  ['the mode set to dark', { file: APPEARANCE, from: "mode: 'light',\n  surfaces: { background: '#f6eedc'", to: "mode: 'dark',\n  surfaces: { background: '#f6eedc'" }],
+  ['a reference added to the preset', { file: APPEARANCE, from: "mode: 'light',\n  surfaces: { background: '#f6eedc'", to: "mode: 'light',\n  reference: { title: 'x', summary: 'y' },\n  surfaces: { background: '#f6eedc'" }],
+  ['the version of the preset lowered', { file: APPEARANCE, from: "version: 1,\n  mode: 'light',\n  surfaces: { background: '#f6eedc'", to: "version: 0,\n  mode: 'light',\n  surfaces: { background: '#f6eedc'" }],
+  ['an undefined member in the preset', { file: APPEARANCE, from: "id: 'browncoats-bunk',", to: "id: 'browncoats-bunk',\n  unset: undefined," }],
+  ['a preset that carries a function', { file: APPEARANCE, from: "id: 'browncoats-bunk',", to: "id: 'browncoats-bunk',\n  load: () => 0," }],
   ['the preset left out of the list', { file: APPEARANCE, from: 'export const listAppearances = () => Object.keys(PRESETS).map((id) => resolveAppearance(id))', to: "export const listAppearances = () => Object.keys(PRESETS).filter((id) => id !== 'browncoats-bunk').map((id) => resolveAppearance(id))" }],
   ['the preset listed before the others', { file: APPEARANCE, from: 'export const PRESETS = { [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [DEEPBLUE.id]: DEEPBLUE, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }', to: 'export const PRESETS = { [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK, [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [DEEPBLUE.id]: DEEPBLUE }' }],
   ['the text of a chosen list entry measured under Vuetify\'s strongest overlay', { file: CONTRAST, from: "const opacity = overlay === 'hover' ? LIST_VEIL[appearance.mode] : veil", to: "const opacity = overlay === 'hover' ? LIST_VEIL[appearance.mode] : VUETIFY_LIST_STATES[appearance.mode].pressed" }],

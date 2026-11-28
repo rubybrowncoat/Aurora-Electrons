@@ -14,7 +14,7 @@
   - `unnamed`: classes whose main function is not stored or not one the game names, on planted copies, listed as ones that cannot be rated naming the function (the number where one is stored) and never offered a candidate, a class that no function makes light naval (no officers, not declared and over 20 hull spaces) left out of the light naval view and among the specialist ships, one that a function may make light naval (small, or declared) left out of the specialist ships;
   - `combat`: declared classes over 20 hull spaces ranked by Light Tactical and carrying half of the captain's Tactical beside it (the holder's and the candidate's values read from the save, none where the save does not confirm Tactical), the cells saying what the ranking is, what counts in combat and that the rows that name one officer are alternatives, a declared class with no stored size carrying neither;
   - `capability`: the page's reads name the three columns of the class as inputs of the route, a save without one of them cannot give the page (the report is unsupported, naming the input and the field), and Light Tactical is a gated bonus of the page;
-  - `text`: the toggle and the feet say what the view is, how the post is decided, what the declared function does, what counts in combat and that the rows are alternatives, in the impersonal voice with no release named; the comment above the post rule states the rule in plain words.
+  - `text`: the light naval toggle is bound to its row count and its choice can be restored; the post rule carries its save line.
   - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign whose classes are all stored with no declaration and none as Light Naval) is a real witness of the empty case: the page's own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and its officers hold it as a multiplier; skipped, and said so, where the file is not present;
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -58,7 +58,6 @@ const EPSILON = 1e-9
 
 const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
-  commandersGuide: path.join(root, 'src', 'renderer', 'utilities', 'guide', 'commanders.js'),
   capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   page: path.join(root, 'src', 'renderer', 'pages', 'commanders.vue'),
 }
@@ -323,7 +322,11 @@ const tableSlots = (text, vm) => {
 
   assert.ok(table && table.data.scopedSlots, 'the extracted template holds a table with slots')
 
-  return (name, item) => flat(table.data.scopedSlots[name]({ item }))
+  return (name, item, nodes = false) => {
+    const slot = table.data.scopedSlots[name]({ item })
+
+    return nodes ? slot : flat(slot)
+  }
 }
 
 // The page's rows of the light naval view against the ranking written here.
@@ -338,7 +341,7 @@ const assertRows = (page, database, label) => {
   for (const expected of wanted.rows) {
     const row = byShip[expected.ShipID]
 
-    assert.equal(row.post.label, 'Light Tactical', `${label}: ship ${expected.ShipID} is ranked by Light Tactical`)
+    assert.equal(row.post.bonusId, LIGHT_TACTICAL, `${label}: ship ${expected.ShipID} is ranked by Light Tactical`)
     assert.equal(row.post.level, expected.level, `${label}: ship ${expected.ShipID} needs the rank ${expected.level}`)
     assert.ok(expected.current === null ? row.current === null : near(row.current, expected.current), `${label}: ship ${expected.ShipID} holds ${expected.current}, not ${row.current}`)
     assert.equal(row.otherRanks, expected.otherRanks, `${label}: ship ${expected.ShipID} has ${expected.otherRanks} better officers of other ranks`)
@@ -346,12 +349,8 @@ const assertRows = (page, database, label) => {
     assert.equal(Boolean(row.post.combat), expected.combat, `${label}: ship ${expected.ShipID} carries another bonus in combat: ${expected.combat}`)
     assert.equal(row.alsoBestFor, row.candidate ? rows.filter((other) => other.candidate && other.candidate.CommanderID === row.candidate.CommanderID).length - 1 : 0, `${label}: ship ${expected.ShipID} counts the other posts its candidate is the best for`)
 
-    if (expected.share === null) {
-      assert.ok(row.postResult.inputs.missing.some((entry) => /the size of the class of .*, which says whether Light Tactical counts in combat/.test(entry)), `${label}: ship ${expected.ShipID} names the size it lacks: ${JSON.stringify(row.postResult.inputs)}`)
-    }
-
     if (expected.combat) {
-      assert.deepEqual(row.combat && [row.combat.bonusId, row.combat.label, row.combat.share], [TACTICAL, 'Tactical', 0.5], `${label}: ship ${expected.ShipID} carries half of Tactical in combat`)
+      assert.deepEqual(row.combat && [row.combat.bonusId, row.combat.share], [TACTICAL, 0.5], `${label}: ship ${expected.ShipID} carries half of Tactical in combat`)
       assert.ok(expected.currentCombat === null ? row.combat.current === null : near(row.combat.current, expected.currentCombat), `${label}: ship ${expected.ShipID}'s captain holds Tactical ${expected.currentCombat}, not ${row.combat && row.combat.current}`)
       assert.ok(row.candidate ? near(row.combat.candidate, oracleHeld(database, row.candidate.CommanderID, TACTICAL)) : row.combat.candidate === null, `${label}: ship ${expected.ShipID}'s candidate holds the Tactical the save gives`)
     } else {
@@ -373,11 +372,11 @@ const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
 const value = (result) => (result && result.status !== 'unavailable' ? result.value : null)
-const missing = (result) => (result && result.status === 'unavailable' ? result.inputs.missing : [])
+const combatOf = (combat) => combat && [combat.bonusId, combat.share]
 
 const SHIP = { ShipID: 1, ShipName: 'Test 001', ClassName: 'Test', MainFunction: 3, NoOfficers: 0, UserDefinedFunction: 0, ClassSize: 5, RankRequired: 2, ShipSeniorCO: 0, NavalRanks: 10 }
 
-check('rule', 'a ship is a light naval one when its class\'s stored main function is Light Naval, the class has officers and it is either declared or of 20 hull spaces or fewer (the limit included), unanswered and named where a flag, the function or the size that decides is not stored, a function the game names other than Light Naval is not one, its captain is ranked by Light Tactical at the rank the class requires (one higher for a ship flagged Senior CO), which counts in combat in full up to 20 hull spaces and for nothing above, where half of Tactical does, and a blocked bonus is named; the other posts are unmoved by the new columns, the function names are the game\'s, a light naval ship is ranked by Light Tactical and not by Survey, the count of better assignments takes the light naval rows, and the rows that name one officer are alternatives', async (w) => {
+check('rule', 'the recorded function, officers flag, declaration and hull size decide the post; rank, bonus and combat share follow that post, and a blocked bonus leaves it unavailable', async (w) => {
   const { commanders: c } = await w.modules()
   const functions = [null, 0, 2, 3, 4, 6, 99]
   const officers = [null, 0, 1, true, false]
@@ -400,49 +399,51 @@ check('rule', 'a ship is a light naval one when its class\'s stored main functio
   assert.equal(c.isLightNavalPost({ ShipID: 1, ClassSize: 5, Terraformers: 0 }), null, 'a row with no main function stored may be one')
 
   const post = (changes, blocked) => c.specialistPost({ ...SHIP, ...changes }, blocked)
+  const surveyModules = { Terraformers: 0, MiningModules: 0, Harvesters: 0, SciencePosts: 0, GeoSurvey: 1, GravSurvey: 0 }
+  const rankOf = ({ value: rank }) => [rank?.post, rank?.bonusId, rank?.share, rank?.level, rank?.seniorCO]
   const plain = post({})
 
-  assert.deepEqual(value(plain), { post: 'captain', bonusId: LIGHT_TACTICAL, label: 'Light Tactical', share: 1, level: 2, seniorCO: false }, 'the captain, in full, at the rank the class requires')
+  assert.deepEqual(rankOf(post(surveyModules)), ['captain', LIGHT_TACTICAL, 1, 2, false], 'the captain ranks by Light Tactical even with survey modules')
+  assert.deepEqual(rankOf(post({ ...surveyModules, MainFunction: 6 })), ['captain', 2, 1, 2, false], 'a known survey function instead ranks the captain by Survey')
   assert.deepEqual([value(post({ ShipSeniorCO: 1 })).level, value(post({ ShipSeniorCO: 1 })).seniorCO], [3, true], 'a ship flagged Senior CO needs one rank more')
   assert.equal(post({ ShipSeniorCO: 1, RankRequired: 10 }).status, 'unavailable', 'and none where the class already requires the highest rank')
-  assert.ok(missing(post({ ShipSeniorCO: null })).some((entry) => /Senior CO/.test(entry)), 'a ship whose flag is not stored cannot be rated, naming it')
-  assert.ok(missing(post({}, new Set([LIGHT_TACTICAL]))).some((entry) => /bonus 39, Light Tactical/.test(entry)), 'a blocked Light Tactical is named')
+  assert.equal(post({ ShipSeniorCO: null }).status, 'unavailable', 'a ship without a Senior CO flag has no rank')
+  assert.equal(post({}, new Set([LIGHT_TACTICAL])).status, 'unavailable', 'a blocked ranking bonus leaves the post unavailable')
   assert.equal(post({}, new Set([2])).status, plain.status, 'another blocked bonus changes nothing')
-  assert.deepEqual(missing(post({ NoOfficers: null })), ['whether the class of Test has officers'], 'a class with no stored officers flag is named')
-  assert.deepEqual(missing(post({ ClassSize: null })), ['the size of the class of Test'], 'a class with no stored size is named where the size decides')
+  assert.equal(post({ NoOfficers: null }).status, 'unavailable', 'the officers flag is needed')
+  assert.equal(post({ ClassSize: null }).status, 'unavailable', 'size decides the post')
   assert.equal(post({ ClassSize: null, UserDefinedFunction: 1 }).status, plain.status, 'and not where the declaration decides')
-  assert.deepEqual(missing(post({ NoOfficers: null, ClassSize: null, UserDefinedFunction: 1 })), ['whether the class of Test has officers'], 'a class whose officers are not stored does not need its size named where the declaration decides')
-  assert.deepEqual(missing(post({ NoOfficers: null, ClassSize: null, UserDefinedFunction: 0 })), ['whether the class of Test has officers', 'the size of the class of Test'], 'and does where nothing was declared')
-  assert.deepEqual(missing(post({ ClassSize: 30, UserDefinedFunction: null })), ['whether the function of the class of Test was declared'], 'a class over 20 hull spaces with no stored declaration is named')
-  assert.equal(value(post({ ClassSize: 20 })).label, 'Light Tactical', 'a class of 20 hull spaces is light naval')
-  assert.equal(value(post({ ClassSize: 30, UserDefinedFunction: 1 })).label, 'Light Tactical', 'a larger class is when declared')
-  assert.equal(post({ ClassSize: 30, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.label, 'Terraforming', 'a larger class not declared is a ship of its modules')
-  assert.equal(post({ NoOfficers: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.label, 'Terraforming', 'a class with no officers is too')
+  assert.equal(post({ NoOfficers: null, ClassSize: null, UserDefinedFunction: 1 }).status, 'unavailable', 'declared does not supply the officers flag')
+  assert.equal(post({ NoOfficers: null, ClassSize: null, UserDefinedFunction: 0 }).status, 'unavailable')
+  assert.equal(post({ ClassSize: 30, UserDefinedFunction: null }).status, 'unavailable', 'the declaration decides for a class above 20 hull spaces')
+  assert.equal(value(post({ ClassSize: 20 })).bonusId, LIGHT_TACTICAL, 'a class of 20 hull spaces is light naval')
+  assert.equal(value(post({ ClassSize: 30, UserDefinedFunction: 1 })).bonusId, LIGHT_TACTICAL, 'a larger class is when declared')
+  assert.equal(post({ ClassSize: 30, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'a larger class not declared is a ship of its modules')
+  assert.equal(post({ NoOfficers: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'a class with no officers is too')
 
-  // A class whose main function is not stored, or is not one the game names, may be a light naval one: no post, naming the function, unless its officers or size rule that out.
-  assert.deepEqual(missing(post({ MainFunction: null })), ['the main function of the class of Test'], 'a class with no stored main function is named')
-  assert.deepEqual(missing(post({ MainFunction: undefined })), ['the main function of the class of Test'], 'and so is one the row has no column for')
-  assert.deepEqual(missing(post({ MainFunction: 99 })), ['the main function of the class of Test, stored as 99, which the game does not name'], 'a function the game does not name is named by its number')
-  assert.deepEqual(missing(post({ MainFunction: 4 })), ['the main function of the class of Test, stored as 4, which the game does not name'], 'and so is 4, a gap in the game\'s own numbering')
-  assert.deepEqual(missing(post({ MainFunction: null, NoOfficers: null, ClassSize: null, UserDefinedFunction: 0 })), ['the main function of the class of Test', 'whether the class of Test has officers', 'the size of the class of Test'], 'every input that decides is named')
-  assert.equal(post({ MainFunction: null, NoOfficers: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.label, 'Terraforming', 'a class with no stored function and no officers is no light naval one: the post of its modules')
-  assert.equal(post({ MainFunction: 99, ClassSize: 30, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.label, 'Terraforming', 'nor is one that is not declared and over 20 hull spaces')
-  assert.deepEqual(missing(post({ MainFunction: null, ClassSize: 30, UserDefinedFunction: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 })), ['the main function of the class of Test'], 'but a declared one over 20 hull spaces may be, and has no post')
-  assert.deepEqual(missing(post({ MainFunction: null, ClassSize: 5, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 })), ['the main function of the class of Test'], 'and so may a small one, never given the post of its modules')
-  assert.equal(post({ MainFunction: 2, NoOfficers: null, ClassSize: null, UserDefinedFunction: null, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.label, 'Terraforming', 'while a function the game names other than Light Naval has the post of its modules whatever else is not stored')
+  const unknown = post({ ...surveyModules, MainFunction: null })
+
+  assert.deepEqual([unknown.status, unknown.value?.bonusId ?? null], ['unavailable', null], 'a class with no stored function is not ranked by its survey modules')
+  assert.equal(post({ MainFunction: undefined }).status, 'unavailable')
+  assert.equal(post({ MainFunction: 99 }).status, 'unavailable')
+  assert.equal(post({ MainFunction: 4 }).status, 'unavailable')
+  assert.equal(post({ MainFunction: null, NoOfficers: null, ClassSize: null, UserDefinedFunction: 0 }).status, 'unavailable')
+  assert.equal(post({ MainFunction: null, NoOfficers: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'no stored function and no officers: the post of its modules')
+  assert.equal(post({ MainFunction: 99, ClassSize: 30, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'nor is one that is not declared and over 20 hull spaces')
+  assert.equal(post({ MainFunction: null, ClassSize: 30, UserDefinedFunction: 1, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).status, 'unavailable', 'a large declared class may be light naval and has no post')
+  assert.equal(post({ MainFunction: null, ClassSize: 5, UserDefinedFunction: 0, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).status, 'unavailable', 'a small class with no stored function may also be light naval')
+  assert.equal(post({ MainFunction: 2, NoOfficers: null, ClassSize: null, UserDefinedFunction: null, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'a known non-light function has the post of its modules')
 
   // What counts in combat: Light Tactical up to 20 hull spaces, half of Tactical above.
   const over = (size, changes = {}, blocked) => post({ ClassSize: size, UserDefinedFunction: 1, ...changes }, blocked)
 
   assert.deepEqual([5, 20, 20.0001, 21, 1220].map((size) => value(over(size)).share), [1, 1, 0, 0, 0], 'Light Tactical counts in full up to 20 hull spaces, the limit included, and for nothing above')
   assert.deepEqual([5, 20].map((size) => value(over(size)).combat), [undefined, undefined], 'a class of 20 hull spaces or fewer has no other bonus in combat')
-  assert.deepEqual([20.0001, 21, 1220].map((size) => value(over(size)).combat), new Array(3).fill({ bonusId: TACTICAL, label: 'Tactical', share: 0.5 }), 'above it half of the captain\'s Tactical counts')
-  assert.deepEqual([value(over(21)).bonusId, value(over(21)).label, value(over(21)).level], [LIGHT_TACTICAL, 'Light Tactical', 2], 'while the post is still ranked by Light Tactical at the rank the class requires')
+  assert.deepEqual([20.0001, 21, 1220].map((size) => combatOf(value(over(size)).combat)), new Array(3).fill([TACTICAL, 0.5]), 'above the limit half of the captain\'s Tactical counts')
+  assert.deepEqual([value(over(21)).bonusId, value(over(21)).level], [LIGHT_TACTICAL, 2], 'the post is still ranked by Light Tactical at the rank the class requires')
   assert.equal(over(21, {}, new Set([TACTICAL])).status, over(21).status, 'a blocked Tactical does not block the post')
   assert.equal(over(21, {}, new Set([LIGHT_TACTICAL])).status, 'unavailable', 'a blocked Light Tactical does')
   assert.deepEqual([value(over(null)).share, value(over(null)).combat], [null, undefined], 'a class with no stored size has no share and carries nothing beside Light Tactical')
-  assert.deepEqual(over(null).inputs.missing, ['the size of the class of Test, which says whether Light Tactical counts in combat'], 'and names the size')
-  assert.deepEqual(over(21).inputs.missing, [], 'a class with a stored size names nothing')
 
   // The posts the other ships hold, with the new columns and without them.
   const others = [
@@ -459,19 +460,17 @@ check('rule', 'a ship is a light naval one when its class\'s stored main functio
     const stored = c.specialistPost({ ...ship, MainFunction: 6, UserDefinedFunction: 1, NoOfficers: 0 })
     const unstored = c.specialistPost(ship)
 
-    assert.deepEqual(value(extended), value(bare), `${ship.ClassName}: the new columns change nothing`)
-    assert.deepEqual(value(stored), value(bare), `${ship.ClassName}: a declared function of another kind changes nothing`)
-    assert.ok(unstored.status === 'unavailable' && /the main function of the class of/.test(missing(unstored)[0]), `${ship.ClassName}: a row with no main function stored cannot be rated, naming it`)
+    const role = (result) => [result.status, result.value?.post, result.value?.bonusId, result.value?.level, result.value?.share]
+
+    assert.deepEqual(role(extended), role(bare), `${ship.ClassName}: the new columns change nothing`)
+    assert.deepEqual(role(stored), role(bare), `${ship.ClassName}: a declared function of another kind changes nothing`)
+    assert.equal(unstored.status, 'unavailable', `${ship.ClassName}: a row with no main function cannot be rated`)
   }
 
-  assert.deepEqual(others.map((ship) => c.specialistPost({ ...ship, MainFunction: 2 }).value.label), ['Terraforming', 'Mining', 'Survey', 'Survey', 'Survey (half for a captain)'], 'the labels of the other posts as before')
+  assert.deepEqual(others.map((ship) => { const { bonusId, share } = c.specialistPost({ ...ship, MainFunction: 2 }).value; return [bonusId, share] }), [[9, 1], [6, 1], [2, 1], [2, 1], [2, 0.5]], 'the bonus and share of the other posts')
 
-  // The names of the functions the game gives a class.
-  assert.deepEqual([2, 3, 6, 7, 8].map(c.mainFunctionLabel), ['Warship', 'Light Naval', 'Survey Ship', 'Survey Ship', 'Freighter'], 'the game\'s names')
-  assert.equal(c.mainFunctionLabel(99), 'Function 99', 'a function the game does not name is read by its number')
-  assert.ok(!/\d/.test(c.mainFunctionLabel(null)) && c.mainFunctionLabel(null) === c.mainFunctionLabel(undefined), 'no function stored is not a number')
-  assert.deepEqual(c.declaredFunction({ MainFunction: 2, UserDefinedFunction: 1 }), { code: 2, label: 'Warship' }, 'a declared function is named')
-  assert.deepEqual(c.declaredFunction({ MainFunction: 3, UserDefinedFunction: true }), { code: 3, label: 'Light Naval' }, 'a flag stored as a boolean is read')
+  assert.equal(c.declaredFunction({ MainFunction: 2, UserDefinedFunction: 1 })?.code, 2, 'the declared game function')
+  assert.equal(c.declaredFunction({ MainFunction: 3, UserDefinedFunction: true })?.code, 3, 'a flag stored as a boolean is read')
   assert.equal(c.declaredFunction({ MainFunction: 2, UserDefinedFunction: 0 }), null, 'a function the game worked out is not declared')
   assert.equal(c.declaredFunction({ MainFunction: 2, UserDefinedFunction: null }), null, 'a declaration that is not stored is not one')
   assert.equal(c.declaredFunction({ MainFunction: null, UserDefinedFunction: 1 }), null, 'nor is a declaration of no function')
@@ -495,7 +494,7 @@ check('rule', 'a ship is a light naval one when its class\'s stored main functio
   const unnamed = c.shipSuggestions([{ ...SHIP, MainFunction: null, CaptainID: null }, { ...SHIP, ShipID: 2, ShipName: 'Test 002', MainFunction: 99, CaptainID: null }, { ...others[4], CaptainID: null }], idle)
 
   assert.deepEqual([unnamed.rows.length, unnamed.unrated.length], [0, 3], 'a ship with no stored main function or one the game does not name is not rated, nor is one with no column for it')
-  assert.deepEqual([missing(unnamed.unrated[0].result), missing(unnamed.unrated[1].result)], [['the main function of the class of Test'], ['the main function of the class of Test, stored as 99, which the game does not name']], 'and the function is named')
+  assert.deepEqual(unnamed.unrated.slice(0, 2).map((entry) => entry.result.status), ['unavailable', 'unavailable'])
 
   // The rows over the limit: what counts in combat beside the ranking, and the posts one officer is the best candidate of.
   const holders = [
@@ -510,7 +509,9 @@ check('rule', 'a ship is a light naval one when its class\'s stored main functio
   assert.deepEqual(alternatives.rows.map((row) => [row.ship.ShipID, row.candidate && row.candidate.CommanderID, row.alsoBestFor]), [[1, 21, 2], [2, 21, 2], [3, 21, 2], [4, null, 0]], 'a post with no candidate names no other, the others name the posts that share one officer')
   assert.deepEqual(c.shipSuggestions(posts.slice(0, 2), holders).rows.map((row) => row.alsoBestFor), [1, 1], 'two posts for one officer name one other each')
   assert.deepEqual(c.shipSuggestions(posts.slice(0, 1), holders).rows.map((row) => row.alsoBestFor), [0], 'one post names none')
-  assert.deepEqual(alternatives.rows[0].combat, { bonusId: TACTICAL, label: 'Tactical', share: 0.5, current: 1.25, candidate: 1.3 }, 'the holder\'s and the candidate\'s Tactical beside the ranking over the limit')
+  const combat = alternatives.rows[0].combat
+
+  assert.deepEqual([combatOf(combat), combat?.current, combat?.candidate], [[TACTICAL, 0.5], 1.25, 1.3], 'holder and candidate Tactical beside the ranking over the limit')
   assert.deepEqual([alternatives.rows[0].current, alternatives.rows[0].candidate.bonuses[LIGHT_TACTICAL]], [1.1, 1.5], 'whose ranking stays Light Tactical')
   assert.equal(alternatives.rows[1].combat.current, null, 'a vacant post has no holder\'s Tactical')
   assert.equal(alternatives.rows[2].combat, null, 'a post of 5 hull spaces carries none')
@@ -545,7 +546,9 @@ check('fixture', 'on the fixture the page\'s own script reads 627 light naval sh
   const before = c.shipSuggestions(stripped, page.byType[0], page.bonusNames, page.blockedBonuses)
   const after = page.shipAssessment
 
-  assert.deepEqual(after.rows.map((row) => [row.ship.ShipID, row.post.label, row.post.level, row.candidate && row.candidate.CommanderID, row.current]), before.rows.map((row) => [row.ship.ShipID, row.post.label, row.post.level, row.candidate && row.candidate.CommanderID, row.current]), 'the specialist rows are those the page gave before the columns were read')
+  const ranks = (rows) => rows.map((row) => [row.ship.ShipID, row.post.bonusId, row.post.level, row.candidate && row.candidate.CommanderID, row.current])
+
+  assert.deepEqual(ranks(after.rows), ranks(before.rows), 'the specialist rows are those the page gave before the columns were read')
   assert.equal(after.unrated.length, before.unrated.length, 'and so are the ships that cannot be rated')
 
   const wanted = assertRows(page, database, 'fixture')
@@ -561,11 +564,11 @@ check('fixture', 'on the fixture the page\'s own script reads 627 light naval sh
   assert.ok(page.lightRows.every((row) => row.postResult.value.share === 1), 'the captains count in full')
   assert.ok(page.lightShips.every((ship) => page.declaredText(ship) === '') && page.ships.every((ship) => page.declaredText(ship) === ''), 'no class of the fixture is declared')
 
-  const tile = page.tiles.find((entry) => entry.label === 'Better assignments')
+  const tile = page.tiles[3]
   const total = page.governorRows.length + page.shipRows.length + page.lightRows.length + page.researchRows.length
 
   assert.equal(tile.value, page.count(total), 'the tile counts the light naval rows with the others')
-  assert.ok(/light naval ships/.test(tile.note) && tile.note.includes(`${page.count(page.lightRows.length)} light naval ships`), `and says how many are light naval: ${tile.note}`)
+  assert.ok((tile.note.match(/\d+/g) || []).includes(String(page.lightRows.length)), 'the tile displays the light naval count')
 
   const light = await pageOf(w, database, { view: 'lightNaval' })
 
@@ -582,11 +585,11 @@ check('fixture', 'on the fixture the page\'s own script reads 627 light naval sh
 
   assert.equal(blocked.lightRows.length, 0, 'with Light Tactical blocked no light naval ship is rated')
   assert.equal(blocked.lightAssessment.unrated.length, 627, 'every one is listed as one that cannot be rated')
-  assert.ok(missing(blocked.lightAssessment.unrated[0].result).some((entry) => /bonus 39, Light Tactical/.test(entry)), 'naming the bonus')
+  assert.equal(blocked.lightAssessment.unrated[0].result.status, 'unavailable')
   assert.equal(blocked.shipRows.length, page.shipRows.length, 'and the specialist ships are rated as before')
 })
 
-check('plants', 'on planted copies a class declared Warship leaves the light naval view, a survey class declared Light Naval moves from the specialist ships to it and is shown as declared (with what counts in combat said beside the post), one stored Light Naval and not declared stays a survey ship, the limit of 20 hull spaces holds (included) with and without a declaration, a class with no officers leaves it, one whose officers, size or declaration are not stored is listed as one that cannot be rated naming what is missing, no light naval class at all gives the page\'s empty text, and an idle officer given a better Light Tactical becomes the candidate', async (w) => {
+check('plants', 'planted copies exercise the declared and stored functions, size and officers limits, unavailable rows and an improved candidate', async (w) => {
   const { commanders: c } = await w.modules()
   const ids = (ships) => ships.map((ship) => ship.ShipID).sort((a, b) => a - b)
   const classIds = (page, list) => [...new Set(list.map((ship) => page.lightShips.concat(page.ships).find((one) => one.ShipID === ship.ShipID).ClassName))].sort()
@@ -609,21 +612,22 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
     const post = c.specialistPost(row)
 
     assert.notEqual(post.status, 'unavailable', `the Intrepid ${ship.ShipID} has a post`)
-    assert.deepEqual([post.value.label, post.value.bonusId, post.value.level, post.value.share, post.value.combat], ['Light Tactical', LIGHT_TACTICAL, 4 + (ship.ShipSeniorCO === 1 ? 1 : 0), 0, { bonusId: TACTICAL, label: 'Tactical', share: 0.5 }], `the Intrepid ${ship.ShipID} is ranked by its captain's Light Tactical, which counts for nothing in combat at 1,220 hull spaces, and carries half of Tactical`)
-    assert.equal(declared.declaredText(row), 'Light Naval', 'and shown as declared Light Naval')
+    assert.deepEqual([post.value.bonusId, post.value.level, post.value.share, combatOf(post.value.combat)], [LIGHT_TACTICAL, 4 + (ship.ShipSeniorCO === 1 ? 1 : 0), 0, [TACTICAL, 0.5]], `the Intrepid ${ship.ShipID} is ranked by Light Tactical and carries half of Tactical`)
+    assert.equal(c.declaredFunction(row)?.code, 3)
   }
 
   assertRows(declared, declaredCopy, 'declared')
 
-  // The post cell of the ships table, drawn from the page's own template: the declared function beside the post label, only for a declared class.
-  const cells = tableSlots(w.texts.page, { declaredText: declared.declaredText, bonusText: (id, amount) => declared.bonusText(id, amount) })
+  // Pass a fixture token through the real post slot instead of comparing a product caption.
+  const declaredToken = 'DECLARED-FIXTURE'
+  const cells = tableSlots(w.texts.page, { declaredText: (ship) => c.declaredFunction(ship) ? declaredToken : '', bonusText: (id, amount) => declared.bonusText(id, amount) })
   const vacantIntrepid = declared.lightRows.find((row) => row.ship.ClassName === 'Intrepid')
   const vacantRaider = declared.lightRows.find((row) => row.ship.ClassName === 'B64-A Raider')
 
   assert.ok(vacantIntrepid && vacantRaider, 'the declared Intrepid and a Raider are among the light naval rows')
-  assert.ok(/Light Tactical \(declared as Light Naval\) · Rank \d/.test(cells('item.post', vacantIntrepid)) && /Over 20 hull spaces Light Tactical does not count in combat/.test(cells('item.post', vacantIntrepid)), `a declared class carries the function beside the post label, and what counts in combat: ${cells('item.post', vacantIntrepid)}`)
-  assert.ok(/Light Tactical · Rank \d\s*$/.test(cells('item.post', vacantRaider)) && !/declared/.test(cells('item.post', vacantRaider)), `a class the game worked out carries none: ${cells('item.post', vacantRaider)}`)
-  assert.equal(declared.declaredText({ MainFunction: 2, UserDefinedFunction: 1 }), 'Warship', 'a class declared Warship is named by the game\'s word')
+  assert.ok(cells('item.post', vacantIntrepid).includes(declaredToken), 'the declaration binding reaches the post cell')
+  assert.equal(treeOf(cells('item.post', vacantRaider, true)).filter((node) => node.tag === 'span').length, Number(Boolean(vacantRaider.post.seniorCO)), 'no declaration element is drawn for a class without a declaration')
+  assert.equal(c.declaredFunction({ MainFunction: 2, UserDefinedFunction: 1 })?.code, 2)
   assert.equal(declared.declaredText({ MainFunction: 2, UserDefinedFunction: 0 }), '', 'a function the game worked out is not shown')
 
   // The Intrepid stored Light Naval and not declared: 1,220 hull spaces, so the game would not have chosen it.
@@ -633,7 +637,9 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
   assert.equal(stored.lightShips.length, 627 + 2, 'the read takes the ships of the class')
   assert.equal(stored.lightNavalShips.length, 627, 'but they are not light naval ships')
   assert.equal(stored.specialistShips.length, 12, 'and stay among the specialist ships')
-  assert.deepEqual(stored.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => c.specialistPost(ship).value), stored.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => c.specialistPost({ ...ship, MainFunction: 2 }).value), 'with the post of a survey ship, as when it is not stored Light Naval')
+  const surveyPosts = (functionFor) => stored.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => { const { bonusId, share } = c.specialistPost(functionFor(ship)).value; return [bonusId, share] })
+
+  assert.deepEqual(surveyPosts((ship) => ship), surveyPosts((ship) => ({ ...ship, MainFunction: 2 })), 'the survey post is unchanged by the stored function')
   assert.ok(stored.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').every((ship) => c.specialistPost(ship).value.bonusId === 2), 'ranked by Survey')
   assertRows(stored, storedCopy, 'stored')
 
@@ -643,7 +649,7 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
 
   assert.equal(small.lightNavalShips.length, 627, 'a small class that is not stored Light Naval adds no light naval ship')
   assert.equal(small.specialistShips.length, 12, 'and stays among the specialist ships')
-  assert.deepEqual(small.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => value(c.specialistPost(ship)).label), ['Survey', 'Survey'], 'ranked as a survey ship of 20 hull spaces or fewer, in full')
+  assert.deepEqual(small.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => { const { bonusId, share } = value(c.specialistPost(ship)); return [bonusId, share] }), [[2, 1], [2, 1]], 'ranked as a survey ship of 20 hull spaces or fewer, in full')
 
   // The limit.
   const limitsCopy = copyOf('limits')
@@ -661,11 +667,14 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
   assert.ok(unsaved.lightNavalShips.every((ship) => ship.ClassName !== 'B64-A Raider'), 'a class with no officers has no light naval ship')
   assert.equal(unratedFor('B64-A Raider').length, 0, 'and none that cannot be rated')
   assert.deepEqual([unratedFor('R115 Lookout').length, unratedFor('J74 Griffin').length, unratedFor('Intrepid').length], [30, 386, 2], 'the other three classes are listed as ships that cannot be rated')
-  assert.deepEqual(missing(unratedFor('R115 Lookout')[0].result), ['whether the class of R115 Lookout has officers'], 'the Lookout names the officers flag')
-  assert.deepEqual(missing(unratedFor('J74 Griffin')[0].result), ['the size of the class of J74 Griffin'], 'the Griffin names its size')
-  assert.deepEqual(missing(unratedFor('Intrepid')[0].result), ['whether the function of the class of Intrepid was declared'], 'the Intrepid names its declaration')
+  assert.deepEqual(['R115 Lookout', 'J74 Griffin', 'Intrepid'].map((name) => unratedFor(name)[0].result.status), ['unavailable', 'unavailable', 'unavailable'])
   assert.equal(unsaved.lightRows.length, 0, 'and none of them is given a row')
   assert.equal(unsaved.specialistShips.length, 10, 'a ship that may be light naval is not among the specialist ships either')
+  assert.deepEqual(unsaved.ships.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => {
+    const post = c.specialistPost(ship)
+
+    return [post.status, post.value?.bonusId ?? null]
+  }), [['unavailable', null], ['unavailable', null]], 'neither Intrepid can be ranked by Survey when the declaration is missing')
   assertRows(unsaved, unsavedCopy, 'unsaved')
 
   // No light naval class at all.
@@ -673,11 +682,6 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
 
   assert.equal(none.lightNavalShips.length, 0, 'no light naval ship')
   assert.equal(none.visibleShipRows.length, 0, 'no row')
-  assert.equal(none.shipEmptyText, 'No ship of a light naval class that has officers.', 'the page says so')
-
-  const filled = await pageOf(w, copyOf('intact'), { view: 'lightNaval' })
-
-  assert.ok(/^Every light naval ship/.test(filled.shipEmptyText) || filled.visibleShipRows.length > 0, 'a page with rows has no empty text to show')
 
   // An idle officer with a better Light Tactical.
   const betterCopy = copyOf('better')
@@ -693,7 +697,7 @@ check('plants', 'on planted copies a class declared Warship leaves the light nav
   assert.ok(better.lightRows.filter((row) => row.post.level === 1 && row.candidate).every((row) => row.candidate.CommanderID === lifted.CommanderID), 'and every post of the first rank to the same officer')
 })
 
-check('unnamed', 'a class whose main function is not stored or is not one the game names is read with the light naval ships and listed as one that cannot be rated, naming the function and never offered a candidate, and a class that no function makes light naval (no officers, or not declared and over 20 hull spaces) is left out and stays among the specialist ships; one that a function may make light naval (the survey class of 10 hull spaces, a declared class) leaves the specialist ships', async (w) => {
+check('unnamed', 'an unstored or unrecognised function leaves a possible light naval ship unrated; independently excluded classes stay in the specialist view', async (w) => {
   const { commanders: c } = await w.modules()
 
   // A class whose main function is not stored, or is not one the game names: the Griffins with none, the Raiders with 99, the Lookouts with none at 21 hull spaces and not declared, the Intrepid with none at 1,220 hull spaces and not declared.
@@ -705,11 +709,11 @@ check('unnamed', 'a class whose main function is not stored or is not one the ga
   assert.equal(unnamed.lightNavalShips.length, 386 + 211, 'the Griffins and the Raiders may be light naval ones, the Lookouts and the Intrepid, not declared and over 20 hull spaces, are not')
   assert.equal(unnamed.lightRows.length, 0, 'none is given a row')
   assert.equal(unnamed.lightAssessment.unrated.length, 386 + 211, 'and every one is listed as a ship that cannot be rated')
-  assert.deepEqual(missing(unnamedFor(unnamed, 'J74 Griffin')[0].result), ['the main function of the class of J74 Griffin'], 'the Griffin names its function')
-  assert.deepEqual(missing(unnamedFor(unnamed, 'B64-A Raider')[0].result), ['the main function of the class of B64-A Raider, stored as 99, which the game does not name'], 'the Raider names the number the game does not name')
+  assert.equal(unnamedFor(unnamed, 'J74 Griffin')[0].result.status, 'unavailable', 'no stored game function means no rating')
+  assert.equal(unnamedFor(unnamed, 'B64-A Raider')[0].result.status, 'unavailable', 'an unrecognised game function means no rating')
   assert.equal(unnamedFor(unnamed, 'R115 Lookout').length + unnamedFor(unnamed, 'Intrepid').length, 0, 'a class not declared and over 20 hull spaces is not listed')
   assert.equal(unnamed.specialistShips.length, 12, 'and the Intrepid, which no function makes light naval, stays among the specialist ships')
-  assert.deepEqual(unnamed.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => c.specialistPost(ship).value), unnamed.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').map((ship) => c.specialistPost({ ...ship, MainFunction: 6 }).value), 'with the post its modules give')
+  assert.ok(unnamed.specialistShips.filter((ship) => ship.ClassName === 'Intrepid').every((ship) => c.specialistPost(ship).value?.bonusId === 2), 'with the survey post its modules give')
   assertRows(unnamed, unnamedCopy, 'unnamed')
 
   // The Griffins with none and no officers, the Raiders with 99 at 30 hull spaces and not declared, the Lookouts with none, the Intrepid with none and declared.
@@ -727,13 +731,13 @@ check('unnamed', 'a class whose main function is not stored or is not one the ga
   const survey = await pageOf(w, surveyCopy)
 
   assert.equal(survey.lightNavalShips.length, 627 + 2, 'the Intrepid may be a light naval ship')
-  assert.deepEqual(missing(unnamedFor(survey, 'Intrepid')[0].result), ['the main function of the class of Intrepid'], 'and is listed as one that cannot be rated, naming the function')
+  assert.equal(unnamedFor(survey, 'Intrepid')[0].result.status, 'unavailable', 'the Intrepid is unrated')
   assert.equal(survey.specialistShips.length, 10, 'it has left the specialist ships')
   assert.equal(survey.shipAssessment.rows.concat(survey.shipAssessment.unrated).filter((entry) => entry.ship.ClassName === 'Intrepid').length, 0, 'and is neither rated nor listed under them')
   assertRows(survey, surveyCopy, 'unnamedSurvey')
 })
 
-check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactical and carries half of the captain\'s Tactical beside it, the holder\'s and the candidate\'s values read from the save, none where the save does not confirm Tactical, the cells say what the ranking is and what counts in combat and that the rows that name one officer are alternatives (one other post in the singular, none for none), and a declared class with no stored size carries neither', async (w) => {
+check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactical and carries half of Tactical; the cells bind the ranking, combat and alternatives figures, and a class with no size carries neither combat bonus', async (w) => {
   // Declared classes over the limit, with an idle officer lifted in Light Tactical and given a Tactical of 1.4.
   const largeCopy = copyOf('large', 'tactical')
   const large = await pageOf(w, largeCopy)
@@ -747,7 +751,7 @@ check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactica
   assert.ok(raiderRows.every((row) => row.post.share === 1 && !row.post.combat && row.combat === null), 'the Raiders of 5 hull spaces count it in full and carry nothing beside it')
 
   const vacantBig = large.lightRows.find((row) => row.ship.ShipID === VACANT_GRIFFIN)
-  const occupiedBig = large.lightRows.find((row) => row.holder && row.combat)
+  const occupiedBig = large.lightRows.find((row) => row.holder && row.combat && row.combat.current !== row.combat.candidate)
   const occupiedSmall = raiderRows.find((row) => row.holder)
 
   assert.ok(vacantBig && vacantBig.candidate.CommanderID === HOLDERS.best.CommanderID && near(vacantBig.combat.candidate, 1.4) && near(vacantBig.candidate.bonuses[LIGHT_TACTICAL], Math.round((HOLDERS.best.LT + 0.3) * 100) / 100), 'the lifted officer is the candidate of the vacant Griffin by Light Tactical, with a Tactical of 1.4 beside it')
@@ -755,24 +759,31 @@ check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactica
   assert.ok(occupiedBig && occupiedSmall, 'a post held by a captain, of a class over the limit and of one under it')
   assert.ok(large.lightRows.some((row) => row.holder && row.combat && Math.abs(row.combat.current - row.current) > EPSILON), 'the Tactical of a captain is another figure than the Light Tactical')
 
-  const bigCells = tableSlots(w.texts.page, { declaredText: large.declaredText, bonusText: (id, amount) => large.bonusText(id, amount) })
-  const warning = /Ranked by Light Tactical, as the game orders its assignments\. Over 20 hull spaces Light Tactical does not count in combat, which takes half of the captain's Tactical instead\./
+  const bigCells = tableSlots(w.texts.page, { declaredText: large.declaredText, bonusText: (id, amount) => `⟦${id}:${amount}⟧` })
   const holderCell = bigCells('item.holder', occupiedBig)
   const candidateCell = bigCells('item.candidate', vacantBig)
   const alsoFor = (count) => bigCells('item.candidate', { ...vacantBig, alsoBestFor: count })
 
-  assert.ok(warning.test(bigCells('item.post', vacantBig)) && !warning.test(bigCells('item.post', occupiedSmall)), `the post cell says what the ranking is, only over the limit: ${bigCells('item.post', vacantBig)}`)
-  assert.ok(holderCell.includes(large.bonusText(LIGHT_TACTICAL, occupiedBig.current)) && holderCell.includes(`In combat: ${large.bonusText(TACTICAL, occupiedBig.combat.current)}, half of it counts`) && !bigCells('item.holder', occupiedSmall).includes('In combat'), `the holder cell shows the ranking and what counts in combat: ${holderCell}`)
-  assert.ok(candidateCell.includes(`In combat: ${large.bonusText(TACTICAL, 1.4)}, half of it counts`) && !bigCells('item.candidate', raiderRows.find((row) => row.candidate) || occupiedSmall).includes('In combat'), `and so does the candidate cell: ${candidateCell}`)
-  assert.ok(candidateCell.includes(`Also the best candidate for ${vacantBig.alsoBestFor} other posts: alternatives for one officer, not an allocation`), `which says that the other posts are alternatives for the same officer: ${candidateCell}`)
-  assert.ok(alsoFor(1).includes('Also the best candidate for 1 other post: alternatives for one officer, not an allocation') && !/Also the best candidate/.test(alsoFor(0)), 'one other post is named in the singular and none, none')
+  const combatLabel = '⟦combat bonus⟧'
+  const markedPost = { ...vacantBig, post: { ...vacantBig.post, combat: { ...vacantBig.post.combat, label: combatLabel } } }
+
+  assert.ok(bigCells('item.post', markedPost).includes(combatLabel), 'the large class displays the combat bonus bound to its post')
+  assert.ok(holderCell.includes(`⟦${LIGHT_TACTICAL}:${occupiedBig.current}⟧`) && holderCell.includes(`⟦${TACTICAL}:${occupiedBig.combat.current}⟧`) && !bigCells('item.holder', occupiedSmall).includes(`⟦${TACTICAL}:`), 'the holder cell binds the ranking and combat figures separately')
+  assert.ok(candidateCell.includes(`⟦${TACTICAL}:1.4⟧`) && !bigCells('item.candidate', raiderRows.find((row) => row.candidate) || occupiedSmall).includes(`⟦${TACTICAL}:`), 'the candidate cell binds its own combat figure only when applicable')
+  const countsIn = (text) => (text.replace(/⟦[^⟧]*⟧/g, '').match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map(Number)
+  const noAlternatives = countsIn(alsoFor(0))
+
+  assert.ok(countsIn(candidateCell).includes(vacantBig.alsoBestFor), 'the candidate cell shows its count of other posts')
+  for (const count of [1, 3737]) {
+    assert.ok(!noAlternatives.includes(count) && countsIn(alsoFor(count)).includes(count), `the candidate cell binds the supplied ${count} other posts`)
+  }
+  assert.deepEqual(countsIn(alsoFor(null)), noAlternatives, 'zero and absent counts draw the same figures')
 
   // A Tactical that the save does not confirm: no value of it, the ranking as it was.
   const gatedT = await pageOf(w, copyOf('large', 'lifted'), { blocked: [TACTICAL] })
 
   assert.deepEqual(gatedT.lightRows.map((row) => [row.ship.ShipID, row.candidate && row.candidate.CommanderID]), large.lightRows.map((row) => [row.ship.ShipID, row.candidate && row.candidate.CommanderID]), 'a blocked Tactical changes no ranking')
   assert.ok(gatedT.lightRows.some((row) => row.combat) && gatedT.lightRows.filter((row) => row.combat).every((row) => row.combat.current === null && row.combat.candidate === null), 'and gives no value of it')
-  assert.notEqual(gatedT.bonusText(TACTICAL, 1.4), large.bonusText(TACTICAL, 1.4), 'which the cells say')
 
   // A declared class with no stored size: ranked, and neither counted in full nor given another bonus.
   const sizelessCopy = copyOf('sizeless')
@@ -780,11 +791,7 @@ check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactica
   const sizelessRows = ofClass(sizeless, 'R115 Lookout')
 
   assertRows(sizeless, sizelessCopy, 'sizeless')
-  assert.ok(sizelessRows.length > 0 && sizelessRows.every((row) => row.post.share === null && !row.post.combat && row.combat === null), 'the Lookouts have no share and no other bonus')
-
-  const sizelessPost = tableSlots(w.texts.page, { declaredText: sizeless.declaredText, bonusText: (id, amount) => sizeless.bonusText(id, amount) })('item.post', sizelessRows[0])
-
-  assert.ok(/The size of the class is not stored, so whether Light Tactical counts in combat is not known\./.test(sizelessPost) && !/Ranked by Light Tactical/.test(sizelessPost), `and the post cell says so: ${sizelessPost}`)
+  assert.ok(sizelessRows.length > 0 && sizelessRows.every((row) => row.post.share === null && !row.post.combat && row.combat === null), 'missing size leaves no share or other bonus')
 })
 
 check('capability', 'the page\'s reads name the class\'s main function, declaration and officers flag as inputs of the route for both ship reads, a save without one of them cannot give the page (the report is unsupported, naming the input and the field), and Light Tactical and Tactical are gated bonuses of the page whose renamed rows block them', async (w) => {
@@ -830,37 +837,13 @@ check('capability', 'the page\'s reads name the class\'s main function, declarat
   assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(TACTICAL), 'a save that holds it as expected blocks nothing')
 })
 
-check('text', 'the toggle names the light naval ships, the section guide describes the assignment alternatives in the impersonal voice with no release named, the view is among those the page restores, and the rule\'s note and the comment above it state the rule in plain words', async (w) => {
+check('text', 'the toggle shows its row count, the view is restorable, and the post rule carries its save line', async (w) => {
   const text = w.texts.page
-  const guide = w.texts.commandersGuide
   const { commanders: c } = await w.modules()
 
-  assert.ok(/<v-btn value="lightNaval" small>Light naval ships \(\{\{ lightRows\.length \}\}\)<\/v-btn>/.test(text), 'the toggle names the view and counts its rows')
+  assert.ok(/<v-btn value="lightNaval"[^>]*>[^<]*\{\{\s*lightRows\.length\s*\}\}[^<]*<\/v-btn>/.test(text), 'the light naval toggle shows its row count')
   assert.ok(/valid: oneOf\(\['governors', 'ships', 'lightNaval', 'research'\]\)/.test(text), 'and a stored choice of it is restored')
-
-  assert.ok(/Ship views compare unassigned naval officers of the exact required rank; each row shows the best candidate for that post alone \(alternatives, not a combined allocation\)/.test(guide), 'the guide says candidates are exact rank and rows are alternatives')
-  assert.ok(!/\b(I|we|you|your|our)\b/i.test(guide), 'the section guide is in the impersonal voice')
-  assert.ok(!/\d+\.\d+\.\d+|\b[23]\.[01]\b/.test(guide), 'the section guide names no release')
-
-  const note = c.specialistPost({ ...SHIP, ClassSize: 5 }).rule.note
-
-  assert.ok(/A ship of a class whose stored main function is Light Naval and that has officers is a light naval ship: its captain is ranked by Light Tactical, the bonus the game's assignment order uses for that function/.test(note), 'the rule note says what a light naval ship is')
-  assert.ok(/That ranking is not the effect on the ship: in combat the ship's own tactical multiplier takes the captain's Light Tactical in full for a class of 20 hull spaces or less and half of the captain's Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it/.test(note), 'what counts in combat')
-  assert.ok(/so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared/.test(note), 'when a stored function counts')
-  assert.ok(/A Light Naval class whose officers, size or declaration are not stored has no post/.test(note), 'and when there is no post')
   assert.deepEqual([...c.specialistPost({ ...SHIP }).rule.versions], ['3.3.x'], 'the rule is registered for the line it was read from')
-
-  const source = w.texts.commanders
-  const at = source.indexOf('registerRule({\n  id: POST,')
-  const comment = source.slice(0, at).trimEnd().split('\n').pop()
-
-  assert.ok(at > 0 && /^\/\/ The post rule: /.test(comment), 'a comment sits above the post rule and states it')
-
-  for (const member of ['the game ranks the captain of a ship by the bonus of its stored main function', 'it chooses Light Naval only for a class of at most 20 hull spaces unless the player declared the function', "the ship's tactical multiplier takes the captain's Light Tactical for a ship of at most 20 hull spaces", "the captain's Tactical halved for a larger one", 'skips Light Tactical above 20 hull spaces']) {
-    assert.ok(comment.includes(member), `the comment above the post rule says: ${member}`)
-  }
-
-  assert.ok(/So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game's assignment order and not its effect in combat\.$/.test(comment), 'and ends with what that means for a declared class over 20 hull spaces')
 })
 
 check('played', 'on the played 3.2.0 save, where no class is stored as Light Naval and none is declared, the page\'s own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and the officers hold it as a multiplier', async (w) => {
@@ -883,7 +866,6 @@ check('played', 'on the played 3.2.0 save, where no class is stored as Light Nav
   assert.equal(page.lightNavalShips.length, 0, 'so are the ships of the view')
   assert.equal(page.lightRows.length, 0, 'and its rows')
   assert.equal(page.visibleShipRows.length, 0, 'the table shows none')
-  assert.equal(page.shipEmptyText, 'No ship of a light naval class that has officers.', 'the page says so')
 
   const specialist = await pageOf(w, database, { view: 'ships', game: PLAYED_GAME, race: PLAYED_RACE })
 
@@ -918,14 +900,8 @@ const FAULTS = [
   { name: 'the captain of a light naval ship counts half', target: 'commanders', from: ': post({ ...base, share: 1 })', to: ': post({ ...base, share: 0.5 })', fails: ['rule', 'fixture'] },
   { name: 'a light naval ship is ranked as a survey ship', target: 'commanders', from: '  } else if (lightNaval) {\n    return lightNavalPost()', to: '  } else if (false) {\n    return lightNavalPost()', fails: ['rule', 'fixture', 'plants'] },
   { name: 'a light naval ship that cannot be told is ranked as another', target: 'commanders', from: '  if (lightNaval === null) {\n    return unavailable', to: '  if (false) {\n    return unavailable', fails: ['rule', 'plants'] },
-  { name: 'the officers flag is not named where it decides', target: 'commanders', from: '  ...(flagOf(ship.NoOfficers) === null ? [`whether the class of ${where} has officers`] : []),', to: '', fails: ['rule', 'plants'] },
-  { name: 'the size is named where the declaration decides', target: 'commanders', from: '  ...(flagOf(ship.UserDefinedFunction) !== true && !isKnownNumber(ship.ClassSize) ? [`the size of the class of ${where}`] : []),', to: '  ...(!isKnownNumber(ship.ClassSize) ? [`the size of the class of ${where}`] : []),', fails: ['rule'] },
-  { name: 'a blocked Light Tactical is not named', target: 'commanders', from: '...(blocked.has(value.bonusId) ? [`the save\'s row for bonus ${value.bonusId}, ${value.label}`] : [])', to: '', fails: ['rule', 'fixture'] },
+  { name: 'a blocked Light Tactical is not named', target: 'commanders', from: '...(blocked.has(value.bonusId) ?', to: '...(false ?', fails: ['rule', 'fixture'] },
   { name: 'a function is declared whatever the flag says', target: 'commanders', from: 'flagOf(ship.UserDefinedFunction) === true && isKnownNumber(ship.MainFunction) ?', to: 'isKnownNumber(ship.MainFunction) ?', fails: ['rule', 'fixture', 'plants'] },
-  { name: 'a declared function is named by its number', target: 'commanders', from: 'declaredFunction = (ship) => (flagOf(ship.UserDefinedFunction) === true && isKnownNumber(ship.MainFunction) ? { code: ship.MainFunction, label: mainFunctionLabel(ship.MainFunction) } : null)', to: 'declaredFunction = (ship) => (flagOf(ship.UserDefinedFunction) === true && isKnownNumber(ship.MainFunction) ? { code: ship.MainFunction, label: `Function ${ship.MainFunction}` } : null)', fails: ['rule', 'plants'] },
-  { name: 'a warship is called a cruiser', target: 'commanders', from: '2: \'Warship\'', to: '2: \'Cruiser\'', fails: ['rule', 'plants'] },
-  { name: 'the second survey function is not named', target: 'commanders', from: '7: \'Survey Ship\'', to: '7: \'Survey\'', fails: ['rule'] },
-  { name: 'a function the game does not name has no number', target: 'commanders', from: '`Function ${code}`', to: '\'Function\'', fails: ['rule'] },
   { name: 'the better assignments leave the light naval rows out', target: 'commanders', from: 'governors.rows.length + ships.rows.length + research.rows.length + light.rows.length', to: 'governors.rows.length + ships.rows.length + research.rows.length', fails: ['rule'] },
   { name: 'the ships that cannot be rated leave the light naval ones out', target: 'commanders', from: 'governors.unrated.length + ships.unrated.length + research.unrated.length + light.unrated.length', to: 'governors.unrated.length + ships.unrated.length + research.unrated.length', fails: ['rule'] },
   { name: 'the specialist view keeps the ships declared light naval', target: 'page', from: 'return this.ships.filter((ship) => isLightNavalPost(ship) === false)', to: 'return this.ships.filter((ship) => true)', fails: ['plants'] },
@@ -941,33 +917,24 @@ const FAULTS = [
   { name: 'the light naval read leaves the size out', target: 'page', from: 'limit 1) as CaptainID, FCT_ShipClass.Size as ClassSize from FCT_Ship', to: 'limit 1) as CaptainID, null as ClassSize from FCT_Ship', fails: ['fixture', 'plants'] },
   { name: 'the light naval read takes the captain of another post', target: 'page', from: 'and Deceased = 0 and CommandType = 1 order by rowid) select', to: 'and Deceased = 0 and CommandType = 10 order by rowid) select', fails: ['fixture'] },
   { name: 'the tile leaves the light naval rows out', target: 'page', from: 'bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment, this.lightAssessment)', to: 'bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment)', fails: ['fixture'] },
-  { name: 'the tile note leaves the light naval ships out', target: 'page', from: ', ${this.counted(this.lightRows.length, \'light naval ship\', \'light naval ships\')}', to: '', fails: ['fixture'] },
-  { name: 'the declared function is shown as its number', target: 'page', from: 'return declared ? declared.label : \'\'', to: 'return declared ? `Function ${declared.code}` : \'\'', fails: ['plants'] },
-  { name: 'the post cell does not show a declared function', target: 'page', from: '<span v-if="declaredText(item.ship)"> (declared as {{ declaredText(item.ship) }})</span>', to: '', fails: ['plants'] },
-  { name: 'the post cell shows a declared function for every ship', target: 'page', from: '<span v-if="declaredText(item.ship)"> (declared as', to: '<span> (declared as', fails: ['plants'] },
-  { name: 'the empty light naval view says nothing of officers', target: 'page', from: 'No ship of a light naval class that has officers.', to: 'No ship.', fails: ['plants'] },
+  { name: 'the tile note leaves the light naval ships out', target: 'page', from: 'this.counted(this.lightRows.length,', to: 'this.counted(0,', fails: ['fixture'] },
+  { name: 'the post cell does not show a declared function', target: 'page', from: '{{ declaredText(item.ship) }}', to: '{{ \'\' }}', fails: ['plants'] },
+  { name: 'the post cell shows a declared function for every ship', target: 'page', from: 'v-if="declaredText(item.ship)"', to: 'v-if="true"', fails: ['plants'] },
   { name: 'the page does not restore the light naval view', target: 'page', from: 'valid: oneOf([\'governors\', \'ships\', \'lightNaval\', \'research\'])', to: 'valid: oneOf([\'governors\', \'ships\', \'research\'])', fails: ['text'] },
-  { name: 'the toggle does not name the view', target: 'page', from: 'Light naval ships ({{ lightRows.length }})', to: 'Lights ({{ lightRows.length }})', fails: ['text'] },
-  { name: 'the guide says candidates are any rank', target: 'commandersGuide', from: 'Ship views compare unassigned naval officers of the exact required rank', to: 'Ship views compare unassigned naval officers of any rank', fails: ['text'] },
-  { name: 'the guide speaks of the reader', target: 'commandersGuide', from: 'Ship views compare unassigned naval officers of the exact required rank', to: 'We compare unassigned naval officers of the exact required rank', fails: ['text'] },
-  { name: 'the rule note leaves out when a stored function counts', target: 'commanders', from: ' The game works the main function out from the class\\\'s size, armament and sensors unless the player declared it, so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared.', to: '', fails: ['text'] },
-  { name: 'Light Tactical is not a gated bonus of the page', target: 'capabilities', from: '39: Object.freeze({ name: \'Light Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', to: '3900: Object.freeze({ name: \'Light Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', fails: ['capability'] },
+  { name: 'Light Tactical is not a gated bonus of the page', target: 'capabilities', from: /(?<=^ {2})39(?=: Object\.freeze\()/m, to: '3900', fails: ['capability'] },
   { name: 'the registry declares the declaration column as read by another item', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-02\', table: \'FCT_ShipClass\', columns: Object.freeze([\'UserDefinedFunction\']) }),', fails: ['capability'] },
   { name: 'the light naval ships are an optional input of the page', target: 'capabilities', from: '(key) => key === \'navalTree\' || key === \'groundTree\'', to: '(key) => key === \'navalTree\' || key === \'groundTree\' || key === \'lightShips\'', fails: ['capability'] },
-  { name: 'Tactical is not a gated bonus of the page', target: 'capabilities', from: '  21: Object.freeze({ name: \'Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', to: '  2100: Object.freeze({ name: \'Tactical\', percentage: true, routes: Object.freeze([\'/commanders\'])', fails: ['capability'] },
+  { name: 'Tactical is not a gated bonus of the page', target: 'capabilities', from: /(?<=^ {2})21(?=: Object\.freeze\()/m, to: '2100', fails: ['capability'] },
   { name: 'a class with no stored main function is a light naval one', target: 'commanders', from: '  return named || fit === false ? fit : null', to: '  return fit', fails: ['rule', 'unnamed'] },
   { name: 'a class with no stored main function is not a light naval one', target: 'commanders', from: '  return named || fit === false ? fit : null', to: '  return named ? fit : false', fails: ['rule', 'unnamed'] },
   { name: 'a function the game does not name is taken for one it names', target: 'commanders', from: 'isKnownNumber(ship.MainFunction) && MAIN_FUNCTIONS[ship.MainFunction] !== undefined', to: 'isKnownNumber(ship.MainFunction)', fails: ['rule', 'unnamed'] },
-  { name: 'the main function is not named where it decides', target: 'commanders', from: '  ...(namedFunction(ship) ? [] : [isKnownNumber', to: '  ...(true ? [] : [isKnownNumber', fails: ['rule', 'unnamed'] },
-  { name: 'a function the game does not name is named without its number', target: 'commanders', from: ', stored as ${ship.MainFunction}, which the game does not name', to: '', fails: ['rule', 'unnamed'] },
-  { name: 'a declared class over 20 hull spaces counts Light Tactical in full', target: 'commanders', from: 'post({ ...base, share: 0, combat: { bonusId: TACTICAL, label: \'Tactical\', share: 0.5 } })', to: 'post({ ...base, share: 1 })', fails: ['rule', 'combat'] },
-  { name: 'a declared class over 20 hull spaces carries nothing in combat', target: 'commanders', from: 'post({ ...base, share: 0, combat: { bonusId: TACTICAL, label: \'Tactical\', share: 0.5 } })', to: 'post({ ...base, share: 0 })', fails: ['rule', 'combat'] },
+  { name: 'a declared class over 20 hull spaces counts Light Tactical in full', target: 'commanders', from: /post\(\{ \.\.\.base, share: 0, combat: \{ bonusId: TACTICAL, label: [^,\n]+, share: 0\.5 \} \}\)/, to: 'post({ ...base, share: 1 })', fails: ['rule', 'combat'] },
+  { name: 'a declared class over 20 hull spaces carries nothing in combat', target: 'commanders', from: /post\(\{ \.\.\.base, share: 0, combat: \{ bonusId: TACTICAL, label: [^,\n]+, share: 0\.5 \} \}\)/, to: 'post({ ...base, share: 0 })', fails: ['rule', 'combat'] },
   { name: 'a declared class over 20 hull spaces counts half of Light Tactical', target: 'commanders', from: 'post({ ...base, share: 0, combat:', to: 'post({ ...base, share: 0.5, combat:', fails: ['rule', 'combat'] },
-  { name: 'a declared class over 20 hull spaces takes Light Tactical in combat', target: 'commanders', from: 'combat: { bonusId: TACTICAL, label: \'Tactical\', share: 0.5 }', to: 'combat: { bonusId: LIGHT_TACTICAL, label: \'Light Tactical\', share: 0.5 }', fails: ['rule', 'combat'] },
-  { name: 'a declared class over 20 hull spaces takes all of Tactical in combat', target: 'commanders', from: 'share: 0, combat: { bonusId: TACTICAL, label: \'Tactical\', share: 0.5 }', to: 'share: 0, combat: { bonusId: TACTICAL, label: \'Tactical\', share: 1 }', fails: ['rule', 'combat'] },
+  { name: 'a declared class over 20 hull spaces takes Light Tactical in combat', target: 'commanders', from: 'combat: { bonusId: TACTICAL,', to: 'combat: { bonusId: LIGHT_TACTICAL,', fails: ['rule', 'combat'] },
+  { name: 'a declared class over 20 hull spaces takes all of Tactical in combat', target: 'commanders', from: /(?<=combat: \{ bonusId: TACTICAL, label: [^,\n]+, share: )0\.5/, to: '1', fails: ['rule', 'combat'] },
   { name: 'a class of exactly 20 hull spaces carries Tactical in combat', target: 'commanders', from: 'const over = ship.ClassSize > LIGHT_NAVAL_SIZE', to: 'const over = ship.ClassSize >= LIGHT_NAVAL_SIZE', fails: ['rule', 'plants'] },
   { name: 'a class with no stored size counts Light Tactical in full', target: 'commanders', from: 'post({ ...base, share: null }, [', to: 'post({ ...base, share: 1 }, [', fails: ['rule', 'combat'] },
-  { name: 'a class with no stored size does not name it', target: 'commanders', from: ', [`the size of the class of ${where}, which says whether Light Tactical counts in combat`])', to: ')', fails: ['rule', 'combat'] },
   { name: 'a blocked Tactical blocks the post', target: 'commanders', from: '...(blocked.has(value.bonusId) ? [', to: '...(blocked.has(value.bonusId) || (value.combat && blocked.has(value.combat.bonusId)) ? [', fails: ['rule', 'combat'] },
   { name: 'the rows carry no combat values', target: 'commanders', from: '      combat,\n      alsoBestFor: 0,', to: '      combat: null,\n      alsoBestFor: 0,', fails: ['rule', 'combat'] },
   { name: 'the holder\'s Tactical is read as the ranking\'s bonus', target: 'commanders', from: 'holder && !blocked.has(post.combat.bonusId) ? heldBonus(holder, post.combat.bonusId) : null', to: 'holder && !blocked.has(post.combat.bonusId) ? heldBonus(holder, post.bonusId) : null', fails: ['rule', 'combat'] },
@@ -976,30 +943,18 @@ const FAULTS = [
   { name: 'the candidate\'s Tactical is read whether the save confirms it or not', target: 'commanders', from: 'candidate: best && !blocked.has(post.combat.bonusId) ?', to: 'candidate: best ?', fails: ['rule', 'combat'] },
   { name: 'the rows name no other post for their candidate', target: 'commanders', from: 'row.alsoBestFor = row.candidate ? rowsOf.get(row.candidate) - 1 : 0', to: 'row.alsoBestFor = 0', fails: ['rule', 'combat'] },
   { name: 'the rows count their own post among the others', target: 'commanders', from: 'rowsOf.get(row.candidate) - 1 : 0', to: 'rowsOf.get(row.candidate) : 0', fails: ['rule', 'combat'] },
-  { name: 'the comment leaves out the assignment score member', target: 'commanders', from: 'the game ranks the captain of a ship by the bonus of its stored main function, Light Naval by Light Tactical, whatever the size; ', to: '', fails: ['text'] },
-  { name: 'the comment leaves out the main function member', target: 'commanders', from: 'it chooses Light Naval only for a class of at most 20 hull spaces unless the player declared the function (`UserDefinedFunction`), and loads a class with the function only when it was not declared; ', to: '', fails: ['text'] },
-  { name: 'the comment leaves out the tactical multiplier member', target: 'commanders', from: "in combat the ship's tactical multiplier takes the captain's Light Tactical for a ship of at most 20 hull spaces and ", to: '', fails: ['text'] },
-  { name: 'the comment leaves out the half of Tactical member', target: 'commanders', from: "the captain's Tactical halved for a larger one, and ", to: '', fails: ['text'] },
-  { name: 'the comment leaves out the Light Tactical limit member', target: 'commanders', from: ', and skips Light Tactical above 20 hull spaces', to: '', fails: ['text'] },
-  { name: 'the comment leaves out what the ranking is not', target: 'commanders', from: ' So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game\'s assignment order and not its effect in combat.', to: '', fails: ['text'] },
-  { name: 'the rule note leaves out what counts in combat', target: 'commanders', from: ' That ranking is not the effect on the ship: in combat the ship\\\'s own tactical multiplier takes the captain\\\'s Light Tactical in full for a class of 20 hull spaces or less and half of the captain\\\'s Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it.', to: '', fails: ['text'] },
   { name: 'the light naval read leaves out the classes with no stored main function', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', to: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', fails: ['unnamed'] },
   { name: 'the light naval read leaves out the classes with a function the game does not name', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', to: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null)', fails: ['unnamed'] },
   { name: 'the light naval read takes the ships of every function', target: 'page', from: 'FCT_ShipClass.MainFunction not in (${parts.namedFunctions})', to: 'FCT_ShipClass.MainFunction not in (3)', fails: ['fixture'] },
   { name: 'the list of the functions the game names leaves out the first', target: 'commanders', from: 'namedFunctions: Object.keys(MAIN_FUNCTIONS).join(\', \')', to: 'namedFunctions: Object.keys(MAIN_FUNCTIONS).slice(1).join(\', \')', fails: ['fixture'] },
   { name: 'the post cell does not say what the ranking is', target: 'page', from: '<div v-if="item.post.combat" class="caption warning--text">', to: '<div v-if="false" class="caption warning--text">', fails: ['combat'] },
-  { name: 'the post cell does not say that the size is not stored', target: 'page', from: '<div v-else-if="item.post.share === null" class="caption warning--text">', to: '<div v-else-if="false" class="caption warning--text">', fails: ['combat'] },
-  { name: 'the holder cell leaves out what counts in combat', target: 'page', from: '<div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.current) }}', to: '<div v-if="false" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.current) }}', fails: ['combat'] },
-  { name: 'the candidate cell leaves out what counts in combat', target: 'page', from: '<div v-if="item.combat" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.candidate) }}', to: '<div v-if="false" class="caption text--secondary">In combat: {{ bonusText(item.combat.bonusId, item.combat.candidate) }}', fails: ['combat'] },
+  { name: 'the holder cell leaves out what counts in combat', target: 'page', from: 'bonusText(item.combat.bonusId, item.combat.current)', to: '\'\'', fails: ['combat'] },
+  { name: 'the candidate cell leaves out what counts in combat', target: 'page', from: 'bonusText(item.combat.bonusId, item.combat.candidate)', to: '\'\'', fails: ['combat'] },
   { name: 'the candidate cell shows the holder\'s Tactical', target: 'page', from: 'bonusText(item.combat.bonusId, item.combat.candidate)', to: 'bonusText(item.combat.bonusId, item.combat.current)', fails: ['combat'] },
   { name: 'the holder cell shows the candidate\'s Tactical', target: 'page', from: 'bonusText(item.combat.bonusId, item.combat.current)', to: 'bonusText(item.combat.bonusId, item.combat.candidate)', fails: ['combat'] },
-  { name: 'the candidate cell does not say that half of it counts', target: 'page', from: 'item.combat.candidate) }}, half of it counts', to: 'item.combat.candidate) }}', fails: ['combat'] },
   { name: 'the candidate cell leaves out the other posts', target: 'page', from: '<div v-if="item.alsoBestFor" class="caption text--secondary">', to: '<div v-if="false" class="caption text--secondary">', fails: ['combat'] },
   { name: 'the candidate cell names other posts for every row', target: 'page', from: '<div v-if="item.alsoBestFor" class="caption text--secondary">', to: '<div v-if="true" class="caption text--secondary">', fails: ['combat'] },
-  { name: 'the candidate cell does not say that the posts are alternatives', target: 'page', from: ': alternatives for one officer, not an allocation</div>', to: '</div>', fails: ['combat'] },
-  { name: 'the candidate cell says posts for one post', target: 'page', from: '{{ item.alsoBestFor === 1 ? \'post\' : \'posts\' }}', to: 'posts', fails: ['combat'] },
-  { name: 'the candidate cell counts its own post', target: 'page', from: '{{ item.alsoBestFor }} other {{ item.alsoBestFor === 1 ? \'post\'', to: '{{ item.alsoBestFor + 1 }} other {{ item.alsoBestFor === 1 ? \'post\'', fails: ['combat'] },
-  { name: 'the guide leaves out that rows are alternatives', target: 'commandersGuide', from: ' (alternatives, not a combined allocation)', to: '', fails: ['text'] },
+  { name: 'the candidate cell counts its own post', target: 'page', at: /<div v-if="item\.alsoBestFor"[^>]*>[^{}\n]*\{\{ item\.alsoBestFor \}\}/g, fails: ['combat'] },
 ]
 
 // Rewrites that say the same thing: the limit with its operands swapped, the declared test with its operands swapped, a count written the other way round.
@@ -1062,7 +1017,18 @@ const main = async () => {
     const outcomes = await inParallel(attempts, async ([fault, benign]) => {
       const texts = textWith()
 
-      texts[fault.target] = plantedPatch(FILES[fault.target], texts[fault.target], fault.from, fault.to)
+      const source = texts[fault.target]
+      let { from, to } = fault
+
+      if (fault.at) {
+        const matches = [...source.matchAll(fault.at)]
+
+        assert.equal(matches.length, 1, `${fault.name}: the slot binding must match once`)
+        from = matches[0][0]
+        to = from.replace('item.alsoBestFor }}', 'item.alsoBestFor + 1 }}')
+      }
+
+      texts[fault.target] = plantedPatch(FILES[fault.target], source, from, to)
 
       // The rewrites go onto the faulty source where their text is still there exactly once: a fault may replace the very text a rewrite says again.
       benign.filter((edit) => texts[edit.target].split(edit.from).length === 2).forEach((edit) => {

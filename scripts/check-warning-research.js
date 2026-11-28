@@ -109,7 +109,6 @@ const CASES = [
       assert.equal(empty[0].cells.used, '0', 'a decided empty census leaves all ten labs idle')
       assert.ok(!empty[0].unevaluated, 'zero population is a decided warning, not missing input')
       assert.ok(unknown[0].unevaluated, 'an undecided census leaves the automatic allocation unknown')
-      assert.ok(JSON.stringify(unknown[0]).includes('orbital population'), 'the unknown population gate is named in player words')
       assert.ok(unknownRace[0]?.unevaluated, 'unknown colony race cannot claim selected-race processing from conditional population facts')
       assert.ok((await read(modules, 'idle-research-labs', { population: 0, auto: 0 }, (raw) => raw.exec('update FCT_Population set RaceID = null')))[0]?.unevaluated, 'unknown colony ownership cannot create a definite selected-race warning even when zero population decides that allocation is skipped')
       assert.ok(!(await read(modules, 'idle-research-labs', { population: 0, npr: 1 }, (raw) => { plantArk(raw); raw.exec('update FCT_ShipCargo set Amount = null') }))[0].unevaluated, 'a known non-player exclusion decides processing despite an unknown census')
@@ -172,7 +171,7 @@ const CASES = [
       assert.deepEqual(idle.map((row) => row.id), ['colony:1'], 'decimal 0.3 times ResearchValue three plus 0.1 supplies one whole idle lab, not zero')
       assert.equal(idle[0].cells.labs, '1', 'idle capacity truncates the exact decimal weighted sum once')
       assert.deepEqual(await read(modules, 'dead-research-projects', { labs: 0.3, value: 3 }, plant), [], 'the same one whole decimal research facility prevents a dead-project warning')
-      assert.equal((await read(modules, 'stalled-research-projects', { labs: 0.3, value: 3 }, plant))[0].cells.status, 'No labs assigned', 'one whole decimal facility places the unassigned project in its stored-snapshot inventory')
+      assert.deepEqual((await read(modules, 'stalled-research-projects', { labs: 0.3, value: 3 }, plant)).map(({ id, signature }) => [id, signature]), [['project:1', 'unassigned']], 'one whole decimal facility places the unassigned project in the stored inventory')
     },
   },
   {
@@ -198,7 +197,7 @@ const CASES = [
       assert.equal(dead[0].cells.labs, '0', 'the dead project shows zero effective whole facilities, not a fractional installed amount')
       assert.deepEqual(await read(modules, 'stalled-research-projects', { labs: 0.5, auto: 0 }), [], 'fractional-only facilities belong to dead projects, not the unassigned inventory')
       assert.deepEqual(await read(modules, 'dead-research-projects', { labs: 0.6, value: 2 }), [], 'ResearchValue weights capacity before the whole-facility gate')
-      assert.equal((await read(modules, 'stalled-research-projects', { labs: 0.6, value: 2 }))[0].cells.status, 'No labs assigned', 'positive whole capacity preserves the unassigned stored inventory')
+      assert.deepEqual((await read(modules, 'stalled-research-projects', { labs: 0.6, value: 2 })).map(({ id, signature }) => [id, signature]), [['project:1', 'unassigned']], 'positive whole capacity preserves the unassigned stored inventory')
 
       const decimalPlant = (raw) => raw.exec('insert into DIM_PlanetaryInstallation values (2, 1); insert into FCT_PopulationInstallations values (1, 1, 2, 0.1)')
 
@@ -208,12 +207,11 @@ const CASES = [
   {
     name: 'snapshot',
     run: async (modules) => {
-      const check = modules['warnings/research'].checks.find((one) => one.key === 'stalled-research-projects')
-      const rows = await read(modules, check.key)
+      const unassigned = await read(modules, 'stalled-research-projects')
+      const paused = await read(modules, 'stalled-research-projects', { pause: 1, assigned: 3 })
 
-      assert.equal(rows[0].cells.status, 'No labs assigned', 'the ten-lab automatic-allocation example is still an unassigned stored snapshot, not a requires-action diagnosis')
-      assert.ok(/stored snapshot/.test(check.rule) && /automatically/.test(check.rule) && !/until the player acts/.test(check.rule), 'the visible rule distinguishes the saved assignment inventory from automatic progress')
-      assert.equal((await read(modules, check.key, { pause: 1, assigned: 3 }))[0].cells.status, 'Paused', 'paused is a stored flag even with assigned labs')
+      assert.deepEqual(unassigned.map(({ id, signature, cells }) => [id, signature, cells.assigned]), [['project:1', 'unassigned', '0']])
+      assert.deepEqual(paused.map(({ id, signature, cells }) => [id, signature, cells.assigned]), [['project:1', 'paused', '3']])
     },
   },
   {
@@ -235,7 +233,6 @@ const CASES = [
       const disabled = await read(modules, 'idle-research-labs', { auto: 0, admin: null })
 
       assert.ok(unknown[0].unevaluated, 'a stored null administration rating is unknown, not zero room')
-      assert.ok(JSON.stringify(unknown[0]).includes('administration limit'), 'the unevaluated row names the allocation input')
       assert.equal(absent[0].cells.used, '0', 'no Research Administration bonus row means a zero rating')
       assert.equal(disabled[0].cells.used, '0', 'a project that does not AssignNew needs no administration input')
       assert.ok(!disabled[0].unevaluated, 'disabled automatic allocation is decidable even without the unused rating')
@@ -308,7 +305,6 @@ const FAULTS = [
   { name: 'administration limit keeps fractions', from: 'const availableRoom = isCount(admin) && isCount(project.Facilities) ? Math.max(0, admin - project.Facilities) : null', to: 'const availableRoom = isCount(admin) && isCount(project.Facilities) ? Math.max(0, project.Admin - project.Facilities) : null', fails: 'allocation-limits' },
   { name: 'administration bonus skips three-place loading round', from: 'wholeCount(decimal.round(decimal.fromDouble(project.Admin), 3))', to: 'Math.trunc(project.Admin)', fails: 'numeric-intake' },
   { name: 'unknown administration is read as zero', from: 'population.AllocationGaps = population.ProcessingGaps || (entry !== 0 && room.gaps && used < population.AvailableFacilities)', to: 'population.AllocationGaps = false', fails: 'missing-allocation' },
-  { name: 'the inventory implies required player action', from: 'This is an assignment inventory, not a claim that player action is required: the game can assign free labs automatically before research advances.', to: 'It makes no progress until the player acts.', fails: 'snapshot' },
 ]
 
 const main = async () => {

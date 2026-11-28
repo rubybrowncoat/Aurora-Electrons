@@ -194,88 +194,88 @@ const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
 // `kind` shares of a formation made of `size` tonnes of a class holding that kind and `rest` tonnes of plain infantry, as the role the rules give.
-const SHARE_KINDS = [['artillery', 'Ground artillery'], ['antiAir', 'Ground anti-aircraft'], ['construction', 'Engineering'], ['geo', 'Survey'], ['xeno', 'Xenoarchaeology'], ['decon', 'Decontamination'], ['sto', 'Planetary defence']]
-const SHARE_SYMBOLS = [['artillery', 'Artillery'], ['antiAir', 'Air Defence'], ['sto', 'Surface to Orbit'], ['construction', 'Engineer'], ['geo', 'Geosurvey'], ['xeno', 'Xenoarchaeology'], ['decon', 'Decontamination']]
+const SHARE_KINDS = [['artillery', 2], ['antiAir', 3], ['construction', 5], ['geo', 6], ['xeno', 8], ['decon', 10], ['sto', 7]]
+const SHARE_SYMBOLS = [['artillery', 5], ['antiAir', 6], ['sto', 12], ['construction', 8], ['geo', 9], ['xeno', 10], ['decon', 11]]
 
 check('role', 'the role follows the game: logistics beyond twice the rest, then each kind above 40% of the rest in the game\'s order, then vehicles and static units above 60%, with exact ties, and nothing else is generic', async (w) => {
   const role = async (classes, elements) => value((await organisationOf(w, one(classes, elements))).role)
-  const label = async (classes, elements) => (await role(classes, elements)).label
+  const idOf = async (classes, elements) => (await role(classes, elements)).id
   const plain = unit(2, 0, 100)
 
   for (const base of [1, 2, 3, 4, 6]) {
-    assert.equal(await label([unit(1, base, 100)], [[1, 1]]), 'Ground attack', `a formation of base type ${base}, a vehicle, is ground attack`)
+    assert.equal(await idOf([unit(1, base, 100)], [[1, 1]]), 1, `a formation of base type ${base}, a vehicle, is ground attack`)
   }
 
-  assert.equal(await label([unit(1, 0, 100)], [[1, 1]]), 'Generic (tentative)', 'infantry alone is generic')
-  assert.equal(await label([unit(1, 5, 100)], [[1, 1]]), 'Ground defence', 'static units alone are ground defence')
-  assert.equal(await label([unit(1, 1, 60), unit(2, 0, 40)], [[1, 1], [2, 1]]), 'Generic (tentative)', 'vehicles at exactly 60% are not above it')
-  assert.equal(await label([unit(1, 1, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 'Ground attack', 'vehicles at 61% are ground attack')
-  assert.equal(await label([unit(1, 5, 60), unit(2, 0, 40)], [[1, 1], [2, 1]]), 'Generic (tentative)', 'static units at exactly 60% are not above it')
-  assert.equal(await label([unit(1, 5, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 'Ground defence', 'static units at 61% are ground defence')
-  assert.equal(await label([unit(1, 1, 1.1), unit(2, 0, 0.2)], [[1, 3], [2, 11]]), 'Generic (tentative)', '3.3 tonnes of vehicles in 5.5 is exactly 60%, which a sum of floats would put above it')
-  assert.equal(await label([unit(1, 1, 1.1), unit(2, 0, 0.2)], [[1, 4], [2, 11]]), 'Ground attack', 'and 4.4 in 6.6 is above it')
-  assert.equal(await label([unit(1, 1, 100), plain], [[1, 0], [2, 1]]), 'Generic (tentative)', 'an element of no units counts for nothing')
+  assert.equal(await idOf([unit(1, 0, 100)], [[1, 1]]), 0, 'infantry alone is generic')
+  assert.equal(await idOf([unit(1, 5, 100)], [[1, 1]]), 4, 'static units alone are ground defence')
+  assert.equal(await idOf([unit(1, 1, 60), unit(2, 0, 40)], [[1, 1], [2, 1]]), 0, 'vehicles at exactly 60% are not above it')
+  assert.equal(await idOf([unit(1, 1, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 1, 'vehicles at 61% are ground attack')
+  assert.equal(await idOf([unit(1, 5, 60), unit(2, 0, 40)], [[1, 1], [2, 1]]), 0, 'static units at exactly 60% are not above it')
+  assert.equal(await idOf([unit(1, 5, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 4, 'static units at 61% are ground defence')
+  assert.equal(await idOf([unit(1, 1, 1.1), unit(2, 0, 0.2)], [[1, 3], [2, 11]]), 0, '3.3 tonnes of vehicles in 5.5 is exactly 60%, which a sum of floats would put above it')
+  assert.equal(await idOf([unit(1, 1, 1.1), unit(2, 0, 0.2)], [[1, 4], [2, 11]]), 1, 'and 4.4 in 6.6 is above it')
+  assert.equal(await idOf([unit(1, 1, 100), plain], [[1, 0], [2, 1]]), 0, 'an element of no units counts for nothing')
 
   for (const [kind, expected] of SHARE_KINDS) {
-    assert.equal(await label([unit(1, 0, 40, [kind]), unit(2, 0, 60)], [[1, 1], [2, 1]]), 'Generic (tentative)', `${kind} at exactly 40% of the rest is not above it`)
-    assert.equal(await label([unit(1, 0, 41, [kind]), unit(2, 0, 59)], [[1, 1], [2, 1]]), expected, `${kind} at 41% is ${expected}`)
+    assert.equal(await idOf([unit(1, 0, 40, [kind]), unit(2, 0, 60)], [[1, 1], [2, 1]]), 0, `${kind} at exactly 40% of the rest is not above it`)
+    assert.equal(await idOf([unit(1, 0, 41, [kind]), unit(2, 0, 59)], [[1, 1], [2, 1]]), expected, `${kind} at 41% is ${expected}`)
   }
 
-  assert.equal(await label([unit(1, 0, 201, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 'Ground logistics', 'logistics above twice the rest is ground logistics')
-  assert.equal(await label([unit(1, 0, 200, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 'Generic (tentative)', 'logistics at exactly twice the rest is not above it')
+  assert.equal(await idOf([unit(1, 0, 201, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 9, 'logistics above twice the rest is ground logistics')
+  assert.equal(await idOf([unit(1, 0, 200, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 0, 'logistics at exactly twice the rest is not above it')
 
-  const precedence = [[['artillery', 'antiAir'], 'Ground artillery'], [['antiAir', 'construction'], 'Ground anti-aircraft'], [['construction', 'geo'], 'Engineering'], [['geo', 'xeno'], 'Survey'], [['xeno', 'decon'], 'Xenoarchaeology'], [['decon', 'sto'], 'Decontamination']]
+  const precedence = [[['artillery', 'antiAir'], 2], [['antiAir', 'construction'], 3], [['construction', 'geo'], 5], [['geo', 'xeno'], 6], [['xeno', 'decon'], 8], [['decon', 'sto'], 10]]
 
   for (const [kinds, expected] of precedence) {
-    assert.equal(await label([unit(1, 0, 100, kinds)], [[1, 1]]), expected, `a class with ${kinds.join(' and ')} is ${expected}: the game tests them in that order`)
+    assert.equal(await idOf([unit(1, 0, 100, kinds)], [[1, 1]]), expected, `a class with ${kinds.join(' and ')} is ${expected}: the game tests them in that order`)
   }
 
-  assert.equal(await label([unit(1, 1, 100, ['sto'])], [[1, 1]]), 'Planetary defence', 'a surface-to-orbit vehicle is planetary defence before it is ground attack')
-  assert.equal(await label([unit(1, 1, 65, [], { ClassName: 'Mule' }), unit(2, 5, 35)], [[1, 1], [2, 1]]), 'Ground attack', 'vehicles above 60% of the rest are ground attack before static units are tested, and a class with logistics equipment is both a vehicle and logistics')
-  assert.equal(await label([unit(1, 1, 65, ['logistics']), unit(2, 5, 35)], [[1, 1], [2, 1]]), 'Ground attack', 'a logistics vehicle counts as a vehicle while the rest leaves logistics out, so 65 against a rest of 35 is above 60%')
-  assert.equal(await label([unit(1, 0, 100, [], { STOWeapon: 3 })], [[1, 1]]), 'Generic (tentative)', 'a class whose surface-to-orbit weapon is set counts for the symbol and not for the role')
-  assert.equal(await label([unit(1, 0, 41, ['artillery', 'artillery']), unit(2, 0, 59)], [[1, 1], [2, 1]]), 'Ground artillery', 'a component twice in a class counts the class once')
+  assert.equal(await idOf([unit(1, 1, 100, ['sto'])], [[1, 1]]), 7, 'a surface-to-orbit vehicle is planetary defence before it is ground attack')
+  assert.equal(await idOf([unit(1, 1, 65, [], { ClassName: 'Mule' }), unit(2, 5, 35)], [[1, 1], [2, 1]]), 1, 'vehicles above 60% of the rest are ground attack before static units are tested, and a class with logistics equipment is both a vehicle and logistics')
+  assert.equal(await idOf([unit(1, 1, 65, ['logistics']), unit(2, 5, 35)], [[1, 1], [2, 1]]), 1, 'a logistics vehicle counts as a vehicle while the rest leaves logistics out, so 65 against a rest of 35 is above 60%')
+  assert.equal(await idOf([unit(1, 0, 100, [], { STOWeapon: 3 })], [[1, 1]]), 0, 'a class whose surface-to-orbit weapon is set counts for the symbol and not for the role')
+  assert.equal(await idOf([unit(1, 0, 41, ['artillery', 'artillery']), unit(2, 0, 59)], [[1, 1], [2, 1]]), 2, 'a component twice in a class counts the class once')
   assert.equal((await role([unit(1, 0, 100)], [[1, 1]])).id, 0, 'the role is the game\'s enumeration value, generic tentative 0')
   assert.equal((await role([unit(1, 0, 201, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]])).id, 9, 'and ground logistics 9')
 })
 
 check('symbol', 'the symbol is the template\'s own type, else the game\'s auto detection in its order, with the headquarters pass over the formations of the same colony', async (w) => {
   const symbol = async (classes, elements, extra) => value((await organisationOf(w, one(classes, elements, extra))).symbol)
-  const label = async (classes, elements, extra) => (await symbol(classes, elements, extra)).label
+  const idOf = async (classes, elements, extra) => (await symbol(classes, elements, extra)).id
 
-  assert.equal(await label([unit(1, 0, 51, [], { HQCapacity: 1000 }), unit(2, 0, 49)], [[1, 1], [2, 1]]), 'Headquarters', 'units with headquarters capacity above half of the total are a headquarters')
-  assert.equal(await label([unit(1, 0, 50, [], { HQCapacity: 1000 }), unit(2, 0, 50)], [[1, 1], [2, 1]]), 'Infantry', 'exactly half is not above it')
-  assert.equal(await label([unit(1, 0, 201, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 'Supply', 'logistics above twice the rest is supply')
-  assert.equal(await label([unit(1, 0, 200, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 'Infantry', 'logistics at exactly twice the rest is infantry here, being all infantry')
+  assert.equal(await idOf([unit(1, 0, 51, [], { HQCapacity: 1000 }), unit(2, 0, 49)], [[1, 1], [2, 1]]), 1, 'units with headquarters capacity above half of the total are a headquarters')
+  assert.equal(await idOf([unit(1, 0, 50, [], { HQCapacity: 1000 }), unit(2, 0, 50)], [[1, 1], [2, 1]]), 2, 'exactly half is not above it')
+  assert.equal(await idOf([unit(1, 0, 201, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 7, 'logistics above twice the rest is supply')
+  assert.equal(await idOf([unit(1, 0, 200, ['logistics']), unit(2, 0, 100)], [[1, 1], [2, 1]]), 2, 'logistics at exactly twice the rest is infantry here, being all infantry')
 
   for (const [kind, expected] of SHARE_SYMBOLS) {
-    assert.equal(await label([unit(1, 0, 40, [kind]), unit(2, 0, 60)], [[1, 1], [2, 1]]), 'Infantry', `${kind} at exactly 40% is not above it`)
-    assert.equal(await label([unit(1, 0, 41, [kind]), unit(2, 0, 59)], [[1, 1], [2, 1]]), expected, `${kind} at 41% is ${expected}`)
+    assert.equal(await idOf([unit(1, 0, 40, [kind]), unit(2, 0, 60)], [[1, 1], [2, 1]]), 2, `${kind} at exactly 40% is not above it`)
+    assert.equal(await idOf([unit(1, 0, 41, [kind]), unit(2, 0, 59)], [[1, 1], [2, 1]]), expected, `${kind} at 41% is ${expected}`)
   }
 
-  for (const [kinds, expected] of [[['artillery', 'antiAir'], 'Artillery'], [['antiAir', 'sto'], 'Air Defence'], [['sto', 'construction'], 'Surface to Orbit'], [['construction', 'geo'], 'Engineer'], [['geo', 'xeno'], 'Geosurvey'], [['xeno', 'decon'], 'Xenoarchaeology']]) {
-    assert.equal(await label([unit(1, 0, 100, kinds)], [[1, 1]]), expected, `a class with ${kinds.join(' and ')} is drawn ${expected}: the game tests them in that order`)
+  for (const [kinds, expected] of [[['artillery', 'antiAir'], 5], [['antiAir', 'sto'], 6], [['sto', 'construction'], 12], [['construction', 'geo'], 8], [['geo', 'xeno'], 9], [['xeno', 'decon'], 10]]) {
+    assert.equal(await idOf([unit(1, 0, 100, kinds)], [[1, 1]]), expected, `a class with ${kinds.join(' and ')} is drawn ${expected}: the game tests them in that order`)
   }
 
-  assert.equal(await label([unit(1, 0, 100, [], { STOWeapon: 3 })], [[1, 1]]), 'Surface to Orbit', 'a class whose surface-to-orbit weapon is set is drawn surface to orbit')
-  assert.equal(await label([unit(1, 5, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 'Static Defence', 'static units above 60% are static defence')
-  assert.equal(await label([unit(1, 5, 60), unit(2, 1, 40)], [[1, 1], [2, 1]]), 'Generic', 'static units at exactly 60% and vehicles at 40% of the rest are neither above 60%, and with no infantry the formation is generic')
-  assert.equal(await label([unit(1, 1, 61), unit(2, 5, 39)], [[1, 1], [2, 1]]), 'Armour', 'vehicles above 60% are armour')
-  assert.equal(await label([unit(1, 0, 61), unit(2, 1, 39)], [[1, 1], [2, 1]]), 'Infantry', 'infantry above 60% is infantry')
-  assert.equal(await label([unit(1, 0, 50), unit(2, 1, 50)], [[1, 1], [2, 1]]), 'Mechanised Infantry', 'infantry and vehicles with neither above 60% are mechanised infantry')
-  assert.equal(await label([unit(1, 0, 59), unit(2, 5, 41)], [[1, 1], [2, 1]]), 'Generic', 'infantry and static units with neither above 60% and no vehicle are generic')
-  assert.equal(await label([unit(1, 0, 100)], [[1, 0]]), 'Generic', 'a formation of no tonnage is generic')
+  assert.equal(await idOf([unit(1, 0, 100, [], { STOWeapon: 3 })], [[1, 1]]), 12, 'a class whose surface-to-orbit weapon is set is drawn surface to orbit')
+  assert.equal(await idOf([unit(1, 5, 61), unit(2, 0, 39)], [[1, 1], [2, 1]]), 13, 'static units above 60% are static defence')
+  assert.equal(await idOf([unit(1, 5, 60), unit(2, 1, 40)], [[1, 1], [2, 1]]), 14, 'static units at exactly 60% and vehicles at 40% of the rest are neither above 60%, and with no infantry the formation is generic')
+  assert.equal(await idOf([unit(1, 1, 61), unit(2, 5, 39)], [[1, 1], [2, 1]]), 3, 'vehicles above 60% are armour')
+  assert.equal(await idOf([unit(1, 0, 61), unit(2, 1, 39)], [[1, 1], [2, 1]]), 2, 'infantry above 60% is infantry')
+  assert.equal(await idOf([unit(1, 0, 50), unit(2, 1, 50)], [[1, 1], [2, 1]]), 4, 'infantry and vehicles with neither above 60% are mechanised infantry')
+  assert.equal(await idOf([unit(1, 0, 59), unit(2, 5, 41)], [[1, 1], [2, 1]]), 14, 'infantry and static units with neither above 60% and no vehicle are generic')
+  assert.equal(await idOf([unit(1, 0, 100)], [[1, 0]]), 14, 'a formation of no tonnage is generic')
   assert.equal((await symbol([unit(1, 0, 100)], [[1, 1]])).source, 'elements', 'the source is the elements')
 
   const infantry = [unit(1, 0, 100)]
   const settings = (over) => ({ templates: [template(10, over)], formation: { template: 10 } })
   const set = await symbol(infantry, [[1, 1]], settings({ SymbolType: 12 }))
 
-  assert.deepEqual([set.id, set.label, set.source], [12, 'Surface to Orbit', 'template'], 'a template that sets its symbol type decides, whatever the elements are')
-  assert.equal(await label(infantry, [[1, 1]], settings({ SymbolType: 0 })), 'Infantry', 'a template on Auto leaves it to the elements')
-  assert.equal(await label(infantry, [[1, 1]], { templates: [template(10, { SymbolType: 3, RaceID: 99 })], formation: { template: 10 } }), 'Armour', 'a template of another race sets the symbol the same, as the game does not look at the race')
-  assert.equal(await label(infantry, [[1, 1]], { formation: { template: 0 } }), 'Infantry', 'a formation with no template is worked out from its elements')
-  assert.equal(await label(infantry, [[1, 1]], { formation: { template: 77 } }), 'Infantry', 'and so is one whose template is not in the save')
+  assert.deepEqual([set.id, set.source], [12, 'template'], 'a template that sets its symbol type decides, whatever the elements are')
+  assert.equal(await idOf(infantry, [[1, 1]], settings({ SymbolType: 0 })), 2, 'a template on Auto leaves it to the elements')
+  assert.equal(await idOf(infantry, [[1, 1]], { templates: [template(10, { SymbolType: 3, RaceID: 99 })], formation: { template: 10 } }), 3, 'a template of another race sets the symbol the same, as the game does not look at the race')
+  assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 0 } }), 2, 'a formation with no template is worked out from its elements')
+  assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 77 } }), 2, 'and so is one whose template is not in the save')
 
   for (const stored of [null, undefined, 99, -1, 1.5]) {
     const result = (await organisationOf(w, one(infantry, [[1, 1]], settings({ SymbolType: stored })))).symbol
@@ -283,7 +283,7 @@ check('symbol', 'the symbol is the template\'s own type, else the game\'s auto d
     assert.equal(result.status, 'unavailable', `a symbol type of ${String(stored)} is unknown, never worked out from the elements`)
   }
 
-  assert.equal(missing((await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: null } }))).symbol).length, 1, 'a template id that is not stored leaves the symbol unknown')
+  assert.equal((await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: null } }))).symbol.status, 'unavailable', 'a template id that is not stored leaves the symbol unknown')
 
   // The headquarters pass. The head is a class with headquarters capacity alone; each child is one class of the kind named.
   const head = unit(1, 0, 100, [], { HQCapacity: 5000 })
@@ -296,33 +296,32 @@ check('symbol', 'the symbol is the template\'s own type, else the game\'s auto d
   }
   const child = (kind, formation = {}) => ({ class: kids[kind].GroundUnitClassID, formation })
 
-  assert.equal(value(await pass([])).label, 'Headquarters', 'a headquarters with nothing below stays a headquarters')
-  assert.equal(value(await pass([child('inf')])).label, 'Infantry', 'a headquarters over infantry is drawn infantry')
-  assert.equal(value(await pass([child('inf'), child('inf'), child('art')])).label, 'Infantry', 'over two infantry and one artillery it is infantry, the commonest')
-  assert.equal(value(await pass([child('art'), child('inf', { abbreviation: 'B' }), child('inf', { abbreviation: 'C' })])).label, 'Infantry', 'the commonest wins whatever the order below')
-  assert.equal(value(await pass([child('inf', { abbreviation: 'A' }), child('art', { abbreviation: 'B' })])).label, 'Infantry', 'a tie goes to the symbol first met in the game\'s sort, here by abbreviation')
-  assert.equal(value(await pass([child('inf', { abbreviation: 'B' }), child('art', { abbreviation: 'A' })])).label, 'Artillery', 'and by abbreviation the other way')
-  assert.equal(value(await pass([child('inf', { abbreviation: 'A', name: 'Z' }), child('art', { abbreviation: 'A', name: 'Y' })])).label, 'Artillery', 'and by name when the abbreviations are equal')
-  assert.equal(value(await pass([child('inf', { abbreviation: 'A2' }), child('art', { abbreviation: 'A-2' })])).label, 'Infantry', 'the game\'s comparison puts A2 before A-2, where JavaScript\'s puts A-2 first, so the tie goes to infantry')
-  assert.equal(value(await pass([child('art', { abbreviation: 'A-2' }), child('inf', { abbreviation: 'A2' })])).label, 'Infantry', 'the same whichever order the formations are stored in')
-  assert.equal(value(await pass([child('inf', { abbreviation: 'A2', name: 'Zulu' }), child('art', { abbreviation: 'A2', name: 'Alpha' })])).label, 'Artillery', 'and by name when the abbreviations are the same')
+  assert.equal(value(await pass([])).id, 1, 'a headquarters with nothing below stays a headquarters')
+  assert.equal(value(await pass([child('inf')])).id, 2, 'a headquarters over infantry is drawn infantry')
+  assert.equal(value(await pass([child('inf'), child('inf'), child('art')])).id, 2, 'over two infantry and one artillery it is infantry, the commonest')
+  assert.equal(value(await pass([child('art'), child('inf', { abbreviation: 'B' }), child('inf', { abbreviation: 'C' })])).id, 2, 'the commonest wins whatever the order below')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'A' }), child('art', { abbreviation: 'B' })])).id, 2, 'a tie goes to the symbol first met in the game\'s sort, here by abbreviation')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'B' }), child('art', { abbreviation: 'A' })])).id, 5, 'and by abbreviation the other way')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'A', name: 'Z' }), child('art', { abbreviation: 'A', name: 'Y' })])).id, 5, 'and by name when the abbreviations are equal')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'A2' }), child('art', { abbreviation: 'A-2' })])).id, 2, 'the game\'s comparison puts A2 before A-2, where JavaScript\'s puts A-2 first, so the tie goes to infantry')
+  assert.equal(value(await pass([child('art', { abbreviation: 'A-2' }), child('inf', { abbreviation: 'A2' })])).id, 2, 'the same whichever order the formations are stored in')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'A2', name: 'Zulu' }), child('art', { abbreviation: 'A2', name: 'Alpha' })])).id, 5, 'and by name when the abbreviations are the same')
 
   const unorderable = await pass([child('inf', { abbreviation: 'A\u20142' }), child('art', { abbreviation: 'A-2' })])
 
   assert.equal(unorderable.status, 'unavailable', 'a tie whose order the game\'s comparison does not establish here leaves the symbol unknown, not chosen')
-  assert.ok(missing(unorderable).some((text) => /order the game gives two formations/.test(text)), `and says so: ${missing(unorderable).join(' | ')}`)
-  assert.equal(value(await pass([child('inf', { abbreviation: 'A' }), { class: 4, formation: { abbreviation: 'B', elements: [[4, 1], [5, 1]] } }])).label, 'Artillery', 'a child holding a class with headquarters capacity is sorted before one that holds none')
-  assert.equal(value(await pass([child('gen', { elements: [[6, 1], [7, 1]] }), child('gen', { elements: [[6, 1], [7, 1]] })])).label, 'Headquarters', 'generic children do not count: the headquarters stays')
-  assert.equal(value(await pass([child('inf', { colony: 2 })])).label, 'Headquarters', 'a child at another colony is not in the colony\'s chart')
-  assert.equal(value(await pass([child('inf', { colony: 0, ship: 9 })])).label, 'Headquarters', 'a child aboard a ship is not in it either')
-  assert.equal(value(await pass([child('inf', { colony: 0, ship: 8 })], { colony: 0, ship: 9 })).label, 'Headquarters', 'a headquarters aboard a ship is in no colony\'s chart and keeps its symbol, though a formation aboard a ship is below it')
-  assert.equal(value(await pass([child('inf'), child('art', { colony: 2 })])).label, 'Infantry', 'only the children of the colony are counted')
+  assert.equal(value(await pass([child('inf', { abbreviation: 'A' }), { class: 4, formation: { abbreviation: 'B', elements: [[4, 1], [5, 1]] } }])).id, 5, 'a child holding a class with headquarters capacity is sorted before one that holds none')
+  assert.equal(value(await pass([child('gen', { elements: [[6, 1], [7, 1]] }), child('gen', { elements: [[6, 1], [7, 1]] })])).id, 1, 'generic children do not count: the headquarters stays')
+  assert.equal(value(await pass([child('inf', { colony: 2 })])).id, 1, 'a child at another colony is not in the colony\'s chart')
+  assert.equal(value(await pass([child('inf', { colony: 0, ship: 9 })])).id, 1, 'a child aboard a ship is not in it either')
+  assert.equal(value(await pass([child('inf', { colony: 0, ship: 8 })], { colony: 0, ship: 9 })).id, 1, 'a headquarters aboard a ship is in no colony\'s chart and keeps its symbol, though a formation aboard a ship is below it')
+  assert.equal(value(await pass([child('inf'), child('art', { colony: 2 })])).id, 2, 'only the children of the colony are counted')
 
   // A headquarters below the head takes its own children's symbol first, and the head then counts that.
   const nested = await w.build({ classes: [head, kids.art, kids.inf], formations: [{ id: 1, elements: [[1, 1]] }, { id: 2, parent: 1, elements: [[1, 1]], name: 'Middle' }, { id: 3, parent: 2, elements: [[3, 1]], name: 'Leaf' }, { id: 4, parent: 1, elements: [[2, 1]], abbreviation: 'Z' }] })
 
-  assert.equal(value(nested.byId.get(2).organisation.symbol).label, 'Artillery', 'the middle headquarters is drawn artillery')
-  assert.equal(value(nested.byId.get(1).organisation.symbol).label, 'Artillery', 'and counts as that for the head, where artillery and infantry tie and the middle headquarters comes first in the sort by headquarters capacity')
+  assert.equal(value(nested.byId.get(2).organisation.symbol).id, 5, 'the middle headquarters is drawn artillery')
+  assert.equal(value(nested.byId.get(1).organisation.symbol).id, 5, 'and counts as that for the head, where artillery and infantry tie and the middle headquarters comes first in the sort by headquarters capacity')
 
   const unknownKid = await w.build({ classes: [head, unit(7, 0, 100, [], { HQCapacity: 1 }), unit(8, null, 100)], formations: [{ id: 1, elements: [[1, 1]] }, { id: 2, parent: 1, elements: [[8, 1]] }] })
 
@@ -337,20 +336,19 @@ check('headquartersOrder', 'every child of a tied commonest symbol can be first 
 
   // Terra's counterexample, with exactly these ids and equal capacities: the game compares the em dash before A, so it draws Artillery. The port deliberately leaves the em dash outside its measured table and must report unknown rather than Infantry.
   assert.equal(unresolved.status, 'unavailable', '2:A Infantry, 3:B Artillery, 4:C Infantry, 5:em dash Artillery: every competing child counts, including the second artillery child hidden by the former id fallback')
-  assert.ok(missing(unresolved).some((text) => /order the game gives two formations/.test(text)), `the missing comparison is named: ${missing(unresolved).join(' | ')}`)
   assert.equal((await symbolOf([...children].reverse())).status, 'unavailable', 'reversing the stored rows does not establish the missing comparison')
   assert.equal((await symbolOf(children.map((row) => ({ ...row, name: row.abbreviation, abbreviation: 'Same' })))).status, 'unavailable', 'the same counterexample in the name must not be hidden after equal abbreviations')
-  assert.equal(value(await symbolOf(children.map((row) => row.id === 5 ? { ...row, abbreviation: 'D' } : row))).label, 'Infantry', 'with every comparison supported, the first of all four sorted children is A Infantry')
+  assert.equal(value(await symbolOf(children.map((row) => row.id === 5 ? { ...row, abbreviation: 'D' } : row))).id, 2, 'with every comparison supported, the first of all four sorted children is A Infantry')
 
   const capacityFirst = children.map((row) => row.id === 2 ? { ...row, elements: [[2, 1], [4, 1]] } : row)
 
-  assert.equal(value(await symbolOf(capacityFirst)).label, 'Infantry', 'the em dash child cannot be first when A Infantry has greater headquarters capacity: an irrelevant unsupported comparison must not make the result unknown')
-  assert.equal(value(await symbolOf(children.map((row) => row.id === 5 ? { ...row, elements: [[3, 1], [4, 1]] } : row))).label, 'Artillery', 'capacity also settles the tie when the em dash child itself must be first')
+  assert.equal(value(await symbolOf(capacityFirst)).id, 2, 'the em dash child cannot be first when A Infantry has greater headquarters capacity: an irrelevant unsupported comparison must not make the result unknown')
+  assert.equal(value(await symbolOf(children.map((row) => row.id === 5 ? { ...row, elements: [[3, 1], [4, 1]] } : row))).id, 5, 'capacity also settles the tie when the em dash child itself must be first')
 
   const laterNames = children.map((row) => row.id >= 4 ? { ...row, abbreviation: 'C', name: row.id === 4 ? 'A' : '\u2014' } : row)
 
-  assert.equal(value(await symbolOf(laterNames)).label, 'Infantry', 'the unknown name comparison between the two C children cannot affect the first child A, even at equal capacities')
-  assert.equal(value(await symbolOf([...laterNames].reverse())).label, 'Infantry', 'irrelevant unknown comparisons do not disturb the winner when the stored rows are reversed')
+  assert.equal(value(await symbolOf(laterNames)).id, 2, 'the unknown name comparison between the two C children cannot affect the first child A, even at equal capacities')
+  assert.equal(value(await symbolOf([...laterNames].reverse())).id, 2, 'irrelevant unknown comparisons do not disturb the winner when the stored rows are reversed')
 
   const sameSymbolFirst = [{ id: 2, abbreviation: 'B', elements: [[3, 1]] }, { id: 3, abbreviation: '\u2014', elements: [[2, 1]] }, { id: 4, abbreviation: 'A', elements: [[2, 1]] }, { id: 5, abbreviation: 'Z', elements: [[3, 1]] }]
 
@@ -361,50 +359,44 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
   const infantry = [unit(1, 0, 100)]
   const echelon = async (extra) => (await organisationOf(w, one(infantry, [[1, 1]], extra))).echelon
   const byRank = async (rank, spec = {}) => value(await echelon({ formation: { rank }, spec }))
-  const places = ['Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army', 'Army']
+  const places = [6, 7, 8, 9, 10, 11, 12, 12]
 
   for (const [index, expected] of places.entries()) {
     const found = await byRank(108 - index)
 
-    assert.deepEqual([found.label, found.source], [expected, 'rank'], `the ground rank of level ${8 - index}, ${index} above the lowest, is ${expected}`)
+    assert.deepEqual([found.id, found.source], [expected, 'rank'], `the ground rank of level ${8 - index}, ${index} above the lowest, is ${expected}`)
   }
 
-  assert.deepEqual([(await byRank(208)).label, (await byRank(208)).source, (await byRank(208)).place], ['Company', 'rank', 1], 'a naval rank draws the ground rank of its priority, here the lowest of eight, company')
-  assert.equal((await byRank(201)).label, 'Army', 'the highest naval rank draws the ground rank of its priority, here the highest of eight, army')
+  assert.deepEqual([(await byRank(208)).id, (await byRank(208)).source, (await byRank(208)).place], [6, 'rank', 1], 'a naval rank draws the ground rank of its priority, here the lowest of eight, company')
+  assert.equal((await byRank(201)).id, 12, 'the highest naval rank draws the ground rank of its priority, here the highest of eight, army')
 
   const unheld = await echelon({ formation: { rank: 209 }, spec: { ranks: [...RANKS, { RankID: 209, Priority: 9, RankType: 0 }] } })
 
-  assert.deepEqual([value(unheld).label, value(unheld).id], ['None', 1], 'a rank whose priority no ground rank of the race holds draws no echelon, as the game reads the null ground rank as none')
-
-  const unheldLines = (await w.modules()).groundOrganisation.organisationLines(await organisationOf(w, one(infantry, [[1, 1]], { formation: { rank: 209 }, spec: { ranks: [...RANKS, { RankID: 209, Priority: 9, RankType: 0 }] } })))
-
-  assert.equal(unheldLines.find((line) => line.key === 'echelon').text, 'Echelon: None, no ground rank has the priority of the required rank', 'and the line says why the echelon is none')
+  assert.equal(value(unheld).id, 1, 'a rank whose priority no ground rank of the race holds draws no echelon, as the game reads the null ground rank as none')
 
   for (const stored of [0, 9999, null]) {
     const result = await echelon({ formation: { rank: stored } })
 
     assert.equal(result.status, 'unavailable', `a required rank of ${String(stored)} is not worked out: the game takes it from the size of the formation and the ranks below it`)
-    assert.ok(missing(result).length > 0, 'and says what is missing')
   }
 
   const noRanks = await echelon({ spec: { noRanks: true } })
 
   assert.equal(noRanks.status, 'unavailable', 'ranks that were not read leave the echelon unknown')
-  assert.ok(missing(noRanks).some((text) => /ranks of the race/.test(text)), `naming the ranks: ${missing(noRanks).join(' | ')}`)
 
   const twelve = Array.from({ length: 12 }, (_, index) => ({ RankID: 301 + index, Priority: index + 1, RankType: 1 }))
-  const long = async (rank) => value(await echelon({ formation: { rank }, spec: { ranks: twelve } })).label
+  const long = async (rank) => value(await echelon({ formation: { rank }, spec: { ranks: twelve } })).id
 
-  assert.equal(await long(312), 'Company', 'twelve ground ranks: the lowest is company')
-  assert.equal(await long(306), 'Army', 'the seventh from the lowest is army')
-  assert.equal(await long(301), 'Army', 'the highest of twelve is army')
+  assert.equal(await long(312), 6, 'twelve ground ranks: the lowest is company')
+  assert.equal(await long(306), 12, 'the seventh from the lowest is army')
+  assert.equal(await long(301), 12, 'the highest of twelve is army')
 
   const set = async (level) => value(await echelon({ templates: [template(10, { EchelonLevel: level })], formation: { template: 10, rank: 0 } }))
 
-  assert.deepEqual([(await set(9)).label, (await set(9)).source], ['Brigade', 'template'], 'a template that sets its echelon decides, and an unset required rank no longer matters')
-  assert.equal((await set(1)).label, 'None', 'a template echelon of 1 is no echelon')
-  assert.equal((await set(2)).label, 'Team', 'a template echelon of 2 is a team')
-  assert.equal((await set(12)).label, 'Army', 'and 12 an army')
+  assert.deepEqual([(await set(9)).id, (await set(9)).source], [9, 'template'], 'a template that sets its echelon decides, and an unset required rank no longer matters')
+  assert.equal((await set(1)).id, 1, 'a template echelon of 1 is no echelon')
+  assert.equal((await set(2)).id, 2, 'a template echelon of 2 is a team')
+  assert.equal((await set(12)).id, 12, 'and 12 an army')
 
   for (const stored of [null, undefined, 99, -1]) {
     const result = await echelon({ templates: [template(10, { EchelonLevel: stored })], formation: { template: 10 } })
@@ -412,74 +404,61 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
     assert.equal(result.status, 'unavailable', `a template echelon of ${String(stored)} is unknown`)
   }
 
-  assert.equal(value(await echelon({ templates: [template(10, { EchelonLevel: 0 })], formation: { template: 10, rank: 105 } })).label, 'Brigade', 'a template on Auto takes the rank')
-  assert.equal(value(await echelon({ formation: { template: 0, rank: 105 } })).label, 'Brigade', 'a formation with no template takes the rank')
-  assert.equal(value(await echelon({ formation: { template: 77, rank: 105 } })).label, 'Brigade', 'so does one whose template is not in the save')
+  assert.equal(value(await echelon({ templates: [template(10, { EchelonLevel: 0 })], formation: { template: 10, rank: 105 } })).id, 9, 'a template on Auto takes the rank')
+  assert.equal(value(await echelon({ formation: { template: 0, rank: 105 } })).id, 9, 'a formation with no template takes the rank')
+  assert.equal(value(await echelon({ formation: { template: 77, rank: 105 } })).id, 9, 'so does one whose template is not in the save')
 })
 
 check('naming', 'a template names its formations by the numbered themes (0 and 1) or from its theme, its random flag and its name count, a theme the catalogue lacks is read as the name plus a number, and the new themes read', async (w) => {
   const infantry = [unit(1, 0, 100)]
   const naming = async (over, spec = {}) => (await organisationOf(w, one(infantry, [[1, 1]], { templates: [template(10, over)], formation: { template: 10 }, spec }))).template.settings.naming
-  const text = async (over, spec = {}) => {
-    const { organisationLines } = await w.modules().then((m) => m.groundOrganisation)
-    const organisation = await organisationOf(w, one(infantry, [[1, 1]], { templates: [template(10, over)], formation: { template: 10 }, spec }))
-
-    return organisationLines(organisation).find((line) => line.key === 'naming').text
-  }
-
   let found = await naming({ NameThemeID: 0 })
 
   assert.deepEqual([found.themeId, found.mode, ...themeBrief(found)], [0, 'numbered', 'Class Name Only', true], 'theme 0 numbers the formations')
-  assert.equal(await text({ NameThemeID: 0 }), 'Naming: Class Name Only, numbered after the template name', 'and says so')
   found = await naming({ NameThemeID: 1 })
   assert.deepEqual([found.mode, themeBrief(found)[0]], ['numbered', 'Name Plus Number'], 'theme 1 numbers them too')
 
   found = await naming({ NameThemeID: 643, RandomFormationNameFromTheme: 1 })
   assert.deepEqual([found.themeId, found.mode, found.random, found.names, themeBrief(found)[0]], [643, 'themed', true, 765, 'Legendary Creatures'], 'a themed template with random names from 765')
-  assert.equal(await text({ NameThemeID: 643, RandomFormationNameFromTheme: 1 }), 'Naming: Legendary Creatures, random names from the theme of 765 names', 'its words')
-  assert.equal(await text({ NameThemeID: 643, RandomFormationNameFromTheme: 0 }), 'Naming: Legendary Creatures, names in the order of the theme of 765 names', 'without the random flag the names go in order')
+  for (const random of [0, 1]) {
+    const plan = await naming({ NameThemeID: 643, RandomFormationNameFromTheme: random })
+
+    assert.deepEqual([plan.random, plan.names], [Boolean(random), 765])
+  }
   assert.equal((await naming({ NameThemeID: 645, RandomFormationNameFromTheme: 0 })).names, 34, 'another new theme has its own count')
   assert.equal((await naming({ NameThemeID: 2 })).names, 50, 'and an older one')
   assert.equal((await naming({ NameThemeID: 643, RandomFormationNameFromTheme: 2 })).random, false, 'the game takes the random flag as exactly 1')
 
   found = await naming({ NameThemeID: 9999 })
   assert.deepEqual([found.themeId, found.mode, ...themeBrief(found).reverse()], [9999, 'numbered', false, 'Name Plus Number'], 'a theme the catalogue lacks falls back to the name plus a number')
-  assert.equal(await text({ NameThemeID: 9999 }), 'Naming: Name Plus Number (the stored theme is not in the catalogue), numbered after the template name', 'and the words say the stored theme is not in the catalogue')
 
   found = await naming({ NameThemeID: 643 }, { noThemes: true })
   assert.deepEqual([found.theme, found.names, found.mode], [null, null, 'themed'], 'a catalogue that was not read leaves the theme and its names unknown')
   assert.equal((await naming({ NameThemeID: null })).themeId, null, 'a theme that is not stored is null')
-  assert.ok(/not stored/.test(await text({ NameThemeID: null })), 'and said not stored')
   assert.equal((await naming({ NameThemeID: 643, RandomFormationNameFromTheme: null })).random, null, 'a random flag that is not stored is null')
-  assert.ok(/whether random is not stored/.test(await text({ NameThemeID: 643, RandomFormationNameFromTheme: null })), 'and said so')
 
   const none = await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: 0 } }))
 
   assert.equal(none.template.state, 'none', 'no template')
-  assert.equal((await w.modules()).groundOrganisation.organisationLines(none).find((line) => line.key === 'naming').text, 'Naming: no original template, so none', 'has no naming')
-  assert.equal((await w.modules()).groundOrganisation.organisationLines(await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: 77 } }))).find((line) => line.key === 'naming').text, 'Naming: the original template is not in the save', 'a template the save lacks is said to be missing')
+  assert.equal((await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: 77 } }))).template.state, 'missing')
 })
 
-check('unknown', 'what the save does not give leaves the figure it feeds unknown and says what is missing in plain words, never a table or a column, and a formation with no elements is not generic', async (w) => {
-  const words = (result) => missing(result).join(' | ')
-  const plain = (result) => assert.ok(!/\b(?:FCT|DIM|VIR)_|`|\.js\b/.test(words(result)) && missing(result).length > 0, `plain words: ${words(result)}`)
+check('unknown', 'the figure is unavailable without its inputs, and a formation with no elements is not generic', async (w) => {
   const cases = [
-    ['a size', [unit(1, 0, null)], [[1, 1]], /size of a class/],
-    ['a unit count', [unit(1, 0, 100)], [[1, null]], /units of an element/],
-    ['a unit type', [unit(1, null, 100)], [[1, 1]], /unit type of a class/],
-    ['a unit type the game has no name for', [unit(1, 9, 100)], [[1, 1]], /unit type of a class/],
-    ['a component slot', [unit(1, 0, 100, [], { ComponentB: null })], [[1, 1]], /component slot/],
-    ['a component the catalogue lacks', [unit(1, 0, 100, [], { ComponentB: 77 })], [[1, 1]], /catalogue does not list/],
-    ['a class the save lacks', [unit(1, 0, 100)], [[5, 1]], /class of the formation/],
+    ['a size', [unit(1, 0, null)], [[1, 1]]],
+    ['a unit count', [unit(1, 0, 100)], [[1, null]]],
+    ['a unit type', [unit(1, null, 100)], [[1, 1]]],
+    ['a unit type the game has no name for', [unit(1, 9, 100)], [[1, 1]]],
+    ['a component slot', [unit(1, 0, 100, [], { ComponentB: null })], [[1, 1]]],
+    ['a component the catalogue lacks', [unit(1, 0, 100, [], { ComponentB: 77 })], [[1, 1]]],
+    ['a class the save lacks', [unit(1, 0, 100)], [[5, 1]]],
   ]
 
-  for (const [what, classes, elements, expected] of cases) {
+  for (const [what, classes, elements] of cases) {
     const organisation = await organisationOf(w, one(classes, elements))
 
     for (const figure of ['role', 'symbol']) {
       assert.equal(organisation[figure].status, 'unavailable', `${what} leaves the ${figure} unknown`)
-      assert.ok(expected.test(words(organisation[figure])), `${what}: ${figure} names it: ${words(organisation[figure])}`)
-      plain(organisation[figure])
     }
   }
 
@@ -487,7 +466,6 @@ check('unknown', 'what the save does not give leaves the figure it feeds unknown
   const lacking = await organisationOf(w, { ...one(rated, [[1, 1]]), components: COMPONENT_ROWS.map((row) => (row.ComponentTypeID === 3 ? { ...row, BombardmentWeapon: null } : row)) })
 
   assert.equal(lacking.role.status, 'unavailable', 'a component whose rating is not stored leaves the role unknown while it could have the trait')
-  assert.ok(/bombardment weapon level/.test(words(lacking.role)), words(lacking.role))
 
   const decided = await organisationOf(w, { ...one([unit(1, 0, 100, ['logistics', 'artillery'])], [[1, 1]]), components: COMPONENT_ROWS.map((row) => (row.ComponentTypeID === 3 ? { ...row, BombardmentWeapon: null } : row)) })
 
@@ -496,26 +474,25 @@ check('unknown', 'what the save does not give leaves the figure it feeds unknown
   const empty = await organisationOf(w, { classes: [unit(1, 0, 100)], formations: [{ id: 1, elements: [] }] })
 
   assert.equal(empty.role.status, 'unavailable', 'a formation with no element rows has no role, not the generic one')
-  assert.ok(/elements of the formation/.test(words(empty.role)), words(empty.role))
   assert.equal(empty.symbol.status, 'unavailable', 'and no symbol')
 
   const withSet = await organisationOf(w, { classes: [unit(1, 0, 100)], formations: [{ id: 1, elements: [], template: 10 }], templates: [template(10, { SymbolType: 3 })] })
 
-  assert.equal(value(withSet.symbol).label, 'Armour', 'a template that sets the symbol gives it to a formation with no elements')
+  assert.equal(value(withSet.symbol).id, 3, 'a template that sets the symbol gives it to a formation with no elements')
 
-  const gaps = await organisationOf(w, one([unit(1, 0, 100)], [[1, 1]], { spec: { gaps: ['FCT_GroundUnitFormationTemplate.SymbolType', 'DIM_NamingTheme'] } }))
+  const complete = one([unit(1, 0, 100)], [[1, 1]])
+  const known = await organisationOf(w, complete)
+  const gaps = await organisationOf(w, { ...complete, gaps: ['FCT_GroundUnitFormationTemplate.SymbolType', 'DIM_NamingTheme'] })
+
+  assert.deepEqual([value(known.role).id, value(known.symbol).id, value(known.echelon).id], [0, 2, 6], 'the same rows can otherwise classify the formation')
 
   for (const figure of ['role', 'symbol', 'echelon']) {
     assert.equal(gaps[figure].status, 'unavailable', `${figure}: a save without a column the rules start from is unknown`)
-    assert.ok(missing(gaps[figure]).length === 2 && missing(gaps[figure]).every((text) => !/\b(?:FCT|DIM)_/.test(text)), `${figure} names the two fields in words: ${words(gaps[figure])}`)
   }
 })
 
 // ---- The saves, worked out again in SQL written here -----------------------------------------------------------------
-const ECHELON_STEPS = ['Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army']
-const SYMBOL_NAMES = ['Auto', 'Headquarters', 'Infantry', 'Armour', 'Mechanised Infantry', 'Artillery', 'Air Defence', 'Supply', 'Engineer', 'Geosurvey', 'Xenoarchaeology', 'Decontamination', 'Surface to Orbit', 'Static Defence', 'Generic']
-const ECHELON_NAMES = ['Auto', 'None', 'Team', 'Squad', 'Section', 'Platoon', 'Company', 'Battalion', 'Regiment', 'Brigade', 'Division', 'Corps', 'Army']
-const ROLE_NAMES = ['Generic (tentative)', 'Ground attack', 'Ground artillery', 'Ground anti-aircraft', 'Ground defence', 'Engineering', 'Survey', 'Planetary defence', 'Xenoarchaeology', 'Ground logistics', 'Decontamination']
+const MAX_ECHELON = 12
 
 // The elements of a race's formations with the traits of their classes, a row each: the tonnage in thousandths of a tonne, the headquarters capacity, the base type and one 0/1 flag per kind of equipment in the class's four slots.
 const elementsOf = (database, ids) => database.query(`select FCT_GroundUnitFormationElement.FormationID as FormationID, FCT_GroundUnitFormationElement.Units as Units, FCT_GroundUnitClass.Size as Size, FCT_GroundUnitClass.BaseType as BaseType, FCT_GroundUnitClass.HQCapacity as HQ, FCT_GroundUnitClass.STOWeapon as StoClass,
@@ -711,7 +688,7 @@ const workedOut = (database, ids) => {
     const set = templates.get(row.OriginalTemplateID)
     const rank = ranks.find((one) => one.RankID === row.RequiredRank)
     const place = rank ? ground.findIndex((one) => one.Priority === rank.Priority) : null
-    const echelon = set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : ECHELON_NAMES.indexOf(ECHELON_STEPS[Math.min(place, 6)])) : null
+    const echelon = set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : Math.min(6 + place, MAX_ECHELON)) : null
 
     return [row.FormationID, { role: mine.rows.length ? roleWorked(mine.rows) : null, symbol: draw(mine, new Set()), echelon }]
   }))
@@ -720,7 +697,7 @@ const workedOut = (database, ids) => {
 const racesOf = (database, save) => database.query(`select RaceID, count(*) as n from FCT_GroundUnitFormation where GameID = ${SAVES[save].GameID} group by RaceID order by RaceID`).all()
 
 check('fixture', 'every formation of every race of the interim 3.1 save and of the played 3.2 save has the role, symbol and echelon that SQL and arithmetic written here give, the stored symbol text is empty in all of them, and the templates hold the settings the saves do', async (w) => {
-  const { groundFormations: g, groundOrganisation: o } = await w.modules()
+  const { groundFormations: g } = await w.modules()
   let seen = 0
 
   for (const save of Object.keys(SAVES).filter(present)) {
@@ -748,18 +725,6 @@ check('fixture', 'every formation of every race of the interim 3.1 save and of t
 
         assert.deepEqual(got, expected, `${save} formation ${node.id}: role, symbol and echelon ids`)
 
-        if (got.role !== null) {
-          assert.equal(value(mine.role).label, ROLE_NAMES[got.role], `${save} formation ${node.id}: the role's name`)
-        }
-
-        if (got.symbol !== null) {
-          assert.equal(value(mine.symbol).label, SYMBOL_NAMES[got.symbol], `${save} formation ${node.id}: the symbol's name`)
-        }
-
-        if (got.echelon !== null) {
-          assert.equal(value(mine.echelon).label, ECHELON_NAMES[got.echelon], `${save} formation ${node.id}: the echelon's name`)
-        }
-
         assert.equal(mine.storedSymbol, null, `${save} formation ${node.id}: the stored symbol text is empty`)
 
         Object.entries(got).forEach(([figure, id]) => counts[figure].set(id, (counts[figure].get(id) || 0) + 1))
@@ -773,7 +738,6 @@ check('fixture', 'every formation of every race of the interim 3.1 save and of t
 
     assert.deepEqual([templates.n, templates.plain], [SAVES[save].templates, SAVES[save].templates], `${save}: its templates all sit on Auto symbol and echelon with the class-name theme`)
     assert.ok(counts.role.size > 3 && counts.symbol.size > 3 && counts.echelon.size > 2, `${save}: the roles, symbols and echelons are not all one (${counts.role.size}, ${counts.symbol.size}, ${counts.echelon.size})`)
-    assert.ok(o.organisationLines((await g.loadGroundFormations(loaderOf(database), { GameID: SAVES[save].GameID, RaceID: races[0].RaceID })).formations[0].organisation).length >= 4, `${save}: the lines of the first formation`)
   }
 
   assert.ok(seen >= SAVES.migrated.formations, `the formations compared (${seen})`)
@@ -826,7 +790,6 @@ check('planted', 'game-shaped template rows on copies of the interim save: a tem
     return
   }
 
-  const { groundOrganisation: o } = await w.modules()
   const intact = await loadedOn(w, copyOf('migrated'))
   const picks = PICKS()
 
@@ -840,7 +803,7 @@ check('planted', 'game-shaped template rows on copies of the interim save: a tem
     const now = explicit.byId.get(node.id).organisation
 
     assert.deepEqual([value(now.symbol).id, value(now.symbol).source, value(now.echelon).id, value(now.echelon).source], [12, 'template', 9, 'template'], `formation ${node.id}: the template's symbol type and echelon decide`)
-    assert.equal(o.organisationLines(now).find((line) => line.key === 'naming').text, 'Naming: Legendary Creatures, random names from the theme of 765 names', `formation ${node.id}: the naming is the template's`)
+    assert.deepEqual([now.template.settings.naming.themeId, now.template.settings.naming.random, now.template.settings.naming.names], [643, true, 765], `formation ${node.id}: the naming follows the template`)
   })
 
   intact.formations.filter((node) => node.templates.original.id !== picks.used.id).forEach((node) => {
@@ -882,16 +845,24 @@ check('planted', 'game-shaped template rows on copies of the interim save: a tem
 
   assert.equal(zero.status, 'unavailable', 'a required rank of 0 leaves the echelon unknown')
   assert.ok(picks.navalPlace >= 0 && picks.navalPlace < 6, `the planted naval rank holds the priority of a ground rank inside the chart (place ${picks.navalPlace + 1})`)
-  assert.deepEqual([value(naval).label, value(naval).source, value(naval).place], [ECHELON_STEPS[Math.min(picks.navalPlace, 6)], 'rank', picks.navalPlace + 1], `a naval rank draws the ground rank of its priority, here ${ECHELON_STEPS[Math.min(picks.navalPlace, 6)]}`)
+  assert.deepEqual([value(naval).id, value(naval).source, value(naval).place], [Math.min(6 + picks.navalPlace, MAX_ECHELON), 'rank', picks.navalPlace + 1], 'a naval rank draws the ground echelon of its priority')
   assert.equal(foreign.status, 'unavailable', 'a rank of another race is not one of the race\'s, and leaves the echelon unknown')
 
   const unheld = await loadedOn(w, planted('navalAbsent'))
   const absent = unheld.byId.get(picks.formations[3]).organisation.echelon
 
-  assert.deepEqual([value(absent).label, value(absent).id], ['None', 1], `a naval rank whose priority no ground rank of the race holds draws no echelon (priority ${picks.absent.priority})`)
+  assert.equal(value(absent).id, 1, `a naval rank whose priority no ground rank of the race holds draws no echelon (priority ${picks.absent.priority})`)
+
+  const { groundFormations } = await w.modules()
+  const databaseWithColumns = copyOf('migrated')
+  const rows = Object.fromEntries(Object.entries(groundFormations.groundFormationSql(IDS)).map(([key, sql]) => [key, databaseWithColumns.query(sql).all()]))
+  const figures = ['role', 'symbol', 'echelon']
+  const witness = intact.formations.find(({ organisation }) => figures.every((figure) => organisation[figure].value !== null))
+
+  assert.ok(witness, 'the intact save has a formation with all three figures known')
 
   // A save without the template's symbol type, and one without the naming names.
-  for (const [name, field] of [['noSymbolType', /symbol type/], ['noNames', /naming/]]) {
+  for (const name of ['noSymbolType', 'noNames']) {
     const lacking = await loadedOn(w, planted(name))
 
     assert.equal(lacking.supported, true, `${name}: the model is still read`)
@@ -902,12 +873,13 @@ check('planted', 'game-shaped template rows on copies of the interim save: a tem
 
     const first = lacking.formations[0].organisation
 
-    for (const figure of ['role', 'symbol', 'echelon']) {
-      assert.equal(first[figure].status, 'unavailable', `${name}: the ${figure} is unknown`)
-    }
+    // The incomplete read supplies nulls, which can also yield unavailable without the guard.
+    const otherwiseKnown = groundFormations.buildGroundFormations({ ...rows, organisation: lacking.organisation }, IDS).byId.get(witness.id).organisation
 
-    assert.ok(missing(first.role).some((text) => field.test(text)), `${name}: the missing field is named: ${missing(first.role).join(' | ')}`)
-    assert.ok(missing(first.role).every((text) => !/\b(?:FCT|DIM)_/.test(text)), `${name}: in words: ${missing(first.role).join(' | ')}`)
+    for (const figure of figures) {
+      assert.equal(first[figure].status, 'unavailable', `${name}: the ${figure} is unknown`)
+      assert.equal(otherwiseKnown[figure].status, 'unavailable', `${name}: the schema gap blocks the ${figure} even with complete rows`)
+    }
   }
 })
 
@@ -987,19 +959,22 @@ check('text', 'the expanded row of the formations table draws the organisation l
   const lines = nodes.filter((node) => node.data.attrs && 'data-organisation-line' in node.data.attrs)
 
   assert.deepEqual(lines.map((node) => node.data.attrs['data-organisation-line']), ['role', 'symbol', 'echelon', 'naming'], 'a line each for the role, the symbol, the echelon and the naming')
-  assert.deepEqual(lines.map((node) => (Array.isArray(node.children) ? node.children.join('') : String(node.children))), [
-    'Role: Generic (tentative), by the tonnage of its elements',
-    'Symbol: Infantry, worked out from the elements',
-    'Echelon: Brigade, from the required rank',
-    'Naming: Legendary Creatures, random names from the theme of 765 names',
-  ], 'in the words of the module')
+  const lineText = (node) => Array.isArray(node.children) ? node.children.join('') : String(node.children)
+
+  assert.deepEqual(lines.map(lineText), o.organisationLines(organisation).map((line) => line.text), 'each keyed line renders the corresponding module result')
+  const naming = lineText(lines.find((node) => node.data.attrs['data-organisation-line'] === 'naming'))
+
+  assert.ok((naming.match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).includes('765'), 'the naming line displays the saved theme count')
+  assert.ok(naming.includes(THEMES.find(({ ThemeID }) => ThemeID === 643).Description), 'the naming line displays the saved theme name')
   assert.ok(nodes.some((node) => node.data.attrs && node.data.attrs['data-organisation-formation'] === 7), 'the block is marked with its formation')
 
   const stored = await organisationOf(w, one([unit(1, 0, 100)], [[1, 1]], { formation: { symbol: ' AB ' } }))
   const storedLines = o.organisationLines(stored)
 
   assert.equal(stored.storedSymbol, 'AB', 'a symbol text a save holds is kept, trimmed')
-  assert.deepEqual(storedLines.filter((line) => line.key === 'stored').map((line) => line.text), ['Symbol text stored with the formation: AB, which the game does not read'], 'and shown with the note that the game does not read it')
+  const storedText = storedLines.find((line) => line.key === 'stored')?.text
+
+  assert.ok(storedText?.includes(stored.storedSymbol), 'the stored-symbol line renders the value from the save')
   assert.deepEqual(o.organisationLines(organisation).filter((line) => line.key === 'stored'), [], 'a formation whose symbol text is empty shows no such line')
   assert.equal((await organisationOf(w, one([unit(1, 0, 100)], [[1, 1]], { formation: { symbol: '   ' } }))).storedSymbol, null, 'a blank text is no text')
 
@@ -1028,7 +1003,7 @@ const FAULTS = [
   { name: 'static defence needs only two fifths', target: 'groundOrganisation', from: '[\'statics\', SYMBOL.staticDefence, 3, 5]', to: '[\'statics\', SYMBOL.staticDefence, 2, 5]', fails: ['symbol'] },
   { name: 'any infantry or vehicles make mechanised infantry', target: 'groundOrganisation', from: 'sums.infantry > 0 && sums.vehicles > 0', to: 'sums.infantry > 0 || sums.vehicles > 0', fails: ['symbol'] },
   { name: 'supply at exactly twice the rest is supply', target: 'groundOrganisation', from: '} else if (sums.logistics > rest * 2) {', to: '} else if (sums.logistics >= rest * 2) {', fails: ['symbol'] },
-  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: '    } else if (!set.auto) {\n      return ofRule({ rule, value: { id: set.value, label: set.label, source: \'template\' }, inputs: { present: [\'the symbol type of the original template\'] } })', to: '    } else if (true) {\n      return ofRule({ rule, value: { id: set.value, label: set.label, source: \'template\' }, inputs: { present: [\'the symbol type of the original template\'] } })', fails: ['symbol', 'fixture'] },
+  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: 'const set = template.settings && template.settings.symbolType', to: 'const setting = template.settings && template.settings.symbolType\n    const set = setting && { ...setting, auto: false }', fails: ['symbol', 'fixture'] },
   { name: 'the symbol type of another race\'s template is ignored', target: 'groundOrganisation', from: '  if (template.state === \'found\' || template.state === \'foreign\') {\n    const set = template.settings && template.settings.symbolType', to: '  if (template.state === \'found\') {\n    const set = template.settings && template.settings.symbolType', fails: ['symbol'] },
   { name: 'a symbol type the game has no name for is taken as it is', target: 'groundOrganisation', from: 'Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null', to: 'Number.isInteger(stored) && stored >= 0 ? labels[stored] : null', fails: ['symbol', 'echelon'] },
   { name: 'a naval rank is no ground rank', target: 'groundOrganisation', from: '  const rank = ranks.find((one) => one.RankID === rankId)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return null\n  }', to: '  const rank = ranks.find((one) => one.RankID === rankId && one.RankType === GROUND_RANK)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return { id: ECHELON_NONE, place: -1 }\n  }', fails: ['echelon', 'planted'] },

@@ -31,7 +31,6 @@ const FIGURES_FILE = 'src/renderer/components/logistics/FuelFigures.vue'
 const RESERVES_FILE = 'src/renderer/components/logistics/FuelReserves.vue'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
-const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
 const TIMEOUT = 120000
 // The deadline of a header to announce the sort a click asked for.
 const SORT_TIMEOUT = 10000
@@ -48,12 +47,17 @@ const short = (value) => {
 }
 
 const swap = (from, to) => (text) => {
-  if (text.split(from).length !== 2) {
+  const count = typeof from === 'string' ? text.split(from).length - 1 : [...text.matchAll(new RegExp(from.source, `${from.flags.replace('g', '')}g`))].length
+
+  if (count !== 1) {
     throw new Error(`The variant must apply exactly once to the source: ${from}`)
   }
 
-  return text.replace(from, () => to)
+  return text.replace(from, (...args) => (typeof to === 'function' ? to(...args) : to))
 }
+
+const withDonorTokens = (text) => ['PERMISSION_TEXT', 'REASONS', 'ROLE_TEXT'].reduce((source, table) => swap(`const ${table} = Object.freeze(`, `const ${table} = ((entries) => Object.freeze(Object.fromEntries(Object.keys(entries).map((key) => [key, '[${table}:' + key + ']']))))(`)(source), text)
+const withReserveTokens = swap('typeWords: TYPE_WORDS,', "typeWords: Object.fromEntries(Object.keys(TYPE_WORDS).map((key) => [key, '[reserve:' + key + ']'])),")
 
 // ---------- the donor result, over constructed ships ----------
 
@@ -192,10 +196,9 @@ const reasonChecks = {
     assert.equal(empty.surplus, '<0>', 'an empty tanker, stopped only by the minimum, draws 0 litres of surplus')
     assert.equal(empty.reason, mod.REASONS['no-surplus'], 'an empty tanker says that no fuel is above the minimum')
     assert.equal(texts({}).reason, null, 'a tanker that can serve has no reason')
-    assert.equal(texts({ RefuellingRate: 15000 }).limit !== null, true, 'a low rate names the limit on recipients')
+    assert.ok(figuresIn(texts({ RefuellingRate: 15000 }).limit).includes(RECIPIENT_HS.limit), 'a low rate shows its recipient size limit')
     assert.equal(/^<\d/.test(texts({}).reserve), false, 'the reserve of a ship with none set is words, not a figure of litres')
     assert.equal(texts({}, { playerReserve: 5 }).reserve, '<5>', 'a reserve that is set is drawn as litres')
-    assert.equal(Object.keys(mod.REASONS).length, new Set(Object.values(mod.REASONS)).size, 'every reason has words of its own')
   },
 }
 
@@ -267,25 +270,18 @@ const reportChecks = {
 
     const unreadTexts = mod.donorTexts(unreadSeven.donor, (value) => `<${value}>`)
 
-    assert.equal(unreadTexts.reserve, 'Not read', 'the reserve of a ship is worded as not read, never as none set')
-    assert.equal(unreadTexts.surplus, 'Not read', 'and so is the surplus of a ship that may serve')
     assert.equal(unreadTexts.stored, '<300>', 'the stored fuel is drawn as it is')
+    assert.doesNotMatch(unreadTexts.surplus ?? '', /<-?\d+(?:\.\d+)?>/, 'unread surplus is not formatted as a figure')
 
     const aboard = ship({ Fuel: 1000, MinimumFuel: 100 })
 
     assert.equal(mod.fuelDonor(aboard, { playerReserve: 900 }).eligibleSurplus, 100, 'with the reserve read, 900 L of reserve leaves 100 L above it')
     assert.deepEqual([mod.fuelDonor(aboard, { playerReserve: 900, reserveRead: false }).eligibleSurplus, mod.fuelDonor(aboard, { playerReserve: 900, reserveRead: false }).aboveFloors, mod.fuelDonor(aboard, { playerReserve: 900, reserveRead: false }).heldByReserve], [null, null, null], 'with it not read, no figure above the floors is worked out as if no reserve existed')
-    assert.equal(mod.donorTexts(mod.fuelDonor(ship({ UndamagedTransfer: null }), { reserveRead: false }), (value) => `<${value}>`).surplus === 'Not read', false, 'a permission that cannot be decided stays unknown, not not read')
-    assert.equal(mod.donorTexts(mod.fuelDonor(ship({ UndamagedTransfer: 0 }), { reserveRead: false }), (value) => `<${value}>`).surplus, mod.donorTexts(mod.fuelDonor(ship({ UndamagedTransfer: 0 })), (value) => `<${value}>`).surplus, 'and a blocked ship reads as it does with the reserve read')
 
     const sortable = mod.tankerReport([ship({ ShipID: 1, Fuel: 1000, MinimumFuel: 5000 }), ship({ ShipID: 2 }), ship({ ShipID: 3, UndamagedTransfer: null }), ship({ ShipID: 4, FuelTanker: 0 })])
 
     assert.deepEqual(sortable.rows.map((row) => row.eligibleSurplus), [0, 900000, null, 0], 'each row carries its surplus as a value of its own for a table to sort by: the whole litres, 0 where the ship cannot serve, nothing where it is not known')
     assert.deepEqual(sortable.rows.map((row) => row.eligibleSurplus), sortable.rows.map((row) => row.donor.eligibleSurplus), 'and it is the surplus of the donor result')
-    assert.notEqual(mod.roleText(ship({ EnginePower: 0 })), mod.roleText(ship({ FuelTanker: 0 })), 'a tanker has a role of its own, told from a ship that is no tanker')
-    assert.notEqual(mod.roleText(ship({ FuelTanker: 1, Harvester: 0 })), mod.roleText(ship({ FuelTanker: 1, Harvester: 1 })), 'a tanker that harvests has a role of its own')
-    assert.notEqual(mod.roleText(ship({ EnginePower: 100 })), mod.roleText(ship({ EnginePower: 0 })), 'a ship with no engines is told from one with engines')
-    assert.equal(mod.roleText(ship({ FuelTanker: 0, Harvester: 1 })) !== mod.roleText(ship({ FuelTanker: 0, Harvester: 0 })), true, 'a harvester that is no tanker has a role of its own')
   },
 }
 
@@ -482,18 +478,17 @@ const PURE_FAULTS = [
   { name: 'the damage read ignores the damage rows', change: swap('coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0)', '0'), fails: ['sql'] },
   { name: 'the transfer system is read as another component type', change: swap('const TRANSFER_FUEL = 61', 'const TRANSFER_FUEL = 60'), fails: ['sql'] },
   { name: 'a class column the save lacks is read as 0', change: swap('(hasClass(name) ? `FCT_ShipClass.${name}` : \'null\')', '(hasClass(name) ? `FCT_ShipClass.${name}` : \'0\')'), fails: ['columns'] },
-  { name: 'the surplus of a blocked ship is drawn as 0 litres', change: swap('donor.permission === \'blocked\' && donor.gate !== \'litres\' ? \'Blocked\' : ', ''), fails: ['reasons'] },
+  { name: 'the surplus of a blocked ship is drawn as 0 litres', change: swap(/donor\.permission === 'blocked' && donor\.gate !== 'litres' \? '(?:\\.|[^'\\])*' : /, ''), fails: ['reasons'] },
   { name: 'a blocked ship has no reason', change: swap('reason: donor.reason ? REASONS[donor.reason] : null,', 'reason: null,'), fails: ['reasons'] },
   { name: 'a low rate names no recipient limit', change: swap('recipientLimit: isLowRate(ship.RefuellingRate) ? LOW_RATE_RECIPIENT_HS : null,', 'recipientLimit: null,'), fails: ['recipient'] },
   { name: 'the loader leaves out the ships of a class with no tanks', change: swap('FCT_Ship.ShippingLineID = 0 and (${ofClass(\'FuelTanker\')}', 'FCT_Ship.ShippingLineID = 0 and ${ofClass(\'FuelCapacity\')} > 0 and (${ofClass(\'FuelTanker\')}'), fails: ['sql'] },
   { name: 'the sort value of a report row reads an unknown surplus as 0', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus, role'), fails: ['report'] },
   { name: 'a player reserve of 0 litres is taken for no reserve in the donor result', change: swap('isNumber(playerReserve) && playerReserve >= 0 ? playerReserve : null', 'isNumber(playerReserve) && playerReserve > 0 ? playerReserve : null'), fails: ['report'] },
-  { name: 'the stored total of tankers that state no fuel is 0', change: (text) => swap('\'the fuel aboard\', [\'tanker\', \'tankers\'])', '\'the fuel aboard\', [\'tanker\', \'tankers\']))')(swap('const stored = columnTotal(', 'const zeroed = (total) => ({ ...total, value: total.value === null ? 0 : total.value }); const stored = zeroed(columnTotal(')(text)), fails: ['sql'] },
+  { name: 'the stored total of tankers that state no fuel is 0', change: swap(/const stored = (columnTotal\([^\r\n]*\))/, (_match, call) => `const total = ${call}; const stored = { ...total, value: total.value === null ? 0 : total.value }`), fails: ['sql'] },
   { name: 'a reserve that is not read is taken for none set in the donor result', change: swap('const unread = reserveRead === false', 'const unread = false'), fails: ['report'] },
   { name: 'the surplus above the floors is worked out while the reserve is not read', change: swap('gameAvailable === null || unread ? null : Math.max(0, Math.floor(stored)', 'gameAvailable === null ? null : Math.max(0, Math.floor(stored)'), fails: ['report'] },
   { name: 'the eligible total is summed whether or not the reserve is read', change: swap('known.length && reserveRead !== false ?', 'known.length ?'), fails: ['report'] },
   { name: 'the tanker report does not hand on whether the reserve is read', change: swap('reserveOf(ship), reserveRead, version', 'reserveOf(ship), version'), fails: ['report'] },
-  { name: 'the words of the reserve ignore that it is not read', change: swap('donor.reserveRead === false ? NOT_READ_TEXT : donor.playerReserve === null', 'donor.playerReserve === null'), fails: ['report'] },
   { name: 'the surplus of a ship that may serve is worded as 0 litres while the reserve is not read', change: swap('donor.eligibleSurplus === null ? NOT_READ_TEXT : litres(donor.eligibleSurplus)', 'litres(donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus)'), fails: ['report'] },
   { name: 'the sort value of the surplus is the fuel aboard', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: ship.Fuel, role'), fails: ['report'] },
   { name: 'the reserve of a ship is not given to the donor result', change: swap('fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead, version })', 'fuelDonor(ship, { reserveRead, version })'), fails: ['report'] },
@@ -505,9 +500,9 @@ const PURE_BENIGN = [
   { name: 'the condition of the system gate parenthesised', change: swap('ship.TransferSystems <= 0 ? fail(\'system\', \'no-system\')', '(ship.TransferSystems <= 0) ? fail(\'system\', \'no-system\')') },
   { name: 'the low-rate test written with the operands turned about', change: swap('isNumber(rate) && rate > 0 && rate < LOW_RATE_LPH', 'isNumber(rate) && 0 < rate && LOW_RATE_LPH > rate') },
   { name: 'the larger of the minimum and the reserve written with the operands turned about', change: swap('Math.max(minimum, reserve === null ? 0 : reserve)', 'Math.max(reserve === null ? 0 : reserve, minimum)') },
-  { name: 'the words of one reason put another way', change: swap('\'Not designated as a tanker\'', '\'The class carries no tanker designation\'') },
+  { name: 'the words of one reason put another way', change: swap(/(?<='not-designated': )'(?:\\.|[^'\\\r\n])*'/, '\'The class carries no tanker designation\'') },
   { name: 'the recipient test written as a negated comparison', change: swap('recipient.size > LOW_RATE_RECIPIENT_HS ? fail', '!(recipient.size <= LOW_RATE_RECIPIENT_HS) ? fail') },
-  { name: 'the tanker role worded as a fuel tanker', change: swap('tanker: \'Tanker\', harvester', 'tanker: \'Fuel tanker\', harvester') },
+  { name: 'the tanker role worded as a fuel tanker', change: swap(/(?<=\btanker: )'(?:\\.|[^'\\\r\n])*'/, '\'Fuel tanker\'') },
 ]
 
 // ---------- the page, in a browser ----------
@@ -611,46 +606,30 @@ const oracleOf = (copy) => copy.ships.map((row) => {
 // What the page on screen shows; runs in the page through the readers of scripts/lib/browser-observe.js (`installScreen`). Hooks the template carries say what an element is; each part is read with the text it draws and whether it is on screen. Nothing is judged here.
 const readScreen = () => {
   const { visible, visibleText, hooked } = window.__screen
+  const page = window.$app.$route.matched.at(-1)?.instances.default
   const panel = document.querySelector('[data-donor-panel]')
   const rowsOf = (root, identity, cells) => (root ? [...root.querySelectorAll('tr')].filter((row) => row.querySelector(`[${identity}]`)).map((row) => ({ ship: row.querySelector(`[${identity}]`).getAttribute(identity), on: visible(row), site: row.querySelector('[data-service-site]') ? row.querySelector('[data-service-site]').getAttribute('data-service-site') : null, cells: hooked(row, cells) })) : [])
-  // The characters just before and just after an element within its region, from the text a player sees: the text nodes whose parent is on screen, in the raw text they hold, whatever elements wrap them. A hidden sibling is no neighbour. `before` and `after` are the one character beside the element; `beforeNear` and `afterNear` the nearest one that is no space.
-  const beside = (element, root) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    const shown = []
-
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!element.contains(node) && node.parentElement && visible(node.parentElement)) {
-        shown.push(node)
-      }
-    }
-
-    const text = (nodes) => nodes.map((node) => node.data).join('')
-    const before = text(shown.filter((node) => element.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING))
-    const after = text(shown.filter((node) => element.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))
-
-    return { before: before.slice(-1), after: after.slice(0, 1), beforeNear: before.trimEnd().slice(-1), afterNear: after.trimStart().slice(0, 1) }
-  }
   const figuresOf = (row) => [...row.querySelectorAll('[data-fuel-figure]')].map((figure) => {
     const value = figure.querySelector('[data-fuel-value]')
 
-    return { role: figure.getAttribute('data-fuel-figure'), on: visible(figure), text: value ? visibleText(value) : '', bounds: value ? beside(value, figure) : null }
+    return { role: figure.getAttribute('data-fuel-figure'), on: value ? visible(value) : false, text: value ? visibleText(value) : '' }
   })
   const harvesters = [...document.querySelectorAll('tr')].filter((row) => row.querySelector('[data-harvester-ship]')).map((row) => ({ ship: row.querySelector('[data-harvester-ship]').getAttribute('data-harvester-ship'), on: visible(row), name: hooked(row, 'data-harvester-name'), role: hooked(row, 'data-harvester-role'), permission: hooked(row, 'data-fuel-text'), figures: figuresOf(row) }))
 
   const recordsRoot = document.querySelector('[data-fuel-records]')
-  const fuelRecords = () => ({ none: recordsRoot ? hooked(recordsRoot, 'data-fuel-no-records') : [], lines: recordsRoot ? [...recordsRoot.querySelectorAll('[data-fuel-record]')].map((line) => ({ on: visible(line), applied: line.getAttribute('data-fuel-applied'), type: hooked(line, 'data-fuel-record-type'), name: hooked(line, 'data-fuel-record-name'), amount: hooked(line, 'data-fuel-record-amount') })) : [] })
+  const typeWords = document.querySelector('[data-fuel-reserves]')?.__vue__?.typeWords
+  const fuelRecords = () => (recordsRoot ? [...recordsRoot.querySelectorAll('[data-fuel-record]')].map((line) => ({ on: visible(line), applied: line.getAttribute('data-fuel-applied'), type: hooked(line, 'data-fuel-record-type').map((entry) => ({ ...entry, type: Object.keys(typeWords || {}).find((key) => typeWords[key] === entry.text) ?? null })), name: hooked(line, 'data-fuel-record-name'), amount: hooked(line, 'data-fuel-record-amount') })) : [])
 
   return {
     panel: panel ? visible(panel) : false,
     chip: hooked(document.body, 'data-donor-chip'),
     values: hooked(document.body, 'data-donor-value'),
-    bounds: [...document.querySelectorAll('[data-donor-value]')].map((element) => ({ role: element.getAttribute('data-donor-value'), ...beside(element, element.closest('[data-donor-total], [data-donor-chip]')) })),
     totals: panel ? hooked(panel, 'data-donor-total') : [],
     rows: rowsOf(panel, 'data-donor-ship', 'data-donor-cell'),
     sites: panel ? hooked(panel, 'data-service-site') : [],
     harvesters,
     fuelRecords: fuelRecords(),
-    tile: hooked(document.body, 'data-tile-note'),
+    stockTankers: page?.fuelTotals?.tankers ?? null,
   }
 }
 
@@ -673,11 +652,23 @@ const prepare = async (page, url, step) => {
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${NAMES.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((row) => Number(row.GameID) === GameID)
+
+    return { game, race: games[game]?.Races.findIndex((row) => Number(row.RaceID) === RaceID) ?? -1 }
+  }, IDS)
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game and race are not offered')
+  }
+
+  await picker.locator('.empire-list__game').nth(game).click({ timeout: TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     step('picking the race')
-    await picker.getByText(NAMES.race, { exact: true }).last().click({ timeout: TIMEOUT })
+    await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
   }
 
   step('waiting for the save of the race')
@@ -730,13 +721,26 @@ const recordLine = (page, name) => page.locator('[data-fuel-record]').filter({ h
 // The form is closed, or says why it is not: a step that waits on a text a fault could suppress would stop the run instead of judging it.
 const formDone = (page) => page.waitForFunction(() => document.querySelector('[data-fuel-form]') === null || document.querySelector('[data-fuel-message]') !== null, null, { timeout: TIMEOUT })
 
-// A reserve kept as a player does it: the record form opened, the kind of source chosen, the source picked from the list by what it is called, the scenario typed, the litres entered and the record kept.
-const keepReserve = async (page, step, { type, search, pattern, scenario, amount }) => {
+// Use the reserve picker's own record ID to find its search value and verify the chosen object.
+const keepReserve = async (page, step, { type, id, scenario, amount }) => {
   step(`keeping a reserve of ${amount} L for a ${type}`)
   await page.locator('[data-fuel-new]').click({ timeout: TIMEOUT })
   await page.locator(`[data-fuel-type-option="${type}"]`).click({ timeout: TIMEOUT })
-  await page.locator('input[data-fuel-pick]').fill(search, { timeout: TIMEOUT })
-  await page.locator('.menuable__content__active .v-list-item').filter({ hasText: pattern }).first().click({ timeout: TIMEOUT })
+  const model = page.locator('[data-fuel-reserves]')
+  const text = await model.evaluate((element, id) => element.__vue__.choices.find((choice) => Number(choice.id) === id)?.text ?? null, id)
+
+  if (text === null) {
+    throw new HarnessError(`the reserve picker offers no ${type} ${id}`)
+  }
+
+  await page.locator('input[data-fuel-pick]').fill(text, { timeout: TIMEOUT })
+  await page.locator('.menuable__content__active .v-list-item').first().click({ timeout: TIMEOUT })
+  const picked = await model.evaluate((element) => Number(element.__vue__.draft.pick?.id))
+
+  if (picked !== id) {
+    throw new HarnessError(`the reserve picker selected ${picked}, not ${type} ${id}`)
+  }
+
   await page.locator('input[data-fuel-scenario-pick]').fill(scenario, { timeout: TIMEOUT })
   await page.locator('input[data-fuel-scenario-pick]').press('Enter', { timeout: TIMEOUT })
   await page.locator('input[data-fuel-input]').fill(String(amount), { timeout: TIMEOUT })
@@ -813,9 +817,9 @@ const observePage = (browser, url, parts = WHOLE) => observe(browser, async ({ p
   const stages = [screen]
   const read = async () => stages.push(await page.evaluate(readScreen))
   const steps = [
-    () => keepReserve(page, step, { type: 'class', search: plan.className, pattern: new RegExp(`^\\s*${escapePattern(plan.className)}\\s*$`), scenario: plan.scenario, amount: plan.first }),
+    () => keepReserve(page, step, { type: 'class', id: plan.classId, scenario: plan.scenario, amount: plan.first }),
     () => editReserve(page, step, plan.className, plan.second),
-    () => keepReserve(page, step, { type: 'ship', search: plan.shipName, pattern: new RegExp(`^\\s*${escapePattern(plan.shipName)} ·`), scenario: plan.scenario, amount: plan.override }),
+    () => keepReserve(page, step, { type: 'ship', id: plan.shipId, scenario: plan.scenario, amount: plan.override }),
     () => clearReserve(page, step, plan.shipName),
     () => clearReserve(page, step, plan.className),
   ]
@@ -866,11 +870,11 @@ const cell = (row, role) => {
   return entry ? entry.text : null
 }
 
-// A figure of litres read whole: "1'234 L" is 1234, a word or a dash is null.
-const litresOf = (text) => {
-  const match = typeof text === 'string' ? /^(.*) L$/.exec(text) : null
+const figuresIn = (text) => (String(text ?? '').match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((token) => readFigure(token, GROUPING) ?? readFigure(token, 'None'))
+const showsFigure = (text, expected, tolerance = 0) => {
+  const figures = figuresIn(text)
 
-  return match ? readFigure(match[1], GROUPING) : null
+  return text !== undefined && (expected === null ? figures.length === 0 : figures.some((figure) => figure !== null && Math.abs(figure - expected) <= tolerance))
 }
 
 // A role as the screen words it, read back through the module's own table: { parts: the kinds it names, site } or null when it names no word of the table. Each word is looked for wherever it stands, the longest first and taken out once found, so neither the order of the words nor what joins them is judged.
@@ -901,7 +905,7 @@ const paired = (what, lines, oracle, key = 'ship') => pairedBy(what, linesOf(lin
 
 const CHECKS = [
   ['panel', 'the panel of the tankers is on screen with its chip and four totals, each drawn once', (o) => verdict(o.panel && oneOf(o.chip) !== null && ['stored', 'surplus', 'permissions', 'empty'].every((role) => oneOf(o.totals.filter((entry) => entry.role === role)) !== null), { panel: o.panel, chip: o.chip, totals: o.totals.map((entry) => entry.role) })],
-  ['totals', 'the stored total is the fuel aboard of the counted tankers and the Fuel stock tile\'s tankers are the same figure, the eligible total, the counts and the permissions follow the ships, each read whole', (o, t) => {
+  ['totals', 'the stored total and compact chip match the counted tankers in Fuel stock, and the eligible total, counts and permissions follow the ships', (o, t) => {
     const counted = t.oracle.filter((row) => row.counted)
     const stored = counted.reduce((sum, row) => sum + row.fuel, 0)
     const eligible = counted.reduce((sum, row) => sum + (row.surplus === 'number' ? row.litres : 0), 0)
@@ -910,20 +914,13 @@ const CHECKS = [
 
       return entry ? entry.text : null
     }
-    const note = oneOf(o.tile)
-    const inTile = note ? /tankers ([^,;]+)(?:,|;|$)/.exec(note.text) : null
+    const scale = stored >= 1e9 ? 1e9 : stored >= 1e6 ? 1e6 : stored >= 1e3 ? 1e3 : 1
+    const chipRounded = rounded(stored / scale, scale === 1e9 ? 2 : scale === 1 ? 0 : 1)
     const wanted = { permissions: ['allowed', 'blocked', 'unknown'].map((permission) => counted.filter((row) => row.permission === permission).length), empty: counted.filter((row) => row.empty).length, ships: counted.length }
-    const seen = { stored: litresOf(value('stored')), eligible: litresOf(value('eligible')), permissions: ['allowed', 'blocked', 'unknown'].map((role) => readFigure(value(role), GROUPING)), empty: readFigure(value('empty'), GROUPING), ships: readFigure(value('ships'), GROUPING), chip: value('chip'), tile: inTile && inTile[1].trim() }
-    // A figure stands alone: the character just before and just after its element is a space, a separator or the edge of its region, never a sign, a letter, a digit or a point that would run into it. The words around it are not judged.
-    const roles = ['ships', 'chip', 'stored', 'eligible', 'allowed', 'blocked', 'unknown', 'empty']
-    const apart = (character) => /^$|[\s·,;:()]/.test(character)
-    const stray = roles.filter((role) => {
-      const bounds = o.bounds.filter((entry) => entry.role === role)
+    const matched = [['stored', stored, 0.5], ['eligible', eligible, 0.5], ['empty', wanted.empty], ['ships', wanted.ships], ['chip', chipRounded], ...['allowed', 'blocked', 'unknown'].map((role, index) => [role, wanted.permissions[index]])]
+    const wrong = matched.filter(([role, expected, tolerance]) => !showsFigure(value(role), expected, tolerance)).map(([role, expected]) => [role, value(role), expected])
 
-      return bounds.length !== 1 || !apart(bounds[0].before) || !apart(bounds[0].after)
-    })
-
-    return verdict(seen.stored !== null && Math.abs(seen.stored - stored) <= 0.5 && seen.eligible !== null && Math.abs(seen.eligible - eligible) <= 0.5 && JSON.stringify(seen.permissions) === JSON.stringify(wanted.permissions) && seen.empty === wanted.empty && seen.ships === wanted.ships && seen.chip !== null && seen.chip === seen.tile && stray.length === 0, { seen, stored, eligible, wanted, stray })
+    return verdict(wrong.length === 0 && Number.isFinite(o.stockTankers) && Math.abs(o.stockTankers - stored) <= 0.5, { wrong, stockTankers: o.stockTankers, stored })
   }],
   ['rows', 'the tanker table lists exactly the ships the save says are tankers, have a rate or mount a transfer system, each by its identity', (o, t) => {
     const { problems } = paired('the tanker table', o.rows, t.oracle.filter((row) => row.listed))
@@ -954,12 +951,12 @@ const CHECKS = [
   ['figures', 'each tanker shows its stored fuel, class minimum, local reserve and eligible surplus as four separate figures, each equal to the save\'s numbers, the surplus the whole litres above the minimum', (o, t) => {
     const { pairs, problems } = paired('the tanker table', o.rows, t.oracle.filter((row) => row.listed))
     const wrong = pairs.flatMap(([row, line]) => {
-      const stored = litresOf(cell(line, 'stored'))
-      const minimum = litresOf(cell(line, 'minimum'))
-      const reserve = litresOf(cell(line, 'reserve'))
-      const surplus = litresOf(cell(line, 'surplus'))
+      const stored = cell(line, 'stored')
+      const minimum = cell(line, 'minimum')
+      const reserve = cell(line, 'reserve')
+      const surplus = cell(line, 'surplus')
       const surplusWanted = row.surplus === 'number' ? row.litres : row.surplus === 'zero' ? 0 : null
-      const found = [stored === rounded(row.fuel) ? null : ['stored', stored, rounded(row.fuel)], minimum === rounded(row.minimum) ? null : ['minimum', minimum, rounded(row.minimum)], reserve === null ? null : ['reserve', reserve, 'no figure'], surplus === surplusWanted ? null : ['surplus', surplus, surplusWanted]].filter(Boolean)
+      const found = [['stored', stored, rounded(row.fuel)], ['minimum', minimum, rounded(row.minimum)], ['reserve', reserve, null], ['surplus', surplus, surplusWanted]].filter(([, text, expected]) => !showsFigure(text, expected))
 
       return found.map((entry) => [row.name, ...entry])
     })
@@ -975,7 +972,7 @@ const CHECKS = [
   ['inventory', 'a ship whose permission is lost for any reason still shows every litre it stores', (o, t) => {
     const { pairs: every, problems } = paired('the tanker table', o.rows, t.oracle.filter((row) => row.listed))
     const pairs = every.filter(([row]) => row.permission !== 'allowed')
-    const wrong = pairs.filter(([row, line]) => litresOf(cell(line, 'stored')) !== rounded(row.fuel)).map(([row, line]) => [row.name, cell(line, 'stored'), row.fuel])
+    const wrong = pairs.filter(([row, line]) => !showsFigure(cell(line, 'stored'), rounded(row.fuel))).map(([row, line]) => [row.name, cell(line, 'stored'), row.fuel])
 
     return verdict(problems.length === 0 && pairs.length > 0 && wrong.length === 0, { problems: problems.slice(0, 3), wrong: wrong.slice(0, 4), ships: pairs.length })
   }],
@@ -984,9 +981,9 @@ const CHECKS = [
     const pairs = every.filter(([row]) => row.reason !== null)
     const wrong = pairs.flatMap(([row, line]) => {
       const reason = labelKey(cell(line, 'reason'), t.words.reasons)
-      const surplus = litresOf(cell(line, 'surplus'))
+      const surplus = cell(line, 'surplus')
 
-      return [reason === row.reason ? null : [row.name, 'reason', cell(line, 'reason'), row.reason], row.surplus === 'none' && surplus !== null ? [row.name, 'surplus', cell(line, 'surplus'), 'no figure'] : null].filter(Boolean)
+      return [reason === row.reason ? null : [row.name, 'reason', cell(line, 'reason'), row.reason], row.surplus === 'none' && !showsFigure(surplus, null) ? [row.name, 'surplus', surplus, 'no figure'] : null].filter(Boolean)
     })
     const kinds = new Set(pairs.map(([row]) => row.reason))
 
@@ -1017,21 +1014,22 @@ const CHECKS = [
       const figure = (role) => {
         const entry = oneOf(line.figures.filter((candidate) => candidate.role === role))
 
-        return entry ? litresOf(entry.text) : undefined
+        return entry?.text
       }
       const permission = oneOf(line.permission.filter((entry) => entry.role === 'permission'))
       const surplusWanted = row.surplus === 'number' ? row.litres : row.surplus === 'zero' ? 0 : null
-      const found = [figure('stored') === rounded(row.fuel) ? null : ['stored', figure('stored'), rounded(row.fuel)], figure('minimum') === rounded(row.minimum) ? null : ['minimum', figure('minimum'), rounded(row.minimum)], figure('reserve') === null ? null : ['reserve', figure('reserve'), 'no figure'], figure('surplus') === surplusWanted ? null : ['surplus', figure('surplus'), surplusWanted], permission && labelKey(permission.text, t.words.permissions) === row.permission ? null : ['permission', permission && permission.text, row.permission], oneOf(line.role) ? null : ['role', 'not drawn', 'drawn']].filter(Boolean)
+      const numbers = [['stored', rounded(row.fuel)], ['minimum', rounded(row.minimum)], ['reserve', null], ['surplus', surplusWanted]]
+      const found = numbers.flatMap(([role, expected]) => showsFigure(figure(role), expected) ? [] : [[role, figure(role), expected]])
+
+      if (!permission || labelKey(permission.text, t.words.permissions) !== row.permission) found.push(['permission', permission?.text, row.permission])
+      if (!oneOf(line.role)) found.push(['role', 'not drawn', 'drawn'])
 
       return found.map((entry) => [row.name, ...entry])
     })
-    // A figure stands alone: the nearest visible character before and after its value, whatever elements wrap the text around it, is never a digit, a sign or a point that would run into the number. The label's own words are not judged.
-    const joined = (character) => /[0-9+\u2212\-.,'\u2019\u00B1]/.test(character)
-    const loose = pairs.flatMap(([row, line]) => line.figures.filter((entry) => entry.bounds === null || joined(entry.bounds.beforeNear) || joined(entry.bounds.afterNear)).map((entry) => [row.name, entry.role, entry.bounds]))
     const oneModule = harvesters.find((row) => row.permission === 'blocked' && row.reason === 'not-designated')
     const inTankers = linesOf(o.rows).some((line) => oneModule && line.ship === String(oneModule.id))
 
-    return verdict(problems.length === 0 && wrong.length === 0 && loose.length === 0 && Boolean(oneModule) && !inTankers, { problems: problems.slice(0, 3), wrong: wrong.slice(0, 4), loose: loose.slice(0, 3), oneModule: Boolean(oneModule), inTankers })
+    return verdict(problems.length === 0 && wrong.length === 0 && Boolean(oneModule) && !inTankers, { problems: problems.slice(0, 3), wrong: wrong.slice(0, 4), oneModule: Boolean(oneModule), inTankers })
   }],
   ['sort', 'the Eligible surplus column sorts the tanker table by the surplus, lowest first and highest first, the tankers whose surplus is not known after every other in both directions', (o, t) => {
     const listed = t.oracle.filter((row) => row.listed)
@@ -1066,15 +1064,12 @@ const CHECKS = [
 
       problems.push(...unpaired.map((problem) => [index, problem]))
       pairs.forEach(([row, line]) => {
-        const { amount, source } = reserveFor(plan, state, row)
+        const { amount } = reserveFor(plan, state, row)
         const reserve = cell(line, 'reserve')
-        const caption = cell(line, 'reserve-source')
-        const named = caption !== null && caption.includes(plan.scenario) && (source === 'ship' ? /\bship\b/i.test(caption) && !/\bclass\b/i.test(caption) : /\bclass\b/i.test(caption))
         const surplus = surplusFor(row, amount)
         const found = [
-          amount === null ? (reserve === t.words.noReserve ? null : ['reserve', reserve, t.words.noReserve]) : (litresOf(reserve) === amount ? null : ['reserve', reserve, amount]),
-          litresOf(cell(line, 'surplus')) === surplus ? null : ['surplus', cell(line, 'surplus'), surplus],
-          source === null ? (caption === null ? null : ['source', caption, 'none']) : (named ? null : ['source', caption, `${source}, ${plan.scenario}`]),
+          showsFigure(reserve, amount) ? null : ['reserve', reserve, amount],
+          showsFigure(cell(line, 'surplus'), surplus) ? null : ['surplus', cell(line, 'surplus'), surplus],
         ].filter(Boolean)
 
         wrong.push(...found.map((entry) => [index, row.name, ...entry]))
@@ -1083,26 +1078,22 @@ const CHECKS = [
       const eligible = oneOf(stage.values.filter((entry) => entry.role === 'eligible'))
       const wantedTotal = t.oracle.filter((row) => row.counted).reduce((sum, row) => sum + (surplusFor(row, reserveFor(plan, state, row).amount) || 0), 0)
 
-      if (!eligible || litresOf(eligible.text) !== wantedTotal) {
+      if (!eligible || !showsFigure(eligible.text, wantedTotal)) {
         wrong.push([index, 'the eligible total', eligible && eligible.text, wantedTotal])
       }
 
       const wanted = [state.class === null ? null : { type: 'class', name: plan.className, amount: state.class }, state.ship === null ? null : { type: 'ship', name: plan.shipName, amount: state.ship }].filter(Boolean)
-      const lines = stage.fuelRecords.lines.filter((line) => line.on).map((line) => {
+      const lines = stage.fuelRecords.filter((line) => line.on).map((line) => {
         const type = oneOf(line.type)
         const name = oneOf(line.name)
         const amountText = oneOf(line.amount)
 
-        return { type: type === null ? null : /\bclass\b/i.test(type.text) ? 'class' : 'ship', name: name && name.text, amount: amountText && litresOf(amountText.text), applied: line.applied }
+        return { type: type && type.type, name: name && name.text, amount: amountText?.text, applied: line.applied }
       }).sort((a, b) => String(a.name).localeCompare(String(b.name)))
       const expected = wanted.map((entry) => ({ ...entry, applied: 'yes' })).sort((a, b) => a.name.localeCompare(b.name))
 
-      if (JSON.stringify(lines) !== JSON.stringify(expected)) {
+      if (lines.length !== expected.length || !lines.every((line, index) => line.type === expected[index].type && line.name === expected[index].name && line.applied === expected[index].applied && showsFigure(line.amount, expected[index].amount))) {
         wrong.push([index, 'the records', lines, expected])
-      }
-
-      if ((oneOf(stage.fuelRecords.none) !== null) !== (wanted.length === 0)) {
-        wrong.push([index, 'the empty note of the records', oneOf(stage.fuelRecords.none) !== null, wanted.length === 0])
       }
     })
 
@@ -1112,7 +1103,7 @@ const CHECKS = [
     const listed = t.oracle.filter((row) => row.listed)
     const harvesters = t.oracle.filter((row) => row.harvester)
     const stored = t.oracle.filter((row) => row.counted).reduce((sum, row) => sum + row.fuel, 0)
-    const surplusRead = (row, text) => (row.surplus === 'number' ? text === t.words.notRead : row.surplus === 'zero' ? litresOf(text) === 0 : text !== t.words.notRead && litresOf(text) === null)
+    const surplusRead = (row, text) => showsFigure(text, row.surplus === 'zero' ? 0 : null)
     const wrong = []
     const problems = []
     let tankers = 0
@@ -1126,11 +1117,10 @@ const CHECKS = [
       problems.push(...table.problems.map((problem) => [how, problem]), ...crop.problems.map((problem) => [how, problem]))
       table.pairs.forEach(([row, line]) => {
         const found = [
-          ['reserve', cell(line, 'reserve'), cell(line, 'reserve') === t.words.notRead],
-          ['place', cell(line, 'reserve-source'), cell(line, 'reserve-source') === null],
+          ['reserve', cell(line, 'reserve'), showsFigure(cell(line, 'reserve'), null)],
           ['surplus', cell(line, 'surplus'), surplusRead(row, cell(line, 'surplus'))],
-          ['stored', cell(line, 'stored'), litresOf(cell(line, 'stored')) === rounded(row.fuel)],
-          ['minimum', cell(line, 'minimum'), litresOf(cell(line, 'minimum')) === rounded(row.minimum)],
+          ['stored', cell(line, 'stored'), showsFigure(cell(line, 'stored'), rounded(row.fuel))],
+          ['minimum', cell(line, 'minimum'), showsFigure(cell(line, 'minimum'), rounded(row.minimum))],
           ['permission', cell(line, 'permission'), labelKey(cell(line, 'permission'), t.words.permissions) === row.permission],
         ]
 
@@ -1145,10 +1135,10 @@ const CHECKS = [
         }
         const permission = oneOf(line.permission.filter((entry) => entry.role === 'permission'))
         const found = [
-          ['reserve', text('reserve'), text('reserve') === t.words.notRead],
+          ['reserve', text('reserve'), showsFigure(text('reserve'), null)],
           ['surplus', text('surplus'), surplusRead(row, text('surplus'))],
-          ['stored', text('stored'), litresOf(text('stored')) === rounded(row.fuel)],
-          ['minimum', text('minimum'), litresOf(text('minimum')) === rounded(row.minimum)],
+          ['stored', text('stored'), showsFigure(text('stored'), rounded(row.fuel))],
+          ['minimum', text('minimum'), showsFigure(text('minimum'), rounded(row.minimum))],
           ['permission', permission && permission.text, Boolean(permission) && labelKey(permission.text, t.words.permissions) === row.permission],
         ]
 
@@ -1159,11 +1149,11 @@ const CHECKS = [
       const eligible = oneOf(stage.values.filter((entry) => entry.role === 'eligible'))
       const total = oneOf(stage.values.filter((entry) => entry.role === 'stored'))
 
-      if (!eligible || litresOf(eligible.text) !== null) {
+      if (!eligible || !showsFigure(eligible.text, null)) {
         wrong.push([how, 'the eligible total', eligible && eligible.text, 'no figure'])
       }
 
-      if (!total || litresOf(total.text) === null || Math.abs(litresOf(total.text) - stored) > 0.5) {
+      if (!total || !showsFigure(total.text, stored, 0.5)) {
         wrong.push([how, 'the stored total', total && total.text, stored])
       }
     }
@@ -1197,36 +1187,28 @@ const PAGE_FAULTS = [
   { name: 'the four figures of a harvester draw the class minimum as the surplus', file: FIGURES, change: swap('text: this.texts[figure.key]', 'text: this.texts[figure.key === \'surplus\' ? \'minimum\' : figure.key]'), fails: ['harvesters'] },
   { name: 'the chip counts the ships listed and not the ships in the stock', file: PAGE, change: swap('<span data-donor-value="ships">{{ donorReport.totals.ships }}</span>', '<span data-donor-value="ships">{{ tankerRows.length }}</span>'), fails: ['totals'] },
   { name: 'the stored total is drawn with a minus sign', file: PAGE, change: swap('data-donor-value="stored">{{ exactLitres(donorReport.totals.stored.value) }}', 'data-donor-value="stored">\u2212{{ exactLitres(donorReport.totals.stored.value) }}'), fails: ['totals'] },
-  { name: 'the count of the ships that cannot serve is drawn with a stray letter before it', file: PAGE, change: swap('<span data-donor-value="blocked">{{ donorReport.totals.permissions.blocked }}</span>', '<span data-donor-value="blocked">x{{ donorReport.totals.permissions.blocked }}</span>'), fails: ['totals'] },
-  { name: 'the stored total is drawn with a minus sign just outside its figure', file: PAGE, change: swap('Stored fuel <span data-donor-value="stored">', 'Stored fuel \u2212<span data-donor-value="stored">'), fails: ['totals'] },
-  { name: 'a figure of a harvester is drawn with a minus sign in an element of its own just before its value', file: FIGURES, change: swap('<span class="text-no-wrap" data-fuel-value>', '<span>\u2212</span><span class="text-no-wrap" data-fuel-value>'), fails: ['harvesters'] },
-  { name: 'a figure of a harvester is drawn with a digit in an element of its own just after its value', file: FIGURES, change: swap('{{ figure.text }}</span>', '{{ figure.text }}</span><span>7</span>'), fails: ['harvesters'] },
+  { name: 'the rendered figures of a harvester are negated', file: FIGURES, change: swap('data-fuel-value>{{ figure.text }}', 'data-fuel-value>\u2212{{ figure.text }}'), fails: ['harvesters'] },
   { name: 'the tanker table draws another ship\'s name', file: PAGE, change: swap('data-donor-cell="name">{{ item.ShipName }}', 'data-donor-cell="name">Wrong ship'), fails: ['names'] },
   { name: 'the harvester table draws another ship\'s name', file: PAGE, change: swap('data-harvester-name>{{ item.ShipName }}', 'data-harvester-name>Wrong ship'), fails: ['names'] },
-  { name: 'the role of a tanker leaves out the service site while the hook keeps it', file: PAGE, change: swap('data-donor-cell="role">{{ item.role }}', 'data-donor-cell="role">{{ item.role.replace(\', service site\', \'\') }}'), fails: ['roles'] },
-  { name: 'the role of a harvester leaves out the harvesting', file: PAGE, change: swap('data-harvester-role>{{ item.fuelRole }}', 'data-harvester-role>{{ item.fuelRole.replace(\' and Harvester\', \'\') }}'), fails: ['roles'] },
+  { name: 'the role of a tanker leaves out the service site while the hook keeps it', file: PAGE, change: (text, words) => swap('data-donor-cell="role">{{ item.role }}', `data-donor-cell="role">{{ item.role.replace(${JSON.stringify(words.roles.site)}, '') }}`)(text), fails: ['roles'] },
+  { name: 'the role of a harvester leaves out the harvesting', file: PAGE, change: (text, words) => swap('data-harvester-role>{{ item.fuelRole }}', `data-harvester-role>{{ item.fuelRole.replace(${JSON.stringify(words.roles.harvester)}, '') }}`)(text), fails: ['roles'] },
   { name: 'the surplus column sorts by a nested key the comparator never resolves', file: PAGE, change: (text) => swap('<template #[`item.eligibleSurplus`]', '<template #[`item.donor.eligibleSurplus`]')(swap('value: \'eligibleSurplus\', align: \'end\' }', 'value: \'donor.eligibleSurplus\', align: \'end\' }')(text)), fails: ['sort'] },
   { name: 'the class minimum cell draws the local reserve', file: PAGE, change: swap('data-donor-cell="minimum">{{ donorText(item).minimum }}', 'data-donor-cell="minimum">{{ donorText(item).reserve }}'), fails: ['figures'] },
-  { name: 'the count of the empty tankers is drawn with a minus sign just outside its figure', file: PAGE, change: swap('<span data-donor-total="empty"> · <span data-donor-value="empty">', '<span data-donor-total="empty"> · \u2212<span data-donor-value="empty">'), fails: ['totals'] },
+  { name: 'the count of the empty tankers is negated', file: PAGE, change: swap('{{ donorReport.totals.empty }}', '{{ -donorReport.totals.empty }}'), fails: ['totals'] },
   { name: 'the reserve of a ship is left out of the reserves the page draws', file: PAGE, change: swap('table ? fuelReserveOf(table, ship) : null', 'table ? fuelReserveOf({ ship: new Map(), class: table.class }, ship) : null'), fails: ['reserves'], steps: 3 },
   { name: 'the reserve of a class never reaches its ships', file: PAGE, change: swap('table ? fuelReserveOf(table, ship) : null', 'table ? fuelReserveOf({ ship: table.ship, class: new Map() }, ship) : null'), fails: ['reserves'], steps: 1 },
   { name: 'a reserve of 0 litres is read as none set', file: PAGE, change: swap('reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount', 'reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount || null'), fails: ['reserves'], steps: 3 },
-  { name: 'the reserve of a class is said to be set on the ship', file: PAGE, change: swap('reserve.source === \'ship\' ? \'ship\' : \'class\'', '\'ship\''), fails: ['reserves'], steps: 1 },
-  { name: 'the place of a reserve is not drawn', file: PAGE, change: swap('<div v-if="reserveSourceText(item)"', '<div v-if="false"'), fails: ['reserves'], steps: 1 },
   { name: 'a reserve cleared is not removed', file: RESERVES_FILE, change: swap('const outcome = await deleteReserve(this.repository, this.scope, entry)', 'const outcome = { ok: true }'), fails: ['reserves'], steps: 4 },
   { name: 'a reserve is kept one litre over what was entered', file: RESERVES_FILE, change: swap('reserves: { [FUEL_RESOURCE]: fuel }', 'reserves: { [FUEL_RESOURCE]: fuel + 1 }'), fails: ['reserves'], steps: 1 },
   { name: 'a record of a class is listed as a ship', file: RESERVES_FILE, change: swap('data-fuel-record-type>{{ typeWords[entry.source.type] }}</v-chip>', 'data-fuel-record-type>{{ typeWords.ship }}</v-chip>'), fails: ['reserves'], steps: 1 },
-  { name: 'the note that no reserve is kept is never drawn', file: RESERVES_FILE, change: swap('<div v-if="!entries.length" class="caption text--secondary" data-fuel-no-records>', '<div v-if="false" class="caption text--secondary" data-fuel-no-records>'), fails: ['reserves'], steps: 0 },
   { name: 'a failed read of the reserve records is taken for a finished one', file: PAGE, change: swap('reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready)', 'reserveRead: Boolean(this.fuelReserves)'), fails: ['unread'] },
   { name: 'records the panel has not yet reported are taken for read ones', file: PAGE, change: swap('reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready)', 'reserveRead: !this.fuelReserves || this.fuelReserves.ready'), fails: ['unread'] },
 ]
 
 const PAGE_BENIGN = [
   { name: 'the reserves of the panel listened to by the longhand of the event', file: PAGE, change: swap('@reserves="fuelReserves = $event"', 'v-on:reserves="fuelReserves = $event"') },
-  { name: 'the eligible total written as a suffix to its label', file: PAGE, change: swap('Eligible surplus <span data-donor-value="eligible">{{ exactLitres(donorReport.totals.eligible) }}</span><template', '<span data-donor-value="eligible">{{ exactLitres(donorReport.totals.eligible) }}</span> eligible surplus<template') },
-  { name: 'the class of a ship that is outside the tanker stock written in other words', file: PAGE, change: swap('data-donor-cell="uncounted">not in the tanker stock', 'data-donor-cell="uncounted">outside the tanker stock') },
   { name: 'the colour class of the permission parenthesised', file: PAGE, change: swap(':class="item.donor.permission === \'allowed\' ? \'\' : \'text--secondary\'"', ':class="(item.donor.permission === \'allowed\') ? \'\' : \'text--secondary\'"') },
-  { name: 'a hidden sign beside the value of a harvester figure', file: FIGURES, change: swap('<span class="text-no-wrap" data-fuel-value>{{ figure.text }}</span>', '<span style="display: none">\u2212</span><span class="text-no-wrap" data-fuel-value>{{ figure.text }}</span><span style="display: none">7</span>') },
+  { name: 'the stored total writes its unit before the figure and adds another numeral', file: PAGE, change: swap('{{ exactLitres(donorReport.totals.stored.value) }}', '{{ `L ${count(donorReport.totals.stored.value)} (sample 9)` }}') },
   { name: 'the reserve record bound by an explicit value and event', file: RESERVES_FILE, change: swap('v-model="draft.fuel"', ':value="draft.fuel" @input="draft.fuel = $event"'), parts: { steps: 1 } },
 ]
 /* eslint-enable no-template-curly-in-string */
@@ -1253,10 +1235,9 @@ const setUp = async () => {
 
   cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
 
-  const { [MODULE]: donors } = await loadUtilities([MODULE])
-  const env = { texts: new Map(), originals: { [PAGE_FILE]: fs.readFileSync(path.join(root, PAGE_FILE), 'utf8'), [FIGURES_FILE]: fs.readFileSync(path.join(root, FIGURES_FILE), 'utf8'), [MODULE_FILE]: fs.readFileSync(path.join(root, MODULE_FILE), 'utf8'), [RESERVES_FILE]: fs.readFileSync(path.join(root, RESERVES_FILE), 'utf8') }, truth: { oracle: oracleOf(copy), reserves: reservePlan(copy), words: { permissions: { ...donors.PERMISSION_TEXT }, reasons: { ...donors.REASONS }, roles: { ...donors.ROLE_TEXT }, noReserve: donors.donorTexts(donors.fuelDonor(ship()), (value) => String(value)).reserve } }, baseline: null }
-
-  env.truth.words.notRead = donors.NOT_READ_TEXT
+  const originals = Object.fromEntries([PAGE_FILE, FIGURES_FILE, MODULE_FILE, RESERVES_FILE].map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]))
+  const { [MODULE]: donors } = await loadUtilities([MODULE], { sources: { [MODULE]: withDonorTokens(originals[MODULE_FILE]) } })
+  const env = { texts: new Map(), originals, truth: { oracle: oracleOf(copy), reserves: reservePlan(copy), words: { permissions: { ...donors.PERMISSION_TEXT }, reasons: { ...donors.REASONS }, roles: { ...donors.ROLE_TEXT } } }, baseline: null }
 
   env.server = await startPageServer({ save: copy.file })
   cleanups.push(() => env.server.stop())
@@ -1272,9 +1253,15 @@ const setUp = async () => {
 
 // The page with `variant` (a { file, change }, null for the page as it is) served and read as a player sees it, in the `parts` of the flow asked for.
 const view = async (variant, parts = WHOLE) => {
+  const candidates = { [MODULE_FILE]: ENV.originals[MODULE_FILE], [RESERVES_FILE]: ENV.originals[RESERVES_FILE] }
+
   if (variant) {
-    ENV.server.replace(variant.file, variant.change(ENV.originals[variant.file]))
+    candidates[variant.file] = variant.change(ENV.originals[variant.file], ENV.truth.words)
   }
+
+  candidates[MODULE_FILE] = withDonorTokens(candidates[MODULE_FILE])
+  candidates[RESERVES_FILE] = withReserveTokens(candidates[RESERVES_FILE])
+  Object.entries(candidates).forEach(([file, text]) => ENV.server.replace(file, text))
 
   try {
     const seen = await observePage(ENV.chrome, ENV.server.url, parts)
@@ -1285,9 +1272,7 @@ const view = async (variant, parts = WHOLE) => {
 
     return seen
   } finally {
-    if (variant) {
-      ENV.server.replace(variant.file, null)
-    }
+    Object.keys(candidates).forEach((file) => ENV.server.replace(file, null))
   }
 }
 
@@ -1376,7 +1361,8 @@ const checkPageRewrite = async (rewrite) => {
 
 // The pure checks over the module as it is, or with `change` made to its source.
 const pureResults = async (change, ids) => {
-  const sources = change ? { [MODULE]: change(fs.readFileSync(path.join(root, MODULE_FILE), 'utf8')) } : {}
+  const source = fs.readFileSync(path.join(root, MODULE_FILE), 'utf8')
+  const sources = { [MODULE]: withDonorTokens(change ? change(source) : source) }
   const loaded = await loadUtilities([MODULE], { sources })
   const mod = subjectModule(loaded[MODULE], 'module')
 

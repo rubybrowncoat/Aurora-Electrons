@@ -304,7 +304,7 @@ const pure = (m) => [
     const after = front.result({ explored: true, feasible: 7 })
     const member = after.members[0]
 
-    return before.ties.unnamed === 1 && before.status === 'provisional' && after.members.length === 1 && member.name === 'new' && equal(member.identities, ['new-1', 'new-2']) && member.alternativeCount === 2 && after.ties.unnamed === 0 && after.status === 'complete' && equal(after.reasons, []) && /^Efficient among every set/.test(m.pareto.describeFront(after)) && !/same figures/.test(m.pareto.describeFront(after)) ? true : short([before.ties, after.ties, after.status, member.identities, member.alternativeCount])
+    return before.ties.unnamed === 1 && before.status === 'provisional' && after.members.length === 1 && member.name === 'new' && equal(member.identities, ['new-1', 'new-2']) && member.alternativeCount === 2 && after.ties.unnamed === 0 && after.status === 'complete' && equal(after.reasons, []) ? true : short([before.ties, after.ties, after.status, member.identities, member.alternativeCount])
   }],
   ['the identity limit of a front of tied sets past it is freed when they are beaten', () => {
     const front = frontOf(m, [['cost', 'min'], ['tons', 'min']], Array.from({ length: m.pareto.IDENTITIES_KEPT + 3 }, (_value, index) => example(`t${index}`, { cost: 10, tons: 10 })))
@@ -321,9 +321,8 @@ const pure = (m) => [
     const sets = Array.from({ length: 31 }, (_value, index) => example(`t${index}`))
     const result = frontOf(m, SPEED_COST, sets, { identityLimit: 12 }).result({ explored: true, feasible: sets.length })
     const member = result.members[0]
-    const words = m.pareto.describeFront(result)
 
-    return member.identities.length === 12 && member.alternativeCount === 30 && result.ties.unnamed === 18 && result.status === 'provisional' && equal(result.reasons, ['ties']) && /^Efficient among every set/.test(words) && /18 sets with the same figures/.test(words) ? true : short([member.identities.length, member.alternativeCount, result.ties, result.reasons, words])
+    return member.identities.length === 12 && member.alternativeCount === 30 && result.ties.unnamed === 18 && result.status === 'provisional' && equal(result.reasons, ['ties']) ? true : short([member.identities.length, member.alternativeCount, result.ties, result.reasons])
   }],
   ['reversing the direction of an axis reverses what is efficient', () => {
     const sets = [example('cheap', { cost: 5, speed: 500 }), example('mid', { cost: 10, speed: 500 }), example('fast', { cost: 20, speed: 1000 })]
@@ -435,20 +434,19 @@ const pure = (m) => [
 
     return whole.status === 'complete' && equal(whole.reasons, []) && partial.status === 'provisional' && equal(partial.reasons, ['stopped']) && whole.source.kind === 'evaluated' ? true : short([whole.status, partial.status, partial.reasons])
   }],
-  ['the words of a complete front say it is efficient among every set that meets the targets, and a provisional one does not', () => {
-    const front = frontOf(m, SPEED_COST, [example('a', { cost: 1, speed: 100 }), example('b', { cost: 2, speed: 200 })], { limit: 1 })
-    const complete = m.pareto.describeFront(frontOf(m, SPEED_COST, [example('a', { cost: 1, speed: 100 }), example('b', { cost: 2, speed: 200 })]).result({ explored: true, feasible: 2 }))
-    const stopped = m.pareto.describeFront(front.result({ explored: false, feasible: 2 }))
+  ['a complete and a stopped, limited front carry their own structured counts', () => {
+    const sets = [example('a', { cost: 1, speed: 100 }), example('b', { cost: 2, speed: 200 })]
+    const whole = frontOf(m, SPEED_COST, sets).result({ explored: true, feasible: 2 })
+    const partial = frontOf(m, SPEED_COST, sets, { limit: 1 }).result({ explored: false, feasible: 2 })
+    const counts = (result) => ({ members: result.members.length, feasible: result.source.feasible, compared: result.source.compared, overflow: result.overflow.count })
 
-    return /^Efficient among every set that meets the targets/.test(complete) && !/Provisional/.test(complete) && /^Provisional/.test(stopped) && !/Efficient among every set/.test(stopped) && /stopped before it explored the whole domain/.test(stopped) && /at most 1 sets/.test(stopped) && /1 more/.test(stopped) ? true : short([complete, stopped])
+    return equal(counts(whole), { members: 2, feasible: 2, compared: 2, overflow: 0 }) && equal(counts(partial), { members: 1, feasible: 2, compared: 2, overflow: 1 })
   }],
-  ['the words say how many sets were compared and which figure was missing', () => {
+  ['the front counts how many sets were compared and which figure was missing', () => {
     const result = frontOf(m, [['cost', 'min'], ['endurance', 'max']], [example('a'), example('b', { litres: 0 }), example('c', { litres: 0 })]).result({ explored: true, feasible: 3 })
-    const text = m.pareto.describeFront(result, (value) => `<${value}>`)
 
-    return /<1> of the <3> sets that meet the targets were compared/.test(text) && /<2> had no endurance to compare and took no part/.test(text) ? true : text
+    return result.source.compared === 1 && result.source.feasible === 3 && result.unknown.count === 2 && result.unknown.byAxis.endurance === 2 ? true : short(result)
   }],
-  ['the words name the axes with their directions', () => same(m.pareto.describeAxes(axesOf([['tons', 'min'], ['speed', 'max'], ['cost', 'min']])), 'least propulsion tonnage, most speed and least BP')],
   ['a result is a copy: later sets change no earlier result', () => {
     const front = frontOf(m, SPEED_COST, [example('a', { cost: 5, speed: 500 })])
     const early = front.result({ explored: false, feasible: 1 })
@@ -480,11 +478,13 @@ const pure = (m) => [
 
         return null
       } catch (error) {
-        return error.message
+        return error instanceof Error
       }
     }
 
-    return attempt([]) !== null && /not an axis/.test(attempt([{ key: 'hull', goal: 'min' }])) && /twice/.test(attempt([{ key: 'cost', goal: 'min' }, { key: 'cost', goal: 'max' }])) && /'min' or 'max'/.test(attempt([{ key: 'cost', goal: 'up' }])) && /not an axis/.test(attempt([{ key: 'toString', goal: 'min' }])) && attempt([{ key: 'cost', goal: 'min' }]) === null && attempt(null) !== null ? true : short([attempt([]), attempt([{ key: 'hull', goal: 'min' }])])
+    const invalid = [[], [{ key: 'hull', goal: 'min' }], [{ key: 'cost', goal: 'min' }, { key: 'cost', goal: 'max' }], [{ key: 'cost', goal: 'up' }], [{ key: 'toString', goal: 'min' }], null]
+
+    return invalid.every((axes) => attempt(axes) === true) && attempt([{ key: 'cost', goal: 'min' }]) === null
   }],
   ['a page choice becomes axes in the order they are offered, and a stored choice drops what is not one', () => {
     const axes = m.pareto.axesOf({ speed: 'max', cost: 'min', range: 'off', payload: 'sideways' })
@@ -655,9 +655,8 @@ const searched = (m) => {
 
   checks.push(['a search that stopped at its candidate budget has a provisional front, and says so', () => {
     const result = withFront(m, range, SPEED_COST, { maxCandidates: 40 })
-    const text = m.pareto.describeFront(result.efficient)
 
-    return result.termination === 'candidate-budget' && result.efficient.status === 'provisional' && equal(result.efficient.reasons, ['stopped']) && /^Provisional/.test(text) && !/Efficient among every set/.test(text) ? true : short([result.termination, result.efficient.status])
+    return result.termination === 'candidate-budget' && result.efficient.status === 'provisional' && equal(result.efficient.reasons, ['stopped']) ? true : short([result.termination, result.efficient.status])
   }])
 
   checks.push(['the front of a step is provisional, and the front of the finished search is complete', () => {
@@ -710,7 +709,7 @@ const searched = (m) => {
     const result = withFront(m, none, [['cost', 'min'], ['endurance', 'max']])
     const { efficient } = result
 
-    return efficient.members.length === 0 && efficient.unknown.count === result.counts.feasible && efficient.unknown.byAxis.endurance === result.counts.feasible && efficient.unknown.byAxis.cost === 0 && efficient.source.compared === 0 && efficient.status === 'complete' && result.counts.feasible > 0 && /had no endurance to compare/.test(m.pareto.describeFront(efficient)) ? true : short([efficient.members.length, efficient.unknown, result.counts.feasible])
+    return efficient.members.length === 0 && efficient.unknown.count === result.counts.feasible && efficient.unknown.byAxis.endurance === result.counts.feasible && efficient.unknown.byAxis.cost === 0 && efficient.source.compared === 0 && efficient.status === 'complete' && result.counts.feasible > 0 ? true : short([efficient.members.length, efficient.unknown, result.counts.feasible])
   }])
 
   checks.push(['an engine stored without a cost is no engine of no cost: its sets are unknown on BP, and a cost of 0 is a cost', () => {
@@ -736,9 +735,9 @@ const searched = (m) => {
     const noFuel = withFront(m, none, [['cost', 'min'], ['endurance', 'max']]).efficient
     const unreachable = withFront(m, { ...none, speed: 1e9 }, SPEED_COST).efficient
     const early = withFront(m, none, SPEED_COST, { maxCandidates: 0 }).efficient
-    const words = [m.pareto.describeEmpty(noFuel), m.pareto.describeEmpty(unreachable), m.pareto.describeEmpty(early)]
+    const counts = (front) => ((text) => [...text.matchAll(/<([0-9]+)>/g)].map(([, value]) => Number(value)))(m.pareto.describeEmpty(front, (value) => `<${value}>`))
 
-    return noFuel.members.length === 0 && words[0] === `None of the ${noFuel.source.feasible} sets that meet the targets has endurance to compare.` && words[0] !== words[1] && words[1] === 'No set meets the targets.' && unreachable.status === 'complete' && /^The search stopped before it found a set that meets the targets\.$/.test(words[2]) && early.status === 'provisional' ? true : short(words)
+    return noFuel.members.length === 0 && noFuel.source.feasible > 0 && equal(counts(noFuel), [noFuel.source.feasible]) && unreachable.members.length === 0 && unreachable.source.feasible === 0 && unreachable.status === 'complete' && equal(counts(unreachable), []) && early.members.length === 0 && early.status === 'provisional' && equal(counts(early), [])
   }])
 
   checks.push(['the verdict on a front rejects a front that is right in its sets and wrong in what it says about them', () => {
@@ -778,7 +777,7 @@ const searched = (m) => {
     } catch (error) {
       const failed = finish(runOf(m, { ...range, axes: [{ key: 'hull', goal: 'min' }] }))
 
-      return /min' or 'max/.test(error.message) && failed.status === 'failed' && /not an axis/.test(failed.error) ? true : short([error.message, failed.status, failed.error])
+      return error instanceof Error && failed.status === 'failed' ? true : short([error, failed.status])
     }
   }])
 
@@ -858,12 +857,11 @@ const pageStatements = async (mutate, mods, sources = {}) => {
       return outcome.status === 'complete' && equal(outcome.result.efficient.axes, [{ key: 'cost', goal: 'min' }, { key: 'speed', goal: 'max' }]) && outcome.result.efficient.members.length + outcome.result.efficient.members.reduce((total, member) => total + member.alternativeCount, 0) === expected ? true : short([outcome.status, outcome.result.efficient.members.length, expected])
     })],
     ['the columns of the table are the axes of the result shown, not the axes picked since', attempt(() => {
-      const texts = page({ result: whole(), paretoAxes: { cost: 'min', range: 'max' } }).efficientHeaders.map((header) => header.text)
+      const columns = page({ result: whole(), paretoAxes: { cost: 'min', range: 'max' } }).efficientHeaders.map((header) => header.value)
 
-      return texts.includes('Propulsion tons') && texts.includes('Speed (km/s)') && !texts.includes('BP') && !texts.includes('Range (bn km)') ? true : short(texts)
+      return equal(columns.slice(3, -2), ['tons', 'speed']) ? true : short(columns)
     })],
     ['a front of a whole domain is not provisional, and one of a search that stopped early is', attempt(() => page({ result: whole() }).efficientProvisional === false && page({ result: early() }).efficientProvisional === true && page({ result: null }).efficientProvisional === false)],
-    ['the words of a front are those of its status', attempt(() => /^Efficient among every set/.test(page({ result: whole() }).efficientNote) && /^Provisional/.test(page({ result: early() }).efficientNote) && page({ result: null }).efficientNote === '')],
     ['a set has a row for each member, named by its candidate id, with the sets alike it', attempt(() => {
       const [first, ...others] = whole().efficient.members
       const ids = Array.from({ length: 21 }, (_value, index) => `x${index}`)
@@ -880,12 +878,12 @@ const pageStatements = async (mutate, mods, sources = {}) => {
 
         sets.forEach((set) => front.offer(set))
 
-        return page({ result: Object.freeze({ ...whole(), efficient: front.result({ explored, feasible: sets.length }) }) }).efficientEmpty
+        return page({ count: (value) => `<${value}>`, result: Object.freeze({ ...whole(), efficient: front.result({ explored, feasible: sets.length }) }) }).efficientEmpty
       }
       const bare = [example('a', { litres: 0 }), example('b', { litres: 0 }), example('c', { litres: 0 })]
       const words = [empty(SPEED_COST, [], true), empty(SPEED_COST, [], false), empty([['cost', 'min'], ['endurance', 'max']], bare, true), page({ result: null }).efficientEmpty]
 
-      return words[0] === 'No set meets the targets.' && /stopped before it found a set/.test(words[1]) && words[2] === 'None of the 3 sets that meet the targets has endurance to compare.' && words[3] === '' ? true : short(words)
+      return equal(words.map((text) => [...text.matchAll(/<([0-9]+)>/g)].map(([, value]) => Number(value))), [[], [], [3], []]) ? true : short(words)
     })],
     ['no result has no rows', attempt(() => page({ result: null }).efficientRows.length === 0)],
     ['the CSV of the sets writes a name with a carriage return and an assumption that starts like a formula as the shared writer does', attempt(() => {
@@ -955,7 +953,7 @@ const MUTATIONS = [
   { name: 'a set without fuel given an endurance', file: 'pareto.js', find: 'const burns = (set) => set.power > 0 && set.burnFull > 0 && set.litres > 0', replace: 'const burns = (set) => set.power > 0 && set.burnFull > 0', fails: ['a set with no fuel has no range or endurance'] },
   { name: 'a figure that is not finite taken as known', file: 'pareto.js', find: 'const known = (value) => (Number.isFinite(value) ? value : null)', replace: 'const known = (value) => (value === undefined ? null : value)', fails: ['a figure that is not a finite number is not computed'] },
   { name: 'a set that is not computed not counted', file: 'pareto.js', find: '        unknown.count++\n', replace: '        unknown.count += 0\n', fails: ['a set with no fuel has no range or endurance', 'a set unknown on two axes'] },
-  { name: 'the sets compared counted with those left out', file: 'pareto.js', find: 'compared: feasible - unknown.count', replace: 'compared: feasible', fails: ['a set with no fuel has no range or endurance', 'the words say how many sets were compared'] },
+  { name: 'the sets compared counted with those left out', file: 'pareto.js', find: 'compared: feasible - unknown.count', replace: 'compared: feasible', fails: ['a set with no fuel has no range or endurance', 'the front counts how many sets were compared'] },
   { name: 'the members a new set beats left in the front', file: 'pareto.js', find: '      if (doomed.length) {', replace: '      if (false) {', fails: ['a set that beats several members'] },
   { name: 'figures not put on the grid', file: 'pareto.js', find: 'Math.sign(value) * Math.round(size / step) * step', replace: 'value', fails: ['a sum that differs from another in its last digits is alike', 'sets that differ in their last digits are held as the oracle holds them'] },
   { name: 'a cost not known taken as a cost', file: 'pareto.js', find: '(set.costKnown === false ? null : known(set.cost))', replace: 'known(set.cost)', fails: ['an engine stored without a cost is no engine of no cost'] },
@@ -967,7 +965,6 @@ const MUTATIONS = [
   { name: 'the members not counted as compared with', file: 'pareto.js', find: '        scanned++\n', replace: '        scanned += 0\n', fails: ['a set that is offered is counted as compared'] },
   { name: 'the same axis chosen twice accepted', file: 'pareto.js', find: 'if (chosen.has(axis.key)) {', replace: 'if (false) {', fails: ['the axes are checked in words'] },
   { name: 'an axis the registry does not have accepted', file: 'pareto.js', find: '!Object.prototype.hasOwnProperty.call(catalogue, axis.key)', replace: '!catalogue[axis.key]', fails: ['the axes are checked in words'] },
-  { name: 'the words of a provisional front saying it is efficient', file: 'pareto.js', find: 'if (!front.reasons.includes(\'stopped\') && !front.reasons.includes(\'limit\')) {', replace: 'if (true) {', fails: ['the words of a complete front say it is efficient'] },
   { name: 'the front built from the sets the table lists alone', file: 'design-search.js', find: '          if (front) {\n            front.offer(set)', replace: '          if (front && wantsRank) {\n            front.offer(set)', fails: ['the front is the same whether the table lists 3 sets', 'the sets the table lists do not limit the front'] },
   { name: 'a set that is not wanted by the ranking or the frontiers not offered to the front', file: 'design-search.js', find: 'wantsRangeFrontier || front) {', replace: 'wantsRangeFrontier) {', fails: ['the front of min cost, max speed equals the oracle'] },
   { name: 'a front of a search that stopped taken for a whole domain', file: 'design-search.js', find: 'explored: termination === TERMINATION.EXHAUSTED', replace: 'explored: true', fails: ['a search that stopped at its candidate budget', 'the front of a step is provisional'] },

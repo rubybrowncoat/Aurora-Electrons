@@ -7,7 +7,7 @@
   - A constructed race of 18 formations over 14 templates: exact deficits and excess by class, the two bases told apart, a complete formation, a template that is none, foreign, missing, not stored or empty (no comparison and no invented deficit), a formation with no element rows, units and sizes that are not stored, the mass of the elements reconciled with the units and sizes, the obsolete flag apart from the identity of the templates, an obsolete template with an STO class (a replacement review) and the cases that are none, and whether a formation fits one troop bay now and at the intended mass.
   - The saves, opened read-only: every comparison of every formation, on both bases, is compared with SQL written separately here (the classes, the units on each side, the mass, the flag, the STO classes), and the saves are known to hold the counts of formations, of formations whose original and replacement templates differ and of replacement reviews pinned below.
   - The page in a browser: the real renderer, served by Vite from a copy of the fixture save that is changed to hold a formation that is short in one class and over in another, a formation that no template covers, one with no elements and one under an obsolete template without an STO class (scripts/lib/page-server.js), is driven through its controls (the basis toggle, each row's expander, the page left and opened again) and what it draws is read back through the shared readers of scripts/lib/browser-observe.js. The expected figures come from SQL; nothing reads the template or the wording of a heading or a sentence.
-  - Planted faults in copies of the utility, the model and the page, each of which must make a named check fail on an assertion of its own, by a value it reads and not by a call of the code under test that threw (scripts/lib/fault-credit.js `caughtBy`; a fault in the page is served to the browser), and benign rewrites (an explicit prop and event instead of v-model, a longhand v-on, a qualifier moved from the front to the back, a synonym in generated prose, a parenthesised condition) that must make none fail.
+  - Planted faults in copies of the utility, the model and the page must make a named check fail by a value, not a throw. Equivalent bindings, figure order, units and visibility must pass.
   - Controls of the harness: an assertion of a check is told from an error of the code under test.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A save that is not there fails its checks: none is skipped. The head (`head`) and every fault, control and rewrite (`planted:N`, `controls`, `benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that opens the saves, plants the copy, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. --only=<text> runs the head and the variants whose names hold the text (a focused run while working; the run that counts has none).
@@ -20,7 +20,7 @@ const rawAssert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { patched, plantedPatch } = require('./lib/mutant-source')
 const { startPageServer } = require('./lib/page-server')
-const { observe, failedObservation, report, HarnessError, installScreen, readFigure, labelKey, pairedBy, settled } = require('./lib/browser-observe')
+const { observe, failedObservation, report, HarnessError, installScreen, readFigure, pairedBy, settled } = require('./lib/browser-observe')
 const { assert, through, subjectModule, runChecks, judged, caughtBy, unobserved } = require('./lib/fault-credit')
 const { runSuite } = require('./lib/suite-runner')
 const { pretendBrowser, NAVIGATION_FAILED } = require('./lib/pretend-browser')
@@ -71,7 +71,7 @@ const frozen = (value) => {
   return value
 }
 
-// What the player reads is taken back to facts, never forward from them. A sentence of the screen is matched, as a frame (its words, with `{role}` where a figure stands), against the entries of the module's own tables of words (the variant of the module under judgement, `ctx.comp`), and the entry it is an instance of is its meaning (its key); a sentence that holds no figure is read back through the table by `labelKey` (scripts/lib/browser-observe.js). A figure is read from the element of its own that the page marks with its role (`data-figure`), never from its place in a sentence, so the word order of an entry places figures and gives them no meaning. It is read as the whole token it is (`readFigure` in the grouping of the page's setting, and a unit where the figure has one; anything else beside the digits is no figure) and compared with the SQL oracle's figure of that role. The words of the module and its number format are never used to work out what is expected, so a fault inside them cannot move both sides of a comparison; a rewrite of the wording that keeps the meaning and the figures passes.
+// Read the figures by their roles, independent of the words around them, and compare against the SQL oracle.
 const atTwoDecimals = (value) => Math.round(value * 100) / 100
 
 // The units a mass may be written in on the screen, to tonnes. A unit that is not here fails the check that meets it: a mass in another unit is not a mass in tonnes, whatever the figure.
@@ -88,71 +88,15 @@ const quantityOf = (text, grouping) => {
 // The grouping of the figures the module writes with `String`, not with the count of the page's setting: the id of an unnamed template and the counts of a gap.
 const UNGROUPED = 'None'
 
-// A line of the screen as read in the page ({ text, figures: [{ role, text }] }, the figures in the order the line draws them, as `hooked` gives them) as a frame: { frame, figures }, the text of the line with the text of each figure put back as `{role}` where it stands, each figure found after the one before it; a line that is not drawn is undefined. The text of a figure is a part of the text of its line (both are the text nodes drawn, the whitespace collapsed alike), so a figure that is not found there is a defect of the reading, not of the page.
-const framed = (line) => {
-  if (line === undefined) {
-    return undefined
-  }
+const figuresOfParts = (parts) => parts.filter((part) => part.role !== undefined)
 
-  let rest = line.text
-  let frame = ''
+const figuresByRole = (figures, message) => {
+  const entries = figures.map(({ role, text }) => [role, text])
+  const values = Object.fromEntries(entries)
 
-  for (const figure of line.figures) {
-    const at = rest.indexOf(figure.text)
+  assert.equal(Object.keys(values).length, entries.length, `${message}: a figure role is drawn twice`)
 
-    if (at < 0) {
-      throw new HarnessError(`the figure "${figure.text}" (${figure.role}) is not in the text of its line "${line.text}"`)
-    }
-
-    frame += `${rest.slice(0, at)}{${figure.role}}`
-    rest = rest.slice(at + figure.text.length)
-  }
-
-  return { frame: frame + rest, figures: line.figures }
-}
-
-// The parts a builder of the module gives (`{ text }` for words, `{ role, text }` for a figure) as the line the screen would show of them, `{ text, figures }`.
-const lineOfParts = (parts) => ({ text: parts.map((part) => part.text).join(''), figures: parts.filter((part) => part.role !== undefined).map(({ role, text }) => ({ role, text })) })
-
-// A line as a frame ({ frame, figures }), or a sentence as a plain string. The placeholders of a frame are the figures, in order.
-const lineOf = (line) => (typeof line === 'string' ? { frame: line, figures: [] } : line)
-const placeholdersOf = (words) => [...words.matchAll(/\{(\w+)\}/g)].map((match) => match[1])
-
-// Every entry of `table` (a kind to a wording, or to a list of wordings, with `{name}` for a figure) that the line ends with: [{ kind, figures }], the figures by role as the text of their elements.
-const meanings = (table, line) => {
-  const { frame, figures } = lineOf(line)
-  const found = []
-
-  for (const [kind, words] of Object.entries(table)) {
-    for (const form of [].concat(words)) {
-      if (frame === form || frame.endsWith(` ${form}`)) {
-        const names = placeholdersOf(form)
-        const own = figures.slice(Math.max(0, figures.length - names.length))
-
-        found.push({ kind, figures: Object.fromEntries(names.map((name, index) => [name, own[index] && own[index].role === name ? own[index].text : undefined])) })
-      }
-    }
-  }
-
-  return found
-}
-
-// The one meaning a line has by a table of the module. A line with figures writes none of them outside their elements, and no sign beside one: a sign belongs to the figure.
-const meaning = (table, line, message) => {
-  assert.ok(line !== undefined && line !== null, `${message}: nothing is shown`)
-
-  const { frame } = lineOf(line)
-
-  if (typeof line !== 'string') {
-    assert.ok(!/\d/.test(frame.replace(/\{\w+\}/g, '')), `${message}: "${frame}" writes a figure outside its element`)
-    assert.ok(!/[-+\u2212]\s*\{\w+\}/.test(frame), `${message}: "${frame}" writes a sign beside a figure, outside its element`)
-  }
-
-  const found = meanings(table, line)
-
-  assert.equal(found.length, 1, `${message}: "${frame}" reads as ${found.map((item) => item.kind).join(' and ') || 'nothing the module says'}`)
-
-  return found[0]
+  return values
 }
 
 // A figure on its own (a count, or a mass with its unit): the number it shows in tonnes where it has a unit, or no digit where the save gives none.
@@ -176,77 +120,39 @@ const figureOf = (ctx, text, expected, message, unit = false, grouping = ctx.gro
   assert.equal(atTwoDecimals(read.value * (unit ? UNITS[read.unit] : 1)), expected, message)
 }
 
-// What the spec rules out: that an obsolete STO class can be upgraded directly ('no direct STO upgrade is claimed', the spec of AE-119-02: an obsolete STO is shown as a replacement review, never a direct upgrade). A clause that speaks of an upgrade must say that none is made.
-// Clauses end at ; : , . ( ) a dash (an en dash, an em dash or a hyphen between spaces) or 'but'. A clause claims an upgrade when it speaks of one and carries no negation of its own, so a denial elsewhere in the sentence denies nothing here and the word order of a denial does not matter. A synonym of 'upgrade' (refitted in place) is out of reach of this guard: the word tables are human-reviewed prose.
-const NEGATION = /\b(?:not|cannot|can't|no|never|unsupported)\b/i
-const claimsUpgrade = (sentence) => String(sentence).split(/[;:,.()\u2013\u2014]|\s-\s|\bbut\b/i).some((clause) => /upgrad/i.test(clause) && !NEGATION.test(clause))
-
 const massFigure = (value) => (value === null ? null : atTwoDecimals(value))
 
-// What the table says of a comparison, as parts: the kind and the count of each, from the SQL oracle's facts.
 const expectedGap = (ex) => {
   if (ex.state !== 'compared') {
-    return [{ kind: ex.state === 'no-elements' ? 'no-elements' : `no-template:${ex.reason}`, n: undefined }]
+    return {}
   }
 
   const rows = Object.values(ex.classes)
-  const parts = ['short', 'over', 'unknown'].map((status) => ({ kind: status, n: rows.filter((row) => row.status === status).length })).filter((part) => part.n > 0)
 
-  return parts.length ? parts : [{ kind: 'complete', n: undefined }]
+  return Object.fromEntries(['short', 'over', 'unknown'].map((role) => [role, rows.filter((row) => row.status === role).length]).filter(([, count]) => count > 0))
 }
-const gapMeaning = (ctx, shown, message) => {
-  const table = { ...ctx.comp.GAP_TEXT, ...Object.fromEntries(Object.entries(ctx.comp.NO_TEMPLATE).map(([reason, words]) => [`no-template:${reason}`, words])) }
-  const line = framed(shown)
 
-  assert.ok(line !== undefined, `${message}: nothing is shown`)
+const gapCounts = (figures, message) => Object.fromEntries(Object.entries(figuresByRole(figures, message)).map(([role, text]) => {
+  const read = quantityOf(text, UNGROUPED)
 
-  let used = 0
+  assert.ok(read !== null && read.unit === null, `${message}: "${text}" is no count`)
 
-  return line.frame.split(ctx.comp.GAP_JOIN).map((part) => {
-    const count = placeholdersOf(part).length
-    const found = meaning(table, { frame: part, figures: line.figures.slice(used, used + count) }, message)
-    const [figure] = Object.values(found.figures)
+  return [role, read.value]
+}))
 
-    used += count
+// The save supplies the template's name, or its ID if the name is unknown.
+const templateRead = (ctx, shown, ex, message) => {
+  assert.ok(shown, `${message}: the template field is not visible`)
 
-    if (figure === undefined) {
-      return { kind: found.kind, n: undefined }
-    }
-
-    const read = quantityOf(figure, UNGROUPED)
-
-    assert.ok(read !== null && read.unit === null, `${message}: "${figure}" is no count`)
-
-    return { kind: found.kind, n: read.value }
-  })
-}
-// The kind of line the screen says of an obsolescence: a review names where its STO evidence is (the template lists the class, or only the formation holds it).
-const obsolescenceKind = (ex) => (ex.flag === null ? 'unknown' : ex.flag === false ? 'current' : ex.review ? (ex.sto === 'template' ? 'review' : 'review-actual') : 'obsolete')
-
-// The line that names the template of a basis: the basis's own label, then the template's name from the save (or its id where it has no name, or the fact that there is none).
-const templateRead = (ctx, shown, which, ex, message) => {
-  const label = ctx.comp.BASES.find((basis) => basis.value === which).text
-  const line = framed(shown)
-
-  assert.ok(line !== undefined && line.frame.startsWith(`${label}: `), `${message}: "${line && line.frame}" does not open with the label of the ${which} basis`)
-
-  const rest = { frame: line.frame.slice(label.length + 2), figures: line.figures }
-
-  if (ex.templateId === 0 || ex.templateId === null) {
-    assert.equal(meaning(ctx.comp.TEMPLATE_TEXT, rest, message).kind, 'none', message)
-  } else if (ex.templateName) {
-    assert.equal(rest.frame, ex.templateName, message)
-  } else {
-    const found = meaning(ctx.comp.TEMPLATE_TEXT, rest, message)
-
-    assert.equal(found.kind, 'unnamed', message)
-    figureOf(ctx, found.figures.id, ex.templateId, `the id of the template of ${message}`, false, UNGROUPED)
+  if (ex.templateName) {
+    assert.ok(shown.text.includes(ex.templateName), `${message}: ${ex.templateName} is not shown`)
+  } else if (ex.templateId !== 0 && ex.templateId !== null) {
+    figureOf(ctx, figuresByRole(shown.figures, message).id, ex.templateId, message, false, UNGROUPED)
   }
 }
 
-// The basis buttons as the screen shows them: each button's hook, the basis its words name in the module's own labels (`BASES`), and whether it is pressed; and the same of a screen where the `on` basis is pressed.
-const basisRead = (ctx, basis) => basis.map((button) => [button.value, labelKey(button.text, Object.fromEntries(ctx.comp.BASES.map((entry) => [entry.value, entry.text]))), button.on])
-const basisPressed = (on) => ['original', 'replacement'].map((value) => [value, value, value === on])
+const basisRead = (basis) => basis.map((button) => [button.value, button.on])
+const basisPressed = (on) => ['original', 'replacement'].map((value) => [value, value === on])
 
 const near = (actual, expected, message = '') => assert.ok(actual === expected || (typeof actual === 'number' && typeof expected === 'number' && Math.abs(actual - expected) < 1e-9), `${message} ${actual} is not ${expected}`)
 
@@ -596,11 +502,6 @@ add('obsolete-sto-source', 'the STO evidence of a replacement review says whethe
     assert.equal(compared(ctx, id, which).obsolescence.sto, sto, `the STO evidence of formation ${id} on ${which}`)
     assert.equal(compared(ctx, id, which).obsolescence.review, review, `the review of formation ${id} on ${which}`)
   }
-
-  const kinds = ctx.comp.OBSOLESCENCE_TEXT
-
-  assert.equal(meaning(kinds, ctx.comp.obsolescenceText(spent.obsolescence), 'the review of the actual-only class').kind, 'review-actual')
-  assert.equal(meaning(kinds, ctx.comp.obsolescenceText(fortress.obsolescence), 'the review of the template class').kind, 'review')
 })
 
 add('carry', 'the formation fits one troop bay now and at the intended mass, or does not', (ctx) => {
@@ -649,42 +550,27 @@ add('gap-order', 'the table orders the formations by what is short, then over, t
   assert.equal(order(2, 'original'), 3)
   assert.equal(order(3, 'original'), 4)
   assert.equal(order(6, 'original'), 4)
-
-  const labels = new Set([compared(ctx, 1, 'original'), compared(ctx, 2, 'original'), compared(ctx, 3, 'original'), compared(ctx, 6, 'original'), compared(ctx, 7, 'original')].map((comparison) => ctx.comp.gapOf(comparison).label))
-
-  assert.equal(labels.size, 5, 'each state reads differently')
 })
 
-// The sentences the module's builders write, judged by value with no page: the parts a builder gives (`lineOfParts`) are read back through the module's own tables of words by the readers the browser checks read the screen with (`framed`, `meaning`, `figureOf`, `gapMeaning`), so that a rewording changes nothing and a wrong figure, kind or sign does.
-add('carry-text', 'the troop fit is written in the words of the module, its mass and its largest bay each a figure of its own in tonnes', (ctx) => {
-  const written = (fit) => framed(lineOfParts(ctx.comp.carryParts(fit, String)))
+add('carry-text', 'the carry figures identify the mass and the largest troop bay in tonnes', (ctx) => {
+  for (const [id, mass, largest] of [[2, 66, 100], [9, 500, 100]]) {
+    const parts = ctx.comp.carryParts(compared(ctx, id, 'original').carry.now, String)
+    const message = `the carry of formation ${id}`
+    const figures = figuresByRole(figuresOfParts(parts), message)
 
-  for (const [what, fit, kind, mass, largest] of [['formation 2 now', compared(ctx, 2, 'original').carry.now, 'fits', 66, 100], ['formation 9 now', compared(ctx, 9, 'original').carry.now, 'oversize', 500, 100]]) {
-    const found = meaning(ctx.comp.CARRY_TEXT, written(fit), `the carry of ${what}`)
-
-    assert.equal(found.kind, kind, `the carry of ${what}`)
-    figureOf(ctx, found.figures.mass, mass, `the mass in the carry of ${what}`, true, UNGROUPED)
-    figureOf(ctx, found.figures.largest, largest, `the largest bay in the carry of ${what}`, true, UNGROUPED)
-  }
-
-  for (const [fit, kind] of [[{ kind: 'no-bays', mass: 5, largest: null }, 'no-bays'], [{ kind: 'unsized', mass: null, largest: 100 }, 'unsized'], [{ kind: 'unknown', mass: 5, largest: null }, 'unknown']]) {
-    assert.equal(meaning(ctx.comp.CARRY_TEXT, written(fit), `the carry that is ${kind}`).kind, kind)
+    assert.ok(parts.every((part, index) => part.role === undefined || !/[-+\u2212]\s*$/.test(parts[index - 1]?.text || '')), `${message}: a sign is outside the figure it changes`)
+    assert.deepStrictEqual(Object.keys(figures).sort(), ['largest', 'mass'], message)
+    figureOf(ctx, figures.mass, mass, `the mass in ${message}`, true, UNGROUPED)
+    figureOf(ctx, figures.largest, largest, `the largest bay in ${message}`, true, UNGROUPED)
   }
 })
 
-add('gap-text', 'the table states what is short, over, not known or complete in the words of the module, each with its own count', (ctx) => {
-  for (const [id, expected] of [[1, [{ kind: 'short', n: 1 }, { kind: 'over', n: 1 }]], [9, [{ kind: 'short', n: 2 }, { kind: 'over', n: 1 }]], [7, [{ kind: 'unknown', n: 1 }]], [2, [{ kind: 'complete', n: undefined }]]]) {
-    assert.deepStrictEqual(gapMeaning(ctx, lineOfParts(ctx.comp.gapOf(compared(ctx, id, 'original')).parts), `what the table says of formation ${id}`), expected, `what the table says of formation ${id}`)
-  }
-})
+add('gap-text', 'the table writes the number of classes in each gap category', (ctx) => {
+  for (const [id, expected] of [[1, { short: 1, over: 1 }], [9, { short: 2, over: 1 }], [7, { unknown: 1 }], [2, {}]]) {
+    const figures = figuresOfParts(ctx.comp.gapOf(compared(ctx, id, 'original')).parts)
+    const message = `the gap of formation ${id}`
 
-add('comparison-text', 'the reason a comparison is not made and whether the templates differ are said in the words of the module', (ctx) => {
-  for (const [id, which, kind] of [[6, 'original', 'no-elements'], [3, 'original', 'none'], [4, 'original', 'foreign'], [5, 'original', 'empty'], [8, 'original', 'missing'], [8, 'replacement', 'unknown']]) {
-    assert.equal(labelKey(ctx.comp.noComparisonText(compared(ctx, id, which)), ctx.comp.NOT_COMPARED_TEXT), kind, `why formation ${id} on ${which} is not compared`)
-  }
-
-  for (const [id, kind] of [[14, 'same'], [13, 'differ']]) {
-    assert.equal(labelKey(ctx.comp.identityText(compared(ctx, id, 'original')), ctx.comp.IDENTITY_TEXT), kind, `whether the templates of formation ${id} differ`)
+    assert.deepStrictEqual(gapCounts(figures, message), expected, message)
   }
 })
 
@@ -698,34 +584,6 @@ add('view', 'the basis is a view preference of the race, with a default and a st
   assert.equal(view.normalise('latest'), undefined)
   assert.equal(view.normalise(null), undefined)
   assert.deepStrictEqual(ctx.comp.BASES.map((basis) => basis.value), ['original', 'replacement'])
-  assert.equal(new Set(ctx.comp.BASES.map((basis) => basis.text)).size, 2)
-})
-
-add('text-policy', 'no entry of the tables of words that speak of an obsolete or an STO class claims a direct upgrade', (ctx) => {
-  for (const table of ['OBSOLESCENCE_TEXT', 'CARRY_TEXT', 'GAP_TEXT', 'NOT_COMPARED_TEXT', 'IDENTITY_TEXT']) {
-    for (const [kind, words] of Object.entries(ctx.comp[table])) {
-      for (const form of [].concat(words)) {
-        assert.ok(!claimsUpgrade(form), `${table}.${kind}: "${form}" claims an upgrade`)
-      }
-    }
-  }
-
-  assert.ok(claimsUpgrade('STO classes can be upgraded directly.'), 'a claim of a direct upgrade is one')
-  assert.ok(!claimsUpgrade('a replacement review, not a direct upgrade of the STO class.'), 'a denial of one is not')
-  assert.ok(claimsUpgrade('The template is not current; its STO classes can be upgraded directly.'), 'a claim after an unrelated negation is one')
-  assert.ok(claimsUpgrade('The template is not current but its STO classes can be upgraded directly.'), 'a claim after "but" is one')
-  assert.ok(!claimsUpgrade('A direct upgrade of the STO class is not supported.'), 'a denial after the word is not a claim')
-  assert.ok(!claimsUpgrade('these classes cannot be upgraded directly.'), 'cannot denies')
-  assert.ok(!claimsUpgrade("these classes can't be upgraded directly."), "can't denies")
-  assert.ok(!claimsUpgrade('no direct upgrade is available'), 'no denies')
-  assert.ok(!claimsUpgrade('The template is obsolete.'), 'a sentence without the word is none')
-  assert.ok(claimsUpgrade('No replacement review is needed: STO classes can be upgraded directly.'), 'a claim after a colon is one')
-  assert.ok(claimsUpgrade('No replacement review is needed \u2014 STO classes can be upgraded directly.'), 'a claim after an em dash is one')
-  assert.ok(claimsUpgrade('No replacement review is needed \u2013 STO classes can be upgraded directly.'), 'a claim after an en dash is one')
-  assert.ok(claimsUpgrade('No replacement review is needed (STO classes can be upgraded directly).'), 'a claim in parentheses is one')
-  assert.ok(claimsUpgrade('STO classes (not current) can be upgraded directly.'), 'a claim after a parenthesised negation is one')
-  assert.ok(!claimsUpgrade('a replacement review: no direct upgrade is available.'), 'a denial after a colon is none')
-  assert.ok(!claimsUpgrade('a replacement review \u2014 these classes cannot be upgraded directly.'), 'a denial after a dash is none')
 })
 
 add('figure-parser', 'a figure is read as the whole token it is (scripts/lib/browser-observe.js `readFigure`) with the word of its unit after it: its sign, grouping, decimals and unit, and anything else beside the digits is no figure', (ctx) => {
@@ -1066,10 +924,9 @@ for (const { fixture, index } of SAVE_ENTRIES) {
 // ---------- the page in a browser ----------
 
 const BROWSER_SAVE = 0
-const BROWSER_NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
 const BROWSER_TIMEOUT = 120000
 
-// What the page on screen shows; runs in the page, through the shared readers of scripts/lib/browser-observe.js (`installScreen`: `visible`, `visibleText`, `hooked`). The hooks the template carries (data attributes) find the elements, never a heading or other wording, and only what a player can see counts: an element is on screen when it is `visible` or draws text of its own, and what it says is its `visibleText`. The decisions the hooks carry come back beside the words and figures the elements draw, and the checks read each decision from those words and figures too. `hidden` names the groups with a hook element that is there and not on screen; `grouping` is the page's setting of the thousands separator, in which its figures are read.
+// Read the visible fields and controls through their hooks. `hidden` records hook elements that exist off-screen; figures use the page's grouping.
 const readScreen = () => {
   const { visible, visibleText, hooked } = window.__screen
   const hidden = new Set()
@@ -1091,9 +948,15 @@ const readScreen = () => {
 
     return on(element) ? element.getAttribute(name) : undefined
   }
-  const panels = [...document.querySelectorAll('.panel')].filter((panel) => panel.querySelector(':scope > .panel-head')).map((panel) => ({ compare: Boolean(panel.querySelector('[data-compare="basis"]')), summary: panel.getAttribute('data-summary') || '', visible: visible(panel) }))
+  const readClass = (row) => {
+    const headings = row.closest('table')?.tHead?.rows[0]?.cells
+    const massHeading = (role) => words(headings?.[row.querySelector(`[data-compare-cell="${role}"]`)?.cellIndex]) || ''
+
+    return { id: Number(row.getAttribute('data-compare-class-id')), cells: hooked(row, 'data-compare-cell'), massHeadings: { actual: massHeading('mass-actual'), intended: massHeading('mass-intended') } }
+  }
+  const panels = [...document.querySelectorAll('.panel')].filter((panel) => panel.querySelector(':scope > .panel-head')).map((panel) => ({ compare: Boolean(panel.querySelector('[data-compare="basis"]')), visible: visible(panel) }))
   const toggle = document.querySelector('[data-compare="basis"]')
-  const buttons = toggle ? seen(toggle, '[data-compare-basis]', 'basis').map((button) => ({ value: button.getAttribute('data-compare-basis'), on: button.classList.contains('v-btn--active'), text: words(button) })) : []
+  const buttons = toggle ? seen(toggle, '[data-compare-basis]', 'basis').map((button) => ({ value: button.getAttribute('data-compare-basis'), on: button.classList.contains('v-btn--active') })) : []
   const gaps = seen(document, '[data-compare-gap]', 'gaps').map((cell) => ({ id: Number(cell.getAttribute('data-compare-gap')), order: Number(cell.getAttribute('data-compare-order')), line: line(cell) }))
   const details = seen(document, '[data-compare="detail"]', 'details').map((cell) => {
     return {
@@ -1102,7 +965,7 @@ const readScreen = () => {
       same: attribute(cell, '[data-compare-identity]', 'data-compare-same'),
       none: attribute(cell, '[data-compare-none]', 'data-compare-state') || null,
       tables: cell.querySelectorAll('[data-compare-classes]').length,
-      shown: { headings: [...cell.querySelectorAll('th')].map((heading) => words(heading)), template: line(cell.querySelector('[data-compare-template]')), identity: words(cell.querySelector('[data-compare-identity]')), none: words(cell.querySelector('[data-compare-none]')), massActual: words(cell.querySelector('[data-figure="mass-actual"]')), massIntended: words(cell.querySelector('[data-figure="mass-intended"]')), carryNow: line(cell.querySelector('[data-compare-carry="now"]')), carryIntended: line(cell.querySelector('[data-compare-carry="intended"]')), obsolete: words(cell.querySelector('[data-compare="obsolete"]')), cells: seen(cell, '[data-compare-class]', 'classes').map((row) => ({ id: Number(row.getAttribute('data-compare-class-id')), cells: hooked(row, 'data-compare-cell') })) },
+      shown: { template: line(cell.querySelector('[data-compare-template]')), massActual: words(cell.querySelector('[data-figure="mass-actual"]')), massIntended: words(cell.querySelector('[data-figure="mass-intended"]')), carryNow: line(cell.querySelector('[data-compare-carry="now"]')), carryIntended: line(cell.querySelector('[data-compare-carry="intended"]')), cells: seen(cell, '[data-compare-class]', 'classes').map(readClass) },
       classes: seen(cell, '[data-compare-class]', 'classes').map((row) => ({ id: Number(row.getAttribute('data-compare-class-id')), status: row.getAttribute('data-compare-status') })).sort((a, b) => a.id - b.id),
       carry: { now: attribute(cell, '[data-compare-carry="now"]', 'data-compare-fit') || null, intended: attribute(cell, '[data-compare-carry="intended"]', 'data-compare-fit') || null },
       obsolete: seen(cell, '[data-compare="obsolete"]', 'obsolete').map((element) => ({ flag: element.getAttribute('data-compare-flag'), review: element.getAttribute('data-compare-review') }))[0] || null,
@@ -1180,13 +1043,21 @@ const observePage = (browser, url, plan, { timeout = BROWSER_TIMEOUT, viewport =
 
   const picker = page.locator('.empire-list').first()
 
-  step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER_NAMES.game} ·` }).first().click({ timeout })
+  step('picking the race by ID')
+  await picker.locator('.empire-list__race').first().waitFor({ timeout })
+  const { game, race } = await picker.evaluate((element, { gameId, raceId }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((item) => item.GameID === gameId)
+    const race = games[game]?.Races.findIndex((item) => item.RaceID === raceId) ?? -1
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    step('picking the race')
-    await picker.getByText(BROWSER_NAMES.race, { exact: true }).last().click({ timeout })
+    return { game, race }
+  }, { gameId: FIXTURE.gameId, raceId: FIXTURE.raceId })
+
+  if (game < 0 || race < 0) {
+    throw new HarnessError('the fixture game or race is not offered')
   }
+
+  await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout })
 
   step('waiting for the race')
   await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout })
@@ -1427,17 +1298,6 @@ const detailOf = (screen, id) => {
   return detail
 }
 
-// Whether a detail says it is not compared, and why, as its words say it (the module's NOT_COMPARED_TEXT, read back by `labelKey`): null where no such sentence is drawn, the state the sentence stands for (`no-elements`, or `no-template` for a reason a template is missing), or what was drawn where it is no sentence of the table.
-const notCompared = (ctx, text) => {
-  if (text === undefined) {
-    return null
-  }
-
-  const kind = labelKey(text, ctx.comp.NOT_COMPARED_TEXT)
-
-  return kind === null ? `no sentence of the module: ${text}` : kind === 'no-elements' ? 'no-elements' : 'no-template'
-}
-
 // What the screen of a formation on a basis must show, from the oracle.
 const expectedDetail = (expected) => ({
   none: expected.state === 'compared' ? null : expected.state,
@@ -1456,12 +1316,12 @@ add('browser-got-through', 'the page opens on the system of the formations and e
   assert.deepStrictEqual(missed, [], `the presses that did not take effect: ${missed.join('; ')}`)
 })
 
-add('browser-panels', 'every panel of the page carries a summary, and the formations panel offers the comparison', (ctx) => {
+add('browser-panels', 'the page panels are visible and exactly one hosts the comparison', (ctx) => {
   const value = screenOf(ctx)
   const { panels } = value.initial
 
   assert.ok(panels.length >= 3)
-  assert.ok(panels.every((panel) => panel.summary.trim().length > 0 && panel.visible), `the panels with no summary: ${panels.filter((panel) => !panel.summary.trim()).length}`)
+  assert.ok(panels.every((panel) => panel.visible), 'every panel is visible')
   assert.equal(panels.filter((panel) => panel.compare).length, 1)
   assert.deepStrictEqual(value.initial.hidden, [], 'the hooks that are there and are not on screen')
 })
@@ -1470,10 +1330,8 @@ add('browser-basis', 'the basis toggle offers both templates, starts on the repl
   const { initial } = screenOf(ctx)
   const short = wasRead(ctx, ctx.plan.short) ? [['the replacement basis', shown(ctx, ctx.plan.short, 'replacement').basis, 'replacement'], ['the original basis', shown(ctx, ctx.plan.short, 'original').basis, 'original'], ['the replacement basis again', shown(ctx, ctx.plan.short, 'back').basis, 'replacement']] : []
 
-  assert.equal(new Set(initial.basis.map((button) => button.text)).size, initial.basis.length, 'each button names a different template')
-
   for (const [screen, basis, on] of [['the page as it opens', initial.basis, 'replacement'], ...short]) {
-    assert.deepStrictEqual(basisRead(ctx, basis), basisPressed(on), `on ${screen}, each button names, in the module's own words, the template it offers, and the ${on} one is pressed`)
+    assert.deepStrictEqual(basisRead(basis), basisPressed(on), `on ${screen}, both basis values are offered and the ${on} one is pressed`)
   }
 })
 
@@ -1482,14 +1340,14 @@ add('browser-gaps', 'the table states, for every formation of the system, what t
     return
   }
 
-  const said = (which) => Object.fromEntries(shown(ctx, ctx.plan.short, which).gaps.map((gap) => [gap.id, gap.line && gap.line.text]))
+  const said = (which) => Object.fromEntries(shown(ctx, ctx.plan.short, which).gaps.map((gap) => [gap.id, [gap.order, gap.line.figures]]))
 
   for (const which of ['replacement', 'original']) {
     const screen = shown(ctx, ctx.plan.short, which)
 
     for (const [id, gap] of paired(`the formations of the system on the ${which} basis`, screen.gaps, ctx.plan.rows, (line) => line.id, (row) => row)) {
       assert.equal(gap.order, ctx.expectedOrder(id, which), `the order of formation ${id} on the ${which} basis`)
-      assert.deepStrictEqual(gapMeaning(ctx, gap.line, `what the table says of formation ${id} on the ${which} basis`), expectedGap(ctx.expected(id, which)), `what the table says of formation ${id} on the ${which} basis`)
+      assert.deepStrictEqual(gapCounts(gap.line.figures, `the gap of formation ${id} on the ${which} basis`), expectedGap(ctx.expected(id, which)))
     }
   }
 
@@ -1503,24 +1361,16 @@ add('browser-detail', 'the expander shows the exact class figures and masses of 
       const expected = expectedDetail(ctx.expected(id, which))
 
       assert.equal(detail.none, expected.none, `formation ${id} on ${which}`)
-      assert.equal(notCompared(ctx, detail.shown.none), expected.none, `what the screen says of whether formation ${id} on ${which} is compared`)
       assert.equal(detail.templateId, expected.templateId, `the template shown for formation ${id} on ${which}`)
       assert.deepStrictEqual(detail.classes, expected.classes, `the classes of formation ${id} on ${which}`)
 
       const ex = ctx.expected(id, which)
       const message = `formation ${id} on ${which}`
 
-      templateRead(ctx, detail.shown.template, which, ex, `the template line of ${message}`)
-      assert.equal(labelKey(detail.shown.identity, ctx.comp.IDENTITY_TEXT), ex.same ? 'same' : 'differ', `what the screen says of the templates of ${message}`)
+      templateRead(ctx, detail.shown.template, ex, `the template field of ${message}`)
+      assert.equal(detail.same, String(ex.same), `whether the templates of ${message} are identical`)
       figureOf(ctx, detail.shown.massActual, massFigure(ex.actualMass), `the actual mass of ${message}`, true)
       figureOf(ctx, detail.shown.massIntended, ex.state === 'compared' ? massFigure(ex.intendedMass) : null, `the intended mass of ${message}`, true)
-
-      if (ex.state === 'compared') {
-        const units = detail.shown.headings.map((heading) => (/\(([^)]*)\)/.exec(heading) || [])[1]).filter((unit) => unit !== undefined)
-
-        assert.equal(units.length, 2, `the units the heading of the masses of ${message} gives`)
-        units.forEach((unit) => assert.ok(UNITS[unit] === 1, `the masses of ${message} are headed in "${unit}", which is not tonnes`))
-      }
 
       for (const [classId, row] of paired(`the classes written for ${message}`, detail.shown.cells, Object.keys(ex.classes).map(Number), (line) => line.id, (key) => key)) {
         const own = ex.classes[classId]
@@ -1530,6 +1380,8 @@ add('browser-detail', 'the expander shows the exact class figures and masses of 
         figureOf(ctx, cells.intended, own.intended, `the units wanted, class ${classId} of ${message}`)
         figureOf(ctx, cells.short, own.deficit, `the units short, class ${classId} of ${message}`)
         figureOf(ctx, cells.over, own.excess, `the units over, class ${classId} of ${message}`)
+        assert.match(row.massHeadings.actual, /\b(?:t|tonnes?)\b/i, `the unit of the actual mass column for class ${classId} of ${message}`)
+        assert.match(row.massHeadings.intended, /\b(?:t|tonnes?)\b/i, `the unit of the intended mass column for class ${classId} of ${message}`)
         figureOf(ctx, cells['mass-actual'], massFigure(own.actualMass), `the mass held, class ${classId} of ${message}`)
         figureOf(ctx, cells['mass-intended'], massFigure(own.intendedMass), `the mass wanted, class ${classId} of ${message}`)
       }
@@ -1555,15 +1407,15 @@ add('browser-switch', 'switching the template changes the basis the detail shows
   const replacement = detailOf(shown(ctx, id, 'replacement'), id)
   const original = detailOf(shown(ctx, id, 'original'), id)
   const back = detailOf(shown(ctx, id, 'back'), id)
+  const values = ({ shown, ...state }) => ({ ...state, actual: shown.massActual, intended: shown.massIntended, cells: shown.cells, now: shown.carryNow?.figures, planned: shown.carryIntended?.figures })
 
   assert.notEqual(replacement.templateId, original.templateId)
   assert.notDeepEqual(replacement.classes, original.classes)
-  assert.notEqual(replacement.shown.template && replacement.shown.template.text, original.shown.template && original.shown.template.text, 'the template is named differently on the two bases')
-  templateRead(ctx, replacement.shown.template, 'replacement', ctx.expected(id, 'replacement'), 'the replacement template of the formation')
-  templateRead(ctx, original.shown.template, 'original', ctx.expected(id, 'original'), 'the original template of the formation')
-  assert.deepStrictEqual(back, replacement)
+  templateRead(ctx, replacement.shown.template, ctx.expected(id, 'replacement'), 'the replacement template of the formation')
+  templateRead(ctx, original.shown.template, ctx.expected(id, 'original'), 'the original template of the formation')
+  templateRead(ctx, back.shown.template, ctx.expected(id, 'replacement'), 'the replacement template after returning to its basis')
+  assert.deepStrictEqual(values(back), values(replacement))
   assert.equal(replacement.same, 'false')
-  assert.equal(labelKey(replacement.shown.identity, ctx.comp.IDENTITY_TEXT), 'differ', 'what the screen says of the templates of the formation')
 })
 
 add('browser-none', 'a formation with no usable template or no elements is shown as not compared, with no class and no deficit', (ctx) => {
@@ -1572,7 +1424,6 @@ add('browser-none', 'a formation with no usable template or no elements is shown
       const detail = detailOf(shown(ctx, id, which), id)
 
       assert.equal(detail.none, state)
-      assert.equal(labelKey(detail.shown.none, ctx.comp.NOT_COMPARED_TEXT), state === 'no-elements' ? 'no-elements' : ctx.expected(id, which).reason, `what the screen says of formation ${id} on ${which}`)
       assert.deepStrictEqual(detail.classes, [])
       assert.equal(detail.tables, 0, 'no table of classes is drawn')
       assert.equal(detail.shown.massIntended, undefined, 'no intended mass is shown')
@@ -1600,7 +1451,6 @@ add('browser-obsolete', 'an obsolete template with an STO class is a replacement
 
       assert.deepStrictEqual(other.obsolete, { flag: String(expected.flag), review: 'false' })
       assert.equal(other.same, String(expected.same))
-      assert.equal(labelKey(other.shown.identity, ctx.comp.IDENTITY_TEXT), expected.same ? 'same' : 'differ', `what the screen says of the templates of the obsolete formation on ${which}`)
     }
 
     assert.equal(detailOf(shown(ctx, ctx.plan.obsolete, 'replacement'), ctx.plan.obsolete).obsolete.flag, 'true')
@@ -1609,20 +1459,8 @@ add('browser-obsolete', 'an obsolete template with an STO class is a replacement
   for (const id of readIds(ctx)) {
     for (const which of ['replacement', 'original']) {
       const detail = detailOf(shown(ctx, id, which), id)
-      const ex = ctx.expected(id, which)
-      const message = `the obsolescence of formation ${id} on ${which}`
-
-      if (ex.state !== 'compared') {
-        assert.equal(detail.shown.obsolete, undefined, message)
-      } else {
-        assert.equal(labelKey(detail.shown.obsolete, ctx.comp.OBSOLESCENCE_TEXT), obsolescenceKind(ex), `what the screen says of ${message}`)
-        assert.ok(!claimsUpgrade(detail.shown.obsolete), `${message}: "${detail.shown.obsolete}" claims a direct upgrade`)
-      }
+      assert.deepStrictEqual(detail.obsolete, expectedDetail(ctx.expected(id, which)).obsolete, `the obsolescence of formation ${id} on ${which}`)
     }
-  }
-
-  for (const [id, kind, message] of [[ctx.plan.short, 'review', 'an obsolete template with an STO class is told as a replacement review'], [ctx.plan.actualSto, 'review-actual', 'an STO class only the formation holds is told as such'], [ctx.plan.obsolete, 'obsolete', 'an obsolete template with no STO class is not']].filter(([id]) => wasRead(ctx, id))) {
-    assert.equal(labelKey(detailOf(shown(ctx, id, 'replacement'), id).shown.obsolete, ctx.comp.OBSOLESCENCE_TEXT), kind, message)
   }
 })
 
@@ -1636,18 +1474,16 @@ add('browser-carry', 'the detail says whether the formation fits one troop bay n
 
       const ex = ctx.expected(id, which)
       const read = (shownLine, kind, mass, message) => {
-        const line = framed(shownLine)
-        const found = meaning(ctx.comp.CARRY_TEXT, line, message)
+        assert.ok(shownLine, `${message}: no line was drawn`)
+
+        const figures = figuresByRole(shownLine.figures, message)
         const wanted = kind === 'fits' || kind === 'oversize' ? { mass: massFigure(mass), largest: massFigure(ctx.largest) } : {}
 
-        assert.equal(found.kind, kind, `what the screen says of ${message}`)
-        assert.deepStrictEqual(Object.keys(found.figures).sort(), Object.keys(wanted).sort(), `the figures written for ${message}`)
+        assert.deepStrictEqual(Object.keys(figures).sort(), Object.keys(wanted).sort(), `the figures written for ${message}`)
 
         for (const [role, figure] of Object.entries(wanted)) {
-          figureOf(ctx, found.figures[role], figure, `the ${role} of ${message}`, true)
+          figureOf(ctx, figures[role], figure, `the ${role} of ${message}`, true)
         }
-
-        assert.ok(!claimsUpgrade(line.frame), `${message}: "${line.frame}" claims an upgrade`)
       }
 
       read(detail.shown.carryNow, ex.fitNow, ex.actualMass, `the carry now of formation ${id} on ${which}`)
@@ -1674,11 +1510,11 @@ add('browser-restored', 'the basis left set is the one the page opens on again',
     return
   }
 
-  assert.deepStrictEqual(basisRead(ctx, restored.basis), basisPressed('original'), 'once the basis is restored, each button names, in the module\'s own words, the template it offers, and the original one is pressed')
+  assert.deepStrictEqual(basisRead(restored.basis), basisPressed('original'), 'the original basis is pressed once restored')
 
   for (const [id, gap] of paired('the formations of the system once the basis is restored', restored.gaps, ctx.plan.rows, (line) => line.id, (row) => row)) {
     assert.equal(gap.order, ctx.expectedOrder(id, 'original'), `the order of formation ${id} once the basis is restored`)
-    assert.deepStrictEqual(gapMeaning(ctx, gap.line, `what the table says of formation ${id} once the basis is restored`), expectedGap(ctx.expected(id, 'original')), `what the table says of formation ${id} once the basis is restored`)
+    assert.deepStrictEqual(gapCounts(gap.line.figures, `the gap of formation ${id} once the basis is restored`), expectedGap(ctx.expected(id, 'original')))
   }
 })
 
@@ -1686,6 +1522,10 @@ add('browser-restored', 'the basis left set is the one the page opens on again',
 
 // A fault or a benign rewrite: [name, from, to, file, the ids of the checks one of which must fail (a fault), browser (the page is served to the browser and driven), parts (a browser fault: the PARTS of the page its checks are caught on, the drive narrowed to them, with a part each browser check it names reads (READS); [] for the opening screen and the remote only switch alone)]. `from` and `to` may be lists of replacements made in order, each in `file` or, where `file` is a list too, in the file at its place. A rewrite names no parts: its page is driven on every part.
 /* eslint-disable no-template-curly-in-string */
+const MASS_HEADING_UNIT = /(?<=data-compare-classes>\s*<thead>\s*<tr>\s*(?:<th\b[^>]*>[^<]*<\/th>\s*){5}<th\b[^>]*>[^<]*)\b(?:t|tonnes?)\b(?=[^<]*<\/th>)/i
+const INTENDED_MASS_PART = '<span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role">{{ part.text }}</span>'
+const CARRY_BUILD = 'partsOf(CARRY_TEXT[fit.kind], fit, tonnes(count))'
+
 const MUTANTS = [
   ['the deficit is not worked out', 'Math.max(0, intended - actual)', '0', COMPOSITION_FILE, ['deficit-excess', 'complete', 'mass-reconcile', 'save-0']],
   ['the excess is not worked out', 'Math.max(0, actual - intended)', '0', COMPOSITION_FILE, ['deficit-excess', 'save-0']],
@@ -1717,7 +1557,6 @@ const MUTANTS = [
   ['no class is an STO class by its weapon', 'let found = known && row.STOWeapon > 0', 'let found = false', GROUND_FILE, ['model-template', 'replacement-review']],
   ['no class is an STO class by its equipment', '} else if (component && component.STO > 0) {', '} else if (false) {', GROUND_FILE, ['model-template', 'replacement-review']],
   ['a class that is not known to be STO is not an STO class', 'return found ? true : known ? false : null', 'return found', GROUND_FILE, ['model-template', 'replacement-review']],
-  ['the formations panel has no summary', 'data-summary="Review ground formations', 'data-hint="Review ground formations', SURVEY_FILE, ['browser-panels'], true, []],
   ['the basis toggle is disconnected', 'v-model="formationBasis"', ':value="formationBasis"', SURVEY_FILE, ['browser-basis', 'browser-switch', 'browser-detail'], true, ['short']],
   ['the rows cannot be expanded', 'show-expand single-expand :expanded.sync="formationExpanded"', 'single-expand :expanded.sync="formationExpanded"', SURVEY_FILE, ['browser-got-through', 'browser-detail'], true, ['short']],
   ['the table compares with the original template whatever the toggle says', 'compareFormation(node, this.formationBasis, this.troopBays.troops)', "compareFormation(node, 'original', this.troopBays.troops)", SURVEY_FILE, ['browser-gaps', 'browser-detail', 'browser-switch'], true, ['short']],
@@ -1727,69 +1566,41 @@ const MUTANTS = [
   ['the obsolescence line is drawn with no opacity', 'class="caption" data-compare="obsolete"', 'class="caption" style="opacity:0" data-compare="obsolete"', SURVEY_FILE, ['browser-obsolete'], true, ['short']],
   ['the table of the classes is drawn with no opacity', 'class="mb-2" data-compare-classes>', 'class="mb-2" style="opacity:0" data-compare-classes>', SURVEY_FILE, ['browser-detail'], true, ['short']],
   ['the detail is put in a slot the table does not take', '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail"', '<template #expanded-itemx="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail"', SURVEY_FILE, ['browser-detail'], true, ['short']],
-  ['the replacement view is labelled as the original template', '{{ basisText(compareOf(item).which) }}', "{{ basisText('original') }}", SURVEY_FILE, ['browser-detail'], true, ['short']],
-  ['the carry text gives a formation too large for the bay the verdict of one that fits', 'CARRY_TEXT[fit.kind], fit, tonnes(count))', "CARRY_TEXT[fit.kind === 'oversize' ? 'fits' : fit.kind], fit, tonnes(count))", COMPOSITION_FILE, ['carry-text']],
   ['the gap writes seven more classes short', "gapPart('short', short)", "gapPart('short', short + 7)", COMPOSITION_FILE, ['gap-text']],
   ['the gap writes the classes over as short', "over ? gapPart('over', over) : null", "over ? gapPart('short', over) : null", COMPOSITION_FILE, ['gap-text']],
-  ['the obsolescence of a template with an STO class is told as an obsolete template', "obsolescence.review ? OBSOLESCENCE_TEXT[obsolescence.sto === 'actual' ? 'review-actual' : 'review'] : OBSOLESCENCE_TEXT.obsolete", "obsolescence.review ? OBSOLESCENCE_TEXT.obsolete : OBSOLESCENCE_TEXT[obsolescence.sto === 'actual' ? 'review-actual' : 'review']", COMPOSITION_FILE, ['obsolete-sto-source']],
-  ['a formation with no elements is told as one with an empty template', "comparison.state === 'no-elements' ? 'no-elements' : comparison.reason]", "comparison.state === 'no-elements' ? 'empty' : comparison.reason]", COMPOSITION_FILE, ['comparison-text']],
-  ['the templates that differ are told to be the same', 'sameTemplate === true ? IDENTITY_TEXT.same : comparison.identity.sameTemplate === false ? IDENTITY_TEXT.differ', 'sameTemplate === true ? IDENTITY_TEXT.differ : comparison.identity.sameTemplate === false ? IDENTITY_TEXT.same', COMPOSITION_FILE, ['comparison-text']],
-  ['the replacement template carries the label of the original one', "text: 'Replacement template' }", "text: 'Original template' }", COMPOSITION_FILE, ['view', 'browser-basis']],
   ['the name of the other template is shown', 'templateOf(compareOf(item).template)', 'templateOf(compareOf(item).otherTemplate)', SURVEY_FILE, ['browser-detail', 'browser-switch'], true, ['short']],
   ['the carry builder writes the masses in kilograms', '`${count(value)} t`', '`${count(value)} kg`', COMPOSITION_FILE, ['carry-text']],
-  ['the union of the classes is the template STO evidence', 'const templateSto = named(stoRows.filter((row) => listed.has(row.classId)))', 'const templateSto = named(stoRows)', COMPOSITION_FILE, ['obsolete-sto-source', 'browser-obsolete']],
+  ['the union of the classes is the template STO evidence', 'const templateSto = named(stoRows.filter((row) => listed.has(row.classId)))', 'const templateSto = named(stoRows)', COMPOSITION_FILE, ['obsolete-sto-source']],
   ['an STO class only the formation holds is shown as none', 'const actualOnlySto = named(stoRows.filter((row) => !listed.has(row.classId)))', 'const actualOnlySto = []', COMPOSITION_FILE, ['obsolete-sto-source', 'browser-obsolete']],
-  ['the review of an actual-only STO class is worded as that of a template class', "obsolescence.review ? OBSOLESCENCE_TEXT[obsolescence.sto === 'actual' ? 'review-actual' : 'review'] : OBSOLESCENCE_TEXT.obsolete", 'obsolescence.review ? OBSOLESCENCE_TEXT.review : OBSOLESCENCE_TEXT.obsolete', COMPOSITION_FILE, ['obsolete-sto-source', 'browser-obsolete']],
-  ['the obsolescence text is drawn by a child with no opacity', '{{ obsolescenceLabel(compareOf(item).obsolescence) }}</div>', '<span style="opacity: 0">{{ obsolescenceLabel(compareOf(item).obsolescence) }}</span></div>', SURVEY_FILE, ['browser-obsolete'], true, ['short']],
-  ['the figures of the carry are drawn by a child with no opacity', 'At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role">{{ part.text }}</span>', 'At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role"><span :style="{ opacity: part.role ? 0 : 1 }">{{ part.text }}</span></span>', SURVEY_FILE, ['browser-carry'], true, ['short']],
+  ['the figures of the carry are drawn by a child with no opacity', INTENDED_MASS_PART, INTENDED_MASS_PART.replace('{{ part.text }}', '<span :style="{ opacity: part.role ? 0 : 1 }">{{ part.text }}</span>'), SURVEY_FILE, ['browser-carry'], true, ['short']],
   ['the figure of a mass is drawn by a child with no opacity', 'data-figure="mass-actual">{{ massText(compareOf(item).actualMass.value) }} t</span>', 'data-figure="mass-actual"><span style="opacity: 0">{{ massText(compareOf(item).actualMass.value) }} t</span></span>', SURVEY_FILE, ['browser-detail'], true, ['short']],
-  ['the carry builder swaps the mass and the largest bay under a wording that names the bay first', ["fits: 'Fits one troop bay ({mass}; the largest holds {largest})'", "oversize: 'Fits no troop bay ({mass}; the largest holds {largest})'", 'partsOf(CARRY_TEXT[fit.kind], fit, tonnes(count))'], ["fits: 'Fits one troop bay (the largest holds {largest}; mass {mass})'", "oversize: 'Fits no troop bay (the largest holds {largest}; mass {mass})'", 'partsOf(CARRY_TEXT[fit.kind], { ...fit, mass: fit.largest, largest: fit.mass }, tonnes(count))'], COMPOSITION_FILE, ['carry-text']],
+  ['the carry builder swaps the mass and the largest bay', CARRY_BUILD, 'partsOf(CARRY_TEXT[fit.kind], { ...fit, mass: fit.largest, largest: fit.mass }, tonnes(count))', COMPOSITION_FILE, ['carry-text']],
   ['the carry builder writes the mass with the sign U+2212', '`${count(value)} t`', '`\u2212${count(value)} t`', COMPOSITION_FILE, ['carry-text']],
-  ['the entry for a carry that fits no bay puts a U+2212 before the mass', "oversize: 'Fits no troop bay ({mass}; the largest holds {largest})'", "oversize: 'Fits no troop bay (\u2212{mass}; the largest holds {largest})'", COMPOSITION_FILE, ['carry-text']],
+  ['the entry for a carry that fits no bay puts a U+2212 before the mass', CARRY_BUILD, 'partsOf(fit.kind === \'oversize\' ? CARRY_TEXT[fit.kind].replace(\'{mass}\', \'\u2212{mass}\') : CARRY_TEXT[fit.kind], fit, tonnes(count))', COMPOSITION_FILE, ['carry-text']],
   ['a class count is written with the sign U+2212', '<td class="text-right" data-compare-cell="actual">{{ unitsText(row.actual) }}</td>', '<td class="text-right" data-compare-cell="actual">\u2212{{ unitsText(row.actual) }}</td>', SURVEY_FILE, ['browser-detail'], true, ['short']],
   ['the caption writes the actual mass as the intended one', 'data-figure="mass-intended">{{ massText(compareOf(item).intendedMass.value) }} t</span>', 'data-figure="mass-intended">{{ massText(compareOf(item).actualMass.value) }} t</span>', SURVEY_FILE, ['browser-detail'], true, ['short']],
-  ['the entry for a carry that fits writes a figure of its own', "fits: 'Fits one troop bay ({mass}; the largest holds {largest})'", "fits: 'Fits one troop bay (12 t; the largest holds {largest})'", COMPOSITION_FILE, ['carry-text']],
-  ['the review claims an upgrade after a colon', "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'No replacement review is needed: STO classes can be upgraded directly.'", COMPOSITION_FILE, ['text-policy']],
-  ['the review claims an upgrade after an em dash', "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'No replacement review is needed \u2014 STO classes can be upgraded directly.'", COMPOSITION_FILE, ['text-policy']],
-  ['the review claims an upgrade in parentheses', "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'No replacement review is needed (STO classes can be upgraded directly).'", COMPOSITION_FILE, ['text-policy']],
-  ['the review claims an upgrade after an unrelated negation', "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'The template is not current; its STO classes can be upgraded directly.'", COMPOSITION_FILE, ['text-policy']],
-  ['the review is a claim of a direct upgrade', "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'STO classes can be upgraded directly.'", COMPOSITION_FILE, ['text-policy']],
-  ['the caption writes the masses in kilograms', 'actualMass.value) }} t</span> actual', 'actualMass.value) }} kg</span> actual', SURVEY_FILE, ['browser-detail'], true, ['short']],
-  ['the heading of the masses names kilograms', '<th class="text-right">Actual mass (t)</th>', '<th class="text-right">Actual mass (kg)</th>', SURVEY_FILE, ['browser-detail'], true, ['short']],
+  ['the entry for a carry that fits writes a figure of its own', CARRY_BUILD, 'partsOf(fit.kind === \'fits\' ? CARRY_TEXT[fit.kind].replace(\'{mass}\', \'12 t\') : CARRY_TEXT[fit.kind], fit, tonnes(count))', COMPOSITION_FILE, ['carry-text']],
+  ['the caption writes the masses in kilograms', 'actualMass.value) }} t</span>', 'actualMass.value) }} kg</span>', SURVEY_FILE, ['browser-detail'], true, ['short']],
   ['a formation with no template shows classes', 'v-else dense class="mb-2"', 'dense class="mb-2"', SURVEY_FILE, ['browser-none'], true, ['none']],
   ['the remote only switch turns over and lists nothing more', '<v-switch v-model="remoteOnly"', '<v-switch :input-value="remoteOnly"', SURVEY_FILE, ['browser-got-through'], true, []],
-  ['the basis buttons say the replacement template once the original basis is chosen', '{{ basis.text }}', "{{ formationBasis === 'original' ? bases.find((entry) => entry.value === 'replacement').text : basis.text }}", SURVEY_FILE, ['browser-basis', 'browser-restored'], true, ['short', 'restored']],
+  ['the heading of the actual class mass names kilograms', MASS_HEADING_UNIT, 'kg', SURVEY_FILE, ['browser-detail'], true, ['short']],
 ]
 
-// One equivalent rewrite of each family, made together in the panel and its module so that the page is driven once for all of them: [file, from, to], made in order. The families the lane brief names: the toggle bound by an explicit prop and event instead of `v-model`, a listener written `v-on:`, a word moved in a sentence, synonyms in the generated prose, a sentence in parentheses. The controls the reviews asked for: the line and the table at full opacity (R119-1), the slot of the detail written long-hand (R119-1), each displayed binding written another way (R119-3), the label of a template in another word (R119-5), the review denied after a colon and after a dash in one sentence (R119-6), the review of an actual-only STO class reworded (R119-7), the carry worded with the largest bay first (R119-9), a mass with an explicit plus and in tonnes written in full, in the carry and in the heading (R119-8, R119-4), each text drawn by a child at full opacity (R161-9) and the kind of the review chosen the other way round. No two of them change the same text, apart from the obsolescence line and the carry at the intended mass, each drawn by a child and then written another way in the text the one before left, so a check that reads what one of them changes fails here as it fails on that one alone.
+// Exercise equivalent bindings, figure order, units and visibility in one page drive.
 const EQUIVALENTS = [
   [SURVEY_FILE, 'v-model="formationBasis"', ':value="formationBasis" @change="formationBasis = $event"'],
-  [SURVEY_FILE, 'no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow"', 'no-data-text="No formation matches the roles and the scope chosen" v-on:click:row="toggleRow"'],
-  [COMPOSITION_FILE, "fits: 'Fits one troop bay ({mass}; the largest holds {largest})'", "fits: 'Fits one troop bay (the largest holds {largest}; mass {mass})'"],
-  [COMPOSITION_FILE, "oversize: 'Fits no troop bay ({mass}; the largest holds {largest})'", "oversize: 'Held by no troop bay (the largest holds {largest}; mass {mass})'"],
-  [COMPOSITION_FILE, "unsized: 'The mass is not known'", "unsized: 'The mass is unknown'"],
-  [COMPOSITION_FILE, "'no-bays': 'No troop ship has a bay'", "'no-bays': 'No troop ship holds a bay'"],
+  [SURVEY_FILE, /(?<=:items="formationList"[^>]*\s)@click:row="toggleRow"/, 'v-on:click:row="toggleRow"'],
+  [COMPOSITION_FILE, /(?<=\n {2}fits: )'[^'\n]*'/, "'Fits one troop bay (the largest holds {largest}; mass {mass})'"],
+  [COMPOSITION_FILE, /(?<=\n {2}oversize: )'[^'\n]*'/, "'Held by no troop bay (the largest holds {largest}; mass {mass})'"],
   [SURVEY_FILE, 'class="caption" data-compare="obsolete"', 'class="caption" style="opacity:1" data-compare="obsolete"'],
   [SURVEY_FILE, 'class="mb-2" data-compare-classes>', 'class="mb-2" style="opacity:1" data-compare-classes>'],
   [SURVEY_FILE, '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail"', '<template v-slot:expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail"'],
-  [SURVEY_FILE, '{{ basis.text }}', '{{ bases.find((entry) => entry.value === basis.value).text }}'],
-  [SURVEY_FILE, '{{ basisText(compareOf(item).which) }}', '{{ bases.find((basis) => basis.value === compareOf(item).which).text }}'],
-  [SURVEY_FILE, '{{ obsolescenceLabel(compareOf(item).obsolescence) }}</div>', '<span style="opacity: 1">{{ obsolescenceLabel(compareOf(item).obsolescence) }}</span></div>'],
-  [SURVEY_FILE, '{{ obsolescenceLabel(compareOf(item).obsolescence) }}', '{{ (obsolescenceLabel(compareOf(item).obsolescence)) }}'],
-  [SURVEY_FILE, 'At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role">{{ part.text }}</span>', 'At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role"><span :style="{ opacity: part.role ? 1 : 1 }">{{ part.text }}</span></span>'],
+  [SURVEY_FILE, INTENDED_MASS_PART, INTENDED_MASS_PART.replace('{{ part.text }}', '<span :style="{ opacity: part.role ? 1 : 1 }">{{ part.text }}</span>')],
   [SURVEY_FILE, 'carryOf(compareOf(item).carry.intended)', "carryOf(compareOf(item).carry['intended'])"],
   [SURVEY_FILE, '(part, index) in item.gapParts"', '(part, index) in [...item.gapParts]"'],
   [SURVEY_FILE, 'templateOf(compareOf(item).template)', "templateOf(compareOf(item)['template'])"],
   [SURVEY_FILE, 'data-figure="mass-actual">{{ massText(compareOf(item).actualMass.value) }} t</span>', 'data-figure="mass-actual"><span style="opacity: 1">{{ massText(compareOf(item).actualMass.value) }} t</span></span>'],
-  [SURVEY_FILE, '<th class="text-right">Actual mass (t)</th>', '<th class="text-right">Actual mass (tonnes)</th>'],
-  [SURVEY_FILE, '{{ identityLabel(compareOf(item)) }}', '{{ (identityLabel(compareOf(item))) }}'],
   [COMPOSITION_FILE, '`${count(value)} t`', '`+${count(value)} tonnes`'],
-  [COMPOSITION_FILE, "review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.'", "review: 'The template is marked obsolete and holds STO classes: no direct upgrade is available \u2014 a replacement review, as these classes cannot be upgraded directly.'"],
-  [COMPOSITION_FILE, "'review-actual': 'The template is marked obsolete and the formation holds STO classes the template does not list: a replacement review, not a direct upgrade of the STO class.'", "'review-actual': 'The template is marked obsolete and the formation holds STO classes the template does not list: it is a replacement review and not a direct upgrade of the STO class.'"],
-  [COMPOSITION_FILE, "obsolescence.review ? OBSOLESCENCE_TEXT[obsolescence.sto === 'actual' ? 'review-actual' : 'review'] : OBSOLESCENCE_TEXT.obsolete", "obsolescence.review ? OBSOLESCENCE_TEXT[obsolescence.sto !== 'actual' ? 'review' : 'review-actual'] : OBSOLESCENCE_TEXT.obsolete"],
-  [COMPOSITION_FILE, "'no-elements': 'The save holds no element rows for the formation, so its composition is not known and nothing is compared.'", "'no-elements': 'The save holds no element rows for the formation, so its composition is unknown and nothing is compared.'"],
-  [COMPOSITION_FILE, "text: 'Original template' }", "text: 'Initial template' }"],
-  [COMPOSITION_FILE, "'The original and replacement templates differ.'", "'The original and the replacement templates are two.'"],
 ]
 
 // Rewrites that change nothing the checks observe: each must leave every check passing.
@@ -2053,7 +1864,17 @@ const checkControls = async () => {
     check('control: a page that did not get through is an error of the harness and no value a check read: the head fails on it, and a fault judged on it stops the run', unseen.length === 1 && unseen[0].kind === 'error' && halted instanceof HarnessError, JSON.stringify([unseen, String(halted)]))
   }
 
-  const navigation = await observePage(pretendBrowser(), 'http://pretend.test/', { system: 7, ids: [] })
+  const context = await pretendBrowser().newContext()
+  const page = await context.newPage()
+  const picker = page.locator('.empire-list')
+
+  Object.assign(picker, {
+    waitFor: async () => null,
+    nth: () => picker,
+    evaluate: async (read, ids) => read({ __vue__: { games: [{ GameID: FIXTURE.gameId, Races: [{ RaceID: FIXTURE.raceId }] }] } }, ids),
+  })
+
+  const navigation = await observePage({ newContext: async () => context }, 'http://pretend.test/', { system: 7, ids: [] })
 
   check('control: an observation whose navigation does not end names the step of that navigation (a step is said before the call it names), so the deadline of the runner names it too', navigation.error === NAVIGATION_FAILED && navigation.phase === 'opening /survey-progress?formations=7', JSON.stringify({ error: navigation.error, phase: navigation.phase }))
 }

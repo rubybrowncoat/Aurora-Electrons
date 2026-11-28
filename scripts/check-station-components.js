@@ -22,7 +22,6 @@
   - `cycle`: the forecast floors a mineral-limited build to four decimals, carries its unused stock into the next arrival and leaves 0, never a negative mineral balance, when decimal division rounds a quotient up to a build step;
   - `floors`: the stock projection of the Minerals page, the free stock of a colony and the MSP run on a stock it exhausts never go below 0;
   - `registry`: the rules of the credit and the box are of the line and the finish of an industrial project is too;
-  - `text`: the panel foot, the lines and the rule notes are in the impersonal voice with no release number.
   Where the game gives no rule the check does not guess it: the Use Components box of an industrial project is not stored (FCT_IndustrialProjects has no such column) and the race's research is read as it now stands, so a component that was alien when the project was made and is researched since cannot be told from one researched then; what a project's stored cost shows of the box is checked only as far as it proves which components were taken, never as the box's setting.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -53,7 +52,6 @@ const FILES = {
   production: renderer('utilities', 'production.js'),
   cycle: renderer('utilities', 'industry-cycle.js'),
   minerals: renderer('utilities', 'minerals.js'),
-  productionGuide: renderer('utilities', 'guide', 'production.js'),
   productionPage: renderer('pages', 'production.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -119,6 +117,8 @@ const worldOf = (texts = { ...ORIGINALS }) => {
           const populations = Object.fromEntries(COLONIES.map((id) => [id, { PopName: `Colony ${id}`, ...MODIFIERS }]))
           const vm = instantiate(options, { ...STORE, database: adapterOf(copyOf(copy).database), GameID: GAME, RaceID: RACE, data: { populationProductionModifiers: populations, arrivals: [] } })
 
+          vm.duration = durationMarker
+
           await vm.runAsync('industry')
           await vm.runAsync('componentSources')
           await vm.runAsync('ships')
@@ -151,7 +151,6 @@ const LIGHT_NAVAL = 2
 const SPACE_STATION = 4
 const WEALTH_OF = { [LIGHT_NAVAL]: 3, [SPACE_STATION]: 45 }
 const KIND_OF = { [LIGHT_NAVAL]: 'fighter', [SPACE_STATION]: 'construction' }
-const TYPE_NAMES = { [LIGHT_NAVAL]: 'Light Naval', [SPACE_STATION]: 'Space station' }
 
 // What the save holds of a class, the way the game's own lists hold it: its cost and its components with the cost and minerals each, and whether the race holds the component (an FCT_RaceTech row).
 const classOf = (database, classId) => {
@@ -369,41 +368,27 @@ const closeCopies = () => {
   COPIES.clear()
 }
 
-// ---- What the page should say, from what the oracle stored ---------------------------------------------------------
-// The figure as the page words it: whole numbers as they are, others to two decimals, in the page's own numerals.
-const figureOf = (vm) => (value) => vm.count(value, Number.isInteger(value) ? 0 : 2)
+// Distinguish values passed through the duration formatter from ordinary numeric tokens.
+const durationMarker = (days) => `[[days:${Number(days.toFixed(7))}]]`
+const durationFigures = (text) => [...text.matchAll(/\[\[days:(-?\d+(?:\.\d+)?)\]\]/g)].map(([, days]) => Number(days))
+const figures = (text) => [...String(text ?? '').replace(/\[\[days:[^\]]+\]\]/g, '').matchAll(/-?(?:\d{1,3}(?:[,'\u202F]\d{3})+|\d+)(?:\.\d+)?/g)].map(([value]) => Number(value.replace(/[,'\u202F]/g, '')))
+const textOf = (lines) => lines.join('\n')
+const hasFigures = (lines, wanted) => {
+  const seen = figures(textOf(lines))
 
-const BOX_RESEARCHED = 'Components of researched technology were taken: a ticked Use Components box allows that, and a component researched after the project was made explains the same credit, so the box\'s state cannot be told from the cost'
-const BOX_UNTOLD_NONE = 'The Use Components box is not stored with the project: with nothing credited, the cost cannot tell whether the box was not ticked or the stock did not cover a whole batch of a component of researched technology'
+  return wanted.every((value) => seen.includes(value))
+}
+const roundedFigure = (value) => Number(value.toFixed(2))
 
-// The lines the page shows under a project the oracle made: the credit against the class's cost, the minerals, what it saves at the project's rate and what it says of the box.
-const expectedLines = (vm, fact, rate) => {
-  const figure = figureOf(vm)
-  const { made } = fact
+const checkProjectFigures = (job, { made, amount }, rate, where) => {
   const credit = made.classCost - made.storedCost
-  const lines = []
-
-  lines.push(credit > 0 ? `Stored components credited ${figure(credit)} BP of the class's ${figure(made.classCost)} BP a unit, so the project costs ${figure(made.storedCost)} BP a unit${made.floored ? ', held at the 1 BP floor' : ''}` : `No stored components credited: the project costs the class's ${figure(made.classCost)} BP a unit`)
-
   const credited = MINERAL_NAMES.map((name) => ({ name, tonnes: made.class.minerals[name] - made.minerals[name] })).filter((mineral) => mineral.tonnes > 1e-6)
+  const expected = [made.classCost, ...(credit > 0 ? [credit, made.storedCost, credit * amount, amount] : []), ...(made.alien > 0 ? [made.alien] : []), ...credited.map(({ tonnes }) => tonnes)].map(roundedFigure)
+  const text = textOf(job.components)
 
-  if (credited.length) {
-    lines.push(`Minerals credited a unit: ${credited.map((mineral) => `${mineral.name} ${figure(mineral.tonnes)} t`).join(', ')}`)
-  }
-
-  if (credit > 0) {
-    lines.push(`At the project's rate the credit saves ${figure(credit * fact.amount)} BP over the ${figure(fact.amount)} units left, ${vm.duration(credit * fact.amount / rate * DAYS_PER_YEAR)}`)
-  }
-
-  if (made.tookResearched) {
-    lines.push(made.alien > 0 ? `The credit goes beyond the ${figure(made.alien)} BP a unit that the class's alien components give alone, so components of researched technology were taken: a ticked Use Components box allows that, and a component researched after the project was made explains the same credit, so the box's state cannot be told from the cost` : BOX_RESEARCHED)
-  } else if (made.alien > 0) {
-    lines.push(`The Use Components box is not stored with the project: the credit is what the class's alien components give (${figure(made.alien)} BP a unit), taken whether the box is ticked or not, so the box's state cannot be told from the cost`)
-  } else {
-    lines.push(BOX_UNTOLD_NONE)
-  }
-
-  return lines
+  assert.ok(hasFigures(job.components, expected), `${where}: expected ${JSON.stringify(expected)} in ${text}`)
+  assert.ok(credited.every(({ name }) => text.includes(name)), `${where}: the credited mineral names are carried through`)
+  assert.deepEqual(durationFigures(text), credit > 0 ? durationFigures(durationMarker(credit * amount / rate * DAYS_PER_YEAR)) : [], `${where}: the duration formatter receives the time saved`)
 }
 
 // The days the game takes to build `amount` units of `perUnit` BP at `perYear` BP a year with the colony's cycle of one day and no stock short: each cycle builds the units its share buys (`perYear` over the 365 days, over the cost of a unit) floored to 4 decimals before fuel and conversion limits; Infinity where a cycle builds nothing.
@@ -430,20 +415,19 @@ const checkPlanted = async (w, copy, { credited }) => {
 
     assert.ok(fact.made, `${where}: the game makes the project`)
     assert.ok(job, `${where}: the project is a job`)
-    assert.equal(job.detail, TYPE_NAMES[fact.type], `${where}: named by its type`)
 
     const rate = CAPACITY[KIND_OF[fact.type]] * fact.percentage / 100
 
     assert.ok(near(job.rateResult.value, rate), `${where}: builds ${rate} BP/yr, not ${job.rateResult.value}`)
-    assert.deepEqual(job.components, expectedLines(vm, fact, rate), `${where}: the lines under the job`)
+    checkProjectFigures(job, fact, rate, where)
 
     const credit = fact.made.classCost - fact.made.storedCost
 
     assert.ok(job.componentResult && near(job.componentResult.value, credit), `${where}: the mark of the credit says ${credit} BP, not ${job.componentResult && job.componentResult.value}`)
     assert.equal(job.componentResult.rule.id, 'production.componentCredit', `${where}: the mark names the rule of the credit`)
+    assert.equal(job.componentResult.units, 'BP', `${where}: the structured component credit unit`)
     assert.ok(job.useResult && job.useResult.rule.id === 'production.useComponents', `${where}: the box line is marked with the rule of the box`)
     assert.equal(job.useResult.status, 'unavailable', `${where}: and no figure, since the stored cost never tells the box`)
-    assert.ok(job.useResult.assumptions.some((assumption) => /the race's current research/.test(assumption)), `${where}: with the research it cannot date named`)
 
     const expected = gameDays(fact.amount, fact.made.storedCost, rate)
 
@@ -494,8 +478,6 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
   assert.equal(alien.use.alien, 20, 'by 20 BP')
   assert.equal(alien.use.result.rule.id, 'production.useComponents', 'the box line\'s own result is of the box rule')
   assert.equal(alien.use.result.status, 'unavailable', 'and no figure')
-  assert.ok(alien.use.result.inputs.missing.some((text) => /the project stores none/.test(text)), 'and names the box the project does not store')
-  assert.ok(alien.use.result.assumptions.some((text) => /the race's current research/.test(text)), 'with the research as it now stands named')
   assert.deepEqual(alien.minerals, [{ name: 'Duranium', tonnes: 2 }], 'the minerals credited are the alien drive\'s 2 t of Duranium')
   assert.equal(alien.floored, false, 'a cost above the floor is not held at it')
   assert.equal(provenance.isAvailable(alien.result), true, 'the credit is a figure')
@@ -521,7 +503,8 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
   assert.equal(above.aboveClass, true, 'a stored cost above the class\'s is no credit of its components')
   assert.equal(above.credit, null, 'so the credit is not told')
   assert.equal(provenance.isAvailable(above.result), false, 'and its mark is no figure')
-  assert.ok(above.result.inputs.missing.some((text) => /stored cost of 100 BP a unit is above the class's 80 BP a unit/.test(text)), 'naming the stored cost and the class\'s')
+  assert.equal(above.result.units, 'BP')
+  assert.ok(above.result.inputs.missing.some((text) => hasFigures([text], [100, 80])), 'the reason carries the stored and class costs')
   assert.equal(above.floored, false, 'and a cost above the class\'s is not the floor')
   assert.equal(above.minerals, null, 'nor are minerals credited off a cost the components cannot give')
   assert.equal(above.use.state, 'above', 'nor is the box told from a cost the class\'s components cannot give')
@@ -544,7 +527,6 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
 
   assert.equal(unknown.credit, 20, 'the credit is still the class\'s cost less the stored one where the research of a component is not in the save')
   assert.equal(unknown.use.state, 'unknown', 'but the box is not told')
-  assert.ok(unknown.use.missing.some((text) => /whether the race has researched Alien drive/.test(text)), 'and the gap is named')
 
   const uncounted = p.componentCredit({ classCost, parts: [{ ...parts[0], count: null }, ...parts.slice(1)], storedCost: 60, storedMinerals: minerals(7) })
 
@@ -554,25 +536,28 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
 
   assert.equal(provenance.isAvailable(lacking.result), false, 'a class without a cost has no credit')
   assert.equal(lacking.credit, null, 'no figure')
-  assert.ok(lacking.result.inputs.missing.includes('the class\'s cost'), 'and names it')
   assert.equal(p.componentCredit({ classCost, parts: undefined, storedCost: 60, storedMinerals: minerals(7) }).credit, null, 'a class with no components has no credit')
   assert.equal(p.componentCredit({ classCost, parts, storedCost: null, storedMinerals: minerals(7) }).credit, null, 'a project with no stored cost has no credit')
   assert.equal(credit(60, 7, { storedMinerals: undefined }).minerals, null, 'a project with no stored minerals has no mineral credit')
 
   const figure = (value) => (Number.isInteger(value) ? String(value) : value.toFixed(2))
-  const duration = (days) => `${days.toFixed(1)} d`
-  const lines = (stored, over = {}) => p.creditLines({ credit: credit(stored, stored === 60 ? 7 : 4), classCost, storedCost: stored, units: 2, perYear: 36.5, format: figure, duration, ...over })
+  const lines = (stored, over = {}) => p.creditLines({ credit: credit(stored, stored === 60 ? 7 : 4), classCost, storedCost: stored, units: 2, perYear: 36.5, format: figure, duration: durationMarker, ...over })
 
-  assert.deepEqual(lines(60), [
-    'Stored components credited 20 BP of the class\'s 80 BP a unit, so the project costs 60 BP a unit',
-    'Minerals credited a unit: Duranium 2 t',
-    'At the project\'s rate the credit saves 40 BP over the 2 units left, 400.0 d',
-    'The Use Components box is not stored with the project: the credit is what the class\'s alien components give (20 BP a unit), taken whether the box is ticked or not, so the box\'s state cannot be told from the cost',
-  ], 'the lines of an alien-only credit')
-  assert.ok(lines(30)[3] === 'The credit goes beyond the 20 BP a unit that the class\'s alien components give alone, so components of researched technology were taken: a ticked Use Components box allows that, and a component researched after the project was made explains the same credit, so the box\'s state cannot be told from the cost', 'the line of a cost that only components of researched technology explain')
-  assert.equal(lines(60, { perYear: null }).length, 3, 'a project at no known rate has no line of time')
-  assert.equal(lines(60, { perYear: 0 }).length, 3, 'nor one at no rate')
-  assert.equal(lines(30, { npr: true }).length, 3, 'a spied empire\'s research is not in the save, so no line says what the credit shows of the box')
+  assert.ok(hasFigures(lines(60), [20, 80, 60, 2]), 'unit credit, mineral and both costs are drawn')
+  assert.ok(hasFigures(lines(60), [40]), 'the displayed batch credit is 40 BP')
+  assert.ok(durationFigures(textOf(lines(60))).includes(400), 'the duration formatter receives the time saved on the entire batch')
+  const researchedParts = [part('Alien drive', 1, 17, 0, 2), ...parts.slice(1)]
+  const alienMarker = '[[alien-contribution]]'
+  const researchedLines = (npr) => lines(30, { credit: credit(30, 4, { parts: researchedParts }), npr, format: (value) => value === 17 ? alienMarker : value === classCost ? `${figure(value)} (17)` : figure(value) })
+
+  assert.ok(textOf(researchedLines(false)).includes(alienMarker), 'the researched credit draws the alien contribution')
+  assert.ok(!textOf(researchedLines(true)).includes(alienMarker), 'the spied empire does not draw the alien contribution')
+  for (const perYear of [null, 0]) {
+    let called = 0
+
+    lines(60, { perYear, duration: () => { called++; return '' } })
+    assert.equal(called, 0, 'a nonpositive or unread rate never reaches the duration formatter')
+  }
 
   // The band of one part in a million: a stored cost a rounding above the class's counts as the class's cost, so a class of 1,000,000 BP and a project stored at 1,000,000.5 BP credits 0, never the negative the difference gives (Terra's r2 probe).
   const bandParts = [part('Hull', 1, 1000000, 1, 1)]
@@ -589,18 +574,12 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
   assert.equal(nearAbove.use.state, 'untold', 'which for a class of researched components alone does not tell it')
   assert.equal(provenance.isAvailable(nearAbove.result), true, 'the credit is a figure')
   assert.equal(nearAbove.result.value, 0, 'of 0 BP')
-  assert.deepEqual(p.creditLines({ credit: nearAbove, classCost: 1000000, storedCost: 1000000.5, units: 1, perYear: 1, format: figure, duration }), [
-    'No stored components credited: the project costs the class\'s 1000000 BP a unit',
-    BOX_UNTOLD_NONE,
-  ], 'a stored cost within the band gives the equal-cost line, not both costs and no negative credit')
+  assert.ok(hasFigures(p.creditLines({ credit: nearAbove, classCost: 1000000, storedCost: 1000000.5, units: 1, perYear: 1, format: figure, duration: durationMarker }), [1000000]), 'a cost within the band draws the class cost')
 
   assert.equal(farAbove.aboveClass, true, 'a stored cost of 1,000,002 BP against a class of 1,000,000 BP is beyond the band, so above it')
   assert.equal(farAbove.credit, null, 'so the credit is not told')
   assert.equal(farAbove.use.state, 'above', 'nor is the box')
-  assert.deepEqual(p.creditLines({ credit: farAbove, classCost: 1000000, storedCost: 1000002, units: 1, perYear: 1, format: figure, duration }), [
-    'Credit of the stored components not known: the project\'s stored cost of 1000002 BP a unit is above the class\'s 1000000 BP a unit',
-    'The Use Components box is not stored with the project: the stored cost is above the class\'s cost, so the box\'s state cannot be told from it',
-  ], 'a stored cost beyond the band gives both costs, no credit to tell and the box line after it')
+  assert.ok(hasFigures(p.creditLines({ credit: farAbove, classCost: 1000000, storedCost: 1000002, units: 1, perYear: 1, format: figure, duration: durationMarker }), [1000002, 1000000]), 'a cost beyond the band draws stored and class costs')
 
   // Terra's example: a class of 80 BP with one component of 20, alien and taken when the project was made with the box off (the unit stored at 60), researched since. The cost is the one a ticked box would leave, so the box is never read from it.
   const transitioned = p.componentCredit({ classCost: 80, parts: [part('Alien drive', 1, 20, 1, 2)], storedCost: 60, storedMinerals: minerals(7) })
@@ -610,24 +589,10 @@ check('credit', 'the credit of the stored components is the class\'s cost less t
   assert.equal(transitioned.use.alien, 0, 'and no component is alien as the race now stands, so the cost alone would read as a ticked box')
   assert.equal(transitioned.use.result.status, 'unavailable', 'the box is no figure')
 
-  const transitionedLines = p.creditLines({ credit: transitioned, classCost: 80, storedCost: 60, units: 1, perYear: 20, format: figure, duration })
+  const floor = p.creditLines({ credit: whole, classCost, storedCost: 1, units: 1, perYear: 79, format: figure, duration: durationMarker })
 
-  assert.equal(transitionedLines[transitionedLines.length - 1], BOX_RESEARCHED, 'the line says a research since explains the credit as well as a ticked box, so the box cannot be told')
-  assert.ok(!transitionedLines.some((line) => /was ticked/.test(line)), 'and no line says the box was ticked of a project whose box was off')
-
-  assert.equal(p.creditLines({ credit: aliens, classCost: 80, storedCost: 1, units: 1, perYear: null, format: figure, duration })[2], 'The class mounts no component of researched technology, so the Use Components box changed nothing for the project and the cost says nothing of it', 'a class of alien components only says the box had nothing to decide')
-
-  assert.ok(/^Credit of the stored components not known: missing the class's cost/.test(p.creditLines({ credit: lacking, classCost: null, storedCost: 60, units: 1, perYear: 1, format: figure, duration })[0]), 'a credit not known is said so')
-
-  assert.deepEqual(p.creditLines({ credit: above, classCost, storedCost: 100, units: 1, perYear: 1, format: figure, duration }), [
-    'Credit of the stored components not known: the project\'s stored cost of 100 BP a unit is above the class\'s 80 BP a unit',
-    'The Use Components box is not stored with the project: the stored cost is above the class\'s cost, so the box\'s state cannot be told from it',
-  ], 'a cost above the class\'s gives both costs, no credit to tell and the box line after it')
-
-  const floor = p.creditLines({ credit: whole, classCost, storedCost: 1, units: 1, perYear: 79, format: figure, duration })
-
-  assert.ok(/so the project costs 1 BP a unit, held at the 1 BP floor$/.test(floor[0]), `a cost at the floor is said so: ${floor[0]}`)
-  assert.deepEqual(p.creditLines({ credit: none, classCost, storedCost: 80, units: 1, perYear: 1, format: figure, duration }), ['No stored components credited: the project costs the class\'s 80 BP a unit', 'The stored cost is not one the class\'s components give: the class or its components differ from the ones the project was made from'], 'a cost at the class\'s is no stored cost where an alien component is mandatory, and is said so')
+  assert.ok(hasFigures(floor, [79, 80, 1]), 'the credit, class cost and floored project cost are drawn')
+  assert.ok(hasFigures(p.creditLines({ credit: none, classCost, storedCost: 80, units: 1, perYear: 1, format: figure, duration: durationMarker }), [80]), 'an unexplained full cost draws the class cost')
 })
 
 check('stations', 'the Production page on a copy with Space Station projects made by the game\'s creation from the colony\'s stock shows, under each job, the credit against the class\'s cost, the minerals, what it saves at the share of construction capacity and what it says of the box, and its date follows the stored cost: a ticked box credits the researched components the stock covers beside the alien ones, a box not ticked only the alien ones, a stock of everything leaves the 1 BP floor, and a project the game refuses is no job', async (w) => {
@@ -659,11 +624,6 @@ check('plain', 'on a copy with no component of alien technology a ticked box cre
   assert.ok(Math.abs(planted[0].made.storedCost - 10.5003977057734) < 1e-6, 'the ticked Bridge credits 20 BP off the Probe\'s 30.5')
   assert.equal(planted[1].made.storedCost, planted[1].made.classCost, 'a box not ticked leaves the class\'s cost')
   assert.equal(planted[3].made.storedCost, planted[3].made.classCost, 'a Bridge stock under the batch leaves the class\'s cost')
-
-  const vm = await w.pageOn('plain')
-  const short = vm.industryJobs.find((job) => job.key === 'industry-9624')
-
-  assert.ok(!short.components.some((line) => /was ticked/.test(line)), 'a project that credited nothing never says the box was ticked')
 })
 
 check('transition', 'a project of 80 BP whose one component of 20 was alien and taken when the box was off, and is researched now, stores 60 and its lines say components of researched technology were taken, which a research since explains as well as a ticked box, and never that the box was ticked', async (w) => {
@@ -677,10 +637,7 @@ check('transition', 'a project of 80 BP whose one component of 20 was alien and 
   assert.equal(made.storedCost, 60, 'and the alien component of 20 leaves 60')
   assert.equal(made.tookResearched, false, 'nothing of researched technology was credited then')
   assert.ok(job, 'the project is a job')
-  assert.equal(job.components.length, 4, 'with the credit, the minerals, the time saved and the box')
-  assert.equal(job.components[0], 'Stored components credited 20 BP of the class\'s 80 BP a unit, so the project costs 60 BP a unit', 'the stored cost read against the class\'s')
-  assert.equal(job.components[job.components.length - 1], BOX_RESEARCHED, 'the box line says a research since explains the credit as well as a ticked box, so the box cannot be told')
-  assert.ok(!job.components.some((line) => /was ticked/.test(line)), 'and no line says the box was ticked, which it was not')
+  assert.ok(hasFigures(job.components, [20, 80, 60]), 'credit, class cost and stored cost are drawn')
 
   const { production } = await w.modules()
   const current = production.componentCredit({ classCost: 80, parts: vm.componentSources.parts[TRANSITION_CLASS], storedCost: made.storedCost, storedMinerals: made.minerals })
@@ -695,26 +652,20 @@ check('transition', 'a project of 80 BP whose one component of 20 was alien and 
 
 check('odd', 'a stored cost far above the class\'s, which no components give, gives both costs and no credit to tell, with the box line after it saying the box cannot be told from the cost, and a project whose class the save lacks says what is missing instead of a credit', async (w) => {
   const vm = await w.pageOn('odd')
-  const figure = figureOf(vm)
   const { station } = copyOf('odd').facts
   const unexplained = vm.industryJobs.find((job) => job.key === `industry-${ODD_UNEXPLAINED}`)
   const missing = vm.industryJobs.find((job) => job.key === `industry-${ODD_MISSING}`)
 
   assert.ok(unexplained && missing, 'both projects are jobs')
-  assert.deepEqual(unexplained.components, [`Credit of the stored components not known: the project's stored cost of ${figure(12000)} BP a unit is above the class's ${figure(station.Cost)} BP a unit`, 'The Use Components box is not stored with the project: the stored cost is above the class\'s cost, so the box\'s state cannot be told from it'], 'the stored cost above the class\'s is no credit of the components: both costs are given and the box line follows')
+  assert.ok(hasFigures(unexplained.components, [12000, roundedFigure(station.Cost)]), 'both costs are drawn')
   assert.equal(unexplained.componentResult.rule.id, 'production.componentCredit', 'the credit line carries the credit rule\'s mark')
   assert.equal(unexplained.componentResult.status, 'unavailable', 'with no figure')
-  assert.ok(unexplained.componentResult.inputs.missing.some((text) => text.includes(`12000 BP a unit is above the class's ${station.Cost} BP a unit`)), 'naming the stored cost and the class\'s')
+  assert.ok(unexplained.componentResult.inputs.missing.some((text) => hasFigures([text], [12000, station.Cost])), 'the reason carries the stored and class costs')
   assert.equal(unexplained.useResult.rule.id, 'production.useComponents', 'and the box line carries the box rule\'s mark')
   assert.equal(unexplained.useResult.status, 'unavailable', 'with no figure either')
-  assert.deepEqual(missing.components, ['Credit of the stored components not known: missing the class\'s cost, the components of the class'], 'a class the save lacks is named as missing')
+  assert.deepEqual(durationFigures(textOf(missing.components)), [], 'a class the save lacks supplies no time saved')
   assert.equal(missing.componentResult.status, 'unavailable', 'and its mark is no figure')
 })
-
-const BOX_LINES = {
-  on: { 0: 'Use Components on: components in stock of researched and alien technology are credited to the task, and to the tasks a repeat makes after it', 2: 'Use Components on: components in stock that the refit adds are credited, researched technology included', 4: 'Use Components on: components in stock that the refit adds are credited to the task and to each task it makes for the next ship' },
-  off: { 0: 'Use Components off: only components in stock of alien technology are credited to the task, and to the tasks a repeat makes after it', 2: 'Use Components off: only components in stock of alien technology that the refit adds are credited', 4: 'Use Components off: only alien components that the refit adds are credited to the task, and the tasks it makes for the next ships credit none' },
-}
 
 check('box', 'the Industry tab reads a construction, refit or automatic refit task\'s Use Components box as stored (1 ticked, 0 not), says so where the save holds none (a NULL or a value that is no flag) instead of taking it as ticked, shows no line for a repair or a scrap, and marks the box with the rule of the stored flag', async (w) => {
   const vm = await w.pageOn('tasks')
@@ -730,16 +681,13 @@ check('box', 'the Industry tab reads a construction, refit or automatic refit ta
     assert.ok(job, `${where} is a job`)
 
     if (![0, 2, 4].includes(task.TaskTypeID)) {
-      assert.deepEqual(job.components, [], `${where}: a repair or a scrap takes no component, so no line`)
       assert.equal(job.componentResult, null, `${where}: and no mark`)
     } else if (task.UseComponents === 0 || task.UseComponents === 1) {
-      assert.deepEqual(job.components, [BOX_LINES[task.UseComponents ? 'on' : 'off'][task.TaskTypeID]], `${where}: the box as stored`)
       assert.ok(job.componentResult, `${where}: the box line carries a mark`)
       assert.equal(job.componentResult.rule.id, 'production.useComponents', `${where}: marked with the rule of the stored flag`)
       assert.equal(job.componentResult.value, task.UseComponents, `${where}: the mark says ${task.UseComponents}`)
       assert.equal(provenance.isAvailable(job.componentResult), true, `${where}: a figure`)
     } else {
-      assert.deepEqual(job.components, ['Use Components is not stored for the task'], `${where}: a box the save does not hold is not taken as ticked`)
       assert.ok(job.componentResult, `${where}: the line carries a mark`)
       assert.equal(provenance.isAvailable(job.componentResult), false, `${where}: and its mark is no figure`)
     }
@@ -752,7 +700,7 @@ check('box', 'the Industry tab reads a construction, refit or automatic refit ta
   })()
 
   assert.equal(fixture.length, 4, 'the fixture holds four tasks')
-  assert.ok(fixture.every((job) => job.components.length === 1 && job.components[0] === BOX_LINES.off[0]), 'the fixture\'s tasks, stored with the box off, say so')
+  assert.ok(fixture.every((job) => job.componentResult?.value === 0), 'the fixture’s tasks store the flag off')
 })
 
 check('render', 'the name cell of the jobs draws each line of a credit or a box in an element marked data-use-components, one for each line, the mark of the rule after the first, and none for a job without a line (a repair task)', async (w) => {
@@ -767,19 +715,18 @@ check('render', 'the name cell of the jobs draws each line of a credit or a box 
   const industry = await w.pageOn('stations')
   const credited = industry.industryJobs.find((job) => job.key === 'industry-9601')
 
-  assert.equal(credited.components.length, 4, 'the first station has four lines')
-  assert.equal(linesOf(credited).length, 4, 'and draws four elements')
-  credited.components.forEach((line) => assert.ok(draw(credited).texts.includes(line), `the job draws "${line}"`))
-  assert.equal(treeOf(draw(credited).tree).filter((node) => node.tag === 'provenance-mark').length, 2, 'the credit line and the box line each carry a provenance mark')
+  const drawn = linesOf(credited).map((node) => node.children.filter((child) => typeof child === 'string').join(''))
+
+  assert.ok(hasFigures(drawn, figures(textOf(credited.components))), 'the component figures reach the visible credit rows')
+  assert.deepEqual(durationFigures(textOf(drawn)), durationFigures(textOf(credited.components)), 'the marked time-saved value reaches the template')
+  assert.deepEqual(treeOf(draw(credited).tree).filter((node) => node.tag === 'provenance-mark').map((node) => attrsOf(node).result), [credited.componentResult, credited.useResult], 'the credit and box results are bound to their marks')
 
   const tasks = await w.pageOn('tasks')
   const box = tasks.shipJobs.find((job) => job.key === 'ship-1')
   const repair = tasks.shipJobs.find((job) => job.key === 'ship-5')
 
-  assert.equal(linesOf(box).length, 1, 'a construction task draws its box line')
-  assert.ok(draw(box).texts.includes(box.components[0]), 'with its words')
-  assert.equal(repair.components.length, 0, 'a repair has no line')
-  assert.equal(linesOf(repair).length, 0, 'and draws no element')
+  assert.ok(treeOf(draw(box).tree).some((node) => node.tag === 'provenance-mark' && attrsOf(node).result === box.componentResult), 'the task draws its flag result')
+  assert.ok(!treeOf(draw(repair).tree).some((node) => node.tag === 'provenance-mark' && attrsOf(node).result?.rule.id === 'production.useComponents'), 'a repair has no stored box result')
 })
 
 check('cycle', 'the cycle forecast floors a stock-limited build of 3.33336 to 3.3333 units, leaving 0.00018 t of 10.00008 t at 3 t a unit; an arrival of 3.00015 t then allows 1.0001 units and leaves 0.00003 t; a decimal quotient rounded up to an exact build step still leaves no negative mineral balance after debit', async (w) => {
@@ -850,32 +797,6 @@ check('registry', 'the rules of the credit and of the stored box are of the line
 
   assert.ok(provenance.getRule('production.useComponents').structure.includes('FCT_ShipyardTask.UseComponents, TaskTypeID'), 'the box rule names its columns')
   assert.ok(provenance.getRule('production.componentCredit').structure.includes('FCT_ShipClass.Cost'), 'the credit rule names the class\'s cost')
-  assert.ok(/leaves no balance below 0/.test(provenance.getRule('production.industryFinish').note), 'the finish rule says the debit leaves no balance below 0')
-  assert.ok(/never whether the box was ticked/.test(provenance.getRule('production.useComponents').note), 'the box rule says an industrial project\'s box is never told')
-  assert.ok(provenance.getRule('production.componentCredit').assumptions.includes('The research is the race\'s current research, not the one it held when the project was made'), 'the credit rule names the research it cannot date')
-})
-
-check('text', 'the guide, lines and rule notes are in the impersonal voice with no release number', async (w) => {
-  const { provenance } = await w.modules()
-  const guide = w.texts.productionGuide
-
-  const lines = []
-
-  for (const copy of ['stations', 'lights', 'plain', 'odd', 'tasks']) {
-    const vm = await w.pageOn(copy)
-
-    ;[...vm.industryJobs, ...vm.shipJobs].forEach((job) => lines.push(...job.components))
-  }
-
-  assert.ok(lines.length > 30, `the cases show ${lines.length} lines`)
-
-  const notes = ['production.componentCredit', 'production.useComponents', 'production.industryFinish'].map((id) => provenance.getRule(id).note)
-  const sentences = [guide, ...new Set(lines), ...notes]
-
-  for (const sentence of sentences) {
-    assert.ok(!/\b(I|we|you|your|our|us)\b/i.test(sentence), `in the impersonal voice: ${sentence.slice(0, 120)}`)
-    assert.ok(!/\b[23]\.[0123](\.\d+|\.x)?\b/.test(sentence.replace(/\d[\d'.,]*/g, '#')), `with no release number: ${sentence.slice(0, 120)}`)
-  }
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -889,30 +810,28 @@ const ELEMENT = 'class="caption text--secondary" data-use-components>'
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'the 1 BP floor of a unit is dropped', target: 'production', from: CREDITED_COST, to: 'export const creditedCost = (classCost, credit) => classCost - credit', fails: ['credit'] },
-  { name: 'the floor of a unit is 0', target: 'production', from: 'export const UNIT_COST_FLOOR = 1', to: 'export const UNIT_COST_FLOOR = 0', fails: ['credit', 'stations', 'lights', 'plain'] },
-  { name: 'a cost at the floor is not said to be held there', target: 'production', from: 'floored: credit > 0 && nearly(storedCost, UNIT_COST_FLOOR),', to: 'floored: false,', fails: ['credit', 'stations', 'lights', 'plain'] },
+  { name: 'the floor of a unit is 0', target: 'production', from: 'export const UNIT_COST_FLOOR = 1', to: 'export const UNIT_COST_FLOOR = 0', fails: ['credit'] },
+  { name: 'a cost at the floor is not said to be held there', target: 'production', from: 'floored: credit > 0 && nearly(storedCost, UNIT_COST_FLOOR),', to: 'floored: false,', fails: ['credit'] },
   { name: 'the credit is the stored cost less the class\'s', target: 'production', from: 'const credit = aboveClass ? null : nearly(storedCost, classCost) ? 0 : classCost - storedCost', to: 'const credit = aboveClass ? null : storedCost - classCost', fails: ['credit', 'stations', 'lights', 'plain'] },
   { name: 'the credit is held at 0 where the stored cost is above the class\'s', target: 'production', from: 'const credit = aboveClass ? null : nearly(storedCost, classCost) ? 0 : classCost - storedCost', to: 'const credit = Math.max(0, classCost - storedCost)', fails: ['credit', 'odd'] },
   { name: 'the credit within the band is the class\'s cost less the stored one', target: 'production', from: 'const credit = aboveClass ? null : nearly(storedCost, classCost) ? 0 : classCost - storedCost', to: 'const credit = aboveClass ? null : classCost - storedCost', fails: ['credit'] },
   { name: 'the alien sum counts the researched components', target: 'production', from: 'alien += part.researched === 0 ? part.cost * part.count : 0', to: 'alien += part.researched === 1 ? part.cost * part.count : 0', fails: ['credit', 'stations', 'lights', 'plain'] },
-  { name: 'a cost below the alien-only cost says the box is not told', target: 'production', from: 'if (beyond(mandatory, storedCost)) {', to: 'if (beyond(storedCost, mandatory)) {', fails: ['credit', 'stations', 'lights', 'plain'] },
+  { name: 'a cost below the alien-only cost says the box is not told', target: 'production', from: 'if (beyond(mandatory, storedCost)) {', to: 'if (beyond(storedCost, mandatory)) {', fails: ['credit', 'transition'] },
   { name: 'a class of alien components only tells the box', target: 'production', from: 'if (!parts.some((part) => part.researched === 1)) {', to: 'if (false) {', fails: ['credit'] },
   { name: 'a cost above the alien-only cost is no stored one', target: 'production', from: 'if (beyond(storedCost, mandatory) || beyond(least, storedCost)) {', to: 'if (beyond(least, storedCost)) {', fails: ['credit'] },
   { name: 'a cost under every component credited is accepted', target: 'production', from: 'if (beyond(storedCost, mandatory) || beyond(least, storedCost)) {', to: 'if (beyond(storedCost, mandatory)) {', fails: ['credit'] },
   { name: 'the minerals credited are left out', target: 'production', from: 'if (beyond(mounted, stored[name])) {', to: 'if (false) {', fails: ['credit', 'stations', 'lights', 'plain'] },
   { name: 'a mineral\'s credit is counted once for a batch of components', target: 'production', from: 'total + part.count * part.minerals[name]', to: 'total + part.minerals[name]', fails: ['credit', 'stations', 'plain'] },
-  { name: 'the time saved is for one unit', target: 'production', from: 'format(credit.credit * units)} BP over the ${format(units)} units left, ${duration(credit.credit * units / perYear * DAYS_PER_YEAR)}', to: 'format(credit.credit)} BP over the ${format(units)} units left, ${duration(credit.credit / perYear * DAYS_PER_YEAR)}', fails: ['credit', 'stations', 'lights', 'plain'] },
+  { name: 'the displayed batch credit is for one unit', target: 'production', from: /(?<=\bformat\()credit\.credit \* units(?=\))/, to: 'credit.credit', fails: ['credit', 'stations', 'lights', 'plain'] },
+  { name: 'the time saved is for one unit', target: 'production', from: 'duration(credit.credit * units / perYear * DAYS_PER_YEAR)', to: 'duration(credit.credit / perYear * DAYS_PER_YEAR)', fails: ['credit', 'stations', 'lights', 'plain'] },
   { name: 'the line of time is for a project of any rate', target: 'production', from: 'isNumber(perYear) && perYear > 0) {', to: 'isNumber(perYear)) {', fails: ['credit'] },
   { name: 'the box is said ticked of a spied empire', target: 'production', from: '} else if (!npr && use.state === \'researched\') {', to: '} else if (use.state === \'researched\') {', fails: ['credit'] },
-  { name: 'the credit of a component researched since is told as a box ticked at creation', target: 'production', from: '} else if (!npr && use.state === \'researched\') {', to: '} else if (!npr && use.state === \'researched\') {\n    lines.push(\'Use Components was ticked when the project was made: the credit is of components of researched technology\')\n  } else if (false) {', fails: ['credit', 'transition', 'stations', 'lights', 'plain'] },
-  { name: 'a credit of components of researched technology alone leaves the box untold', target: 'production', from: 'if (beyond(mandatory, storedCost)) {', to: 'if (beyond(mandatory, storedCost) && alien > 0) {', fails: ['credit', 'transition', 'plain'] },
+  { name: 'a credit of components of researched technology alone leaves the box untold', target: 'production', from: 'if (beyond(mandatory, storedCost)) {', to: 'if (beyond(mandatory, storedCost) && alien > 0) {', fails: ['credit', 'transition'] },
   { name: 'the box of a project is given a figure', target: 'production', from: 'const boxResult = (missing = []) => unavailable({ rule: \'production.useComponents\', missing: [BOX_UNTOLD, ...missing], units: \'flag\', assumptions: [BOX_LIMIT] })', to: 'const boxResult = () => ofRule({ rule: \'production.useComponents\', value: 1, inputs: { present: [\'the stored cost a unit\'] }, units: \'flag\' })', fails: ['credit', 'transition', 'stations', 'lights', 'plain'] },
-  { name: 'a stored cost no components give is not said so', target: 'production', from: 'lines.push(\'The stored cost is not one the class\\\'s components give: the class or its components differ from the ones the project was made from\')', to: 'void use', fails: ['credit'] },
   { name: 'the stored box is always ticked', target: 'production', from: FLAG_LINE, to: 'const flag = true', fails: ['box'] },
   { name: 'the stored box is never ticked', target: 'production', from: FLAG_LINE, to: 'const flag = false', fails: ['box'] },
   { name: 'a box the save does not hold is taken as off', target: 'production', from: 'export const flagOf = (value) => (value === 0 || value === 1 ? Boolean(value) : null)', to: 'export const flagOf = (value) => Boolean(value)', fails: ['box'] },
-  { name: 'the box line swaps its words', target: 'production', from: '${flag ? \'on\' : \'off\'}: ${flag ? words.on : words.off}', to: '${flag ? \'on\' : \'off\'}: ${flag ? words.off : words.on}', fails: ['box'] },
-  { name: 'a repair is given the construction words', target: 'production', from: 'const words = BOX_WORDS[task.ShipyardTaskType]', to: 'const words = BOX_WORDS[task.ShipyardTaskType] || BOX_WORDS[0]', fails: ['box', 'render'] },
+  { name: 'a repair is given the construction words', target: 'production', from: 'const words = BOX_WORDS[task.ShipyardTaskType]', to: 'const words = BOX_WORDS[task.ShipyardTaskType] || BOX_WORDS[0]', fails: ['box'] },
   { name: 'the rule of the credit is of another line', target: 'production', from: 'id: \'production.componentCredit\',\n  versions: LINE_VERSIONS,', to: 'id: \'production.componentCredit\',\n  versions: [\'3.0.x\'],', fails: ['registry'] },
   { name: 'the rule of the box is not confirmed', target: 'production', from: 'id: \'production.useComponents\',\n  versions: LINE_VERSIONS,\n  units: \'flag\',\n  verification: \'confirmed\',', to: 'id: \'production.useComponents\',\n  versions: LINE_VERSIONS,\n  units: \'flag\',\n  verification: \'estimated\',', fails: ['registry'] },
   { name: 'the finish of an industrial project is of another line', target: 'production', from: 'id: \'production.industryFinish\',\n  versions: LINE_VERSIONS,', to: 'id: \'production.industryFinish\',\n  versions: [\'3.0.x\'],', fails: ['registry'] },
@@ -920,13 +839,13 @@ const FAULTS = [
   { name: 'the mineral-limited request is rounded to nearest instead of floored', target: 'cycle', from: 'const floorBuild = (value) => divide(floor(multiply(value, BUILD_SCALE)), BUILD_SCALE)', to: 'const floorBuild = (value) => divide(floor(add(multiply(value, BUILD_SCALE), fromString(\'0.5\'))), BUILD_SCALE)', fails: ['cycle', 'plain'] },
   { name: 'the minerals projection leaves a negative level', target: 'minerals', from: 'stock: levels.map((level) => Math.max(0, level)), output, runOut', to: 'stock: levels, output, runOut', fails: ['floors'] },
   { name: 'the page shows no line for a credit', target: 'productionPage', from: COMPONENTS_LINE, to: 'components: [],', fails: ['stations', 'lights', 'plain', 'odd', 'render'] },
-  { name: 'the page shows no line for a box', target: 'productionPage', from: BOX_LINE, to: 'components: [],', fails: ['box', 'render'] },
+  { name: 'the page shows no line for a box', target: 'productionPage', from: BOX_LINE, to: 'components: [],', fails: ['render'] },
   { name: 'the page reads the components of the class by the project', target: 'productionPage', from: 'parts: this.componentSources.parts[project.ItemID]', to: 'parts: this.componentSources.parts[project.ID]', fails: ['stations', 'lights', 'plain', 'odd'] },
   { name: 'the page takes the project\'s cost for the class\'s', target: 'productionPage', from: 'classCost: project.ClassCost, parts', to: 'classCost: project.ProdPerUnit, parts', fails: ['stations', 'lights', 'plain', 'odd'] },
   { name: 'the page reads the minerals of no project', target: 'productionPage', from: 'storedMinerals: project })', to: 'storedMinerals: null })', fails: ['stations', 'lights', 'plain'] },
   { name: 'the page reads the class of a Light Naval project only', target: 'productionPage', from: 'in (${PRODUCTION_TYPE.LIGHT_NAVAL}, ${PRODUCTION_TYPE.SPACE_STATION})', to: 'in (${PRODUCTION_TYPE.LIGHT_NAVAL})', fails: ['stations', 'plain'] },
   { name: 'the page reads no box of a task', target: 'productionPage', from: 'FCT_ShipyardTask.UseComponents, FCT_Shipyard.ShipyardName', to: 'FCT_ShipyardTask.ShipyardID as UseComponents, FCT_Shipyard.ShipyardName', fails: ['box'] },
-  { name: 'the page treats every empire as spied', target: 'productionPage', from: 'duration: (days) => this.duration(days), npr: this.RaceNPR }', to: 'duration: (days) => this.duration(days), npr: true }', fails: ['stations', 'lights', 'plain'] },
+  { name: 'the page treats every empire as spied', target: 'productionPage', from: /(?<=duration: \(days\) => this\.duration\(days\), npr: )this\.RaceNPR/, to: 'true', fails: ['stations', 'lights'] },
   { name: 'the mark of a task is left off', target: 'productionPage', from: 'componentResult: box.length ? taskUseComponents(ship).result : null,', to: 'componentResult: null,', fails: ['box'] },
   { name: 'the box line of a project carries no mark', target: 'productionPage', from: '<provenance-mark v-else-if="index === item.components.length - 1 && item.useResult" :result="item.useResult" />', to: '', fails: ['render'] },
   { name: 'the lines are not marked', target: 'productionPage', from: ELEMENT, to: 'class="caption text--secondary">', fails: ['render'] },

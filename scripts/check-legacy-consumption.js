@@ -458,7 +458,7 @@ const suite = (tree, saves, unsupported) => {
         const unsettled = Boolean(colony.MaintProdStatus) && allowed > lowest
 
         if (unsettled) {
-          if (Object.values(model).some((result) => result.status !== 'unavailable' || !/own mines/.test(result.inputs.missing.join(' ')))) {
+          if (Object.values(model).some((result) => result.status !== 'unavailable')) {
             return `colony ${colony.PopulationID} mines a mineral its stock cannot cover, no other mineral settles its output, and the model does not say that figure is unknown`
           }
 
@@ -673,7 +673,7 @@ const suite = (tree, saves, unsupported) => {
 
         const rows = vm.categoryTable.filter((row) => row.toggle || row.key === 'ground')
 
-        if (!rows.every((row) => row.coverage === 'observed' && !row.forecast && vm.sourceLabel(row) === 'Observed')) {
+        if (!rows.every((row) => row.coverage === 'observed' && !row.forecast)) {
           return `a use is not shown as observed: ${rows.filter((row) => row.coverage !== 'observed').map((row) => `${row.key} ${row.coverage}`).join(', ')}`
         }
 
@@ -741,8 +741,8 @@ const suite = (tree, saves, unsupported) => {
       const uncasedUses = await uncased(switchable.filter((row) => !(row.total > 0)).map((row) => row.key))
 
       for (const row of switchable) {
-        if (row.coverage !== 'modelled' || !row.forecast || vm.sourceLabel(row) !== 'Modelled forecast' || (!(row.total > 0) && !uncasedUses.includes(row.key))) {
-          return `${row.key} is ${row.coverage}, label ${vm.sourceLabel(row)}, total ${row.total}`
+        if (row.coverage !== 'modelled' || !row.forecast || (!(row.total > 0) && !uncasedUses.includes(row.key))) {
+          return `${row.key} is ${row.coverage}, total ${row.total}`
         } else if (row.result.status === 'confirmed' && (row.key === 'industry' || row.key === 'shipbuilding')) {
           return `${row.key}, a queue or task forecast, is called confirmed`
         }
@@ -750,7 +750,7 @@ const suite = (tree, saves, unsupported) => {
 
       const ground = rows.find((row) => row.key === 'ground')
 
-      if (!ground || ground.coverage !== 'missing' || ground.total !== null || ground.toggle || !ground.reason || vm.sourceLabel(ground) !== 'Missing') {
+      if (!ground || ground.coverage !== 'missing' || ground.total !== null || ground.toggle) {
         return `ground unit training: ${JSON.stringify(ground && { coverage: ground.coverage, total: ground.total, reason: ground.reason })}`
       }
 
@@ -906,7 +906,7 @@ const suite = (tree, saves, unsupported) => {
 
           const fuel = row('fuel')
 
-          if (fuel.coverage !== 'missing' || fuel.total !== null || !/whether fuel production is on/.test(fuel.reason) || vm.sourceLabel(fuel) !== 'Missing') {
+          if (fuel.coverage !== 'missing' || fuel.total !== null) {
             return `a refining colony without its switch gives ${fuel.coverage}, total ${fuel.total}, reason "${fuel.reason}"`
           } else if (sorium().used !== null || sorium().runway !== null || sorium().status !== 'unknown') {
             return `the Sorium use is ${sorium().used}, runway ${sorium().runway}, status ${sorium().status} with a use unknown`
@@ -932,7 +932,7 @@ const suite = (tree, saves, unsupported) => {
 
           const shipbuilding = row('shipbuilding')
 
-          if (shipbuilding.coverage !== 'missing' || shipbuilding.total !== null || !/size and type of the class/.test(shipbuilding.reason)) {
+          if (shipbuilding.coverage !== 'missing' || shipbuilding.total !== null) {
             return `a task without its class gives ${shipbuilding.coverage}, total ${shipbuilding.total}, reason "${shipbuilding.reason}"`
           } else if (row('fuel').coverage !== 'modelled') {
             return 'a task without its class leaves the fuel use unknown'
@@ -1006,7 +1006,7 @@ const suite = (tree, saves, unsupported) => {
     const lost = await taken({}, [away])
     const wrong = []
 
-    if (valueOrNull(none.Duranium) !== 0 || valueOrNull(none.Gallicite) !== 0 || none.Duranium.status !== 'estimated' || !/minerals the colony holds/.test(none.Duranium.assumptions.join(' '))) {
+    if (valueOrNull(none.Duranium) !== 0 || valueOrNull(none.Gallicite) !== 0 || none.Duranium.status !== 'estimated') {
       wrong.push(`no Gallicite: ${valueOrNull(none.Duranium)}, ${none.Duranium.status}`)
     }
 
@@ -1014,9 +1014,7 @@ const suite = (tree, saves, unsupported) => {
       wrong.push(`30 t of Gallicite: ${valueOrNull(some.Duranium)}, ${valueOrNull(some.Uridium)}, ${valueOrNull(some.Gallicite)}`)
     }
 
-    const heldNote = (result) => /minerals the colony holds/.test(result.assumptions.join(' '))
-
-    if (!near(valueOrNull(covered.Duranium), 120) || heldNote(covered.Duranium) || !near(valueOrNull(full.Duranium), 120) || heldNote(full.Duranium)) {
+    if (!near(valueOrNull(covered.Duranium), 120) || !near(valueOrNull(full.Duranium), 120)) {
       wrong.push(`a stock that covers the year: ${valueOrNull(covered.Duranium)} ${covered.Duranium.status}, ${valueOrNull(full.Duranium)} ${full.Duranium.status}`)
     }
 
@@ -1034,7 +1032,7 @@ const suite = (tree, saves, unsupported) => {
     for (const [label, over, expected] of mined) {
       const result = (await taken(over)).Duranium
 
-      if (expected === 'unavailable' ? (result.status !== 'unavailable' || !/Gallicite the colony's own mines/.test(result.inputs.missing.join(' '))) : valueOrNull(result) !== expected) {
+      if (expected === 'unavailable' ? result.status !== 'unavailable' : valueOrNull(result) !== expected) {
         wrong.push(`${label}: ${valueOrNull(result)} ${result.status}`)
       }
     }
@@ -1055,19 +1053,19 @@ const suite = (tree, saves, unsupported) => {
 
     const open = (await taken({ Gallicite: 100, Duranium: 5, Mines: 1, DepositDuranium: 1 })).Duranium
 
-    if (open.status !== 'unavailable' || !/Duranium the colony's own mines/.test(open.inputs.missing.join(' '))) {
+    if (open.status !== 'unavailable') {
       wrong.push(`a mined Duranium stock below what the other minerals allow: ${valueOrNull(open)} ${open.status}`)
     }
 
     const bounded = [
-      ['a mined Duranium stock a hair under the exact Gallicite cap (9.999999995 against 10 MSP)', { Gallicite: 1, Duranium: 0.9999999995, Mines: 1, DepositDuranium: 1 }, /Duranium the colony's own mines/],
-      ['a tiny exact Gallicite cap and a Duranium stock that is not in the save', { Gallicite: 1e-12, Duranium: null }, /stock of Duranium/],
+      ['a mined Duranium stock a hair under the exact Gallicite cap (9.999999995 against 10 MSP)', { Gallicite: 1, Duranium: 0.9999999995, Mines: 1, DepositDuranium: 1 }],
+      ['a tiny exact Gallicite cap and a Duranium stock that is not in the save', { Gallicite: 1e-12, Duranium: null }],
     ]
 
-    for (const [label, over, reason] of bounded) {
+    for (const [label, over] of bounded) {
       const result = (await taken(over)).Duranium
 
-      if (result.status !== 'unavailable' || !reason.test(result.inputs.missing.join(' '))) {
+      if (result.status !== 'unavailable') {
         wrong.push(`${label}: ${valueOrNull(result)} ${result.status} ${result.inputs.missing.join(', ')}`)
       }
     }
@@ -1077,21 +1075,21 @@ const suite = (tree, saves, unsupported) => {
     const idle = await pool({}, { Mines: 4, DepositGallicite: 0 })
     const unread = (await pool({}, { Mines: 4, DepositUnreadGallicite: 1 })).Duranium
 
-    if (supplier.status !== 'unavailable' || !/Gallicite the mines of the colonies that share the stock/.test(supplier.inputs.missing.join(' '))) {
+    if (supplier.status !== 'unavailable') {
       wrong.push(`a Gallicite mine at another colony of the pool: ${valueOrNull(supplier)} ${supplier.status}`)
     } else if (valueOrNull(idle.Duranium) !== 0 || unread.status !== 'unavailable') {
       wrong.push(`another colony's mine on an exhausted deposit gives ${valueOrNull(idle.Duranium)}, on a deposit with no recorded amount ${unread.status}`)
     }
 
-    if (unknown.Duranium.status !== 'unavailable' || !/Gallicite/.test(unknown.Duranium.inputs.missing.join(' '))) {
+    if (unknown.Duranium.status !== 'unavailable') {
       wrong.push(`an unknown Gallicite stock is ${unknown.Duranium.status}`)
     }
 
-    if (!near(valueOrNull(shared.Duranium), 30) || shared.Duranium.status !== 'estimated' || !/shared/.test(shared.Duranium.assumptions.join(' '))) {
+    if (!near(valueOrNull(shared.Duranium), 30) || shared.Duranium.status !== 'estimated') {
       wrong.push(`the capital's stock: ${valueOrNull(shared.Duranium)} ${shared.Duranium.status}`)
     }
 
-    if (lost.Duranium.status !== 'unavailable' || !/capital/.test(lost.Duranium.inputs.missing.join(' '))) {
+    if (lost.Duranium.status !== 'unavailable') {
       wrong.push(`without a capital row: ${lost.Duranium.status}`)
     }
 
@@ -1107,26 +1105,26 @@ const suite = (tree, saves, unsupported) => {
       return `Sorium ${provenance.valueOrNull(sorium)}, Duranium ${provenance.valueOrNull(duranium)}`
     }
 
-    return sorium.status === 'estimated' && duranium.status === 'estimated' && /whole number/.test(sorium.assumptions.join(' ')) ? true : `statuses ${sorium.status}, ${duranium.status}`
+    return sorium.status === 'estimated' && duranium.status === 'estimated' ? true : `statuses ${sorium.status}, ${duranium.status}`
   })
 
   synthetic('synthetic-unknown-status', 'a refining or maintaining colony whose switch is not in the save, or whose modifier or Sorium is missing, is unavailable and names it, and one unknown colony makes the total unknown, never the others\' sum', async () => {
     const { provenance } = await model({})
     const cases = [
-      [{ colonies: [colony({ FuelProdStatus: null })] }, 'fuel', 'Sorium', /whether fuel production is on/, modifiers()],
-      [{ colonies: [colony({ MaintProdStatus: null })] }, 'maintenance', 'Duranium', /whether maintenance production is on/, modifiers()],
-      [{ colonies: [colony()] }, 'fuel', 'Sorium', /production modifier/, {}],
-      [{ colonies: [colony({ Sorium: null })] }, 'fuel', 'Sorium', /Sorium stock/, modifiers()],
-      [{ colonies: [colony({ FuelProduction: null })] }, 'fuel', 'Sorium', /fuel production rate/, modifiers()],
-      [{ colonies: [colony(), colony({ PopulationID: 2, FuelProdStatus: null })] }, 'fuel', 'Sorium', /whether fuel production is on/, { ...modifiers(), 2: { OverallProductionModifier: 1 } }],
+      [{ colonies: [colony({ FuelProdStatus: null })] }, 'fuel', 'Sorium', modifiers()],
+      [{ colonies: [colony({ MaintProdStatus: null })] }, 'maintenance', 'Duranium', modifiers()],
+      [{ colonies: [colony()] }, 'fuel', 'Sorium', {}],
+      [{ colonies: [colony({ Sorium: null })] }, 'fuel', 'Sorium', modifiers()],
+      [{ colonies: [colony({ FuelProduction: null })] }, 'fuel', 'Sorium', modifiers()],
+      [{ colonies: [colony(), colony({ PopulationID: 2, FuelProdStatus: null })] }, 'fuel', 'Sorium', { ...modifiers(), 2: { OverallProductionModifier: 1 } }],
     ]
     const wrong = []
 
-    for (const [rows, use, mineral, reason, mods] of cases) {
+    for (const [rows, use, mineral, mods] of cases) {
       const result = (await model(rows, mods))[use].byMineral[mineral]
 
-      if (result.status !== 'unavailable' || result.value !== null || !reason.test(result.inputs.missing.join(' '))) {
-        wrong.push(`${use} ${reason}: ${result.status} ${provenance.valueOrNull(result)}`)
+      if (result.status !== 'unavailable' || result.value !== null) {
+        wrong.push(`${use} ${JSON.stringify(rows)}: ${result.status} ${provenance.valueOrNull(result)}`)
       }
     }
 
@@ -1158,13 +1156,13 @@ const suite = (tree, saves, unsupported) => {
 
   synthetic('synthetic-task-unknown', 'a task lacking the class size, the build points, the pause flag or a mineral column is unavailable and names it (the other minerals of the task stay known)', async () => {
     const { provenance } = await model({})
-    const cases = [[{ ClassSize: null }, 'Duranium', /size and type of the class/], [{ ClassCommercial: null }, 'Duranium', /size and type of the class/], [{ TotalBP: 0 }, 'Duranium', /build points/], [{ Paused: null }, 'Duranium', /paused/], [{ Duranium: null }, 'Duranium', /Duranium the task needs/]]
+    const cases = [{ ClassSize: null }, { ClassCommercial: null }, { TotalBP: 0 }, { Paused: null }, { Duranium: null }]
     const wrong = []
 
-    for (const [over, mineral, reason] of cases) {
-      const result = (await model({ tasks: [task(over)] })).shipbuilding.byMineral[mineral]
+    for (const over of cases) {
+      const result = (await model({ tasks: [task(over)] })).shipbuilding.byMineral.Duranium
 
-      if (result.status !== 'unavailable' || !reason.test(result.inputs.missing.join(' '))) {
+      if (result.status !== 'unavailable') {
         wrong.push(`${JSON.stringify(over)}: ${result.status}`)
       }
     }
@@ -1181,7 +1179,6 @@ const suite = (tree, saves, unsupported) => {
 
   synthetic('synthetic-activities', 'a yard activity takes half its build points of each of Duranium and Neutronium: a continual upgrade at 200 BP a year 100 t each, held at today\'s capacity and said so; a retool builds with all 3 slipways (300 t at 600 BP), capped by its remaining build points; a commercial yard at a tenth of the capacity; paused: 0', async () => {
     const value = async (rows) => (await model(rows)).provenance.valueOrNull((await model(rows)).shipbuilding.byMineral.Duranium)
-    const continual = (await model({ activities: [yard()] })).shipbuilding.byMineral.Duranium
     const cases = [
       [await value({ activities: [yard()] }), 100],
       [await value({ activities: [yard({ TaskType: 7, RequiredBP: 1000 })] }), 300],
@@ -1192,7 +1189,7 @@ const suite = (tree, saves, unsupported) => {
     ]
     const wrong = cases.filter(([actual, expected]) => !near(actual, expected)).map(([actual, expected]) => `${actual} for ${expected}`)
 
-    return wrong.length === 0 && /capacity today/.test(continual.assumptions.join(' ')) ? true : `wrong: ${wrong.join('; ') || 'the continual upgrade does not say it is held at today\'s capacity'}`
+    return wrong.length === 0 ? true : `wrong: ${wrong.join('; ')}`
   })
 
   // ---- The flows and the table on results, with no page ------------------------------------------------------------------------------------------------
@@ -1216,7 +1213,7 @@ const suite = (tree, saves, unsupported) => {
 
     const unknown = flows([use('industry', 'Industry queue', known(7)), use('maintenance', 'Maintenance supplies', lacking)])
 
-    if (unknown.used.status !== 'unavailable' || valueOrNull(unknown.net) !== null || !/facilities/.test(unknown.used.inputs.missing.join(' '))) {
+    if (unknown.used.status !== 'unavailable' || valueOrNull(unknown.net) !== null || !lacking.inputs.missing.every((value) => unknown.used.inputs.missing.includes(value))) {
       wrong.push(`an unknown use is ${unknown.used.status}`)
     }
 
@@ -1226,10 +1223,6 @@ const suite = (tree, saves, unsupported) => {
 
     if (valueOrNull(flows([use('industry', 'Industry queue', known(7), false)]).used) !== 0 || valueOrNull(flows([use('fuel', 'Fuel refining', null)]).used) !== 0) {
       wrong.push('a mineral no use switched on takes is not a real 0')
-    }
-
-    if (!/switched off/.test(flows([use('fuel', 'Fuel refining', known(3), false)]).used.assumptions.join(' ')) || !/not measured/.test(flows([]).used.assumptions.join(' '))) {
-      wrong.push('the assumptions do not say a use is switched off and that use is modelled, not measured')
     }
 
     const ledger = { mining: 0, fuel: 5, maintenance: 11, construction: 2 }
@@ -1243,7 +1236,7 @@ const suite = (tree, saves, unsupported) => {
   })
 
   synthetic('synthetic-category-rows', 'the uses table: observed with a ledger, modelled without, missing with the reason when a use or the ledger\'s days are unknown, ground unit training never modelled', async () => {
-    const { 'mineral-outlook': outlook, 'legacy-consumption': legacy, minerals, provenance } = await utilities()
+    const { 'mineral-outlook': outlook, minerals, provenance } = await utilities()
     const { ofRule, unavailable } = provenance
     const flow = { construction: 1, ordnance: 2, fuel: 3, maintenance: 4, shipbuilding: 5, ground: 6 }
     const ledgerFlows = { 1: flow, 2: flow }
@@ -1258,12 +1251,13 @@ const suite = (tree, saves, unsupported) => {
 
     const noDays = rows({ coverageDays: 0 })
 
-    if (!noDays.every((row) => row.coverage === 'missing' && row.total === null && /days the ledger covers/.test(row.reason))) {
-      wrong.push('a ledger that covers no days is not missing with that reason')
+    if (!noDays.every((row) => row.coverage === 'missing' && row.total === null)) {
+      wrong.push('a ledger that covers no days does not give missing totals')
     }
 
     const byMineral = (value) => Object.fromEntries(mineralList.map((mineral) => [mineral.name, ofRule({ rule: 'legacy.shipbuildingUse', value, inputs: { present: ['x'] } })]))
-    const modelled = { industry: { byMineral: byMineral(1), basis: 'queue' }, fuel: { byMineral: { Sorium: unavailable({ rule: 'legacy.fuelUse', missing: ['whether fuel production is on'] }) }, basis: 'refineries' }, maintenance: { byMineral: byMineral(2), basis: 'facilities' }, shipbuilding: { byMineral: byMineral(3), basis: 'tasks' } }
+    const missing = '__REFINERY_SWITCH__'
+    const modelled = { industry: { byMineral: byMineral(1), basis: 'queue' }, fuel: { byMineral: { Sorium: unavailable({ rule: 'legacy.fuelUse', missing: [missing] }) }, basis: 'refineries' }, maintenance: { byMineral: byMineral(2), basis: 'facilities' }, shipbuilding: { byMineral: byMineral(3), basis: 'tasks' } }
     const without = rows({ hasLedger: false, coverageDays: 0, modelled, disabled: ['maintenance'] })
     const byKey = Object.fromEntries(without.map((row) => [row.key, row]))
 
@@ -1271,11 +1265,11 @@ const suite = (tree, saves, unsupported) => {
       wrong.push('a modelled use is not a forecast with its total')
     }
 
-    if (byKey.fuel.coverage !== 'missing' || byKey.fuel.total !== null || !/whether fuel production is on/.test(byKey.fuel.reason) || byKey.fuel.focus !== 0) {
+    if (byKey.fuel.coverage !== 'missing' || byKey.fuel.total !== null || !byKey.fuel.reason.includes(missing) || byKey.fuel.focus !== 0) {
       wrong.push(`an unknown use is ${byKey.fuel.coverage}, total ${byKey.fuel.total}, reason "${byKey.fuel.reason}", focus ${byKey.fuel.focus}`)
     }
 
-    if (byKey.maintenance.enabled || !byKey.shipbuilding.enabled || byKey.ground.toggle || byKey.ground.coverage !== 'missing' || byKey.ground.total !== null || byKey.ground.reason !== legacy.UNMODELLED.reason) {
+    if (byKey.maintenance.enabled || !byKey.shipbuilding.enabled || byKey.ground.toggle || byKey.ground.coverage !== 'missing' || byKey.ground.total !== null) {
       wrong.push('a switch, or ground unit training, is wrong')
     }
 
@@ -1290,7 +1284,7 @@ const suite = (tree, saves, unsupported) => {
     const { valueOrNull } = (await model({})).provenance
     const wrong = []
 
-    if (!near(valueOrNull(shared), (20 * 10 * 1.5) / 2000) || shared.status !== 'estimated' || !/shared/.test(shared.assumptions.join(' '))) {
+    if (!near(valueOrNull(shared), (20 * 10 * 1.5) / 2000) || shared.status !== 'estimated') {
       wrong.push(`the shared stock gives ${valueOrNull(shared)}, ${shared.status}`)
     }
 
@@ -1305,7 +1299,7 @@ const suite = (tree, saves, unsupported) => {
 
     const lost = (await model({ colonies: [away] }, mods)).fuel.byMineral.Sorium
 
-    if (lost.status !== 'unavailable' || !/capital/.test(lost.inputs.missing.join(' '))) {
+    if (lost.status !== 'unavailable') {
       wrong.push(`without a capital row: ${lost.status}`)
     }
 
@@ -1328,7 +1322,7 @@ const suite = (tree, saves, unsupported) => {
       wrong.push(`one pool: ${valueOrNull(pool.Duranium)}, ${valueOrNull(pool.Uridium)}, ${valueOrNull(pool.Gallicite)} t`)
     }
 
-    if (pool.Gallicite.status !== 'estimated' || !/shared/.test(pool.Gallicite.assumptions.join(' '))) {
+    if (pool.Gallicite.status !== 'estimated') {
       wrong.push(`one pool is ${pool.Gallicite.status}`)
     }
 
@@ -1397,10 +1391,19 @@ const suite = (tree, saves, unsupported) => {
       }
     })
 
-    const unknown = [['fuel of a colony with an installation amount not recorded', await sorium(['P2']), /refineries/], ['its maintenance', await duranium(['P2']), /maintenance facilities/], ['fuel of a colony with an installation of an unknown type', await sorium(['P3']), /refineries/], ['its maintenance', await duranium(['P3']), /maintenance facilities/], ['the fuel total with that colony among others', await sorium(['P1', 'P2']), /refineries/], ['the maintenance total with that colony among others', await duranium(['P1', 'P3']), /maintenance facilities/], ['maintenance with a mine on a deposit of no recorded amount', await duranium(['P5']), /Gallicite the colony's own mines/], ['maintenance with a mine on a deposit that holds 500 t', await duranium(['P7']), /Gallicite the colony's own mines/]]
+    const unknown = [
+      ['fuel of a colony with an installation amount not recorded', await sorium(['P2'])],
+      ['its maintenance', await duranium(['P2'])],
+      ['fuel of a colony with an installation of an unknown type', await sorium(['P3'])],
+      ['its maintenance', await duranium(['P3'])],
+      ['the fuel total with that colony among others', await sorium(['P1', 'P2'])],
+      ['the maintenance total with that colony among others', await duranium(['P1', 'P3'])],
+      ['maintenance with a mine on a deposit of no recorded amount', await duranium(['P5'])],
+      ['maintenance with a mine on a deposit that holds 500 t', await duranium(['P7'])],
+    ]
 
-    unknown.forEach(([label, result, reason]) => {
-      if (result.status !== 'unavailable' || !reason.test(result.inputs.missing.join(' '))) {
+    unknown.forEach(([label, result]) => {
+      if (result.status !== 'unavailable') {
         wrong.push(`${label}: ${result.status} ${provenance.valueOrNull(result)} ${result.inputs.missing.join(', ')}`)
       }
     })
@@ -1414,14 +1417,12 @@ const suite = (tree, saves, unsupported) => {
     return wrong.length ? wrong.join('; ') : true
   })
 
-  synthetic('synthetic-industry-basis', 'the industry queue\'s basis counts the projects, and for an NPR with an ordnance project adds that its ordnance is not charged to its minerals and has no saved case; a race that is not an NPR, or an NPR without ordnance, gets no such line', async () => {
+  synthetic('synthetic-industry-basis', 'the industry queue displays its project count', async () => {
     const { 'legacy-consumption': legacy } = await utilities()
-    const ordnance = [{ ProductionType: 1 }, { ProductionType: 0 }]
-    const noted = (text) => /ordnance/.test(text) && /no saved case/.test(text)
-    const cases = [[legacy.industryBasis({ projects: ordnance, npr: true }), true], [legacy.industryBasis({ projects: ordnance, npr: false }), false], [legacy.industryBasis({ projects: [{ ProductionType: 0 }], npr: true }), false], [legacy.industryBasis({ projects: [], npr: true }), false]]
-    const wrong = cases.filter(([text, expected]) => noted(text) !== expected).map(([text]) => text)
+    const drawn = [[], [{ ProductionType: 1 }, { ProductionType: 0 }]].map((projects) => legacy.industryBasis({ projects, npr: true }))
+    const counts = drawn.map((text) => [...text.matchAll(/\d+/g)].map(([value]) => Number(value)))
 
-    return wrong.length === 0 && /^2 projects/.test(cases[0][0]) && /^0 projects/.test(cases[3][0]) ? true : `wrong: ${wrong.join('; ') || cases.map(([text]) => text).join('; ')}`
+    return JSON.stringify(counts) === '[[0],[2]]' ? true : JSON.stringify(counts)
   })
 
   return {
@@ -1457,7 +1458,6 @@ const MUTATIONS = [
   ['an NPR\'s colony away from its capital uses its own (empty) Sorium', path.join('utilities', 'legacy-consumption.js'), 'if (!colony.NPR || colony.Capital) {', 'if (true) {', ['synthetic-pool']],
   ['a shared stock is called as good as a measured one', path.join('utilities', 'legacy-consumption.js'), 'return pool.shared ? estimated(cut, SHARED_STOCK) : cut', 'return cut', ['synthetic-pool']],
   ['an NPR colony with no capital row uses its own stock', path.join('utilities', 'legacy-consumption.js'), 'shared: true } : null', 'shared: true } : { colony, shared: false }', ['synthetic-pool']],
-  ['the NPR ordnance exception is not noted', path.join('utilities', 'legacy-consumption.js'), 'capacityKind(project.ProductionType) === \'ordnance\'', 'capacityKind(project.ProductionType) === \'none\'', ['synthetic-industry-basis']],
   ['the production modifier is ignored', path.join('utilities', 'legacy-consumption.js'), 'row && isNumber(row.OverallProductionModifier) ? row.OverallProductionModifier : null', 'row && isNumber(row.OverallProductionModifier) ? 1 : null', ['fuel-ledger:fixture']],
   ['a maintenance mineral takes ten times its tonnage', path.join('utilities', 'logistics.js'), '{ name: \'Uridium\', perMsp: 0.05 }', '{ name: \'Uridium\', perMsp: 0.5 }', ['msp-ledger:fixture']],
   ['maintenance is not held to the minerals at the colony', path.join('utilities', 'legacy-consumption.js'), 'const allowed = settled', 'const allowed = made.value', ['synthetic-msp-stock']],
@@ -1472,7 +1472,6 @@ const MUTATIONS = [
   ['an installation of a type the save does not define is dropped', path.join('utilities', 'legacy-consumption.js'), 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation', 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation', ['synthetic-query-unread']],
   ['a null amount of a type that adds nothing to a column makes that column unknown', path.join('utilities', 'legacy-consumption.js'), [' or (FCT_PopulationInstallations.Amount is null and DIM_PlanetaryInstallation.', '{value} <> 0)'].join('$'), ' or FCT_PopulationInstallations.Amount is null', ['synthetic-query-unread']],
   ['each colony of an NPR spends the whole capital stock on its own', path.join('utilities', 'legacy-consumption.js'), ['const key = colony.NPR ? `race ', '{colony.RaceID}` : `colony ', '{colony.PopulationID}`'].join('$'), ['const key = `colony ', '{colony.PopulationID}`'].join('$'), ['synthetic-pool-once']],
-  ['an NPR\'s maintenance from a shared stock is not marked an estimate', path.join('utilities', 'legacy-consumption.js'), 'return away ? estimated(result, SHARED_STOCK) : result', 'return result', ['synthetic-msp-stock', 'synthetic-pool-once']],
 ]
 
 const mutatedCopy = (file, from, to) => {

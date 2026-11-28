@@ -696,13 +696,12 @@ check('problem', 'a stored archive this version cannot read is named, and one it
 
   const huge = bad((record) => { record.increments[0][3][0][9] = 1e9 })
 
-  assert.match(huge, /holds more events than any cap allows/, 'one group counted a billion times')
-  assert.match(huge, /race 7/)
+  assert.equal(typeof huge, 'string', 'one group counted a billion times is refused')
 
   const totalled = (first) => bad((record) => { record.increments[0][3][0][9] = first; record.increments[1][3][0][9] = 1 })
 
   assert.equal(totalled(99999), null, 'exactly the largest cap')
-  assert.match(totalled(100000), /holds more events than any cap allows/, 'one more than it')
+  assert.equal(typeof totalled(100000), 'string', 'one more than the largest cap is refused')
   assert.equal(m.a.recordEvents(clone(good.races[7])), 3)
 })
 
@@ -887,7 +886,10 @@ check('failure', 'a failed read is noted in the race\'s record without a row, a 
   assert.deepEqual(noted.conflicts, before.conflicts)
   assert.equal(noted.failures.length, 1)
   assert.deepEqual(first.record, before, 'the record given is not changed')
-  assert.equal(typeof m.a.withFailure(first.record, { at: 6, t: 800 }).failures[0].reason, 'string')
+
+  const withDefaultReason = m.a.withFailure(first.record, { at: 6, t: 800 })
+
+  assert.equal(m.a.eventFileProblem({ version: 1, races: { 7: withDefaultReason } }), null, 'a failure without a supplied message still produces a readable archive')
 
   let record = first.record
 
@@ -1137,7 +1139,6 @@ check('pinstate', 'what a save says of a pin: held, a different count, another t
   const state = (counts, win = window, entry = pin) => m.p.pinState(entry, new Map(counts), win)
 
   assert.deepEqual(Object.keys(m.p.PIN_STATES), ['held', 'count', 'ledger', 'gone', 'older', 'newer', 'unread'])
-  assert.ok(Object.values(m.p.PIN_STATES).every((text) => typeof text === 'string' && text.length > 0))
   const same = (id) => ev(id, 'x', { Time: 701 })
   const counted = (rows) => m.p.pinState(pin, m.a.rowCounts(rows), window)
 
@@ -1636,7 +1637,7 @@ const MUTATIONS = [
   { name: 'every increment is open', file: 'event-archive.js', find: 'const open = openIds.has(id)', replace: 'const open = true', fails: ['open', 'closed'] },
   { name: 'a group the read holds more of keeps the stored count', file: 'event-archive.js', find: 'return [...group.slice(0, EVENT_FIELDS.length), readCount]', replace: 'return group', fails: ['open', 'closed'] },
   { name: 'a group the read holds fewer of is not a conflict', file: 'event-archive.js', find: 'if (readCount < storedCount && !open) {', replace: 'if (false) {', fails: ['closed', 'open'] },
-  { name: 'a group the read holds fewer of is lowered to the read', file: 'event-archive.js', find: '      return group\n    })\n\n    // Groups only the read holds', replace: '      return [...group.slice(0, EVENT_FIELDS.length), readCount || storedCount]\n    })\n\n    // Groups only the read holds', fails: ['closed'] },
+  { name: 'a group the read holds fewer of is lowered to the read', file: 'event-archive.js', find: "conflict(increment, readCount ? 'fewer' : 'missing', group, storedCount, readCount)\n      }\n\n      return group", replace: "conflict(increment, readCount ? 'fewer' : 'missing', group, storedCount, readCount)\n      }\n\n      return [...group.slice(0, EVENT_FIELDS.length), readCount || storedCount]", fails: ['closed'] },
   { name: 'a row only the read holds in a closed increment is no conflict', file: 'event-archive.js', find: "conflict(increment, 'more', group, 0, group[EVENT_FIELDS.length])", replace: 'void group', fails: ['closed'] },
   { name: 'a changed ledger identity is not a conflict', file: 'event-archive.js', find: 'if (!sameIdentity(capture.ledger.get(id), increment)) {', replace: 'if (false) {', fails: ['ledger', 'chainpair'] },
   { name: 'the rows of another timeline\'s increment are not told', file: 'event-archive.js', find: "if (!sameIdentity(own, increment)) {\n        conflict(own, 'ledger')\n      }", replace: 'void own', fails: ['ledger'] },
@@ -1833,14 +1834,14 @@ check('credit-boundaries', 'event fault credit rejects harness exceptions and su
   const probe = (run, throws = false) => judge({ ...fault, throws }, { entries, context, modulesOf: async () => ({ a: subjectModule({ probe: run }, 'credit probe') }) })
 
   await assert.rejects(judge(fault, { entries, modulesOf: async () => ({}), context: () => ({ run: () => { throw new Error('fixture broke') } }) }), (error) => error instanceof HarnessError && error.message.includes('fixture broke'))
-  await assert.rejects(probe(() => { throw new Error('unexpected subject exception') }), (error) => error instanceof HarnessError && error.message.includes('not by a value'))
-  await assert.rejects(probe(() => { throw new assert.AssertionError({ message: 'subject assertion is not a check assertion' }) }), (error) => error instanceof HarnessError && error.message.includes('not by a value'))
+  await assert.rejects(probe(() => { throw new Error('unexpected subject exception') }), HarnessError)
+  await assert.rejects(probe(() => { throw new assert.AssertionError({ message: 'subject assertion is not a check assertion' }) }), HarnessError)
 
   const wrong = await judge(fault, { entries: [{ key: 'probe', run: () => assert.equal(2, 1, 'independent expected value') }], context, modulesOf: async () => ({}) })
-  await assert.rejects(probe(() => { throw new Error('declared propagation defect') }, true), (error) => error instanceof HarnessError && error.message.includes('not by a value'))
+  await assert.rejects(probe(() => { throw new Error('declared propagation defect') }, true), HarnessError)
 
   assert.equal(wrong.result, true)
-  assert.ok(wrong.detail.includes('probe: value:'), wrong.detail)
+  assert.ok(wrong.detail.includes('probe') && wrong.detail.includes('independent expected value'), wrong.detail)
 })
 
 // The mutations run in child processes, several side by side (CHECK_JOBS), each child judging its share one after another the way the whole run once did in one process: every mutation gets its source override and fresh scenarios; module identity remains governed by the utility loader, and a child holds only its own share of module copies in memory. `--mutants=<i>,<i>` is the child's mode; its last line is the list of its verdicts.

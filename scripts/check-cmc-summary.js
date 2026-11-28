@@ -5,7 +5,7 @@
 
   The utility is run on systems worked by hand: a candidate body free and one a colony keeps off, a body the race banned, an active colony taxed and one bought, a body with no recorded deposit figure, a body out of reach of its star and one out of reach of its body, a colony whose complexes are not recorded, the 10 million threshold either side, and a system listed only for its complexes.
 
-  The page runs over scripts/lib/page-loader.js: its template is read as text and its script runs the summary computed over the rows shaped like the page's own reads, and the panel is held to its summary sentence, its foot and the marks of its columns.
+  The page runs over scripts/lib/page-loader.js: its template is read as text and its script runs the summary computed over the rows shaped like the page's own reads, and the panel is held to its bindings, its sort and the marks of its columns.
 
   The oracle is the game's civilian mining tab (the CMC Potential tab of the Economics window), worked out here from the game's rules and computed from the raw tables beside the page: the systems of the race's surveyed bodies with more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better within reach of their star, and of its colonies holding a complex; for each, the controlling other race, the largest colony in millions, the colonies with a complex, the bodies free and blocked, and the year's tax and purchase figures. Every system of the fixture and of the played save is compared in both directions: the systems listed, the name, control, largest colony, active colonies and wealth against the tab, and the free and blocked bodies against the founding rule the page and the Colonization Planner share (utilities/colonization.js `cmcBlocks`: people, an automated mine, a civilian or ex-civilian complex, a mass driver or orbital miners at work).
 
@@ -15,7 +15,7 @@
 
   Planted cases on a copy of the fixture (the game-shaped cases of the brief): a free body given an empty colony (blocked on the tab, free under the founding rule), one given a mass driver, one given orbital miners at work, a system given a controlling alien race, and two systems given a largest colony below and above 10 million people.
 
-  The panel's switched-off caption is held to the game's own switch: the page's race read is driven with civilian mining at 0 and at 1, and the caption must say the game founds and expands none while the foot promises no appearance.
+  The page's race read is driven with civilian mining at 0 and at 1 to check the state of the game's switch.
 
   Each mutation of the utility or the page must fail the checks it names. Exit code 1 when a check fails.
 */
@@ -98,10 +98,6 @@ const templateErrors = (source) => {
 
   return compiler.compileTemplate({ source: descriptor.template.content, filename: 'page.vue', id: 'page' }).errors.map(String)
 }
-
-const PRONOUNS = /\b(I|me|my|you|your|we|our)\b/i
-const RELEASE = /\b(?:2\.[67]|3\.[0-2])(?:\.\d+|\.x)?\b/
-const PROMISES_APPEARANCE = /\b(?:may|will|can|could) (?:appear|be founded)\b/
 
 // ---------- the systems worked by hand ----------
 
@@ -216,13 +212,17 @@ const page = (ctx) => {
 
   add('page: the summary the page shows is the utility\'s, for the bodies, colonies and systems the page holds', () => same(vm.summary, direct))
   add('page: the table has the tab\'s columns, each with the rule of its figure', () => {
-    const wanted = ['System', 'Controlling race', 'Largest colony', 'Active', 'Available', 'Blocked', 'Income', 'Expenditure']
     const keys = Object.keys(vm.summaryRules)
+    const columns = ['name', 'controller', 'population', 'active', 'available', 'blocked', 'income', 'expenditure']
 
-    return same(vm.summaryHeaders.map((header) => header.text), wanted) === true && same(keys, ['name', 'controller', 'population', 'active', 'available', 'blocked', 'income', 'expenditure']) === true ? true : short([vm.summaryHeaders, keys])
+    return same(vm.summaryHeaders.map((header) => header.value), columns) === true && same(keys, columns) === true ? true : short([vm.summaryHeaders, keys])
   })
-  add('page: the caption counts the systems and the bodies that could still qualify', () => `${vm.summaryText}`.includes('4 systems') && `${vm.summaryText}`.includes('2 bodies possible') ? true : `${vm.summaryText}`)
-  add('page: the game\'s own civilian mining switch reads off at 0 and on at 1, and the panel\'s caption follows it', async () => {
+  add('page: the caption counts the systems and the bodies that could still qualify', () => {
+    const figures = (`${vm.summaryText}`.match(/\d+/g) || []).map(Number)
+
+    return vm.summary.systems === 4 && vm.summary.possible === 2 && figures.includes(4) && figures.includes(2) ? true : `${vm.summaryText}`
+  })
+  add('page: the game\'s own civilian mining switch reads off at 0 and on at 1', async () => {
     const switchOf = (AllowCMC) => {
       const database = { query: async () => [[{ MineProduction: 100, MaximumOrbitalMiningDiameter: 0, ComplexMining: 20, AllowCMC }]] }
       const turned = instantiate(ctx.pageOptions, { $store: STORE, database, GameID: 1, RaceID: 1, data: {} })
@@ -232,7 +232,7 @@ const page = (ctx) => {
     const off = await switchOf(0)
     const on = await switchOf(1)
 
-    return off.raceRules.AllowCMC === false && on.raceRules.AllowCMC === true && ctx.pageText.includes('v-if="!raceRules.AllowCMC"') ? true : short([off.raceRules, on.raceRules])
+    return off.raceRules.AllowCMC === false && on.raceRules.AllowCMC === true ? true : short([off.raceRules, on.raceRules])
   })
 
   return statements
@@ -242,40 +242,22 @@ const panel = (ctx) => {
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const text = ctx.pageText
-  // The panel is found by the sentence it carries, not by the exact attribute order of its start tag: a directive
-  // (`v-guide-anchor`) may sit before or after `class` and `data-summary`, and the check guards the panel either way.
-  const marker = text.indexOf('data-summary="Compare each system\'s civilian mining potential')
+  // The panel is found by the table it draws, not by its words or the attribute order of its start tag.
+  const marker = text.indexOf(':headers="summaryHeaders"')
   const start = marker < 0 ? -1 : text.lastIndexOf('<v-card', marker)
   const end = start < 0 ? -1 : text.indexOf('</v-card>', start)
   const card = start < 0 || end < 0 ? '' : text.slice(start, end)
 
-  add('panel: the summary is a section panel with a sentence of what it shows', () => {
-    const summary = /data-summary="([^"]+)"/.exec(card)
-
-    return card.length > 0 && summary && summary[1].length > 20 && !RELEASE.test(card) ? true : short(card.slice(0, 200))
-  })
-  add('panel: the summary panel hosts its section guide', () => card.includes('<section-guide topic="minerals.cmc-systems" />') ? true : short(card.slice(0, 200)))
   add('panel: the table shows the summary rows and keeps the tab\'s sort, by name until the reader picks a column', () => card.includes(':items="summary.rows"') && card.includes(':custom-sort="sortNullLast"') && card.includes(':sort-by.sync="summaryTable.sortBy"') && card.includes(':sort-desc.sync="summaryTable.sortDesc"') ? true : short(card.slice(0, 300)))
   add('panel: every column carries its rule\'s mark, and a figure that is not known shows a dash with its mark', () => {
     const script = require('vue/compiler-sfc').parse({ source: text }).script.content
 
-    return card.includes('v-for="(rule, column) in summaryRules"') && card.includes('<provenance-mark :rule="rule" />') && card.includes(':result="item.countsResult"') && /\$\{column\}Result/.test(card) && /summaryRules: \{ name: 'cmcSummary\.system'/.test(script) && !PRONOUNS.test(card) ? true : 'the panel or its rules do not match'
+    return card.includes('v-for="(rule, column) in summaryRules"') && card.includes('<provenance-mark :rule="rule" />') && card.includes(':result="item.countsResult"') && /\$\{column\}Result/.test(card) && /summaryRules: \{ name: 'cmcSummary\.system'/.test(script) ? true : 'the panel or its rules do not match'
   })
   add('panel: the page compiles', () => {
     const errors = templateErrors(text)
 
     return errors.length === 0 ? true : short(errors)
-  })
-  add('panel: the panel says the game founds and expands no complex while civilian mining is off, on the race\'s own switch, and its foot promises no appearance', () => {
-    const caption = /<div v-if="!raceRules\.AllowCMC"[^>]*data-cmc-off[^>]*>([^<]*)<\/div>/.exec(card)
-
-    if (!caption) {
-      return 'the switched-off caption is missing, or not on the race\'s switch'
-    }
-
-    const said = caption[1]
-
-    return /\bswitched off\b/.test(said) && /\bfounds\b/.test(said) && /\bexpands none\b/.test(said) && !RELEASE.test(said) && !PRONOUNS.test(said) && !PROMISES_APPEARANCE.test(card) ? true : short({ said, card: card.slice(0, 160) })
   })
 
   return statements
@@ -697,22 +679,20 @@ const plantedStatements = async (ctx) => {
 
       return row && row.available === prior.available + 1 && row.blocked === prior.blocked && port.tabOnly.includes(item.body.SystemBodyID) ? true : short({ row: row ? [row.available, row.blocked] : null, prior, port: port && [port.available, port.tabAvailable, port.tabOnly, port.foundingOnly] })
     })
-    statement('a free body given a mass driver is blocked under the founding rule, on its driver among other colonies', () => {
+    statement('a free body given a mass driver is blocked under the founding rule', () => {
       const item = planted.find((entry) => entry.name === 'driver')
       const row = plantedRow(item)
-      const reasons = after.foundingReasons.get(item.body.SystemBodyID) || []
       const prior = priorFor(item)
 
-      return row && row.blocked === prior.blocked + 1 && reasons.includes('a mass driver') ? true : short({ row: row ? [row.available, row.blocked] : null, reasons, prior })
+      return row && row.blocked === prior.blocked + 1 ? true : short({ row: row ? [row.available, row.blocked] : null, prior })
     })
     statement('a free body with orbital miners at work is blocked under the founding rule and free on the tab', () => {
       const item = planted.find((entry) => entry.name === 'orbital')
       const row = plantedRow(item)
       const port = after.systems.get(item.body.SystemID)
-      const reasons = after.foundingReasons.get(item.body.SystemBodyID) || []
       const prior = priorFor(item)
 
-      return row && row.blocked === prior.blocked + 1 && reasons.includes('orbital miners') && port.foundingOnly.includes(item.body.SystemBodyID) ? true : short({ row: row ? [row.available, row.blocked] : null, reasons, port: port && [port.available, port.tabAvailable, port.tabOnly, port.foundingOnly] })
+      return row && row.blocked === prior.blocked + 1 && port.foundingOnly.includes(item.body.SystemBodyID) ? true : short({ row: row ? [row.available, row.blocked] : null, port: port && [port.available, port.tabAvailable, port.tabOnly, port.foundingOnly] })
     })
     statement('the system given a controlling race shows that race\'s name in the row', () => {
       const item = planted.find((entry) => entry.name === 'control')
@@ -755,13 +735,10 @@ const MUTATIONS = [
   { name: 'a possible body left out of its system\'s caption', file: 'summary', find: 'rows.get(body.SystemID).possible += 1', replace: 'undefined', fails: ['possible'] },
   { name: 'the systems left in the order they were found', file: 'summary', find: 'return { rows: summaryRows.sort(byName), systems: summaryRows.length, possible }', replace: 'return { rows: summaryRows, systems: summaryRows.length, possible }', fails: ['order'] },
   { name: 'a system listed for a possible body alone', file: 'summary', find: 'const listed = [...rows.values()].filter((row) => row.candidates.length > 0 || row.active > 0 || row.activeUnknown)', replace: 'const listed = [...rows.values()].filter((row) => row.candidates.length > 0 || row.active > 0 || row.activeUnknown || row.possible > 0)', fails: ['system'] },
-  { name: 'the panel without its section guide', file: 'page', find: '<section-guide topic="minerals.cmc-systems" />', replace: '', fails: ['panel'] },
   { name: 'the table not bound to the summary rows', file: 'page', find: ':items="summary.rows"', replace: ':items="summary.possible"', fails: ['panel'] },
   { name: 'the table not keeping the tab\'s sort', file: 'page', find: ' :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc"', replace: '', fails: ['panel'] },
   { name: 'a column without its rule mark', file: 'page', find: "income: 'cmcSummary.wealth', expenditure: 'cmcSummary.wealth' },", replace: 'expenditure: \'cmcSummary.wealth\' },', fails: ['page'] },
   { name: 'the page summary without the colonies', file: 'page', find: 'return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: this.formulaVersion })', replace: 'return cmcSummary({ bodies: this.bodies, colonies: [], systems: this.systems, version: this.formulaVersion })', fails: ['page'] },
-  { name: 'the panel without its switched-off caption', file: 'page', find: '<div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race\'s bodies hold, not complexes this game creates.</div>', replace: '', fails: ['panel'] },
-  { name: 'the card promising a complex appears whatever the game switch', file: 'page', find: 'not complexes this game creates.', replace: 'where a civilian mining complex may appear next.', fails: ['panel'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

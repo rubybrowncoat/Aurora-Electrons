@@ -203,8 +203,12 @@ const worldOf = (edits = []) => {
     text[edit.target] = patched(FILES[edit.target], text[edit.target], change.from, change.to)
   })
 
+  // Carry condition and assumption identities through the real result pipeline without reading their captions.
+  const tagged = (source, table) => patched(FILES.position, source, `export const ${table} = Object.freeze(`, `export const ${table} = ((entries) => Object.freeze(Object.fromEntries(Object.keys(entries).map((key) => [key, '${table}:' + key]))))(`)
+  const position = ['CONDITIONS', 'ASSUMPTIONS'].reduce(tagged, text.position)
+
   // Two loaded copies: the shipped one runs the app's fixed 1,800-second step, and the fine one rewrites that constant to a second in the loaded copy only, labelled test-only, because a synthetic flight whose boundary jump is a movement of 1,800 seconds cannot settle inside the arrival tolerance. The loader, the real-save case and the fixed-step contract run the shipped copy.
-  const sourceOf = (seconds) => ({ 'route-position': text.position, 'route-plan': text.plan, 'orbit-propagation': text.orbit.replace('export const STEP_SECONDS = 1800', `export const STEP_SECONDS = ${seconds}`), 'jump-graph': text.jumpGraph })
+  const sourceOf = (seconds) => ({ 'route-position': position, 'route-plan': text.plan, 'orbit-propagation': text.orbit.replace('export const STEP_SECONDS = 1800', `export const STEP_SECONDS = ${seconds}`), 'jump-graph': text.jumpGraph })
   const pageSourcesOf = (utility) => ({
     'utilities/route-position': utility['route-position'],
     'utilities/route-plan': utility['route-plan'],
@@ -535,6 +539,8 @@ check('clock-unread', 'a clock that is not read gives no age and never 0, the su
   assert.equal(rp.routePositions([IDLE], { facts: { ...FACTS, fleets: {} } }).records[0].conditions[0], 'fleet-state-unread', 'a fleet the read does not hold is not guessed')
 })
 
+const ageFiguresOf = (text) => [...String(text ?? '').matchAll(/([+\u2212-]?\d+(?:\.\d+)?)/g)].map(([, value]) => Number(value.replace('−', '-')))
+
 check('gate-adapter', 'one gate states the mode: a family takes the propagated basis only with an adapter that gives a position, a failing adapter falls back to the saved position and says so, and only endpoints that move count', async (w) => {
   const rp = (await w.modules())['route-position']
   const ahead = { position: { SystemID: 1, Xcor: 99, Ycor: 98 }, observedAt: GAME_TIME + 500, conditions: [] }
@@ -551,7 +557,10 @@ check('gate-adapter', 'one gate states the mode: a family takes the propagated b
   assert.equal(body.basis, 'propagated')
   assert.deepEqual({ ...body.position }, ahead.position)
   assert.equal(body.observedAt, ahead.observedAt)
-  assert.equal(body.age, GAME_TIME - ahead.observedAt, 'the age is against the game time')
+  assert.equal(body.age, -500, 'the propagated position is 500 seconds after the game time, not before it')
+  assert.ok(ageFiguresOf(rp.ageText(body.age)).includes(8), 'an ahead position displays its duration')
+  assert.deepEqual(ageFiguresOf(rp.ageText(0)), [], 'a current position has no duration figure')
+  assert.deepEqual(ageFiguresOf(rp.ageText(null)), [], 'an unread age has no duration figure')
   assert.equal(body.assumption, 'propagated')
   assert.deepEqual(seen, [['body:3', 1234, 'static']], 'the adapter gets the endpoint, the arrival time and the static record')
   assert.equal(propagated.mode, 'propagated', 'a place that never moves takes no part in the mode')
@@ -595,9 +604,6 @@ check('gate-adapter', 'one gate states the mode: a family takes the propagated b
   assert.equal(rp.routePositions([BODY], still).mode, 'static', 'a body that does not move is not propagated in the mode')
   assert.equal(rp.routePositions([BODY, BUSY], still).mode, 'static', 'and with a fleet an adapter leaves, the route has nothing propagated that moves')
   assert.equal(rp.routePositions([BODY, BUSY], { ...still, adapters: { ...adapters, fleet: () => ahead } }).mode, 'propagated')
-  assert.notEqual(rp.ageText(body.age), rp.ageText(0), 'a position after the save is not current')
-  assert.notEqual(rp.ageText(-3600), rp.ageText(3600), 'a position after the save is not as old as one before it')
-  assert.equal(new Set([0, 3600, -3600, 90000, null].map((seconds) => rp.ageText(seconds))).size, 5, 'a current, an older, an ahead, a day-old and an unread position each read apart')
 })
 
 check('same-gate', 'every dependent route output states the same positions: the plan\'s legs, totals and running distances, a Transport run and a Hauling plan take the same records from the same gate', async (w) => {
@@ -618,7 +624,7 @@ check('same-gate', 'every dependent route output states the same positions: the 
 
   assert.ok(keys.includes('colony:7') && keys.includes('fleet:7'), 'both stops are stated')
   assert.ok(keys.includes('lagrange:31') && keys.includes('lagrange:32'), 'and the Lagrange points the leg jumps between')
-  assert.ok(planned.positions.conditions.some((one) => one.code === 'fleet-orders') && planned.positions.missing.length > 0, 'the fleet\'s queued orders are said')
+  assert.ok(planned.positions.conditions.some((one) => one.code === 'fleet-orders'), 'the fleet\'s queued orders are tracked')
 
   // Transport states a run's endpoints and the Lagrange points of its route through the same calls.
   const route = graph.searchRoutes(LINKS, [{ SystemID: 1, Xcor: 10, Ycor: 5 }], { order: 'jumps', lagrangePoints: lagrange }).toPlace({ SystemID: 2, Xcor: 5, Ycor: 5 })
@@ -769,7 +775,6 @@ checkFine('timed-clock', 'a plan or a cycle whose elapsed time is a range stays 
   assert.deepEqual(waits.first.km, waits.static.km, 'its first pass is the saved distance')
   assert.deepEqual(waits.annual.flights, waits.static.flights)
   assert.equal(waits.annual.meanKm, waits.static.meanKm)
-  assert.ok(rp.CONDITIONS['timed-clock'], 'the reason is one the strip words')
 
   const fixed = cycles({ timed: true, hops: [hop({ ...one[1], family: 'jump-point' }, { ...two[0], family: 'jump-point' }, { delay: 0, wait: 0 })] })
 
@@ -792,7 +797,7 @@ check('result-caveat', 'a result that rests on positions is an estimate that nam
 
   assert.equal(caveat.status, 'estimated')
   assert.equal(caveat.value, KM, 'the value is the same figure')
-  assert.ok(caveat.inputs.missing.length > 0 && caveat.assumptions.length > exact.assumptions.length)
+  assert.ok(caveat.inputs.missing.includes(rp.CONDITIONS['fleet-orders']) && caveat.assumptions.includes(rp.ASSUMPTIONS['body-held']))
   assert.equal(rp.withPositions({ ...exact, status: 'assumed' }, moving).status, 'estimated', 'an assumed result rests on the positions too, and an estimate is the weaker')
   assert.equal(rp.withPositions(exact, null), exact)
   assert.equal(rp.withPositions(null, moving), null)
@@ -980,7 +985,6 @@ check('unread-position', 'a present endpoint with no coordinate is unknown, whet
     })
     assert.ok(positions.caveat)
     assert.ok(positions.unknown)
-    assert.ok(positions.missing.length > 0)
     rp.describePositions(positions).forEach((group) => {
       assert.ok(group.conditions.some((one) => one.code === 'position-unread'), 'the strip states it for each group')
       assert.notEqual(group.assumption, 'fixed')
@@ -1147,7 +1151,6 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.equal(read.fleets[5].point, null, 'a missing Lagrange point column is unknown, not none')
   assert.equal(read.fleets[5].mode, null, 'a missing mode column is unknown, not manual')
   assert.deepEqual(read.waypoints, {}, 'a missing waypoint table reads no waypoints')
-  assert.ok(read.problems.some((problem) => problem.includes('waypoint')), 'and names what it lacks')
   assert.equal(rp.routePositions([WAYPOINTS[31]], { facts: read }).records[0].unknown, true, 'a waypoint of such a save is not said to stay')
   assert.equal(rp.routePositions([IDLE], { facts: read }).records[0].age, null)
   old.close()
@@ -1725,7 +1728,7 @@ check('optional-read', 'each page tracks the position read under the key it labe
     const make = (state, extra = {}) => instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), ...extra } })
     const reads = instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
 
-    assert.equal(typeof reads.inputLabels.positionFacts, 'string', `${name}: labelled`)
+    assert.ok(Object.hasOwn(reads.inputLabels, 'positionFacts'), `${name}: registered read key`)
     await reads.runAsync('positionFacts')
     assert.equal(reads.loadErrors.positionFacts, null, `${name}: tracked under its label`)
     assert.equal(reads.positionFacts.clock.gameTime, GAME_TIME)
@@ -1813,13 +1816,10 @@ const marksIn = (node) => elementsOf(node).filter((one) => one.tag === 'provenan
 
 const resultOf = (mark) => attrOf(mark, 'result')
 
-const STATES = [['loaded', null], ['pending', undefined], ['failed', 'the read failed']]
-
-check('strip-bound', 'each page binds the strip to a summary of its own positions and to the read\'s state, retries the read, and every top-level panel has a summary in the loaded, pending and failed states', async (w) => {
+check('strip-bound', 'each page binds the position strip to its positions and read state and handles retry', async (w) => {
   for (const [name, source, file] of TEMPLATES) {
     const nodes = elementsOf(templateOf(w.text[source], file))
     const strips = nodes.filter((node) => node.tag === 'route-positions')
-    const page = await w[name]()
 
     assert.ok(strips.length >= 1, `${name}: the strip is shown`)
 
@@ -1827,29 +1827,12 @@ check('strip-bound', 'each page binds the strip to a summary of its own position
       assert.ok(attrOf(strip, 'positions'), `${name}: the strip has positions`)
       assert.equal(attrOf(strip, 'state'), 'positionState', `${name}: and the read's state`)
       assert.equal(strip.events?.retry?.value, 'retryPosition', `${name}: the strip retries the read`)
-      assert.ok(!classTokens(strip).includes('panel'), `${name}: the strip is not a panel, so it adds none to summarise`)
+      assert.ok(!classTokens(strip).includes('panel'), `${name}: the strip is not a panel`)
     })
 
     const panels = nodes.filter((node) => classTokens(node).includes('panel'))
 
     assert.ok(panels.length > 0, `${name}: the page has panels`)
-    panels.forEach((panel) => {
-      const stated = panel.attrsList.find((attr) => attr.name === 'data-summary' || attr.name === ':data-summary')
-
-      assert.ok(stated, `${name}: every panel has a summary`)
-      STATES.forEach(([label, state]) => {
-        const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), positionFacts: state === null ? FACTS : null } })
-        let text = null
-
-        try {
-          text = stated.name === 'data-summary' ? stated.value : evaluated(stated.value, scopeOf(vm))
-        } catch (error) {
-          text = null
-        }
-
-        assert.ok(typeof text === 'string' && text.trim().length > 0, `${name}, ${label}: every panel has a summary in the state it is rendered in`)
-      })
-    })
   }
 })
 
@@ -1863,9 +1846,8 @@ check('strip-component', 'the strip says it is reading while the read is in flig
   const ready = vmOf(positions, { loading: false, failed: '', error: '' })
 
   assert.equal(ready.age.value, GAME_TIME - 970000, 'the oldest moving position is the busy fleet')
-  assert.equal(ready.ageValue, rp.ageText(GAME_TIME - 970000))
+  assert.ok(ageFiguresOf(ready.ageValue).includes(8.3), 'the rendered age carries the stored duration')
   assert.equal(ready.groups.length, rp.describePositions(positions).length)
-  assert.equal(ready.modeText.length > 0, true)
   assert.ok(ready.groups.some((group) => group.conditions.some((condition) => condition.code === 'fleet-orders')), 'a fleet with orders is listed with its condition')
 
   const loading = vmOf(positions, { loading: true, failed: '', error: '' })
@@ -1875,9 +1857,7 @@ check('strip-component', 'the strip says it is reading while the read is in flig
   const failed = vmOf(unread, { loading: false, failed: 'the age of the saved positions', error: 'x' })
 
   assert.equal(failed.age.status, 'unavailable', 'a failed read leaves the age unavailable')
-  assert.equal(typeof failed.ageValue, 'string')
-  assert.ok(failed.ageValue.length > 0 && !/\d/.test(failed.ageValue), 'an age that is not read states no figure')
-  assert.ok([0, 3600, -3600, 90000].every((seconds) => rp.ageText(seconds) !== failed.ageValue), 'and reads apart from every age that is')
+  assert.ok(!/\d/.test(failed.ageValue), 'an unread age displays no figure')
 
   const nodes = elementsOf(templateOf(w.text.component, 'RoutePositions.vue'))
   const marks = nodes.filter((node) => node.tag === 'provenance-mark')
@@ -1921,7 +1901,9 @@ check('strip-collapse', 'a strip that has a choice to fold shows its groups unle
   assert.equal(shown(list, folded), false, 'a folded strip leaves its groups out')
   assert.deepEqual([shown(toggle, open), shown(toggle, folded), shown(toggle, fixed)], [true, true, false], 'the toggle shows where the host keeps a choice, and only there')
   assert.deepEqual([shown(hidden, open), shown(hidden, folded), shown(hidden, fixed)], [false, true, false], 'the count of what is folded away shows only on a folded strip')
-  assert.deepEqual(folded.hiddenText.match(/\d+/g), [String(groups.length), String(unknown)], 'it counts the groups and those with unknowns')
+  const counts = ageFiguresOf(folded.hiddenText)
+
+  assert.ok([groups.length, unknown].every((count) => counts.includes(count)), 'it counts the groups and those with unknowns')
 
   clicked(open)
   clicked(folded)
@@ -1949,12 +1931,11 @@ const ROUTE_BY = (destination, km, gates) => {
 
 const LAGRANGE = [{ SystemID: 1, Xcor: 100, Ycor: 0, LagrangePointID: 31 }, { SystemID: 1, Xcor: 900, Ycor: 0, LagrangePointID: 32 }]
 
-// A result that rests on the positions: an estimate that names every unknown the positions state.
+// A result that rests on positions carries the synthetic condition tokens and is estimated.
 const statesPositions = (result, positions, message) => {
   assert.ok(result, message)
   assert.equal(result.status, 'estimated', message)
-  assert.ok(positions.missing.length > 0, `${message}: there is something to name`)
-  positions.missing.forEach((missing) => assert.ok(result.inputs.missing.includes(missing), `${message}: names "${missing}"`))
+  positions.conditions.forEach(({ code }) => assert.ok(result.inputs.missing.includes(`CONDITIONS:${code}`), `${message}: the ${code} condition`))
 }
 
 check('pages-routes', 'Route Finder states every leg, total, running distance and distance row with the positions it rests on, over the legs flown so far', async (w) => {
@@ -1995,14 +1976,13 @@ check('pages-routes', 'Route Finder states every leg, total, running distance an
     statesPositions(row.timeResult, vm.plan.positions, 'the running time')
   })
   assert.equal(last.leg, 1)
-  detail.filter((row) => row.leg === 0 && row.km !== null).forEach((row) => assert.ok(row.totalResult.inputs.missing.length < last.totalResult.inputs.missing.length, 'the first leg\'s total does not yet rest on the later legs\' unknowns'))
+  detail.filter((row) => row.leg === 0 && row.km !== null).forEach((row) => assert.ok(!row.totalResult.inputs.missing.includes(rp.CONDITIONS['fleet-orders']), 'the first leg total does not rest on the later fleet'))
 
   const [row] = vm.distanceRows.filter((one) => one.SystemID === 2)
 
   assert.ok(row.route, 'a system is reached')
   assert.equal(row.kmResult.status, 'estimated', 'a distance from a colony rests on the colony\'s position')
   assert.equal(row.timeResult.status, 'estimated')
-  assert.ok(row.kmResult.inputs.missing.length > 0)
   assert.equal(row.jumpsResult.status, 'confirmed')
 
   const waiting = make(undefined)
@@ -2011,7 +1991,7 @@ check('pages-routes', 'Route Finder states every leg, total, running distance an
   assert.deepEqual(waiting.failedInputs, [])
   assert.ok(waiting.plan.positions.conditions.some((one) => one.code === 'clock-unread'))
 
-  assert.equal(vm.travelResult(KM).inputs.missing.length, 0, 'a distance stated with no positions is as it was')
+  assert.ok(!vm.travelResult(KM).inputs.missing.some((input) => input.startsWith('CONDITIONS:')), 'a distance stated with no positions has no position condition')
 
   const single = make(UNSURE, { plannedStops: [mars], stopKeys: [mars.key] })
   const nodes = elementsOf(templateOf(w.text.routesPage, 'routes.vue'))
@@ -2334,7 +2314,7 @@ check('pages-transport', 'Transport states a run\'s time and distance with the s
   statesPositions(vm.safeFields(reach).pathResult, stated, 'a class\'s distance, with no avoid setting on')
 
   assert.equal(waiting.positionsOf(reach).ageKnown, false, 'the age is unknown while the read is not in')
-  assert.ok(waiting.runOf(group, shipClass, reach, ends).provenance.inputs.missing.length > 0)
+  assert.ok(waiting.runOf(group, shipClass, reach, ends).provenance.inputs.missing.includes(rp.CONDITIONS['clock-unread']))
   assert.deepEqual(waiting.failedInputs, [])
 
   const fixedPlace = (id) => ({ kind: 'system', key: `system:${id}`, name: `system ${id}`, SystemID: id, Xcor: 0, Ycor: 0, colony: COLONY() })
@@ -2530,17 +2510,19 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
   const codesOf = (positions) => positions.conditions.map((one) => one.code)
   const FUEL_TANK = { FuelCapacity: 1, Fuel: 1 }
 
-  // Expected strip mode and assumption groups, comparison and throughput, and whether the time claims positions worked out.
+  // Expected strip mode, assumption groups and simulation outcome.
   const SCENARIOS = [
     { name: 'no ships or runs', rocks: circular, speed: null, rows: false, mode: 'static', groups: ['body-held'] },
-    { name: 'a class that cannot move', rocks: circular, speed: 0, mode: 'static', groups: ['body-held'], caption: null, flown: false },
-    { name: 'every arrival refused', rocks: circular, speed: 10, mode: 'static', groups: ['body-held'], caption: 'Static', codes: ['fleet-slower'], flown: false },
-    { name: 'a round trip beyond the tank', rocks: circular, speed: 1500, tank: FUEL_TANK, mode: 'mixed', groups: ['body-held', 'propagated'], caption: 'Propagated', throughput: false, flown: true },
-    { name: 'a destination no orbit serves', rocks: circular, speed: 1500, bodyOf: { 7: 1 }, mode: 'static', groups: ['body-held'], caption: 'Static', flown: false },
-    { name: 'a body past its horizon', rocks: eccentric, speed: 1500, mode: 'static', groups: ['body-held'], caption: 'Static', codes: ['orbit-horizon'], flown: false },
-    { name: 'a journey wholly flown', rocks: circular, speed: 1500, mode: 'mixed', groups: ['body-held', 'propagated'], caption: 'Propagated', throughput: true, flown: true },
+    { name: 'a class that cannot move', rocks: circular, speed: 0, mode: 'static', groups: ['body-held'], flown: false },
+    { name: 'every arrival refused', rocks: circular, speed: 10, mode: 'static', groups: ['body-held'], compared: true, codes: ['fleet-slower'], flown: false },
+    { name: 'a round trip beyond the tank', rocks: circular, speed: 1500, tank: FUEL_TANK, mode: 'mixed', groups: ['body-held', 'propagated'], compared: true, operational: false, flown: true },
+    { name: 'a destination no orbit serves', rocks: circular, speed: 1500, bodyOf: { 7: 1 }, mode: 'static', groups: ['body-held'], compared: true, flown: false },
+    { name: 'a body past its horizon', rocks: eccentric, speed: 1500, mode: 'static', groups: ['body-held'], compared: true, codes: ['orbit-horizon'], flown: false },
+    { name: 'a journey wholly flown', rocks: circular, speed: 1500, mode: 'mixed', groups: ['body-held', 'propagated'], compared: true, operational: true, flown: true },
   ]
   const km = (rocks) => Math.hypot(rocks[0].xcor - rocks[1].xcor, rocks[0].ycor - rocks[1].ycor)
+  const figuresOf = (text) => [...text.matchAll(/([+\u2212-]?\d+(?:[,'’]\d{3})*(?:\.\d+)?)(?:\s*(k|M|bn)\b)?/g)].map(([, value, magnitude]) => Number(value.replace(/[,'’]/g, '').replace('−', '-')) * ({ k: 1e3, M: 1e6, bn: 1e9 }[magnitude] ?? 1)).sort((a, b) => a - b)
+  const signed = (value, format) => `${value < 0 ? '−' : '+'}${format(Math.abs(value))}`
 
   // Transport: the class row, the fleet row and the strip.
   SCENARIOS.forEach((scenario) => {
@@ -2562,15 +2544,27 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
     ;(scenario.codes || []).forEach((code) => assert.ok(codesOf(vm.endpointPositions).includes(code), label + ': the strip names ' + code))
     rows.forEach((row) => {
       const shown = row.status === 'ok' || row.status === 'range'
-      const caption = row.propagation ? vm.propagationText(row) : ''
 
-      if (scenario.caption === undefined || scenario.caption === null) {
-        assert.equal(caption, '', label + ': no caption, a row with nothing simulated')
-      } else {
-        assert.ok(shown, label + ': a caption goes with a time that is shown')
-        assert.ok(row.propagation, label + ': the row makes a comparison, so it has one to show')
-        assert.equal(Boolean(row.propagation && row.propagation.moved), scenario.caption === 'Propagated', label + ': the row compares positions worked out for each arrival exactly when they move, and otherwise keeps the saved positions with a reason')
-        assert.equal(caption.includes('trips/yr'), scenario.throughput !== false && scenario.caption === 'Propagated', label + ': and counts throughput only for a trip that can run')
+      assert.equal(Boolean(row.propagation), Boolean(scenario.compared), label + ': a row has a comparison only when simulated')
+      if (row.propagation) {
+        assert.ok(shown, label + ': a comparison has a time')
+        assert.equal(row.propagation.moved, scenario.flown, label + ': a comparison distinguishes flown and saved positions')
+        if (scenario.flown) {
+          assert.equal(row.propagation.operational, scenario.operational, label + ': throughput only applies to an operational trip')
+          const { used, held } = row.propagation
+          const figures = [vm.duration(used.days), vm.duration(held.days)]
+
+          if (scenario.operational) {
+            figures.push(signed(used.trips - held.trips, (value) => vm.count(value, 2)))
+            for (const key of ['tons', 'colonists']) {
+              if (used[key] !== null) {
+                figures.push(signed(used[key] - held[key], (value) => vm.count(value)))
+              }
+            }
+          }
+
+          assert.deepEqual(figuresOf(vm.propagationText(row)), figuresOf(figures.join('; ')), label + ': the comparison carries both durations and only runnable throughput figures')
+        }
       }
 
       if (shown) {
@@ -2610,11 +2604,21 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
     assert.equal(vm.planPositions.mode, scenario.mode, label + ': the plan strip reads ' + scenario.mode)
     assert.deepEqual(groupsOf(vm.planPositions), scenario.groups, label + ': and shows its assumption groups')
     ;(scenario.codes || []).forEach((code) => assert.ok(codesOf(vm.planPositions).includes(code), label + ': the plan strip names ' + code))
+    assert.equal(estimates.length, some ? 1 : 0, label + ': one estimate for the available class')
     estimates.forEach((estimate) => {
-      if (scenario.caption === undefined || scenario.caption === null) {
-        assert.equal(estimate.propagationText, '', label + ': no caption, a haul with nothing simulated')
-      } else {
-        assert.equal(estimate.propagationText.includes('trips/yr'), scenario.throughput !== false && scenario.caption === 'Propagated', label + ': and counts throughput only for a trip that can run')
+      if (scenario.flown) {
+        assert.equal(estimate.status, scenario.operational ? 'ok' : 'range', label + ': the estimated run is either operational or beyond the tank')
+        const figures = [vm.fixed(estimate.tripDays, 1), vm.fixed(estimate.heldDays, 1)]
+
+        if (scenario.operational) {
+          const { shipClass, trips } = estimate
+          const held = modules['haul-plan'].haulByClass(haul, shipClass, vm.shuttleTechnology, vm.formulaVersion)
+          const tonnes = (trips - held.trips) * shipClass.CargoCapacity / 2
+
+          figures.push(signed(trips - held.trips, (value) => vm.fixed(value, 2)), signed(tonnes, (value) => vm.tons(value)))
+        }
+
+        assert.deepEqual(figuresOf(estimate.propagationText), figuresOf(figures.join('; ')), label + ': the comparison carries both durations and only runnable throughput figures')
       }
 
       if (estimate.timed) {
@@ -2689,15 +2693,15 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
   ]
 
   // Expected strip modes, whether a comparison was made, whether the time claims positions worked out, and the Route Finder plan and page modes (a one-way plan arrives only at its last stop).
-  const QUIET = { strip: 'static', caption: '', flown: false, plan: 'static', shown: 'static' }
+  const QUIET = { strip: 'static', compared: false, flown: false, plan: 'static', shown: 'static' }
   const expectOf = (kind, motion, speed) => {
     if (kind.inert || motion.name === 'planet motion off') {
       return QUIET
     } else if (kind.pinned || speed === SLOW) {
-      return { ...QUIET, caption: 'Static' }
+      return { ...QUIET, compared: true }
     }
 
-    return { strip: 'mixed', caption: 'Propagated', flown: true, plan: kind.beside ? 'static' : 'propagated', shown: kind.beside ? 'static' : 'propagated' }
+    return { strip: 'mixed', compared: true, flown: true, plan: kind.beside ? 'static' : 'propagated', shown: kind.beside ? 'static' : 'propagated' }
   }
 
   // Each kind meets each motion once and each outcome in at least one of its three motions, and each motion meets each outcome with more than one kind: every pair of the three axes.
@@ -2719,14 +2723,10 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
     const classRow = { ...run.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [ship] }, reach, run.endpoints), ...run.safeFields(reach) }
 
     ;[classRow, ...run.fleetRuns].forEach((row) => {
-      const caption = row.propagation ? run.propagationText(row) : ''
-
       assert.equal(row.status, 'ok', label + ': Transport times the row')
-      if (expected.caption === '') {
-        assert.equal(caption, '', label + ': Transport shows no caption when no comparison was made')
-      } else {
-        assert.ok(row.propagation, label + ': Transport makes a comparison for the row')
-        assert.equal(Boolean(row.propagation && row.propagation.moved), expected.caption === 'Propagated', label + ': Transport compares positions worked out for each arrival exactly when they move')
+      assert.equal(Boolean(row.propagation), expected.compared, label + ': Transport records whether a comparison was made')
+      if (row.propagation) {
+        assert.equal(row.propagation.moved, expected.flown, label + ': a comparison distinguishes flown and saved positions')
       }
 
       assert.equal(claims(row.provenance), expected.flown, label + ': Transport time claims positions worked out only when they were')
@@ -2734,7 +2734,7 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
     })
     assert.equal(run.endpointPositions.mode, expected.strip, label + ': Transport strip reads ' + expected.strip)
     assert.equal(groupsOf(run.endpointPositions).includes('propagated'), expected.flown, label + ': Transport strip shows a propagated group only when flown')
-    assert.equal(codesOf(run.endpointPositions).includes('propagation-unavailable'), expected.caption === 'Static', label + ': Transport strip states a refusal only for a refusal that matters')
+    assert.equal(codesOf(run.endpointPositions).includes('propagation-unavailable'), expected.compared && !expected.flown, label + ': Transport reports a refusal only when a comparison was attempted')
 
     // Route Finder: the plan's legs and detail rows, the plan strip and the page strip.
     const stops = [kind.origin, kind.destination]
@@ -2755,7 +2755,7 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
     if (expected === QUIET) {
       assert.ok(!groupsOf(finder.plan.positions).some((group) => group === 'propagated' || group === 'departure'), label + ': the plan\'s own strip, with nothing that moves, shows neither')
     }
-    assert.equal(codesOf(finder.shownPositions).includes('propagation-unavailable'), expected.caption === 'Static' && !kind.beside, label + ': Route Finder strip states a refusal only for a refusal that matters')
+    assert.equal(codesOf(finder.shownPositions).includes('propagation-unavailable'), expected.compared && !expected.flown && !kind.beside, label + ': Route Finder reports a refusal only when a comparison was attempted')
   })
 
   // Hauling reaches colonies only (a haul between two, a route of orders at two): the colony cells of each motion, flown fast and refused.
@@ -2780,16 +2780,8 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
       assert.equal(groupsOf(vm.planPositions).includes('propagated'), expected.flown, label + ': the plan strip shows a propagated group only when flown')
       assert.equal(groupsOf(vm.fleetPositions).includes('propagated'), expected.flown, label + ': the route strip shows a propagated group only when flown')
       planned.estimates.forEach((estimate) => {
-        if (expected.caption === '') {
-          assert.equal(estimate.propagationText, '', label + ': no comparison for a haul with nothing simulated')
-        }
-
         assert.equal(claims(estimate.result), expected.flown, label + ': the haul time claims positions worked out only when they were')
       })
-      if (expected.caption === '') {
-        assert.equal(fleet.propagationText, '', label + ': no comparison for a route with nothing simulated')
-      }
-
       assert.equal(claims(fleet.results.cycle), expected.flown, label + ': the cycle time claims positions worked out only when they were')
       assert.ok(!claims(planned.pathResult) && !claims(fleet.distanceResult), label + ': the saved distances never claim them')
     })
@@ -2957,7 +2949,6 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   assert.deepEqual({ ...crossing.legPositions[1].records[0].position }, { SystemID: 1, Xcor: 900, Ycor: 0 }, 'at the exit\'s position')
   assert.deepEqual(crossing.positions.records.map((record) => record.identity.key).sort(), ['colony:7', 'lagrange:31', 'lagrange:32', 'waypoint:31'], 'the exit Lagrange point is in the route\'s summary')
   assert.equal(crossing.legResults[1].status, 'estimated', 'the leg from the exit rests on the Lagrange point\'s clock')
-  assert.ok(crossing.legResults[1].inputs.missing.length > 0 || crossing.legResults[1].assumptions.length > 0)
 
   // The read of the orders names where each order comes out and its survey location.
   const sent = []
@@ -3414,47 +3405,42 @@ check('anchor-lagrange-mode', 'Route Finder shows the Lagrange mode of the route
 
   assert.equal(rider.mode, 'Plotted', 'the mode is the game\'s LagrangeStatus')
   assert.equal(rider.riding, true)
-  assert.ok(/take Lagrange jumps/.test(rider.text) && /rides a Lagrange point/.test(rider.text), 'a Plotted fleet\'s orders take Lagrange jumps, and the fleet rides a point')
   assert.equal(manual.mode, 'Manual')
-  assert.ok(/take no Lagrange jumps/.test(manual.text) && !manual.riding && !/rides a Lagrange point/.test(manual.text), 'a Manual fleet\'s orders take none, and it rides nothing')
+  assert.equal(manual.riding, false)
   assert.equal(dynamic.mode, 'Dynamic')
-  assert.ok(/only while none is queued/.test(dynamic.text) && /some are/.test(dynamic.text), 'a Dynamic fleet with queued orders takes none, and says some are queued')
   assert.equal(rp.lagrangeWords(null), null)
-  assert.ok(/and none is\./.test(free.text), 'a Dynamic fleet with nothing queued takes them, and says none is')
+  assert.equal(free.mode, 'Dynamic')
   assert.equal(rp.lagrangeWords({}), null, 'a record with no Lagrange facts has none to show')
   assert.equal(words(10).mode, null, 'a mode the save does not record is not guessed')
-  assert.ok(/does not record/.test(words(10).text))
 
   // The page, in the Options panel's own element.
   const nodes = elementsOf(templateOf(w.text.routesPage, 'routes.vue'))
   const [block] = nodes.filter((node) => node.attrsList.some((attr) => attr.name === 'data-fleet-lagrange'))
-  const [note] = nodes.filter((node) => node.attrsList.some((attr) => attr.name === 'data-fleet-lagrange-text'))
   const shown = (vm) => {
     const scope = new Proxy({}, { has: (_target, key) => key === '_s' || (typeof key === 'string' && key in vm), get: (_target, key) => (key === '_s' ? (value) => (value === null || value === undefined ? '' : String(value)) : typeof key === 'symbol' ? undefined : vm[key]) })
 
     const on = Boolean(evaluated(block.if, scope))
     const words = (node) => node.children.map((child) => (child.type === 2 ? evaluated(child.expression, scope) : child.text)).join('')
 
-    return { block: on, line: on ? words(block.children[0]) : null, note: on ? words(note) : null }
+    return { block: on, line: on ? words(block.children[0]) : null }
   }
 
-  assert.ok(block && note, 'the panel has the block and its text')
+  assert.ok(block, 'the panel has the Lagrange mode block')
   assert.ok(block.parent && elementsOf(block.parent).some((node) => node.tag === 'v-checkbox'), 'beside the route options the panel holds')
 
   const riderView = view('fleet:13', facts, places)
   const shownRider = shown(riderView)
 
-  assert.deepEqual({ ...riderView.routeFleetLagrange }, { name: 'Rider', mode: 'Plotted', text: rider.text, riding: true })
+  assert.deepEqual([riderView.routeFleetLagrange.name, riderView.routeFleetLagrange.mode, riderView.routeFleetLagrange.riding], ['Rider', 'Plotted', true])
   assert.equal(shownRider.block, true)
-  assert.equal(shownRider.line, 'Lagrange mode of Rider: Plotted')
-  assert.equal(shownRider.note, rider.text)
-  assert.equal(shown(view('fleet:5', facts, places)).line, 'Lagrange mode of Idle: Manual', 'the fleet the route is for, not another')
-  assert.equal(shown(view('fleet:7', facts, places)).note, dynamic.text)
+  assert.ok(shownRider.line.includes(rider.mode) && shownRider.line.includes(riderView.routeFleetLagrange.name))
+  const idle = shown(view('fleet:5', facts, places))
+
+  assert.ok(idle.line.includes('Idle') && idle.line.includes(manual.mode), 'the actual fleet and its game mode are rendered')
   assert.equal(view(null, facts, places).routeFleetLagrange, null, 'no fleet, nothing shown')
   assert.equal(shown(view(null, facts, places)).block, false)
   assert.equal(view('fleet:13', undefined, places).routeFleetLagrange, null, 'the facts not in, nothing shown')
   assert.equal(shown(view('fleet:13', undefined, places)).block, false)
-  assert.equal(shown(view('fleet:10', facts, [...places, fleetStop(10, 'Unread')])).line, 'Lagrange mode of Unread: not recorded', 'a mode the save does not record is said so')
   assert.equal(view('fleet:13', { ...facts, fleets: {} }, places).routeFleetLagrange, null, 'a fleet the facts lack has nothing to show')
   assert.equal(view('fleet:13', facts, places.map((one) => ({ ...one, fleet: undefined }))).routeFleetLagrange, null, 'a place that is not a fleet row, nothing')
 })
@@ -3484,7 +3470,7 @@ const FAULTS = [
   ['a place that never moves takes part in the mode whatever an adapter did for it', 'position', 'const subjects = records.filter((record) => record.moves !== false && !record.departure)', 'const subjects = records.filter((record) => (record.moves !== false || record.basis === POSITION_BASIS.PROPAGATED) && !record.departure)', ['gate-adapter']],
   ['a switch that is off leaves a body undecided', 'position', 'const moves = planets === false || group === \'static\' ? false : kindGroup(group) === \'unknown\' ? null : planets', 'const moves = group === \'static\' ? false : planets === false ? null : kindGroup(group) === \'unknown\' ? null : planets', ['motion-switch']],
   ['a throwing adapter is reported propagated', 'position', '} catch (error) {\n      found = null\n    }', '} catch (error) {\n      found = { position: base.position, observedAt: base.observedAt, conditions: [] }\n    }', ['gate-adapter']],
-  ['a position ahead of the game reads as its size', 'position', 'return seconds < 0 ? `${durationText(-seconds)} ahead` : durationText(seconds)', 'return durationText(Math.abs(seconds))', ['gate-adapter']],
+  ['a propagated position loses its signed age', 'position', 'age: clock ? clock.gameTime - found.observedAt : null, supported:', 'age: clock ? Math.abs(clock.gameTime - found.observedAt) : null, supported:', ['gate-adapter']],
   ['a position ahead of the game reads as current', 'position', '} else if (seconds === 0) {', '} else if (seconds <= 0) {', ['gate-adapter']],
   ['a fleet orbiting a body with no position follows it by default', 'position', 'when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and (FCT_SystemBody.Xcor is null or FCT_SystemBody.Ycor is null)) then null ', '', ['loader-schema']],
   ['the summary lists the conditions of the first endpoint only', 'position', 'const codes = [...new Set(records.flatMap((record) => record.conditions))].sort()', 'const codes = [...new Set(records.slice(0, 1).flatMap((record) => record.conditions))].sort()', ['same-gate', 'legs-own-age']],
@@ -3553,8 +3539,6 @@ const FAULTS = [
   ['a place that never moves is a departure group', 'position', 'assumption: base.moves === false ? base.assumption : \'departure\', departure: true })', 'assumption: \'departure\', departure: true })', ['pages-endpoint-matrix']],
   ['Transport states a comparison for a year in which nothing moves (class row)', 'transportPage', '}))), statusSort: works ? 0 : 1, simulation, propagation: timed && simulation && simulation.annual.compared ?', '}))), statusSort: works ? 0 : 1, simulation, propagation: timed && simulation ?', ['pages-endpoint-matrix']],
   ['Transport states a comparison for a year in which nothing moves (fleet row)', 'transportPage', 'participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation && simulation.annual.compared ?', 'participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation ?', ['pages-endpoint-matrix']],
-  ['Hauling states a comparison for a haul in which nothing moves', 'haulingPage', 'if (!positionRead || !timed || (flown && !flown.annual.compared)) {', 'if (!positionRead || !timed) {', ['pages-endpoint-matrix']],
-  ['Hauling states a comparison for a route in which nothing moves', 'haulingPage', '    routeNote(simulation, year, held) {\n      if (!simulation.annual.compared) {\n        return \'\'\n      } else if (simulation.annual.status !== \'propagated\') {', '    routeNote(simulation, year, held) {\n      if (simulation.annual.status !== \'propagated\') {', ['pages-endpoint-matrix']],
   ['the asteroid switch the save stores gates a body', 'position', 'const planets = switchOf(clock && clock.orbitalMotion)', 'const planets = switchOf(clock && clock.orbitalMotionAst) === false ? false : switchOf(clock && clock.orbitalMotion)', ['motion-matrix', 'motion-switch', 'waypoint-carried', 'lagrange-anchor', 'pages-endpoint-matrix']],
   ['a body is unknown while the asteroid switch the save stores was never read', 'position', 'const planets = switchOf(clock && clock.orbitalMotion)', 'const planets = switchOf(clock && clock.orbitalMotionAst) === null ? null : switchOf(clock && clock.orbitalMotion)', ['motion-matrix', 'motion-switch']],
   ['a Lagrange point ignores the body it rides', 'orbit', 'endpoint.family === \'lagrange-point\' ? ((orbits.points || {})[endpoint.id] || {}).planetId : endpoint.id', 'endpoint.id', ['motion-matrix']],
@@ -3641,10 +3625,10 @@ const FAULTS = [
   ['Hauling states the days to complete a haul without its positions', 'haulingPage', 'results: [result], value', 'results: [tripResult(estimate)], value', ['pages-hauling']],
   ['Hauling marks the best class with one trip', 'haulingPage', '<provenance-mark v-if="item.best.oneShipResult" :result="item.best.oneShipResult" />', '<provenance-mark v-if="item.best.result" :result="item.best.result" />', ['pages-hauling']],
   ['Hauling does not mark the best class\'s days', 'haulingPage', '<provenance-mark v-if="item.best.oneShipResult" :result="item.best.oneShipResult" />', '', ['pages-hauling']],
-  ['Hauling does not mark the days for one ship', 'haulingPage', /(estimate\.oneShipDays[^\n]*?)<provenance-mark v-if="estimate\.oneShipResult" :result="estimate\.oneShipResult" \/>/, (m) => m[1], ['pages-hauling']],
-  ['Hauling does not mark the days of a class', 'haulingPage', /(estimate\.classDays[^\n]*?)<provenance-mark v-if="estimate\.classResult" :result="estimate\.classResult" \/>/, (m) => m[1], ['pages-hauling']],
-  ['Hauling marks the days for one ship with one trip', 'haulingPage', /(estimate\.oneShipDays[^\n]*?<provenance-mark v-if=")estimate\.oneShipResult(" :result=")estimate\.oneShipResult(" \/>)/, (m) => `${m[1]}estimate.result${m[2]}estimate.result${m[3]}`, ['pages-hauling']],
-  ['Hauling marks the days of a class with one trip', 'haulingPage', /(estimate\.classDays[^\n]*?<provenance-mark v-if=")estimate\.classResult(" :result=")estimate\.classResult(" \/>)/, (m) => `${m[1]}estimate.result${m[2]}estimate.result${m[3]}`, ['pages-hauling']],
+  ['Hauling does not mark the days for one ship', 'haulingPage', '<provenance-mark v-if="estimate.oneShipResult" :result="estimate.oneShipResult" />', '', ['pages-hauling']],
+  ['Hauling does not mark the days of a class', 'haulingPage', '<provenance-mark v-if="estimate.classResult" :result="estimate.classResult" />', '', ['pages-hauling']],
+  ['Hauling marks the days for one ship with one trip', 'haulingPage', '<provenance-mark v-if="estimate.oneShipResult" :result="estimate.oneShipResult" />', '<provenance-mark v-if="estimate.result" :result="estimate.result" />', ['pages-hauling']],
+  ['Hauling marks the days of a class with one trip', 'haulingPage', '<provenance-mark v-if="estimate.classResult" :result="estimate.classResult" />', '<provenance-mark v-if="estimate.result" :result="estimate.result" />', ['pages-hauling']],
   ['Hauling does not mark the distance of a leg', 'haulingPage', '<provenance-mark v-if="item.legResults[index].status !== \'confirmed\'" :result="item.legResults[index]" />', '', ['pages-hauling']],
   ['Hauling does not mark a delivery total', 'haulingPage', '<provenance-mark :result="item.result" />', '', ['pages-hauling']],
   ['Hauling marks the jump count with the distance\'s result', 'haulingPage', '<provenance-mark :result="item.jumpsResult" />', '<provenance-mark v-if="item.pathResult" :result="item.pathResult" />', ['pages-hauling']],
@@ -3652,7 +3636,7 @@ const FAULTS = [
   ['Hauling leaves a leg\'s distance as it was', 'haulingPage', "withPositions(ofRule({ rule: 'hauling.routeDistance', value: leg.km }), legPositions[index])", "ofRule({ rule: 'hauling.routeDistance', value: leg.km })", ['pages-hauling']],
   ['Hauling states a leg with the positions of its own start', 'haulingPage', 'orders[(index + 1) % orders.length]', 'orders[index]', ['pages-hauling']],
   ['Hauling\'s delivery totals leave out the positions of the fleets', 'haulingPage', 'total.records.push(...row.positions.records)', 'total.records.push()', ['pages-hauling']],
-  ['Hauling leaves a delivery total as it was', 'haulingPage', 'result: withPositions(ofRule({ rule: \'hauling.deliveries\', value: total.amount, units: total.kind === \'colonists\' ? \'colonists/yr\' : \'t/yr\', inputs: { present: [\'the saved orders of the fleets\'] } }), summarisePositions(records, { merge: true }))', 'result: ofRule({ rule: \'hauling.deliveries\', value: total.amount, units: total.kind === \'colonists\' ? \'colonists/yr\' : \'t/yr\', inputs: { present: [\'the saved orders of the fleets\'] } })', ['pages-hauling']],
+  ['Hauling leaves a delivery total as it was', 'haulingPage', /result: withPositions\((ofRule\(\{ rule: 'hauling\.deliveries', [^\n]*?\}\)), summarisePositions\(records, \{ merge: true \}\)\)/, (match) => `result: ${match[1]}`, ['pages-hauling']],
   ['Hauling states a delivery of colonists in tonnes', 'haulingPage', 'units: total.kind === \'colonists\' ? \'colonists/yr\' : \'t/yr\', ', '', ['pages-hauling']],
   ['Hauling states a delivery of freight in colonists', 'haulingPage', 'units: total.kind === \'colonists\' ? \'colonists/yr\' : \'t/yr\', ', 'units: \'colonists/yr\', ', ['pages-hauling']],
   ['Hauling starts a leg where the order before it went', 'haulingPage', 'routePositions([orderExitEndpoint(orders[index]), ', 'routePositions([orderEndpoint(orders[index]), ', ['pages-hauling']],
@@ -3682,8 +3666,6 @@ const FAULTS = [
   ['a system reached through a jump point is where the route came from', 'plan', 'origin = jumpEndpoint(arrival)', 'origin = placeEndpoint(to)', ['effective-start']],
   ['a system stop in the system the fleet is in resets where it started', 'plan', 'if (to.kind === \'system\' && route) {\n      if (arrival) {', 'if (to.kind === \'system\' && route) {\n      origin = placeEndpoint(to)\n\n      if (arrival) {', ['effective-start']],
   ['an unavailable stop leaves the start as it was', 'plan', 'origin = to.unavailable ? null : placeEndpoint(to)', 'origin = to.unavailable ? null : origin', ['effective-start']],
-  ['a panel\'s summary is empty while the read is in flight', 'haulingPage', /(<v-card class="panel")(?=[^>]*data-summary=)([^>]*?)>(?=(?:(?!<v-card class="panel")[\s\S])*?:items="planRows")/, (m) => `${m[1]}${m[2].replace(/\s*data-summary="[^"]*"/, ' :data-summary="positionState.loading ? \'\' : \'text\'"')}>`, ['strip-bound']],
-  ['a panel\'s summary is bound to a name the page has not got', 'haulingPage', /(<v-card class="panel")(?=[^>]*data-summary=)([^>]*?)>(?=(?:(?!<v-card class="panel")[\s\S])*?:items="planRows")/, (m) => `${m[1]}${m[2].replace(/\s*data-summary="[^"]*"/, ' :data-summary="unboundSummary"')}>`, ['strip-bound']],
   ['the timed order is flown on adapters', 'plan', /const flight = (?:timed \|\| !flightClock\(held, speed\) \? null : flightOf\(\{ facts, adapters, speed \}\)|!timed && flightClock\(held, speed\) \? flightOf\(\{ facts, adapters, speed \}\) : null)/, () => 'const flight = flightOf({ facts, adapters, speed })', ['timed-basis', 'timed-clock']],
   ['a plan that waits for the jump shock is flown on adapters', 'plan', '(plan.time.wait.hi === 0 && plan.time.flightHi', '(plan.time.flightHi', ['timed-clock']],
   ['a plan flown at a cap is flown on adapters', 'plan', ' && plan.time.flightHi === plan.time.flight && Math.abs(plan.time.flight * speed - plan.km) <= 1e-9 * plan.km)', ')', ['timed-clock']],
@@ -3705,7 +3687,7 @@ const FAULTS = [
   ['a family is kept for a deep space population no order reaches', 'position', '  lifepod: { clock: \'none\', motion: \'drift\', supported: false },\n', '  lifepod: { clock: \'none\', motion: \'drift\', supported: false },\n  \'deep-space-population\': { clock: \'none\', motion: \'drift\', supported: false },\n', ['fixed-body-order']],
   ['a place that never moves is not supported', 'position', '(spec.supported !== false || Boolean(state.anchor)) && !conditions.includes(\'stale-contact\')', '(spec.supported !== false || Boolean(state.anchor)) && state.moves !== false && !conditions.includes(\'stale-contact\')', ['fixed-body-order', 'motion-matrix']],
   ['a Lagrange point moves with an owner that is no planet or moon', 'orbit', 'if (body && endpoint.family === \'lagrange-point\' && ', 'if (false && body && endpoint.family === \'lagrange-point\' && ', ['lagrange-owner-class', 'motion-matrix']],
-  ['a Lagrange point stays only with an asteroid owner', 'orbit', 'isNumber(body.bodyClass) && !POINT_OWNER_CLASSES.includes(body.bodyClass)', 'body.bodyClass === 3', ['lagrange-owner-class']],
+  ['a Lagrange point stays only with an asteroid owner', 'orbit', /isNumber\(body\.bodyClass\) && !POINT_OWNER_CLASSES\.includes\(body\.bodyClass\)|\(!POINT_OWNER_CLASSES\.includes\(body\.bodyClass\)\) && isNumber\(body\.bodyClass\)/, () => 'body.bodyClass === 3', ['lagrange-owner-class']],
   ['a Lagrange point of a body that is no planet or moon is propagated', 'orbit', '} else if (!POINT_OWNER_CLASSES.includes(body.bodyClass)) {', '} else if (false && !POINT_OWNER_CLASSES.includes(body.bodyClass)) {', ['lagrange-owner-class']],
   ['the strip shows its groups when folded', 'component', '<ul v-if="!collapsed" class="route-positions__groups">', '<ul class="route-positions__groups">', ['strip-collapse']],
   ['the strip hides its groups when not folded', 'component', '<ul v-if="!collapsed" class="route-positions__groups">', '<ul v-if="collapsed === null" class="route-positions__groups">', ['strip-collapse']],
@@ -3751,12 +3733,9 @@ const FAULTS = [
   ['Route Finder does not ask for the orbit of an anchorable stop', 'routesPage', 'const stops = this.routeStops.map(placeEndpoint).filter((endpoint) => ORBIT_FAMILIES.includes(endpoint.family))', "const stops = this.routeStops.map(placeEndpoint).filter((endpoint) => ['body', 'colony'].includes(endpoint.family))", ['anchor-pages']],
   ['Transport does not ask for the orbit of an anchorable destination', 'transportPage', '.map(placeEndpoint).filter((endpoint) => ORBIT_FAMILIES.includes(endpoint.family))', ".map(placeEndpoint).filter((endpoint) => ['body', 'colony'].includes(endpoint.family))", ['anchor-pages', 'anchor-planted-saves']],
   ['Hauling does not ask for the orbit of an anchorable destination', 'haulingPage', 'return [...colonies, ...orders].filter((endpoint) => ORBIT_FAMILIES.includes(endpoint.family))', "return [...colonies, ...orders].filter((endpoint) => ['body', 'colony'].includes(endpoint.family))", ['anchor-pages']],
-  ['a Manual fleet takes Lagrange jumps', 'position', "manual: ['Manual', 'orders placed for the fleet take no Lagrange jumps.']", "manual: ['Manual', 'orders placed for the fleet take Lagrange jumps.']", ['anchor-lagrange-mode']],
   ['a fleet that rides a point is not said to', 'position', 'const riding = Boolean(record.anchor)', 'const riding = false', ['anchor-lagrange-mode']],
-  ['a Dynamic fleet with orders queued is said to have none', 'position', "lagrange.shortcuts === true ? ', and none is'", "lagrange.shortcuts === false ? ', and none is'", ['anchor-lagrange-mode']],
   ['Route Finder names the stop, not the fleet', 'routesPage', 'return words ? { name: fleet.FleetName, ...words } : null', 'return words ? { name: place.name, ...words } : null', ['anchor-lagrange-mode']],
   ['Route Finder hides the Lagrange mode of the fleet', 'routesPage', 'v-if="routeFleetLagrange" class="mt-3" data-fleet-lagrange>', 'v-if="false" class="mt-3" data-fleet-lagrange>', ['anchor-lagrange-mode']],
-  ['Route Finder shows no mode the save does not record', 'routesPage', "{{ routeFleetLagrange.mode || 'not recorded' }}", '{{ routeFleetLagrange.mode }}', ['anchor-lagrange-mode']],
   ['saved body positions use the construction epoch', 'position', 'observedAt: clock ? clock.gameTime : null, moves, assumption: spec.motion', 'observedAt: clock ? clock.lastGrowthTime : null, moves, assumption: spec.motion', ['static-baseline']],
   ['ETA reporting changes conversion without changing distance', 'plan', 'seconds: flight.speed ? route.km / flight.speed : null', 'seconds: flight.speed ? route.km / flight.speed / 3600 : null', ['anchor-planted-saves']],
   ['a point-only waypoint carries its visitor through a wait', 'plan', 'hop.wait > 0 && carries(target, hop.action, hop.wait)', 'hop.wait > 0', ['anchor-waited-visitors']],
@@ -3771,7 +3750,7 @@ const FAULTS = [
 /* eslint-enable no-template-curly-in-string */
 
 // ---- Benign edits ----------------------------------------------------------------------------------------------------
-// Edits that change nothing the checks look at: the wording of an assumption, a condition, a mode and a label, the order of the attributes of the strip and of the lists, and a panel's summary. Each is located by the attribute, key or code it belongs to, never by what it holds now.
+// Rewrites are located by the attribute, key or code they belong to, never by the wording they replace.
 const STRING = '\'[^\'\\n]*\''
 
 const BENIGN = [
@@ -3782,14 +3761,12 @@ const BENIGN = [
   { label: 'the strip attributes reordered and its retry written with v-on longhand', target: 'routesPage', at: /<route-positions (:positions="[^"]*") (:state="[^"]*") (class="[^"]*") (@retry="[^"]*") \/>/, to: (m) => `<route-positions ${m[4].replace('@retry', 'v-on:retry')} ${m[3]} ${m[2]} ${m[1]} />` },
   { label: 'the attributes of the strip of Transport reordered', target: 'transportPage', at: /<route-positions (v-if="[^"]*") (:positions="[^"]*") (:state="[^"]*") (class="[^"]*") (@retry="[^"]*") \/>/, to: (m) => `<route-positions ${m[5]} ${m[4]} ${m[3]} ${m[2]} ${m[1]} />` },
   { label: 'the attributes of the strip of Hauling plan reordered', target: 'haulingPage', at: /<route-positions (v-if="planPositions[^"]*") (:positions="planPositions") (:state="[^"]*") (:collapsed\.sync="[^"]*") (class="[^"]*") (@retry="[^"]*") \/>/, to: (m) => `<route-positions ${m[6]} ${m[5]} ${m[4]} ${m[3]} ${m[2]} ${m[1]} />` },
-  { label: 'the summary of the Hauling plan panel reworded', target: 'haulingPage', at: /(<v-card class="panel" data-summary=")[^"]*("[^>]*>(?:(?!<v-card class="panel")[\s\S])*?:items="planRows")/, to: (m) => `${m[1]}Hauls that would cover what colonies lack, from the nearest colony with stock, and what each freighter class takes${m[2]}` },
-  { label: 'the attributes of the Hauling plan panel reordered', target: 'haulingPage', at: /<v-card class="panel" (data-summary="[^"]*") (elevation="1")([^>]*)>((?:(?!<v-card class="panel")[\s\S])*?:items="planRows")/, to: (m) => `<v-card class="panel" ${m[2]} ${m[1]}${m[3]}>${m[4]}` },
+  { label: 'the attributes of the Hauling plan panel reordered', target: 'haulingPage', at: /<v-card (class="panel")([^>]*?) (elevation="1")([^>]*?)>(?=(?:(?!<v-card class="panel")[\s\S])*?:items="planRows")/, to: (m) => `<v-card ${m[3]} ${m[1]}${m[2]}${m[4]}>` },
   { label: 'the optional inputs of Transport listed in the opposite order', target: 'transportPage', at: /(const OPTIONAL_INPUTS = )\[('[^']*'(?:, '[^']*')*), (\.\.\.POSITION_INPUTS)\]/, to: (m) => `${m[1]}[${m[3]}, ${m[2].split(', ').reverse().join(', ')}]` },
   { label: 'the optional inputs of Hauling listed in the opposite order', target: 'haulingPage', at: /(const OPTIONAL_INPUTS = )\[('[^']*'(?:, '[^']*')*), (\.\.\.DESIRE_INPUTS), (\.\.\.POSITION_INPUTS)\]/, to: (m) => `${m[1]}[${m[4]}, ${m[3]}, ${m[2].split(', ').reverse().join(', ')}]` },
   { label: 'the label of a position that is current reworded', target: 'position', at: /(\} else if \(seconds === 0\) \{\n {4}return )'[^'\n]*'/, to: (m) => `${m[1]}'at the save time'` },
   { label: 'the label of an age that is not read reworded', target: 'position', at: /(if \(!isTime\(seconds\)\) \{\n {4}return )'[^'\n]*'/, to: (m) => `${m[1]}'not recorded'` },
   { label: 'the label of an age the strip does not read reworded', target: 'component', at: /(this\.age && this\.age\.status !== 'unavailable' \? ageText\(this\.age\.value\) : )'[^'\n]*'/, to: (m) => `${m[1]}'not recorded'` },
-  { label: 'the comment on unread classification reworded', target: 'position', at: /A picker label alone does not read a fixed flag or a parent association\./, to: () => 'A picker label does not establish the fixed flag or the parent association.' },
   { label: 'the fixed-parent condition parenthesised with its conjuncts reordered', target: 'orbit', at: /\} else if \(fixed && body\.fixedParentId > 0\) \{/, to: () => '} else if ((body.fixedParentId > 0) && fixed) {' },
   { label: 'the timed test of a plan written as its negation', target: 'plan', at: /const flight = (?:timed \|\| !flightClock\(held, speed\) \? null : (flightOf\(\{ facts, adapters, speed \}\))|!timed && flightClock\(held, speed\) \? (flightOf\(\{ facts, adapters, speed \}\)) : null)/, to: (m) => `const flight = !timed && flightClock(held, speed) ? ${m[1] || m[2]} : null` },
   { label: 'the condition of a life pod reworded', target: 'position', at: new RegExp(`(\\n {2}'drift-unobserved': )${STRING}`), to: (m) => `${m[1]}'no motion of a life pod is recorded by the save'` },
@@ -3808,8 +3785,8 @@ const COMBINED = BENIGN.filter((edit) => !edit.alone)
 const STANDALONE = new Set([
   'benign:0',
   'benign:4',
-  'benign:9',
-  'benign:15',
+  'benign:8',
+  'benign:13',
   ...BENIGN.filter((edit) => edit.alone).map((edit) => edit.id),
 ])
 

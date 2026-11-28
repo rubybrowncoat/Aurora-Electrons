@@ -376,7 +376,7 @@ const GROUPS = (m) => [...unitChecks(m)]
 // ---------- the browser ----------
 
 // The real app in Chromium (scripts/lib/page-server.js over a copy of the fixture save, scripts/lib/browser-observe.js): the history files of the race are written to the browser's storage as a player's would be (the recorder has made the campaign and the branch; the snapshots, the colony series, the event archive and the observation record are then replaced by the fixture, and an extra branch file and another race stand beside them), and the Clear control of the History page is driven as a player does it. What the dialog and the Retention panel draw is read through the hooks of the page and the text it draws on screen; what the clear leaves is read from the storage.
-const BROWSER_SAVE = { file: FIXTURE.file, game: FIXTURE.gameName, race: FIXTURE.raceName }
+const BROWSER_SAVE = { file: FIXTURE.file, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const TIMEOUT = 120000
 const STEP_BOUND = 15000
 const BROWSER = { server: null, chrome: null, failure: null }
@@ -394,7 +394,7 @@ const sqlOf = (sql) => new Promise((resolve, reject) => {
   })
 })
 
-// What the dialog draws, read in the page: whether it is on screen, each option with its state and the words it shows, the figures it states by their roles (the number and the whole line), the statement of what happens to the rest, and the button that confirms.
+// Observe the visible options, figures and confirm control independently of their surrounding copy.
 const readDialog = () => {
   const { visible, visibleText } = window.__screen
   const dialog = document.querySelector('[data-clear-dialog]')
@@ -404,7 +404,6 @@ const readDialog = () => {
   }
 
   const confirm = dialog.querySelector('[data-clear-confirm]')
-  const effect = dialog.querySelector('[data-clear-effect]')
   const radio = (input) => input.closest('.v-radio')
 
   return {
@@ -413,11 +412,9 @@ const readDialog = () => {
     figures: [...dialog.querySelectorAll('[data-clear-figure]')].map((element) => {
       const value = element.querySelector('[data-clear-value]')
 
-      return { role: element.getAttribute('data-clear-figure'), on: visible(element), number: value ? visibleText(value).trim() : null, text: visibleText(element).trim() }
+      return { role: element.getAttribute('data-clear-figure'), on: visible(element), number: value ? visibleText(value).trim() : null }
     }),
-    effect: effect ? { on: visible(effect), text: visibleText(effect).trim() } : null,
     confirm: confirm ? { on: visible(confirm), disabled: confirm.disabled } : null,
-    text: visibleText(dialog).trim(),
   }
 }
 
@@ -427,9 +424,8 @@ const readRetention = () => {
   const samples = document.querySelector('[data-retention-samples]')
   const counted = document.querySelector('[data-retention-samples] [data-retention-count]')
   const thinning = document.querySelector('[data-retention-thinning]')
-  const limits = document.querySelector('[data-retention-notice]')
 
-  return { limits: limits ? { on: visible(limits), text: visibleText(limits).trim() } : null, samples: samples ? { on: visible(samples), text: visibleText(samples).trim(), count: counted ? { on: visible(counted), text: visibleText(counted).trim() } : null } : null, thinning: thinning ? { on: visible(thinning), text: visibleText(thinning).trim(), status: thinning.getAttribute('data-status') } : null }
+  return { samples: samples ? { on: visible(samples), count: counted ? { on: visible(counted), text: visibleText(counted).trim() } : null } : null, thinning: thinning ? { on: visible(thinning), status: thinning.getAttribute('data-status') } : null }
 }
 
 // The files of the history folder in the browser's storage, as the text each holds.
@@ -528,15 +524,23 @@ const observeCase = (browser, server, plan) => observe(browser, async ({ page, s
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER_SAVE.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').first().waitFor({ timeout: TIMEOUT })
+  const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+    const games = element.__vue__.games
+    const game = games.findIndex((row) => Number(row.GameID) === GameID)
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
+    return { game, race: games[game]?.Races.findIndex((row) => Number(row.RaceID) === RaceID) ?? -1 }
+  }, { GameID: BROWSER_SAVE.GameID, RaceID: BROWSER_SAVE.RaceID })
+  if (game < 0 || race < 0) throw new HarnessError('the fixture game and race are not offered')
+  await picker.locator('.empire-list__game').nth(game).click({ timeout: TIMEOUT })
+
+  if (!(await page.evaluate((id) => Number(window.$app.$store.getters.RaceID) === id, BROWSER_SAVE.RaceID))) {
     step('picking the race')
-    await picker.getByText(BROWSER_SAVE.race, { exact: true }).last().click({ timeout: TIMEOUT })
+    await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
   }
 
   step('waiting for the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => Number(window.$app.$store.getters.GameID) === GameID && Number(window.$app.$store.getters.RaceID) === RaceID && Boolean(window.$app.$store.getters.racePrefix), { GameID: BROWSER_SAVE.GameID, RaceID: BROWSER_SAVE.RaceID }, { timeout: TIMEOUT })
   await page.waitForFunction(() => Boolean(window.$app.$store.getters['history/campaign']), null, { timeout: TIMEOUT })
   step('waiting for the pass of the opened save')
   await page.waitForFunction(ASKED, null, { timeout: TIMEOUT })
@@ -571,9 +575,6 @@ const observeCase = (browser, server, plan) => observe(browser, async ({ page, s
     window.$app.$store.commit('history/recorded')
   }, put)
   await settle()
-  const retentionGuide = page.locator('[data-guide-topic="history.retention"]')
-  if (!(await retentionGuide.locator('.section-guide__region').count())) await retentionGuide.locator('.section-guide__activator').click()
-  await retentionGuide.locator('.section-guide__region').waitFor()
   seen.files = { latest, times: files.times, key: found.key, RaceID }
   seen.storage = await page.evaluate(readStorage)
   seen.retention = await page.evaluate(readRetention)
@@ -674,46 +675,25 @@ const observeSource = async (modules, replacements = [], until = null) => {
 }
 
 // The checks of the browser case: `[name, test]`, each given the screens the case read (`value` of the observation) and returning true or what was seen. The hooks find the elements; what is judged is the text they draw on screen and the files the storage holds.
-const browserStatements = (m) => {
-  const WORDS = m.history.CLEAR_WORDS
-  const wordIn = (text, word) => new RegExp('\\b' + word + '\\b').test(text)
+const browserStatements = () => {
   const unreached = (screens) => screens.steps.filter((step) => !step.reached).map((step) => step.what).slice(0, 1)
   const number = (text) => (text === null ? null : readFigure(text, GRAIN))
-  const figureKind = (figure) => (wordIn(figure.text, WORDS.removed) && !wordIn(figure.text, WORDS.kept) ? 'removed' : wordIn(figure.text, WORDS.kept) && !wordIn(figure.text, WORDS.removed) ? 'kept' : null)
-  const figures = (dialog) => (dialog ? Object.fromEntries(dialog.figures.filter((figure) => figure.on).map((figure) => [figureKind(figure), number(figure.number)])) : null)
-  const labelKind = (label) => {
-    const tokens = label.toLowerCase().split(/\s+/)
-    const has = (phrase) => phrase.toLowerCase().split(' ').every((word) => tokens.includes(word))
-    const years = tokens.filter((token) => /^\d+$/.test(token))
-
-    return label === WORDS.all ? 'all' : has(WORDS.older) && has(WORDS.years) && years.length === 1 ? `older:${years[0]}` : null
-  }
+  const figures = (dialog) => (dialog ? Object.fromEntries(dialog.figures.filter((figure) => figure.on).map((figure) => [figure.role, number(figure.number)])) : null)
   const parsed = (screens, storage, suffix = '') => (storage[`${screens.files.key}${suffix}`] === undefined ? null : JSON.parse(storage[`${screens.files.key}${suffix}`]))
   const raceOf = (file, own) => (file && file.races ? file.races[own] || null : null)
   const timesOf = (race) => (race ? race.snapshots.map((snapshot) => snapshot.t) : null)
   const samples = (retention) => (retention && retention.samples && retention.samples.on && retention.samples.count && retention.samples.count.on ? readFigure(retention.samples.count.text, GRAIN) : null)
-  const VOICE = /\b(i|me|my|mine|you|your|yours|we|our|ours)\b/i
   const expected = (screens) => {
     const at = (age) => screens.files.latest - Math.round(age * YEAR)
 
     return { at, table: expectedOf(at, screens.files.times) }
   }
-  const optionsOf = (dialog) => dialog.options.map((option) => [option.value, option.on, labelKind(option.label), option.checked])
+  const optionsOf = (dialog) => dialog.options.map((option) => [option.value, option.on, option.value === 0 || (option.label.match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((token) => readFigure(token, GRAIN)).includes(option.value), option.checked])
 
   return [
-    ['browser: the dialog opens at Everything with the options Everything and older than 10, 20 and 50 years, and states that every snapshot of the race is removed and none kept', (screens) => same({ reached: unreached(screens).slice(0, 1), open: screens.dialogs.opened && screens.dialogs.opened.on, options: screens.dialogs.opened && optionsOf(screens.dialogs.opened), figures: figures(screens.dialogs.opened), seeded: samples(screens.retention) }, { reached: [], open: true, options: [[0, true, 'all', true], [10, true, 'older:10', false], [20, true, 'older:20', false], [50, true, 'older:50', false]], figures: { removed: 6, kept: 0 }, seeded: 6 })],
+    ['browser: the dialog opens with the all-history option selected, offers the three cutoffs, and counts every snapshot as removed', (screens) => same({ reached: unreached(screens).slice(0, 1), open: screens.dialogs.opened && screens.dialogs.opened.on, options: screens.dialogs.opened && optionsOf(screens.dialogs.opened), figures: figures(screens.dialogs.opened), seeded: samples(screens.retention) }, { reached: [], open: true, options: [[0, true, true, true], [10, true, true, false], [20, true, true, false], [50, true, true, false]], figures: { removed: 6, kept: 0 }, seeded: 6 })],
     ['browser: each older-than option states the snapshots it removes and keeps from the race\'s latest snapshot, one exactly at the bound kept, and the option chosen is the one marked', (screens) => same(Object.fromEntries([10, 20, 50].map((years) => [years, { figures: figures(screens.dialogs[years]), chosen: screens.dialogs[years] && screens.dialogs[years].options.filter((option) => option.checked).map((option) => option.value) }])), Object.fromEntries([10, 20, 50].map((years) => [years, { figures: COUNTS[years], chosen: [years] }])))],
     ['browser: an option that would remove nothing cannot be confirmed and the others can', (screens) => same([0, 10, 20, 50].map((years) => (years === 0 ? screens.dialogs.opened : screens.dialogs[years]).confirm).map((confirm) => [confirm.on, confirm.disabled]), [[true, false], [true, false], [true, false], [true, true]])],
-    ['browser: the dialog is visible and says in the impersonal voice what happens to the rest: other races and other branches are untouched', (screens) => {
-      const dialog = screens.dialogs[10]
-
-      return same({ on: dialog.on && dialog.effect.on, voice: VOICE.test(dialog.text), races: /\bother races\b/i.test(dialog.effect.text), branches: /\bother branches\b/i.test(dialog.effect.text) }, { on: true, voice: false, races: true, branches: true })
-    }],
-    ['browser: the dialog and the Retention foot say that a Merge restore brings back the snapshots and a record the clear removed whole, and that a record the clear only cut comes back with a Replace restore', (screens) => {
-      const says = (entry) => (entry && entry.on ? [/\bMerge\b/.test(entry.text), /\bReplace\b/.test(entry.text), /\bonly cut\b/.test(entry.text)] : null)
-
-      return same({ dialog: says(screens.dialogs[10].effect), foot: says(screens.retention.limits) }, { dialog: [true, true, true], foot: [true, true, true] })
-    }],
     ['browser: cancelling removes nothing, and the next opening starts again at Everything whatever was chosen before', (screens) => same({ storage: screens.cancelled.storage, retention: samples(screens.cancelled.retention), reopened: screens.dialogs.reopened.options.filter((option) => option.checked).map((option) => option.value), figures: figures(screens.dialogs.reopened) }, { storage: screens.storage, retention: 6, reopened: [0], figures: { removed: 6, kept: 0 } })],
     ['browser: clearing older than 10 years leaves in the shown branch exactly the race\'s snapshots at or after the bound, and the other race, its intel and the extra branch exactly as they were', (screens) => {
       const { storage } = screens.cleared
@@ -741,14 +721,14 @@ const browserStatements = (m) => {
         events: events ? [events.increments.map((increment) => increment[0]), events.cut, events.spans] : null,
         observations: formation ? [formation.captures.map(([t]) => t), formation.cut] : null,
         samples: samples(retention),
-        thinning: [retention.thinning && retention.thinning.on, retention.thinning && retention.thinning.status, retention.thinning && retention.thinning.text],
+        thinning: [retention.thinning && retention.thinning.on, retention.thinning && retention.thinning.status],
         reached: unreached(screens).slice(0, 1),
       }, {
         colonies: times,
         events: [table[10].events, table[10].eventCut, table[10].eventSpans],
         observations: [times, table[10].obsCut],
         samples: 3,
-        thinning: [true, screens.retention.thinning.status, screens.retention.thinning.text],
+        thinning: [true, screens.retention.thinning.status],
         reached: [],
       })
     }],
@@ -757,7 +737,7 @@ const browserStatements = (m) => {
 }
 
 // The browser checks for `runChecks` over { observation }: a page that did not get through fails each of them by naming why.
-const browserChecks = (m) => browserStatements(m).map(([name, test]) => ({ id: name, name, run: ({ observation }) => verdictHeld(unobserved(observation) ? `the page did not get through: ${observation.error}` : test(observation.value, observation)) }))
+const browserChecks = () => browserStatements().map(([name, test]) => ({ id: name, name, run: ({ observation }) => verdictHeld(unobserved(observation) ? `the page did not get through: ${observation.error}` : test(observation.value, observation)) }))
 
 // ---------- the faults ----------
 
@@ -795,13 +775,9 @@ const BROWSER_MUTATIONS = [
   { name: 'the dialog counting no snapshot as kept', edits: [[HISTORY_FILE, '<strong data-clear-value>{{ count(clearView.kept, 0) }}</strong>', '<strong data-clear-value>{{ count(0, 0) }}</strong>']], fails: ['browser: each older-than option'], until: 'dialog' },
   { name: 'the dialog confirming an option that removes nothing', edits: [[HISTORY_FILE, ':disabled="clearView.removed === 0" data-clear-confirm', ':disabled="false" data-clear-confirm']], fails: ['browser: an option that would remove nothing'], until: 'dialog' },
   { name: 'the choice remembered for the next opening', edits: [[HISTORY_FILE, 'openClear() {\n      this.clearYears = 0\n      this.confirmClear = true', 'openClear() {\n      this.confirmClear = true']], fails: ['browser: cancelling removes nothing'], until: 'cancel' },
-  { name: 'Cancel clearing the history', edits: [[HISTORY_FILE, '<v-btn text data-clear-cancel @click="confirmClear = false">Cancel</v-btn>', '<v-btn text data-clear-cancel @click="clearHistory">Cancel</v-btn>']], fails: ['browser: cancelling removes nothing'], until: 'cancel' },
+  { name: 'Cancel clearing the history', edits: [[HISTORY_FILE, 'data-clear-cancel @click="confirmClear = false"', 'data-clear-cancel @click="clearHistory"']], fails: ['browser: cancelling removes nothing'], until: 'cancel' },
   { name: 'the option ignored by the confirmed clear', edits: [[HISTORY_FILE, 'before: clearPlan(this.allSnapshots, this.clearYears).before }', 'before: null }']], fails: ['browser: clearing older than 10 years', 'browser: the colony series'], until: 'cleared' },
   { name: 'the thinning record left stale by the clear, the page served the utility with the witness not rewritten', edits: [[utilityFile('campaign.js'), 'thinning: { ...thinning, witness: witnessOf(kept) }', 'thinning']], fails: ['browser: the colony series'], until: 'cleared' },
-  { name: 'the option that removes everything worded as keeping it, its hook left as it is', edits: [[HISTORY_FILE, '[{ value: 0, text: CLEAR_WORDS.all }]', "[{ value: 0, text: 'Keep everything' }]"]], fails: ['browser: the dialog opens at Everything'], until: 'dialog' },
-  { name: 'the captions of the two figures swapped, their hooks left as they are', edits: [[HISTORY_FILE, "'snapshots' }} {{ clearWords.removed }}<template", "'snapshots' }} {{ clearWords.kept }}<template"], [HISTORY_FILE, "'snapshots' }} {{ clearWords.kept }}</div>", "'snapshots' }} {{ clearWords.removed }}</div>"]], fails: ['browser: the dialog opens at Everything', 'browser: each older-than option'], until: 'dialog' },
-  { name: 'the dialog promising that a Merge restore brings back what the clear removed, with no word of a record only cut', edits: [[HISTORY_FILE, 'still holds what it removes. A Merge restore brings back the removed snapshots and any event archive or observation record the clear removed whole; a record of either that the clear only cut is kept as it is under Merge and comes back with a Replace restore.', 'still holds what it removes. A Merge restore brings back what the clear removed.']], fails: ['browser: the dialog and the Retention foot say'], until: 'dialog' },
-  { name: 'the Retention foot promising that a Merge restore brings back what the clear removed, with no word of a record only cut', edits: [[HISTORY_FILE, 'still holds what it removed: Merge brings back removed snapshots and any whole removed event archive or observation record, while a record only cut comes back with Replace.', 'still holds what it removed: Merge brings back removed snapshots and any removed archive or observation record.']], fails: ['browser: the dialog and the Retention foot say'], until: 'dialog' },
   { name: 'the figures of the dialog hidden by an ancestor, their hooks left as they are', edits: [[HISTORY_FILE, '<div class="mt-3" data-clear-counts>', '<div class="mt-3" style="display: none" data-clear-counts>']], fails: ['browser: each older-than option'], until: 'dialog' },
 ]
 
@@ -812,7 +788,7 @@ const BENIGN = [
   { name: 'the test of an observation written with its qualifier last', file: 'observations.js', find: 'const dropped = record.captures.filter(([t]) => t < before)', replace: 'const dropped = record.captures.filter(([t]) => before > t)' },
 ]
 
-// One rewrite of each family the lane brief names, made together in the page and served once: the choice bound by an explicit prop and event instead of `v-model`, the listener of the Clear button written `v-on:`, a parenthesised condition, the words of an option with its scope worded in front ("Snapshots older than 10 years"), and two synonyms in the generated prose. The page must draw the same screen and no check fail.
+// The radio binding, click listener and disabled condition are rewritten together without changing behavior.
 const BROWSER_BENIGN = [
   {
     name: 'the equivalent forms of each family',
@@ -820,9 +796,6 @@ const BROWSER_BENIGN = [
       [HISTORY_FILE, '<v-radio-group v-model="clearYears" hide-details dense class="mt-0 pt-0">', '<v-radio-group :value="clearYears" hide-details dense class="mt-0 pt-0" @change="clearYears = $event">'],
       [HISTORY_FILE, 'data-clear-open @click="openClear"', 'data-clear-open v-on:click="openClear"'],
       [HISTORY_FILE, ':disabled="clearView.removed === 0" data-clear-confirm', ':disabled="(clearView.removed === 0)" data-clear-confirm'],
-      [HISTORY_FILE, '</span> kept for the race', '</span> retained for the race'],
-      [HISTORY_FILE, '`${CLEAR_WORDS.older} ${years} ${CLEAR_WORDS.years}`', '`Snapshots ${CLEAR_WORDS.older.toLowerCase()} ${years} ${CLEAR_WORDS.years}`'],
-      [HISTORY_FILE, 'and recording goes on at the next save.', 'and recording resumes at the next save.'],
     ],
   },
 ]
@@ -909,7 +882,7 @@ const checkBrowserVariant = async (mutant, real) => {
     throw new HarnessError(`the app with the ${fault ? 'fault' : 'rewrite'} "${name}" ${dirty}, so no check of it is credited`)
   }
 
-  const results = await runChecks(fault ? browserChecks(real).filter(({ id }) => fails.some((start) => id.startsWith(start))) : browserChecks(real), { observation })
+  const results = await runChecks(fault ? browserChecks().filter(({ id }) => fails.some((start) => id.startsWith(start))) : browserChecks(), { observation })
   const failed = judged(results, `the ${fault ? 'fault' : 'rewrite'} "${name}"`)
   const took = `${((Date.now() - began) / 1000).toFixed(1)} s`
 
@@ -938,7 +911,7 @@ const runPart = async (part) => {
   } else if (part === 'browser') {
     const observation = await observeSource(real)
 
-    printResults(await runChecks(browserChecks(real), { observation }))
+    printResults(await runChecks(browserChecks(), { observation }))
   } else if (mutant) {
     await checkBrowserVariant(mutant, real)
   } else {

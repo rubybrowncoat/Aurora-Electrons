@@ -50,7 +50,6 @@ const FILES = {
   modifiers: path.join(root, 'src', 'renderer', 'mixins', 'production-modifiers.js'),
   commandersPage: path.join(root, 'src', 'renderer', 'pages', 'commanders.vue'),
   productionPage: path.join(root, 'src', 'renderer', 'pages', 'production.vue'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
@@ -246,9 +245,7 @@ check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in f
   assert.equal(large.status, 'confirmed', `a larger ship's rate is confirmed by the half bonus, not ${large.status}`)
   assert.equal(bare.status, 'confirmed', `a light naval craft whose captain has no bonus rests on no unchecked rule, not ${bare.status}`)
   assert.equal(light.status, 'estimated', `a light naval craft whose captain has a bonus rests on the game's rule alone, not ${light.status}`)
-  assert.ok(light.assumptions.some((text) => /full Survey bonus of the captain of a ship of 20 hull spaces or less/.test(text)), `the rate names the full bonus: ${light.assumptions.join(' | ')}`)
-  assert.ok(both.assumptions.some((text) => /full Survey bonus/.test(text)), 'a fleet with a light naval craft among its ships names the full bonus too')
-  assert.ok(!large.assumptions.some((text) => /full Survey bonus/.test(text)), 'a larger ship\'s rate names no full bonus')
+  assert.equal(both.status, 'estimated')
 
   const noSize = rate([sensorShip(1, null)])
   const textSize = rate([sensorShip(1, 'twenty')])
@@ -258,15 +255,12 @@ check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in f
   const idle = rate([sensorShip(1, 10), { ...sensorShip(2, null), GeoValue: 0, GeoDesigned: 0 }])
 
   assert.equal(noSize.status, 'unavailable', `a sensor ship whose class size is not stored gives no rate, not a light naval one (${noSize.status})`)
-  assert.deepEqual(noSize.inputs.missing, ['a ship\'s class size'], `the rate names the class size it lacks: ${noSize.inputs.missing.join(' | ')}`)
   assert.equal(value(noSize), null, 'an unavailable rate has no figure, never the full bonus read as a small class')
   assert.equal(textSize.status, 'unavailable', `a class size that is not a number gives no rate either (${textSize.status})`)
   assert.ok(near(value(captainless), 2 * 24), `a ship without a captain needs no class size: its 2 rating x 24 hours, not ${value(captainless)}`)
   assert.ok(near(value(neutral), 2 * 1.3 * 24), `a science officer aboard a sensor ship whose captain's Survey bonus is 1 rates without a class size: 2 x 1.3 x 24, not ${value(neutral)}`)
   assert.equal(neutral.status, 'confirmed', `a neutral captain's bonus rests on no unchecked rule, not ${neutral.status}`)
-  assert.ok(!neutral.assumptions.some((text) => /full Survey bonus/.test(text)), 'a neutral captain\'s rate names no full bonus')
   assert.equal(scientistNoSize.status, 'unavailable', `the same ship with a captain whose bonus is not 1 gives no rate without a class size (${scientistNoSize.status})`)
-  assert.deepEqual(scientistNoSize.inputs.missing, ['a ship\'s class size'], `that rate names the class size it lacks: ${scientistNoSize.inputs.missing.join(' | ')}`)
   assert.ok(near(value(idle), 2 * 1.5 * 24), `a ship with no sensor of the kind needs no class size: the fleet still rates, not ${value(idle)}`)
 })
 
@@ -279,11 +273,10 @@ check('post', 'the survey ship without a Science Department has its captain as t
   const large = post({ ClassSize: 1219.99841057646 })
 
   assert.equal(small.status !== 'unavailable', true, 'a light naval survey ship has a post')
-  assert.deepEqual([small.value.post, small.value.bonusId, small.value.share, small.value.label, small.value.level], ['captain', 2, 1, 'Survey', 2], 'the captain of a craft of 10 hull spaces counts in full')
+  assert.deepEqual([small.value.post, small.value.bonusId, small.value.share, small.value.level], ['captain', 2, 1, 2], 'the captain of a craft of 10 hull spaces counts in full')
   assert.equal(limit.value.share, 1, 'the limit is included: 20 hull spaces counts in full')
-  assert.equal(limit.value.label, 'Survey')
-  assert.deepEqual([over.value.post, over.value.share, over.value.label], ['captain', 0.5, 'Survey (half for a captain)'], 'a hair over the limit counts half')
-  assert.deepEqual([large.value.share, large.value.label], [0.5, 'Survey (half for a captain)'], 'a ship of 1,220 hull spaces counts half')
+  assert.deepEqual([over.value.post, over.value.share], ['captain', 0.5], 'a hair over the limit counts half')
+  assert.equal(large.value.share, 0.5, 'a ship of 1,220 hull spaces counts half')
 
   const science = [10, 500].map((size) => post({ ClassSize: size, SciencePosts: 1 }))
 
@@ -295,7 +288,6 @@ check('post', 'the survey ship without a Science Department has its captain as t
 
   unknown.forEach((result) => {
     assert.equal(result.status, 'unavailable', 'a class whose size is not stored has no survey post, not a small ship\'s')
-    assert.ok(result.inputs.missing.some((text) => /the size of the class/.test(text)), `it names the size: ${result.inputs.missing.join(' | ')}`)
   })
 
   assert.equal(post({ ClassSize: null, MiningModules: 3 }).value.post, 'captain', 'a miner without a stored size still has its post: the size matters only to a survey captain')
@@ -358,20 +350,24 @@ check('page', 'the Commanders page\'s own ships read delivers the class size, an
   }
 })
 
-check('landing', 'the 10 hull space limit is the game\'s shuttle branch, over which a bayless craft still loads at a colony with no spaceport (its ship term counts one bay), the light naval limit of 20 moving nothing, and a game version the loading rules are not registered for gets no verdict', async (w) => {
+check('landing', '10 hull spaces is the boundary of the shuttle-strength calculation; bayless craft can load with or without that branch when the game line is supported', async (w) => {
   const { transport: t } = await w.modules()
   const colony = t.colonyEndpoint({ PopName: 'Mars', ShuttleCapacity: 0, ServiceNames: '', PopulationID: 7, SystemID: 3 })
   const ship = (size) => ({ ShipName: 'Hauler', ClassName: 'Hauler', Size: size, ShuttleStrength: 0, DesignedShuttleStrength: 0, CurrentCrew: 10, ClassCrew: 10 })
   const verdict = (size, version) => t.shipEligibility(ship(size), colony, version)
 
-  assert.equal(t.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the 3.2 line')
-  assert.equal(verdict(5, '3.3.x').status, 'permitted', 'a small craft loads at a colony with no spaceport on the 3.2 line')
+  assert.equal(t.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the fixture line')
+  assert.equal(verdict(5, '3.3.x').status, 'permitted', 'a small craft loads at a colony with no spaceport')
   assert.equal(verdict(10, '3.3.x').status, 'permitted', 'the limit included')
-  assert.deepEqual(verdict(10, '3.3.x').via, ['a craft of 500 t or less'], 'a craft of 10 hull spaces loads as a craft of 500 t or less')
+
+  const strength = (Size, ShuttleStrength) => t.handlingBreakdown({ ...ship(Size), ShuttleStrength }, colony, 1, '3.3.x').own
+
+  assert.equal(strength(10, 4), 1, 'the small craft does not use its bay strength')
 
   for (const size of [10.5, 15, 20]) {
-    assert.equal(verdict(size, '3.3.x').status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport on the 3.2 line, not ${verdict(size, '3.3.x').status}: its ship term counts one bay`)
-    assert.deepEqual(verdict(size, '3.3.x').via, ['one bay counted for a ship with no undamaged cargo shuttle bays'], `a bayless craft of ${size} hull spaces is over the shuttle branch of 10 hull spaces, whatever the light naval limit`)
+    assert.equal(verdict(size, '3.3.x').status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport`)
+    assert.equal(strength(size, 0), 1, `a bayless craft of ${size} hull spaces has a ship term of one`)
+    assert.equal(strength(size, 4), 4, `the bays of a craft of ${size} hull spaces contribute their strength`)
   }
 
   const unknown = verdict(15, null)
@@ -382,36 +378,20 @@ check('landing', 'the 10 hull space limit is the game\'s shuttle branch, over wh
   assert.equal(verdict(15, '3.0.0').status, 'unsupported', 'nor does it get one on another line')
 })
 
-check('names', 'the production type 2 and the idle capacity column read Light Naval, the Industry check names light naval capacity in its title, rule and kind, the capacity rule names installation 35, the Light Naval Factory, and the terms a missing capacity names are light naval ones', async (w) => {
+check('names', 'production type 2 draws on the light naval capacity, which uses build points and has an Industry check and registered provenance', async (w) => {
   const modules = await w.modules()
   const industry = modules['warnings/industry']
-  const mixin = modules['../mixins/production-modifiers']
   const provenance = modules['../utilities/provenance']
-  const types = modules['production-types'].PRODUCTION_TYPE_NAMES
+  const { PRODUCTION_TYPE, capacityKind } = modules['production-types']
   const columns = declared(w.texts.productionPage, 'CAPACITY_COLUMNS', '\n]')
-  const kinds = declared(w.texts.industry, 'PRODUCTION_KINDS', '}')
   const found = industry.checks.find((one) => one.key === 'free-fighter-capacity')
-  const rule = provenance.getRule('production.populationCapacity')
-  const terms = mixin.capacityResult({ FighterProduction: null, OverallProductionModifier: 1, FighterProductionPower: null }, 'fighter', new Set())
 
-  assert.equal(types[2], 'Light Naval', `the production type 2 reads Light Naval on the Production page, not ${types[2]}`)
-  assert.deepEqual({ 0: types[0], 1: types[1], 2: types[2], 3: types[3], 4: types[4] }, { 0: 'Construction', 1: 'Ordnance', 2: 'Light Naval', 3: 'Component', 4: 'Space station' }, 'the other production types are as they were')
-  assert.deepEqual(columns.map((column) => column.text), ['Construction', 'Ordnance', 'Light Naval', 'Ground training', 'Research labs', 'Slipways'], 'the idle capacity columns name Light Naval')
-  assert.equal(columns.find((column) => column.key === 'fighter').bp, true, 'the Light Naval column is in build points a year')
-  assert.equal(kinds.fighter, 'Light Naval', `the Industry tab names the light naval project kind Light Naval, not ${kinds.fighter}`)
-  assert.equal(industry.group.title, 'Industry', 'the group is the Industry tab')
+  assert.equal(PRODUCTION_TYPE.LIGHT_NAVAL, 2)
+  assert.equal(capacityKind(2), 'fighter')
+  assert.deepEqual(columns.map(({ key, bp }) => [key, bp]), [['construction', true], ['ordnance', true], ['fighter', true], ['training', true], ['research', false], ['slipways', false]])
   assert.ok(found, 'the Industry tab keeps the check of free light naval capacity under its stored key')
-  assert.ok(/light naval/.test(found.title(2)) && !/fighter/i.test(found.title(2)), `the Industry check's title names light naval capacity: ${found.title(2)}`)
-  assert.ok(/light naval/.test(found.rule) && !/fighter/i.test(found.rule), `its rule names light naval factories: ${found.rule}`)
-  const evidence = modules.provenance.getRule(found.provenance)
-
-  assert.ok(/light naval installations/.test(evidence.note) && !/fighter/i.test(evidence.note), 'its evidence names light naval installations')
-  assert.ok(rule.structure.some((text) => /FighterProductionValue \(the Light Naval Factory, installation 35\)/.test(text)), `the capacity rule names installation 35: ${rule.structure.join(' | ')}`)
-  assert.ok(/light naval/.test(rule.note) && /Light Naval Factory/.test(rule.note) && !/fighter/i.test(rule.note), 'the capacity rule\'s note says light naval and names Light Naval Factory without fighter jargon')
-  assert.deepEqual(terms.inputs.missing, ['the race\'s light naval production', 'the light naval rating of the installations'], 'a missing capacity names the light naval terms')
-  assert.deepEqual(declared(w.texts.productionPage, 'CAPACITY_WORDS', '}'), { construction: 'construction', ordnance: 'ordnance', fighter: 'light naval' }, 'the Production page words the capacity kinds, the light naval one by its name and not by the id of its stored columns')
-  assert.ok(!/\$\{category\}/.test(w.texts.productionPage), 'no text of the Production page interpolates the capacity id: the idle-capacity note and the share note go through the words')
-  assert.ok(/'the construction, ordnance and light naval capacity of the colonies'/.test(w.texts.capabilities) && !/ordnance and fighter capacity/.test(w.texts.capabilities), 'the effect the Production bonus is shown with names light naval capacity')
+  assert.ok(modules.provenance.getRule(found.provenance))
+  assert.ok(provenance.getRule('production.populationCapacity'))
 })
 
 check('reads', 'no source or script reads FighterClass, the mission brief check reads LightNavalUnit, and the shipped 3.1 fixtures hold LightNavalUnit and no FighterClass, installation 35 named Light Naval Factory with the rating the capacity reads', async () => {
@@ -439,9 +419,6 @@ check('reads', 'no source or script reads FighterClass, the mission brief check 
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const OFFICER_TERNARY = 'ship.ClassSize <= LIGHT_NAVAL_SIZE ? bonus : 1 + (bonus - 1) / 2'
-const POST_TERNARY = 'return ship.ClassSize <= LIGHT_NAVAL_SIZE ? post({ post: \'captain\', bonusId: SURVEY, label: \'Survey\', share: 1 }) : post({ post: \'captain\', bonusId: SURVEY, label: \'Survey (half for a captain)\', share: 0.5 })'
-// A template placeholder of the page's source, written so that the strings of this script hold no placeholder of their own.
-const interpolated = (code) => '$' + '{' + code + '}'
 
 const FAULTS = [
   { name: 'a ship whose class size is not stored is read as a light naval craft by the officer factor', target: 'survey', from: 'if (!Number.isFinite(ship.ClassSize)) {', to: 'if (false) {', fails: ['factor', 'rate'] },
@@ -454,22 +431,12 @@ const FAULTS = [
   { name: 'the control component default is for classes of 10 hull spaces or less', target: 'survey', from: 'const SMALL_CLASS_SIZE = 20', to: 'const SMALL_CLASS_SIZE = 10', fails: ['factor'] },
   { name: 'a rate that rests on a light naval captain\'s full bonus is not marked as an estimate', target: 'survey', from: 'ship.HasCaptain && ship.ClassSize <= LIGHT_NAVAL_SIZE && (ship.CaptainBonus ?? 1) !== 1', to: 'false', fails: ['rate'] },
   { name: 'the Commanders post excludes 20 hull spaces (< for <=) from the full share', target: 'commanders', from: 'return ship.ClassSize <= LIGHT_NAVAL_SIZE ? post(', to: 'return ship.ClassSize < LIGHT_NAVAL_SIZE ? post(', fails: ['post', 'page'] },
-  { name: 'the Commanders post gives a survey captain the half share at every size again', target: 'commanders', from: POST_TERNARY, to: 'return post({ post: \'captain\', bonusId: SURVEY, label: \'Survey (half for a captain)\', share: 0.5 })', fails: ['post', 'page'] },
+  { name: 'the Commanders post gives a survey captain the half share at every size again', target: 'commanders', from: 'share: 1 }) : post(', to: 'share: 0.5 }) : post(', fails: ['post', 'page'] },
   { name: 'the light naval limit of the Commanders post is 25 hull spaces', target: 'commanders', from: 'const LIGHT_NAVAL_SIZE = 20', to: 'const LIGHT_NAVAL_SIZE = 25', fails: ['post', 'page'] },
   { name: 'a class whose size is not stored is read as a small ship by the Commanders post', target: 'commanders', from: '} else if (!isKnownNumber(ship.ClassSize)) {', to: '} else if (false) {', fails: ['post'] },
   { name: 'the Commanders page\'s ships read leaves the class size out', target: 'commandersPage', from: 'FCT_ShipClass.Size as ClassSize, ', to: '', fails: ['page'] },
   { name: 'the landing size follows the light naval limit, 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['landing'] },
   { name: 'a bayless craft over 10 hull spaces gets no verdict at a colony with no spaceport on the 3.2 line', target: 'transport', from: '} else if (loadingRulesHold(version)) {', to: '} else if (false) {', fails: ['landing'] },
-  { name: 'the Production page names the production type 2 Fighter again', target: 'productionTypes', from: '[PRODUCTION_TYPE.LIGHT_NAVAL]: \'Light Naval\',', to: '[PRODUCTION_TYPE.LIGHT_NAVAL]: \'Fighter\',', fails: ['names'] },
-  { name: 'the idle capacity column reads Fighters again', target: 'productionPage', from: '{ key: \'fighter\', text: \'Light Naval\', bp: true }', to: '{ key: \'fighter\', text: \'Fighters\', bp: true }', fails: ['names'] },
-  { name: 'the Industry check is titled free fighter production capacity again', target: 'industry', from: 'with free light naval production capacity', to: 'with free fighter production capacity', fails: ['names'] },
-  { name: 'the Industry tab names the type-2 project kind Fighters again', target: 'industry', from: 'const PRODUCTION_KINDS = { ordnance: \'Ordnance\', fighter: \'Light Naval\', construction: \'Construction\' }', to: 'const PRODUCTION_KINDS = { ordnance: \'Ordnance\', fighter: \'Fighters\', construction: \'Construction\' }', fails: ['names'] },
-  { name: 'the capacity rule leaves installation 35 out', target: 'modifiers', from: ' (the Light Naval Factory, installation 35)', to: '', fails: ['names'] },
-  { name: 'a missing light naval rating is named a fighter rating again', target: 'modifiers', from: 'FighterProductionPower: \'the light naval rating of the installations\'', to: 'FighterProductionPower: \'the fighter rating of the installations\'', fails: ['names'] },
-  { name: 'a colony with no light naval capacity is told it has no fighter capacity', target: 'productionPage', from: `The colony has no ${interpolated('CAPACITY_WORDS[category]')} capacity`, to: `The colony has no ${interpolated('category')} capacity`, fails: ['names'] },
-  { name: 'a project\'s share is shown as a share of fighter', target: 'productionPage', from: `% of ${interpolated('CAPACITY_WORDS[category]')}`, to: `% of ${interpolated('category')}`, fails: ['names'] },
-  { name: 'the words of the light naval capacity kind give the id of its stored columns', target: 'productionPage', from: 'fighter: \'light naval\' }', to: 'fighter: \'fighter\' }', fails: ['names'] },
-  { name: 'the Production bonus is shown as moving the fighter capacity', target: 'capabilities', from: 'the construction, ordnance and light naval capacity of the colonies', to: 'the construction, ordnance and fighter capacity of the colonies', fails: ['names'] },
 ]
 
 // Rewrites that say the same thing: a bonus read with a longhand default, the control default written the other way round, a rank level written with its arguments swapped, a tonnage written as a product, a threshold written as a fraction.

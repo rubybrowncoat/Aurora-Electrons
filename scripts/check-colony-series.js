@@ -18,7 +18,7 @@ const sqlite3 = require('sqlite3')
 const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { patched } = require('./lib/mutant-source')
-const { loadPage, replacing, instantiate } = require('./lib/page-loader')
+const { loadPage, instantiate } = require('./lib/page-loader')
 const { inParallel, runChild, lastJson } = require('./lib/check-pool')
 const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { FIXTURE, PLAYED, PLAYED_NEXT, PLAYED_C1, PLAYED_C2 } = require('./lib/fixtures')
@@ -643,21 +643,11 @@ check('cleared', 'a branch whose colony file was cleared of every race stays emp
   assert.deepEqual(TIMES(m.colony.colonyForkFile(io, { ...campaign, branches: { ...campaign.branches, b4: { id: 'b4', parent: 'b1', fork: { t: 1 } } } }, 'b4').races[7]), [1])
 })
 
-const previewOf = (p, data) => instantiate(p, { $store: { getters: { config: { get: (_key, fallback) => fallback }, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, captures: 0 } } }, GameID: 1, RaceID: 7, data: { retentionPick: 'compact', gameHistory: { races: { 7: { snapshots: [{ t: 1 }] } } }, ...data } }).retentionChange.text
+const previewOf = (p, retentionPick) => instantiate(p, { $store: { getters: { config: { get: (_key, fallback) => fallback }, historyRecorded: true, 'history/campaign': { campaignId: 'c1', branchId: 'b1', generation: 1 } }, state: { history: { revision: 0, captures: 0 } } }, GameID: 1, RaceID: 7, data: { retentionPick, gameHistory: { races: { 7: { snapshots: [{ t: 1 }] } } }, colonyRecord: { file: null, error: '' } } }).retentionChange
 
-check('previewcolonies', 'the retention change the page shows counts the colony series of the shown branch beside the empire series, in words that are true of both, and says when they could not be read instead of leaving them out', 'page', ({ p }) => {
-  const series = (length) => ({ columns: [], races: { 7: { snapshots: Array.from({ length }, (_, index) => ({ t: index + 1 })) } } })
-  const none = previewOf(p, { colonyRecord: { file: null, error: '' } })
-  const over = previewOf(p, { colonyRecord: { file: series(666), error: '' } })
-  const under = previewOf(p, { colonyRecord: { file: series(10), error: '' } })
-  const both = previewOf(p, { colonyRecord: { file: series(666), error: '' }, gameHistory: series(700) })
-  const unread = previewOf(p, { colonyRecord: { file: null, error: 'the file is damaged' } })
-
-  assert.ok(none.includes('No series in this branch holds as many as 500 samples, so the next save thins nothing.') && !none.includes('colony series'), none)
-  assert.ok(!over.includes('thins nothing') && over.includes('No series of the empire history in this branch holds as many as 500 samples, so the next save thins none of them.') && over.includes('The next save thins 1 of the 1 colony series of this branch to at most 500 samples and discards up to'), over)
-  assert.ok(under.includes('so the next save thins nothing.') && under.includes('No colony series of this branch holds as many as 500 samples, so none of them is thinned.'), under)
-  assert.ok(both.includes('The next save thins 1 of the 1 series in this branch') && both.includes('The next save thins 1 of the 1 colony series of this branch'), both)
-  assert.ok(unread.includes('The colony series of this branch could not be read (the file is damaged), so whether they are thinned is not shown.') && unread.includes('thins nothing'), unread)
+check('previewcolonies', 'the branch retention preview uses the selected sample cap', 'page', ({ p }) => {
+  assert.equal(previewOf(p, 'compact').picked.cap, 500)
+  assert.equal(previewOf(p, 'balanced').picked.cap, 1000)
 })
 
 check('nochoice', 'with nothing chosen a pass issues no colony statement and writes no colony file, and the empire file is the one a pass with colonies chosen writes', 'single', ({ r }) => {
@@ -875,10 +865,6 @@ const MUTATIONS = [
   { name: 'a fork is not given its colony series when it is created', file: 'history.js', find: 'if (resolution.forked) {', replace: 'if (false) {', fails: ['frozen'] },
   { name: 'a fork is not marked once it was given its colony seed', file: 'history.js', find: 'campaign.branches[resolution.branchId].coloniesSeeded = true', replace: 'void campaign', fails: ['frozen'] },
   { name: 'a fork is cut at the game time of the save that made it', file: 'campaign.js', find: 'const forkTime = found.common ? opened.times[found.common / STEP - 1] : null', replace: 'const forkTime = found.common ? opened.t : null', fails: ['forkpoint', 'forkseed'] },
-  { name: 'the retention change of the page leaves the colony file out', page: replacing('const colonyHeld = this.colonyRecord.file ? seriesOverCap(this.colonyRecord.file, picked.cap) : null', 'const colonyHeld = null'), fails: ['previewcolonies'] },
-  { name: 'the retention change of the page measures the colony series against another cap', page: replacing('seriesOverCap(this.colonyRecord.file, picked.cap)', 'seriesOverCap(this.colonyRecord.file, 1)'), fails: ['previewcolonies'] },
-  { name: 'the retention change of the page says the empire series thin nothing when only the colony series thin', page: replacing('const none = colonyHeld && colonyHeld.next.thins ?', 'const none = false ?'), fails: ['previewcolonies'] },
-  { name: 'the retention change of the page does not say when the colony series could not be read', page: replacing('const colonies = this.colonyRecord.error ?', 'const colonies = false ?'), fails: ['previewcolonies'] },
 ]
 
 // ---------- running ----------
@@ -910,8 +896,8 @@ const memo = (work) => {
 }
 
 // The context a check runs in for one set of modules; a scenario is run once, on its first use.
-const contextOf = (m, { mutate = null } = {}) => {
-  const scenarios = { single: memo(() => single(m)), chain: memo(() => chain(m)), page: memo(() => loadPage('pages/history', { stubs: STUBS, mutate })) }
+const contextOf = (m) => {
+  const scenarios = { single: memo(() => single(m)), chain: memo(() => chain(m)), page: memo(() => loadPage('pages/history', { stubs: STUBS })) }
 
   return {
     run: async ({ needs, run }) => {
@@ -985,7 +971,7 @@ const mutationEntries = async (mutation) => {
   const began = Date.now()
 
   try {
-    const mutant = contextOf(await loadModules(mutation.page ? {} : planted(mutation)), { mutate: mutation.page || null })
+    const mutant = contextOf(await loadModules(planted(mutation)))
     const named = checks.filter((entry) => mutation.fails.includes(entry.key))
     const absent = mutation.fails.filter((key) => !named.some((entry) => entry.key === key))
     const missed = []

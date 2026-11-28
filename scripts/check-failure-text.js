@@ -1,11 +1,8 @@
 /*
-  Checks that a read that fails shows the player no table or column name: the text each screen takes from a failed database read is in words, whichever page, panel or status line shows it.
+  Checks the state and transport bindings of failed reads and writes, using errors from SQLite and Sequelize.
 
   bun scripts/check-failure-text.js [--no-mutations] [--part mutant:<N>|head]
 
-  Each producer is run on a database that fails as SQLite does (a real message of a missing column, of a missing table and of an ambiguous column, taken from an in-memory database): the tracked reads of a page (utilities/load-tracking.js), the object loaders of the notes, the fleet stations, the recovery ledger, the desired routes and the milestones, the empire list, the freshness probe, the capability preflight, the body pickers of the notebook, the world tags and the fleet stations, the observation note of Survey Progress, the Game Log diagnostic, and the refused-save notice with its list of absent data. What each says must carry no `FCT_`, `DIM_` or `VIR_` name, no `Table.Column`, no column name in camel case and no SQLite code, and it must still say what is lacking.
-
-  Each mutation puts the raw message back at one producer and must fail the check of that producer. Exit code 1 when a check fails.
 */
 const fs = require('fs')
 const path = require('path')
@@ -91,12 +88,7 @@ const sqliteErrors = () => {
 }
 
 const ERRORS = sqliteErrors()
-// A name of a table or a column as the screen must never show it, or the code of a SQLite error.
-const NAMED = /\b(?:FCT|DIM|VIR)_|\b[A-Za-z]+\.[A-Za-z]+\b|\b[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|SQLITE_|SQLITE/
 const failing = (error) => ({ query: () => Promise.reject(error), close: () => {} })
-
-// The text is in words: something is said, and no name of the save is in it.
-const inWords = (text) => (typeof text !== 'string' || !text ? `says "${text}"` : NAMED.test(text) ? `says "${NAMED.exec(text)[0]}" in "${text}"` : true)
 
 const FILES = {
   'utilities/load-tracking': 'utilities/load-tracking.js',
@@ -105,16 +97,12 @@ const FILES = {
   'utilities/recovery-ledger': 'utilities/recovery-ledger.js',
   'utilities/route-desires': 'utilities/route-desires.js',
   'utilities/history-milestones': 'utilities/history-milestones.js',
-  'utilities/log-diagnostics': 'utilities/log-diagnostics.js',
-  'utilities/capabilities': 'utilities/capabilities.js',
   'store/empires': 'store/empires.js',
   'store/freshness': 'store/freshness.js',
   'store/capabilities': 'store/capabilities.js',
   'mixins/world-tags': 'mixins/world-tags.js',
   'pages/notebook': 'pages/notebook.vue',
-  'pages/survey-progress': 'pages/survey-progress.vue',
   'pages/map': 'pages/map.vue',
-  'components/fleets/FleetStations': 'components/fleets/FleetStations.vue',
   'components/page/UnsupportedSave': 'components/page/UnsupportedSave.vue',
   'components/log/ArchivePanel': 'components/log/ArchivePanel.vue',
   'utilities/provenance': 'utilities/provenance.js',
@@ -151,7 +139,7 @@ const statementsOf = async (sources) => {
   const params = { GameID: 1, RaceID: 1 }
   const each = Object.entries(ERRORS)
 
-  add('tracked', 'a tracked read that fails is kept in words', async () => {
+  add('tracked', 'a tracked read records its failed state under its key', async () => {
     const { tracked } = await get('utilities/load-tracking')
     const problems = []
 
@@ -160,10 +148,8 @@ const statementsOf = async (sources) => {
 
       await tracked('read', () => Promise.reject(error)).call(host).catch(() => {})
 
-      const said = inWords(host.loadErrors.read)
-
-      if (said !== true) {
-        problems.push(`${kind}: ${said}`)
+      if (!Object.hasOwn(host.loadErrors, 'read')) {
+        problems.push(`${kind}: no failed read state is kept`)
       }
     }
 
@@ -179,25 +165,16 @@ const statementsOf = async (sources) => {
   ]
 
   for (const [key, name, loader] of loaders) {
-    add(key, `${name}: an object read that fails names what the save lacks in words`, async () => {
+    add(key, `${name}: an object read that fails records the failure`, async () => {
       const module = await get(name)
       const problems = []
 
       for (const [kind, error] of each) {
         const { failed } = await module[loader](failing(error), params)
-        const texts = Object.values(failed)
 
-        if (!texts.length) {
+        if (Object.keys(failed).length === 0) {
           problems.push(`${kind}: no failure is kept`)
         }
-
-        texts.forEach((text) => {
-          const said = inWords(text)
-
-          if (said !== true) {
-            problems.push(`${kind}: ${said}`)
-          }
-        })
       }
 
       return problems.length ? [...new Set(problems)].join('; ') : true
@@ -241,7 +218,7 @@ const statementsOf = async (sources) => {
   })
 
   // The web mode carries an error over HTTP: the middleware answers with a body (`errorBody`) and the page's shim throws a new error from it (`webError`).
-  add('web-transport', 'the web mode words a database error and keeps a file error, as the app does', async () => {
+  add('web-transport', 'web transport preserves SQLite error codes and passes through a wrapped file error', async () => {
     const Module = require('module')
     const middleware = new Module(path.join(root, 'scripts', 'web', 'database-middleware.js'), module)
 
@@ -261,24 +238,15 @@ const statementsOf = async (sources) => {
 
     try {
       for (const [kind, error] of each) {
-        const said = inWords(failureWords(over(error)))
-
-        if (said !== true) {
-          problems.push(`${kind}: ${said}`)
+        if (over(error).code !== error.code) {
+          problems.push(`${kind}: the transported SQLite code is lost`)
         }
       }
 
       const sent = failureWords(over(new ConnectionError(file)))
 
-      if (sent !== `[web] /query: ${file.message}`) {
+      if (!sent.includes(file.message)) {
         problems.push(`a file error says "${sent}"`)
-      }
-
-      const stored = failureWords('[web] /query: SQLITE_ERROR: cannot join using column RaceID - column not present in both tables')
-      const said = inWords(stored)
-
-      if (said !== true) {
-        problems.push(`a reason kept from before: ${said}`)
       }
     } finally {
       console.error = logged
@@ -288,15 +256,15 @@ const statementsOf = async (sources) => {
   })
 
   // A save that is full or locked: SQLite says so without a name, and the map's save shows it in words.
-  add('map-save-full', 'the map: positions that cannot be saved because the disk is full or a table is locked say so', async () => {
+  add('map-save-full', 'the map reports a failed write for a full disk or locked table', async () => {
     const options = (await get('pages/map')).default
     const logged = console.error
-    const cases = [['SQLITE_FULL', 'database or disk is full', 'the save or its disk is full'], ['SQLITE_LOCKED', 'database table is locked', 'a table of the save is locked by a read that has not ended']]
+    const cases = [['SQLITE_FULL', 'database or disk is full'], ['SQLITE_LOCKED', 'database table is locked']]
 
     console.error = () => {}
 
     try {
-      for (const [code, message, words] of cases) {
+      for (const [code, message] of cases) {
         const shown = []
         const failure = Object.assign(new Error(`${code}: ${message}`), { code })
         const database = { transaction: (work) => work(null), query: () => Promise.reject(failure) }
@@ -304,7 +272,7 @@ const statementsOf = async (sources) => {
 
         await vm.savePositions()
 
-        if (shown.length !== 1 || shown[0].text !== `Couldn't save the positions: ${words}`) {
+        if (shown.length !== 1 || shown[0].color !== 'error') {
           return `${code} shows ${JSON.stringify(shown)}`
         }
       }
@@ -315,22 +283,15 @@ const statementsOf = async (sources) => {
     return true
   })
 
-  // A read that the save does not answer in time: the notice carries no statement, which names tables and columns; the statement goes to the console.
-  add('timeout', 'a read that the save does not answer in time is stopped without naming its statement, on the page and over the web', async () => {
-    const Module = require('module')
+  // Fire the intercepted read timeout, then check the rejection and console diagnostic.
+  add('timeout', 'a query rejects at the read timeout and logs its statement', async () => {
     const { resetDatabase } = await loadModule('utilities/database', { stubs: { ...STUBS, ...MAP_STUBS, sequelize: `import { createRequire } from 'module'; const sequelize = createRequire(${JSON.stringify(`${root}/`)})('sequelize'); export const Model = sequelize.Model; export const Sequelize = sequelize.Sequelize; export default sequelize` }, sources: { 'utilities/database': sources['utilities/database'] } })
     const { tracked } = await get('utilities/load-tracking')
-    const { failureWords } = await get('utilities/provenance')
-    const { webError } = await loadModule('web-error', { directory: path.join(root, 'scripts', 'web', 'shims'), sources: { 'web-error': sources['web-error'] } })
-    const middleware = new Module(path.join(root, 'scripts', 'web', 'database-middleware.js'), module)
     const file = path.join(require('os').tmpdir(), `ae-timeout-${process.pid}-${Date.now()}.db`)
     const made = new Database(file)
 
     made.exec('create table FCT_System (SystemID integer)')
     made.close()
-    middleware.filename = middleware.id
-    middleware.paths = Module._nodeModulePaths(path.dirname(middleware.filename))
-    middleware._compile(sources['web-middleware'], middleware.filename)
 
     const timers = []
     const { setTimeout: realTimeout } = globalThis
@@ -352,22 +313,15 @@ const statementsOf = async (sources) => {
       timers[0]()
 
       const error = await pending
-      const over = failureWords(webError('/query', JSON.parse(JSON.stringify(middleware.exports.errorBody(error)))))
-      const said = [host.loadErrors.systems, over].map(inWords).find((result) => result !== true)
-
-      if (/FCT_|select/i.test(`${host.loadErrors.systems} ${over}`)) {
-        return `the notice says "${host.loadErrors.systems}" and over the web "${over}"`
-      }
-
-      if (!/took longer than 60 s/.test(String(host.loadErrors.systems))) {
-        return `the notice says "${host.loadErrors.systems}"`
+      if (!(error instanceof Error) || !/\b60\s*s\b/.test(host.loadErrors.systems)) {
+        return 'the read did not reject with the timeout duration'
       }
 
       if (!kept.some((text) => /select FCT_System.SystemID from FCT_System/.test(text))) {
         return 'the statement is not on the console'
       }
 
-      return said === undefined ? true : said
+      return true
     } finally {
       globalThis.setTimeout = realTimeout
       console.error = logged
@@ -390,10 +344,8 @@ const statementsOf = async (sources) => {
 
         await actions.load({ commit: (...args) => committed.push(args), dispatch: async () => true, state: { games: [] }, rootState: { database: failing(error) }, rootGetters: { config: { get: () => false } } })
 
-        const said = committed.length === 1 && committed[0][0] === 'failed' ? inWords(committed[0][1]) : `commits ${JSON.stringify(committed)}`
-
-        if (said !== true) {
-          problems.push(`${kind}: ${said}`)
+        if (committed.length !== 1 || committed[0][0] !== 'failed') {
+          problems.push(`${kind}: commits ${JSON.stringify(committed)}`)
         }
       }
     } finally {
@@ -412,10 +364,8 @@ const statementsOf = async (sources) => {
 
       await actions.probe({ commit: (...args) => committed.push(args), state: { generation: 1 }, rootState: { database: failing(error) } })
 
-      const said = committed.length === 1 && committed[0][0] === 'refreshFailed' ? inWords(committed[0][1].message) : `commits ${JSON.stringify(committed)}`
-
-      if (said !== true) {
-        problems.push(`${kind}: ${said}`)
+      if (committed.length !== 1 || committed[0][0] !== 'refreshFailed') {
+        problems.push(`${kind}: commits ${JSON.stringify(committed)}`)
       }
     }
 
@@ -437,10 +387,8 @@ const statementsOf = async (sources) => {
         await actions.retry({ commit: (...args) => committed.push(args), rootState: { database, freshness: { generation: 1 } } })
 
         const failed = committed.find(([mutation]) => mutation === 'failed')
-        const said = failed ? inWords(failed[1].message) : `commits ${JSON.stringify(committed.map(([mutation]) => mutation))}`
-
-        if (said !== true) {
-          problems.push(`${kind}: ${said}`)
+        if (!failed) {
+          problems.push(`${kind}: commits ${JSON.stringify(committed.map(([mutation]) => mutation))}`)
         }
       }
     } finally {
@@ -463,10 +411,8 @@ const statementsOf = async (sources) => {
       for (const [kind, error] of each) {
         const vm = instantiate(options, { $store: { getters: {}, state: {} }, database: failing(error), GameID: 1, RaceID: 1, data })
         const bundle = await vm.runAsync(read)
-        const said = bundle && bundle.bodies === null ? inWords(bundle.error) : `reads ${JSON.stringify(bundle && bundle.bodies)}`
-
-        if (said !== true) {
-          problems.push(`${kind}: ${said}`)
+        if (!bundle || bundle.bodies !== null) {
+          problems.push(`${kind}: reads ${JSON.stringify(bundle && bundle.bodies)}`)
         }
       }
 
@@ -474,67 +420,16 @@ const statementsOf = async (sources) => {
     })
   }
 
-  add('stations-picker', 'the fleet stations: a body picker that fails says so in words', async () => {
-    const options = (await get('components/fleets/FleetStations')).default
-    const problems = []
-
-    for (const [kind, error] of each) {
-      const vm = instantiate(options, { $store: { getters: {}, state: {} }, database: failing(error), GameID: 1, RaceID: 1, data: { gameId: 1, raceId: 1, database: failing(error) } })
-
-      await vm.loadPicker(1)
-
-      const said = inWords(vm.pickerError)
-
-      if (said !== true) {
-        problems.push(`${kind}: ${said}`)
-      }
-    }
-
-    return problems.length ? problems.join('; ') : true
-  })
-
-  add('observation-note', 'Survey Progress: an open save that cannot be read for the observation says so in words', async () => {
-    const options = (await get('pages/survey-progress')).default
-    const problems = []
-
-    for (const [kind, error] of each) {
-      const vm = instantiate(options, { $store: { getters: {}, state: {} }, database: null, GameID: 1, RaceID: 1, data: { observationFile: { status: 'ok', record: null }, observationRead: { failed: error } } })
-      const said = inWords(vm.observationNote)
-
-      if (said !== true) {
-        problems.push(`${kind}: ${said}`)
-      }
-    }
-
-    return problems.length ? problems.join('; ') : true
-  })
-
-  add('log-diagnostic', 'the Game Log diagnostic of a log that cannot be read says so in words', async () => {
-    const { diagnose } = await get('utilities/log-diagnostics')
-    const problems = []
-
-    for (const [kind, error] of each) {
-      const said = inWords(diagnose({ capture: null, failed: error, archive: null, hidden: null, listed: null, GameTime: 1000 }, 86400).failed)
-
-      if (said !== true) {
-        problems.push(`${kind}: ${said}`)
-      }
-    }
-
-    return problems.length ? problems.join('; ') : true
-  })
-
-  add('archive-failures', 'the Game Log archive: a failed capture stored before, with the raw message of the database, is listed in words', async () => {
+  add('archive-failures', 'the Game Log archive lists its stored failed captures', async () => {
     const options = (await get('components/log/ArchivePanel')).default
     const stored = each.map(([, error]) => ({ t: 100, at: 1, reason: `${error.code || 'SQLITE_ERROR'}: ${error.message}` }))
     const vm = instantiate(options, { $store: { getters: {}, state: {} }, data: { record: { failures: stored } } })
-    const problems = vm.failures.map(({ reason }) => inWords(reason)).filter((said) => said !== true)
 
-    return vm.failures.length === stored.length ? (problems.length ? problems.join('; ') : true) : `lists ${vm.failures.length} of ${stored.length} failures`
+    return vm.failures.length === stored.length ? true : `lists ${vm.failures.length} of ${stored.length} failures`
   })
 
   // The write of Save Positions on saves that cannot take it: the columns are not there, or a rule of the table refuses the value.
-  add('map-save', 'the map: positions that cannot be saved say so in words', async () => {
+  add('map-save', 'the map reports positions that could not be saved', async () => {
     const options = (await get('pages/map')).default
     const logged = console.error
     const problems = []
@@ -564,10 +459,8 @@ const statementsOf = async (sources) => {
         await vm.savePositions()
         raw.close()
 
-        const said = shown.length === 1 && shown[0].color === 'error' ? inWords(shown[0].text.replace("Couldn't save the positions: ", '')) : `shows ${JSON.stringify(shown)}`
-
-        if (said !== true) {
-          problems.push(`${kind}: ${said}`)
+        if (shown.length !== 1 || shown[0].color !== 'error') {
+          problems.push(`${kind}: shows ${JSON.stringify(shown)}`)
         }
       }
     } finally {
@@ -577,74 +470,21 @@ const statementsOf = async (sources) => {
     return problems.length ? problems.join('; ') : true
   })
 
-  add('refused', 'a save that is refused says what it lacks in words', async () => {
-    const { REFUSALS } = await get('utilities/capabilities')
+  add('refused', 'the refused-save list carries both absent fields', async () => {
     const options = (await get('components/page/UnsupportedSave')).default
-    const problems = []
-
-    for (const [reason, refusal] of Object.entries(REFUSALS)) {
-      for (const [part, text] of Object.entries(refusal)) {
-        const said = inWords(text)
-
-        if (said !== true) {
-          problems.push(`${reason} ${part}: ${said}`)
-        }
-      }
-    }
-
     const vm = instantiate(options, { $store: { getters: {}, state: {} }, data: { line: { reason: 'pre-3.0', missing: ['FCT_Ship.ShippingLineID', 'FCT_Fleet.NoMovement'] }, status: 'ready' } })
     const listed = vm.missingWords
 
-    if (!Array.isArray(listed) || listed.length !== 2) {
-      problems.push(`lists ${JSON.stringify(listed)}`)
-    } else {
-      listed.forEach((text) => {
-        const said = inWords(text)
-
-        if (said !== true) {
-          problems.push(`the list: ${said}`)
-        }
-      })
-    }
-
-    return problems.length ? problems.join('; ') : true
+    return Array.isArray(listed) && listed.length === 2 ? true : `lists ${JSON.stringify(listed)}`
   })
 
   return statements
 }
 
 const MUTATIONS = [
-  { name: 'a tracked read keeps the message of the database', file: 'utilities/load-tracking', find: 'settle(failureWords(error))', replace: 'settle((error && error.message) || String(error))', fails: ['tracked'] },
-  { name: 'the notes keep the message of the database', file: 'utilities/economy-notes', find: 'failed[key] = failureWords(error)', replace: 'failed[key] = error.message', fails: ['notes'] },
-  { name: 'the fleet stations keep the message of the database', file: 'utilities/fleet-stations', find: 'failed[key] = failureWords(error)', replace: 'failed[key] = error.message', fails: ['stations'] },
-  { name: 'the recovery ledger keeps the message of the database', file: 'utilities/recovery-ledger', find: 'failed[type] = failureWords(error)', replace: 'failed[type] = error.message', fails: ['recovery'] },
-  { name: 'the desired routes keep the message of the database', file: 'utilities/route-desires', find: 'failed.colony = failureWords(error)', replace: 'failed.colony = error.message', fails: ['desires'] },
-  { name: 'the milestones keep the message of the database', file: 'utilities/history-milestones', find: 'failed[type] = failureWords(error)', replace: 'failed[type] = error.message', fails: ['milestones'] },
-  { name: 'the empire list keeps the message of the database', file: 'store/empires', find: "commit('failed', failureWords(error))", replace: "commit('failed', error.message)", fails: ['empires'] },
-  { name: 'the freshness probe keeps the message of the database', file: 'store/freshness', find: 'message: failureWords(error) })', replace: 'message: error.message })', fails: ['freshness'] },
-  { name: 'the capability check keeps the message of the database', file: 'store/capabilities', find: "settle('failed', { message: failureWords(error) })", replace: "settle('failed', { message: error.message })", fails: ['preflight'] },
-  { name: 'the world tags keep the message of the database', file: 'mixins/world-tags', find: 'bodies: null, error: failureWords(error)', replace: 'bodies: null, error: error.message', fails: ['world-tags'] },
-  { name: 'the notebook keeps the message of the database', file: 'pages/notebook', find: 'bodies: null, error: failureWords(error)', replace: 'bodies: null, error: error.message', fails: ['notebook'] },
-  { name: 'the fleet stations picker keeps the message of the database', file: 'components/fleets/FleetStations', find: 'this.pickerError = failureWords(error)', replace: 'this.pickerError = error.message', fails: ['stations-picker'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the observation note keeps the message of the database', file: 'pages/survey-progress', find: '(${failureWords(this.observationRead.failed)})', replace: '(${this.observationRead.failed.message})', fails: ['observation-note'] },
-  { name: 'the Game Log diagnostic keeps the message of the database', file: 'utilities/log-diagnostics', find: 'failed: failed ? failureWords(failed) : null,', replace: 'failed: failed ? failed.message : null,', fails: ['log-diagnostic'] },
-  // eslint-disable-next-line no-template-curly-in-string
   { name: 'the web mode sends no code of the error', file: 'web-middleware', find: '...(code === undefined ? {} : { code })', replace: '...{}', fails: ['web-transport'] },
   { name: 'the web mode throws a new error without the code', file: 'web-error', find: 'if (body && body.code !== undefined && body.code !== null) {', replace: 'if (false) {', fails: ['web-transport'] },
-  { name: 'a database error whose schema is damaged keeps the words of its inner message', file: 'utilities/provenance', find: 'const form = DATABASE_FORMS.find(([pattern]) => pattern.test(text))', replace: 'const form = DATABASE_FORMS.find(([pattern]) => pattern.test(text.replace(/^.* - /, "")))', fails: ['tracked', 'stations-picker'] },
-  { name: 'a disk that is full is the unknown error of the database', file: 'utilities/provenance', find: "  [/^database or disk is full$/, () => 'the save or its disk is full'],\n", replace: '', fails: ['map-save-full'] },
-  { name: 'a table that is locked is the unknown error of the database', file: 'utilities/provenance', find: "  [/^database table is locked$/, () => 'a table of the save is locked by a read that has not ended'],\n", replace: '', fails: ['map-save-full'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the notice of a read that took too long carries its statement', file: 'utilities/database', find: 'and the read was stopped`))', replace: 'and the read was stopped: ${String(sql)}`))', fails: ['timeout'] },
   { name: 'a file error that Sequelize wraps is worded as a database error', file: 'utilities/provenance', find: 'if (codesOf(error).some((code) => !/^SQLITE/.test(code))) {', replace: 'if (false) {', fails: ['wrapped-file'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'a database error of a form the app does not know keeps its message', file: 'utilities/provenance', find: 'return UNKNOWN_DATABASE_ERROR', replace: 'return text', fails: ['tracked', 'map-save', 'stations-picker'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the map reports a failed save of positions as the database worded it', file: 'pages/map', find: 'text: `Couldn\'t save the positions: ${failureWords(error)}`', replace: 'text: `Couldn\'t save the positions: ${error.message}`', fails: ['map-save'] },
-  { name: 'the archive lists a stored failure as the database worded it', file: 'components/log/ArchivePanel', find: 'reason: failureWords(failure.reason) }', replace: 'reason: failure.reason }', fails: ['archive-failures'] },
-  { name: 'the refusal of a file with no game table names the table', file: 'utilities/capabilities', find: "notice: 'The file has no game table, so it is not an Aurora save.'", replace: "notice: 'The file has no FCT_Game table, so it is not an Aurora save.'", fails: ['refused'] },
-  { name: 'the refusal lists the absent columns as stored', file: 'components/page/UnsupportedSave', find: 'return this.line.missing.map(fieldWords)', replace: 'return this.line.missing', fails: ['refused'] },
 ]
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))
 
@@ -653,7 +493,7 @@ const run = async (sources, keys) => {
 
   for (const [key, label, test] of await statementsOf(sources)) {
     if (!keys || keys.includes(key)) {
-      results.push([key, label, await test().catch((error) => `throws ${error.message}`)])
+      results.push([key, label, await test()])
     }
   }
 

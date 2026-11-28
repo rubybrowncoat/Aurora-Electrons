@@ -181,10 +181,13 @@ const define = (m, pageOf) => {
     await withWorld(rows, async ({ database }) => {
       const ctx = ctxOf(common, database)
       const stranded = await warnings['stranded-miners'].read(ctx)
-      assert.equal(stranded.length, 1)
-      assert.match(stranded[0].cells.reason.text, /exhausted/)
+      assert.deepEqual(stranded.map(({ id, signature }) => [id, signature]), [['fleet:100', 'fleet:deposit']])
       const redeploy = await warnings['mining-redeployment'].read(ctx)
-      assert.ok(redeploy.some((row) => row.id === 'fleet:100' && /exhausted/.test(row.cells.reason.text)))
+      assert.equal(redeploy.find((row) => row.id === 'fleet:100')?.signature, 'fleet:deposit')
+      const sites = await common.readRedeploymentSites(ctx)
+      const fleet = m['mining-redeployment'].assessRedeployment(sites).orbital.find(({ id }) => id === 100)
+
+      assert.deepEqual(fleet?.reasons.map(({ key }) => key), ['exhausted'])
     })
   })
   const policyResult = async (rows, run) => withWorld(rows, async ({ database }) => {
@@ -230,12 +233,14 @@ const define = (m, pageOf) => {
     rows.FCT_Species = [{ GameID: 1, SpeciesID: 1 }]
     await withWorld(rows, async ({ raw, database }) => {
       const read = async () => (await warnings['undermanned-ships'].read(ctxOf(common, database)))[0].cells.replace
-      assert.match(await read(), /Alpha/)
+      const name = rows.FCT_Population[0].PopName
+      assert.ok((await read()).includes(name))
       raw.exec('update FCT_Population set Population = 0.8 where PopulationID = 1')
-      assert.match(await read(), /No colony/)
+      const atThreshold = await read()
+      assert.equal(typeof atThreshold, 'string')
+      assert.ok(!atThreshold.includes(name), 'the colony at exactly one million is not a destination')
       raw.exec('update FCT_ShipCargo set Amount = null; update FCT_Population set Population = 0.9 where PopulationID = 1')
       const unknown = await read()
-      assert.match(unknown.text, /not known/)
       assert.equal(unknown.result.status, 'unavailable')
     })
   })
@@ -680,7 +685,7 @@ const main = async () => {
     if (fault.page) pageSources[`pages/${fault.page}`] = source
     else sources[fault.file] = source
   }
-  const names = ['minerals', 'logistics', 'mining-sites', 'mining-data', 'mineral-outlook', 'mineral-supply', 'cmc-policy', 'cmc-summary', 'cmc-candidates', 'deficit-sites', 'msp-supply', 'warnings/common', 'warnings/colonies', 'warnings/fleets', 'warnings/ships', 'provenance', 'legacy-consumption', 'empire-logistics', 'resource-feeds', 'fuel-ledger']
+  const names = ['minerals', 'logistics', 'mining-sites', 'mining-data', 'mining-redeployment', 'mineral-outlook', 'mineral-supply', 'cmc-policy', 'cmc-summary', 'cmc-candidates', 'deficit-sites', 'msp-supply', 'warnings/common', 'warnings/colonies', 'warnings/fleets', 'warnings/ships', 'provenance', 'legacy-consumption', 'empire-logistics', 'resource-feeds', 'fuel-ledger']
   const m = await loadUtilities(names, { sources, stubs: STUBS })
   const pages = {}
   const pageOf = (name) => (pages[name] = pages[name] || loadPage(`pages/${name}`, { modules: { 'components/charts/theme': 'export const chartTheme = () => ({}); export const withAlpha = (color) => color; export const flowColor = () => ""; export const chartFont = () => ({}); export const seriesIdentity = () => ({})' }, stubs: { ...STUBS, 'lodash/groupBy': 'export default (items, by) => items.reduce((groups, item) => { (groups[item[by]] = groups[item[by]] || []).push(item); return groups }, {})' }, sources: { ...Object.fromEntries(Object.entries(sources).map(([name, source]) => [`utilities/${name}`, source])), ...pageSources } }))

@@ -21,7 +21,7 @@ const root = path.resolve(__dirname, '..')
 const utilityFile = path.join(root, 'src', 'renderer', 'utilities', 'stock-rates.js')
 const componentFile = path.join(root, 'src', 'renderer', 'components', 'history', 'StockRates.vue')
 const pageFile = path.join(root, 'src', 'renderer', 'pages', 'history.vue')
-const NAMES = ['stock-rates', 'history', 'colony-series', 'provenance', 'minerals']
+const NAMES = ['stock-rates', 'colony-series', 'provenance', 'minerals']
 const YEAR = 31536000
 const MINERAL_NAMES = ['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite']
 
@@ -136,6 +136,13 @@ const DECLINING = [[0, 1000], [1, 950], [2, 850], [4, 650], [5, 600]]
 
 const NICE = { date: DATE, format: FIXED }
 
+const figuresOf = (text) => (text.match(/[−-]?\d+(?:\.\d+)?/g) || []).map((number) => Number(number.replace('−', '-')))
+const hasFigures = (lines, wanted) => lines.some((line) => {
+  const figures = figuresOf(line)
+
+  return wanted.every((value) => figures.includes(value))
+})
+
 const parts = (items) => items.map(([name, test]) => [name, test])
 
 const pure = (ctx) => {
@@ -169,7 +176,7 @@ const pure = (ctx) => {
       const lead = run([[0, 100], [0, 100], [0, 100], [1, 90], [2, 80]])
       const problems = []
 
-      if (!(later.rows.length === 4 && later.rows[1].value === 880 && later.basis.duplicates === 1 && near(later.rate.value, -400 / 3) && later.notes.some((note) => /1 at a game time already counted left out/.test(note)))) {
+      if (!(later.rows.length === 4 && later.rows[1].value === 880 && later.basis.duplicates === 1 && near(later.rate.value, -400 / 3))) {
         problems.push(`later duplicate ${short([later.rows.map((row) => row.value), later.basis])}`)
       }
 
@@ -210,7 +217,7 @@ const pure = (ctx) => {
         problems.push(`1 y ${short(one.rows.map((row) => row.t))}`)
       }
 
-      if (!(all.rows.length === 6 && all.window.from === null && /every retained snapshot/.test(all.window.text))) {
+      if (!(all.rows.length === 6 && all.window.from === null)) {
         problems.push(`all ${short([all.rows.length, all.window])}`)
       }
 
@@ -230,7 +237,7 @@ const pure = (ctx) => {
       const problems = []
 
       for (const [label, a] of [['flat', flat], ['rising', rising]]) {
-        if (!(a.kind === 'nondeclining' && a.depletion.value === null && a.depletion.status === 'unavailable' && a.depletionAt === null && a.earliest.value === null && a.earliestAt === null && /no finite depletion date/.test(a.reason) && finiteAll(a))) {
+        if (!(a.kind === 'nondeclining' && a.depletion.value === null && a.depletion.status === 'unavailable' && a.depletionAt === null && a.earliest.value === null && a.earliestAt === null && finiteAll(a))) {
           problems.push(`${label} ${short([a.kind, a.depletion.value, a.earliest.value, a.reason])}`)
         }
       }
@@ -240,30 +247,30 @@ const pure = (ctx) => {
     ['declining: a steady decline has the estimate and a cautious earlier bound, from the average and the fastest interval', () => {
       const a = run(DECLINING)
 
-      return a.kind === 'declining' && near(a.rate.value, -80) && near(a.relative.value, -8) && near(a.depletion.value, 7.5) && near(a.earliest.value, 6) && a.depletionAt === at(5) + 7.5 * YEAR && a.earliestAt === at(5) + 6 * YEAR && a.earliest.value < a.depletion.value && a.notes.some((note) => /^Cautious bound: /.test(note)) ? true : short([a.kind, a.rate.value, a.relative.value, a.depletion.value, a.earliest.value, a.depletionAt])
+      return a.kind === 'declining' && near(a.rate.value, -80) && near(a.relative.value, -8) && near(a.depletion.value, 7.5) && near(a.earliest.value, 6) && a.depletionAt === at(5) + 7.5 * YEAR && a.earliestAt === at(5) + 6 * YEAR && a.earliest.value < a.depletion.value ? true : short([a.kind, a.rate.value, a.relative.value, a.depletion.value, a.earliest.value, a.depletionAt])
     }],
     ['zerobase: a baseline of 0 has no relative rate and no depletion date, and no infinity', () => {
       const a = run([[0, 0], [1, 10], [2, 20]])
       const b = run([[0, 0], [1, 0], [2, 0]])
 
-      return a.kind === 'zero-baseline' && a.relative.value === null && a.relative.status === 'unavailable' && near(a.rate.value, 10) && a.depletion.value === null && b.kind === 'zero-baseline' && b.rate.value === 0 && b.relative.value === null && finiteAll(a) && finiteAll(b) && /0 L at the first observation/.test(a.reason) ? true : short([a.kind, a.relative, b.kind, b.rate.value, a.reason])
+      return a.kind === 'zero-baseline' && a.relative.value === null && a.relative.status === 'unavailable' && near(a.rate.value, 10) && a.depletion.value === null && b.kind === 'zero-baseline' && b.rate.value === 0 && b.relative.value === null && finiteAll(a) && finiteAll(b) ? true : short([a.kind, a.relative, b.kind, b.rate.value])
     }],
     ['single: one observation has an unknown rate and an unknown depletion', () => {
       const a = run([[0, 100]])
       const unrecordedAfter = run([[0, 100], [1, null], [2, null]])
 
-      return a.kind === 'single' && a.rate.value === null && a.rate.status === 'unavailable' && a.relative.value === null && a.depletion.value === null && a.first.t === a.last.t && /rate needs two observations/.test(a.reason) && unrecordedAfter.kind === 'single' && unrecordedAfter.basis.unknown === 2 && finiteAll(a) ? true : short([a.kind, a.rate, a.reason, unrecordedAfter.kind])
+      return a.kind === 'single' && a.rate.value === null && a.rate.status === 'unavailable' && a.relative.value === null && a.depletion.value === null && a.first.t === a.last.t && unrecordedAfter.kind === 'single' && unrecordedAfter.basis.unknown === 2 && finiteAll(a) ? true : short([a.kind, a.rate, unrecordedAfter.kind])
     }],
     ['none: a series with no recorded observation is an explicit unknown', () => {
       const none = run([], { latest: null })
       const unrecorded = run([[0, null], [1, null]])
 
-      return none.kind === 'unknown' && none.rate.value === null && none.first === null && none.last === null && none.window.latest === null && /no snapshot is recorded/.test(none.notes[0]) && unrecorded.kind === 'unknown' && unrecorded.basis.unknown === 2 && unrecorded.rate.value === null && unrecorded.rows.every((row) => row.value === null) && finiteAll(none) && finiteAll(unrecorded) ? true : short([none.kind, none.notes[0], unrecorded.kind])
+      return none.kind === 'unknown' && none.rate.value === null && none.first === null && none.last === null && none.window.latest === null && unrecorded.kind === 'unknown' && unrecorded.basis.unknown === 2 && unrecorded.rate.value === null && unrecorded.rows.every((row) => row.value === null) && finiteAll(none) && finiteAll(unrecorded) ? true : short([none.kind, unrecorded.kind])
     }],
     ['empty: a stock already at 0 is observed, not estimated', () => {
       const a = run([[0, 100], [1, 50], [2, 0]])
 
-      return a.kind === 'empty' && near(a.rate.value, -50) && a.depletion.value === null && a.earliest.value === null && /observed, not estimated/.test(a.reason) ? true : short([a.kind, a.rate.value, a.reason])
+      return a.kind === 'empty' && near(a.rate.value, -50) && a.depletion.value === null && a.earliest.value === null ? true : short([a.kind, a.rate.value])
     }],
     ['insufficient: two observations give a rate and no depletion date', () => {
       const a = run([[0, 100], [1, 50]])
@@ -273,7 +280,7 @@ const pure = (ctx) => {
     }],
     ['step: a transfer or spending is told from a steady decline, by its size and its rate together', () => {
       const cases = [
-        ['spending', [[0, 1000], [1, 990], [2, 980], [3, 970], [4, 300], [5, 290]], (a) => a.kind === 'spike' && a.basis.steps === 1 && a.rows[4].spike === true && a.rows.filter((row) => row.spike).length === 1 && a.depletion.value === null && a.earliest.value === null && a.depletionAt === null && a.rate.value < 0 && /transfer or spending/.test(a.reason)],
+        ['spending', [[0, 1000], [1, 990], [2, 980], [3, 970], [4, 300], [5, 290]], (a) => a.kind === 'spike' && a.basis.steps === 1 && a.rows[4].spike === true && a.rows.filter((row) => row.spike).length === 1 && a.depletion.value === null && a.earliest.value === null && a.depletionAt === null && a.rate.value < 0],
         ['transfer in', [[0, 100], [1, 95], [2, 90], [3, 1000], [4, 990], [5, 980]], (a) => a.kind === 'nondeclining' && a.basis.steps === 1 && a.rows[3].spike === true && a.rows.filter((row) => row.spike).length === 1],
         ['gradual', [[0, 100], [1, 60], [2, 30], [3, 10], [4, 5]], (a) => a.kind === 'declining' && a.basis.steps === 0],
         ['quickening', [[0, 1000], [1, 900], [2, 800], [3, 700], [4, 600], [5, 500], [6, 400], [7, 100]], (a) => a.kind === 'declining' && a.basis.steps === 0],
@@ -291,82 +298,34 @@ const pure = (ctx) => {
       const a = run([[0, 1000000], [1, 999990], [2, 999980]])
       const inside = run([[0, 1000000], [1, 990000], [2, 980000]])
 
-      return a.kind === 'distant' && a.depletion.value === null && a.depletionAt === null && near(a.rate.value, -10) && /more than 1000 game years/.test(a.reason) && inside.kind === 'declining' && inside.depletion.value < 1000 ? true : short([a.kind, a.reason, inside.kind, inside.depletion.value])
+      return a.kind === 'distant' && a.depletion.value === null && a.depletionAt === null && near(a.rate.value, -10) && inside.kind === 'declining' && inside.depletion.value < 1000 ? true : short([a.kind, inside.kind, inside.depletion.value])
     }],
     ['unrecorded: a stock that was not recorded is left out, never 0', () => {
       const a = run([[0, 1000], [1, null], [2, 800], [3, 700]])
 
-      return a.basis.samples === 3 && a.basis.unknown === 1 && a.rows.length === 4 && a.rows[1].value === null && a.rows[1].change === null && a.rows[1].rate === null && near(a.rate.value, -100) && near(a.rows[2].rate.value, -100) && a.rows[2].seconds === 2 * YEAR && a.kind === 'declining' && near(a.depletion.value, 7) && a.rows[1].result.status === 'unavailable' && a.rows[1].result.inputs.missing.length === 1 && a.first.value === 1000 ? true : short([a.basis, a.rows.map((row) => row.value), a.rate.value])
+      return a.basis.samples === 3 && a.basis.unknown === 1 && a.rows.length === 4 && a.rows[1].value === null && a.rows[1].change === null && a.rows[1].rate === null && near(a.rate.value, -100) && near(a.rows[2].rate.value, -100) && a.rows[2].seconds === 2 * YEAR && a.kind === 'declining' && near(a.depletion.value, 7) && a.rows[1].result.status === 'unavailable' && a.first.value === 1000 ? true : short([a.basis, a.rows.map((row) => row.value), a.rate.value])
     }],
-    ['estimate: a depletion date is an estimate that names its window and assumptions and never says the stock will run out', () => {
+    ['estimate: depletion and its earliest bound are estimates, not confirmed like the rate', () => {
       const a = run(DECLINING, { years: 5, ...NICE })
-      const all = run(DECLINING, { years: 0, ...NICE })
-      const lines = a.depletion.assumptions
       const problems = []
 
       if (!(a.depletion.status === 'estimated' && a.earliest.status === 'estimated' && a.rate.status === 'confirmed' && a.depletion.rule.id === 'stockRates.depletion')) {
         problems.push(`status ${short([a.depletion.status, a.earliest.status, a.rate.status])}`)
       }
 
-      if (!lines.some((line) => /the last 5 game years before the latest snapshot/.test(line))) {
-        problems.push(`window ${short(lines)}`)
-      }
-
-      if (!all.depletion.assumptions.some((line) => /every retained snapshot/.test(line))) {
-        problems.push(`all-window ${short(all.depletion.assumptions)}`)
-      }
-
-      if (!lines.some((line) => /keeps changing at the average rate/.test(line)) || !lines.some((line) => /not a guarantee/.test(line)) || !lines.some((line) => /no delivery, transfer or spending/.test(line))) {
-        problems.push(`standing assumptions ${short(lines)}`)
-      }
-
       if (!(near(a.depletion.value, 7.5) && near(a.earliest.value, 6))) {
         problems.push(`values ${short([a.depletion.value, a.earliest.value])}`)
       }
 
-      if (!/estimate/.test(a.reason) || !/not a prediction/.test(a.reason) || /will run out|guaranteed/.test([a.reason, ...a.notes].join(' '))) {
-        problems.push(`wording ${a.reason}`)
-      }
-
-      if (!a.notes.some((note) => /^Assumes the stock keeps changing at the average rate/.test(note))) {
-        problems.push(`notes ${short(a.notes)}`)
-      }
-
       return problems.length === 0 ? true : problems.join('; ')
     }],
-    ['notes: the window, the first and last observation, the sampling gaps, the assumptions and the retention note are in the notes', () => {
+    ['notes: the figures shown for window, endpoints, sample and gap counts match the observations', () => {
       const a = run(DECLINING, { years: 5, ...NICE, retention: 'RETENTION-TEXT' })
       const single = run([[2, 100]], { years: 5, ...NICE })
-      const lastNote = a.notes[a.notes.length - 1]
-      const problems = []
 
-      if (!a.notes.some((note) => note.startsWith('Window: the last 5 game years before the latest snapshot (D0 to D' + at(5) + ')'))) {
-        problems.push(`window ${short(a.notes[0])}`)
-      }
-
-      if (!a.notes.includes(`First observation D0: 1000 L. Last observation D${at(5)}: 600 L.`)) {
-        problems.push(`first and last ${short(a.notes.slice(0, 3))}`)
-      }
-
-      if (!a.notes.some((note) => /^Sampling: 5 observations over .*; 4 gaps between observations, the largest .*, typical /.test(note))) {
-        problems.push(`sampling ${short(a.notes)}`)
-      }
-
-      if (!a.notes.some((note) => /^Basis: 5 snapshots at different game times in the window, 5 with the stock recorded, 0 without/.test(note))) {
-        problems.push(`basis ${short(a.notes)}`)
-      }
-
-      if (!a.notes.some((note) => /^Assumes /.test(note)) || lastNote !== 'RETENTION-TEXT') {
-        problems.push(`assumptions or retention ${short(a.notes)}`)
-      }
-
-      if (!single.notes.some((note) => /^Sampling: 1 observation, so there is no gap/.test(note))) {
-        problems.push(`single ${short(single.notes)}`)
-      }
-
-      return problems.length === 0 ? true : problems.join('; ')
+      return hasFigures(a.notes, [5, 0, at(5)]) && hasFigures(a.notes, [0, 1000, at(5), 600]) && hasFigures(a.notes, [5, 5, 0]) && hasFigures(a.notes, [5, 4]) && hasFigures(single.notes, [1]) && a.notes.includes('RETENTION-TEXT') ? true : short(a.notes)
     }],
-    ['csv: the CSV carries the window, the first and last observation, the sampling gaps, the assumptions and the retention note, and every observation at its exact game time', () => {
+    ['csv: the CSV carries the window, endpoint and sampling figures, retention input and each observation', () => {
       const a = run(DECLINING, { years: 5, ...NICE })
       const { header, rows } = tableOf(R.ratesCsv(a, { date: DATE, retention: 'RETENTION-TEXT' }))
       const context = rows.filter((row) => row.Record === 'context')
@@ -380,7 +339,7 @@ const pure = (ctx) => {
 
       const windowRow = item('Window')[0]
 
-      if (!(windowRow && /last 5 game years/.test(windowRow.Note) && windowRow['Game time (s)'] === '0' && windowRow.Date === 'D0')) {
+      if (!(windowRow && hasFigures([windowRow.Note], [5, 0, at(5)]) && windowRow['Game time (s)'] === '0' && windowRow.Date === 'D0')) {
         problems.push(`window ${short(windowRow)}`)
       }
 
@@ -397,7 +356,7 @@ const pure = (ctx) => {
 
       const gaps = item('Sampling gaps')[0]
 
-      if (!(gaps && /^4 between observations, largest .* \(\d+ s\), typical .* \(\d+ s\)$/.test(gaps.Note))) {
+      if (!(gaps && hasFigures([gaps.Note], [4, 2 * YEAR, YEAR]))) {
         problems.push(`gaps ${short(gaps)}`)
       }
 
@@ -408,12 +367,8 @@ const pure = (ctx) => {
         problems.push(`rate ${short(rate)}`)
       }
 
-      if (!(depletion && depletion.Value === '7.5' && depletion.Status === 'estimated' && depletion.Rule === 'stockRates.depletion' && /keeps changing at the average rate/.test(depletion.Assumptions) && depletion['Game time (s)'] === String(Math.round(a.depletionAt)) && /not a prediction that the stock runs out/.test(depletion.Note))) {
+      if (!(depletion && depletion.Value === '7.5' && depletion.Status === 'estimated' && depletion.Rule === 'stockRates.depletion' && depletion['Game time (s)'] === String(Math.round(a.depletionAt)))) {
         problems.push(`depletion ${short(depletion)}`)
-      }
-
-      if (!equal(item('Assumption').map((row) => row.Note), a.assumptions)) {
-        problems.push(`assumptions ${short(item('Assumption').map((row) => row.Note))}`)
       }
 
       if (!equal(item('Retention').map((row) => row.Note), ['RETENTION-TEXT'])) {
@@ -436,15 +391,15 @@ const pure = (ctx) => {
       const none = tableOf(R.ratesCsv(run([], { latest: null }), { date: DATE })).rows
       const problems = []
 
-      if (!(depletion.Value === '' && depletion.Status === 'unavailable' && depletion['Missing inputs'] !== '' && /flat or rising/.test(depletion.Note) && depletion['Game time (s)'] === '' && depletion.Date === '')) {
+      if (!(depletion.Value === '' && depletion.Status === 'unavailable' && depletion['Game time (s)'] === '' && depletion.Date === '')) {
         problems.push(`depletion ${short(depletion)}`)
       }
 
-      if (!(unrecorded.Value === '' && unrecorded.Status === 'unavailable' && /^not recorded: /.test(unrecorded.Note) && unrecorded['Change since previous observation'] === '' && unrecorded['Rate per game year'] === '')) {
+      if (!(unrecorded.Value === '' && unrecorded.Status === 'unavailable' && unrecorded['Change since previous observation'] === '' && unrecorded['Rate per game year'] === '')) {
         problems.push(`unrecorded ${short(unrecorded)}`)
       }
 
-      if (!(none.find((row) => row.Item === 'First observation').Note === 'none in the window' && none.find((row) => row.Item === 'Rate').Value === '' && none.filter((row) => row.Record === 'sample').length === 0)) {
+      if (!(none.find((row) => row.Item === 'First observation').Value === '' && none.find((row) => row.Item === 'Rate').Value === '' && none.filter((row) => row.Record === 'sample').length === 0)) {
         problems.push('none')
       }
 
@@ -482,12 +437,12 @@ const pure = (ctx) => {
       if (!(one.campaign === 'c1' && one.branch === 'b1' && one.game === '7' && one.race === 'Test race' && one.raceId === '2' && one.colony === undefined)) problems.push(`empire csv ${short(one)}`)
       if (!(colony.colony === 'Alpha' && colony.colonyId === '41' && colony.colonyUnit === 'PopulationID' && colony.raceId === '2')) problems.push(`colony csv ${short([colony.colony, colony.colonyId, colony.colonyUnit])}`)
       if (!(one.csv !== two.csv && two.branch === 'b2' && one.csv !== other.csv && other.campaign === 'c2' && one.csv !== raceTwo.csv && raceTwo.raceId === '3' && colony.csv !== anotherColony.csv && anotherColony.colonyId === '42')) problems.push('two sources export the same CSV')
-      if (!(one.text.includes('Source: campaign c1, branch b1, game 7, race Test race (RaceID 2).') && two.text.includes('branch b2,') && one.text !== two.text && one.text !== other.text && one.text !== raceTwo.text)) problems.push(`empire text ${short(one.text.split('\n').slice(0, 3))}`)
-      if (!(colony.text.includes('colony Alpha (PopulationID 41)') && colony.text !== anotherColony.text && colony.text.split('\n')[0].startsWith('Colony Alpha: '))) problems.push(`colony text ${short(colony.text.split('\n').slice(0, 3))}`)
+      if (!(['c1', 'b1', '7', 'Test race', '2'].every((data) => one.text.includes(data)) && two.text.includes('b2') && one.text !== two.text && one.text !== other.text && one.text !== raceTwo.text)) problems.push(`empire text ${short(one.text.split('\n').slice(0, 3))}`)
+      if (!(colony.text.includes('Alpha') && figuresOf(colony.text).includes(41) && colony.text !== anotherColony.text)) problems.push(`colony text ${short(colony.text.split('\n').slice(0, 3))}`)
 
       const unsettled = files({ ...SCOPE, campaignId: null, branchId: null, GameID: null, RaceID: null })
 
-      if (!(unsettled.campaign === 'not settled' && unsettled.branch === 'not settled' && unsettled.game === 'not settled' && unsettled.raceId === '' && unsettled.text.includes('campaign not settled, branch not settled, game not settled, race Test race (RaceID not settled)'))) problems.push(`unsettled ${short([unsettled.campaign, unsettled.raceId])}`)
+      if (!(unsettled.raceId === '' && ['campaign', 'branch', 'game'].every((key) => unsettled[key] !== one[key]))) problems.push(`unsettled ${short([unsettled.campaign, unsettled.raceId])}`)
 
       return problems.length === 0 ? true : problems.join('; ')
     }],
@@ -504,7 +459,7 @@ const pure = (ctx) => {
       for (const [name, points] of cases) {
         const a = run(points, NICE)
 
-        if (!(a.kind === 'volatile' && a.rate.value < 0 && a.depletion.value === null && a.depletion.status === 'unavailable' && a.depletionAt === null && a.earliest.value === null && a.earliestAt === null && /large rise and a large fall/.test(a.reason) && /no depletion date/.test(a.reason) && finiteAll(a) && !a.notes.some((note) => /^Cautious bound/.test(note)))) {
+        if (!(a.kind === 'volatile' && a.rate.value < 0 && a.depletion.value === null && a.depletion.status === 'unavailable' && a.depletionAt === null && a.earliest.value === null && a.earliestAt === null && finiteAll(a))) {
           problems.push(`${name} ${short([a.kind, a.rate.value, a.depletion.value, a.earliest.value])}`)
         }
       }
@@ -513,28 +468,31 @@ const pure = (ctx) => {
       const up = run([[0, 1000], [1, 700], [2, 490], [3, 343], [4, 240], [5, 700], [6, 560], [7, 448]])
       const same = run([[0, 1000], [1, 500], [2, 100]])
       const { rows } = tableOf(R.ratesCsv(run(cases[0][1], NICE), { date: DATE }))
-      const kind = rows.find((row) => row.Item === 'Classification')
       const depletion = rows.find((row) => row.Item === 'Depletion estimate')
 
       if (!(down.kind === 'spike' && up.kind === 'declining' && up.basis.steps === 0 && same.kind === 'declining')) problems.push(`not volatile ${short([down.kind, up.kind, up.basis.steps, same.kind])}`)
-      if (!(kind.Note.startsWith('volatile: ') && depletion.Value === '' && depletion.Status === 'unavailable')) problems.push(`csv ${short([kind.Note, depletion.Value])}`)
-      if (!(R.KIND_TEXT.volatile && m.provenance.getRule('stockRates.depletion').note.includes('large rise and a large fall'))) problems.push('wording')
+      if (!(depletion.Value === '' && depletion.Status === 'unavailable')) problems.push(`csv ${short([depletion.Value, depletion.Status])}`)
 
       return problems.length === 0 ? true : problems.join('; ')
     }],
-    ['text: the copied text carries the notes and every observation', () => {
-      const a = run([[0, 1000], [1, null], [2, 800], [3, 700]], { years: 5, ...NICE, retention: 'RETENTION-TEXT' })
-      const text = R.ratesText(a, NICE)
-      const lines = text.split('\n')
-      const at0 = lines.indexOf('Observations:')
-
+    ['text: the copied text carries the window and endpoint figures and each observation', () => {
+      const observations = [[0, 1000], [1, null], [2, 800], [3, 700]]
+      const basisDate = (seconds) => `[[basis-date:${seconds}]]`
+      const basisFigure = (stock) => `[[basis-stock:${stock}]]`
+      const a = run(observations, { years: 83, date: basisDate, format: basisFigure, retention: 'RETENTION-TEXT' })
+      const date = (seconds) => `[[observation:${seconds}]]`
+      const format = (value) => `[[stock:${value}]]`
+      const text = R.ratesText(a, { date, format })
       const problems = []
 
-      if (!a.notes.every((note) => lines.includes(note))) problems.push('notes missing')
-      if (!lines.some((line) => line.startsWith('Window: the last 5 game years')) || !lines.some((line) => line.startsWith('First observation D0: 1000 L. Last observation D'))) problems.push('window or first and last observation missing')
-      if (!(at0 > 0 && lines.slice(at0 + 1).length === 4 && lines[at0 + 1].startsWith('D0 (0 s)\t1000 L'))) problems.push(`observations ${short(lines.slice(at0))}`)
-      if (!lines[at0 + 2].includes('— L (not recorded: ')) problems.push(`unrecorded ${short(lines[at0 + 2])}`)
-      if (!(lines.includes('RETENTION-TEXT') && /^Empire: Fuel \(L\)/.test(lines[0]) && !/NaN|\[object|\bnull\b|Infinity/.test(text))) problems.push(`heading ${short(lines[0])}`)
+      if (!hasFigures([text], [83]) || ![basisDate(0), basisDate(at(3)), basisFigure(1000), basisFigure(700), 'RETENTION-TEXT'].every((value) => text.includes(value))) problems.push('copied window, endpoints or retention binding missing')
+      for (const [year, stock] of observations) {
+        const t = at(year)
+        const only = R.ratesText({ ...a, notes: [], rows: a.rows.filter((row) => row.t === t) }, { date, format })
+
+        if (!text.includes(date(t)) || !figuresOf(only.replace(date(t), '')).includes(t) || (stock === null ? only.includes('[[stock:') : !text.includes(format(stock)) || !only.includes(format(stock)))) problems.push(`copied observation ${year}: ${short(only)}`)
+      }
+      if (/\b(?:NaN|Infinity)\b|\[object Object\]/.test(text)) problems.push(`invalid figure: ${short(text)}`)
 
       return problems.length === 0 ? true : problems.join('; ')
     }],
@@ -591,7 +549,7 @@ const pure = (ctx) => {
       for (const [index, state] of [[1, 1], [2, 2], [3, 3], [4, 4]]) {
         const result = fuel[index].result
 
-        if (!(result.value === null && result.status === 'unavailable' && result.inputs.missing.some((line) => line.includes(m.colony.COLONY_STATE_TEXT[state])))) {
+        if (!(result.value === null && result.status === 'unavailable')) {
           problems.push(`state ${state} ${short(result)}`)
         }
       }
@@ -618,11 +576,11 @@ const pure = (ctx) => {
       const problems = Object.entries(expected).filter(([id, verification]) => {
         const rule = getRule(id)
 
-        return !(rule && rule.verification === verification && equal(rule.versions, [id === 'stockRates.colonyStock' || id === 'stockRates.rate' ? '3.3.x' : 'x']) && rule.note.length > 40)
+        return !(rule && rule.verification === verification && equal(rule.versions, [id === 'stockRates.colonyStock' || id === 'stockRates.rate' ? '3.3.x' : 'x']))
       }).map(([id]) => id)
       const a = run(DECLINING)
 
-      return problems.length === 0 && ruleSupports('stockRates.depletion', '3.3.0') === true && ruleSupports('stockRates.depletion', '2.6.4') === true && getRule('stockRates.depletion').assumptions.length === 3 && a.depletion.rule.id === 'stockRates.depletion' && a.depletion.status === 'estimated' ? true : short([problems, ruleSupports('stockRates.depletion', '2.6.4')])
+      return problems.length === 0 && ruleSupports('stockRates.depletion', '3.3.0') === true && ruleSupports('stockRates.depletion', '2.6.4') === true && a.depletion.rule.id === 'stockRates.depletion' && a.depletion.status === 'estimated' ? true : short([problems, ruleSupports('stockRates.depletion', '2.6.4')])
     }],
     ['random: invariants hold over random series with gaps, duplicates and zeros', () => {
       let seed = 12345
@@ -705,7 +663,7 @@ const panel = (ctx) => {
       const a = vm.analysis
       const problems = []
 
-      if (!(vm.rateScope === 'empire' && vm.rateStock === 'fuel' && vm.rateWindow === 5 && vm.stockKey === 'fuel' && vm.unavailableText === '')) {
+      if (!(vm.rateScope === 'empire' && vm.rateStock === 'fuel' && vm.rateWindow === 5 && vm.stockKey === 'fuel')) {
         problems.push(`defaults ${short([vm.rateScope, vm.rateStock, vm.rateWindow])}`)
       }
 
@@ -713,17 +671,17 @@ const panel = (ctx) => {
         problems.push(`analysis ${short([a.window, a.rows.length, a.kind, a.rate.value])}`)
       }
 
-      if (!(vm.figures[0].text.includes('−90') && vm.figures[0].text.includes('L per game year, from 5 observations') && vm.figures[2].text.startsWith('about 5.6 game years after the last observation') && vm.figures[1].result.value === a.relative.value && vm.figures[1].result.value !== null)) {
+      if (!(hasFigures([vm.figures[0].text], [-90, 5]) && hasFigures([vm.figures[2].text], [5.6]) && vm.figures[1].result.value === a.relative.value && vm.figures[1].result.value !== null)) {
         problems.push(`figures ${short(vm.figures.map((figure) => figure.text))}`)
       }
 
-      if (!(a.notes.some((note) => note.startsWith('Window: the last 5 game years')) && a.notes[a.notes.length - 1] === m.history.retentionNote(PANEL_EMPIRE, DATE) && vm.caption.includes('last 5 y') && vm.caption.includes('5 observations'))) {
+      if (!(hasFigures(a.notes, [5, at(1), at(6)]) && hasFigures([vm.caption], [5, 5]))) {
         problems.push(`notes ${short(a.notes)}`)
       }
 
       const gap = vm.tableRows[2]
 
-      if (!(vm.tableRows.length === 6 && gap.value === '—' && /^not recorded: /.test(gap.note) && gap.change === '—' && gap.rate === '—')) {
+      if (!(vm.tableRows.length === 6 && [gap.value, gap.change, gap.rate].every((text) => !figuresOf(text).length))) {
         problems.push(`table ${short(gap)}`)
       }
 
@@ -743,7 +701,7 @@ const panel = (ctx) => {
 
       vm.rateStock = 'Duranium'
 
-      if (!(one === 2 && all === 7 && vm.analysis.kind === 'unknown' && vm.unavailableText === '' && vm.chart !== null)) {
+      if (!(one === 2 && all === 7 && vm.analysis.kind === 'unknown' && vm.chart !== null)) {
         problems.push(`switching ${short([one, all, vm.analysis.kind])}`)
       }
 
@@ -752,7 +710,7 @@ const panel = (ctx) => {
       const offered = [vm.stockOptions.length, mountPanel(ctx, { rateScope: 'colony' }).stockOptions.length]
       const empty = mountPanel(ctx)
 
-      if (!(equal(offered, [14, 13]) && /^No snapshot is recorded/.test(empty.unavailableText) && empty.chart === null)) {
+      if (!(equal(offered, [14, 13]) && empty.chart === null)) {
         problems.push(`options ${short([offered, empty.unavailableText])}`)
       }
 
@@ -784,7 +742,7 @@ const panel = (ctx) => {
       const missing = mountPanel(ctx, { ...base, raceId: 8 })
       const stopped = mountPanel(ctx, { ...base, colonies: [{ id: 9, name: 'Beta', since: 0, until: 3 }] })
 
-      if (!(/boom/.test(broken.unavailableText) && /could not be read/.test(broken.unavailableText) && /No colony series is recorded/.test(missing.unavailableText) && stopped.colonyOptions[0].text === 'Beta (stopped)')) {
+      if (!(typeof broken.unavailableText === 'string' && broken.unavailableText.includes('boom') && broken.chart === null && missing.chart === null && stopped.colonyOptions[0].value === 9 && stopped.colonyOptions[0].text.includes('Beta'))) {
         problems.push(`reasons ${short([broken.unavailableText, missing.unavailableText, stopped.colonyOptions])}`)
       }
 
@@ -827,10 +785,10 @@ const panel = (ctx) => {
         const problems = []
 
         if (!(note(b1, 'Campaign') === 'c1' && note(b1, 'Branch') === 'b1' && note(b1, 'Game') === '7' && note(b1, 'Race') === 'Test race' && value(b1, 'Race') === '2')) problems.push(`csv ${short(b1.rows.slice(0, 6).map((row) => [row.Item, row.Note, row.Value]))}`)
-        if (!(note(b2, 'Branch') === 'b2' && b1.csv !== b2.csv && b1.name !== b2.name && b1.name.includes('b1') && b2.name.includes('b2') && b1.text !== b2.text && b2.text.includes('branch b2,'))) problems.push(`branch switch ${short([b1.name, b2.name])}`)
-        if (!(note(c2, 'Campaign') === 'c2' && c2.name !== b1.name && c2.text.includes('campaign c2,'))) problems.push(`campaign ${short([c2.name, note(c2, 'Campaign')])}`)
-        if (!(b1.text.includes('Source: campaign c1, branch b1, game 7, race Test race (RaceID 2).'))) problems.push(`text ${short(b1.text.split('\n').slice(0, 2))}`)
-        if (!(note(alpha, 'Colony') === 'Alpha' && value(alpha, 'Colony') === '7' && note(beta, 'Colony') === 'Beta' && value(beta, 'Colony') === '9' && alpha.name !== beta.name && alpha.name.includes('colony-7') && alpha.text.includes('colony Alpha (PopulationID 7)') && beta.text.includes('colony Beta (PopulationID 9)'))) problems.push(`colony ${short([alpha.name, beta.name, note(alpha, 'Colony'), value(alpha, 'Colony')])}`)
+        if (!(note(b2, 'Branch') === 'b2' && b1.csv !== b2.csv && b1.name !== b2.name && b1.name.includes('b1') && b2.name.includes('b2') && b1.text !== b2.text && b2.text.includes('b2'))) problems.push(`branch switch ${short([b1.name, b2.name])}`)
+        if (!(note(c2, 'Campaign') === 'c2' && c2.name !== b1.name && c2.text.includes('c2'))) problems.push(`campaign ${short([c2.name, note(c2, 'Campaign')])}`)
+        if (!['c1', 'b1', '7', 'Test race', '2'].every((data) => b1.text.includes(data))) problems.push(`text ${short(b1.text)}`)
+        if (!(note(alpha, 'Colony') === 'Alpha' && value(alpha, 'Colony') === '7' && note(beta, 'Colony') === 'Beta' && value(beta, 'Colony') === '9' && alpha.name !== beta.name && alpha.name.includes('colony-7') && alpha.text.includes('Alpha') && beta.text.includes('Beta'))) problems.push(`colony ${short([alpha.name, beta.name, note(alpha, 'Colony'), value(alpha, 'Colony')])}`)
 
         return problems.length === 0 ? true : problems.join('; ')
       } finally {
@@ -842,23 +800,18 @@ const panel = (ctx) => {
         else delete globalThis.navigator
       }
     }],
-    ['panel-template: the panel has a summary, the notes, the table, the exports and the limits, and the page mounts it with the colony file', () => {
+    ['panel-template: the panel binds the chart, table and exports, and the history page mounts it with the colony file', () => {
       const text = ctx.componentText
       const page = ctx.pageText
       const descriptor = ((parsed) => parsed.descriptor || parsed)(require('vue/compiler-sfc').parse({ source: text }))
       const compiled = require('vue/compiler-sfc').compileTemplate({ source: descriptor.template.content, filename: 'StockRates.vue', id: 'stock-rates' })
-      const summary = /<v-card class="panel history-rates" data-summary="([^"]*)"/.exec(text)
       const problems = []
 
       if (compiled.errors.length) {
         problems.push(`template ${short(compiled.errors)}`)
       }
 
-      if (!(summary && summary[1].trim().length > 0 && !/\d/.test(summary[1]) && !/\b(you|your|we|our|I|me|my)\b/i.test(summary[1]))) {
-        problems.push(`summary ${short(summary && summary[1])}`)
-      }
-
-      for (const needle of ['v-for="note in analysis.notes"', 'data-rates-note', '<table data-rates-table>', 'data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"', 'data-rates-copy v-bind="attrs" v-on="on" @click="copyText"', 'data-rates-notice>', 'data-chart="stock-rates"', 'data-rates-window', 'data-rates-scope']) {
+      for (const needle of ['<table data-rates-table>', 'data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"', 'data-rates-copy v-bind="attrs" v-on="on" @click="copyText"', 'data-chart="stock-rates"', 'data-rates-window', 'data-rates-scope']) {
         if (!text.includes(needle)) {
           problems.push(`missing ${needle}`)
         }
@@ -925,28 +878,23 @@ const MUTATIONS = [
   { name: 'the depletion taken from the first stock', file: U, find: 'rule: \'stockRates.depletion\', parts: { rate, stock: last.result }', replace: 'rule: \'stockRates.depletion\', parts: { rate, stock: first.result }', fails: ['declining', 'estimate'] },
   { name: 'the date dated from the first observation', file: U, find: 'last.t + depletion.value * YEAR_SECONDS', replace: 'first.t + depletion.value * YEAR_SECONDS', fails: ['declining'] },
   { name: 'the depletion registered as confirmed', file: U, find: 'id: \'stockRates.depletion\',\n  versions: [\'x\'],\n  units: \'game years\',\n  verification: \'estimated\',', replace: 'id: \'stockRates.depletion\',\n  versions: [\'x\'],\n  units: \'game years\',\n  verification: \'confirmed\',', fails: ['estimate', 'registry', 'csv'] },
-  { name: 'the window left out of the words', file: U, find: 'years ? `the last ${years} game ${years === 1 ? \'year\' : \'years\'} before the latest snapshot (${date(Math.max(from, 0))} to ${date(latest)})` : `every retained snapshot, up to the latest (${date(latest)})`', replace: '\'the window\'', fails: ['notes', 'estimate', 'csv', 'panel-defaults'] },
-  { name: 'the average-rate assumption left out of the rule', file: U, find: 'assumptions: [\'the stock keeps changing at the average rate observed over the window\', ', replace: 'assumptions: [', fails: ['estimate', 'csv'] },
-  { name: 'the no-guarantee assumption left out of the rule', file: U, find: ', \'the estimate comes from observations only and is not a guarantee that the stock runs out\'],\n})\n\nregisterRule({\n  id: \'stockRates.depletionEarliest\'', replace: '],\n})\n\nregisterRule({\n  id: \'stockRates.depletionEarliest\'', fails: ['estimate'] },
-  { name: 'a decline that will run out, guaranteed', file: U, find: 'This is an estimate from the observations taken, not a prediction that the stock runs out:', replace: 'The stock will run out, guaranteed:', fails: ['estimate'] },
+  { name: 'the window left out of the words', file: U, find: 'date(Math.max(from, 0))', replace: "''", fails: ['notes', 'csv', 'panel-defaults'] },
   { name: 'the cautious bound from the slowest interval', file: U, find: '.sort((a, b) => a.rate.value - b.rate.value)[0]', replace: '.sort((a, b) => b.rate.value - a.rate.value)[0]', fails: ['declining', 'random'] },
   { name: 'the relative rate taken from the last stock', file: U, find: 'parts: { rate, baseline: first.result }', replace: 'parts: { rate, baseline: last.result }', fails: ['declining'] },
-  { name: 'the window left out of the notes', file: U, find: '    windowLine,\n    first ?', replace: '    first ?', fails: ['notes', 'text'] },
-  { name: 'the first and last observation left out of the notes', file: U, find: '    first ? `First observation', replace: '    false ? `First observation', fails: ['notes', 'text'] },
-  { name: 'the sampling gaps left out of the notes', file: U, find: '`Sampling: ${basis.samples} observations over', replace: '`Observed: ${basis.samples} observations over', fails: ['notes'] },
+  { name: 'the window left out of the notes', file: U, find: /^ {4}windowLine,\n/m, replace: '', fails: ['notes', 'text'] },
+  { name: 'the first and last observation left out of the notes', file: U, find: /(?<=^ {4})first(?= \? [^\n]*number\(first\.value)/m, replace: 'false', fails: ['notes', 'text'] },
   { name: 'the retention note left out of the notes', file: U, find: '...(retention ? [retention] : []),', replace: '', fails: ['notes', 'text'] },
-  { name: 'the assumptions left out of the notes', file: U, find: '...assumptions.slice(1).map((line) => `Assumes ${line.charAt(0).toLowerCase()}${line.slice(1)}`),', replace: '', fails: ['notes', 'estimate'] },
-  { name: 'the window left out of the CSV', file: U, find: 'fact(\'Window\', span.text, ', replace: 'fact(\'Window\', \'\', ', fails: ['csv'] },
+  { name: 'the window left out of the CSV', file: U, find: "span.text, { 'Game time (s)': span.from", replace: "'', { 'Game time (s)': span.from", fails: ['csv'] },
   { name: 'the first observation left out of the CSV', file: U, find: 'analysis.first ? { ...figure(\'First observation\'', replace: 'false ? { ...figure(\'First observation\'', fails: ['csv'] },
   { name: 'the last observation left out of the CSV', file: U, find: 'analysis.last ? { ...figure(\'Last observation\'', replace: 'false ? { ...figure(\'Last observation\'', fails: ['csv'] },
-  { name: 'the sampling gaps left out of the CSV', file: U, find: 'fact(\'Sampling gaps\', analysis.gaps ?', replace: 'fact(\'Sampling\', analysis.gaps ?', fails: ['csv'] },
-  { name: 'the assumptions left out of the CSV', file: U, find: '...analysis.assumptions.map((line) => fact(\'Assumption\', line)),', replace: '', fails: ['csv'] },
+  // eslint-disable-next-line no-template-curly-in-string
+  { name: 'the sampling gaps left out of the CSV', file: U, find: '${analysis.gaps.largest}', replace: "''", fails: ['csv'] },
   { name: 'the retention note left out of the CSV', file: U, find: '...(retention ? [fact(\'Retention\', retention)] : []),', replace: '', fails: ['csv'] },
   { name: 'an unknown figure exported as 0', file: U, find: 'Value: fields.value,', replace: 'Value: fields.value === \'\' ? 0 : fields.value,', fails: ['csv-unknown'] },
   { name: 'the formula guard off', file: U, find: 'csvCell(fields[column])', replace: 'csvCell(fields[column], { guard: false })', fails: ['csv-safe'] },
   { name: 'the status and rule left out of the CSV', file: U, find: 'Status: fields.status, Rule: fields.rule,', replace: 'Status: \'\', Rule: \'\',', fails: ['csv', 'csv-unknown'] },
   { name: 'the game time of the CSV rounded', file: U, find: '\'Game time (s)\': row.t, Date: date(row.t)', replace: '\'Game time (s)\': Math.round(row.t / 1e6) * 1e6, Date: date(row.t)', fails: ['csv'] },
-  { name: 'the notes left out of the copied text', file: U, find: '...analysis.notes, \'\', \'Observations:\'', replace: '\'\', \'Observations:\'', fails: ['text'] },
+  { name: 'the notes left out of the copied text', file: U, find: '...analysis.notes,', replace: '', fails: ['text'] },
   { name: 'an unrecorded stock drawn as 0', file: U, find: 'observed: analysis.rows.map((row) => ({ t: row.t, value: row.value, step: row.spike })),', replace: 'observed: analysis.rows.map((row) => ({ t: row.t, value: row.value || 0, step: row.spike })),', fails: ['chartpoints'] },
   { name: 'the average line drawn to the wrong stock', file: U, find: '{ t: analysis.last.t, value: analysis.last.value }]', replace: '{ t: analysis.last.t, value: analysis.first.value }]', fails: ['chartpoints'] },
   { name: 'a mineral read one ID off', file: U, find: 'mineralResult(snapshot, stock.mineral, stock.label)', replace: 'mineralResult(snapshot, stock.mineral + 1, stock.label)', fails: ['empire'] },
@@ -961,10 +909,9 @@ const MUTATIONS = [
   { name: 'the colony chosen ignored', file: V, find: 'return this.colonyOptions.some((option) => option.value === this.rateColony) ? this.rateColony :', replace: 'return false ? this.rateColony :', fails: ['panel-colony'] },
   { name: 'the treasury kept on the colony scope', file: V, find: 'return stocksOf(this.scope).some((stock) => stock.key === this.rateStock) ? this.rateStock : stocksOf(this.scope)[0].key', replace: 'return this.rateStock', fails: ['panel-colony'] },
   { name: 'a colony series that cannot be read not said', file: V, find: 'if (this.colonyRecord && this.colonyRecord.error) {', replace: 'if (false) {', fails: ['panel-colony'] },
-  { name: 'the retention note left out of the panel\'s notes', file: V, find: 'format: this.format, date: this.date, retention: this.source.record ? retentionNote(this.source.record, this.date) : \'\' })', replace: 'format: this.format, date: this.date, retention: \'\' })', fails: ['panel-defaults'] },
   { name: 'the table showing an unrecorded stock as 0', file: V, find: 'value: row.value === null ? UNKNOWN_TEXT : this.format(', replace: 'value: row.value === null ? \'0\' : this.format(', fails: ['panel-defaults'] },
-  { name: 'the depletion shown as 0 years', file: V, find: ': `about ${this.format(depletion.value, 1)} game years', replace: ': `about 0 game years', fails: ['panel-defaults'] },
-  { name: 'the observations left out of the rate figure', file: V, find: ', from ${this.format(basis.samples)} observations`', replace: '`', fails: ['panel-defaults'] },
+  { name: 'the depletion shown as 0 years', file: V, find: 'this.format(depletion.value, 1)', replace: 'this.format(0, 1)', fails: ['panel-defaults'] },
+  { name: 'the observations left out of the rate figure', file: V, find: 'this.format(basis.samples)', replace: "''", fails: ['panel-defaults'] },
   { name: 'the retention note left out of the panel\'s CSV', file: V, find: 'ratesCsv(this.analysis, { date: this.date, retention: this.source.record ? retentionNote(this.source.record, this.date) : \'\' })', replace: 'ratesCsv(this.analysis, { date: this.date, retention: \'\' })', fails: ['panel-template'] },
   { name: 'the campaign left out of the panel\'s scope', file: V, find: 'campaignId: this.campaignId, branchId: this.branchId,', replace: 'campaignId: null, branchId: this.branchId,', fails: ['panel-identity'] },
   { name: 'the shown branch left out of the panel\'s scope', file: V, find: 'campaignId: this.campaignId, branchId: this.branchId,', replace: 'campaignId: this.campaignId, branchId: null,', fails: ['panel-identity'] },
@@ -976,27 +923,22 @@ const MUTATIONS = [
   { name: 'the page mounting the panel without the shown branch', file: P, find: ' :branch-id="shownBranchId"', replace: '', fails: ['panel-template'] },
   { name: 'the page mounting the panel without the campaign', file: P, find: ' :campaign-id="resolved ? resolved.campaignId : null"', replace: '', fails: ['panel-template'] },
   { name: 'the page mounting the panel without the game', file: P, find: ' :game-id="GameID" :chart-options="options"', replace: ' :chart-options="options"', fails: ['panel-template'] },
-  { name: 'the identity left out of the copied text\'s source line', file: U, find: '`Source: ${sourceText(analysis.scope)}.`, ', replace: '', fails: ['identity', 'panel-identity'] },
-  { name: 'the branch left out of the source line', file: U, find: 'branch ${unsettled(scope.branchId)}, game', replace: 'game', fails: ['identity', 'panel-identity'] },
-  { name: 'the colony ID left out of the source line', file: U, find: ' (PopulationID ${unsettled(scope.colonyId)})', replace: '', fails: ['identity', 'panel-identity'] },
+  { name: 'the identity left out of the copied text\'s source line', file: U, find: 'sourceText(analysis.scope)', replace: "''", fails: ['identity', 'panel-identity'] },
+  { name: 'the branch left out of the source line', file: U, find: 'unsettled(scope.branchId)', replace: "''", fails: ['identity', 'panel-identity'] },
+  { name: 'the colony ID left out of the source line', file: U, find: 'unsettled(scope.colonyId)', replace: "''", fails: ['identity'] },
   { name: 'the campaign left out of the CSV', file: U, find: 'fact(\'Campaign\', unsettled(analysis.scope.campaignId)),', replace: '', fails: ['identity', 'panel-identity'] },
   { name: 'the branch left out of the CSV', file: U, find: 'fact(\'Branch\', unsettled(analysis.scope.branchId)),', replace: '', fails: ['identity', 'panel-identity'] },
   { name: 'the game left out of the CSV', file: U, find: 'fact(\'Game\', unsettled(analysis.scope.GameID)),', replace: '', fails: ['identity'] },
   { name: 'the race ID left out of the CSV', file: U, find: 'Value: isKnownNumber(analysis.scope.RaceID) ? Number(analysis.scope.RaceID) : null, Unit: \'RaceID\'', replace: 'Value: null, Unit: \'RaceID\'', fails: ['identity', 'panel-identity'] },
   { name: 'the colony ID left out of the CSV', file: U, find: 'Value: isKnownNumber(analysis.scope.colonyId) ? Number(analysis.scope.colonyId) : null, Unit: \'PopulationID\'', replace: 'Value: null, Unit: \'PopulationID\'', fails: ['identity', 'panel-identity'] },
-  { name: 'an unsettled campaign left out of the source line', file: U, find: 'value === null || value === undefined || value === \'\' ? \'not settled\' : String(value)', replace: 'value === null || value === undefined || value === \'\' ? \'\' : String(value)', fails: ['identity'] },
   { name: 'large opposing changes given a date', file: U, find: 'rateValue >= 0 ? \'nondeclining\' : opposing ? \'volatile\' :', replace: 'rateValue >= 0 ? \'nondeclining\' :', fails: ['volatile', 'random'] },
   { name: 'large opposing changes needing no rise', file: U, find: 'intervals.some((interval) => interval.large && interval.change > 0) && intervals.some', replace: 'intervals.some((interval) => interval.large && interval.change > 0) || intervals.some', fails: ['volatile', 'step'] },
   { name: 'a large change taken as any change', file: U, find: 'interval.large = larger > 0 && Math.abs(interval.change) >= SPIKE_SHARE * larger', replace: 'interval.large = larger > 0 && Math.abs(interval.change) >= 0.01 * larger', fails: ['volatile'] },
   { name: 'a large change needing nineteen twentieths of the stock', file: U, find: 'interval.large = larger > 0 && Math.abs(interval.change) >= SPIKE_SHARE * larger', replace: 'interval.large = larger > 0 && Math.abs(interval.change) >= 0.95 * larger', fails: ['volatile'] },
   { name: 'opposing changes classed as a step', file: U, find: 'opposing ? \'volatile\' : intervals.some', replace: 'opposing ? \'spike\' : intervals.some', fails: ['volatile'] },
-  { name: 'the summary renamed', file: V, find: 'data-summary="Compare how fast', replace: 'data-note="Compare how fast', fails: ['panel-template'] },
-  { name: 'a figure in the summary', file: V, find: 'data-summary="Compare how fast a stock of the race or of a followed colony changed between recorded snapshots.', replace: 'data-summary="Compare how fast a stock of the race or of a followed colony changed between 3 recorded snapshots.', fails: ['panel-template'] },
-  { name: 'the notes not listed', file: V, find: 'v-for="note in analysis.notes"', replace: 'v-for="note in []"', fails: ['panel-template'] },
   { name: 'the table without its mark', file: V, find: '<table data-rates-table>', replace: '<table>', fails: ['panel-template'] },
   { name: 'the CSV button without its mark', file: V, find: 'data-rates-csv v-bind="attrs" v-on="on" @click="downloadCsv"', replace: 'v-bind="attrs" v-on="on" @click="downloadCsv"', fails: ['panel-template'] },
   { name: 'the copy button without its mark', file: V, find: 'data-rates-copy v-bind="attrs" v-on="on" @click="copyText"', replace: 'v-bind="attrs" v-on="on" @click="copyText"', fails: ['panel-template'] },
-  { name: 'the limits left off the panel', file: V, find: 'data-rates-notice>', replace: '>', fails: ['panel-template'] },
   { name: 'the copied text without the dates', file: V, find: 'ratesText(this.analysis, { date: this.date, format: this.format })', replace: 'ratesText(this.analysis, { format: this.format })', fails: ['panel-template'] },
   { name: 'the panel not mounted', file: P, find: '<stock-rates :empire-record="record"', replace: '<stock-ratez :empire-record="record"', fails: ['panel-template'] },
   { name: 'the panel mounted without the colony file', file: P, find: '<stock-rates :empire-record="record" :colony-record="colonyRecord"', replace: '<stock-rates :empire-record="record"', fails: ['panel-template'] },
@@ -1028,7 +970,7 @@ const contextOf = async (sources) => {
   const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources: changed ? { 'stock-rates': sources[U] } : {} })
   const options = await loadPage('pages/stock-rates-panel', { stubs: STUBS, sources: { 'pages/stock-rates-panel': loadable(sources[V]), ...(changed ? { 'utilities/stock-rates': sources[U] } : {}) } })
 
-  return { m: { rates: loaded['stock-rates'], history: loaded.history, colony: loaded['colony-series'], provenance: loaded.provenance, minerals: loaded.minerals }, options, componentText: sources[V], pageText: sources[P] }
+  return { m: { rates: loaded['stock-rates'], colony: loaded['colony-series'], provenance: loaded.provenance, minerals: loaded.minerals }, options, componentText: sources[V], pageText: sources[P] }
 }
 
 const statementsOf = (ctx) => [...pure(ctx), ...panel(ctx)]

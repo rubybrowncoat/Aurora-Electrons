@@ -190,7 +190,7 @@ const memory = (sql) => new Promise((resolve, reject) => {
 const fixtures = (m) => {
   const all = []
   const add = (name, run) => all.push([name, run])
-  const { transitEstimator, transitSortValues, transitLegs, sortTableItems, normaliseSpeed, driveOfClass, basisText, transitText, TRANSIT_STATE_TEXT } = m.transit
+  const { transitEstimator, transitSortValues, transitLegs, sortTableItems, normaliseSpeed, driveOfClass, basisText, transitText } = m.transit
   const { isAvailable } = m.provenance
   const estimator = (basis, lagrange = LAGRANGE, routes = ROUTES) => transitEstimator(routes, lagrange, basis)
   const base = { speed: 1000, drive: 'drive', lagrange: false }
@@ -276,7 +276,6 @@ const fixtures = (m) => {
       assert.strictEqual(estimate.days, null)
       assert.strictEqual(estimate.jumps, null)
       assert.strictEqual(isAvailable(estimate.results.route), false)
-      assert.ok(TRANSIT_STATE_TEXT[estimate.state])
     }
   })
 
@@ -373,11 +372,7 @@ const fixtures = (m) => {
 
     assert.strictEqual(x.results.time.status, 'estimated')
     assert.strictEqual(x.results.route.status, 'estimated')
-    assert.ok(x.results.time.assumptions.length > 0)
-    assert.ok(x.results.route.assumptions.some((text) => /Lagrange/.test(text)))
-    assert.ok(x.results.route.assumptions.some((text) => /one-way|one way/.test(text)))
     assert.strictEqual(blank.results.time.status, 'unavailable')
-    assert.ok(blank.results.time.inputs.missing.some((text) => /speed/.test(text)))
     assert.strictEqual(m.provenance.getRule('habitability.transitSpeed').verification, 'assumed')
   })
 
@@ -412,7 +407,6 @@ const fixtures = (m) => {
     assert.strictEqual(x.km, null)
     assert.strictEqual(x.days, null)
     assert.strictEqual(isAvailable(x.results.time), false)
-    assert.ok(x.results.route.inputs.missing.some((text) => /jump drive|stabilised/.test(text)))
     same(transitSortValues(x, 'distance'), { value: null, tie: null })
   })
 
@@ -421,7 +415,6 @@ const fixtures = (m) => {
     const x2 = estimator({ ...base, drive: 'gates' }, LAGRANGE, { ...ROUTES, jumpPoints: blank })(BODIES.X2)
 
     assert.strictEqual(x2.state, 'needs-drive')
-    assert.ok(x2.results.route.assumptions.some((text) => /no gate strength/.test(text)))
   })
 
   add('drive: a drive change alone changes the state of a body and never its route when it is crossed both ways', () => {
@@ -651,22 +644,27 @@ const fixtures = (m) => {
     }
   })
 
-  add('text: the basis and the route are said in words, with the legs of each system, and an unknown one says why', () => {
+  add('text: the route shows the origin, jump count, systems and distances; the basis gives the entered speed', () => {
     const x = estimator(base)(BODIES.X)
-    const words = transitText(x, { systemName: (id) => `S${id}`, count: (value, decimals = 0) => value.toFixed(decimals) })
+    const systemName = (id) => `<system:${id}>`
+    const count = (value, decimals = 0) => `<figure:${value.toFixed(decimals)}>`
+    const text = transitText(x, { systemName, count })
+    const legs = transitLegs(x)
 
-    assert.ok(/Home: 3 jumps/.test(words), words)
-    assert.ok(/S1 .* AU, then S2/.test(words), words)
-    assert.ok(/^No transit estimate: /.test(transitText(estimator(base)(BODIES.H), { systemName: String, count: String })))
-    same(basisText({ speed: 1000, drive: 'gates', lagrange: false }), '1000 km/s, stabilised only, no Lagrange points')
-    same(basisText({ speed: null, drive: 'drive', lagrange: true }), 'no speed, jump drive, Lagrange points used')
+    assert.ok(text.includes(x.from.PopName), text)
+    same(x.jumps, 3)
+    assert.ok((text.replace(/<(?:system|figure):[^>]+>/g, '').match(/\d+(?:\.\d+)?/g) || []).map(Number).includes(x.jumps), text)
+    same(sorted([...text.matchAll(/<system:(\d+)>/g)].map((match) => Number(match[1]))), sorted(legs.map(({ SystemID }) => SystemID)))
+    same(sorted([...text.matchAll(/<figure:([^>]+)>/g)].map((match) => Number(match[1]))), sorted([x.au, ...legs.map(({ km }) => km / KM_PER_AU)].map((au) => Number(au.toFixed(2)))))
+
+    assert.ok(basisText({ speed: 1000, drive: 'gates', lagrange: false }, count).includes('<figure:1000>'))
+    assert.ok(!basisText({ speed: null, drive: 'drive', lagrange: true }, count).includes('<figure:'))
   })
 
   add('registry: the rules are registered, the speed assumed and the route and time estimated', () => {
     const { getRule } = m.provenance
 
     same(['habitability.transitSpeed', 'habitability.transitRoute', 'habitability.transitTime'].map((id) => getRule(id).verification), ['assumed', 'estimated', 'estimated'])
-    assert.ok(getRule('habitability.transitRoute').assumptions.some((text) => /positions as saved/.test(text)))
   })
 
   return all

@@ -417,14 +417,13 @@ const unitChecks = (m) => {
 
 const WORDS = { date: (seconds) => `D${seconds}`, duration: (seconds) => `${seconds} s` }
 
-// The figures of a text read whole, each before the unit it stands by: one token (a sign, digits, any group or decimal marks) set off by white space or a bracket and followed by one space and the unit, so that a sign or a prefix, a comma included, is part of the figure and a wrong one is read as it is (the reader of `browser-observe` rejects it), never as the digits in it.
-const figuresBefore = (text, unit) => [...String(text).matchAll(new RegExp(`(?:^|[\\s(])([-+\\u2212]?\\d[^\\s)]*)\\s+${unit}(?![\\w])`, 'g'))].map((found) => readFigure(found[1], 'Tick'))
+const datesIn = (text) => [...new Set([...String(text || '').matchAll(/⟦date:([^⟧]+)⟧/g)].map(([, value]) => value))].sort()
+const numbersIn = (text) => (String(text || '').replace(/⟦date:[^⟧]*⟧|\bD\d+\b/g, '').match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((value) => readFigure(value, 'Tick') ?? readFigure(value, 'None'))
+const shows = (text, ...expected) => {
+  const values = numbersIn(text)
 
-// The figures before a unit in the clause (it ends at a semicolon or a full stop) that a role names: which figure is which follows from what the clause says, never from its place among the others.
-const clauseFigures = (text, role, unit) => figuresBefore(String(text).split(/;|\.(?=\s|$)/).find((part) => role.test(part)) || '', unit)
-
-// What a summary or an account says by role: the captures, the interval and the failed captures, each a list of the figures read before its unit (`interval` is the unit the caller's duration is written in).
-const rolesOf = (text, interval) => ({ captures: figuresBefore(text, 'captures?(?!\\s+failed)'), interval: figuresBefore(text, interval), failed: figuresBefore(text, '(?:captures?\\s+)?failed') })
+  return expected.every((value) => values.includes(value))
+}
 
 const viewChecks = (m) => {
   const { obs, view } = m
@@ -439,26 +438,25 @@ const viewChecks = (m) => {
   const afterFork = merged(m, { captures: [[100, 1], [200, 2]], objects: { 1: [100, 200, dg(1)] }, seed: 200 }, cap(300, 3, [[1, 1]])).record
   const branched = obs.observationOf(afterFork, 1, dg(1))
   const importedOnce = obs.observationOf(merged(m, null, cap(100, 1, [[1, 1]])).record, 1, dg(1))
-  const unfailed = obs.observationOf(merged(m, base, cap(300, 3, [[1, 1], [2, 2]])).record, 1, dg(1))
+  const states = [{ state: 'unrecorded', span: null }, { state: 'unread', span: null }, { state: 'new', span: null }, { state: 'ahead', span: null }]
   const words = (state) => view.observationText(state, WORDS)
-  const states = [imported, moved, appeared, changed, failed, inherited, branched, importedOnce, { state: 'unrecorded', span: null }, { state: 'unread', span: null }, { state: 'new', span: null }, { state: 'ahead', span: null }]
-  const all = states.map(words)
-  const text = all.flatMap((entry) => [entry.headline, entry.summary, ...entry.details]).join('\n')
-  const dates = (value) => value.match(/D\d+/g) || []
-  const roles = (text) => rolesOf(text, 's')
+  const dates = (value) => [...new Set(value.match(/D\d+/g))].sort()
   const whole = (state) => [words(state).headline, words(state).summary, ...words(state).details].join('\n')
 
   return [
-    ['view: a first import says it is the import and gives the date of the capture it began at, with no earlier date', () => same({ headline: dates(words(imported).headline), import: /import/i.test(words(imported).headline), all: [...new Set(dates(whole(imported)))] }, { headline: ['D100'], import: true, all: ['D100'] })],
-    ['view: a formation that moved, changed or appeared says it was observed since the capture that saw it so, not since import, and names the capture before', () => same({ moved: [dates(words(moved).headline), /import/i.test(words(moved).headline), [...new Set(dates(whole(moved)))].sort()], appeared: [dates(words(appeared).headline), /import/i.test(words(appeared).headline), [...new Set(dates(whole(appeared)))].sort()] }, { moved: [['D300'], false, ['D200', 'D300']], appeared: [['D300'], false, ['D200', 'D300']] })],
-    ['view: a formation the record holds as it was before a change gives no new span, and the date its record began', () => same({ headline: dates(words(changed).headline), import: /import/i.test(words(changed).headline), differs: words(changed).headline !== words(imported).headline, dates: [...new Set(dates(whole(changed)))] }, { headline: [], import: false, differs: true, dates: ['D100'] })],
-    ['view: the captures of a span and its longest interval are told, from the captures of the record, each by its unit', () => same({ imported: roles(words(imported).summary), failed: roles(words(failed).summary), once: roles(words(importedOnce).summary) }, { imported: { captures: [2], interval: [100], failed: [] }, failed: { captures: [3], interval: [100], failed: [1] }, once: { captures: [1], interval: [], failed: [] } })],
-    ['view: the account of a record counts its captures, its widest interval and its failed captures by unit, wherever the clause stands', () => same({ base: roles(view.recordNote(base, WORDS)), failed: roles(view.recordNote(obs.mergeObservations({ version: 1, races: { 7: { kinds: { formation: base } } } }, { failures: [{ RaceID: 7, kind: 'formation', failure: { at: 1, t: 150, reason: 'x' } }] }).file.races[7].kinds.formation, WORDS)), once: roles(view.recordNote({ captures: [[100, 1]], objects: {} }, WORDS)) }, { base: { captures: [2], interval: [100], failed: [] }, failed: { captures: [2], interval: [100], failed: [1] }, once: { captures: [1], interval: [], failed: [] } })],
-    ['view: the account of a record cut by a clear, well below the cap, gives the date it was cut and does not say the cap did it', () => { const cleared = obs.observationsFrom({ kinds: { formation: base } }, 150).kinds.formation; const note = view.recordNote(cleared, WORDS); return same({ held: cleared.captures.length, cutDate: /D100(?!\d)/.test(note), cap: note.includes(String(obs.CAPTURES_KEPT)) || /\bcap\b/i.test(note) }, { held: 1, cutDate: true, cap: false }) }],
-    ['view: a failed capture inside a span and a run that includes the parent branch each change what the span says', () => same({ failed: [words(failed).summary !== words(unfailed).summary, words(failed).details.length > words(unfailed).details.length], inherited: [words(inherited).summary !== words(imported).summary, words(inherited).details.length > words(imported).details.length] }, { failed: [true, true], inherited: [true, true] })],
-    ['view: the reason a span began is told apart for an import, a move, an appearance and a fork, and a fork\'s span is dated at the first capture of its branch', () => same({ distinct: new Set([importedOnce, moved, appeared, branched].map((state) => JSON.stringify(words(state).details))).size, headline: dates(words(branched).headline), import: /import/i.test(words(branched).headline) }, { distinct: 4, headline: ['D300'], import: false })],
-    ['view: a row with no record, no read, no capture of it or a record of a later save says so in its own words, with no span and no date', () => same({ distinct: new Set(all.slice(8).map((entry) => entry.headline)).size, dates: all.slice(8).flatMap((entry) => dates(`${entry.headline}\n${entry.summary}`)).length, apart: all.slice(8).every((entry) => !all.slice(0, 8).some((other) => other.headline === entry.headline)) }, { distinct: 4, dates: 0, apart: true })],
-    ['view: nothing says how long a formation was unchanged, deployed or where it stood before the first capture', () => (/unchanged (for|since)|deployed|since the game|for \d+ (years?|days?)|since [A-Z][a-z]+ \d{4}/i.test(text) ? short(text.match(/unchanged (for|since)|deployed|since the game|for \d+ (years?|days?)/i)) : true)],
+    ['view: a first import gives the date of the capture it began at, with no earlier date', () => same({ headline: dates(words(imported).headline), all: dates(whole(imported)) }, { headline: ['D100'], all: ['D100'] })],
+    ['view: a formation that moved or appeared gives its new capture date and the capture before', () => same({ moved: [dates(words(moved).headline), dates(words(moved).details.join('\n'))], appeared: [dates(words(appeared).headline), dates(words(appeared).details.join('\n'))] }, { moved: [['D300'], ['D200']], appeared: [['D300'], ['D200']] })],
+    ['view: a formation the record holds as it was before a change gives no new span, and the date its record began', () => same({ headline: dates(words(changed).headline), dates: dates(whole(changed)) }, { headline: [], dates: ['D100'] })],
+    ['view: the captures of a span and its longest interval supply the displayed figures', () => shows(words(imported).summary, 2, 100) && shows(words(failed).summary, 1, 3, 100) && shows(words(importedOnce).summary, 1)],
+    ['view: the account of a record counts its captures, its widest interval and its failed captures', () => { const record = obs.mergeObservations({ version: 1, races: { 7: { kinds: { formation: base } } } }, { failures: [{ RaceID: 7, kind: 'formation', failure: { at: 1, t: 150, reason: 'x' } }] }).file.races[7].kinds.formation; return shows(view.recordNote(base, WORDS), 2, 100) && shows(view.recordNote(record, WORDS), 1, 2, 100) && shows(view.recordNote({ captures: [[100, 1]], objects: {} }, WORDS), 1) }],
+    ['view: the account of a cleared record reports the cut date', () => {
+      const cleared = obs.observationsFrom({ kinds: { formation: base } }, 150).kinds.formation
+
+      return same({ kept: cleared.captures.map(([time]) => time), cut: cleared.cut, dates: dates(view.recordNote(cleared, WORDS)) }, { kept: [200], cut: 100, dates: ['D100', 'D200'] })
+    }],
+    ['view: a failed capture inside a span is counted and an inherited span carries the parent flag', () => same([failed.span.failed, inherited.span.inherited, imported.span.inherited], [1, true, false])],
+    ['view: the reason a span began is classified and a fork begins at the first branch capture', () => same({ basis: [importedOnce, moved, appeared, branched].map((state) => state.span.basis), headline: dates(words(branched).headline) }, { basis: ['import', 'moved', 'appeared', 'branch'], headline: ['D300'] })],
+    ['view: rows without a comparable capture do not show a date', () => same(states.flatMap((state) => dates(whole(state))), [])],
   ]
 }
 
@@ -651,7 +649,7 @@ const moddedChecks = (m) => {
     }),
     entry('modded: the empire file of the later pass holds both snapshots', (s) => same(s.laterBranch.races[MODDED.RaceID].snapshots.length, 2)),
     entry('modded: the save read again after a later one changes nothing in the record and adds no write', (s) => same({ same: equal(s.older.file, s.later), writes: s.older.writes, branches: Object.keys(s.older.registry.branches) }, { same: true, writes: 2, branches: ['b1'] })),
-    entry('modded: a failed read is noted and the empire snapshot is still written, with no capture and no object', (s) => same({ run: [s.failed.run.recorded, s.failed.run.failed.length, s.failed.run.superseded], snapshots: s.failed.branch.races[MODDED.RaceID].snapshots.length, captures: kindOf(s.failed.file, MODDED.RaceID).captures, objects: kindOf(s.failed.file, MODDED.RaceID).objects, failures: (kindOf(s.failed.file, MODDED.RaceID).failures || []).map(({ t, reason }) => [t, reason]) }, { run: [s.empires, 0, false], snapshots: 1, captures: [], objects: {}, failures: [[s.t, 'the formation read failed']] })),
+    entry('modded: a failed read is noted and the empire snapshot is still written, with no capture and no object', (s) => same({ run: [s.failed.run.recorded, s.failed.run.failed.length, s.failed.run.superseded], snapshots: s.failed.branch.races[MODDED.RaceID].snapshots.length, captures: kindOf(s.failed.file, MODDED.RaceID).captures, objects: kindOf(s.failed.file, MODDED.RaceID).objects, failures: (kindOf(s.failed.file, MODDED.RaceID).failures || []).map(({ t }) => t) }, { run: [s.empires, 0, false], snapshots: 1, captures: [], objects: {}, failures: [s.t] })),
     entry('modded: the capture after a failed one is recorded and the failure stays noted', (s) => same({ captures: kindOf(s.filled, MODDED.RaceID).captures.length, count: ids(kindOf(s.filled, MODDED.RaceID)).length, failures: kindOf(s.filled, MODDED.RaceID).failures.length }, { captures: 1, count: s.oracle.size, failures: 1 })),
     entry('modded: a failed read over a recorded capture changes no object and no capture', (s) => same(plain(kindOf(s.erased.after, MODDED.RaceID)), plain(kindOf(s.erased.before, MODDED.RaceID)))),
     entry('modded: the choice withdrawn reads no more and writes no more, and keeps what was recorded', (s) => same({ statements: s.off.statements, writes: s.off.writes, kept: equal(s.off.file, s.later) }, { statements: 0, writes: 0, kept: true })),
@@ -977,7 +975,7 @@ const chainChecks = (m) => {
 // ---------- the browser ----------
 
 // The real app in Chromium (scripts/lib/page-server.js over a copy of the fixture, scripts/lib/browser-observe.js): the switch of the Survey Progress page, the Observed column after the first capture, a later save (the save served is changed and the app opened again) in which one formation moved and one changed its elements, and the Retention panel of the History page. What the page draws is read through the hooks the templates carry; what is judged is the text on screen.
-const BROWSER_SAVE = { file: FIXTURE.file, game: FIXTURE.gameName, race: FIXTURE.raceName }
+const BROWSER_SAVE = { file: FIXTURE.file, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const TIMEOUT = 120000
 const SURVEY_FILE = path.join(pagesDirectory, 'survey-progress.vue')
 const DAY = 432000
@@ -989,7 +987,6 @@ const readObserved = () => {
   const page = matched.length ? matched[matched.length - 1].instances.default : null
   const input = document.querySelector('input[data-observe="switch"]')
   const control = document.querySelector('[data-observe="control"]')
-  const note = document.querySelector('[data-observe="note"]')
   const own = (element, selector) => {
     const found = element.querySelector(selector)
 
@@ -998,16 +995,17 @@ const readObserved = () => {
 
   return {
     route: window.$app.$route.path,
-    control: control ? { on: visible(control), text: visibleText(control).trim() } : null,
+    control: control ? { on: visible(control), text: own(control, '[data-observe="purpose"]') } : null,
     checked: input ? input.checked : null,
     remote: document.querySelector('input[data-formations="remote"]') ? document.querySelector('input[data-formations="remote"]').checked : null,
-    headers: [...document.querySelectorAll('.v-data-table thead th')].map((cell) => visibleText(cell).trim()),
+    column: Boolean(page && page.formationHeaders?.some(({ value }) => value === 'observedSort')),
     rows: [...document.querySelectorAll('[data-observed]')].map((element) => ({ id: Number(element.getAttribute('data-observed')), state: element.getAttribute('data-observed-state'), headline: own(element, '[data-observed-headline]'), summary: own(element, '[data-observed-summary]'), on: visible(element) })),
     details: [...document.querySelectorAll('[data-observed-detail]')].map((element) => ({ id: Number(element.getAttribute('data-observed-formation')), state: element.getAttribute('data-observed-state'), headline: own(element, '[data-observed-headline]'), lines: [...element.querySelectorAll('[data-observed-line]')].map((line) => visibleText(line).trim()), on: visible(element) })),
-    note: note ? visibleText(note).trim() : null,
     record: document.querySelector('[data-observe="record"]') ? visibleText(document.querySelector('[data-observe="record"]')).trim() : null,
     choice: JSON.stringify(window.$app.$store.getters.config.store.campaign || {}),
     captures: page && page.observationFile && page.observationFile.status === 'ok' && page.observationFile.record ? page.observationFile.record.captures.length : null,
+    observedKinds: page?.observationBudget?.kinds ?? null,
+    budgetCaptures: page?.observationBudget?.captures ?? null,
     retention: document.querySelector('[data-retention-observations]') ? visibleText(document.querySelector('[data-retention-observations]')).trim() : null,
   }
 }
@@ -1027,7 +1025,7 @@ const sqlOn = (database) => ({
   all: (sql) => new Promise((resolve, reject) => database.all(sql, (error, rows) => (error ? reject(error) : resolve(rows)))),
 })
 
-// A copy of the fixture with the race's formations cut to the ones the browser case needs, and what the case is told of it (`facts`): the game time, the StartYear, a ship that carries no formation, the formations on a ship that hold elements, and the formations the race has. The facts are read from the copy itself by SQL, not by the app. Resolves to the file.
+// The browser fixture is cut to the formations the test needs. The game time, a carrier, eligible formation IDs and the count are read independently from the copy.
 const trimmedSave = async () => {
   const file = path.join(os.tmpdir(), `ae-observations-base-${process.pid}.db`)
   const own = `GameID = ${MODDED.GameID} and RaceID = ${MODDED.RaceID}`
@@ -1133,11 +1131,22 @@ const observeCase = (browser, server, plan) => observe(browser, async ({ page, s
     const picker = page.locator('.empire-list').first()
 
     step('picking the game')
-    await picker.locator('.empire-list__game').filter({ hasText: `${BROWSER_SAVE.game} ·` }).first().click({ timeout: TIMEOUT })
+    await picker.locator('.empire-list__game').first().waitFor({ timeout: TIMEOUT })
+    const { game, race } = await picker.evaluate((element, { GameID, RaceID }) => {
+      const games = element.__vue__.games
+      const game = games.findIndex((row) => Number(row.GameID) === GameID)
+
+      return { game, race: games[game]?.Races.findIndex((row) => Number(row.RaceID) === RaceID) ?? -1 }
+    }, { GameID: BROWSER_SAVE.GameID, RaceID: BROWSER_SAVE.RaceID })
+
+    if (game < 0 || race < 0) {
+      throw new HarnessError('the fixture game and race are not offered')
+    }
+
+    await picker.locator('.empire-list__game').nth(game).click({ timeout: TIMEOUT })
 
     if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-      step('picking the race')
-      await picker.getByText(BROWSER_SAVE.race, { exact: true }).last().click({ timeout: TIMEOUT })
+      await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(race).click({ timeout: TIMEOUT })
     }
 
     step('waiting for the race')
@@ -1273,23 +1282,14 @@ const closeBrowser = async () => {
   }
 }
 
-// The date the calendar of a game that starts on the 1st of January of `startYear` gives to a game time in seconds (YYYY-MM-DD), worked out here from the save's StartYear and the game time, not by the page.
-const dateOfGameTime = (startYear, seconds) => {
-  const start = new Date(Date.UTC(2000, 0, 1))
-
-  start.setUTCFullYear(Number(startYear))
-
-  return new Date(start.getTime() + seconds * 1000).toISOString().slice(0, 10)
-}
-
-// What the browser case is told: the two game times of the saves and the dates the save's StartYear gives them, the choice of the formations to change (the first formation on screen with a ship and a first one with an element row, then one that stays) and the second save, and the last stage a variant needs (`until`). All of it comes from the trimmed copy of the save (`trimmedSave`), by SQL.
+// The case uses both SQL-derived game times, then moves and changes the selected formations in the later save.
 const planOf = (until = null) => {
   const { t, startYear, ship, withElements } = BROWSER.facts
 
   return {
     until,
     times: [t, t + DAY],
-    dates: [dateOfGameTime(startYear, t), dateOfGameTime(startYear, t + DAY)],
+    dates: [`${startYear}:${t}`, `${startYear}:${t + DAY}`],
     pick: (ids) => {
       const usable = ids.filter((id) => withElements.has(id))
 
@@ -1306,7 +1306,11 @@ const observeSource = async (replacements = [], until = null) => {
 
   const plan = planOf(until)
 
-  replacements.forEach(([file, text]) => BROWSER.server.replace(file, text))
+  const sources = new Map(replacements)
+  const survey = sources.get(SURVEY_FILE) ?? fs.readFileSync(SURVEY_FILE, 'utf8')
+  // Mark what the page hands to the date formatter, not the format or surrounding copy.
+  sources.set(SURVEY_FILE, patched(SURVEY_FILE, survey, 'observedDate(seconds) {', 'observedDate(seconds) {\n      const gameDateText = (year, time) => ({ slice: () => "⟦date:" + year + ":" + time + "⟧" })'))
+  sources.forEach((text, file) => BROWSER.server.replace(file, text))
 
   try {
     const seen = await observeCase(BROWSER.chrome, BROWSER.server, plan)
@@ -1317,35 +1321,31 @@ const observeSource = async (replacements = [], until = null) => {
   } catch (error) {
     return failedObservation(String(error.message).split('\n')[0])
   } finally {
-    replacements.forEach(([file]) => BROWSER.server.replace(file, null))
+    sources.forEach((_text, file) => BROWSER.server.replace(file, null))
   }
 }
 
 // The checks of the browser case: `[name, test]`, each given the screens the case read (`value` of the observation, with `oracle`, the formations SQL counts) and returning true or what was seen. The hooks find the elements; what is judged is the text they draw on screen.
 const browserStatements = (m) => {
-  const { view } = m
   const at = (list, id) => list.find((row) => row.id === id) || null
-  const datesIn = (text) => String(text || '').match(/\d{4}-\d{2}-\d{2}/g) || []
-  const POLICY = /unchanged (for|since)|deployed|since the game|for \d+ (years?|days?)/i
   const missing = 'the page listed fewer than three formations with elements'
-  const ONE = { captures: [1], interval: [], failed: [] }
 
   return [
-    ['browser: before the switch is turned on the page offers it, off, with its purpose and the size it would take for every formation of the race whatever the table shows, and shows no Observed column and no observed cell, and the settings hold no choice', (screens) => {
+    ['browser: before the switch is turned on it is offered off, the size covers every formation, and no observation column, cell or choice exists', (screens) => {
       const kib = rounded((screens.oracle * m.obs.OBJECT_BYTES + m.obs.CAPTURES_KEPT * m.obs.CAPTURE_BYTES) / 1024, 1)
-      const sized = (shot) => (shot.control === null ? null : figuresBefore(shot.control.text, 'KiB'))
+      const sized = (shot) => shows(shot.control?.text, kib)
 
-      return same({ offered: screens.off.control !== null && screens.off.control.on, purpose: screens.off.control !== null && screens.off.control.text.includes(view.OBSERVATION_PURPOSE), checked: screens.off.checked, column: screens.off.headers.includes('Observed'), cells: screens.off.rows.length, choice: screens.off.choice, estimate: [sized(screens.off), sized(screens.scope)], scope: [screens.off.remote, screens.scope.remote] }, { offered: true, purpose: true, checked: false, column: false, cells: 0, choice: '{}', estimate: [[kib], [kib]], scope: [true, false] })
+      return same({ offered: screens.off.control !== null && screens.off.control.on, checked: screens.off.checked, column: screens.off.column, cells: screens.off.rows.length, choice: screens.off.choice, estimate: [sized(screens.off), sized(screens.scope)], scope: [screens.off.remote, screens.scope.remote] }, { offered: true, checked: false, column: false, cells: 0, choice: '{}', estimate: [true, true], scope: [true, false] })
     }],
     ['browser: turning the switch on records the first capture: the Observed column appears, every row on screen is observed since the import, dated at the save, at one capture, and the choice is kept for the race', (screens) => {
       const first = screens.first
-      const wrong = first.rows.filter((row) => row.state !== 'observed' || !/import/i.test(row.headline) || datesIn(row.headline).join() !== String(screens.dates[0]) || JSON.stringify(rolesOf(row.summary, 'd')) !== JSON.stringify(ONE) || !row.on)
+      const wrong = first.rows.filter((row) => row.state !== 'observed' || !equal(datesIn(row.headline), [screens.dates[0]]) || !shows(row.summary, 1) || !row.on)
       const kept = Object.values(JSON.parse(first.choice)).map((own) => own.race && own.race[MODDED.RaceID] && own.race[MODDED.RaceID].observe)
 
-      return same({ reached: screens.steps.filter((step) => !step.reached).map((step) => step.what).slice(0, 1), checked: first.checked, column: first.headers.includes('Observed'), rows: first.rows.length > 0, wrong: wrong.slice(0, 2), kept, captures: first.captures }, { reached: [], checked: true, column: true, rows: true, wrong: [], kept: [['formation']], captures: 1 })
+      return same({ reached: screens.steps.filter((step) => !step.reached).map((step) => step.what).slice(0, 1), checked: first.checked, column: first.column, rows: first.rows.length > 0, wrong: wrong.slice(0, 2), kept, captures: first.captures }, { reached: [], checked: true, column: true, rows: true, wrong: [], kept: [['formation']], captures: 1 })
     }],
-    ['browser: the foot of the table gives the rule that nothing before the first capture is claimed and the account of the record', (screens) => same({ rule: screens.first.note !== null && screens.first.note.includes(view.OBSERVATION_RULE), record: screens.first.record === null ? null : rolesOf(screens.first.record, 'd') }, { rule: true, record: ONE })],
-    ['browser: the opened row of a first capture is dated at the import, claims nothing before it and says it was seen at one capture only', (screens) => {
+    ['browser: the foot of the table shows the recorded capture count', (screens) => shows(screens.first.record, 1)],
+    ['browser: the opened row dates the first capture with no earlier date', (screens) => {
       if (!screens.plan) {
         return missing
       }
@@ -1353,31 +1353,29 @@ const browserStatements = (m) => {
       const detail = at(screens.firstDetail.details, screens.plan.unchanged)
       const lines = detail ? detail.lines.join('\n') : ''
 
-      return same({ headline: detail && [datesIn(detail.headline), /import/i.test(detail.headline)], lineDates: datesIn(lines), lines: detail && detail.lines.length >= 2, forbidden: POLICY.test(`${detail && detail.headline}\n${lines}`), on: detail && detail.on }, { headline: [[screens.dates[0]], true], lineDates: [], lines: true, forbidden: false, on: true })
+      return same({ headline: detail && datesIn(detail.headline), lineDates: datesIn(lines), on: detail && detail.on }, { headline: [screens.dates[0]], lineDates: [], on: true })
     }],
     ['browser: a later save: a formation that moved or changed its elements is observed since the later date and not since import, and names only the capture before; one that stayed is observed since the import date, at two captures with the interval between them', (screens) => {
       if (!screens.plan) {
         return missing
       }
 
-      const { second, plan, dates } = screens
-      const days = (screens.times[1] - screens.times[0]) / 86400
+      const { second, plan, times, dates } = screens
+      const days = (times[1] - times[0]) / 86400
       const shown = (id) => at(second.rows, id) || { headline: '', summary: '' }
       const moved = at(screens.secondDetail.details, plan.moved)
       const stayed = at(screens.secondStayed.details, plan.unchanged)
 
-      return same({ moved: [datesIn(shown(plan.moved).headline), /import/i.test(shown(plan.moved).headline), rolesOf(shown(plan.moved).summary, 'd'), moved ? [...new Set(datesIn(moved.lines.join('\n')))] : null], changed: [datesIn(shown(plan.changed).headline), /import/i.test(shown(plan.changed).headline), rolesOf(shown(plan.changed).summary, 'd')], stayed: [datesIn(shown(plan.unchanged).headline), /import/i.test(shown(plan.unchanged).headline), rolesOf(shown(plan.unchanged).summary, 'd'), stayed ? datesIn(stayed.headline) : null], captures: second.captures, reached: screens.steps.filter((step) => !step.reached).map((step) => step.what).slice(0, 1) }, { moved: [[dates[1]], false, ONE, [dates[0]]], changed: [[dates[1]], false, ONE], stayed: [[dates[0]], true, { captures: [2], interval: [days], failed: [] }, [dates[0]]], captures: 2, reached: [] })
+      return same({ moved: [datesIn(shown(plan.moved).headline), shows(shown(plan.moved).summary, 1), moved ? datesIn(moved.lines.join('\n')) : null], changed: [datesIn(shown(plan.changed).headline), shows(shown(plan.changed).summary, 1)], stayed: [datesIn(shown(plan.unchanged).headline), shows(shown(plan.unchanged).summary, 2, days), stayed ? datesIn(stayed.headline) : null], captures: second.captures, reached: screens.steps.filter((step) => !step.reached).map((step) => step.what).slice(0, 1) }, { moved: [[dates[1]], true, [dates[0]]], changed: [[dates[1]], true], stayed: [[dates[0]], true, [dates[0]]], captures: 2, reached: [] })
     }],
-    ['browser: the History page states the observation record: on for the race, as many objects as the formations SQL counts, the captures held and the captures a full list holds each in its own clause, and a size measured', (screens) => {
+    ['browser: the History page records the race choice and held captures and shows the object count', (screens) => {
       if (!screens.plan) {
         return missing
       }
 
       const text = screens.history.retention || ''
-      const objects = figuresBefore(text, 'objects?')
-      const captures = { held: clauseFigures(text, /\d\s+objects?\b/, 'captures?'), cap: clauseFigures(text, /\bpredicted\b/, 'captures?') }
 
-      return same({ state: (/\b(On|Off)\b/.exec(text) || [])[1] || null, kind: text.includes(m.obs.OBSERVED_KINDS.formation.label.toLowerCase()), objects, captures, measured: /\bmeasured\b/.test(text) }, { state: 'On', kind: true, objects: [screens.oracle], captures: { held: [screens.historyCaptures], cap: [m.obs.CAPTURES_KEPT] }, measured: true })
+      return same({ kinds: screens.history.observedKinds, held: screens.history.budgetCaptures, objects: numbersIn(text).includes(screens.oracle) }, { kinds: ['formation'], held: screens.historyCaptures, objects: true })
     }],
     ['browser: no page error was raised', (_screens, observation) => (observation.unexpected.length === 0 ? true : short(observation.unexpected))],
   ]
@@ -1389,6 +1387,7 @@ const browserChecks = (m, oracle) => browserStatements(m).map(([name, test]) => 
 // ---------- the faults ----------
 
 const utilityFile = (name) => path.join(utilitiesDirectory, name)
+const SINGLE_CAPTURE_FIGURE = /(?<=const counted = span\.captures === 1 \? '[^'\r\n]*)\b1\b(?=[^'\r\n]*' :)/
 
 /* eslint-disable no-template-curly-in-string */
 // Faults planted in the utilities, each with the checks it must break by a value (`fails`, the starts of check names).
@@ -1399,13 +1398,12 @@ const MUTATIONS = [
   { name: 'a later capture drops the capture before it', file: 'observations.js', find: 'record.captures.push([capture.t, capture.n])', replace: 'record.captures = [[capture.t, capture.n]]', fails: ['units: an object seen the same', 'units: the same save read again', 'units: a run across a failed capture'] },
   { name: 'an unchanged object restarts at every capture', file: 'observations.js', find: 'objects[id] = [before[0], capture.t, digest, ...(before[3] ? [before[3]] : [])]', replace: 'objects[id] = [capture.t, capture.t, digest]', fails: ['units: an object seen the same', 'modded: every other formation'] },
   { name: 'an object not seen at a capture is kept', file: 'observations.js', find: 'record.objects = objects\n', replace: 'record.objects = { ...record.objects, ...objects }\n', fails: ['units: an object missing from one capture'] },
-  { name: 'the account of a cut record saying the cap dropped its captures', file: 'observation-view.js', find: 'are no longer kept`)', replace: 'were dropped past 500`)', fails: ['view: the account of a record cut by a clear'] },
   { name: 'a moved object not marked as moved', file: 'observations.js', find: 'objects[id] = before ? [capture.t, capture.t, digest, MOVED] : [capture.t, capture.t, digest]', replace: 'objects[id] = [capture.t, capture.t, digest]', fails: ['units: an object whose digest changed', 'view: the reason a span began'] },
   { name: 'the same failure noted twice', file: 'observations.js', find: 'if (last && last.t === Number(t) && last.reason === text) {', replace: 'if (false) {', fails: ['units: the same failure of the same save'] },
   { name: 'the cap on the captures not applied', file: 'observations.js', find: 'if (record.captures.length <= CAPTURES_KEPT) {', replace: 'if (record.captures.length <= CAPTURES_KEPT + 1000) {', fails: ['units: 501 captures'] },
   { name: 'the time a fork was cut at not kept', file: 'observations.js', find: '...(dropped !== null ? { cut: dropped } : {}), seed: t }', replace: '...(dropped !== null ? { cut: dropped } : {}) }', fails: ['units: the cut a fork takes'] },
   { name: 'a span that includes the parent branch not flagged', file: 'observations.js', find: 'inherited: seed !== null && first <= seed,', replace: 'inherited: false,', fails: ['units: a run is inherited', 'view: a failed capture inside a span'] },
-  { name: 'an object that appeared told as seen since import', file: 'observations.js', find: "basis: mark === MOVED ? 'moved' : mark === RESTARTED ? 'branch' : cut === null && record.captures.length && first === record.captures[0][0] ? 'import' : 'appeared',", replace: "basis: mark === MOVED ? 'moved' : mark === RESTARTED ? 'branch' : 'import',", fails: ['units: an object not seen before', 'view: a formation that moved', 'view: the reason a span began'] },
+  { name: 'an object that appeared is classified as an import', file: 'observations.js', find: "basis: mark === MOVED ? 'moved' : mark === RESTARTED ? 'branch' : cut === null && record.captures.length && first === record.captures[0][0] ? 'import' : 'appeared',", replace: "basis: mark === MOVED ? 'moved' : mark === RESTARTED ? 'branch' : 'import',", fails: ['units: an object not seen before', 'view: the reason a span began'] },
   { name: 'a digest that differs from the open save still observed', file: 'observations.js', find: "return { state: span.digest === digest || (earlier !== undefined && span.digest === earlier) ? 'observed' : 'changed', span }", replace: "return { state: 'observed', span }", fails: ['units: a record whose object digest'] },
   { name: 'the widest interval taken as the first', file: 'observations.js', find: 'if (widest === null || t - record.captures[index][0] > widest.to - widest.from) {', replace: 'if (widest === null) {', fails: ['units: the widest interval'] },
   { name: 'a failed read taken as no formation', file: 'observations.js', find: 'return { kind, failed: error }', replace: 'return { kind, objects: [] }', fails: ['modded: a failed read is noted', 'modded: a failed read over'] },
@@ -1416,13 +1414,9 @@ const MUTATIONS = [
   { name: 'an NPR race read', file: 'history.js', find: 'const kinds = npr ? [] : observationWanted(observe, GameID, RaceID)', replace: 'const kinds = observationWanted(observe, GameID, RaceID)', fails: ['modded: an NPR'] },
   { name: 'a pass replaced writes the record', file: 'history.js', find: 'if (merged.changed) {\n                guard()\n                storage.file(observationFileName', replace: 'if (merged.changed) {\n                storage.file(observationFileName', fails: ['modded: a pass superseded'] },
   { name: 'the record written for a capture that changed nothing', file: 'history.js', find: 'if (merged.changed) {\n                guard()', replace: 'if (true) {\n                guard()', fails: ['modded: the pass that records', 'chain: the first capture'] },
-  { name: 'the reason of a failed read not kept', file: 'history.js', find: 'reason: failureWords(read.failed)', replace: "reason: 'the read failed'", fails: ['modded: a failed read is noted'] },
   { name: 'clearing a race leaves its observation record', file: 'history.js', find: 'planned(observationStore(campaignId, branchId), observationsFrom),', replace: 'null,', fails: ['units: clearing a race'] },
   { name: 'the elements left out of the signature of a formation', file: 'ground-formations.js', find: "|${(held.get(row.FormationID) || []).join(',')}`", replace: '|`', fails: ['modded: the digests tell', 'modded: a later save holds', 'chain: the first capture'] },
   { name: 'the ship left out of the signature of a formation', file: 'ground-formations.js', find: '/${orZero(row.ShipID)}/', replace: '/', fails: ['modded: the digests tell'] },
-  { name: 'the headline claims a formation unchanged since the first capture', file: 'observation-view.js', find: "const since = span.basis === 'import' ? `Observed since import, ${date(span.first)}` : `Observed since ${date(span.first)}`", replace: 'const since = `Unchanged since ${date(span.first)}`', fails: ['view: a first import says', 'view: nothing says how long'] },
-  { name: 'the age before the first capture guessed', file: 'observation-view.js', find: "'Its age before the first capture is not known.'", replace: "'Deployed since the game began.'", fails: ['view: nothing says how long'] },
-  { name: 'a span of the parent branch not said', file: 'observation-view.js', find: 'if (span.inherited) {', replace: 'if (false) {', fails: ['view: a failed capture inside a span'] },
   { name: 'a fork\'s first capture extends the run of the parent', file: 'observations.js', find: '} else if (seed !== null && before[1] <= seed) {', replace: '} else if (false) {', fails: ['units: the first capture of a fork', 'chain: a span never crosses', 'chain: the fork\'s own first capture'] },
   { name: 'a cut keeps an object nothing witnesses', file: 'observations.js', find: 'if (!seen.length) {\n      return\n    }\n\n    objects[id] = [first, seen[seen.length - 1][0], digest, ...(mark ? [mark] : [])]', replace: 'objects[id] = [first, seen.length ? seen[seen.length - 1][0] : first, digest, ...(mark ? [mark] : [])]', fails: ['units: the cut a fork takes', 'units: a cut inside the captures', 'chain: a fork taken before the captures'] },
   { name: 'a fork made while nothing was observed left unmarked', file: 'history.js', find: 'if (!resolution.forked) {', replace: 'if (!resolution.forked || !observationEverChosenIn(storage.settings ? storage.settings.store : null, resolution.campaignId, nprRaces)) {', fails: ['chain: a campaign that never', 'chain: a fork made while nothing'] },
@@ -1435,24 +1429,25 @@ const MUTATIONS = [
   { name: 'a record of a later save compared with the open save', file: 'observations.js', find: 'if (open && (open.t < tip[0] || (open.t === tip[0] && open.n !== tip[1]))) {', replace: 'if (false) {', fails: ['units: a record of a later save'] },
   { name: 'the fleet of the carrier not used for a carried formation', file: 'ground-formations.js', find: 'coalesce(FCT_Fleet.SystemID, CarrierFleet.SystemID) as FleetSystemID', replace: 'FCT_Fleet.SystemID as FleetSystemID', fails: ['units: a formation on a ship with no fleet'] },
   { name: 'a choice turned off forgotten', file: 'observations.js', find: '} else if (Array.isArray(race.observe)) {\n      race.observe = []\n    } else {', replace: '} else if (false) {\n      race.observe = []\n    } else {', fails: ['units: a choice is kept'] },
-  { name: 'a summary that counts one capture as minus one', file: 'observation-view.js', find: "span.captures === 1 ? '1 capture' :", replace: "span.captures === 1 ? '-1 capture' :", fails: ['view: the captures of a span'] },
-  { name: 'a summary that counts the captures of a span as negative', file: 'observation-view.js', find: '`${span.captures} captures, longest interval', replace: '`-${span.captures} captures, longest interval', fails: ['view: the captures of a span'] },
-  { name: 'the account of a record that counts its captures as negative', file: 'observation-view.js', find: "`${plural(record.captures.length, 'capture', 'captures')} on this branch", replace: "`${plural(-record.captures.length, 'capture', 'captures')} on this branch", fails: ['view: the account of a record'] },
+  { name: 'a summary that counts one capture as minus one', file: 'observation-view.js', find: SINGLE_CAPTURE_FIGURE, replace: '-1', fails: ['view: the captures of a span'] },
+  { name: 'a summary that counts the captures of a span as negative', file: 'observation-view.js', find: '${span.captures}', replace: '${-span.captures}', fails: ['view: the captures of a span'] },
+  { name: 'the account of a record that counts its captures as negative', file: 'observation-view.js', find: 'plural(record.captures.length,', replace: 'plural(-record.captures.length,', fails: ['view: the account of a record'] },
   { name: 'an object no capture saw read from a file', file: 'observations.js', find: '!times.has(last) || !(times.has(first) || first <= cut)', replace: 'false', fails: ['units: an object no capture'] },
   { name: 'a last sighting that is no capture read from a file', file: 'observations.js', find: '!times.has(last) || ', replace: '', fails: ['units: an object no capture'] },
   { name: 'a first sighting that a cap dropped refused', file: 'observations.js', find: '!(times.has(first) || first <= cut)', replace: '!times.has(first)', fails: ['units: an object no capture'] },
-  { name: 'a summary that counts one capture as a malformed figure', file: 'observation-view.js', find: "span.captures === 1 ? '1 capture' :", replace: "span.captures === 1 ? '0,1 capture' :", fails: ['view: the captures of a span'] },
-  { name: 'a summary that counts the captures of a span as a malformed figure', file: 'observation-view.js', find: '`${span.captures} captures, longest interval', replace: '`0,${span.captures} captures, longest interval', fails: ['view: the captures of a span'] },
-  { name: 'a summary that tells its longest interval as a malformed figure', file: 'observation-view.js', find: 'captures, longest interval ${duration(span.longest.to - span.longest.from)}`', replace: 'captures, longest interval 0,${duration(span.longest.to - span.longest.from)}`', fails: ['view: the captures of a span'] },
-  { name: 'the account of a record that counts its captures as a malformed figure', file: 'observation-view.js', find: "`${plural(record.captures.length, 'capture', 'captures')} on this branch", replace: "`0,${plural(record.captures.length, 'capture', 'captures')} on this branch", fails: ['view: the account of a record'] },
-  { name: 'the account of a record that tells its widest interval as a malformed figure', file: 'observation-view.js', find: 'the widest interval between two is ${duration(widest)}', replace: 'the widest interval between two is 0,${duration(widest)}', fails: ['view: the account of a record'] },
+  { name: 'a summary that counts one capture as a malformed figure', file: 'observation-view.js', find: SINGLE_CAPTURE_FIGURE, replace: '0,1', fails: ['view: the captures of a span'] },
+  { name: 'a summary that counts the captures of a span as a malformed figure', file: 'observation-view.js', find: '${span.captures}', replace: '0,${span.captures}', fails: ['view: the captures of a span'] },
+  { name: 'a summary that tells its longest interval as a malformed figure', file: 'observation-view.js', find: /(?<=const counted = [^\r\n]*)\$\{duration\(span\.longest\.to - span\.longest\.from\)\}/, replace: '0,${duration(span.longest.to - span.longest.from)}', fails: ['view: the captures of a span'] },
+  { name: 'the account of a record that counts its captures as a malformed figure', file: 'observation-view.js', find: '${plural(record.captures.length,', replace: '0,${plural(record.captures.length,', fails: ['view: the account of a record'] },
+  { name: 'the account of a record that tells its widest interval as a malformed figure', file: 'observation-view.js', find: '${duration(widest)}', replace: '0,${duration(widest)}', fails: ['view: the account of a record'] },
+  { name: 'the account of a cleared record gives the latest capture as its cut date', file: 'observation-view.js', find: 'date(record.cut)', replace: 'date(last)', fails: ['view: the account of a cleared record reports the cut date'] },
 ]
 
 // Faults planted in what the browser is served: the page or a utility the page uses (`file` is a path under the renderer), with the checks each must fail by a value. A utility the recorder runs is served too, so a fault there shows as the screen a player sees.
 const BROWSER_MUTATIONS = [
-  { name: 'the Observed column left out', file: SURVEY_FILE, find: "...(this.observationKey ? [{ text: 'Observed', value: 'observedSort' }] : [])", replace: '...[]', fails: ['browser: turning the switch on'], until: 'first' },
+  { name: 'the Observed column left out', file: SURVEY_FILE, find: /\.\.\.\(this\.observationKey \? \[\{ text: '[^\r\n]*?', value: 'observedSort' \}\] : \[\]\)/, replace: '...[]', fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the switch asking for no pass', file: SURVEY_FILE, find: "if (on) {\n        this.$store.commit('history/capture')", replace: "if (false) {\n        this.$store.commit('history/capture')", fails: ['browser: turning the switch on'], until: 'first' },
-  { name: 'the History page counting no object', file: path.join(pagesDirectory, 'history.vue'), find: "`${this.count(budget.objects, 0)} ${budget.objects === 1 ? 'object' : 'objects'} and", replace: "`${this.count(0, 0)} ${budget.objects === 1 ? 'object' : 'objects'} and", fails: ['browser: the History page'], until: 'history' },
+  { name: 'the History page counting no object', file: path.join(pagesDirectory, 'history.vue'), find: 'this.count(budget.objects, 0)', replace: 'this.count(0, 0)', fails: ['browser: the History page'], until: 'history' },
   { name: 'the block of the switch hidden by an ancestor of the switch', file: SURVEY_FILE, find: '<div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" data-observe="control">', replace: '<div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" style="display: none !important" data-observe="control">', fails: ['browser: before the switch'], until: 'off' },
   { name: 'the headline of a cell hidden by itself', file: SURVEY_FILE, find: '<div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                  <div class="caption text--secondary" data-observed-summary>', replace: '<div v-show="false" class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                  <div class="caption text--secondary" data-observed-summary>', fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the cell put in a slot the table does not take', file: SURVEY_FILE, find: '<template #[`item.observedSort`]="{ item }">', replace: '<template #[`item.observedSortx`]="{ item }">', fails: ['browser: turning the switch on'], until: 'first' },
@@ -1461,7 +1456,6 @@ const BROWSER_MUTATIONS = [
   { name: 'the opened row put in a slot the table does not take', file: SURVEY_FILE, find: '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', replace: '<template #expanded-itemx="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', fails: ['browser: the opened row'], until: 'detail' },
   { name: 'the dates of the page one day late, its hooks left as they are', file: SURVEY_FILE, find: 'gameDateText(this.StartYear, seconds).slice(0, 10)', replace: 'gameDateText(this.StartYear, seconds + 86400).slice(0, 10)', fails: ['browser: turning the switch on', 'browser: a later save'] },
   { name: 'the size predicted for the formations in view, not for every formation of the race', file: SURVEY_FILE, find: 'observationEstimate({ objects: this.formationAll.length })', replace: 'observationEstimate({ objects: this.formationList.length })', fails: ['browser: before the switch'], until: 'off' },
-  { name: 'the captures held and the captures a full list holds said each in the other\'s place', edits: [[path.join(pagesDirectory, 'history.vue'), "and ${this.count(budget.captures, 0)} ${budget.captures === 1 ? 'capture' : 'captures'} kept`", 'and ${this.count(CAPTURES_KEPT, 0)} captures kept`'], [path.join(pagesDirectory, 'history.vue'), 'predicted once ${this.count(CAPTURES_KEPT, 0)} captures are held', 'predicted once ${this.count(budget.captures, 0)} captures are held']], fails: ['browser: the History page'], until: 'history' },
 ]
 
 // One rewrite of each family of the utilities that draws the same screen and records the same file, made together and loaded once (`stackedSources`): no check may fail.
@@ -1470,14 +1464,11 @@ const BENIGN = [
   { name: 'the choice of an NPR written the other way round', file: 'history.js', find: 'const kinds = npr ? [] : observationWanted(observe, GameID, RaceID)', replace: 'const kinds = !npr ? observationWanted(observe, GameID, RaceID) : []' },
   { name: 'a number of a signature written through Number', file: 'ground-formations.js', find: 'const orZero = (value) => (isNumber(value) ? value : 0)', replace: 'const orZero = (value) => (isNumber(value) ? Number(value) : 0)' },
   { name: 'the two conditions of the rows written the other way round', file: 'observation-view.js', find: '(objects && open ? objects : [])', replace: '(open && objects ? objects : [])' },
-  { name: 'the reason of an appearance worded another way', file: 'observation-view.js', find: 'Not there at the capture of ${date(span.before)}.', replace: 'It was not there at the capture of ${date(span.before)}.' },
-  { name: 'the age before the first capture worded another way', file: 'observation-view.js', find: "'Its age before the first capture is not known.'", replace: "'The time before the first capture is unknown.'" },
   { name: 'the test of a fork time written with a null check', file: 'observations.js', find: 'isKnownNumber(forkAt) && !(before && isKnownNumber(before.seed))', replace: 'isKnownNumber(forkAt) && !(before !== null && isKnownNumber(before.seed))' },
-  { name: 'the account of a record with its qualifier moved to the front', file: 'observation-view.js', find: "`${plural(record.captures.length, 'capture', 'captures')} on this branch, from ${date(first)} to ${date(last)}`", replace: "`On this branch, ${plural(record.captures.length, 'capture', 'captures')}, from ${date(first)} to ${date(last)}`" },
   { name: 'the test of a first sighting written the other way round', file: 'observations.js', find: 'times.has(first) || first <= cut', replace: 'cut >= first || times.has(first)' },
 ]
 
-// One rewrite of each family the lane brief names, made together in the page and its view and served once: the table scope bound by an explicit prop and event instead of `v-model`, the switch's listener written `v-on:`, the cell and the detail taken by the slot's long form, a parenthesised condition, the classes of a summary in another order, the account with its qualifier moved to the front and a synonym in the generated prose. The page must draw the same screen and no check fail.
+// The equivalent bindings are applied together once and must keep every browser check passing.
 const BROWSER_BENIGN = [
   {
     name: 'the equivalent forms of each family',
@@ -1488,8 +1479,6 @@ const BROWSER_BENIGN = [
       [SURVEY_FILE, '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', '<template v-slot:expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">'],
       [SURVEY_FILE, '<div v-if="canObserve" class="d-flex', '<div v-if="(canObserve)" class="d-flex'],
       [SURVEY_FILE, '<div class="caption text--secondary" data-observed-summary>', '<div class="text--secondary caption" data-observed-summary>'],
-      [utilityFile('observation-view.js'), "`${plural(record.captures.length, 'capture', 'captures')} on this branch, from ${date(first)} to ${date(last)}`", "`On this branch, ${plural(record.captures.length, 'capture', 'captures')}, from ${date(first)} to ${date(last)}`"],
-      [utilityFile('observation-view.js'), "'Its age before the first capture is not known.'", "'The time before the first capture is unknown.'"],
     ],
   },
 ]

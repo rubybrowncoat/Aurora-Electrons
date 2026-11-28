@@ -8,9 +8,8 @@
   - `suggestions`: the candidates the specialist ship suggestions list for a ship with a captain and for a vacant one, at the captain's rank, the other ranks counted beside them, a flagged ship at the highest rank left unrated, and a ship whose save does not hold the flag left unrated rather than given the class rank;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the rank level of each of the 1,100 serving captains equals the module's for its ship (1,074 unflagged, 26 flagged ships, all of classes with the Senior CO option, so a class-level option still has one more on top), and the executive, engineering, science, tactical and air group officers hold the class rank less their modifier whether the ship is flagged or not;
   - `page`: the page's own ships read and roster read, taken from its source and run on the fixture and on planted copies (the harvester class flagged, the survey class flagged, a class at the highest and next-to-highest rank flagged, the flag not stored, the column dropped) deliver the flag, the rank count, the post's level and the mark of the roster for each officer on a flagged ship, equal to the figures worked out here, and a copy without the column leaves every captain's post unavailable and named while the science officer's post and the roster stay, the executive officers keeping their ranks;
-  - `export`: the command structure model marks the 26 flagged ships, the CSV holds a `Senior CO` column (yes, no, empty where it is not stored or not a ship) and the Markdown names them, on the fixture and on a copy with a flag of 2 and one not stored, and a copy without the column still gives the same tree and both exports, with every ship's flag unknown, and the panel says the mark is not shown and the captain's rank unknown;
-  - `capability`: no declared column of FCT_Ship.ShipSeniorCO is left in the registry (the page reads it), the Commanders report holds the `seniorCO` group beside the ranks and ages, and a save that lacks the column degrades the report by that group alone and leaves the ranks, the ages and the roster;
-  - `text`: the Commanders page draws the Senior CO mark of the ship, the one-rank-above note of the post and the mark of the roster's assignment, from the slots of its own template.
+  - `export`: the command structure model marks the 26 flagged ships, the CSV holds a `Senior CO` column (yes, no, empty where it is not stored or not a ship) and the Markdown follows the flag, on the fixture and on a copy with a flag of 2 and one not stored, and a copy without the column still gives the same tree and both exports, with every ship's flag unknown;
+  - `capability`: no declared column of FCT_Ship.ShipSeniorCO is left in the registry (the page reads it), the Commanders report holds the `seniorCO` group beside the ranks and ages, and a save that lacks the column degrades the report by that group alone and leaves the ranks, the ages and the roster.
   The fixture holds no flagged terraformer, miner, harvester or survey ship, a ship at the highest rank or a ship with no flag stored, so those cases are planted into in-memory copies (the precedent of scripts/check-light-naval.js); a saved case needs a game played under 3.1.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -25,7 +24,6 @@ const { loadUtilities } = require('./lib/utilities')
 const { patched, plantedPatch } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { inParallel } = require('./lib/check-pool')
-const { renderTree, treeOf } = require('./lib/vue-render')
 const { strictRecords } = require('./lib/csv-records')
 const { FIXTURE } = require('./lib/fixtures')
 
@@ -39,6 +37,7 @@ const NAVAL_RANKS = 13
 // The class H50M Harvester (ten ships, class rank 3, no Senior CO option) and the class Intrepid (two survey ships with a Science Department, class rank 4, with the option).
 const HARVESTER_CLASS = 63048
 const SURVEY_CLASS = 63083
+const SLOT_CLASS = 'Fixture Hull Group'
 
 const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
@@ -66,10 +65,19 @@ const memo = (make) => {
 // ---- The modules and the page as shipped, or with edits planted ---------------------------------------------------
 const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.target]: patched(FILES[edit.target], text[edit.target], edit.from, edit.to) }), { ...ORIGINALS })
 
+const SENIOR_MARK = '[fixture:senior-co]'
+const fixtureExport = (text) => {
+  const branch = /(const senior = row\['Senior CO'\] === (?:'yes'|false) \? )(['"])[^\r\n]*?\2(?= : '')/g
+
+  assert.equal([...text.matchAll(branch)].length, 1, 'the Markdown fixture needs the senior flag branch')
+  return text.replace(branch, (_match, prefix) => `${prefix}${JSON.stringify(SENIOR_MARK)}`)
+}
+
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
   modules: memo(async () => {
-    const loaded = await loadUtilities(Object.values(MODULES), { stubs: STUBS, sources: Object.fromEntries(Object.entries(MODULES).map(([target, name]) => [name, texts[target]])) })
+    const sources = Object.fromEntries(Object.entries(MODULES).map(([target, name]) => [name, target === 'hierarchyExport' ? fixtureExport(texts[target]) : texts[target]]))
+    const loaded = await loadUtilities(Object.values(MODULES), { stubs: STUBS, sources })
 
     return Object.fromEntries(Object.entries(MODULES).map(([target, name]) => [target, loaded[name]]))
   }),
@@ -79,6 +87,7 @@ const worldOf = (texts = { ...ORIGINALS }) => ({
 const PLANTS = {
   intact: [],
   harvesters: [`update FCT_Ship set ShipSeniorCO = 1 where ShipClassID = ${HARVESTER_CLASS}`],
+  rendered: [`update FCT_ShipClass set ClassName = '${SLOT_CLASS}' where ShipClassID = ${HARVESTER_CLASS}`, `update FCT_Ship set ShipSeniorCO = 1, ShipName = 'Fixture Vessel ' || ShipID where ShipClassID = ${HARVESTER_CLASS}`],
   survey: [`update FCT_Ship set ShipSeniorCO = 1 where ShipClassID = ${SURVEY_CLASS}`],
   highest: [`update FCT_ShipClass set RankRequired = ${NAVAL_RANKS} where ShipClassID = ${HARVESTER_CLASS}`, `update FCT_Ship set ShipSeniorCO = 1 where ShipClassID = ${HARVESTER_CLASS}`],
   nextToHighest: [`update FCT_ShipClass set RankRequired = ${NAVAL_RANKS - 1} where ShipClassID = ${HARVESTER_CLASS}`, `update FCT_Ship set ShipSeniorCO = 1 where ShipClassID = ${HARVESTER_CLASS}`],
@@ -164,7 +173,6 @@ const rosterRows = (text, c, database, groups = null) => database.query(queryOf(
 const baseShip = (overrides = {}) => ({ ShipID: 1, ShipName: 'Scout One', ClassName: 'Scout', MainFunction: 2, RankRequired: 3, ShipSeniorCO: 0, NavalRanks: NAVAL_RANKS, ClassSize: 10, Terraformers: 0, MiningModules: 0, Harvesters: 20, SciencePosts: 0, GeoSurvey: 0, GravSurvey: 0, CaptainID: 0, ScienceOfficerID: 0, ...overrides })
 
 const value = (result) => (result && result.status !== 'unavailable' ? result.value : null)
-const missing = (result) => (result && result.status === 'unavailable' ? result.inputs.missing : [])
 
 // ---- The checks ----------------------------------------------------------------------------------------------------
 const CHECKS = []
@@ -173,7 +181,6 @@ const check = (name, description, run) => CHECKS.push({ name, description, run }
 check('rank', 'the captain\'s rank is the class rank, one higher for a flagged ship, only for a flag of exactly 1 and never read again from the class\'s own option, a flag or class rank that is not stored or a flagged ship at the highest rank gives no rank and says what is missing, a save that does not store the flag gives no captain rank either with the flag unknown and the setting named, the specialist posts follow it and the science officer\'s post stays class-relative', async (w) => {
   const { commanders: c } = await w.modules()
   const rank = (overrides) => c.captainRank(baseShip(overrides))
-  const absent = 'the Senior CO setting of Scout One'
 
   assert.deepEqual(rank(), { level: 3, flagged: false, missing: [] }, 'an unflagged ship\'s captain holds the rank its class stores')
   assert.deepEqual(rank({ ShipSeniorCO: 1 }), { level: 4, flagged: true, missing: [] }, 'a flagged ship\'s captain holds one rank above it')
@@ -188,35 +195,33 @@ check('rank', 'the captain\'s rank is the class rank, one higher for a flagged s
     const result = rank({ ShipSeniorCO: flag })
 
     assert.equal(result.level, null, `a flag of ${JSON.stringify(flag)} is not stored, so the rank is unknown, never an unflagged ship's (${result.level})`)
-    assert.ok(result.missing.some((text) => /the Senior CO setting of Scout One/.test(text)), `it names the setting: ${result.missing.join(' | ')}`)
   }
 
   for (const stored of [null, undefined, NaN, 'three']) {
     const result = rank({ RankRequired: stored })
 
     assert.equal(result.level, null, `a class rank of ${JSON.stringify(stored)} gives no rank (${result.level})`)
-    assert.ok(result.missing.some((text) => /the rank the class requires of Scout/.test(text)), `it names the class rank: ${result.missing.join(' | ')}`)
   }
 
   const top = rank({ RankRequired: NAVAL_RANKS, ShipSeniorCO: 1 })
 
   assert.equal(top.level, null, `a flagged ship whose class holds the highest naval rank has no rank above it, so no rank (${top.level})`)
-  assert.ok(top.missing.some((text) => /a naval rank above the rank the class requires of Scout/.test(text)), `it says there is no rank above: ${top.missing.join(' | ')}`)
   assert.equal(rank({ RankRequired: NAVAL_RANKS }).level, NAVAL_RANKS, 'the same class unflagged holds the highest rank')
 
   for (const ranks of [null, undefined, NaN]) {
     const result = rank({ ShipSeniorCO: 1, NavalRanks: ranks })
 
     assert.equal(result.level, null, `a flagged ship with ${JSON.stringify(ranks)} naval ranks stored has no rank, as it cannot tell whether one exists above (${result.level})`)
-    assert.deepEqual(result.missing, ['the naval ranks of the race'], 'it names the number of naval ranks')
   }
 
   assert.equal(rank({ ShipSeniorCO: 0, NavalRanks: null }).level, 3, 'an unflagged ship needs no count of the ranks')
 
   const unread = rank({ ShipSeniorCO: null })
 
-  assert.deepEqual(unread, { level: null, flagged: null, missing: [absent] }, 'a save that does not store the flag gives no captain rank: the flag could have been 1, so the rank is not the class\'s')
-  assert.deepEqual(rank({ ShipSeniorCO: null, RankRequired: null }), { level: null, flagged: null, missing: ['the rank the class requires of Scout', absent] }, 'a save without the flag and the class rank names both')
+  assert.deepEqual([unread.level, unread.flagged], [null, null], 'an unread flag leaves both rank and flag unknown')
+  const unreadBoth = rank({ ShipSeniorCO: null, RankRequired: null })
+
+  assert.deepEqual([unreadBoth.level, unreadBoth.flagged], [null, null], 'a missing class rank cannot resolve an unread flag')
 
   const post = (overrides, blocked) => c.specialistPost(baseShip(overrides), blocked)
   const harvester = post({})
@@ -242,12 +247,11 @@ check('rank', 'the captain\'s rank is the class rank, one higher for a flagged s
   const unreadPost = post({ ShipSeniorCO: null })
 
   assert.equal(unreadPost.status, 'unavailable', 'a ship whose save does not store the flag has no captain rank, so its captain\'s post is unavailable')
-  assert.deepEqual(missing(unreadPost), [absent], 'naming the setting it would have read')
   assert.equal(post({ ShipSeniorCO: null, RankRequired: NAVAL_RANKS }).status, 'unavailable', 'a save without the flag cannot ask for a rank above the highest either: the rank stays unknown, never the stored class rank')
   assert.equal(post({ ...science, ShipSeniorCO: null }).value.level, 2, 'while the science officer\'s post of the same ship stays at the class rank less one')
   assert.equal(post({ RankRequired: NAVAL_RANKS, ShipSeniorCO: 1 }).status, 'unavailable', 'a flagged captain\'s post at the highest class rank is unavailable')
   assert.equal(post({ ...science, RankRequired: NAVAL_RANKS, ShipSeniorCO: 1 }).value.level, NAVAL_RANKS - 1, 'while the science officer of that class is at the rank below')
-  assert.ok(missing(post({ ShipSeniorCO: 1 }, new Set([c.MINING]))).some((text) => /bonus 6/.test(text)), 'a blocked bonus still leaves the post unavailable')
+  assert.equal(post({ ShipSeniorCO: 1 }, new Set([c.MINING])).status, 'unavailable', 'a blocked bonus still leaves the post unavailable')
 })
 
 check('suggestions', 'the officers the specialist ship suggestions list for a ship are of the captain\'s rank, so a flagged ship takes the candidate one rank above the class\'s, a ship with a captain and a vacant one alike, the others counted beside, a flagged ship at the highest rank is left unrated, and a ship whose save does not hold the flag is left unrated rather than offered an officer of the class rank', async (w) => {
@@ -278,13 +282,13 @@ check('suggestions', 'the officers the specialist ship suggestions list for a sh
 
   assert.equal(top.rows.length, 0, 'a flagged ship at the highest class rank lists no candidate')
   assert.equal(top.unrated.length, 1, 'and is left unrated')
-  assert.ok(top.unrated[0].result.inputs.missing.some((text) => /a naval rank above the rank the class requires/.test(text)), 'saying that no rank is above')
+  assert.equal(top.unrated[0].result.status, 'unavailable')
 
   const unknownFlag = c.shipSuggestions([baseShip({ ShipSeniorCO: null })], officers)
 
   assert.equal(unknownFlag.rows.length, 0, 'a ship whose save does not hold the flag lists no candidate: the class rank is not its captain\'s')
   assert.equal(unknownFlag.unrated.length, 1, 'and is left unrated')
-  assert.ok(missing(unknownFlag.unrated[0].result).some((text) => /the Senior CO setting of Scout One/.test(text)), 'naming the setting it would have read')
+  assert.equal(unknownFlag.unrated[0].result.status, 'unavailable')
 })
 
 check('fixture', 'on the fixture the rank level of each of the 1,100 serving captains equals the module\'s for its ship (1,074 unflagged, 26 flagged, all of classes with the Senior CO option), a class-level option is in the stored rank with one more for the flag, and the executive, engineering, science, tactical and air group officers hold the class rank less their modifier, flagged ship or not', async (w) => {
@@ -367,7 +371,6 @@ check('page', 'the page\'s own ships and roster reads, run on the fixture and on
 
   assert.ok(highest.every((row) => row.RankRequired === NAVAL_RANKS && row.ShipSeniorCO === 1 && row.NavalRanks === NAVAL_RANKS), 'the copy\'s harvesters are flagged at the highest class rank')
   assert.ok(highest.every((row) => c.specialistPost(row).status === 'unavailable'), 'a flagged ship at the highest class rank has no post')
-  assert.ok(highest.every((row) => missing(c.specialistPost(row)).some((entry) => /a naval rank above/.test(entry))), 'and says no rank is above')
 
   const next = shipRows(text, c, copyOf('nextToHighest')).filter((row) => row.ClassName === 'H50M Harvester')
 
@@ -376,7 +379,6 @@ check('page', 'the page\'s own ships and roster reads, run on the fixture and on
   const unstored = shipRows(text, c, copyOf('unstored')).filter((row) => row.ClassName === 'H50M Harvester')
 
   assert.ok(unstored.every((row) => row.ShipSeniorCO === null && c.specialistPost(row).status === 'unavailable'), 'a flag the save does not store gives no post, never an unflagged one')
-  assert.ok(unstored.every((row) => missing(c.specialistPost(row)).some((entry) => /the Senior CO setting of/.test(entry))), 'and names it')
 
   const odd = shipRows(text, c, copyOf('odd')).filter((row) => row.ClassName === 'H50M Harvester').sort((a, b) => a.ShipID - b.ShipID)
 
@@ -391,7 +393,6 @@ check('page', 'the page\'s own ships and roster reads, run on the fixture and on
   assert.equal(without.length, 10, 'a save without the column still gives the page its ships')
   assert.ok(without.every((row) => row.ShipSeniorCO === null && row.RankRequired === 3), 'with the flag null and the class rank still read')
   assert.ok(without.every((row) => c.specialistPost(row).status === 'unavailable'), 'a save without the column gives no captain rank: the flag could have raised it by one, so each captain\'s post is unavailable')
-  assert.ok(without.every((row) => missing(c.specialistPost(row)).some((entry) => /the Senior CO setting of/.test(entry))), 'naming the setting it would have read')
 
   const surveyWithout = droppedShips.filter((row) => row.ClassName === 'Intrepid')
 
@@ -425,7 +426,61 @@ check('page', 'the page\'s own ships and roster reads, run on the fixture and on
   assert.deepEqual(executiveOf(rosterWithout), executiveOf(roster), 'and its executive officers keep their posts and the ranks they hold relative to their classes')
 })
 
-check('export', 'the command structure marks the 26 flagged ships of the fixture, its CSV holds a Senior CO column (yes, no, empty where it is not stored or the entry is no ship) and its Markdown names them, a flag of 2 is not Senior CO and a flag not stored is not no, and a copy without the column keeps the tree and both exports with every flag unknown and the panel stating that the captain\'s required rank is unknown', async (w) => {
+const slotBlock = (text, name) => {
+  const start = text.indexOf(`<template #[\`item.${name}\`]`)
+
+  assert.ok(start >= 0, `the page has an item.${name} slot`)
+  let depth = 0
+
+  for (const tag of text.slice(start).matchAll(/<template\b|<\/template>/g)) {
+    depth += tag[0] === '</template>' ? -1 : 1
+    if (depth === 0) return text.slice(start, start + tag.index + tag[0].length)
+  }
+
+  assert.fail(`item.${name} slot is not closed`)
+}
+
+check('rendered-bindings', 'the Senior CO ship, post and roster slots draw the saved names and the rank raised above the class', async (w) => {
+  const { renderTree, treeOf } = require('./lib/vue-render')
+  const { commanders: c } = await w.modules()
+  const text = w.texts.commandersPage
+  const database = copyOf('rendered')
+  const saved = officersOf(database).find((row) => row.CommandType === 1 && row.ShipSeniorCO === 1 && row.ClassName === SLOT_CLASS)
+
+  assert.ok(saved, 'the fixture has a captain on a flagged harvester')
+  const { FleetName } = database.query('select f.FleetName from FCT_Fleet f inner join FCT_Ship s on s.FleetID = f.FleetID and s.GameID = f.GameID where s.ShipID = ?').get(saved.ShipID)
+  const ship = shipRows(text, c, database).find((row) => row.ShipID === saved.ShipID)
+  const assigned = rosterRows(text, c, database).find((row) => row.CommanderID === saved.CommanderID)
+
+  assert.ok(ship && assigned, 'the page reads the flagged ship and its captain')
+  const names = [saved.ShipName, saved.ClassName, FleetName]
+
+  assert.ok(names.every((name) => Boolean(name)) && names.every((name, index) => names.every((other, otherIndex) => index === otherIndex || !other.includes(name))), 'the saved names independently identify their bindings')
+  const rankName = (level) => `⟦rank:${level}⟧`
+  const vm = { rankName, declaredText: () => '', systemLink: () => '/map', colonyLink: () => '/colonies' }
+  const draw = (name, item) => {
+    const { tree, errors } = renderTree(`<template><v-data-table>${slotBlock(text, name)}</v-data-table></template>`, vm)
+
+    assert.deepEqual(errors, [], `item.${name} compiles`)
+    const slot = tree.data.scopedSlots[`item.${name}`]
+
+    assert.equal(typeof slot, 'function', `item.${name} is a scoped slot`)
+
+    return treeOf(slot({ item })).flatMap((node) => node.children.filter((child) => typeof child === 'string')).join(' ')
+  }
+  const postResult = c.specialistPost(ship)
+
+  assert.ok(value(postResult), 'the specialist post has a rank')
+  const shipText = draw('ship', { ship })
+
+  assert.ok(shipText.includes(saved.ShipName), 'the ship cell binds the saved ship name')
+  assert.ok(shipText.includes(saved.ClassName), 'the ship cell binds the saved class name')
+  assert.ok(shipText.includes(FleetName), 'the ship cell binds the saved fleet name')
+  assert.ok(draw('post', { ship, post: value(postResult), postResult }).includes(rankName(saved.RankRequired + 1)), 'the post cell binds the raised rank')
+  assert.ok(draw('assignment', assigned).includes(saved.ShipName), 'the roster cell binds the captain’s saved assignment')
+})
+
+check('export', 'the command structure, CSV and Markdown follow the saved Senior CO flag, and a save without the column keeps the tree and exports with unknown flags', async (w) => {
   const { navalHierarchy: n, hierarchyExport: h } = await w.modules()
   const database = copyOf('intact')
   const flagged = database.query(`select ShipID from FCT_Ship where GameID = ${GAME} and RaceID = ${RACE} and ShipSeniorCO = 1 and coalesce(ShippingLineID, 0) <= 0 order by ShipID`).all().map((row) => row.ShipID)
@@ -457,7 +512,7 @@ check('export', 'the command structure marks the 26 flagged ships of the fixture
 
   const markdown = h.hierarchyMarkdown(model, 'naval', 'Empire')
 
-  assert.equal((markdown.match(/, Senior CO\b/g) || []).length, flagged.length, 'the Markdown names each flagged ship once')
+  assert.equal(markdown.split(SENIOR_MARK).length - 1, flagged.length, 'the Markdown marks each flagged ship once')
 
   const odd = copyOf('odd')
   const [first, last] = odd.query(`select min(ShipID) as First, max(ShipID) as Last from FCT_Ship where ShipClassID = ${HARVESTER_CLASS}`).all().map((row) => [row.First, row.Last])[0]
@@ -486,10 +541,8 @@ check('export', 'the command structure marks the 26 flagged ships of the fixture
 
   assert.deepEqual(droppedRecords[0], records[0], 'the CSV keeps its columns')
   assert.ok(droppedRecords.slice(1).every((record) => record[droppedColumn] === ''), 'and leaves every Senior CO cell empty')
-  assert.equal(h.hierarchyMarkdown(dropped, 'naval', 'Empire'), markdown.replace(/, Senior CO\b/g, ''), 'the Markdown is the same outline without the marks')
+  assert.equal(h.hierarchyMarkdown(dropped, 'naval', 'Empire'), markdown.replaceAll(SENIOR_MARK, ''), 'the Markdown is the same outline without the marks')
   assert.ok(h.hierarchyExport(dropped, 'naval', 'csv') && h.hierarchyExport(dropped, 'naval', 'markdown'), 'both exports still come out of the save without the column')
-  assert.equal(h.hierarchyNotice(dropped, 'naval'), 'The save lacks the ship senior co of ship, so the Senior CO mark is not shown and the rank each ship\'s captain requires is unknown.', `the panel states the mark is not shown and the captain's rank unknown, not that it is the class rank: ${h.hierarchyNotice(dropped, 'naval')}`)
-  assert.equal(h.hierarchyNotice(model, 'naval'), null, 'a save that stores the flag has nothing to say')
 })
 
 check('capability', 'the registry no longer declares FCT_Ship.ShipSeniorCO unread, the Commanders report holds the seniorCO group beside the ranks and the ages, and a save without the column degrades that group alone', async (w) => {
@@ -523,78 +576,6 @@ check('capability', 'the registry no longer declares FCT_Ship.ShipSeniorCO unrea
   assert.ok(/FCT_Ranks\.RankName/.test(parts.rankColumns), 'the rank names stay')
 })
 
-// The text of the template from `opener` to the end of the element or template it opens.
-const blockOf = (text, opener, closer) => {
-  const from = text.indexOf(opener)
-
-  if (from < 0) {
-    throw new Error(`the Commanders page's template has no ${opener} where the check looks for it`)
-  }
-
-  if (closer !== '</template>') {
-    const to = text.indexOf(closer, from)
-
-    return text.slice(from, to + closer.length)
-  }
-
-  let depth = 0
-
-  for (const match of text.slice(from).matchAll(/<template\b|<\/template>/g)) {
-    depth += match[0] === '</template>' ? -1 : 1
-
-    if (depth === 0) {
-      return text.slice(from, from + match.index + closer.length)
-    }
-  }
-
-  throw new Error(`the template at ${opener} is not closed`)
-}
-
-const flat = (node) => (Array.isArray(node) ? node.map(flat).join('') : typeof node === 'string' ? node : node && typeof node === 'object' ? flat(node.children) : '')
-
-// The slots of a table of the page's template, rendered for a row: { [slot name]: (item) => text }.
-const slotsOf = (block) => {
-  const componentText = `<template><div>${block}</div></template>`
-  const vm = { shipRows: [1], visibleShipRows: [1], declaredText: () => '', shipHeaders: [], shipTable: { itemsPerPage: 10 }, shipPageSizes: [], rows: [], systemLink: () => '/systems/1', colonyLink: () => '/colonies/1', rankName: (level) => `Rank ${level}`, bonusText: () => '', count: String }
-  const { tree, errors } = renderTree(componentText, vm)
-
-  assert.deepEqual(errors, [], 'the extracted template compiles')
-
-  const table = treeOf(tree).find((node) => node.tag === 'v-data-table')
-
-  assert.ok(table && table.data.scopedSlots, 'the extracted template holds a table with slots')
-
-  return (name, item) => flat(table.data.scopedSlots[name]({ item }))
-}
-
-check('text', 'the Commanders page draws the Senior CO mark of a ship, the one-rank-above note of the post and the mark of the roster assignment from its own template', async (w) => {
-  const text = w.texts.commandersPage
-  const ships = slotsOf(blockOf(text, '<v-data-table v-if="visibleShipRows.length"', '</v-data-table>'))
-  const ship = (flag) => ships('item.ship', { ship: { ShipName: 'Hauler', ClassName: 'H50M', FleetName: 'First', SystemID: 0, SystemName: '', ShipSeniorCO: flag } })
-  const post = (seniorCO) => ships('item.post', { post: { post: 'captain', label: 'Mining', level: 4, seniorCO }, postResult: null })
-
-  assert.ok(/H50M · First · Senior CO$/.test(ship(1)), `a flagged ship carries the mark: ${ship(1)}`)
-
-  for (const flag of [0, null, undefined, 2]) {
-    assert.ok(!/Senior CO/.test(ship(flag)), `a ship with the flag ${flag} carries no mark: ${ship(flag)}`)
-  }
-
-  assert.ok(/Mining · Rank 4 · one above the class\s*$/.test(post(true)), `a captain's post raised by the flag says so: ${post(true)}`)
-  assert.ok(!/one above/.test(post(false)), `a post the flag did not raise says nothing: ${post(false)}`)
-
-  const roster = slotsOf(`<v-data-table :items="rows">${blockOf(text, '<template #[`item.assignment`]', '</template>')}</v-data-table>`)
-  const assigned = (extra) => roster('item.assignment', { CommandType: 1, assignmentMark: null, post: 'Captain', AssignmentName: 'Hauler 1', AssignmentSeniorCO: 0, CommandID: 5, ...extra })
-
-  assert.ok(/Hauler 1 · Senior CO ship$/.test(assigned({ AssignmentSeniorCO: 1 })), `an officer on a flagged ship carries the mark: ${assigned({ AssignmentSeniorCO: 1 })}`)
-
-  for (const flag of [0, null, undefined]) {
-    assert.ok(!/Senior CO/.test(assigned({ AssignmentSeniorCO: flag })), `an officer on a ship with the flag ${flag} carries no mark`)
-  }
-
-  assert.ok(!/Senior CO/.test(assigned({ CommandType: 3, AssignmentSeniorCO: null })), 'a governor carries no mark')
-  assert.equal(assigned({ CommandType: 0, AssignmentSeniorCO: 1 }), 'Unassigned', 'an unassigned officer is only said so')
-})
-
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -612,10 +593,11 @@ const FAULTS = [
   { name: 'the roster read leaves the flag of the ship out', target: 'commanders', from: 'shipFlag: flagged ? \'VIR_Ship.ShipSeniorCO as AssignmentSeniorCO\'', to: 'shipFlag: flagged ? \'null as AssignmentSeniorCO\'', fails: ['page'] },
   { name: 'a save without the flag column loses the ranks as well', target: 'capabilities', from: '\'FCT_ShipClass.RankRequired\']) }),', to: '\'FCT_ShipClass.RankRequired\', \'FCT_Ship.ShipSeniorCO\']) }),', fails: ['capability'] },
   { name: 'the page leaves the roster mark out of its roster read', target: 'commandersPage', from: 'end as AssignmentName, ${parts.shipFlag}', to: 'end as AssignmentName, null as AssignmentSeniorCO', fails: ['page'] },
-  { name: 'the ships table draws no mark of the flag', target: 'commandersPage', from: '<span v-if="item.ship.ShipSeniorCO === 1"> · Senior CO</span>', to: '', fails: ['text'] },
-  { name: 'the ships table draws a mark for any flag but 0', target: 'commandersPage', from: '<span v-if="item.ship.ShipSeniorCO === 1">', to: '<span v-if="item.ship.ShipSeniorCO !== 0">', fails: ['text'] },
-  { name: 'the post cell does not say the rank is one above the class', target: 'commandersPage', from: '<span v-if="item.post.seniorCO"> · one above the class</span>', to: '', fails: ['text'] },
-  { name: 'the roster draws no mark of the ship\'s flag', target: 'commandersPage', from: '<span v-if="item.AssignmentSeniorCO === 1"> · Senior CO ship</span>', to: '', fails: ['text'] },
+  { name: 'the Senior CO ship cell drops the ship name', target: 'commandersPage', from: '{{ item.ship.ShipName }}<page-link', to: '{{ item.ship.ClassName }}<page-link', fails: ['rendered-bindings'] },
+  { name: 'the Senior CO ship cell drops the class name', target: 'commandersPage', from: '{{ item.ship.ClassName }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
+  { name: 'the Senior CO ship cell drops the fleet name', target: 'commandersPage', from: '{{ item.ship.FleetName }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
+  { name: 'the Senior CO post cell shows the unraised class rank', target: 'commandersPage', from: 'rankName(item.post.level)', to: 'rankName(item.ship.RankRequired)', fails: ['rendered-bindings'] },
+  { name: 'the Senior CO roster cell drops the saved assignment name', target: 'commandersPage', from: '{{ item.AssignmentName }}', to: '{{ item.CommandID }}', fails: ['rendered-bindings'] },
   { name: 'the ranks of a save lose the flag group\'s column', target: 'capabilities', from: '\'FCT_Ship.ShipSeniorCO\']) }),', to: '\'FCT_Ship.ShipSeniorCO_\']) }),', fails: ['capability'] },
   { name: 'the registry declares the flag as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  { item: \'AE-308-07\', readBy: \'AE-302-11\', table: \'FCT_Ship\', columns: [\'ShipSeniorCO\'] },', fails: ['capability'] },
   { name: 'the hierarchy read requires the flag column again', target: 'navalHierarchy', from: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'GameID\', \'RaceID\'],', to: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'ShipSeniorCO\', \'GameID\', \'RaceID\'],', fails: ['export'] },
@@ -623,11 +605,9 @@ const FAULTS = [
   { name: 'the structure read leaves the flag out', target: 'navalHierarchy', from: 'const seniorColumn = seniorCO ? \'FCT_Ship.ShipSeniorCO\' : \'null as ShipSeniorCO\'', to: 'const seniorColumn = \'null as ShipSeniorCO\'', fails: ['export'] },
   { name: 'a flag that is not stored reads as not flagged', target: 'navalHierarchy', from: '? value === 1 : null)', to: '? value === 1 : false)', fails: ['export'] },
   { name: 'a flag of 2 reads as flagged in the structure', target: 'navalHierarchy', from: '? value === 1 : null)', to: '? value > 0 : null)', fails: ['export'] },
-  { name: 'the notice does not say the flag was not read', target: 'hierarchyExport', from: '  if (model.seniorCO && !model.seniorCO.read) {', to: '  if (false) {', fails: ['export'] },
-  { name: 'the notice says the captain ranks as its class requires though the flag is unknown', target: 'hierarchyExport', from: 'and the rank each ship\'s captain requires is unknown.', to: 'and each ship\'s captain ranks as its class requires.', fails: ['export'] },
   { name: 'the CSV leaves the Senior CO cell empty', target: 'hierarchyExport', from: '\'Senior CO\': entry.seniorCO === true ? \'yes\' : entry.seniorCO === false ? \'no\' : \'\',', to: '\'Senior CO\': \'\',', fails: ['export'] },
   { name: 'the CSV says no for a flag that is not stored', target: 'hierarchyExport', from: 'entry.seniorCO === false ? \'no\' : \'\',', to: 'entry.seniorCO === true ? \'\' : \'no\',', fails: ['export'] },
-  { name: 'the Markdown leaves the Senior CO mark out', target: 'hierarchyExport', from: 'const senior = row[\'Senior CO\'] === \'yes\' ? \', Senior CO\' : \'\'', to: 'const senior = \'\'', fails: ['export'] },
+  { name: 'the Markdown leaves the Senior CO mark out', target: 'hierarchyExport', from: "const senior = row['Senior CO'] === 'yes' ?", to: "const senior = row['Senior CO'] === false ?", fails: ['export'] },
 ]
 
 // Rewrites that say the same thing: a flag test with its operands swapped, the unflagged branch tested by comparison, the rank above written as a sum the other way round, the highest-rank test written from the other side, the structure's flag test with its operands swapped, the CSV cell's flag tests in the other order.

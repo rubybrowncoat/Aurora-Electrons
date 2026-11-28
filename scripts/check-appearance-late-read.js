@@ -5,16 +5,16 @@
 
   The real renderer is served over a copy of the fixture save (scripts/lib/fixtures.js, through scripts/lib/page-server.js) and driven in Chromium, each variant in a context of its own (scripts/lib/browser-observe.js `observe`), so nothing it does to the settings outlasts it. The reading of a chosen file is held back (a file named slow-* is read once the check releases it), and the check waits on the end of each read it started, never on a quiet period. It proves: a read that ends after Settings was left starts no preview on the page that is open and leaves no draft behind; a read that a newer one superseded neither replaces the newer draft nor shows a failure beside it; the inks on the toolbar and snackbar fills, which an imported file can set, are reported as findings, and Apply waits for the confirmation; and a file whose snackbar ink is transparent, whose findings are known without measuring (that ink over a fill is the fill itself, 1:1, and the snackbar's message is the one use drawn in it, on each named fill of COLOUR_FILLS), is reported with exactly those findings and that many named by the summary and the confirmation.
 
-  The screen is read the way every page check reads it (scripts/lib/browser-observe.js `installScreen`, `hooked`, `readFigure`, `rolesRead`, `labelKey`): the hooks only find the elements. A draft is the name its card draws, compared with the name the file gives; the preview is the colour the app is painted in; a failure is the alert on screen and whether the screen names the file; each finding is its whole label, read back to the use and the fill it stands for through the contrast module's own tables (NAMED_USES and FILL_LABELS of utilities/appearance-contrast.js); and Apply is what a click on it does, beside the confirmation it asks for, read whole through ACKNOWLEDGEMENT_WORDS with the number of findings it names, which must be the number the summary of the setting names.
+  The hooks locate visible values: the draft name from the file, the preview background, the rejected file name, the ink–fill pairs in the warning and the finding counts in the summary and confirmation. Apply is judged by its effect on the preview and stored settings.
 
-  Planted faults in copies of the components and the report served to the browser, one for each way the code can be wrong (a name drawn from another field, a finding drawn with its relation negated and a confirmation naming one finding too many, each with its hook kept; a finding counted twice in the report; the name or the cards of the presets drawn with no opacity; a read that is no longer the latest not ignored; Apply not waiting for the confirmation), each of which must make a check named for it fail by an assertion on a value, never by a call of the code under test that threw (scripts/lib/fault-credit.js `caughtBy`); a variant whose page does not get through stops the run, as nothing may be credited with it. Benign rewrites, one of each family (a name drawn by v-text, full opacity on the cards, a test written the other way round), must make none fail, alone and together. Prints `N of N checks passed`; exit code 1 when a check fails. It needs Playwright's Chromium.
+  Faults must fail an assertion on an observed value, not stop the browser from reaching it (scripts/lib/fault-credit.js `caughtBy`). Benign rewrites must leave all checks passing, alone and together. Prints `N of N checks passed`; exit code 1 when a check fails. It needs Playwright's Chromium.
 */
 const fs = require('fs')
 const path = require('path')
 const { loadUtilities } = require('./lib/utilities')
 const { patched } = require('./lib/mutant-source')
 const { startPageServer } = require('./lib/page-server')
-const { observe, failedObservation, report, HarnessError, installScreen, readFigure, rolesRead, labelKey } = require('./lib/browser-observe')
+const { observe, failedObservation, report, HarnessError, installScreen, readFigure, rolesRead } = require('./lib/browser-observe')
 const { assert, runChecks, judged, caughtBy, unobserved } = require('./lib/fault-credit')
 const pageLoading = require('./page-loading')
 const { FIXTURE } = require('./lib/fixtures')
@@ -22,8 +22,8 @@ const { FIXTURE } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const FILES = {
   card: path.join(root, 'src', 'renderer', 'components', 'settings', 'PresetCard.vue'),
-  settings: path.join(root, 'src', 'renderer', 'pages', 'settings.vue'),
   file: path.join(root, 'src', 'renderer', 'components', 'settings', 'AppearanceFile.vue'),
+  settings: path.join(root, 'src', 'renderer', 'pages', 'settings.vue'),
   report: path.join(root, 'src', 'renderer', 'utilities', 'appearance-file.js'),
 }
 const SAVE = { file: FIXTURE.file, game: FIXTURE.gameName, race: FIXTURE.raceName }
@@ -31,6 +31,9 @@ const TIMEOUT = 90000
 const KEY = 'aurora-electrons:config'
 // The id the app gives the draft a file is previewed as: the identity of its card.
 const DRAFT = 'custom-draft'
+const BASE = 't2d'
+const WHITE = '#ffffff'
+const TRANSPARENT = 'rgba(0, 0, 0, 0)'
 
 const argument = (name) => (process.argv.find((item) => item.startsWith(`${name}=`)) || '').slice(name.length + 1)
 const options = { mutations: !process.argv.includes('--no-mutations') }
@@ -49,6 +52,7 @@ const check = (name, ok, detail = '') => {
 }
 
 const appearanceFile = (patch = {}) => ({ format: 'aurora-electrons-appearance', version: 1, name: 'Probe', mode: 'dark', ...patch })
+const inksFile = (name, inks) => appearanceFile({ name, base: BASE, roles: { inks } })
 const upload = (name, value) => ({ name, mimeType: 'application/json', buffer: Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)) })
 
 // ---------- the page ----------
@@ -69,12 +73,19 @@ const holdReads = () => {
   }
 }
 
-// What the checks judge of the page open, read through the shared readers (`window.__screen`); runs in the page. The colour the app is painted in; the settings as stored; the "Thousands Separator" setting figures are grouped by; the preset cards by their ids (`data-preset`), each with whether it is on screen and the name it draws (`data-preset-name`); in the appearance file setting, the failure of a read (`data-appearance-errors`), the whole text drawn, the number of findings its summary names (`data-appearance-count`), the label of each finding (`data-appearance-finding`) and the line that says every measurement passes (`data-appearance-pass`); and the confirmation Apply asks for (`data-appearance-confirm`) by the label of its box, with whether that label is on screen and the text it draws.
+// Read from the rendered page rather than inferring visibility from the component's data.
 const readScreen = (key) => {
   const { visible, visibleText, hooked } = window.__screen
   const file = document.querySelector('[data-appearance-file]')
+  const warning = file?.querySelector('[data-appearance-findings]')
+  const passes = file?.querySelector('[data-appearance-pass]')
   const confirm = document.querySelector('[data-appearance-confirm]')
   const label = confirm && (confirm.labels && confirm.labels.length ? confirm.labels[0] : confirm.querySelector('label'))
+  const findingColours = (row) => ['ink', 'fill'].map((role) => {
+    const value = row.querySelector(`[data-check-finding="${role}"]`)
+
+    return value ? visibleText(value) : ''
+  })
 
   return {
     colour: getComputedStyle(document.querySelector('.v-application')).backgroundColor,
@@ -83,9 +94,9 @@ const readScreen = (key) => {
     cards: [...document.querySelectorAll('[data-preset]')].map((card) => ({ id: card.getAttribute('data-preset'), on: visible(card), names: hooked(card, 'data-preset-name') })),
     failures: file ? hooked(file, 'data-appearance-errors') : [],
     text: file && visible(file) ? visibleText(file) : '',
-    findings: file ? hooked(file, 'data-appearance-finding') : [],
+    findings: warning ? [...warning.querySelectorAll('.appearance-file__list > li')].filter(visible).map(findingColours) : [],
     count: file ? hooked(file, 'data-appearance-count') : [],
-    passes: file ? hooked(file, 'data-appearance-pass') : [],
+    passes: Boolean(passes && visible(passes)),
     confirm: label ? { on: visible(label), text: visibleText(label) } : null,
   }
 }
@@ -125,7 +136,7 @@ const observeCases = (browser, url) => observe(browser, async ({ page, step }) =
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${SAVE.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').filter({ hasText: SAVE.game }).first().click({ timeout: TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     step('picking the race')
@@ -164,7 +175,7 @@ const observeCases = (browser, url) => observe(browser, async ({ page, step }) =
   await page.click('[data-preset-action="cancel"]', { timeout: TIMEOUT })
 
   step('a file whose inks are findings')
-  await choose(page, upload('inks.json', appearanceFile({ name: 'Inks', base: 't2d', roles: { inks: { onColor: '#ffffff', onSnackbar: 'rgba(0, 0, 0, 0)' } } })))
+  await choose(page, upload('inks.json', inksFile('Inks', { onColor: WHITE, onSnackbar: TRANSPARENT })))
   await readDone(page, 'inks.json')
   seen.inks = await screen(page)
   step('clicking Apply before the confirmation')
@@ -177,7 +188,7 @@ const observeCases = (browser, url) => observe(browser, async ({ page, step }) =
   }
 
   step('a file whose snackbar ink is transparent')
-  await choose(page, upload('snackbar.json', appearanceFile({ name: 'Snackbar', base: 't2d', roles: { inks: { onSnackbar: 'rgba(0, 0, 0, 0)' } } })))
+  await choose(page, upload('snackbar.json', inksFile('Snackbar', { onSnackbar: TRANSPARENT })))
   await readDone(page, 'snackbar.json')
   seen.snackbar = await screen(page)
 
@@ -219,24 +230,16 @@ const expectNoFailure = (screen, file, label) => {
   assert.ok(!screen.text.includes(file), `${label}: the setting names ${file}: "${screen.text}"`)
 }
 
-// The use and the fill the label of a finding stands for, read back whole through the contrast module's own tables: the words of a use (NAMED_USES), a space, and the words that name a fill after it (FILL_LABELS, through `labelKey`). Exactly one use and fill must read the label; null for any other label.
-const findingKind = (contrast, label) => {
-  const read = contrast.NAMED_USES.filter(([what]) => label.startsWith(`${what} `)).map(([what, use]) => [use, labelKey(label.slice(what.length + 1), contrast.FILL_LABELS)]).filter(([, fill]) => fill !== null)
+// Normalise the written forms of the colours without exchanging the ink and the fill.
+const colourPair = (contrast, colours) => colours.map((value) => {
+  const { r, g, b, a } = contrast.parseColor(value)
 
-  return read.length === 1 ? `${read[0][0]} on ${read[0][1]}` : null
-}
+  return `${r},${g},${b},${a}`
+}).join('|')
 
-// The number of findings the confirmation names, read back whole through the contrast module's words for it (ACKNOWLEDGEMENT_WORDS): the words before the number, the number in the grouping of the setting, and the noun for one finding or for more that goes with it; null for a label of other words.
-const confirmedCount = (words, text, grouping) => {
-  if (!text.startsWith(`${words.before} `)) {
-    return null
-  }
+const drawnPairs = (contrast, findings) => findings.map((colours) => colours.every((value) => /^(?:#[\da-f]{3,8}|rgba?\([^()]+\))$/i.test(value)) ? colourPair(contrast, colours) : null)
 
-  const rest = text.slice(words.before.length + 1)
-  const read = [[words.one, (figure) => figure === 1], [words.many, (figure) => figure !== 1]].filter(([noun]) => rest.endsWith(` ${noun}`)).map(([noun, fits]) => [readFigure(rest.slice(0, -noun.length - 1), grouping), fits]).filter(([figure, fits]) => figure !== null && fits(figure))
-
-  return read.length === 1 ? read[0][0] : null
-}
+const showsCount = (text, grouping, count) => (text.match(/[+−-]?\d+(?:['’, -]\d{3})*(?:\.\d+)?/g) || []).some((figure) => readFigure(figure, grouping) === count)
 
 add('late-preview', 'a read that ends after Settings was left starts no preview on the page that is open: the app is painted as it was', (ctx) => {
   const seen = seenOf(ctx)
@@ -268,12 +271,16 @@ add('superseded-failure', 'a superseded read that would fail shows no failure be
   expectDraft(seen.failed, 'Ok', 'after the superseded failing read')
 })
 
-add('inks-findings', 'a white toolbar ink and a transparent snackbar ink are findings, each read back through the contrast tables to its use and fill, and the line that every measurement passes is not drawn', (ctx) => {
-  const seen = seenOf(ctx)
-  const kinds = onScreen(seen.inks.findings).map((entry) => findingKind(ctx.contrast, entry.text))
+add('inks-findings', 'the white toolbar ink and transparent snackbar ink both produce visible findings on the primary fill, not a pass status', (ctx) => {
+  const { inks } = seenOf(ctx)
+  const pairs = drawnPairs(ctx.contrast, inks.findings)
+  const white = colourPair(ctx.contrast, [WHITE, ctx.fills.primary])
+  const transparent = colourPair(ctx.contrast, [TRANSPARENT, ctx.fills.primary])
 
-  ;['title on primary', 'message on primary'].forEach((kind) => assert.ok(kinds.includes(kind), `the findings drawn do not hold ${kind}: ${JSON.stringify(onScreen(seen.inks.findings).map((entry) => entry.text))}`))
-  assert.deepEqual(onScreen(seen.inks.passes).map((entry) => entry.text), [], 'the line that every measurement passes is drawn')
+  // The title, toolbar buttons and icons, and snackbar button all share the white ink.
+  assert.equal(pairs.filter((pair) => pair === white).length, 5, 'five visible white ink findings on the primary fill')
+  assert.equal(pairs.filter((pair) => pair === transparent).length, 1, 'one visible transparent message ink finding on the primary fill')
+  assert.equal(inks.passes, false, 'a pass status is drawn despite the findings')
 })
 
 add('inks-apply', 'and Apply waits for the confirmation: a click on it keeps the draft and writes nothing, and the confirmation is drawn naming as many findings as the summary of the setting does, the two inks among them', (ctx) => {
@@ -283,25 +290,25 @@ add('inks-apply', 'and Apply waits for the confirmation: a click on it keeps the
   assert.equal(seen.applied.config, seen.inks.config, 'the settings as stored after a click on Apply')
   assert.ok(seen.inks.confirm && seen.inks.confirm.on, 'no confirmation is drawn')
 
-  const named = confirmedCount(ctx.contrast.ACKNOWLEDGEMENT_WORDS, seen.inks.confirm.text, seen.inks.grouping)
+  const { text } = seen.inks.confirm
   const counted = onScreen(seen.inks.count).map((entry) => readFigure(entry.text, seen.inks.grouping))
+  const [expected] = counted
 
-  assert.ok(named !== null && named >= 2, `the confirmation "${seen.inks.confirm.text}" does not read as the words of a confirmation naming at least the two inks`)
-  assert.deepEqual(counted, [named], `the number of findings the summary names against the ${named} the confirmation names`)
+  assert.ok(counted.length === 1 && expected >= 2, 'the visible summary must count at least the two inks')
+  assert.ok(showsCount(text, seen.inks.grouping, expected), `the confirmation "${text}" does not show the summary count ${expected}`)
 })
 
 // The findings a transparent snackbar ink makes on a base that has none, known without measuring: a transparent ink drawn over a fill is the fill itself, a ratio of exactly 1:1, under every minimum; the snackbar's message is the one use drawn in that ink, and it is drawn on each of the named fills (COLOUR_FILLS), so the findings are the message on each fill, and nothing else.
-add('snackbar-count', 'a transparent snackbar ink is a finding on each named fill and nowhere else: each finding drawn is the snackbar message on one fill, each fill once, and the summary and the confirmation each name that many findings', (ctx) => {
+add('snackbar-count', 'the transparent snackbar ink produces one visible finding on each fill and no others; the summary and confirmation each show that count', (ctx) => {
   const seen = seenOf(ctx)
   const screen = seen.snackbar
-  const expected = ctx.contrast.COLOUR_FILLS.map(([name]) => `message on ${name}`)
-  const drawn = onScreen(screen.findings).map((entry) => findingKind(ctx.contrast, entry.text))
+  const expected = Object.values(ctx.fills).map((fill) => colourPair(ctx.contrast, [TRANSPARENT, fill])).sort()
+  const drawn = drawnPairs(ctx.contrast, screen.findings).sort()
 
-  expected.forEach((kind) => assert.equal(drawn.filter((item) => item === kind).length, 1, `the findings drawn holding ${kind}: ${JSON.stringify(onScreen(screen.findings).map((entry) => entry.text))}`))
-  assert.deepEqual(drawn.filter((kind) => !expected.includes(kind)), [], 'findings drawn that the transparent snackbar ink does not make')
+  assert.deepEqual(drawn, expected, 'the visible transparent ink findings and the fills they measure')
   assert.deepEqual(onScreen(screen.count).map((entry) => readFigure(entry.text, screen.grouping)), [expected.length], 'the number of findings the summary names')
   assert.ok(screen.confirm && screen.confirm.on, 'no confirmation is drawn')
-  assert.equal(confirmedCount(ctx.contrast.ACKNOWLEDGEMENT_WORDS, screen.confirm.text, screen.grouping), expected.length, `the number of findings the confirmation "${screen.confirm.text}" names`)
+  assert.ok(showsCount(screen.confirm.text, screen.grouping, expected.length), `the confirmation "${screen.confirm.text}" does not show ${expected.length}`)
 })
 
 add('no-page-error', 'no page error and no console error was raised', (ctx) => {
@@ -310,23 +317,31 @@ add('no-page-error', 'no page error and no console error was raised', (ctx) => {
 
 // ---------- the faults and the rewrites ----------
 
+// Wrap the existing colour bindings in the served template; Vue otherwise merges their output with adjoining text.
+const findingColourHooks = (source) => [['foreground', 'ink'], ['surface', 'fill']].reduce((given, [binding, role]) => {
+  const value = `{{ group.${binding} }}`
+
+  return patched(FILES.file, given, value, `<span data-check-finding="${role}">${value}</span>`)
+}, source)
+
 // [name, file key, from, to, the ids of the checks one of which must fail by a value]. Anchors are code, keys and attributes.
 const MUTANTS = [
   ['the card draws the id of the appearance for its name, its hook kept', 'card', '<span class="preset__name" data-preset-name>{{ appearance.name }}</span>', '<span class="preset__name" data-preset-name>{{ appearance.id }}</span>', ['superseded-draft', 'superseded-failure', 'inks-apply']],
   ['the name of a card is drawn with no opacity', 'card', '<span class="preset__name" data-preset-name>', '<span class="preset__name" data-preset-name style="opacity: 0">', ['superseded-draft', 'superseded-failure', 'inks-apply']],
-  ['the cards of the presets are drawn with no opacity', 'settings', '<div class="presets" role="group" aria-label="Colour presets">', '<div class="presets" role="group" aria-label="Colour presets" style="opacity: 0">', ['superseded-draft', 'superseded-failure', 'inks-apply']],
+  ['the cards of the presets are drawn with no opacity', 'settings', '<div class="presets"', '<div style="opacity: 0" class="presets"', ['superseded-draft', 'superseded-failure', 'inks-apply']],
   ['a read that is no longer the latest is not ignored', 'settings', 'if (read !== this.appearanceRead) {', 'if (false) {', ['late-preview', 'superseded-draft']],
   ['Apply does not wait for the confirmation', 'settings', ':disabled="applyBlocked" data-preset-action="apply"', ':disabled="false" data-preset-action="apply"', ['inks-apply']],
   ['the confirmation names one finding more than there are, its hook kept', 'settings', 'this.count(findings)', 'this.count(findings + 1)', ['inks-apply']],
-  ['a finding is drawn with its relation negated, its hook kept', 'file', '<span data-appearance-finding>{{ group.label }}</span>', '<span data-appearance-finding>{{ group.label.replace(\' on the \', \' not on the \') }}</span>', ['inks-findings']],
+  ['a finding draws its fill instead of its ink', 'file', '<span data-check-finding="ink">{{ group.foreground }}</span>', '<span data-check-finding="ink">{{ group.surface }}</span>', ['inks-findings', 'snackbar-count']],
   ['a finding counted twice in the report', 'report', 'const findings = labelled.filter((row) => !row.pass).map(', 'const findings = labelled.filter((row) => !row.pass).flatMap((row, index) => (index === 0 ? [row, row] : [row])).map(', ['snackbar-count']],
 ]
 
-// Rewrites that change nothing the checks observe, one of each family: each must leave every check passing.
+// [name, file key, from, to, fails]. Rewrites leave every check passing, alone and together.
 const BENIGN = [
-  ['the name of a card drawn by v-text', 'card', '<span class="preset__name" data-preset-name>{{ appearance.name }}</span>', '<span class="preset__name" data-preset-name v-text="appearance.name" />'],
-  ['full opacity on the cards of the presets', 'settings', '<div class="presets" role="group" aria-label="Colour presets">', '<div class="presets" role="group" aria-label="Colour presets" style="opacity: 1">'],
-  ['the noun of the confirmation chosen with the test the other way round', 'settings', 'findings === 1 ? ACKNOWLEDGEMENT_WORDS.one : ACKNOWLEDGEMENT_WORDS.many', 'findings !== 1 ? ACKNOWLEDGEMENT_WORDS.many : ACKNOWLEDGEMENT_WORDS.one'],
+  ['the name of a card drawn by v-text', 'card', '<span class="preset__name" data-preset-name>{{ appearance.name }}</span>', '<span class="preset__name" data-preset-name v-text="appearance.name" />', []],
+  ['full opacity on the cards of the presets', 'settings', '<div class="presets"', '<div style="opacity: 1" class="presets"', []],
+  ['the confirmation copy contains an unrelated number', 'settings', ':label="acknowledgementLabel"', ':label="\'WCAG 2.1: \' + acknowledgementLabel"', []],
+  ['a finding label contains a colour-looking token', 'file', 'data-appearance-finding>{{ group.label }}', 'data-appearance-finding>{{ group.label + \' #fff\' }}', []],
 ]
 
 const cleanups = []
@@ -349,9 +364,13 @@ const finish = async (code) => {
 const main = async () => {
   const only = argument('--only').split(',').filter(Boolean)
   const wanted = (name) => only.length === 0 || only.some((text) => name.includes(text))
-  const sources = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]))
+  const original = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]))
+  const sources = { ...original, file: findingColourHooks(original.file) }
   const variantOf = (edits) => edits.reduce((given, [key, from, to]) => ({ ...given, [key]: patched(FILES[key], given[key], from, to) }), { ...sources })
-  const contrast = (await loadUtilities(['appearance-contrast']))['appearance-contrast']
+  const { appearance, 'appearance-contrast': contrast } = await loadUtilities(['appearance', 'appearance-contrast'], { stubs: { vue: 'export default { observable: (value) => value }' } })
+  const base = appearance.resolveAppearance(BASE)
+  const card = contrast.parseColor(base.surfaces.card)
+  const fills = Object.fromEntries(contrast.COLOUR_FILLS.map(([name, path]) => [name, contrast.hex(contrast.over(contrast.parseColor(contrast.at(base, path)), card))]))
 
   // Every fault and rewrite, and the rewrites together, apply exactly once and parse before anything runs, whatever runs: an anchor gone stale stops the run at once.
   if (options.mutations) {
@@ -383,7 +402,7 @@ const main = async () => {
 
     const own = Object.keys(FILES).every((key) => given[key] === sources[key])
 
-    Object.entries(FILES).forEach(([key, file]) => server.replace(file, given[key] === sources[key] ? null : given[key]))
+    Object.entries(FILES).forEach(([key, file]) => server.replace(file, given[key] === original[key] ? null : given[key]))
 
     try {
       const seen = await observeCases(chrome, server.url)
@@ -403,12 +422,12 @@ const main = async () => {
       throw new HarnessError(`the page with ${what} did not get through: ${observation.error}`)
     }
 
-    return judged(await runChecks(CHECKS, { observation, contrast }), what)
+    return judged(await runChecks(CHECKS, { observation, contrast, fills }), what)
   }
 
   console.log('The appearance file import on the Settings page')
 
-  const baseline = await runChecks(CHECKS, { observation: await observeVariant(sources), contrast })
+  const baseline = await runChecks(CHECKS, { observation: await observeVariant(sources), contrast, fills })
 
   baseline.forEach((result) => check(`${result.id}: ${result.name}`, result.ok, result.ok ? '' : `${result.kind}: ${result.detail}`))
 
@@ -424,10 +443,10 @@ const main = async () => {
 
     console.log('\nBenign rewrites')
 
-    for (const [name, key, from, to] of BENIGN.filter(([name]) => wanted(name))) {
+    for (const [name, key, from, to, fails] of BENIGN.filter(([name]) => wanted(name))) {
       const failed = await judge(variantOf([[key, from, to]]), `the rewrite "${name}"`)
 
-      check(`benign: ${name}: no check fails`, failed.length === 0, failed.map((result) => `${result.id}: ${result.detail}`).join('; '))
+      check(`benign: ${name}: no check fails`, failed.length === fails.length && failed.every(({ id }) => fails.includes(id)), failed.map((result) => `${result.id}: ${result.detail}`).join('; '))
     }
 
     if (wanted('every benign rewrite')) {

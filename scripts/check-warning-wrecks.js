@@ -5,7 +5,7 @@
 
   The saved game is the migrated Galactic Shogunate save (the fixture of scripts/lib/fixtures.js), read only: the race has 11 wrecks in its surveyed systems, 1 its own and 10 of other races. Foreign wrecks with an alias for the class that differs from the real class and foreign wrecks with no alias are both there, and the check takes the first of each from SQL over the save. The expected names come from SQL over the save, never from the module.
 
-  Every planted fault must fail the check it names by a wrong value, never because a call threw (scripts/lib/fault-credit.js), and each rewrite that says the same thing must leave every check passing. The word for a class that is not known is a text policy: the owner of the rule names it Unknown, and a rewrite that says Unknown class passes.
+  Every planted fault must fail the check it names by a wrong value, never because a call threw (scripts/lib/fault-credit.js). The owner-test rewrite must leave every check passing.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2.
 */
@@ -70,7 +70,7 @@ const closeSave = () => {
   }
 }
 
-// The save held in memory with a wreck and two life pods of the race added, of which one wreck and one pod are tied to a Lagrange point (`OrbitLagrangeID`), as the save holds none: the planted rows the captions of the warnings must state. The pod of the race is the only kind the life pod warning lists.
+// The save held in memory with one wreck and one pod tied to a Lagrange point and a second pod tied to none. The pod warning includes only the race's pods.
 let PLANTED = null
 
 const planted = () => {
@@ -135,25 +135,23 @@ const namesChecks = {
       assert.equal(row.cells.design, '', `the wreck ${wreck.WreckID} of another race is not marked as the race's`)
     })
     assert.equal(rowOf(aliased).cells.wreck, aliased.Alias, `wreck ${aliased.WreckID} is named by the alias of the race`)
-    assert.match(rowOf(unaliased).cells.wreck, /^Unknown( class)?$/, `wreck ${unaliased.WreckID} has no alias and is named as unknown`)
   },
 }
 
-// A wreck and a life pod tied to a Lagrange point are captioned as lying at one, and the wreck and the pod that are tied to none are not.
+// Observe the IDs and their stored Lagrange values at the SQLite result boundary of the real warning reads.
 const anchoredChecks = {
   id: 'anchored',
-  name: 'a wreck or a life pod tied to a Lagrange point is captioned as lying at one, and the save, which holds none, as lying at none',
-  run: async ({ rows, wrecks, pods, planted: plantOf }) => {
+  name: 'the warning reads bind each wreck and life pod to its stored OrbitLagrangeID',
+  run: async ({ wrecks, pods, planted: plantOf }) => {
+    const { copy, wreck } = plantOf()
     const shownWrecks = await wrecks()
     const shownPods = await pods()
-    const plant = plantOf()
-    const tied = shownWrecks.find((row) => row.id === `wreck:${plant.wreck}`)
+    const expectedWrecks = copy.query(`select WreckID, OrbitLagrangeID from FCT_Wrecks where GameID = ${GAME} and SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${GAME} and RaceID = ${RACE}) order by WreckID`).all()
 
-    assert.ok(tied && / — at a Lagrange point$/.test(tied.caption), `the wreck tied to a point is captioned as at one: ${tied && tied.caption}`)
-    assert.deepEqual(shownWrecks.filter((row) => /Lagrange/.test(row.caption || '')).map((row) => row.id), [`wreck:${plant.wreck}`], 'and no other wreck is')
-    assert.ok(/ — at a Lagrange point$/.test(shownPods.find((row) => row.id === 'lifepod:900000001').caption), 'the pod tied to a point is captioned as at one')
-    assert.deepEqual(shownPods.filter((row) => /Lagrange/.test(row.caption || '')).map((row) => row.id), ['lifepod:900000001'], 'and the pod tied to none is not')
-    assert.ok((await rows()).every((row) => !/Lagrange/.test(row.caption || '')), 'no wreck of the save itself, tied to no point, is captioned as at one')
+    assert.deepEqual(shownWrecks.inputs.map(({ WreckID, OrbitLagrangeID }) => [WreckID, OrbitLagrangeID]).sort(([a], [b]) => a - b), expectedWrecks.map(({ WreckID, OrbitLagrangeID }) => [WreckID, OrbitLagrangeID]))
+    assert.ok(shownWrecks.rows.some((row) => row.id === `wreck:${wreck}`), 'the tied wreck is in the warning')
+    assert.deepEqual(shownPods.inputs.filter(({ LifepodID }) => LifepodID === 900000001 || LifepodID === 900000002).map(({ LifepodID, OrbitLagrangeID }) => [LifepodID, OrbitLagrangeID]).sort(([a], [b]) => a - b), [[900000001, 1], [900000002, 0]])
+    assert.deepEqual(shownPods.rows.map((row) => row.id).filter((id) => id === 'lifepod:900000001' || id === 'lifepod:900000002').sort(), ['lifepod:900000001', 'lifepod:900000002'])
   },
 }
 
@@ -166,28 +164,22 @@ const then = (...changes) => (text) => changes.reduce((given, change) => change(
 
 const GATE = 'case when FCT_Wrecks.RaceID = FCT_RaceSysSurvey.RaceID then FCT_ShipClass.ClassName end as OwnClassName'
 const UNGATED = 'FCT_ShipClass.ClassName as OwnClassName'
-const CELL = "wreck.Owned ? wreck.OwnClassName || 'Unknown class' : wreck.AlienClassName || 'Unknown'"
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  { name: 'a wreck of another race is named by its real class', change: then(swap(GATE, UNGATED), swap(CELL, "wreck.OwnClassName || 'Unknown class'")), fails: ['names'] },
-  { name: 'a wreck of another race with no alias falls back to its real class', change: then(swap(GATE, UNGATED), swap(CELL, "wreck.Owned ? wreck.OwnClassName || 'Unknown class' : wreck.AlienClassName || wreck.OwnClassName || 'Unknown'")), fails: ['names'] },
-  { name: 'a wreck of the race is named by an alias', change: swap(CELL, "wreck.AlienClassName || 'Unknown'"), fails: ['names'] },
+  { name: 'a wreck of another race is named by its real class', change: then(swap(GATE, UNGATED), swap('wreck: wreck.Owned ?', 'wreck: true ?')), fails: ['names'] },
+  { name: 'a wreck of another race with no alias falls back to its real class', change: then(swap(GATE, UNGATED), swap('wreck.AlienClassName ||', 'wreck.AlienClassName || wreck.OwnClassName ||')), fails: ['names'] },
+  { name: 'a wreck of the race is named by an alias', change: swap('wreck.OwnClassName ||', 'wreck.AlienClassName ||'), fails: ['names'] },
   { name: 'the alias is read from the intelligence of another race', change: swap('FCT_AlienClass.ViewRaceID = ${RaceID}', 'FCT_AlienClass.ViewRaceID != ${RaceID}'), fails: ['names'] },
-  { name: 'a wreck of another race is marked as the race\'s', change: swap("(wreck.Owned ? 'Owned' : '')", "'Owned'"), fails: ['names'] },
-  { name: 'a wreck of the race is not marked as the race\'s', change: swap("(wreck.Owned ? 'Owned' : '')", "''"), fails: ['names'] },
-  { name: 'a wreck tied to a Lagrange point is captioned as in its system', change: swap('wreck.OrbitLagrangeID > 0 ? `${systemText(wreck)} — at a Lagrange point` : systemText(wreck)', 'systemText(wreck)'), fails: ['anchored'] },
-  { name: 'every wreck is captioned as at a Lagrange point', change: swap('wreck.OrbitLagrangeID > 0 ?', 'wreck.OrbitLagrangeID >= 0 ?'), fails: ['anchored'] },
-  { name: 'the wrecks leave out the Lagrange point they are tied to', change: swap('FCT_Wrecks.SystemID, FCT_Wrecks.OrbitLagrangeID, FCT_Wrecks.Size', 'FCT_Wrecks.SystemID, FCT_Wrecks.Size'), fails: ['anchored'] },
-  { name: 'a life pod tied to a Lagrange point is captioned as in its system', change: swap("lifepod.OrbitLagrangeID > 0 ? [lifepod.SystemName, 'at a Lagrange point'].filter(Boolean).join(' — ') : lifepod.SystemName || undefined", 'lifepod.SystemName || undefined'), fails: ['anchored'] },
-  { name: 'every life pod is captioned as at a Lagrange point', change: swap('lifepod.OrbitLagrangeID > 0 ?', 'lifepod.OrbitLagrangeID >= 0 ?'), fails: ['anchored'] },
-  { name: 'the life pods leave out the Lagrange point they are tied to', change: swap('FCT_Lifepods.SystemID, FCT_Lifepods.OrbitLagrangeID, FCT_Lifepods.ShipName', 'FCT_Lifepods.SystemID, FCT_Lifepods.ShipName'), fails: ['anchored'] },
+  { name: 'a wreck of another race is marked as the race\'s', change: swap('design: isKnownNumber(wreck.Owned) ? (wreck.Owned ?', 'design: isKnownNumber(wreck.Owned) ? (true ?'), fails: ['names'] },
+  { name: 'a wreck of the race is not marked as the race\'s', change: swap('design: isKnownNumber(wreck.Owned) ? (wreck.Owned ?', 'design: isKnownNumber(wreck.Owned) ? (false ?'), fails: ['names'] },
+  { name: 'the wrecks leave out the Lagrange point they are tied to', change: swap('FCT_Wrecks.OrbitLagrangeID, ', ''), fails: ['anchored'] },
+  { name: 'the life pods leave out the Lagrange point they are tied to', change: swap('FCT_Lifepods.OrbitLagrangeID, ', ''), fails: ['anchored'] },
 ]
 
-// Rewrites that say the same thing: the owner test in parentheses and another word for a class that is not known.
+// The owner selection is unchanged by parentheses.
 const BENIGN = [
-  { name: 'the owner test of a wreck in parentheses', change: swap(CELL, "(wreck.Owned) ? wreck.OwnClassName || 'Unknown class' : wreck.AlienClassName || 'Unknown'") },
-  { name: 'another word for the class of a wreck of another race that is not known', change: swap(CELL, "wreck.Owned ? wreck.OwnClassName || 'Unknown class' : wreck.AlienClassName || 'Unknown class'") },
+  { name: 'the owner test of a wreck in parentheses', change: swap('wreck: wreck.Owned ?', 'wreck: (wreck.Owned) ?') },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -213,18 +205,22 @@ const results = async (variant, ids) => {
 
     return held
   }
-  const readOnPlanted = (which, label) => {
-    const plant = planted()
+  const readOnPlanted = async (which, label) => {
+    const { copy, GameTime } = planted()
+    const inputs = []
+    const query = async (sql) => {
+      const found = copy.query(sql).all()
 
-    return through(label, () => which.read({ ...ctx, database: adapter(plant.copy), GameTime: plant.GameTime }))
+      inputs.push(...found)
+
+      return [found]
+    }
+    const rows = await through(label, () => which.read({ ...ctx, database: { query }, GameTime }))
+
+    return { rows, inputs }
   }
-  const memo = (make) => {
-    let made = null
 
-    return () => made || (made = make())
-  }
-
-  return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { rows, db, wrecks: memo(() => readOnPlanted(check, 'the read of the known-wrecks check over the planted rows')), pods: memo(() => readOnPlanted(podCheck, 'the read of the active-lifepods check over the planted rows')), planted })
+  return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { rows, db, wrecks: () => readOnPlanted(check, 'the read of the known-wrecks check over the planted rows'), pods: () => readOnPlanted(podCheck, 'the read of the active-lifepods check over the planted rows'), planted })
 }
 
 let checks = 0

@@ -1,7 +1,7 @@
 /*
   Smoke test for web mode (`bun run web` must be running). Needs Playwright's Chromium: run `bunx playwright install chromium` once locally; cloud containers already provide it through PLAYWRIGHT_BROWSERS_PATH. Selects a game/race, visits every page, and reports console errors, page errors, failed database calls, and a screenshot per page.
 
-  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
+  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js; a game with one race takes that race and ignores AURORA_RACE), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
   SMOKE_VIEWPORTS (comma-separated WIDTHxHEIGHT sizes, for example 1280x720,1920x1080,2560x1440) turns on the layout check: every page is visited at every size, screenshots are named <page>-<size>.png, and each page reports layout problems at each size (see LAYOUT_CHECK below). SMOKE_THEME=dark runs that check in the dark theme, and SMOKE_FULLPAGE=1 saves the whole scrolled page instead of the visible window. Without SMOKE_VIEWPORTS the run is unchanged. External requests the network blocks (fonts, CDNs) are reported as notes, not failures.
  */
 const os = require('os')
@@ -28,20 +28,18 @@ const VIEWPORTS = process.env.SMOKE_VIEWPORTS ? process.env.SMOKE_VIEWPORTS.spli
   return { width, height, label: `${width}x${height}` }
 }) : null
 const DARK = process.env.SMOKE_THEME === 'dark'
-const GUIDE = process.env.SMOKE_GUIDE === '1'
 
 const SETTLE_MS = 1500
 const PAGE_TIMEOUT_MS = 90000
 
 /*
-  LAYOUT_CHECK runs in the page and returns what it can see of the window-size rule (docs/ARCHITECTURE.md, Layout) and of the section summaries:
+  LAYOUT_CHECK runs in the page and returns what it can see of the window-size rule (docs/ARCHITECTURE.md, Layout):
   - overflow: the document, the body or .v-main scrolls sideways.
   - wide: an element in the content reaches past the window edge and no ancestor scrolls it.
   - clipped: an element with overflow hidden holds text wider than itself and doesn't ellipsise it.
   - small chart: a canvas under 240 x 120 px. The Galaxy Map's corner minimap (.map-minimap) is small by design and isn't checked.
   - tight: a short label (a header, button, chip, tab or label of at most 24 characters) that wraps onto a second line.
   - island: from 1904 px up, the content stops short of 80% of the width, so the layout isn't filling the window.
-  - summary: a section panel (a top-level .panel whose .panel-head has a title, as the section nav reads it) has no data-summary for its card.
   Also lists the containers that scroll sideways on their own, as information, never a problem.
  */
 const LAYOUT_CHECK = () => {
@@ -124,19 +122,6 @@ const LAYOUT_CHECK = () => {
 
     if (element.tagName === 'CANVAS' && (rect.width < 240 || rect.height < 120) && rect.width > 0 && !element.closest('.map-minimap')) {
       problems.push(`small chart: canvas ${Math.round(rect.width)} x ${Math.round(rect.height)}`)
-    }
-  })
-
-  container.querySelectorAll('.panel').forEach((panel) => {
-    const head = [...panel.querySelectorAll('.panel-head')].find((part) => part.closest('.panel') === panel)
-    const holder = head && head.firstElementChild
-    const title = holder && !holder.matches('.legend, .v-btn, .v-input') ? (holder.innerText || '').trim().replace(/\s+/g, ' ') : ''
-
-    if (title && !panel.parentElement.closest('.panel') && panel.getClientRects().length && !(panel.dataset.summary || '').trim()) {
-      problems.push(`summary: section "${title.slice(0, 40)}" has no data-summary`)
-    }
-    if (document.documentElement.hasAttribute('data-smoke-guide') && title && !panel.parentElement.closest('.panel') && panel.getClientRects().length) {
-      if (![...panel.children].some((child) => child.matches('.section-guide'))) problems.push(`guide: section "${title.slice(0, 40)}" hosts no section guide`)
     }
   })
 
@@ -231,17 +216,33 @@ const run = async () => {
   fs.mkdirSync(OUT, { recursive: true })
 
   await page.goto(BASE_URL, { timeout: PAGE_TIMEOUT_MS })
-  // The Empires page shows dated game headings and each race's title. A game with one visible race selects that race from its heading.
-  const picker = page.locator('.empire-list').first()
+  // A game with one race selects that race from its heading, whatever the race is called; otherwise the race is found by its name.
+  const picked = await page.waitForFunction(({ gameName, raceName }) => {
+    const picker = document.querySelector('.empire-list')?.__vue__
+    const game = picker?.games.find((entry) => entry.GameName === gameName)
+    const race = game && (game.Races.length === 1 ? game.Races[0] : game.Races.find((entry) => entry.RaceTitle === raceName))
 
-  await picker.locator('.empire-list__game').filter({ hasText: `${GAME} ·` }).first().click({ timeout: PAGE_TIMEOUT_MS })
+    if (!race) return null
 
-  if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
-    await picker.getByText(RACE, { exact: true }).last().click()
-  }
+    return { gameId: game.GameID, raceId: race.RaceID, single: game.Races.length === 1 }
+  }, { gameName: GAME, raceName: RACE }, { timeout: PAGE_TIMEOUT_MS })
+  const { gameId, raceId, single } = await picked.jsonValue()
+  const choice = await page.evaluateHandle(({ gameId, raceId, single }) => {
+    const headings = document.querySelector('.empire-list').__vue__._vnode.children
+    const races = headings.find((node) => node.key === `races-${gameId}`)
+    const target = single ? headings.find((node) => node.key === `game-${gameId}`) : races?.children.find((node) => node.key === `race-${raceId}`)
 
-  // The pages need the race, and each push to one is sent back to the Empires page until it is set.
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID), null, { timeout: PAGE_TIMEOUT_MS })
+    return target?.elm
+  }, { gameId, raceId, single })
+
+  if (!choice.asElement()) throw new Error(`The Empires page draws no element to pick game ${gameId}, race ${raceId}`)
+
+  await choice.asElement().click({ timeout: PAGE_TIMEOUT_MS })
+  await page.waitForFunction(({ gameId, raceId }) => {
+    const { getters } = window.$app.$store
+
+    return getters.GameID === gameId && getters.RaceID === raceId
+  }, { gameId, raceId }, { timeout: PAGE_TIMEOUT_MS })
 
   await settle()
 
@@ -281,78 +282,6 @@ const run = async () => {
         problems.push(`navigation: ${route} arrived, then the page on screen became ${await page.evaluate(() => window.$app.$route.path)}`)
       }
 
-      if (GUIDE) {
-        await page.evaluate(() => document.documentElement.setAttribute('data-smoke-guide', ''))
-        const before = await page.evaluate(() => document.documentElement.scrollHeight)
-        // Open every section guide on the page through its own activator control.
-        await page.evaluate(() => { document.querySelectorAll('.section-guide__activator[aria-expanded="false"]').forEach((el) => el.click()) })
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        await page.waitForTimeout(300)
-        const guide = await page.evaluate(() => {
-          const errors = []
-          const sections = []
-          const owner = window.$app.$router.currentRoute.matched.map((record) => record.instances.default).find((vm) => vm && vm.guideOwner)
-          const roots = [...document.querySelectorAll('.section-guide')]
-          roots.forEach((root) => {
-            const topic = root.dataset.guideTopic
-            const host = root.parentElement
-            const region = root.querySelector('.section-guide__region')
-            const box = host.getBoundingClientRect()
-            const definition = owner ? window.$app.$store.getters['guide/topicOf'](owner.guideOwner, topic) : null
-            if (!region) { errors.push(`guide: ${topic} did not open`); return }
-            const area = region.getBoundingClientRect()
-            if (area.left < box.left - 1 || area.right > box.right + 1) errors.push(`guide: ${topic} region spans ${Math.round(area.left)} to ${Math.round(area.right)} outside its section ${Math.round(box.left)} to ${Math.round(box.right)}`)
-            const items = region.querySelectorAll('.section-guide__item').length
-            const compact = region.classList.contains('section-guide__region--compact')
-            const absent = (region.querySelector('.section-guide__unavailable > button') || { textContent: '' }).textContent.match(/\((\d+)\)/)
-            const unavailable = absent ? Number(absent[1]) : 0
-            const cards = definition ? definition.cards.length : 0
-            // A compact region shows one item at a time behind its strip; the strip carries every item.
-            const listed = compact ? region.querySelectorAll('.section-guide__chip').length : items
-            if (listed + unavailable !== cards) errors.push(`guide: ${topic} lists ${listed} and withholds ${unavailable} of ${cards} cards`)
-            const parts = definition ? definition.cards.filter((card) => card.anchor && card.anchor.startsWith(`${topic}.`)).length : 0
-            const marks = host.querySelectorAll('.section-guide__mark').length
-            if (marks + unavailable < parts) errors.push(`guide: ${topic} has ${parts} part anchors but ${marks} marks and ${unavailable} reasons`)
-            const marksOutside = [...host.querySelectorAll('.section-guide__mark')].filter((mark) => { const spot = mark.getBoundingClientRect(); return spot.left < box.left - 1 || spot.right > box.right + 1 || spot.top < box.top - 1 || spot.bottom > box.bottom + 1 }).length
-            if (marksOutside) errors.push(`guide: ${topic} draws ${marksOutside} marks outside its section`)
-            sections.push({ topic, height: Math.round(area.height), compact, listed, unavailable, marks })
-          })
-          if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1) errors.push(`guide: opening every guide adds a horizontal scroll (${document.documentElement.scrollWidth} of ${document.documentElement.clientWidth})`)
-          return { errors, sections, roots: roots.length }
-        })
-        problems.push(...guide.errors)
-        // Nothing of a guide may stand above the app bar or the section tabs: with every guide element hit-testable for the moment, the 8 px grid over the bar finds only chrome on top, at the top, middle and end of the page.
-        let stray = 0
-        for (const place of [0, 0.5, 1]) {
-          await page.evaluate((place) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * place), place)
-          await page.waitForTimeout(150)
-          stray += await page.evaluate(() => {
-            const probe = document.createElement('style')
-            probe.textContent = '.section-guide, .section-guide * { pointer-events: auto !important }'
-            document.head.appendChild(probe)
-            const box = document.querySelector('.v-app-bar').getBoundingClientRect()
-            let count = 0
-            for (let y = Math.max(1, Math.ceil(box.top)); y < box.bottom - 1; y += 8) {
-              for (let x = 1; x < box.right - 1; x += 8) {
-                const stack = document.elementsFromPoint(x, y)
-                const guideAt = stack.findIndex((el) => el.closest('.section-guide'))
-                const chromeAt = stack.findIndex((el) => el.closest('.v-app-bar, .v-navigation-drawer'))
-                if (guideAt !== -1 && (chromeAt === -1 || guideAt < chromeAt)) count++
-              }
-            }
-            probe.remove()
-            return count
-          })
-        }
-        if (stray) problems.push(`guide: ${stray} sampled points of the app bar and section tabs are covered by a guide element`)
-        await page.evaluate(() => window.scrollTo(0, 0))
-        await page.screenshot({ path: path.join(OUT, `guide-${route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')}${viewport ? '-' + viewport.label : ''}.png`) })
-        await page.evaluate(() => { document.querySelectorAll('.section-guide__activator[aria-expanded="true"]').forEach((el) => el.click()) })
-        await page.waitForTimeout(300)
-        const after = await page.evaluate(() => document.documentElement.scrollHeight)
-        if (Math.abs(after - before) > 1) problems.push(`guide: closing every guide leaves the page ${after} px tall against ${before} px before`)
-        console.log(`guide ${route}: sections=${guide.roots} regions=${JSON.stringify(guide.sections.map(({ topic, height, compact, listed, unavailable, marks }) => ({ topic, height, compact, listed, unavailable, marks })))} height ${before} -> ${after}`)
-      }
       // A route with a query (`/propulsion?class=12`) names its file without the characters Windows refuses (`propulsion_class=12`).
       const name = route === '/' ? 'empires' : route.slice(1).replace(/[<>:"/\\|?*]/g, '_')
       const suffix = viewport ? `-${viewport.label}${DARK ? '-dark' : ''}` : ''

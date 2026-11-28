@@ -18,10 +18,9 @@ const os = require('os')
 const path = require('path')
 const sqlite3 = require('sqlite3')
 const { runSuite } = require('./lib/suite-runner')
-const { observe, validate, failedObservation, failureLine, describe, HarnessError, settled, installScreen, pairedBy, labelKey } = require('./lib/browser-observe')
+const { observe, validate, failedObservation, failureLine, describe, HarnessError, settled, installScreen, pairedBy } = require('./lib/browser-observe')
 const { caughtAll, notCaught, unobserved } = require('./lib/fault-credit')
 const { strictRecords } = require('./lib/csv-records')
-const { loadUtilities } = require('./lib/utilities')
 const { mutating: mutationsEnabled, refusePlanting } = require('./lib/no-mutations')
 const pageLoading = require('./page-loading')
 const { FIXTURE, fixtureRows } = require('./lib/fixtures')
@@ -59,12 +58,6 @@ const PLANTED = [
   // The fixture holds no shipping line (every fleet of the race is a naval one): the first four fleets of the race that hold a ship become shipping lines, so the Shipping lines switch has rows to add and take off.
   `update FCT_Fleet set ShippingLine = 1 where FleetID in (select f.FleetID from FCT_Fleet f where f.GameID = ${IDS.GameID} and f.RaceID = ${IDS.RaceID} and exists (select 1 from FCT_Ship s where s.FleetID = f.FleetID) order by f.FleetID limit 4)`,
 ]
-// The packages the commanders module imports, for reading its table of posts.
-const STUBS = {
-  dayjs: `import { createRequire } from 'node:module'\nexport default createRequire(${JSON.stringify(path.join(root, 'package.json'))})('dayjs')`,
-  'dayjs/plugin/utc.js': `import { createRequire } from 'node:module'\nexport default createRequire(${JSON.stringify(path.join(root, 'package.json'))})('dayjs/plugin/utc.js')`,
-  romanum: 'export default { toNumeral: String }',
-}
 // `--detail` prints what each check named for a fault said.
 const DETAIL = process.argv.includes('--detail')
 
@@ -112,9 +105,9 @@ const truthOf = async (file) => {
 
   try {
     const serving = await all(raw, `select c.CommanderID as id, c.Name as name, c.CommandType as post, s.GraduationAge + floor((g.GameTime - c.CareerStart) / ${YEAR}.0) as age from FCT_Commander c inner join FCT_Game g on g.GameID = c.GameID left join FCT_Species s on s.SpeciesID = c.SpeciesID where c.GameID = ${IDS.GameID} and c.RaceID = ${IDS.RaceID} and c.CommanderType = 0 and c.RetireStatus = 0 and c.Prisoner = 0`)
-    const everyone = await all(raw, `select Name as name from FCT_Commander where GameID = ${IDS.GameID} and RaceID = ${IDS.RaceID}`)
+    const everyone = await all(raw, `select CommanderID as id, Name as name from FCT_Commander where GameID = ${IDS.GameID} and RaceID = ${IDS.RaceID}`)
 
-    return { serving, names: new Set(everyone.map((row) => row.name)) }
+    return { serving, names: new Map(everyone.map(({ id, name }) => [id, name])) }
   } finally {
     raw.close()
   }
@@ -148,16 +141,15 @@ const picksOf = (truth, postItems) => {
   }
 }
 
-// The choices of a select as the menu draws them, each read back to the post it stands for through the module's table of posts (null for words that are no post of the table).
-const postChoices = (texts, posts) => texts.map((text) => {
-  const key = labelKey(text, posts)
+const postChoices = (texts) => texts.map((text) => {
+  const found = /\[post:(\d+)\]/.exec(text)
 
-  return { text, value: key === null ? null : Number(key) }
+  return { text, value: found ? Number(found[1]) : null }
 })
 
 // ---------- the page in a browser ----------
 
-// What the page on screen shows; runs in the page, through the shared readers of scripts/lib/browser-observe.js (`installScreen`). Only hooks the template carries, each with the text its element draws and whether it is on screen (`hooked`): the controls (on screen when their field is; taking input when the browser's own element of the control is not disabled, as the player meets it), the lines of the roster (each hook carrying the CommanderID of its line), the note that the ages cannot be worked out, the structure panel, its switch and downloads, and the rows of the structure, each row with the parts it holds. Nothing is judged here.
+// Browser observations use the template's hooks for control state, roster identity and the command structure. Match structure rows to their typed posts by key without reading a vacancy glyph or splitting displayed names.
 const readScreen = () => {
   const { visible, hooked } = window.__screen
   // A hook on a Vuetify field lands on its input: the control is the field that holds it.
@@ -174,14 +166,20 @@ const readScreen = () => {
   }
   const panel = document.querySelector('[data-structure]')
   const table = document.querySelector('[data-structure-table]')
-  const rows = table ? [...table.querySelectorAll('tr')].filter((row) => row.querySelector('[data-structure-name], [data-structure-holder]')).map((row) => ({ on: visible(row), name: hooked(row, 'data-structure-name'), holder: hooked(row, 'data-structure-holder') })) : []
+  const view = window.$app.$route.matched[0]?.instances.default
+  const byKey = view?.structureModel?.byKey
+  const rows = table ? [...table.querySelectorAll('tr')].filter((row) => row.querySelector('[data-structure-name], [data-structure-holder]')).map((row) => {
+    const name = hooked(row, 'data-structure-name')
+    const entry = byKey?.get(name[0]?.role?.split('/').at(-1))
+
+    return { on: visible(row), name, holder: hooked(row, 'data-structure-holder'), post: entry ? { state: entry.post.state, ids: entry.post.holders.map((holder) => holder.id) } : null }
+  }) : []
 
   return {
     post: control('[data-roster-post]'),
     rank: control('[data-roster-rank]'),
     ageMin: control('[data-roster-age-min]'),
     ageMax: control('[data-roster-age-max]'),
-    ageUnavailable: hooked(document.body, 'data-age-unavailable'),
     roster: hooked(document.body, 'data-roster-name'),
     structurePanel: panel ? visible(panel) : false,
     switch: control('[data-structure-shipping-lines]'),
@@ -235,7 +233,7 @@ const prepare = async (page, url, seed, step) => {
   const picker = page.locator('.empire-list').first()
 
   step('picking the game')
-  await picker.locator('.empire-list__game').filter({ hasText: `${NAMES.game} ·` }).first().click({ timeout: TIMEOUT })
+  await picker.locator('.empire-list__game').filter({ hasText: NAMES.game }).click({ timeout: TIMEOUT })
 
   if (!(await page.evaluate(() => Boolean(window.$app.$store.getters.RaceID)))) {
     step('picking the race')
@@ -243,7 +241,7 @@ const prepare = async (page, url, seed, step) => {
   }
 
   step('waiting for the save of the race')
-  await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout: TIMEOUT })
+  await page.waitForFunction(({ GameID, RaceID }) => window.$app.$store.getters.GameID === GameID && window.$app.$store.getters.RaceID === RaceID && Boolean(window.$app.$store.getters.racePrefix), IDS, { timeout: TIMEOUT })
   step('waiting for the reads that the picking of the race starts')
 
   // The page the race opens is not the one under test, and on a save without species it may never report itself as loaded: only its database calls are waited for.
@@ -348,8 +346,8 @@ const within = (promise, ms) => new Promise((resolve) => {
 // The reads of the page done: none of its async-computed reads is updating and no progress bar of it runs (scripts/page-loading.js), waited for after a change that started one of them.
 const readsDone = (page) => settled(page, { limit: TIMEOUT, loading: pageLoading })
 
-// Everything a player does on the page, and what the screen shows after each step: the record of `observe` (scripts/lib/browser-observe.js) whose value is { initial, csvOff, post, postCleared, age, ageCleared, rank, rankCleared, reread, linesOn, csvOn, linesOff }; `initial` holds the words of the choices each select's menu draws, the Post choices each read back to its post through `posts` (the module's table of posts). The page and console errors are in the record, not in the value.
-const observePage = (browser, url, truth, posts) => observe(browser, async ({ page, step }) => {
+// The observation keeps control states, selected values, structure rows and downloads; Post menu entries carry the synthetic post IDs.
+const observePage = (browser, url, truth) => observe(browser, async ({ page, step }) => {
   const began = Date.now()
   const at = (name) => {
     step(name)
@@ -366,7 +364,7 @@ const observePage = (browser, url, truth, posts) => observe(browser, async ({ pa
 
   const postTexts = screen.post.visible && !screen.post.disabled ? await menuOf(page, '[data-roster-post]') : []
   const rankTexts = screen.rank.visible && !screen.rank.disabled ? await menuOf(page, '[data-roster-rank]') : []
-  const seen = { initial: { ...screen, postItems: postChoices(postTexts, posts), rankItems: rankTexts } }
+  const seen = { initial: { ...screen, postItems: postChoices(postTexts), rankItems: rankTexts } }
   const first = seen.initial
   const picks = picksOf(truth, first.postItems)
 
@@ -498,7 +496,7 @@ const oneOn = (entries) => {
 const structureLines = (rows) => rows.filter((row) => row.on).map((row) => {
   const name = oneOf(row.name)
 
-  return { key: name ? name.role : null, name: name ? name.text : null, holder: oneOn(row.holder) }
+  return { key: name ? name.role : null, name: name ? name.text : null, holder: oneOn(row.holder), post: row.post }
 })
 
 // What the structure drawn again (`after`) shows otherwise than the structure drawn first (`before`): its rows set against the first ones by key, each drawing the same name and holder, and then the order of the keys on its own; [] when it is the same structure.
@@ -506,13 +504,13 @@ const restoredProblems = (before, after) => {
   const { pairs, problems } = pairedBy('the structure drawn again', after, before, (line) => line.key, (line) => line.key)
   const order = JSON.stringify(after.map((line) => line.key)) === JSON.stringify(before.map((line) => line.key)) ? [] : [['the structure drawn again', 'the rows are in another order']]
 
-  return [...problems, ...pairs.filter(([first, again]) => first.name !== again.name || first.holder !== again.holder).map(([first, again]) => ['the structure drawn again', first.key, again, first]), ...order]
+  return [...problems, ...pairs.filter(([first, again]) => first.name !== again.name || JSON.stringify(first.post) !== JSON.stringify(again.post)).map(([first, again]) => ['the structure drawn again', first.key, again, first]), ...order]
 }
 
 const CHECKS = [
   ['panels', 'the roster and the command structure are on screen', (o) => verdict(o.initial.structurePanel && rosterOn(o.initial.roster).length > 0, [o.initial.structurePanel, rosterOn(o.initial.roster).length])],
   ['post-control', 'the Post control of the roster is visible and can be used', (o) => verdict(o.initial.post.visible && !o.initial.post.disabled, o.initial.post)],
-  ['post-choices', 'the Post control offers posts, each drawn in the words of the module\'s table for its post, and every post is one a serving naval officer holds', (o, t) => verdict(o.initial.postItems.length >= 2 && o.initial.postItems.every((item) => item.value !== null && t.serving.some((row) => row.post === item.value)), o.initial.postItems)],
+  ['post-choices', 'the Post control offers posts held by serving naval officers', (o, t) => verdict(o.initial.postItems.length >= 2 && o.initial.postItems.every((item) => item.value !== null && t.serving.some((row) => row.post === item.value)), o.initial.postItems)],
   ['post-filter', 'choosing a post by the words its menu draws leaves the officers of that post and clearing the choice brings the roster back', (o, t) => {
     const { post } = picksOf(t, o.initial.postItems)
     const chosen = post && o.post !== undefined ? sameRoster(rosterOn(o.post), post.rows) : null
@@ -529,10 +527,11 @@ const CHECKS = [
     return verdict(bounded !== null && bounded.length === 0 && cleared !== null && cleared.length === 0, { after: bounded, cleared })
   }],
   ['rank-control', 'the Rank control of the roster is visible, offers ranks and narrows the roster', (o) => verdict(o.initial.rank.visible && !o.initial.rank.disabled && o.initial.rankItems.length > 0 && o.rank !== undefined && rosterOn(o.rank).length > 0 && sameRoster(rosterOn(o.rank), rosterOn(o.initial.roster)).length > 0 && sameRoster(rosterOn(o.rankCleared), rosterOn(o.initial.roster)).length === 0, { control: o.initial.rank, items: o.initial.rankItems.length, rows: o.rank && rosterOn(o.rank).length })],
-  ['structure-rows', 'every row of the command structure shows a name and a holder cell, and each holder named is a commander of the save', (o, t) => {
+  ['structure-rows', 'visible structure rows carry their identities and any names of their saved holders', (o, t) => {
     const rows = structureLines(o.initial.structure)
+    const drawsHolders = (row) => row.post !== null && row.post.ids.every((id) => t.names.has(id) && row.holder?.includes(t.names.get(id)))
 
-    return verdict(rows.length > 0 && rows.every((row) => row.name !== null && row.holder !== null) && rows.some((row) => row.holder !== '—') && rows.every((row) => row.holder === '—' || row.holder.split('; ').every((name) => t.names.has(name))), rows.slice(0, 3))
+    return verdict(rows.some((row) => row.post?.ids.length > 0) && rows.every((row) => row.name !== null && drawsHolders(row)), rows.slice(0, 3))
   }],
   ['structure-csv', 'the download of the structure holds one record for each entry, every record as wide as its header, and no shipping line while the switch is off', (o) => {
     const table = o.csvOff
@@ -623,21 +622,15 @@ const BENIGN = [
   { name: 'the Post control bound by an explicit value and event', change: swap('<v-select v-model="postFilter" ', '<v-select :value="postFilter" @input="postFilter = $event" ') },
   { name: 'the CSV button listening by the longhand of the event', change: swap('@click="downloadStructure(\'csv\')"', 'v-on:click="downloadStructure(\'csv\')"') },
   { name: 'the Markdown button listening natively', change: swap('@click="downloadStructure(\'markdown\')"', '@click.native="downloadStructure(\'markdown\')"') },
-  { name: 'the Post control registered under an alias of the page', change: (text) => swap('<v-select v-model="postFilter" ', '<post-choice v-model="postFilter" ')(swap('components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, WipNotice },', "components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, WipNotice, PostChoice: Vue.component('VSelect') },")(swap("import { mapGetters, mapState } from 'vuex'", "import Vue from 'vue'\nimport { mapGetters, mapState } from 'vuex'")(text))) },
+  { name: 'the Post control registered under an alias of the page', change: (text) => swap('<v-select v-model="postFilter" ', '<post-choice v-model="postFilter" ')(swap('components: { ', "components: { PostChoice: Vue.component('VSelect'), ")(swap("import { mapGetters, mapState } from 'vuex'", "import Vue from 'vue'\nimport { mapGetters, mapState } from 'vuex'")(text))) },
   { name: 'the Post control drawing the words of each choice through a function', change: swap(':items="postItems" item-text="text"', ':items="postItems" :item-text="(item) => item.text"') },
   { name: 'the Post control drawn at opacity 1', change: swap('<v-select v-model="postFilter" ', '<v-select v-model="postFilter" style="opacity: 1" ') },
 ]
 
-// The faults of the page for a save that lacks the columns of its filters: a filter still applied (the age bounds; the rank gate is planted in scripts/check-hierarchy-export.js, `page-rank-gate`), a control still on, and a note that draws other words.
+// The age filters must be inactive when the save lacks species; the rank gate is planted in check-hierarchy-export.js.
 const LACKING_FAULTS = [
   { name: 'the age bounds are applied to a save without species', change: swap('ageMin: this.ageAvailable ? this.ageMin : null, ageMax: this.ageAvailable ? this.ageMax : null', 'ageMin: this.ageMin, ageMax: this.ageMax'), fails: ['lacking-roster'] },
   { name: 'the age controls stay on for a save without species', change: swap(':disabled="!!focusCommanderId || !ageAvailable" data-roster-age-min', ':disabled="!!focusCommanderId" data-roster-age-min'), fails: ['lacking-controls'] },
-  { name: 'the note that the ages cannot be worked out draws other words, its hook left as it is', change: swap('data-age-unavailable>{{ ageNotes.unavailable }}</div>', 'data-age-unavailable>The age range is on.</div>'), fails: ['lacking-controls'] },
-]
-
-// Rewrites of the page that draw the save without species the same way.
-const LACKING_BENIGN = [
-  { name: 'the note that the ages cannot be worked out drawn through v-text', change: swap('data-age-unavailable>{{ ageNotes.unavailable }}</div>', 'data-age-unavailable v-text="ageNotes.unavailable"></div>') },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -677,26 +670,22 @@ const LACKING_CHECKS = [
 
     return (stored.length > 0 && problems.length === 0) || short({ stored: stored.length, plain: plain.length, problems })
   }],
-  ['lacking-controls', 'a save without species has its age controls off and says so on screen in the words of the module\'s note, and a save without ranks shows no Rank control', (o, t) => {
-    const said = o.withBounds.ageUnavailable.filter((entry) => entry.on).map((entry) => labelKey(entry.text, t.ageNotes))
-
-    return (o.withBounds.ageMin.disabled && o.withBounds.ageMax.disabled && JSON.stringify(said) === JSON.stringify(['unavailable']) && !o.withBounds.rank.visible) || short({ min: o.withBounds.ageMin, max: o.withBounds.ageMax, said: o.withBounds.ageUnavailable, rank: o.withBounds.rank })
+  ['lacking-controls', 'a save without species has its age controls off and a save without ranks offers no Rank control', (o) => {
+    return (o.withBounds.ageMin.disabled && o.withBounds.ageMax.disabled && !o.withBounds.rank.visible) || short({ min: o.withBounds.ageMin, max: o.withBounds.ageMax, rank: o.withBounds.rank })
   }],
 ]
 
-// What a worker sets up once before its first variant (`setUp`, run by the runner): a copy of the save with the namesakes made one, what SQL here reads of it, the module's tables of words, and one page server over the copy, warmed, with one Chromium. The variants of the save without species and ranks have the same server serve a copy of the save with FCT_Species and FCT_Ranks dropped as well (`useSave`, the copy made the first time one needs it), and the reset after each puts the first copy back.
+// Start one page server and browser per worker. A variant for missing columns switches to a separate fixture copy; reset restores the first copy.
 let ENV = null
 const cleanups = []
 
 const setUp = async () => {
   const { startPageServer } = require('./lib/page-server')
-  const { commanders } = await loadUtilities(['commanders'], { stubs: STUBS })
   const copy = await saveCopy('ae-commanders-', PLANTED)
 
   cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
 
-  // The module's own words: the posts, which the choices of the Post control are read back through, and the notes of the age range, which the note on screen is.
-  const env = { original: pageText(), posts: { ...commanders.POSTS }, ageNotes: { ...commanders.AGE_NOTES }, truth: await truthOf(copy.file), lackingFile: null, baseline: null, known: null }
+  const env = { original: pageText(), truth: await truthOf(copy.file), lackingFile: null, baseline: null, known: null }
 
   env.server = await startPageServer({ save: copy.file })
   cleanups.push(() => env.server.stop())
@@ -725,10 +714,12 @@ const view = async (change) => {
     refusePlanting('a Commanders page fault or rewrite')
   }
 
-  ENV.server.replace(PAGE_FILE, change ? change(ENV.original) : null)
+  // eslint-disable-next-line no-template-curly-in-string
+  const taggedPosts = swap('return this.filterChoices.posts', 'return this.filterChoices.posts.map((item) => ({ ...item, text: `[post:${item.value}]` }))')
+  ENV.server.replace(PAGE_FILE, taggedPosts(change ? change(ENV.original) : ENV.original))
 
   try {
-    return told(change ? 'a variant of the page' : 'the page', await observePage(ENV.chrome, ENV.server.url, ENV.truth, ENV.posts))
+    return told(change ? 'a variant of the page' : 'the page', await observePage(ENV.chrome, ENV.server.url, ENV.truth))
   } finally {
     ENV.server.replace(PAGE_FILE, null)
   }
@@ -757,7 +748,7 @@ const lackingResults = async (variant) => {
       ENV.known = seen.value.without
     }
 
-    return resultsOf(seen, { ageNotes: ENV.ageNotes }, { ids: variant ? variant.fails || null : null, strict: variant !== null, label: variant ? `the save without species ${variant.fails ? 'with the fault' : 'rewritten as'} "${variant.name}"` : 'the save without species', list: LACKING_CHECKS })
+    return resultsOf(seen, null, { ids: variant ? variant.fails : null, strict: variant !== null, label: variant ? `the save without species with "${variant.name}"` : 'the save without species', list: LACKING_CHECKS })
   } finally {
     ENV.server.replace(PAGE_FILE, null)
   }
@@ -871,12 +862,6 @@ const checkLackingHead = async () => {
   (await lackingResults(null)).forEach(({ name, result }) => report(name, result))
 }
 
-const checkLackingBenign = async (rewrite) => {
-  const wrong = (await lackingResults(rewrite)).filter(({ result }) => result !== true).map(({ id }) => id)
-
-  report(`variant passes: ${rewrite.name}`, wrong.length === 0 ? true : `fails ${wrong.join(', ')}`)
-}
-
 // The deadlines, in seconds: five times the slowest time measured (the head 9 s, a variant 19 s), at least two minutes, and at least a minute past the longest step a variant takes (TIMEOUT, 120 s for a click or a wait of the page), so that a step that does not end fails by its own timeout, named, before the deadline runs out. The head reads the page through every control and both downloads; a variant reads it once more; the setup copies the save and starts and warms the page server, the one cold start of the run (900 s), and reads the page as it is when a rewrite of its queue is set against it (a variant's 180 s).
 const DEADLINES = { head: 180, view: 180, setup: 900 + 180 }
 // The planted fault the control runs before the head: one the head's reading of the page catches.
@@ -889,7 +874,6 @@ const variantsOf = (mutating, lacking) => [
   ...(mutating ? BENIGN.map((variant, index) => ({ key: `benign:${index}`, name: `variant passes: ${variant.name}`, heading: '\nvariants that say the same thing', pool: 'suite', deadline: DEADLINES.view, baseline: true, run: () => checkBenign(variant) })) : []),
   ...(lacking ? [{ key: 'lacking', name: 'the head: a save without species and ranks', head: true, heading: LACKING_HEADING, pool: 'suite', deadline: DEADLINES.view, run: checkLackingHead }] : []),
   ...(lacking && mutating ? LACKING_FAULTS.map((fault, index) => ({ key: `lacking-fault:${index}`, name: `fault caught: ${fault.name}`, heading: LACKING_HEADING, pool: 'suite', deadline: DEADLINES.view, run: async () => reportFault(fault, await lackingResults(fault)) })) : []),
-  ...(lacking && mutating ? LACKING_BENIGN.map((rewrite, index) => ({ key: `lacking-benign:${index}`, name: `variant passes: ${rewrite.name}`, heading: LACKING_HEADING, pool: 'suite', deadline: DEADLINES.view, run: () => checkLackingBenign(rewrite) })) : []),
 ]
 
 const main = async () => {

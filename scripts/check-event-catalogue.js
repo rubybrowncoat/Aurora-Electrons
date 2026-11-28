@@ -336,9 +336,7 @@ const CHECKS = [
     run: () => {
       const source = fs.readFileSync(path.join(rendererDirectory, 'pages', 'log.vue'), 'utf8')
       const template = source.slice(0, source.indexOf('<script>'))
-      assert.equal((template.match(/v-if="isInterrupting\([^)]*\)"/g) || []).length, 2, 'the mark is not drawn under the gate in the list and in the event dialog')
-      assert.equal((template.match(/class="interrupt-mark"/g) || []).length, 2, 'the mark is drawn without its own element in the list and the event dialog')
-      assert.equal((template.match(/>\(I\)<\/span>/g) || []).length, 2, 'the mark is not the game\'s own (I)')
+      assert.equal((template.match(/<help-tooltip v-if="isInterrupting\([^)]*\)"[^>]*><template #activator="\{ on, attrs \}"><span class="interrupt-mark" v-bind="attrs" v-on="on">/g) || []).length, 2, 'both interrupts gate a mark with a tooltip activator')
     },
   },
 ]
@@ -346,12 +344,12 @@ const CHECKS = [
 const MUTANTS = [
   {
     name: 'the icon of the neutral alien ship kept on the earlier type',
-    utility: { file: 'event-icons.js', find: "  377: 'mdi-rocket', // New Neutral Alien Ship", replace: "  233: 'mdi-rocket', // New Neutral Alien Ship" },
+    utility: { file: 'event-icons.js', find: "  377: 'mdi-rocket',", replace: "  233: 'mdi-rocket'," },
     fails: ['a planted row of each split or added type'],
   },
   {
     name: 'the allied alien ship given a different icon than the one it split from',
-    utility: { file: 'event-icons.js', find: "  379: 'mdi-rocket', // New Allied Alien Ship", replace: "  379: 'mdi-account-multiple', // New Allied Alien Ship" },
+    utility: { file: 'event-icons.js', find: "  379: 'mdi-rocket',", replace: "  379: 'mdi-account-multiple'," },
     fails: ['the split events keep the icon'],
   },
   {

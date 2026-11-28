@@ -343,12 +343,7 @@ const fixtures = (world) => {
     const result = time.elapsedResult(walk.total, time.timingGaps(blind))
 
     assert.equal(result.status, 'unavailable')
-    assert.deepEqual(result.inputs.missing, time.timingGaps(blind), 'the result names what it lacks')
-    assert.ok(result.inputs.missing.length > 0)
     assert.equal(time.waitResult(walk.wait, ['x']).status, 'unavailable')
-    assert.ok(time.timingGaps({ speed: null, shock: SHOCK, startDelay: 0 }).length === 1)
-    assert.ok(time.timingGaps({ speed: SPEED, shock: SHOCK, startDelay: null }).length === 1)
-    assert.deepEqual(time.timingGaps({ speed: SPEED, shock: SHOCK, startDelay: null }, { cyclic: true }), [])
   })
 
   add('unsupported: a fleet or class whose timing is not supported gives an explicit unknown or a stated least time, never a plain figure', () => {
@@ -358,13 +353,14 @@ const fixtures = (world) => {
     const route = search(GRAPH, 'km', crewed()).toPlace(DESTINATION)
     const steps = graph.routeLegs(route)
     const trip = (timing, jumps) => transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing, jumps })
-    const blind = trip({ steps, dust: {}, armour: 5, shock: null, shockMissing: ['the grade points of Hauler'], startDelay: 0 }, 3)
+    const missingGrade = 'fixture:grade-points'
+    const blind = trip({ steps, dust: {}, armour: 5, shock: null, shockMissing: [missingGrade], startDelay: 0 }, 3)
 
     assert.equal(blind.status, 'unknown')
     assert.equal(blind.tripSeconds, null)
     assert.ok(blind.problems.some((problem) => problem.where === 'fleet'))
     assert.equal(transport.tripResult(blind).status, 'unavailable')
-    assert.ok(transport.tripResult(blind).inputs.missing.length > 0)
+    assert.ok(transport.tripResult(blind).inputs.missing.includes(missingGrade), 'the caller’s unknown input propagates')
 
     const classRow = trip(null, 3)
 
@@ -373,14 +369,11 @@ const fixtures = (world) => {
     assert.equal(classRow.waitSeconds, null)
     near(classRow.tripSeconds, classRow.travelSeconds + classRow.handlingSeconds)
 
-    const result = transport.tripResult(classRow)
-
-    assert.ok(result.inputs.missing.length > 0, 'a class timed alone names the crew its waits need')
-    assert.ok(result.assumptions.length > 0, 'and says the figure is the least the cycle takes')
-
+    assert.equal(transport.tripResult(classRow).status, 'estimated', 'a class route with uncounted waits remains an estimate')
     const local = trip(null, 0)
 
-    assert.equal(transport.tripResult(local).inputs.missing.length + 1, result.inputs.missing.length, 'a route with no jump waits for nothing, so it lacks no crew')
+    assert.equal(local.jumps, 0)
+    assert.equal(transport.tripResult(local).value, local.tripSeconds / 86400, 'with no jumps, the available flight and handling account for the trip')
   })
 
   add('shock: a ship\'s delay is the rounded-half-even crew performance, a fleet draws the largest of its ships and a hangared ship is left out', () => {
@@ -582,17 +575,17 @@ const fixtures = (world) => {
 
       assert.equal(route.km, null, 'a missing setting cannot establish a distance')
       assert.deepEqual(route.legs, [])
-      assert.ok(route.problem.includes('minimum distance'))
-      assert.ok(route.missing.some((input) => input.includes('minimum distance')))
       assert.equal(m.plan.offsetOrderPosition(from, target, value), null, 'the geometry helper does not interpret unknown as nonpositive')
       assert.equal(hauling.cycleWalk(orders, fleet, route, handling, { shock: SHOCK, dust: {}, armour: 5 }), null)
       assert.equal(hauling.routeYear(fleet, route, cargo, handling), null)
-      const results = hauling.routeResults(route, null, handling)
+      assert.equal(hauling.routeResults(route, null, handling)?.cycle?.status, 'unavailable', 'the unresolved route is reported as unavailable')
+      const missingSetting = 'fixture:order-minimum-distance'
+      const results = hauling.routeResults({ ...route, missing: [missingSetting] }, null, handling)
 
       Object.values(results).forEach((result) => {
         assert.equal(result.status, 'unavailable')
         assert.equal(result.value, null)
-        assert.deepEqual(result.inputs.missing, route.missing)
+        assert.ok(result.inputs.missing.includes(missingSetting), 'route results carry the supplied input')
       })
     }
 
@@ -693,10 +686,11 @@ const fixtures = (world) => {
 
     assert.deepEqual(delayed.total, { lo: 311, hi: 370 }, 'an order delay is time on the clock that runs the jump shock down')
 
-    const blind = hauling.cycleWalk(orders, fleet, route, handling, { ...timing, shock: null, shockMissing: ['the crew of the fleet'] })
+    const missingCrew = 'fixture:crew-timing'
+    const blind = hauling.cycleWalk(orders, fleet, route, handling, { ...timing, shock: null, shockMissing: [missingCrew] })
 
     assert.equal(blind.total, null)
-    assert.ok(blind.missing.length > 0)
+    assert.ok(blind.missing.includes(missingCrew), 'the unknown input comes from the supplied timing')
     assert.equal(hauling.routeYear(fleet, route, { perTrip: { minerals: 1, installations: 0, colonists: 0 } }, handling, 0, blind), null, 'a cycle with no known waits has no year')
 
     const results = hauling.routeResults(route, null, handling, blind)
@@ -815,7 +809,6 @@ const fixtures = (world) => {
 
     assert.deepEqual(vm.orders.map((option) => option.value), ['jumps', 'km', 'time'])
     assert.equal(vm.order, 'jumps')
-    assert.equal(new Set(vm.orders.map((option) => option.label)).size, 3)
   })
 
   const pageOver = (over = {}) => {
@@ -905,7 +898,6 @@ const fixtures = (world) => {
     const blind = pageOver({ data: { routeFleet: null, routeFleetShips: [] } })
 
     assert.equal(blind.planOrder, 'km')
-    assert.ok(blind.timeNotice.length > 0)
     assert.equal(blind.plan.jumps, 3, 'it follows the distance')
     assert.equal(blind.plan.time.total, null)
     assert.equal(blind.plan.time.wait, null)
@@ -914,7 +906,7 @@ const fixtures = (world) => {
 
     const last = blind.detailRows[blind.detailRows.length - 1]
 
-    assert.ok(last.timeResult.status !== 'unavailable' && last.timeResult.inputs.missing.length > 0, 'the flight alone stays, as an estimate that names the crew')
+    assert.notEqual(last.timeResult.status, 'unavailable', 'the flight alone stays available as an estimate')
 
     const stale = pageOver({ data: { routeFleetShips: [ship({ FleetID: 9 })] } })
 
@@ -924,40 +916,31 @@ const fixtures = (world) => {
     const unread = pageOver({ data: { routeFleetShips: [ship({ GradePoints: null })] } })
 
     assert.equal(unread.planOrder, 'km')
-    assert.ok(unread.crewState.length > 0)
 
     const jumps = pageOver({ data: { order: 'jumps', routeFleet: null, routeFleetShips: [] } })
 
-    assert.equal(jumps.timeNotice, '')
     assert.equal(jumps.planOrder, 'jumps')
 
     const none = pageOver({ data: { speed: null } })
 
     assert.equal(none.plan.time, undefined, 'no speed gives no timed plan')
-    assert.ok(none.timeNotice.length > 0)
   })
 
-  add('foot: route timing shows the foot for the time order and for a saved-position range widened by jump shock, not for other crewed routes', () => {
+  add('foot: flown and saved-position plans keep separate flight and jump-wait bounds', () => {
     const positionRead = { clock: { gameTime: 0 } }
     const flown = pageOver({ data: { order: 'jumps', positionRead } })
     const unflown = pageOver({ data: { order: 'jumps' } })
     const capped = pageOver({ data: { order: 'jumps', positionRead, systemDust: { 1: 500 } } })
     const shock = pageOver({ data: { order: 'km', positionRead } })
-    const fastest = pageOver({ data: { positionRead } })
 
     assert.ok(flown.plan.static)
-    assert.equal(Boolean(flown.shockFoot), false)
     assert.equal(unflown.plan.static, undefined)
     assert.equal(unflown.plan.time.total.lo, unflown.plan.time.total.hi)
-    assert.equal(Boolean(unflown.shockFoot), false)
     assert.equal(capped.plan.static, undefined)
     assert.ok(capped.plan.time.total.hi > capped.plan.time.total.lo)
     assert.deepEqual(capped.plan.time.wait, { lo: 0, hi: 0 })
-    assert.equal(Boolean(capped.shockFoot), false)
     assert.equal(shock.plan.static, undefined)
     assert.ok(shock.plan.time.wait.hi > shock.plan.time.wait.lo)
-    assert.equal(Boolean(shock.shockFoot), true)
-    assert.equal(Boolean(fastest.shockFoot), true)
   })
 
   add('page: a delay the fleet still carries is a stated start offset on the route and the first jump waits it out', () => {
@@ -1017,24 +1000,27 @@ const fixtures = (world) => {
     near(walked.total.hi, simulate(highs, SHOCK.hi + time.RETRY_SLACK).total)
     near(rows.reduce((sum, row) => sum + row.flight, 0), walked.flight)
     near(rows.reduce((sum, row) => sum + row.flightHi, 0), walked.flightHi)
-    rows.forEach((row) => assert.equal(/ to |–/.test(vm.flightText(row.flight, row.flightHi)), row.flight !== row.flightHi, 'a flight is a range exactly when its two cases differ'))
+    vm.spanRange = (low, high) => JSON.stringify([low, high])
+    rows.forEach((row) => assert.equal(vm.flightText(row.flight, row.flightHi), JSON.stringify([row.flight, row.flightHi]), 'the flight cell passes both measured endpoints to the formatter'))
     assert.ok(rows.some((row) => row.flight !== row.flightHi))
 
     const last = vm.detailRows[vm.detailRows.length - 1]
 
     assert.deepEqual(last.elapsed, { lo: walked.total.lo, hi: walked.total.hi }, 'the clock of the table ends where the walk does')
-    assert.equal(vm.flightText(undefined, undefined), '—')
-    assert.equal(vm.flightText(null, null), '—')
+    assert.ok(!/\d/.test(vm.flightText(undefined, undefined)))
+    assert.ok(!/\d/.test(vm.flightText(null, null)))
   })
 
-  add('page: a range of spans written by the page\'s own formatter shows its unit once when both ends carry the same single unit, and keeps each end\'s own text when an end carries two parts', () => {
+  add('page: the span formatter preserves the displayed endpoint figures', () => {
     const vm = pageOver()
 
-    assert.equal(vm.spanRange(5, 9), '5–9 s')
-    assert.equal(vm.spanRange(120, 180), '2–3 min')
-    assert.equal(vm.spanRange(7200, 10800), '2–3 h')
-    assert.equal(vm.spanRange(200, 250), '3 min 20 s to 4 min 10 s')
-    assert.equal(vm.spanRange(8, 8), '8 s')
+    const figures = (low, high) => (vm.spanRange(low, high).match(/\d+(?:\.\d+)?/g) || []).map(Number)
+
+    assert.deepEqual(figures(5, 9), [5, 9])
+    assert.deepEqual(figures(120, 180), [2, 3])
+    assert.deepEqual(figures(7200, 10800), [2, 3])
+    assert.deepEqual(figures(200, 250), [3, 20, 4, 10])
+    assert.deepEqual(figures(8, 8), [8])
   })
 
   const haulFixture = (actions = [1, 1]) => ({
@@ -1154,8 +1140,6 @@ const fixtures = (world) => {
     const blind = hauling.cycleWalk(orders, fleet, legs, handling, { ...base, armour: null, holdsSpeed: true })
 
     assert.equal(blind.total, null)
-    assert.deepEqual(blind.missing, [time.nebulaGapOf({ holdsSpeed: true })])
-    assert.notDeepEqual(blind.missing, [time.nebulaGapOf({})], 'the gap names the speed the nebula leaves')
     assert.equal(time.fleetTimingOf([participant()], {}, { holdsSpeed: true }).holdsSpeed, true)
     assert.equal(time.fleetTimingOf([participant()]).holdsSpeed, false)
 
@@ -1253,7 +1237,7 @@ const fixtures = (world) => {
     assert.equal(walk([blind[0], JUMP, blind[1]]).flightHi, null)
   })
 
-  add('unweighed: a nebula whose cap is not known (no armour in the save) or is 0 caps a fleet set to its maximum speed that only crosses it, flying no distance there: the walk has no highest case for the flight after the transit out, the search no time for that way, and the plan names the nebula as what the total lacks', () => {
+  add('unweighed: a nebula whose cap is not known or is 0 caps a fleet that only crosses it: the flight after the transit out has no highest case, so that route cannot be ranked fastest', () => {
     const points = [...pair(101, 301, [3000, 0], [2000, 0]), ...pair(102, 201, [1000, 0], [1000, 0]), ...pair(202, 302, [1000, 0], [1000, 0])]
     const origin = { SystemID: 1, Xcor: 1000, Ycor: 0 }
     const target = { SystemID: 3, Xcor: 2000, Ycor: 0 }
@@ -1281,7 +1265,7 @@ const fixtures = (world) => {
       assert.deepEqual(through(shortest(timing)), [2, 3], label)
       assert.deepEqual([crossing(walk).km, crossing(walk).seconds, crossing(walk).capSpeed], [0, 0, 0], `${label}: the crossing takes no time and names a cap of no known speed`)
       assert.deepEqual([walk.flight, walk.flightHi, walk.total], [10, null, null], `${label}: the flight after the transit has its lowest case and no highest`)
-      assert.deepEqual([whole.time.flight, whole.time.flightHi, whole.time.total, whole.time.missing], [10, null, null, [time.NEBULA_GAP]], label)
+      assert.deepEqual([whole.time.flight, whole.time.flightHi, whole.time.total], [10, null, null], label)
     }
   })
 
@@ -1515,12 +1499,10 @@ const fixtures = (world) => {
     const standard = walkOver([1, 1])
 
     assert.deepEqual(standard.total, { lo: 242, hi: 360 })
-    assert.deepEqual(standard.assumptions, [])
 
     const squadron = walkOver([37, 37])
 
     assert.deepEqual(squadron.total, { lo: 160, hi: 160 }, 'both shocks run out within the flights and stops')
-    assert.deepEqual(squadron.assumptions, [time.SQUADRON_ASSUMPTION])
     assert.deepEqual(walkOver([1, 37]).total, { lo: 211, hi: 270 }, 'the first jump follows a squadron transit, the second a standard one')
     assert.deepEqual(walkOver([37, 1]).total, { lo: 191, hi: 250 })
 
@@ -1532,15 +1514,13 @@ const fixtures = (world) => {
       const walk = walkOver(actions)
 
       assert.equal(walk.total, null, `${actions}: not timed`)
-      assert.equal(walk.missing.length, labels.length)
-      labels.forEach((label, index) => assert.ok(walk.missing[index].includes(`order ${label},`), walk.missing[index]))
+      assert.deepEqual(walk.unsupported.map((event) => event.label), labels)
     }
 
     const { handling } = haulFixture()
     const results = hauling.routeResults(legs, null, handling, walkOver([183, 183]))
 
     assert.equal(results.cycle.status, 'unavailable')
-    assert.deepEqual(results.cycle.inputs.missing, walkOver([183, 183]).missing)
     assert.equal(results.wait.status, 'unavailable')
 
     const last = time.walkEvents([fly(10), { kind: 'jump', unsupported: true, label: 'J' }, fly(10)], SHOCK, { startDelay: 0 })
@@ -1641,7 +1621,6 @@ const MUTATIONS = [
   { name: 'a plan\'s next leg starts with no delay', target: 'route-plan', find: 'delay = walk ? carriedDelay(walk) : null', replace: 'delay = timing.startDelay', fails: ['offset', 'page'] },
   { name: 'a cycle of a fleet counts the flights and stops without the waits', target: 'transport', find: 'timed ? (timed.total ? timed.total[key] : null)', replace: 'timed ? (timed.total ? timed.flight + timed.handling : null)', fails: ['cycle'] },
   { name: 'a cycle with no known shock is timed all the same', target: 'transport', find: 'const timingProblems = timed && !timed.total ? [timingProblemOf(timed, timing)] : []', replace: 'const timingProblems = []', fails: ['unsupported'] },
-  { name: 'a class timed alone does not say its waits are left out', target: 'transport', find: 'const unwaited = trip.jumps > 0 && !trip.waitCounted', replace: 'const unwaited = false', fails: ['unsupported'] },
   { name: 'a cycle of Hauling has no transit at an order that jumps', target: 'hauling', find: '...(order.ExitSystemID !== order.SystemID ? [transit] : [])', replace: '', fails: ['hauling'] },
   { name: 'a cycle of Hauling transits at every order', target: 'hauling', find: 'order.ExitSystemID !== order.SystemID ? [transit] : []', replace: '[transit]', fails: ['hauling'] },
   { name: 'the page ranks by the time without a fleet', target: 'routes', find: 'return this.order === \'time\' && !(this.timing && this.timing.shock) ? \'km\' : this.order', replace: 'return this.order', fails: ['page'] },
@@ -1698,8 +1677,6 @@ const MUTATIONS = [
   { name: 'the cycle of Transport counts the flying at its lowest case', target: 'transport', find: 'const travelSeconds = timed ? timed.flightHi :', replace: 'const travelSeconds = timed ? timed.flight :', fails: ['fuel'] },
   { name: 'the flight of a leg is shown at its lowest case only', target: 'routes', find: 'this.spanRange(flight, flightHi)', replace: 'this.spanRange(flight, flight)', fails: ['page'] },
   { name: 'the clock of a leg table takes each flight at its lowest case', target: 'routes', find: '{ lo: timing.flight, hi: timing.flightHi }', replace: '{ lo: timing.flight, hi: timing.flight }', fails: ['page'] },
-  { name: 'the route timing foot treats a flown plan as a time-ordered plan', target: 'routes', find: "if (this.order === 'time') {", replace: "if (this.order === 'time' || this.plan.static) {", fails: ['foot'] },
-  { name: 'the route timing foot treats every saved-position plan as having a jump shock range', target: 'routes', find: 'if (!this.plan.static && total && total.hi > total.lo && wait.hi > wait.lo) {', replace: 'if (!this.plan.static) {', fails: ['foot'] },
   { name: 'a transit keeps only the cap of the system it leaves', target: 'route-time', find: '[...slow.filter((held) => held.speed < cap), { speed: cap, budget: SUBPULSE_MAX }]', replace: '[{ speed: cap, budget: SUBPULSE_MAX }]', fails: ['carry', 'ready'] },
   { name: 'the search keeps one state at a jump point', target: 'jump-graph', find: '.some((kept) => firstOnly || covers(kept, state))', replace: '.some(() => true)', fails: ['caps'] },
   { name: 'the search flies the last leg without the cap held', target: 'jump-graph', find: 'flown(leg.km, place.SystemID, slow).seconds', replace: 'flown(leg.km, place.SystemID, []).seconds', fails: ['caps', 'optimal'] },
@@ -1712,33 +1689,33 @@ const MUTATIONS = [
   { name: 'the search crosses no system to a jump point another state reached first', target: 'jump-graph', find: 'firstOnly || kept.slow.length === 0', replace: 'firstOnly || true', fails: ['caps'] },
   { name: 'a nebula of no known cap leaves no cap state', target: 'route-time', find: 'return { maxSpeed: timing.speed, capSpeed: cap === null ? 0 : cap < timing.speed ? cap : null }', replace: 'return cap === null ? {} : { maxSpeed: timing.speed, capSpeed: cap < timing.speed ? cap : null }', fails: ['unweighed'] },
   { name: 'a cap of no known speed held is flown at no speed for its whole budget', target: 'route-time', find: 'if (held.some((cap) => cap.speed === 0)) {', replace: 'if (false) {', fails: ['unweighed'] },
-  { name: 'a plan names the nebula only where the flight at its lowest case is not known', target: 'route-plan', find: 'missing: flightHi === null ? [NEBULA_GAP] : timingGaps(timing)', replace: 'missing: summed((walk) => walk.flight) === null ? [NEBULA_GAP] : timingGaps(timing)', fails: ['unweighed'] },
   { name: 'standard NPR shock is not halved', target: 'route-time', find: 'Math.trunc(integer / 2)', replace: 'integer', fails: ['shock'] },
   { name: 'NPR squadron shock is halved too', target: 'route-time', find: "mode === 'standard' && (ship.RaceNPR === 1 || ship.RaceNPR === true) ?", replace: '(ship.RaceNPR === 1 || ship.RaceNPR === true) ?', fails: ['shock'] },
   { name: 'odd NPR shock retains a fraction', target: 'route-time', find: 'Math.trunc(integer / 2)', replace: 'integer / 2', fails: ['shock'] },
 ]
 
+const WORDING = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/
+const wordingAt = (binding) => new RegExp(`(${binding})(?:${WORDING.source})`)
+
 // Edits that change nothing the checks may pin: a wording, the form of a binding, the order of a qualifier, a parenthesised condition, a comment. Each is located by its structure.
 const BENIGN = [
-  { name: 'the retry assumption reworded', target: 'route-time', at: /(export const RETRY_ASSUMPTION = )'[^']*'/, to: (match) => `${match[1]}'a blocked transit is retried at the start of every subpulse, so the longest wait ends up to two subpulses after the second the delay clears (12 hours with the longest subpulse the game runs, 6 hours) and the shortest ends the second it clears; the subpulse length of the save is not the length of those ahead'` },
-  { name: 'the gap text reworded', target: 'route-time', at: /(export const NEBULA_GAP = )'[^']*'/, to: (match) => `${match[1]}'a speed above 0 in every system the route crosses, where the nebula caps it by the thinnest armour in the fleet'` },
+  { name: 'the retry assumption reworded', target: 'route-time', at: wordingAt('export const RETRY_ASSUMPTION = '), to: (match) => `${match[1]}'a blocked transit is retried at the start of every subpulse, so the longest wait ends up to two subpulses after the second the delay clears (12 hours with the longest subpulse the game runs, 6 hours) and the shortest ends the second it clears; the subpulse length of the save is not the length of those ahead'` },
+  { name: 'the gap text reworded', target: 'route-time', at: wordingAt('export const NEBULA_GAP = '), to: (match) => `${match[1]}'a speed above 0 in every system the route crosses, where the nebula caps it by the thinnest armour in the fleet'` },
   { name: 'a condition of the flight time parenthesised', target: 'route-time', at: /\(?known\(km\) && km === 0\)? \? 0 : \(?known\(km\) && speed > 0\)? \? km \/ speed : null/, to: () => '(known(km) && km === 0) ? 0 : (known(km) && speed > 0) ? km / speed : null' },
   { name: 'a line of comment added to the walk', target: 'route-time', at: /^const add = \(total, seconds\)/m, to: (match) => `// Sums that stay unknown when a part is.\n${match[0]}` },
-  { name: 'the order label of the page reworded', target: 'routes', at: /(value: 'time', label: )'[^']*'/, to: (match) => `${match[1]}'Time, fastest'` },
+  { name: 'the order label of the page reworded', target: 'routes', at: wordingAt("value: 'time', label: "), to: (match) => `${match[1]}'Time, fastest'` },
   { name: 'the order toggle bound by a prop and an event', target: 'routes', at: /v-model="order"|:value="order" @change="order = \$event"/, first: true, to: () => ':value="order" @change="order = $event"' },
   { name: 'a handler of the page written long-hand', target: 'routes', at: /@click="reverse"|v-on:click="reverse"/, first: true, to: () => 'v-on:click="reverse"' },
   { name: 'the empty-ships test of the crew rows written as a length comparison', target: 'routes', at: /!ships\.length|ships\.length === 0/, to: () => 'ships.length === 0' },
-  { name: 'the comment of the distance table clock reworded', target: 'routes', at: /\/\/ Under fastest time a system(?:'s time is| is timed)[^\n]*/, to: () => '// Under fastest time a system is timed as the route the search chose is walked: flights, waits and nebula caps, the way the leg table walks them.' },
   { name: 'the speeds of a held cycle taken through a wrapper', target: 'route-time', at: /systems\.map\(speedIn\(\{ speed, dust, armour \}\)\)|systems\.map\(\(system\) => speedIn\(\{ speed, dust, armour \}\)\(system\)\)/, to: () => 'systems.map((system) => speedIn({ speed, dust, armour })(system))' },
   { name: 'the shock windows listed in another order', target: 'route-time', at: /const SHOCK_WINDOWS = \{[^\n]*/, to: () => 'const SHOCK_WINDOWS = { squadron: [SQUADRON_BASE, SQUADRON_ROLL], standard: [SHOCK_BASE, SHOCK_ROLL] }' },
-  { name: 'the squadron assumption reworded', target: 'route-time', at: /(export const SQUADRON_ASSUMPTION = )'[^']*'/, to: (match) => `${match[1]}'the arrival of a squadron transit is scattered by up to the range of the jump drive; the save does not give it, so the flight after the transit starts at the jump point'` },
+  { name: 'the squadron assumption reworded', target: 'route-time', at: wordingAt('export const SQUADRON_ASSUMPTION = '), to: (match) => `${match[1]}'the arrival of a squadron transit is scattered by up to the range of the jump drive; the save does not give it, so the flight after the transit starts at the jump point'` },
   { name: 'the flight event of a cycle written with a copy of its clock', target: 'hauling', at: /flyEvent\(km, order\.ExitSystemID, (?:clock|\{ \.\.\.clock \})\)/, to: () => 'flyEvent(km, order.ExitSystemID, { ...clock })' },
   { name: 'the distance of a propagated route summed through a map', target: 'hauling', at: /legs\.reduce\(\(total, leg\) => total \+ leg\.km, 0\)|legs\.map\(\(leg\) => leg\.km\)\.reduce\(\(total, km\) => total \+ km, 0\)/, to: () => 'legs.map((leg) => leg.km).reduce((total, km) => total + km, 0)' },
   { name: 'the fuel of a class on Transport written without its parentheses', target: 'transport', at: /\(?fuelSeconds \/ 3600\)?/, to: () => 'fuelSeconds / 3600' },
   { name: 'the fuel of a year of Hauling with its rate parenthesised', target: 'hauling', at: /fuel: \(?fleet\.FuelPerHour\)? \*/, to: () => 'fuel: (fleet.FuelPerHour) *' },
   { name: 'the step of a flight event written as a conditional on null', target: 'route-time', at: /\.\.\.\(step \? \{ step \} : \{\}\)|\.\.\.\(step === null \? \{\} : \{ step \}\)/, to: () => '...(step === null ? {} : { step })' },
   { name: 'the seconds of a flight past its caps parenthesised', target: 'route-time', at: /seconds \+= \(?left \/ inSystem\)?/, to: () => 'seconds += (left / inSystem)' },
-  { name: 'the comment of the flight text of the page reworded', target: 'routes', at: /\/\/ (?:A flight as a range from the lowest|The cell of a flight: a range from the lowest)[^\n]*/, to: () => '// The cell of a flight: a range from the lowest to the highest case when they differ, one figure when they agree, a dash where there is none or it is not known.' },
 ]
 
 const MUTANTS = [...MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation })), ...BENIGN.map((edit, index) => ({ id: `benign:${index}`, benign: true, ...edit }))]

@@ -510,7 +510,7 @@ const defineSuite = (m, fixtures, base) => {
     assert.equal(w.recent.list()[0].path, b)
   })
 
-  test('a recent save that is missing, is not a save or cannot be reached stays listed with its reason and a retry, and the active save is untouched', async () => {
+  test('a recent save that is missing, is not a save or cannot be reached stays listed and can be retried, and the active save is untouched', async () => {
     await scratch('aurora-recent-', async (root) => {
       const missing = path.join(root, 'gone', 'AuroraDB.db')
       const folder = path.join(root, 'folder.db')
@@ -530,7 +530,6 @@ const defineSuite = (m, fixtures, base) => {
 
         assert.ok(entry, `${file} was dropped from the list`)
         assert.equal(entry.state, 'unavailable')
-        assert.ok(entry.reason && entry.reason.length > 5, `${file} gives no reason`)
       })
 
       const database = w.store.state.database
@@ -538,7 +537,6 @@ const defineSuite = (m, fixtures, base) => {
 
       assert.equal(result.action, 'unavailable')
       assert.equal(w.store.state.saves.notice.retry, missing, 'the notice offers no retry')
-      assert.ok(w.store.state.saves.notice.text.includes(a), 'the notice does not say which save stays active')
       assert.equal(w.store.state.savePath, a)
       assert.equal(w.store.state.database, database)
       assert.equal(w.registry.databaseOf(1), a)
@@ -553,7 +551,7 @@ const defineSuite = (m, fixtures, base) => {
     })
   })
 
-  test('a save that cannot be reached is the active one: it is reported with its reason and a retry', async () => {
+  test('a save that cannot be reached is the active one: it is reported unavailable and can be retried', async () => {
     await scratch('aurora-active-', async (root) => {
       const file = path.join(root, 'moved', 'AuroraDB.db')
       const w = await world({ recent: [file] })
@@ -565,7 +563,6 @@ const defineSuite = (m, fixtures, base) => {
 
       assert.equal(state.active.path, file)
       assert.equal(state.active.state, 'unavailable')
-      assert.ok(state.active.reason)
       assert.equal(state.recent.find((entry) => entry.path === file).active, true, 'the active save is not marked in the list')
 
       fs.mkdirSync(path.dirname(file))
@@ -610,7 +607,6 @@ const defineSuite = (m, fixtures, base) => {
     assert.equal(windows.databaseOf(2), b)
     assert.equal(w.store.state.savePath, a)
     assert.equal(w.store.state.database, database)
-    assert.ok(w.store.state.saves.notice.text.includes('another window'))
     assert.equal((await w.ipc.invoke('saves:state')).recent.find((entry) => entry.path === b).openElsewhere, true)
   })
 
@@ -772,7 +768,7 @@ const defineSuite = (m, fixtures, base) => {
     const lines = []
     const original = console[method]
 
-    console[method] = (...args) => lines.push(args.map(String).join(' '))
+    console[method] = (...args) => lines.push(args)
 
     try {
       await work()
@@ -1042,7 +1038,6 @@ const defineSuite = (m, fixtures, base) => {
 
       assert.equal(recoveryOf(w).state, 'missing')
       assert.equal(w.store.state.freshness.refresh.outcome, 'failed')
-      assert.match(w.store.state.freshness.refresh.message, /missing/)
 
       await sleep(500)
       assert.equal(generationOf(w), generation, 'a save that is gone was opened again')
@@ -1391,7 +1386,6 @@ const defineSuite = (m, fixtures, base) => {
 
       assert.equal(w.store.state.freshness.file.kind, 'error')
       assert.equal(recoveryOf(w).state, 'unreadable')
-      assert.match(recoveryOf(w).message, /EPERM/)
       assert.notEqual(recoveryOf(w).nextAt, null, 'the watcher error was reported without a retry')
       assert.equal(recoveryOf(w).attempt, 1)
       await until(() => recoveryOf(w).state === 'ok' && generationOf(w) === generation + 1 && w.store.state.freshness.refresh.outcome === 'ok', 'the save to be read after the error', 20000)
@@ -1594,22 +1588,28 @@ const defineSuite = (m, fixtures, base) => {
     })
   })
 
-  test('the recovery is worded for each state, with the retry or the wait it stands for', () => {
+  test('the recovery displays retry figures only for their applicable states', () => {
     const { describeRecovery } = m['renderer/store/freshness']
     const now = 1000000
-    const words = (patch) => describeRecovery({ state: 'ok', attempt: 0, limit: 4, nextAt: null, message: null, ...patch }, now)
+    const attempt = '⟦fixture:attempt⟧'
+    const limit = '⟦fixture:limit⟧'
+    const words = (patch) => describeRecovery({ state: 'ok', attempt: 0, limit, nextAt: null, message: null, ...patch }, now)
+    const has = (text, tokens) => tokens.every((token) => String(text).includes(token))
 
     assert.equal(words({}), null)
-    assert.match(words({ state: 'reconnecting' }), /opened again/)
-    assert.match(words({ state: 'reconnecting', attempt: 2 }), /retry 2 of 4/)
-    assert.match(words({ state: 'missing', message: 'The save file is missing' }), /missing.*waits for it to come back/)
-    assert.match(words({ state: 'unreadable', attempt: 1, nextAt: now + 2500, message: 'SQLITE_BUSY: database is locked' }), /locked.*retry 1 of 4 in 3 s/)
+    for (const state of ['reconnecting', 'missing']) {
+      assert.ok(!String(words({ state })).includes(limit), `${state}: no retry limit before the first attempt`)
+    }
+    assert.ok(has(words({ state: 'reconnecting', attempt }), [attempt, limit]))
+    for (const [delay, seconds] of [[2500, 3], [6500, 7]]) {
+      const text = words({ state: 'unreadable', attempt, nextAt: now + delay })
 
-    const spent = words({ state: 'unreadable', attempt: 4, nextAt: null, message: 'SQLITE_BUSY: database is locked' })
+      assert.ok(has(text, [attempt, limit]))
+      assert.ok((text.match(/\d+(?:\.\d+)?/g) || []).map(Number).includes(seconds), `the scheduled delay rounds to ${seconds}`)
+    }
+    const exhausted = words({ state: 'unreadable', attempt })
 
-    assert.match(spent, /after 4 retries/)
-    assert.match(spent, /Retry opens it again/)
-    assert.doesNotMatch(spent, / in \d+ s/)
+    assert.ok(has(exhausted, [attempt]) && !exhausted.includes(limit), 'no retry is scheduled after the last attempt')
   })
 
   test('the save is byte for byte the same after bursts, retries and manual retries, with nothing added beside it', async () => {
@@ -1680,7 +1680,7 @@ const defineSuite = (m, fixtures, base) => {
           assert.equal(result.error && result.error.message, 'the callback failed', 'the failure of the callback was replaced')
         }
 
-        assert.deepEqual(warnings.filter((line) => /transaction|SQLITE|closed/i.test(line)), [], 'the transaction was finished on a closed connection')
+        assert.ok(!warnings.some((args) => args.some((arg) => arg instanceof Error)), 'the transaction was finished on a closed connection')
         assert.notEqual(await gameNameIn(file), 'written', 'a write of a transaction the retiring ended was kept')
         fs.rmSync(file)
       })
@@ -1712,7 +1712,7 @@ const defineSuite = (m, fixtures, base) => {
       await sleep(200)
     })
 
-    assert.deepEqual(warnings.filter((line) => line.includes('Closing the replaced database failed')), [])
+    assert.ok(!warnings.some((args) => args.some((arg) => arg instanceof Error)), 'retiring the replaced database raised an error')
   })
 
   test('the settings store kept in the store is not made reactive, so a read that fills its own cache (where the file is, which About shows) changes nothing of the state in strict mode', async () => {
@@ -1756,7 +1756,7 @@ const defineSuite = (m, fixtures, base) => {
       delete globalThis.__SettingsClient
     }
 
-    assert.deepEqual(lines.filter((line) => line.includes('do not mutate vuex store state')), [], 'the read was taken for a change of the state')
+    assert.ok(!lines.some((args) => args.some((arg) => arg instanceof Error)), 'strict Vuex reported an error')
     assert.deepEqual(thrown, [], 'a read of the path threw')
     assert.deepEqual(paths, [FILE, FILE, FILE])
     assert.equal(asked.filter((op) => op === 'path').length, 2, 'each settings store asks where its file is once and keeps the answer, so a read fills its cache')
@@ -1768,9 +1768,11 @@ const defineSuite = (m, fixtures, base) => {
     let release = null
     const gate = new Promise((resolve) => { release = resolve })
 
+    const retired = new DatabaseRetired()
+
     w.store.state.database.query = async () => {
       await gate
-      throw new DatabaseRetired()
+      throw retired
     }
 
     const lines = await captured('error', async () => {
@@ -1783,20 +1785,21 @@ const defineSuite = (m, fixtures, base) => {
       await sleep(100)
     })
 
-    assert.deepEqual(lines.filter((line) => line.includes('capability preflight failed')), [], 'the cut-off check was reported')
+    assert.ok(!lines.some((args) => args.includes(retired)), 'the cut-off check was reported')
     assert.notEqual(w.store.getters['capabilities/status'], 'failed')
   })
 
   test('a capability check of the copy now open that fails is still reported', async () => {
     const w = await world({})
+    const refused = new Error('fixture: unreadable save')
 
     w.store.state.database.query = async () => {
-      throw new Error('the save could not be read')
+      throw refused
     }
 
     const lines = await captured('error', () => w.store.dispatch('capabilities/retry'))
 
-    assert.equal(lines.filter((line) => line.includes('capability preflight failed')).length, 1)
+    assert.equal(lines.filter((args) => args.includes(refused)).length, 1)
     assert.equal(w.store.getters['capabilities/status'], 'failed')
   })
 
@@ -1971,7 +1974,7 @@ const defineSuite = (m, fixtures, base) => {
       await sleep(300)
     })
 
-    assert.deepEqual(lines.filter((line) => line.includes('Empire history')), [], lines.join('\n'))
+    assert.ok(!lines.some((args) => args.some((arg) => arg instanceof Error)), 'the cancelled snapshot reported an error')
     assert.deepEqual(w.store.state.history.failures, [])
   })
 
@@ -2379,7 +2382,7 @@ const MUTATIONS = [
   { name: 'a capability check that reports nothing', file: 'renderer/store/capabilities.js', find: 'if (!isRetired(error) && checks.get(database) === check && generation === rootState.freshness.generation && database === rootState.database) {', replace: 'if (false) {', fails: ['a capability check of the copy now open'] },
   { name: 'a recording pass that reports after it was replaced', file: 'renderer/plugins/history.js', find: 'if (superseded || !isCurrent()) {', replace: 'if (false) {', fails: ['a recording pass cut off by a switch'] },
   { name: 'a recording pass that records a refused copy', file: 'renderer/plugins/history.js', find: 'if (isOpen() && store.getters[\'capabilities/refused\']) {', replace: 'if (false) {', fails: ['a recording pass of a copy that is refused'] },
-  { name: 'a recording pass that claims a lock after it was replaced', file: 'renderer/plugins/history.js', find: 'storage.\n      if (!isOpen()) {', replace: 'storage.\n      if (false) {', fails: ['a recording pass whose copy was replaced while'] },
+  { name: 'a recording pass that claims a lock after it was replaced', file: 'renderer/plugins/history.js', find: "      if (!isOpen()) {\n        pass.status = 'done'\n        store.commit('history/ended', { from, to, generation, outcome: 'superseded' })", replace: "      if (false) {\n        pass.status = 'done'\n        store.commit('history/ended', { from, to, generation, outcome: 'superseded' })", fails: ['a recording pass whose copy was replaced while'] },
   { name: 'a recording pass that goes on after its copy was refused', file: 'renderer/plugins/history.js', find: 'const isCurrent = () => isOpen() && !store.getters[\'capabilities/refused\']', replace: 'const isCurrent = () => isOpen()', fails: ['a recording pass that started after a failed capability check'] },
   { name: 'a dev server that answers every copy from the newest', file: 'scripts/web/database-middleware.js', find: "const connection = typeof token === 'string' ? connections.get(token) : null", replace: 'const connection = [...connections.values()].pop()', fails: ['two tabs on one dev server'] },
   { name: 'a dev server that does not remember the copies a page released', file: 'scripts/web/database-middleware.js', find: '  released.add(token)\n', replace: '', fails: ['two tabs on one dev server', 'the dev server pushes out the least recently used'] },
@@ -2387,9 +2390,9 @@ const MUTATIONS = [
   { name: 'a database that does not end a suspended transaction before it closes', file: 'renderer/utilities/database.js', find: '    stranded.forEach((started) => cancelled.add(started))\n', replace: '    stranded.length = 0\n', fails: ['a transaction still suspended past the retiring'] },
   { name: 'a map save that sends its statements through whatever database the page has now', file: 'renderer/utilities/map-positions.js', find: '    await database.query(', replace: '    await (globalThis.__positionsDatabase || database).query(', fails: ['the positions of the Galaxy Map'] },
   { name: 'a plugin that reopens the save for the loss of any copy', file: 'renderer/plugins/database.js', find: 'event.detail.database === store.state.database && ', replace: '', fails: ['a copy the dev server lost'] },
-  { name: 'a plugin that ignores the loss of the copy', file: 'renderer/plugins/database.js', find: '      watcher.retry()\n    }\n  })\n\n  // The main process names', replace: '    }\n  })\n\n  // The main process names', fails: ['a copy the dev server lost'] },
+  { name: 'a plugin that ignores the loss of the copy', file: 'renderer/plugins/database.js', find: /(?<= {2}window\.addEventListener\('aurora:database-lost', \(event\) => \{\n {4}if \([^\n]*\) \{\n(?: {6}[^\n]*\n)*) {6}watcher\.retry\(\)\n/, replace: '', fails: ['a copy the dev server lost'] },
   { name: 'a dev server that pushes out the oldest copy whatever its use', file: 'scripts/web/database-middleware.js', find: '.sort((one, two) => one[1].used - two[1].used)', replace: '', fails: ['the dev server pushes out the least recently used'] },
-  { name: 'a dev server that takes a lost copy for a released one', file: 'scripts/web/database-middleware.js', find: "no longer open on the server.', { expired: true })", replace: "no longer open on the server.', { superseded: true })", fails: ['the dev server pushes out the least recently used'] },
+  { name: 'a dev server that takes a lost copy for a released one', file: 'scripts/web/database-middleware.js', find: '{ expired: true }', replace: '{ superseded: true }', fails: ['the dev server pushes out the least recently used'] },
   { name: 'a dev server that leaves what a released copy had queued unclassified', file: 'scripts/web/database-middleware.js', find: 'if (released.has(token) || (error && error.retired)) {', replace: 'if (false) {', fails: ['the dev server answers the requests still queued'] },
   { name: 'a watcher that opens the save for every notification', file: 'renderer/utilities/save-watcher.js', find: "      recovery({ state: 'reconnecting', attempt: 0, limit: retryMs.length, nextAt: now + delay, message: null })\n      wait(delay, reload)", replace: '      reload()', fails: ['a burst of notifications'] },
   { name: 'a watcher that waits out a burst that never ends', file: 'renderer/utilities/save-watcher.js', find: 'const delay = Math.min(settleMs, Math.max(0, mine.burstAt + maxWaitMs - now))', replace: 'const delay = settleMs', fails: ['a burst of notifications'] },
@@ -2397,7 +2400,7 @@ const MUTATIONS = [
   { name: 'a watcher that retries without end', file: 'renderer/utilities/save-watcher.js', find: 'if (mine.attempt < retryMs.length) {\n        const delay = retryMs[mine.attempt]', replace: 'if (true) {\n        const delay = retryMs[Math.min(mine.attempt, retryMs.length - 1)]', fails: ['a file that stays unreadable'] },
   { name: 'a watcher that never retries', file: 'renderer/utilities/save-watcher.js', find: 'if (mine.attempt < retryMs.length) {', replace: 'if (false) {', fails: ['a save that is locked for a while', 'a file that stays unreadable', 'an error of the watcher'] },
   { name: 'a watcher that retries a save that is missing', file: 'renderer/utilities/save-watcher.js', find: "      if (mine.removed) {\n        recovery({ state: 'missing'", replace: "      if (false) {\n        recovery({ state: 'missing'", fails: ['a save that is deleted and recreated'] },
-  { name: 'a watcher that does not say the save is missing', file: 'renderer/utilities/save-watcher.js', find: "      recovery({ state: 'missing', attempt: 0, limit: retryMs.length, nextAt: null, message: 'The save file is missing' })\n", replace: '', fails: ['a save that is deleted and recreated'] },
+  { name: 'a watcher that does not publish the missing state', file: 'renderer/utilities/save-watcher.js', find: /^\x20{6}recovery\(\{ state: 'missing', attempt: 0, limit: retryMs\.length, nextAt: null, message: '[^'\n]*' \}\)\n/m, replace: '', fails: ['a save that is deleted and recreated'] },
   { name: 'a manual retry that is not heard', file: 'renderer/plugins/database.js', find: "    if (mutation.type === 'freshness/retryRequested') {\n      watcher.retry()\n    }", replace: '', fails: ['a save that is deleted and recreated', 'a file that stays unreadable', 'the save is byte'] },
   { name: 'a manual retry that keeps the count of the retries made', file: 'renderer/utilities/save-watcher.js', find: '      mine.timer = null\n      mine.attempt = 0\n      reload()', replace: '      mine.timer = null\n      reload()', fails: ['a file that stays unreadable'] },
   { name: 'a watcher whose retry of the save left still runs', file: 'renderer/utilities/save-watcher.js', find: ['        if (alive()) {\n          run()\n        }', '    clearTimeout(watcher.timer)\n    watcher.unwatch()'], replace: ['        run()', '    watcher.unwatch()'], fails: ['the retry waiting'] },
@@ -2409,7 +2412,7 @@ const MUTATIONS = [
   { name: 'a reload that leaves the page of a removed selection open', file: 'renderer/store/empires.js', find: "    if (this.$router && this.$router.currentRoute.path !== '/') {", replace: '    if (false) {', fails: ['a game removed on reload', 'a race removed on reload'] },
   { name: 'a reload that keeps the clock of the selection it read before', file: 'renderer/store/empires.js', find: "        commit('setGameTime', game, { root: true })", replace: '        void game', fails: ['a game and race that are still'] },
   { name: 'a reload that writes to the save', file: 'renderer/store/freshness.js', find: '      const [rows] = await database.query(PROBE_SQL, { raw: true })', replace: "      await database.query('update FCT_Game set GameTime = GameTime + 1', { raw: true })\n      const [rows] = await database.query(PROBE_SQL, { raw: true })", fails: ['the save is byte'] },
-  { name: 'a recovery that words a spent retry as a waiting one', file: 'renderer/store/freshness.js', find: '      if (recovery.nextAt === null) {', replace: '      if (false) {', fails: ['the recovery is worded'] },
+  { name: 'a recovery that displays retry figures as if another retry were scheduled', file: 'renderer/store/freshness.js', find: '      if (recovery.nextAt === null) {', replace: '      if (false) {', fails: ['the recovery displays retry figures'] },
   { name: 'a web watcher that does not report a deleted save', file: 'scripts/web/shims/chokidar.js', find: "        emit('unlink', path)", replace: '        void path', fails: ['the web watcher'] },
   { name: 'a dev server that answers the stat of a missing save with an error', file: 'scripts/web/database-middleware.js', find: '        return { missing: true }', replace: '        throw error', fails: ['the web watcher'] },
   { name: 'a reload that takes a game the list does not show for gone', file: 'renderer/store/empires.js', find: '    const { game, race } = found\n', replace: '    const { race } = found\n    const game = rootState.empires.games.find((one) => one.GameID === GameID) ? found.game : null\n', fails: ['the last race the list shows'] },

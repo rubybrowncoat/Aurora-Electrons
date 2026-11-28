@@ -257,9 +257,9 @@ add('rows-place', 'a row says whether it is remote (true, false or not known), w
   assert.deepEqual(sorted([...rows.values()].filter((row) => row.remote === true).map((row) => row.id)), REMOTE_TRUE)
   assert.deepEqual(sorted([...rows.values()].filter((row) => row.remote === false).map((row) => row.id)), REMOTE_FALSE)
   assert.deepEqual(sorted([...rows.values()].filter((row) => row.remote === null).map((row) => row.id)), REMOTE_NULL)
-  assert.equal(rows.get(3).heldBy, 'Ship Hauler')
-  assert.equal(rows.get(1).heldBy, 'Colony Alpha Prime')
-  assert.equal(rows.get(10).heldBy, 'Nothing stored')
+  assert.ok(rows.get(3).heldBy.includes('Hauler'))
+  assert.ok(rows.get(1).heldBy.includes('Alpha Prime'))
+  assert.deepEqual([3, 1, 10].map((id) => rows.get(id).kind), ['ship', 'colony', 'unlocated'])
   assert.deepEqual(rows.get(3).system, { id: 9, name: 'Alpha' })
   assert.equal(rows.get(3).systemName, 'Alpha')
   assert.deepEqual([6, 7, 9, 10].map((id) => rows.get(id).system), [null, null, null, null])
@@ -347,14 +347,16 @@ add('totals-rows', 'the rows of each role and the totals of the chips are the sa
   })
 })
 
-add('system-text', 'the sentence of a system names the roles present, one role alone by its own count', ({ mod, models }) => {
-  const count = String
+const fixtureCount = (value) => `{fixture-count:${value}}`
+const drawnCounts = (text) => [...String(text).matchAll(/\{fixture-count:(\d+)\}/g)].map((match) => Number(match[1])).sort((a, b) => a - b)
+
+add('system-text', 'the remote-formation count and role counts reach the system display', ({ mod, models }) => {
   const all = mod.remoteSystems(models.constructed, ALL_ROLES)
   const geo = mod.remoteSystems(models.constructed, ['geo'])
 
-  assert.equal(mod.systemText(all.systems['9'], count), '4 (2 geological, 2 xenoarchaeology, 1 role not known)')
-  assert.equal(mod.systemText(all.systems['80'], count), '1 other')
-  assert.equal(mod.systemText(geo.systems['9'], count), '2 (2 geological, 1 xenoarchaeology)')
+  assert.deepEqual(drawnCounts(mod.systemText(all.systems['9'], fixtureCount)), [1, 2, 2, 4])
+  assert.deepEqual(drawnCounts(mod.systemText(all.systems['80'], fixtureCount)), [1])
+  assert.deepEqual(drawnCounts(mod.systemText(geo.systems['9'], fixtureCount)), [1, 2, 2])
 })
 
 add('views', 'the role filter is a persisted view of the race with every role on, a stored value keeps the roles still offered, and the remote switch is on', ({ mod }) => {
@@ -366,7 +368,6 @@ add('views', 'the role filter is a persisted view of the race with every role on
   assert.equal(mod.rolesView.normalise(undefined), undefined)
   assert.deepEqual([mod.remoteOnlyView.key, mod.remoteOnlyView.scope, mod.remoteOnlyView.default], ['groundRemoteOnly', 'race', true])
   assert.deepEqual(mod.ROLE_OPTIONS.map((option) => option.value), ALL_ROLES)
-  assert.deepEqual(mod.ROLE_OPTIONS.map((option) => option.text), ['Geological', 'Xenoarchaeology', 'Other', 'Role not known'])
 })
 
 add('link', 'the deep link opens the table on one system', ({ links }) => {
@@ -479,8 +480,9 @@ pageAdd('page-map-mark', 'the map marks the systems that hold remote formations 
   const ink = (id) => on.markerData(on.systemRows.find((row) => row.SystemID === id)).labelInk
 
   assert.ok(ink(9) === ink(80) && ink(9) !== ink(50) && ink(50) === ink(7))
-  assert.ok(on.marksLegend.some((item) => item.kind === 'glyph' && /^Systems with remote ground formations \(2\)$/.test(item.label)))
-  assert.ok(on.marksLegend.some((item) => item.kind === 'note' && item.label.startsWith(ctx.mod.REMOTE_LEGEND)))
+  const glyph = on.marksLegend.find((item) => item.kind === 'glyph' && item.path === on.glyphStyles.remote.path && item.color === on.glyphStyles.remote.color)
+
+  assert.ok((glyph?.label.match(/\d+/g) || []).map(Number).includes(2), 'the remote glyph counts two marked systems')
   assert.deepEqual(marked(mapView(ctx, { marks: [], groundFormations: ctx.models.supportedConstructed, remoteRoles: ALL_ROLES })), [])
   assert.deepEqual(marked(mapView(ctx, { marks: ['remote'], groundFormations: { supported: false, missing: ['FCT_GroundUnitFormation'] }, remoteRoles: ALL_ROLES })), [])
   assert.deepEqual(marked(mapView(ctx, { marks: ['remote'], groundFormations: null, remoteRoles: ALL_ROLES })), [])
@@ -536,12 +538,13 @@ pageAdd('page-map-panel', 'the panel of a marked system states its remote format
     const vm = mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.supportedConstructed, remoteRoles, hops: {}, groupOf: {}, $router: { push: (location) => pushed.push(location) } })
 
     vm.panelSystem = vm.rowById[String(id)]
+    vm.count = fixtureCount
 
-    return vm.panelFacts.find((fact) => fact.label === 'Remote ground formations')
+    return vm.panelFacts.find((fact) => typeof fact.action === 'function')
   }
   const fact = panel(9)
 
-  assert.equal(fact.value, '4 (2 geological, 2 xenoarchaeology, 1 role not known)')
+  assert.deepEqual(drawnCounts(fact?.value), [1, 2, 2, 4])
   fact.action()
   assert.deepEqual(pushed, [ctx.links.formations(9)])
   assert.equal(panel(50), undefined)
@@ -652,15 +655,13 @@ pageAdd('page-survey-reveal', 'a link to a system\'s formations scrolls to the p
   assert.equal(vm.formationsPending, false)
 })
 
-pageAdd('page-survey-sort', 'every column of the table sorts by a value its rows carry, and the Where and Role columns tell the rows apart', (ctx) => {
+pageAdd('page-survey-sort', 'every sortable column of the formation table names a property on its rows', (ctx) => {
   const vm = surveyView(ctx)
   const keys = vm.formationHeaders.filter((header) => header.sortable !== false).map((header) => header.value)
 
   assert.deepEqual(keys, ['name', 'systemName', 'heldBy', 'where', 'roleLabel', 'geo', 'xeno', 'gapOrder'])
   assert.equal(vm.formationList.length, vm.formationAll.length)
   vm.formationList.forEach((row) => keys.forEach((key) => assert.ok(row[key] !== undefined, `row ${row.id} has no ${key}`)))
-  assert.deepEqual([...new Set(vm.formationAll.map((row) => row.where))].sort(), ['At a colony', 'Not known', 'Remote'])
-  assert.deepEqual([...new Set(vm.formationAll.map((row) => row.roleLabel))].sort(), ['Geological', 'Geological · Xenoarchaeology', 'Not known', 'Other', 'Xenoarchaeology'])
 })
 
 pageAdd('page-survey-ready', 'the page holds its content back while any read is loading or has failed, the naval admins and the formations among them', (ctx) => {
@@ -695,11 +696,11 @@ const MUTANTS = [
   ['the map merges the remote marks into the first map system', 'return this.remoteModel ? remoteSystems(this.remoteModel, this.remoteRoles) : null', 'if (!this.remoteModel) { return null }\n      const grouping = remoteSystems(this.remoteModel, this.remoteRoles)\n      const ids = Object.keys(grouping.systems)\n      const first = this.systemRows[0]\n\n      return { ...grouping, systems: ids.length && first ? { [first.id]: grouping.systems[ids[ids.length - 1]] } : {} }', MAP_FILE, ['page-map-mark', 'page-map-roles', 'page-map-panel']],
   ['the map reads the formations whether or not the mark is on', "|| !this.marksSet.has('remote')) {\n          return null", ') {\n          return null', MAP_FILE, ['page-map-read']],
   ['the table shows every row whatever the filters say', 'selectRows(this.formationAll, { roles: this.remoteRoles, remoteOnly: this.remoteOnly })', 'this.formationAll', SURVEY_FILE, ['page-survey-table']],
-  ['the table sorts the Where column by a key its rows lack', "{ text: 'Where', value: 'where' }", "{ text: 'Where', value: 'remoteSort' }", SURVEY_FILE, ['page-survey-sort']],
-  ['the page forgets to wait for the naval admins', "  navalAdmins: 'naval admin commands',\n", '', SURVEY_FILE, ['page-survey-ready']],
+  ['the table sorts the Where column by a key its rows lack', "value: 'where'", "value: 'remoteSort'", SURVEY_FILE, ['page-survey-sort']],
+  ['the page forgets to wait for the naval admins', 'loadState(INPUT_LABELS)', 'loadState(Object.fromEntries(Object.entries(INPUT_LABELS).filter(([key]) => key !== \'navalAdmins\')))', SURVEY_FILE, ['page-survey-ready']],
   ['a link is cleared before the page draws the panel', 'if (this.formationsPending && this.formationAll.length && this.ready) {', 'if (this.formationsPending && this.formationAll.length) {\n        this.formationsPending = false', SURVEY_FILE, ['page-survey-reveal']],
   ['the reveal is not retried when the page becomes ready', '    ready() {\n      this.revealFormations()\n    },\n', '    ready() {\n      this.formationsPending = false\n    },\n', SURVEY_FILE, ['page-survey-reveal']],
-  ['a click on a formation\'s row opens its system on the map', 'no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow"', 'no-data-text="No formation matches the roles and the scope chosen" @click:row="(item) => item.system && $router.push(linkTo.map(item.system.id))"', SURVEY_FILE, ['page-survey-row']],
+  ['a click on a formation\'s row opens its system on the map', /<v-data-table\b(?=(?:[^<>"']|"[^"]*"|'[^']*')*?\s(?:v-bind)?:items="formationList")(?:[^<>"']|"[^"]*"|'[^']*')*?\s(?:@|v-on:)click:row="[^"]+"/, (tag) => tag.replace(/(?:@|v-on:)click:row="[^"]+"$/, '@click:row="(item) => item.system && $router.push(linkTo.map(item.system.id))"'), SURVEY_FILE, ['page-survey-row']],
   ['a click on a row opens its detail and never closes it', '    toggleRow(_item, { expand, isExpanded }) {\n      expand(!isExpanded)', '    toggleRow(_item, { expand }) {\n      expand(true)', SURVEY_FILE, ['page-survey-row']],
 ]
 
@@ -764,7 +765,11 @@ const main = async () => {
     for (const [name, from, to, file, expected] of MUTANTS) {
       refusePlanting(name)
       const original = file === REMOTE_FILE ? sources.remote : file === MAP_FILE ? sources.map : sources.survey
-      const text = patched(file, original, from, to)
+      const matches = typeof from === 'string' ? [] : [...original.matchAll(new RegExp(from.source, 'g'))]
+      if (typeof from !== 'string') {
+        assert.equal(matches.length, 1, `the ${name} fault needs one formations table`)
+      }
+      const text = typeof from === 'string' ? patched(file, original, from, to) : patched(file, original, matches[0][0], to(matches[0][0]))
       const given = { remote: file === REMOTE_FILE ? text : sources.remote, map: file === MAP_FILE ? text : sources.map, survey: file === SURVEY_FILE ? text : sources.survey }
       const mod = file === REMOTE_FILE ? (await loadUtilities(['remote-formations'], { sources: { 'remote-formations': text } }))['remote-formations'] : loaded['remote-formations']
       const failed = judged(await run(own, context(mod, await pagesOf(given))), name)

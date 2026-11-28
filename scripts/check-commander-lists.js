@@ -226,7 +226,7 @@ const check = (name, description, run) => CHECKS.push({ name, description, run }
 const GAME_PAIRS = [[1, 'CrewTraining'], [1, 'FleetTraining'], [2, 'Survey'], [5, 'Industrial'], [6, 'Industrial'], [9, 'Industrial'], [13, 'Reaction'], [21, 'Tactical'], [24, 'Logistics'], [28, 'Engineering'], [39, 'Tactical']]
 const SHARE_COLUMNS = ['Survey', 'Industrial', 'FleetTraining', 'Engineering', 'CrewTraining', 'Tactical', 'Reaction', 'Logistics']
 
-check('table', 'the table of bonus and share pairs is the game\'s, every wrong pair is refused by name, each share is a command type column of the save, and every caller in the source asks for a pair of the table', async (w) => {
+check('table', 'the table of bonus and share pairs is the game\'s, every wrong pair is refused before reading the save, each share is a command type column, and every caller asks for a pair in the table', async (w) => {
   const { navalAdmins: n } = await w.modules()
   const table = Object.entries(n.NAVAL_ADMIN_SHARES).flatMap(([bonus, shares]) => shares.map((share) => [Number(bonus), share])).sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]))
 
@@ -237,15 +237,18 @@ check('table', 'the table of bonus and share pairs is the game\'s, every wrong p
   const wrong = [[39, 'Industrial'], [39, 'Survey'], [21, 'Industrial'], [21, 'Logistics'], [6, 'Tactical'], [2, 'Industrial'], [24, 'Tactical'], [999, 'Tactical'], [999, 'Industrial'], [14, 'Industrial'], [39, undefined], [undefined, 'Tactical'], [39, 'tactical'], [39, '']]
 
   for (const [bonusId, share] of wrong) {
+    let reads = 0
+    const unopened = { query: async () => { reads++; return [[]] } }
     let error = null
 
     try {
-      await n.loadNavalAdmins(database, { GameID: GAME, RaceID: RACE, bonusId, share })
+      await n.loadNavalAdmins(unopened, { GameID: GAME, RaceID: RACE, bonusId, share })
     } catch (thrown) {
       error = thrown
     }
 
-    assert.ok(error && /is not scaled by the naval admin share/.test(error.message), `bonus ${bonusId} with share ${share} is refused: ${error ? error.message : 'it was accepted'}`)
+    assert.ok(error instanceof Error, `bonus ${bonusId} with share ${share} is refused`)
+    assert.equal(reads, 0, `bonus ${bonusId} with share ${share} does not start a query`)
   }
 
   for (const [bonusId, share] of GAME_PAIRS) {

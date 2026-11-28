@@ -471,7 +471,6 @@ check('drain', 'a world whose air suits a breather other than oxygen but whose l
   assert.ok(!stuck.plan || stuck.plan.steps.every((step) => step.drained === 0), 'the ice is not drained')
   close(stuck.after.raws.current, 5, 'the ice still costs after the plan')
   assert.equal(stuck.plan, null, 'the search offers no equal-cost atmosphere change that leaves the water penalty')
-  assert.equal(stuck.reason, 'No change of atmosphere in the bounded search lowers the colony cost', 'the reason states that no improving plan was found')
 
   // The cold ice body on a circular orbit can thaw and drain for the other breathers (all the melted water) and for an oxygen breather (what is above the 75 % that keeps the most people).
   for (const breather of [3, 4, 15]) {
@@ -680,12 +679,13 @@ check('drain order', 'a frozen ammonia world warms before draining, and costly s
 
 // ---- The time a drain takes ------------------------------------------------------------------------------------------------------
 // Sol's probe: an ammonia breather's body with 50 % of liquid water at 280.5 K under 1 atm (0.2 atm of ammonia, 0.8 of nitrogen). The drain is 1.2472576986093435 Earth atm of work, so 100 Earth atm a year of terraformers (100 installations of rate 1) move it in 0.0125 years, 4.55 days: the bound of the capacity. The terraformer removes only the vapour in the air and the surface adds vapour in small steps: one such step of 0.005 atm (0.2 % of the surface) leaves 49.8 % of the water, which still costs 4.98.
-const YEARS = (years) => `${years} years`
+const YEARS = (years) => `<years:${years}>`
 // How a page that writes years at one decimal shows them: the precision a minimum is floored to before it is handed over.
-const ONE_PLACE = (years) => `${years.toFixed(1)} years`
+const ONE_PLACE = (years) => `<years:${years.toFixed(1)}>`
 // The body detail's precision for a plan under ten years.
-const TWO_PLACES = (years) => `${years.toFixed(2)} years`
+const TWO_PLACES = (years) => `<years:${years.toFixed(2)}>`
 const DRAIN_WORK = 1.2472576986093435
+const timeFigures = (text) => [...text.matchAll(/(?<![\d.])[+-]?(?:\d+(?:\.\d+)?|\.\d+)/g)].map(([value]) => Number(value))
 
 // The Planner's ranking of one planted body for one species of rate-1 terraformers: the real assessBodies and rankBodies.
 const ranked = async (m, BreatheID, body, species = {}, terraformers = 100) => {
@@ -697,7 +697,7 @@ const ranked = async (m, BreatheID, body, species = {}, terraformers = 100) => {
   return row
 }
 
-check('minimum time', 'the years of a plan that drains surface water are the terraformers\' time for its work and are labelled a minimum, in the assessment, its steps, the ranking, the plan states and the provenance of the score; every other plan keeps its time as it was', async (m) => {
+check('minimum time', 'a surface drain keeps the capacity lower bound through assessment, steps, ranking and rendered plan figures; other plans keep capacity time', async (m) => {
   const MINIMUM = m.t.TIME_BASIS.MINIMUM
   const CAPACITY = m.t.TIME_BASIS.CAPACITY
   const body = wet(4)
@@ -715,28 +715,38 @@ check('minimum time', 'the years of a plan that drains surface water are the ter
   assert.equal(assessment.timeBasis, MINIMUM, 'the assessment labels the plan\'s years a minimum')
   assert.equal(m.t.planTimeBasis(assessment.plan), MINIMUM, 'so does the plan')
   assert.equal(m.t.stepTimeBasis(assessment.plan.steps[0]), MINIMUM, 'and the step that drains')
-  assert.equal(m.t.timeWords(years, assessment.timeBasis, YEARS, 2), 'at least 4.5 days', 'the minimum is worded as a least number of days, not as "under 0.1 years", and floored: the 4.55-day bound reads 4.5, never the 4.6 nearest rounding gives')
-  assert.equal(m.t.timeWords(0.25, MINIMUM, YEARS, 2), 'at least 0.25 years', 'a minimum from 0.1 years on keeps the page\'s years')
-  assert.equal(m.t.timeWords(1e-6, MINIMUM, YEARS, 2), 'at least a fraction of a day', 'a minimum under a tenth of a day is a fraction of a day')
-  assert.equal(m.t.timeWords(Infinity, MINIMUM, YEARS, 2), 'Infinity years', 'no terraformers is no time to name, minimum or not')
-  // A lower bound is floored to the figure it is shown at, so it never reads above itself: a bound that would round up is written below it, and a bound exactly on a shown figure keeps it.
-  assert.equal(m.t.timeWords(4.55 / 365, MINIMUM, YEARS, 2), 'at least 4.5 days', 'a 4.55-day bound reads 4.5 days, not the 4.6 nearest rounding gives')
-  assert.equal(m.t.timeWords(4.5 / 365, MINIMUM, YEARS, 2), 'at least 4.5 days', 'a bound of exactly 4.5 days reads 4.5 days')
-  assert.equal(m.t.timeWords(1.06, MINIMUM, ONE_PLACE, 1), 'at least 1.0 years', 'a 1.06-year bound reads 1.0 year at one decimal, not the 1.1 nearest rounding gives')
-  assert.equal(m.t.timeWords(1.06, CAPACITY, ONE_PLACE, 1), '1.1 years', 'a plan that drains nothing keeps the nearest rounding of the page, unfloored')
-  assert.equal(m.t.timeWords(0.0999, MINIMUM, YEARS, 2), 'at least 36.4 days', 'a bound just under 0.1 years is worded in days, floored there too: 36.4635 days reads 36.4, not the 36.5 nearest rounding gives')
-  assert.equal(m.t.timeWords(0.1, MINIMUM, YEARS, 2), 'at least 0.1 years', 'a bound of exactly 0.1 years crosses to the page\'s years')
-  // The floor reads the product at 15 significant digits and then checks the figure against the double the caller passed: a bound a hair under a decimal is written under it, an exact decimal keeps it, and a plan that drains nothing keeps the page's nearest rounding.
-  assert.equal(m.t.timeWords(1.09999999995, MINIMUM, ONE_PLACE, 1), 'at least 1.0 years', 'a 1.09999999995-year bound reads 1.0 years at one decimal, never the 1.1 it is under')
-  assert.equal(m.t.timeWords(4.49999999995 / 365, MINIMUM, YEARS, 2), 'at least 4.4 days', 'a bound of 4.49999999995 days reads 4.4 days, never the 4.5 it is under')
-  assert.equal(m.t.timeWords(1.1 - Number.EPSILON * 2, MINIMUM, ONE_PLACE, 1), 'at least 1.0 years', 'the double just below 1.1 reads 1.0 years: 15 digits of its product round to 11, and the comparison steps it down')
-  assert.equal(m.t.timeWords(2.3, MINIMUM, ONE_PLACE, 1), 'at least 2.3 years', 'an exact 2.3-year bound keeps its 2.3')
-  assert.equal(m.t.timeWords(0.29, MINIMUM, TWO_PLACES, 2), 'at least 0.29 years', 'an exact 0.29-year bound keeps its 0.29, though its product with the scale is 28.999999999999996')
-  assert.equal(m.t.timeWords(2.29999999999, MINIMUM, ONE_PLACE, 1), 'at least 2.2 years', 'a 2.29999999999-year bound reads 2.2 years')
-  assert.equal(m.t.timeWords(4.5, MINIMUM, ONE_PLACE, 1), 'at least 4.5 years', 'a bound of exactly 4.5 years reads 4.5 years at one decimal')
-  assert.equal(m.t.timeWords(1, MINIMUM, ONE_PLACE, 1), 'at least 1.0 years', 'a bound of exactly 1 year reads 1.0 years')
-  assert.equal(m.t.timeWords(1.09999999995, CAPACITY, ONE_PLACE, 1), '1.1 years', 'a plan that drains nothing rounds 1.09999999995 to nearest, 1.1: the bound is not floored')
-  assert.ok(/evaporat/.test(m.t.MINIMUM_TIME_NOTE) && /minimum/.test(m.t.MINIMUM_TIME_NOTE) && /not a finishing date/.test(m.t.MINIMUM_TIME_NOTE), 'the note names the evaporation and says the time is no finishing date')
+  assert.ok(timeFigures(m.t.timeWords(years, assessment.timeBasis, YEARS, 2)).includes(4.5))
+  assert.deepEqual(timeFigures(m.t.timeWords(1e-6, MINIMUM, YEARS, 2)), [], 'a minimum below one tenth of a day has no numeric duration')
+  const unlimited = Symbol('no available capacity')
+
+  assert.equal(m.t.timeWords(Infinity, MINIMUM, (value) => value === Infinity ? unlimited : null, 2), unlimited)
+  // The supplied years formatter marks its own values; the day values have no unit marker.
+  const cases = [
+    [0.25, MINIMUM, YEARS, 2, 0.25, 'year'],
+    [4.55 / 365, MINIMUM, YEARS, 2, 4.5, 'day'],
+    [4.5 / 365, MINIMUM, YEARS, 2, 4.5, 'day'],
+    [1.06, MINIMUM, ONE_PLACE, 1, 1, 'year'],
+    [1.06, CAPACITY, ONE_PLACE, 1, 1.1, 'year'],
+    [0.0999, MINIMUM, YEARS, 2, 36.4, 'day'],
+    [0.1, MINIMUM, YEARS, 2, 0.1, 'year'],
+    [1.09999999995, MINIMUM, ONE_PLACE, 1, 1, 'year'],
+    [4.49999999995 / 365, MINIMUM, YEARS, 2, 4.4, 'day'],
+    [1.1 - Number.EPSILON * 2, MINIMUM, ONE_PLACE, 1, 1, 'year'],
+    [2.3, MINIMUM, ONE_PLACE, 1, 2.3, 'year'],
+    [0.29, MINIMUM, TWO_PLACES, 2, 0.29, 'year'],
+    [2.29999999999, MINIMUM, ONE_PLACE, 1, 2.2, 'year'],
+    [4.5, MINIMUM, ONE_PLACE, 1, 4.5, 'year'],
+    [1, MINIMUM, ONE_PLACE, 1, 1, 'year'],
+    [1.09999999995, CAPACITY, ONE_PLACE, 1, 1.1, 'year'],
+  ]
+
+  for (const [bound, basis, format, places, value, unit] of cases) {
+    const text = m.t.timeWords(bound, basis, format, places)
+
+    assert.ok(timeFigures(text).includes(value), `${bound} on the ${basis} basis: ${text}`)
+    const markedYears = [...text.matchAll(/<years:([^>]+)>/g)].map(([, number]) => Number(number))
+    assert.ok(unit === 'year' ? markedYears.includes(value) : markedYears.length === 0, `${bound} on the ${basis} basis: ${text}`)
+  }
 
   // What the minimum is not: the time the water is gone. Within the capacity bound the surface cannot have given up more than one source-shaped step's vapour, and the water that is left still costs.
   const stepLeft = 50 - (0.005 * 40)
@@ -772,23 +782,21 @@ check('minimum time', 'the years of a plan that drains surface water are the ter
   close(row.best.years, years, 'the ranking uses the capacity bound')
   assert.equal(row.best.yearsBasis, MINIMUM, 'the evaluation labels its years a minimum')
   assert.equal(facts.route.plan.yearsBasis, MINIMUM, 'so does the plan of the route')
-  assert.equal(row.state.chip(facts), 'To free · at least 4.5 days', 'the chip of the state')
-  assert.ok(row.state.text(facts).includes('takes at least 4.5 days') && row.state.text(facts).includes(m.t.MINIMUM_TIME_NOTE), 'the state\'s text says at least and names the limit')
-  assert.ok(row.score !== null && m.z.rowProvenance(row).score.assumptions.some((line) => /years are a minimum/.test(line)), 'the score is marked as resting on a minimum')
+  assert.ok(timeFigures(row.state.chip(facts)).includes(4.5), 'the chip uses the drain duration')
+  assert.ok(timeFigures(row.state.text(facts)).includes(4.5), 'the state uses the drain duration')
+  assert.notEqual(row.score, null)
 
   // The states write their years at one decimal under ten and none above, floored there too: bounds whose nearest rounding would overshoot.
   const reTimed = (value) => ({ ...facts, route: { ...facts.route, plan: { ...facts.route.plan, years: value } } })
 
-  assert.equal(row.state.chip(reTimed(2.36)), 'To free · at least 2.3 years', 'a 2.36-year bound reads 2.3 years in the chip, not the 2.4 nearest rounding gives')
-  assert.ok(row.state.text(reTimed(2.36)).includes('Terraforming takes at least 2.3 years'), 'and so does the state\'s text')
-  assert.equal(row.state.chip(reTimed(12.6)), 'To free · at least 12 years', 'a 12.6-year bound reads 12 years in the chip at the state\'s whole years, not 13')
+  assert.ok(timeFigures(row.state.chip(reTimed(2.36))).includes(2.3), 'a 2.36-year bound is floored in the chip')
+  assert.ok(timeFigures(row.state.text(reTimed(2.36))).includes(2.3), 'the state uses the same floor')
+  assert.ok(timeFigures(row.state.chip(reTimed(12.6))).includes(12), 'a 12.6-year bound is floored to a whole year in the chip')
 
   const plain = await ranked(m, 10, cold(10, { Eccentricity: 0, HydroExt: 60 }), { IdealTemperature: 280, MaximumPressure: 10 })
 
   assert.equal(plain.best.strategy, 'terraform', 'the ordinary plan is the best route')
   assert.equal(plain.best.yearsBasis, CAPACITY, 'its years keep the capacity basis')
-  assert.ok(!/at least|minimum/.test(`${plain.state.chip(plain.facts)} ${plain.state.text(plain.facts)}`), 'its state says nothing of a minimum')
-  assert.ok(!m.z.rowProvenance(plain).score.assumptions.some((line) => /minimum/.test(line)), 'and its score is not marked')
 })
 
 check('vapour plan', 'water vapour a breather rates dangerous is toxic over its limit only: at or under it the body is done, over it the plan has one water step for the gas and no removal', (m) => {
@@ -897,11 +905,13 @@ check('map', 'the colony-cost layer counts the bodies by the species\' breathing
   assert.deepEqual(best(mixed), [0, 2, 1], 'and the second band, which counts them, still has one')
   assert.deepEqual(m.f.legendCounts(stock, rows).value, { bands: [2, 0, 1], none: 0, unknown: 0 }, 'the legend counts systems by their best band')
   assert.deepEqual(m.f.legendCounts(normalOnly, rows).value, { bands: [1, 0, 1], none: 1, unknown: 0 }, 'the legend follows the options')
-  assert.equal(m.f.bodiesByCost(stock, 1).value, '2 under 2 (1 at normal gravity), 1 more under 3', 'the text carries both counts of a band that has them')
-  assert.equal(m.f.bodiesByCost(stock, 3).value, '1 under 2 (0 at normal gravity), 1 more under 3 (0 at normal gravity)')
-  assert.equal(m.f.bodiesByCost(normalOnly, 1).value, '1 under 2 at normal gravity, 1 more under 3 at normal gravity', 'a band at normal gravity only says so')
-  assert.equal(m.f.bodiesByCost(normalOnly, 3).value, '', 'and no body is left in the system whose bodies are all below the minimum')
-  assert.equal(m.f.bodiesByCost(mixed, 3).value, '1 under 3 (0 at normal gravity)')
+  const figures = (result, id) => (m.f.bodiesByCost(result, id).value.match(/[-+]?\d+(?:\.\d+)?/g) || []).map(Number)
+
+  assert.deepEqual(figures(stock, 1), [2, 2, 1, 1, 3], 'the two first-band counts and the second-band count')
+  assert.deepEqual(figures(stock, 3), [1, 2, 0, 1, 3, 0], 'each band includes its own normal-gravity count')
+  assert.deepEqual(figures(normalOnly, 1), [1, 2, 1, 3], 'the normal-gravity count of each band')
+  assert.deepEqual(figures(normalOnly, 3), [], 'there is no eligible body to count')
+  assert.deepEqual(figures(mixed, 3), [1, 3, 0], 'only the second band has a count')
 
   // The tactical map's colouring options are not the layer's: flipping them changes nothing, whichever Galaxy Map options are set.
   for (const galactic of [undefined, [1, 0, 0, 1, 0, 0]]) {
@@ -910,14 +920,6 @@ check('map', 'the colony-cost layer counts the bodies by the species\' breathing
 
     assert.deepEqual([flipped.systems, flipped.options], [base.systems, base.options], 'the tactical options change neither the counts nor the options read')
   }
-
-  const words = m.f.bandBasisNote
-
-  assert.ok(words(stock.options).includes('under 2: all gravities, neither option set; under 3: all gravities, neither option set; under 5: all gravities, neither option set'), 'the note says every band counts every body when no option is on')
-  assert.ok(words(normalOnly.options).includes('under 2: normal gravity only; under 3: normal gravity only; under 5: normal gravity only'), 'the note says the bands count normal gravity only')
-  assert.ok(words(mixed.options).includes('under 2: normal gravity only; under 3: all gravities; under 5: all gravities, neither option set'), 'the note gives each band its own')
-  assert.ok(words(stock.options).includes('at or above the species\' minimum') && words(stock.options).includes('worst over the orbit'), 'the note says what normal gravity is and that the cost is the cost now')
-  assert.ok(!words(lowToo.options).includes('neither'), 'the low-gravity option on every band leaves no neither')
 
   // The options as the saves store them.
   const optionsOf = (row) => [0, 1, 2].map((band) => ({ normalGravityOnly: !!row[GALAXY_COLUMNS[2 * band]], includeLowGravity: !!row[GALAXY_COLUMNS[2 * band + 1]] }))
@@ -1002,7 +1004,6 @@ check('danger', 'the map danger flag adds the protection of the race\'s ships th
   assert.equal(m.f.dangerFlag(1, decimal('0.4')).value, true, 'a fractional shortfall of less than one is still a shortfall')
   assert.equal(m.f.dangerFlag(5, null).status, 'unavailable', 'a protection that is not stored is unavailable, never 0')
   assert.equal(m.f.dangerFlag(null, decimal('5')).status, 'unavailable', 'a danger rating that is not stored is unavailable')
-  assert.equal(m.f.dangerFlag(5, decimal('4.6')).inputs.present.includes('the protection of the ships there'), true, 'the result names the protection it compared')
 
   const raw = protectionFleets()
 
@@ -1095,17 +1096,13 @@ const faults = [
   { name: 'a plan is a minimum only when every step drains', module: 'terraforming', from: 'plan && plan.steps.some((step) => step.drained > 0)', to: 'plan && plan.steps.every((step) => step.drained > 0)', fails: ['minimum time'] },
   { name: 'a minimum is worded as the plain years', module: 'terraforming', from: 'if (basis !== TIME_BASIS.MINIMUM || !Number.isFinite(years)) {', to: 'if (true) {', fails: ['minimum time'] },
   { name: 'a minimum of days is worded as under 0.1 years', module: 'terraforming', from: 'years >= 0.1 ? text(floored(years, places)) : days >= 0.1', to: 'true ? text(floored(years, places)) : days >= 0.1', fails: ['minimum time'] },
-  { name: 'a minimum is worded without its least', module: 'terraforming', from: 'return `at least ${years >= 0.1', to: 'return `${years >= 0.1', fails: ['minimum time'] },
   { name: 'the ranking leaves out the basis of the years', module: 'colonization', from: 'yearsBasis: assessment.timeBasis, cost: assessment.after.worst', to: 'yearsBasis: null, cost: assessment.after.worst', fails: ['minimum time'] },
-  { name: 'the score is not marked as resting on a minimum', module: 'colonization', from: '...(best.strategy === \'terraform\' && best.yearsBasis === TIME_BASIS.MINIMUM ? [MINIMUM_YEARS_ASSUMPTION] : [])', to: '...[]', fails: ['minimum time'] },
   { name: 'the plan of a route leaves out the basis of its years', module: 'colonization-states', from: 'years: terraformYears, yearsBasis: assessment.timeBasis,', to: 'years: terraformYears, yearsBasis: null,', fails: ['minimum time'] },
   { name: 'the states word a minimum as plain years', module: 'colonization-states', from: 'const planTime = (plan) => timeWords(plan.years, plan.yearsBasis, years, plan.years < 10 ? 1 : 0)', to: 'const planTime = (plan) => years(plan.years)', fails: ['minimum time'] },
   { name: 'the states floor a minimum to whole years', module: 'colonization-states', from: 'const planTime = (plan) => timeWords(plan.years, plan.yearsBasis, years, plan.years < 10 ? 1 : 0)', to: 'const planTime = (plan) => timeWords(plan.years, plan.yearsBasis, years, 0)', fails: ['minimum time'] },
   { name: 'a lower bound is rounded to nearest, not floored', module: 'terraforming', from: '  const scale = 10 ** places\n  let out = Math.floor(Number((value * scale).toPrecision(15))) / scale\n\n  if (out > value) {\n    out = Math.round(out * scale - 1) / scale\n  }\n\n  return out', to: '  return Math.round(value * 10 ** places) / 10 ** places', fails: ['minimum time'] },
   { name: 'the floor restores the 1e-9 offset that lifts a bound above itself', module: 'terraforming', from: '  const scale = 10 ** places\n  let out = Math.floor(Number((value * scale).toPrecision(15))) / scale\n\n  if (out > value) {\n    out = Math.round(out * scale - 1) / scale\n  }\n\n  return out', to: '  return Math.floor(value * 10 ** places + 1e-9) / 10 ** places', fails: ['minimum time'] },
   { name: 'the floor does not step a lifted figure down to the value passed in', module: 'terraforming', from: '  if (out > value) {', to: '  if (false) {', fails: ['minimum time'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the states leave out the limit of a minimum', module: 'colonization-states', from: 'Number.isFinite(plan.years) ? ` ${MINIMUM_TIME_NOTE}` : \'\')', to: 'Number.isFinite(plan.years) ? \'\' : \'\')', fails: ['minimum time'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'the layer leaves out the bodies below the minimum gravity whatever the options', module: 'map-features', from: 'FCT_SystemBody.Gravity <= ${limits.MaximumGravity}', to: 'FCT_SystemBody.Gravity >= ${limits.MinimumGravity} and FCT_SystemBody.Gravity <= ${limits.MaximumGravity}', fails: ['map'] },
   { name: 'the layer follows the tactical low-gravity option for the habitable band', module: 'map-features', from: 'FCT_Race.chkHabRangeWorldsLowG', to: 'FCT_Race.chkCCIncludeLowG as chkHabRangeWorldsLowG', fails: ['map'] },

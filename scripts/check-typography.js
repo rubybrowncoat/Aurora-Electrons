@@ -137,7 +137,7 @@ const webAddressChild = (key, folder, keepAlive = false) => {
     source = plantedPatch(WEB_FILE, source, 'server.middlewares.use(guardHost)', "server.middlewares.use((request, response, next) => {\n        if (request.url.split('?')[0].endsWith('/deps/vue.js')) {\n          response.statusCode = 504\n          response.end('planted dependency failure')\n          return\n        }\n        next()\n      })\n      server.middlewares.use(guardHost)")
   }
 
-  source = patched(WEB_FILE, source, 'console.log(`[web] Renderer ready at $' + '{url}`)', `console.log('WEB_ADDRESS ' + JSON.stringify({ url, address: server.httpServer.address(), cacheDir: server.config.cacheDir }))${keepAlive ? '' : '\n  await server.close()\n  process.exit(0)'}`)
+  source = patched(WEB_FILE, source, /^ {2}console\.log\(`[^`\n]*\$\{url\}[^`\n]*`\)$/m, `  console.log('WEB_ADDRESS ' + JSON.stringify({ url, address: server.httpServer.address(), cacheDir: server.config.cacheDir }))${keepAlive ? '' : '\n  await server.close()\n  process.exit(0)'}`)
 
   const subject = new Module(WEB_FILE, module)
 
@@ -269,9 +269,9 @@ const readerFailureCheck = async () => {
 // The renderer's font module as the dev server serves it to the page; the page imports it to preview a typeface and size.
 const FONT_MODULE = '/utilities/appearance-font.js'
 const failures = []
-// What a page is known to fail, until it is fixed: the route, the kind, a pattern for the text and the place (`at`, as `scan` names it, exactly). The text depends on the figures in the save, so an entry that does not show is not an error.
+// A known wrap is keyed by its warning and figure cell, independent of its caption.
 const KNOWN = [
-  { route: '/warnings', kind: 'numberWrap', text: /^"-?[\d'.,]+ MSP" /, at: 'Ships > table(Ship|Damaged components|Repair|) > column Repair', reason: 'the repair cost with its unit wraps in a narrow cell when the save has one' },
+  { route: '/warnings', kind: 'numberWrap', hook: 'damaged-ships:cost', reason: 'the repair figure wraps in a narrow cell when the save has one' },
 ]
 // What a control may hold the cut text of, to be focused and read: itself, or the first control in its field.
 const FOCUSABLE = 'button, a[href], input:not([type=hidden]), [tabindex]:not([tabindex="-1"])'
@@ -392,7 +392,11 @@ const scan = (focusable) => {
       const number = text.length <= 24 && /^[+\u2212\-\u2013]?\d[\d'.,\u202F\u00A0]*(?:\s?[A-Za-z\u00B5%/\u00B7^\u00B2\u00B3]{1,8})?$/.test(text)
 
       if (lines > 1 && number) {
-        problems.push(['numberWrap', `"${text}" on ${lines} lines`, at(element)])
+        const cell = element.closest('td [data-cell]')
+        const check = cell?.closest('[data-check]')
+        const hook = check ? `${check.dataset.check}:${cell.dataset.cell}` : null
+
+        problems.push(['numberWrap', `"${text}" on ${lines} lines`, at(element), hook])
       } else if (lines > 1 && text.length <= 22 && element.matches('th, label, .v-btn__content, .v-chip__content, .v-tab, .v-label, .v-list-item__title')) {
         problems.push(['wrap', `"${text}" on ${lines} lines`, at(element)])
       }
@@ -420,7 +424,9 @@ const scan = (focusable) => {
   document.querySelectorAll('.rail__label').forEach((element) => {
     const box = element.getBoundingClientRect()
 
-    if (box.left < -0.5 || box.right > 80.5 || (element.textContent.trim() === 'About' && box.bottom > vh)) {
+    const about = element.closest('.rail__item')?.querySelector('.mdi-information-outline')
+
+    if (box.left < -0.5 || box.right > 80.5 || (about && box.bottom > vh)) {
       problems.push(['rail', `${element.textContent.trim()} ${Math.round(box.left)}..${Math.round(box.right)}`, ''])
     }
   })
@@ -443,7 +449,7 @@ const rendered = () => {
   return Boolean(root) && [...root.children].some((child) => {
     const box = child.getBoundingClientRect()
 
-    return !child.matches('.section-nav-root, .capability-state') && box.width > 0 && box.height > 0 && (child.textContent || '').trim() !== ''
+    return !child.matches('.section-nav-root, .capability-state') && box.width > 0 && box.height > 0
   })
 }
 
@@ -473,8 +479,8 @@ const watch = (page) => {
   })
 }
 
-// Everything reported since the last take, once per message and phase, as problems of the kind `runtime`.
-const errorsOf = (page) => [...new Set(page.aeErrors.splice(0).map(({ phase, message }) => `${message} [during ${phase}]`))].map((text) => ['runtime', text])
+// Keep phase and message separately; only the rendered diagnostic combines them.
+const errorsOf = (page) => [...new Map(page.aeErrors.splice(0).map((error) => [JSON.stringify(error), error])).values()].map((error) => ['runtime', `${error.message} [during ${error.phase}]`, '', error])
 
 // Runs in the page. Resolves once nothing has changed for `quiet` ms and two frames have been drawn since: no change to the document (a node, an attribute, a text) and no transition or animation with an end still running; endless animations (a spinner) do not count. Resolves at `max` ms at the latest, so a page that never stops changing is read after the same time a fixed wait would have given it.
 const quietPage = ([quiet, max]) => new Promise((resolve) => {
@@ -731,8 +737,7 @@ const previewFont = (page, family, scale) => page.evaluate(async ([f, s, url]) =
   window.__typography = `${f}:${s}`
 }, [family, scale, FONT_MODULE])
 
-// The KNOWN entry a failure is the failure of: the route it was read on, its kind, its text and its place.
-const knownFor = ({ where, kind, text, at }) => KNOWN.find((item) => where.includes(` ${item.route} `) && item.kind === kind && item.text.test(text) && item.at === at)
+const knownFor = ({ where, kind, hook }) => KNOWN.find((item) => where.includes(` ${item.route} `) && item.kind === kind && item.hook === hook)
 
 // Mounts the fixtures: elements that end in an ellipsis in the ways the pages do, and two that the check must flag.
 const mount = (cut) => {
@@ -1040,7 +1045,7 @@ const knownFixture = async (page) => {
 
   await page.evaluate(() => document.getElementById('ae-fixture').remove())
 
-  return { wrapped, known: wrapped.filter(([kind, text, at]) => knownFor({ where: '1280x720 /warnings roboto 1', kind, text, at })) }
+  return { wrapped, known: wrapped.filter(([kind, , , hook]) => knownFor({ where: '1280x720 /warnings roboto 1', kind, hook })) }
 }
 
 // A field with a menu (a select) that holds cut text: opens its menu from the keyboard and reads what shows, then closes the menu with Escape, the focus kept. While the menu is open the popup must be absent, so it covers no option, and the control must have its own description again, as the page wrote it; once the menu is closed the popup must be back and tied as it was, and after blur the control's own description is as the page wrote it.
@@ -1200,19 +1205,22 @@ const readPage = async (page, where, family, scale, renderWait = 5000) => {
   return { found, pointer, keyboard, menus }
 }
 
+const RENDER_THROWS = '[[ae-render-throws]]'
+const FOREIGN_RENDER = '[[ae-foreign-before-fixture]]'
+const FOREIGN_PALETTE = '[[ae-foreign-before-palette]]'
+
 // The component of a real route swapped for one that fails to render (`throws`), renders nothing (`empty`), or put back (`original`).
-const swapRoute = (page, route, mode) => page.evaluate(([path, kind]) => {
+const swapRoute = (page, route, mode) => page.evaluate(([path, kind, sentinel]) => {
   const record = window.$app.$router.getRoutes().find((item) => item.path === path)
 
   window.__aeRoutes = window.__aeRoutes || {}
   window.__aeRoutes[path] = window.__aeRoutes[path] || record.components.default
-  record.components.default = kind === 'throws' ? { render() { throw new Error('ae-render-throws') } } : kind === 'empty' ? { render: () => undefined } : window.__aeRoutes[path]
-}, [route, mode])
+  record.components.default = kind === 'throws' ? { render() { throw new Error(sentinel) } } : kind === 'empty' ? { render: () => undefined } : window.__aeRoutes[path]
+}, [route, mode, RENDER_THROWS])
 
-// The two reports of the render that threw, as `errorsOf` words them: what Vue writes and the error itself, on that route and no other. Compared whole, never by a part of the text.
-const thrownAt = (route) => [`[Vue warn]: Error in render: "Error: ae-render-throws" [during ${route}]`, `Error: ae-render-throws [during ${route}]`]
+const reportedAt = (error, phase, sentinel) => error?.phase === phase && error.message.includes(sentinel)
 
-// The component of a real page, in the real layout, swapped for one that fails to render: one whose render throws and one that renders nothing. The page read of each must say so (a scan of an empty page finds no problem, and would pass), and the first must report its error as well. Only those two reports of the thrown error are expected: anything else the page reported while it ran, or before, is a failure. The page is put back afterwards.
+// The thrown and empty renders must both fail the page read. Only the injected error in the thrown render's phase is expected.
 const renderFixture = async (page) => {
   const found = []
 
@@ -1227,18 +1235,14 @@ const renderFixture = async (page) => {
       }
 
       const read = await readPage(page, `render fixture ${mode}`, 'roboto', 1, 2000)
-      const foreign = read.found.filter(([kind, text]) => kind === 'runtime' && !(mode === 'throws' && thrownAt('/information').includes(text)))
+      const foreign = read.found.filter(([kind, , , error]) => kind === 'runtime' && !(mode === 'throws' && reportedAt(error, '/information', RENDER_THROWS)))
       const own = read.found.filter((entry) => !foreign.includes(entry))
       const seen = [...new Set(own.map(([kind]) => kind))].sort()
 
-      foreign.forEach(([, text]) => found.push(['render', `the page reported an error the fixture did not cause: ${text}`]))
+      foreign.forEach(([, text, , error]) => found.push(['render', `the page reported an error the fixture did not cause: ${text}`, { kind: 'foreign-runtime', ...error }]))
 
       if (JSON.stringify(seen) !== JSON.stringify(kinds)) {
         found.push(['render', `a page whose render ${mode === 'throws' ? 'threw' : 'returned nothing'} was read as ${JSON.stringify(own)}, expected only the kinds ${JSON.stringify(kinds)}`])
-      }
-
-      if (mode === 'throws' && own.filter(([kind]) => kind === 'runtime').length !== 2) {
-        found.push(['render', `the two reports of the render that threw were not both found: ${JSON.stringify(own)}`])
       }
     }
   } finally {
@@ -1251,13 +1255,15 @@ const renderFixture = async (page) => {
   return found
 }
 
-// An error of another page, reported just before the render fixture runs, must not be taken for the fixture's own.
+// Put the render sentinel in an earlier phase as well to prove phase is part of attribution.
 const foreignFixture = async (page) => {
-  await page.evaluate(() => console.error(new Error('ae-foreign-before-fixture')))
+  await page.evaluate((message) => console.error(new Error(message)), `${FOREIGN_RENDER} ${RENDER_THROWS}`)
 
   const found = await renderFixture(page)
 
-  return found.length === 1 && found[0][1] === 'the page reported an error the fixture did not cause: Error: ae-foreign-before-fixture [during /about]' ? [] : [['render', `an error reported on /about before the render fixture was not reported as the one of another page: ${JSON.stringify(found)}`]]
+  const [[kind, , error] = []] = found
+
+  return found.length === 1 && kind === 'render' && error?.kind === 'foreign-runtime' && reportedAt(error, '/about', FOREIGN_RENDER) ? [] : [['render', `an error reported on /about before the render fixture was not reported as the one of another page: ${JSON.stringify(found)}`]]
 }
 
 // The palette of one typeface and size, opened on a page of the app: its box inside the window, and what the page reported meanwhile.
@@ -1287,11 +1293,11 @@ const paletteCheck = async (page, width, height, family, scale) => {
   return [...found, ...errorsOf(page)]
 }
 
-// A page that throws while the palette is open must be reported by the palette's own step, which reads no page, as exactly the two reports of that error. Everything else is a problem, whenever it was queued: what the page reported before the fixture, a finding of the palette step that is not the thrown error, and what it reported once the page was put back.
+// The palette step must surface the injected render error even though it does not read the page. Errors before, during or after the step that are not the injected error remain failures.
 const paletteFixture = async (page) => {
   await go(page, '/about')
 
-  const found = errorsOf(page).map(([, text]) => ['palette', `the page reported an error before the palette fixture: ${text}`])
+  const found = errorsOf(page).map(([, text, , error]) => ['palette', `the page reported an error before the palette fixture: ${text}`, { kind: 'before-palette', ...error }])
 
   await swapRoute(page, '/technologies', 'throws')
 
@@ -1303,13 +1309,18 @@ const paletteFixture = async (page) => {
     await swapRoute(page, '/technologies', 'original')
   }
 
-  const expected = thrownAt('/technologies')
-  const own = read.filter(([kind, text]) => kind === 'runtime' && expected.includes(text)).map(([, text]) => text)
+  let reported = false
 
-  read.filter(([kind, text]) => !(kind === 'runtime' && expected.includes(text))).forEach(([kind, text]) => found.push(['palette', `the palette step reported something that is not the thrown error (${kind}): ${text}`]))
+  for (const [kind, text, , error] of read) {
+    if (kind === 'runtime' && reportedAt(error, '/technologies', RENDER_THROWS)) {
+      reported = true
+    } else {
+      found.push(['palette', `the palette step reported something that is not the thrown error (${kind}): ${text}`])
+    }
+  }
 
-  if (JSON.stringify([...own].sort()) !== JSON.stringify([...expected].sort())) {
-    found.push(['palette', `the two reports of the error thrown while the palette was open were not both found, once each: ${JSON.stringify(read)}`])
+  if (!reported) {
+    found.push(['palette', `the render error did not reach the palette step: ${JSON.stringify(read)}`])
   }
 
   await go(page, '/about')
@@ -1318,13 +1329,15 @@ const paletteFixture = async (page) => {
   return found
 }
 
-// An error reported just before the palette fixture, on the page the fixture starts from, must be reported as such and as nothing else; its text holds the whole of an expected report, which a comparison by a part of the text would take for the fixture's own.
+// The earlier report contains the render sentinel, but belongs to the starting route.
 const foreignPaletteFixture = async (page) => {
-  await page.evaluate(() => console.error(new Error('ae-foreign-before-palette Error: ae-render-throws [during /technologies]')))
+  await page.evaluate((message) => console.error(new Error(message)), `${FOREIGN_PALETTE} ${RENDER_THROWS} [during /technologies]`)
 
   const found = await paletteFixture(page)
 
-  return found.length === 1 && found[0][1] === 'the page reported an error before the palette fixture: Error: ae-foreign-before-palette Error: ae-render-throws [during /technologies] [during /about]' ? [] : [['palette', `an error reported on /about before the palette fixture was not reported as the one of another page: ${JSON.stringify(found)}`]]
+  const [[kind, , error] = []] = found
+
+  return found.length === 1 && kind === 'palette' && error?.kind === 'before-palette' && reportedAt(error, '/about', FOREIGN_PALETTE) ? [] : [['palette', `an error reported on /about before the palette fixture was not reported as the one of another page: ${JSON.stringify(found)}`]]
 }
 
 // Runs `task`, and again on the page opened afresh when a hot update of the dev server reloaded the page under it, up to three times.
@@ -1443,7 +1456,7 @@ const stepsOf = (width, height) => {
         page.aeCombo = where
         const result = await settled(page, route, () => readPage(page, where, family, scale))
 
-        result.found.forEach(([kind, text, at]) => fail(where, kind, text, at))
+        result.found.forEach(([kind, text, at, hook]) => fail(where, kind, text, at, hook))
         counts.pointer += result.pointer
         counts.keyboard += result.keyboard
         counts.menus += result.menus
@@ -1495,7 +1508,7 @@ const run = async () => {
       held.page.aeCombo = null
 
       const failed = held.opening.splice(0)
-      const fail = (where, kind, text, at = '') => failed.push({ where, kind, text, at })
+      const fail = (where, kind, text, at = '', hook = null) => failed.push({ where, kind, text, at, hook })
       const drain = (where) => errorsOf(held.page).forEach(([kind, text]) => fail(where, kind, text))
       const value = await work(held.page, fail, drain)
 

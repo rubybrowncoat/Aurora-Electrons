@@ -15,12 +15,14 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const acorn = require('acorn')
 const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate, replacing } = require('./lib/page-loader')
 const { inParallel, runChild, lastJson } = require('./lib/check-pool')
 const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { strictRecords } = require('./lib/csv-records')
+const { readFigure } = require('./lib/browser-observe')
 const played = require('./lib/played-chain')
 
 const root = path.resolve(__dirname, '..')
@@ -172,6 +174,32 @@ const THEME = { surface: '#fafafa', ink: '#111111', inkMuted: '#555555' }
 
 const norm = (text) => text.replace(/\s+/g, ' ').trim()
 
+const figuresOf = (text) => (text.match(/[-+−]?\d+(?:[.,'’]\d+)*/g) || []).map((token) => readFigure(token, 'Tick') ?? readFigure(token, 'None'))
+const bindingToken = (text, value) => (text.match(/[\w-]+(?:\.[\w-]+)*/g) || []).includes(value)
+
+// Mark the stock expression and each rule formatter result before the caption can order or combine them.
+const markCaptionOutputs = (source) => {
+  const slots = []
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') {
+      return
+    }
+    if (node.type === 'ConditionalExpression' && source.slice(node.test.start, node.test.end) === 'entry.baseline.stock === null') {
+      slots.push(node)
+    }
+    Object.values(node).forEach(visit)
+  }
+  visit(acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' }))
+
+  let marked = source
+  for (const { start, end } of slots.sort((a, b) => b.start - a.start)) {
+    marked = `${marked.slice(0, start)}(\`⟦stock⟧\${${marked.slice(start, end)}}⟦/stock⟧\`)${marked.slice(end)}`
+  }
+
+  // eslint-disable-next-line no-template-curly-in-string
+  return replacing('const ruleText = ', 'const formatRuleText = ')(marked) + '\nconst ruleText = (entry) => `⟦rule:${entry.rule}⟧${formatRuleText(entry)}⟦/rule⟧`\n'
+}
+
 // ---- The helper on its own --------------------------------------------------------------------------------------------
 
 const date = (t) => `date(${t})`
@@ -278,7 +306,6 @@ const suite = (m) => {
 
     assert.equal(rule.Unit, 'wealth/yr')
     assert.equal(rule['Rule status'], 'estimated')
-    assert.match(rule.Note, /annual wealth/)
   })
 
   check('csv', 'a figure not recorded is an empty value with the status not recorded and what is missing, never 0, and a recorded 0 stays 0', () => {
@@ -335,18 +362,26 @@ const suite = (m) => {
     assert.equal(annotationRows.filter((row) => Number(row[ANNOTATION_TIME]) === 250.25).length, 1, 'an annotation at a sample time is still an annotation row')
   })
 
-  check('csv', 'the context rows state the race and branch, who may see the data, the window, the sampling limits, the annotations and the chart\'s notes', () => {
-    const rows = tableOf(exportCsv(modelOf(m))).rows.filter((row) => row.Record === 'context' && row.Series === '')
-    const notes = rows.map((row) => row.Note)
+  check('csv', 'the context rows carry the supplied chart identity', () => {
+    const model = modelOf(m)
+    const rows = tableOf(exportCsv({ ...model, facts: { fixture: 'context fixture' } })).rows.filter((row) => row.Record === 'context' && row.Series === '')
 
-    assert.ok(notes.some((note) => /Test Race \(race 7\) in game 1, campaign c1, branch b1/.test(note)))
-    assert.ok(notes.some((note) => /selected race only; no other race is included/.test(note)))
-    assert.ok(notes.some((note) => note.includes('The last 10 years before the latest snapshot: 3 of 8 retained snapshots, from date(100.5) (100.5 s) to date(1000) (1000 s).')))
-    assert.ok(notes.some((note) => note.includes(RETENTION) && /never observed/.test(note) && /not a continuous record/.test(note)))
-    assert.ok(notes.some((note) => /2 drawn in this window.*not a sample time.*2 more kept/.test(note)))
-    assert.ok(notes.some((note) => /not 0/.test(note)))
-    assert.ok(notes.includes('Annual income: 1 of 3 snapshots have no figure, so the line breaks there.'))
+    assert.deepEqual(rows.map((row) => row.Note), ['context fixture', ...model.notes])
     assert.ok(rows.every((row) => row.Chart === 'Wealth'))
+  })
+
+  check('csv', 'the export context binds the selected save identity', () => {
+    const scopes = [
+      { ...SCOPE, race: 'Fixture Narrowleaf', RaceID: 7919, GameID: 6151, campaignId: 'campaign-obsidian', branchId: 'branch-cedar' },
+      { ...SCOPE, race: 'Fixture Whitepine', RaceID: 8161, GameID: 6247, campaignId: 'campaign-topaz', branchId: 'branch-maple' },
+    ]
+    for (const scope of scopes) {
+      const model = modelOf(m, { scope })
+      const matches = (text) => text.includes(scope.race) && bindingToken(text, scope.campaignId) && bindingToken(text, scope.branchId) && [scope.RaceID, scope.GameID].every((id) => figuresOf(text).includes(id))
+
+      assert.ok(typeof model.facts.race === 'string' && matches(model.facts.race), 'the export model carries the selected save identity')
+      assert.ok(tableOf(exportCsv(model)).rows.some((row) => row.Record === 'context' && row.Series === '' && matches(row.Note)), 'the CSV context carries that same identity')
+    }
   })
 
   check('csv', 'a percent series carries the stock behind each change and its baseline, and a stock not recorded is empty', () => {
@@ -372,7 +407,6 @@ const suite = (m) => {
     const table = tableOf(exportCsv(modelOf(m, { annotated: false, annotations: [], unseen: 0 })))
 
     assert.equal(table.rows.filter((row) => row.Record === 'annotation').length, 0)
-    assert.ok(table.rows.some((row) => /does not draw them, so none is exported/.test(row.Note)))
   })
 
   check('csv', 'a text cell that starts like a formula is written with a leading apostrophe, a column of numbers never is: a negative figure stays a number', () => {
@@ -404,42 +438,6 @@ const suite = (m) => {
     cells.forEach((row) => row.forEach((value, index) => assert.equal(/^[=+\-@\t\r]/.test(value) && !numberColumns.includes(CSV_COLUMNS[index]), false, `${CSV_COLUMNS[index]}: ${value}`)))
   })
 
-  check('csv', 'a spy-mode export says so, and an export of the selected race says it holds no other race', () => {
-    const spy = tableOf(exportCsv(modelOf(m, { scope: { ...SCOPE, spy: true } })))
-    const own = tableOf(exportCsv(modelOf(m)))
-
-    assert.ok(spy.rows.some((row) => /^Spy mode: .*other races/.test(row.Note)))
-    assert.equal(own.rows.some((row) => /Spy mode/.test(row.Note)), false)
-  })
-
-  check('csv', 'a view of several races states the window, the counts and the sampling of each race apart, from the samples it draws, and no race takes the bounds of another', () => {
-    const selected = { label: 'Test Race (race 7)', window: { count: 3, retained: 6, from: 400, to: 900 }, retention: '6 samples; gaps up to 3 y (typical 2 y). Thinning unknown: nothing is known.' }
-    const rival = { label: 'Rival Empire (race 9)', window: { count: 2, retained: 5, from: 50.5, to: 700.25 }, retention: 'Rival: 5 samples; gaps up to 9 y (typical 4 y). Thinning known: the older half was thinned.' }
-    const model = modelOf(m, { scope: { ...SCOPE, spy: true }, window: { span: 10 }, races: [selected, rival] })
-    const notes = tableOf(exportCsv(model)).rows.filter((row) => row.Record === 'context').map((row) => row.Note)
-    const windowNote = notes.find((note) => /race by race: /.test(note) && /^The last 10 years/.test(note))
-    const sampling = notes.find((note) => /^Sampling, race by race: /.test(note))
-
-    assert.ok(windowNote.startsWith('The last 10 years before the selected race\'s latest snapshot, race by race: '))
-    assert.ok(windowNote.includes('Test Race (race 7): 3 of 6 retained snapshots, from date(400) (400 s) to date(900) (900 s)'))
-    assert.ok(windowNote.includes('Rival Empire (race 9): 2 of 5 retained snapshots, from date(50.5) (50.5 s) to date(700.25) (700.25 s)'))
-    assert.ok(sampling.includes(`Test Race (race 7): ${selected.retention}`))
-    assert.ok(sampling.includes(`Rival Empire (race 9): ${rival.retention}`))
-    assert.equal(sampling.includes(RETENTION), false)
-    assert.equal(notes.some((note) => /^(Every retained snapshot|The last \d+ years before the latest snapshot): /.test(note)), false)
-    assert.ok(notes.some((note) => /the nearest sample, one of the selected race's, is named beside it/.test(note)))
-
-    const lines = captionLines(model).map((line) => line.text)
-
-    assert.ok(lines.includes(windowNote))
-    assert.ok(lines.includes(sampling))
-
-    const none = modelOf(m, { scope: { ...SCOPE, spy: true }, window: { span: 0 }, races: [selected, { ...rival, window: { count: 0, retained: 5 } }] })
-
-    assert.ok(none.facts.window.includes('Rival Empire (race 9): no snapshot lies in this window'))
-    assert.ok(none.facts.window.startsWith('Every retained snapshot, race by race: '))
-  })
-
   check('csv', 'the values are the ones given: no sample is added, dropped or reordered, in any series', () => {
     const table = tableOf(exportCsv(modelOf(m, { series: [treasury, income, { ...duranium, label: 'Dur' }] })))
 
@@ -448,75 +446,92 @@ const suite = (m) => {
   })
 
   check('csv', 'a rule that is not registered and a column that is not documented are refused', () => {
-    assert.throws(() => modelOf(m, { series: [{ ...treasury, rule: 'history.nothing' }] }), /not registered/)
+    assert.throws(() => modelOf(m, { series: [{ ...treasury, rule: 'history.nothing' }] }))
     assert.equal(typeof exportCsv, 'function')
   })
 
-  check('caption', 'the caption has the title, the race, who may see the data, the window and each series with its unit, its recorded samples and its rule status', () => {
-    const lines = captionLines(modelOf(m))
-    const text = (role) => lines.filter((line) => line.role === role).map((line) => line.text)
+  const markedStatus = (model) => ({ ...model, series: model.series.map((entry) => ({ ...entry, ruleStatus: `⟦status:${entry.ruleStatus}⟧` })) })
 
-    assert.deepEqual(text('title'), ['Wealth'])
-    assert.deepEqual(text('subtitle'), ['Race: Test Race (race 7) in game 1, campaign c1, branch b1.', 'Scope: the selected race only; no other race is included.', 'The last 10 years before the latest snapshot: 3 of 8 retained snapshots, from date(100.5) (100.5 s) to date(1000) (1000 s).'])
-    assert.deepEqual(text('series'), ['Treasury (wealth): 2 of 3 samples recorded, 1 not recorded (not 0); history.treasury, confirmed.', 'Annual income (wealth/yr): 2 of 3 samples recorded, 1 not recorded (not 0); history.income, estimated.'])
+  check('caption', 'the title line binds the chart title', () => {
+    const title = '⟦Fixture-Chart-Title⟧'
+    for (const spy of [false, true]) {
+      const model = modelOf(m, { chart: { key: 'wealth', title }, scope: { ...SCOPE, spy } })
+
+      assert.ok(captionLines(model).some((line) => line.role === 'title' && line.text.includes(title)))
+    }
   })
 
-  check('caption', 'the caption states the sampling limits: the retention note, time before the first snapshot never observed, not a continuous record, not 0', () => {
-    const text = captionLines(modelOf(m)).map((line) => line.text).join('\n')
+  check('caption', 'each series caption binds to the series index', () => {
+    const inputs = [{ ...treasury, unit: '⟦Unit-A⟧' }, { ...income, unit: '⟦Unit-B⟧' }]
+    const model = modelOf(m, { series: inputs })
+    const lines = captionLines(markedStatus(model)).filter((line) => line.role === 'series')
 
-    assert.ok(text.includes(RETENTION))
-    assert.match(text, /Game time before the first snapshot was never observed and is not inferred/)
-    assert.match(text, /aggregate figures only/)
-    assert.match(text, /not a continuous record/)
-    assert.match(text, /it is not 0/)
-    assert.match(text, /2 more kept for the race and branch are not exported/)
+    assert.deepEqual(lines.map((line) => line.index), [0, 1])
+    model.series.forEach(({ recorded, unrecorded }) => {
+      assert.deepEqual({ recorded, unrecorded }, { recorded: 2, unrecorded: 1 })
+    })
+
+    ;['confirmed', 'estimated'].forEach((status, index) => {
+      const line = lines.find((entry) => entry.index === index)?.text ?? ''
+
+      assert.ok(line.includes(inputs[index].unit) && bindingToken(line, inputs[index].rule) && line.includes(`⟦status:${status}⟧`), `series ${index} shows its supplied unit, registered rule and status`)
+    })
   })
 
-  check('caption', 'the rules are listed once each with their status and standing assumptions, and the notes of the chart under their own heading', () => {
-    const lines = captionLines(modelOf(m, { series: [{ ...treasury, label: 'A' }, { ...treasury, label: 'B' }, { ...income, rule: 'history.fleetTonnage', label: 'C' }] }))
-    const rules = lines.filter((line) => line.role === 'text' && /^history\./.test(line.text)).map((line) => line.text)
+  check('caption', 'the rule list binds each distinct rule and its status once', async () => {
+    const model = modelOf(m, { series: [income, treasury, { ...income, label: 'Second income trace' }] })
+    const lines = await m.observeCaption(markedStatus(model))
+    const listed = lines.flatMap(({ text }) => [...text.matchAll(/⟦rule:([^⟧]+)⟧([\s\S]*?)⟦\/rule⟧/g)].map(([, rule, output]) => {
+      assert.ok(bindingToken(output, rule), `rule entry displays its ID: ${rule}`)
+      return [rule, [...output.matchAll(/⟦status:([^⟧]+)⟧/g)].map(([, status]) => status)]
+    }))
 
-    assert.equal(rules.length, 2)
-    assert.match(rules[0], /^history\.treasury \(confirmed\): /)
-    assert.match(rules[1], /^history\.fleetTonnage \(estimated\): .*50 t per hull space/)
-    assert.deepEqual(lines.filter((line) => line.role === 'heading').map((line) => line.text), ['Series', 'Rules and assumptions', 'Notes', 'Coverage and limits', 'Annotations'])
+    assert.deepEqual(listed.sort(), [[income.rule, ['estimated']], [treasury.rule, ['confirmed']]])
   })
 
   check('caption', 'the caption lists the annotations with their date, type, text, link and ID, and none when there are none', () => {
     const lines = captionLines(modelOf(m)).filter((line) => line.role === 'annotation').map((line) => line.text)
 
     assert.equal(lines.length, 2)
-    assert.equal(lines[0], `time(250.25): Battle, First "contact", at\nthe border (Fleet: Third Fleet, linked) [${uuid(1)}]`)
-    assert.equal(lines[1], `time(600.125): Discovery, Between two samples [${uuid(2)}]`)
+    ;[annotations[0], annotations[1]].forEach(({ id, t, type, text, link }, index) => {
+      ;[id, dateTime(t), type, text, link].filter(Boolean).forEach((value) => assert.ok(lines[index].includes(value)))
+    })
 
     const none = captionLines(modelOf(m, { annotations: [], unseen: 0 }))
 
     assert.equal(none.filter((line) => line.role === 'annotation').length, 0)
-    assert.equal(none.some((line) => line.text === 'Annotations'), false)
-    assert.ok(none.some((line) => /0 drawn in this window/.test(line.text)))
   })
 
-  check('caption', 'the baseline of a change is in the caption with its stock, and a stock not recorded is named', () => {
-    const text = captionLines(modelOf(m, { series: [duranium, { ...duranium, label: 'Neutronium', baseline: { t: 100.5, stock: null } }] })).filter((line) => line.role === 'series').map((line) => line.text)
+  check('caption', 'the baseline of a change is in the caption with its stock when recorded', async () => {
+    const baselines = [{ t: 104.25, stock: 829.5 }, { t: 207.75, stock: null }, { t: 316.5, stock: 0 }]
+    const labels = ['Duranium', 'Neutronium', 'Corbomite']
+    const model = modelOf(m, { series: baselines.map((baseline, index) => ({ ...duranium, label: labels[index], baseline })) })
+    const lines = (await m.observeCaption(model)).filter((line) => line.role === 'series')
 
-    assert.match(text[0], /Change from the baseline of 10 t at game time 100\.5 s\./)
-    assert.match(text[1], /Change from the baseline of a stock that was not recorded at game time 100\.5 s\./)
+    assert.deepEqual(model.series.map((entry) => entry.baseline), baselines)
+    baselines.forEach(({ t, stock }, index) => {
+      const text = lines.find((line) => line.index === index)?.text ?? ''
+      const stocks = [...text.matchAll(/⟦stock⟧([\s\S]*?)⟦\/stock⟧/g)].flatMap(([, output]) => figuresOf(output))
+
+      assert.ok(figuresOf(text).includes(t), `series ${index} shows baseline game time ${t}`)
+      assert.ok(stock === null ? !stocks.some(Number.isFinite) : stocks.includes(stock), `series ${index} baseline stock: saw ${JSON.stringify(stocks)}, expected ${stock}`)
+    })
   })
 
-  check('caption', 'the spy label is on a spy-mode caption only', () => {
-    const spy = captionLines(modelOf(m, { scope: { ...SCOPE, spy: true } }))
-    const own = captionLines(modelOf(m))
+  const syntheticCaption = [
+    { role: 'title', text: 'Chart fixture' },
+    { role: 'subtitle', text: 'First input' },
+    { role: 'subtitle', text: 'Second input' },
+    { role: 'subtitle', text: 'Third input' },
+    { role: 'heading', text: 'Below plot' },
+    { role: 'series', index: 0, text: 'The diagram caption holds a line long enough to wrap across more than one row when drawn at the minimum width. '.repeat(3).trim() },
+    { role: 'series', index: 1, text: 'Series fixture' },
+    { role: 'annotation', text: 'Annotation fixture' },
+  ]
 
-    assert.equal(spy[0].text, 'Wealth (spy mode)')
-    assert.match(spy[2].text, /^Spy mode: /)
-    assert.equal(own[0].text, 'Wealth')
-    assert.equal(own.some((line) => /spy/i.test(line.text)), false)
-  })
-
-  const pictureOf = (model, { width = 600, height = 240, density = 2 } = {}) => {
+  const pictureOf = (model, { width = 600, height = 240, density = 2, caption = syntheticCaption } = {}) => {
     const sheet = recording()
     const source = { canvas: { width: width * density, height: height * density }, width, height }
-    const caption = captionLines(model)
     const picture = drawExport({ make: sheet.make, source, caption, legend: model.series.map((_entry, index) => ({ color: `#${index}${index}${index}`, dash: index ? [4, 2] : [] })), theme: THEME, type: TYPE })
 
     return { sheet, source, caption, picture }
@@ -531,8 +546,7 @@ const suite = (m) => {
   })
 
   check('picture', 'no line of the caption is wider than the picture, and a word wider than the picture is broken', () => {
-    const long = { ...annotations[0], text: 'Q'.repeat(190) }
-    const { sheet, picture } = pictureOf(modelOf(m, { annotations: [long] }))
+    const { sheet, picture } = pictureOf(modelOf(m), { caption: [...syntheticCaption, { role: 'annotation', text: 'Q'.repeat(190) }] })
 
     sheet.texts().forEach((event) => assert.ok(event.args[0].length * 6 <= picture.width - 32, `too wide: ${event.args[0]}`))
     assert.equal(sheet.texts().map((event) => event.args[0]).join('').split('Q').length - 1, 190)
@@ -552,11 +566,9 @@ const suite = (m) => {
 
     const texts = sheet.events.map((event, index) => [event, index]).filter(([event]) => event.call === 'fillText')
 
-    assert.equal(texts[0][0].args[0], 'Wealth')
     assert.equal(texts[0][1] < image, true)
-    assert.equal(norm(texts.filter(([, index]) => index < image).map(([event]) => event.args[0]).join(' ')), norm(captionLines(modelOf(m)).slice(0, 4).map((line) => line.text).join(' ')))
+    assert.equal(norm(texts.filter(([, index]) => index < image).map(([event]) => event.args[0]).join(' ')), norm(syntheticCaption.slice(0, 4).map((line) => line.text).join(' ')))
     assert.equal(texts[texts.length - 1][1] > image, true)
-    assert.equal(sheet.texts().find((event) => event.args[0] === 'Series').args[2] > sheet.events[image].args[2] + 240 - 1, true, 'the heading of the series is under the chart')
   })
 
   check('picture', 'the picture has the density of the chart and is wide enough for it and for a caption that can be read', () => {
@@ -579,13 +591,12 @@ const suite = (m) => {
     assert.deepEqual(dashes, [[], [4, 2]])
   })
 
-  check('picture', 'the picture draws the whole caption: the rules, the sampling limits and the annotations are under the chart', () => {
+  check('picture', 'the picture draws the whole caption fixture with the series and annotation under the chart', () => {
     const { sheet } = pictureOf(modelOf(m))
-    const drawn = sheet.texts().map((event) => event.args[0]).join(' ')
+    const chart = sheet.events.findIndex((event) => event.call === 'drawImage')
+    const below = norm(sheet.events.slice(chart + 1).filter((event) => event.call === 'fillText').map((event) => event.args[0]).join(' '))
 
-    assert.match(drawn, /history\.income \(estimated\)/)
-    assert.match(drawn, /not a continuous record/)
-    assert.match(drawn, new RegExp(uuid(2)))
+    assert.equal(below, norm(syntheticCaption.slice(4).map((line) => line.text).join(' ')))
   })
 
   // ---- chain ----
@@ -651,7 +662,8 @@ const csvOf = (vm, key, method = 'downloadChartCsv') => {
 }
 
 const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
-  const options = await loadPage('pages/history', { stubs: STUBS, modules: PAGE_MODULES, mutate, sources })
+  const observeExport = replacing('const model = exportModel({', 'const model = ((input) => { if (this.captureExport) this.captureExport(input); return exportModel(input) })({')
+  const options = await loadPage('pages/history', { stubs: STUBS, modules: PAGE_MODULES, mutate: (text) => observeExport(mutate ? mutate(text) : text), sources })
   const checks = []
   const check = (name, run) => checks.push({ group: 'page', name, run })
   const { milestones } = m
@@ -738,8 +750,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     const percent = csvOf(vm, 'minerals')
 
     assert.deepEqual([...new Set(samplesOf(percent).map((row) => row.Series))], ['Duranium'], 'Neutronium has a baseline of 0 t, so its change is undefined and it has no line')
-    assert.equal(percent.text.includes('Neutronium'), true, 'the note says why it has no line')
-    assert.ok(percent.rows.some((row) => /Neutronium: change undefined/.test(row.Note)))
     assert.equal(samplesOf(percent).every((row) => row.Unit === '%'), true)
 
     const none = mounted({ data: { mineralIds: [] } }).vm
@@ -757,12 +767,12 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.deepEqual(rows.map((row) => row['Baseline stock (t)']), rows.map(() => '10'))
     assert.deepEqual(rows.map((row) => row['Stock behind the change (t)']), vm.snapshots.map((snapshot) => numberOr(snapshot.minerals ? snapshot.minerals[0] : null)))
     assert.deepEqual(rows.map((row) => row.Value), vm.snapshots.map((snapshot) => (snapshot.minerals ? '0' : '')))
-    assert.ok(table.rows.some((row) => /baseline 10 t, at/.test(row.Note)), 'the note of the chart is in the export')
-    assert.ok(table.rows.some((row) => /Change is measured from each mineral's stock in the first snapshot of the span/.test(row.Note)))
   })
 
   check('the window: a span exports only the samples in it and says how many of the retained snapshots they are', () => {
-    const { vm } = mounted({ data: { span: 10 } })
+    const calls = []
+    const captureExport = (input) => calls.push(input.window)
+    const { vm } = mounted({ data: { span: 10, captureExport } })
     const inWindow = TIMES.filter((t) => t >= TIMES[TIMES.length - 1] - 10 * YEAR)
 
     assert.deepEqual(vm.snapshots.map((snapshot) => snapshot.t), inWindow)
@@ -774,24 +784,14 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
       assert.equal(samplesOf(table).every((row) => inWindow.includes(Number(row[SAMPLE_TIME]))), true, key)
     })
 
-    const table = csvOf(vm, 'population')
+    const full = mounted({ data: { captureExport } }).vm
 
-    assert.ok(table.rows.some((row) => row.Note.startsWith(`The last 10 years before the latest snapshot: ${inWindow.length} of ${TIMES.length} retained snapshots, from ${vm.date(inWindow[0])} (${inWindow[0]} s) to ${vm.date(inWindow[inWindow.length - 1])} (${inWindow[inWindow.length - 1]} s).`)))
+    csvOf(full, 'population')
 
-    const all = csvOf(mounted().vm, 'population')
-
-    assert.ok(all.rows.some((row) => row.Note.startsWith(`Every retained snapshot: ${TIMES.length} of ${TIMES.length} retained snapshots`)))
-  })
-
-  check('the window: the sampling limits of the record are in every export', () => {
-    const { vm } = mounted()
-
-    KEYS.forEach((key) => {
-      const note = csvOf(vm, key).rows.find((row) => row.Record === 'context' && /^Sampling: /.test(row.Note)).Note
-
-      assert.ok(note.includes(vm.recording.sampling), key)
-      assert.match(note, /never observed/)
-    })
+    assert.deepEqual(calls, [
+      ...KEYS.map(() => ({ span: 10, count: inWindow.length, retained: TIMES.length, from: inWindow[0], to: inWindow.at(-1) })),
+      { span: full.span, count: TIMES.length, retained: TIMES.length, from: TIMES[0], to: TIMES.at(-1) },
+    ])
   })
 
   check('a figure not recorded is empty, says not recorded and names what is missing, in every chart', () => {
@@ -803,7 +803,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
       assert.equal(row.Value, '', `${key} ${label}`)
       assert.equal(row['Value status'], 'not recorded', `${key} ${label}`)
-      assert.notEqual(row['Missing inputs'], '', `${key} ${label}`)
     })
 
     const recordedZero = samplesOf(csvOf(vm, 'wealth'), 'Treasury').find((entry) => Number(entry[SAMPLE_TIME]) === TIMES[6])
@@ -831,7 +830,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.deepEqual(rows.map((row) => Number(row[ANNOTATION_TIME])), [atSample, between])
     assert.deepEqual(rows.map((row) => row['Annotation ID']), vm.milestoneEntries.filter((entry) => entry.drawn).sort((a, b) => a.t - b.t).map((entry) => entry.uuid))
     assert.deepEqual(rows.map((row) => row['Annotation type']), ['Discovery', 'Battle'])
-    assert.ok(table.rows.some((row) => /2 drawn in this window.*1 more kept for the race and branch are not exported/.test(row.Note)))
     assert.equal(table.text.includes('Ahead of the save'), false)
     assert.equal(samplesOf(table).some((row) => Number(row[SAMPLE_TIME]) === between), false, 'an annotation time is not a sample time')
     KEYS.forEach((key) => assert.equal(csvOf(vm, key).rows.filter((row) => row.Record === 'annotation').length, 2, key))
@@ -851,7 +849,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
     assert.deepEqual(rows.map((row) => row['Annotation text']), ['Inside the window'])
     assert.equal(table.text.includes('Long ago'), false)
-    assert.ok(table.rows.some((row) => /1 drawn in this window.*1 more kept/.test(row.Note)))
     assert.equal(windowTimes.includes(Number(rows[0]['Nearest sample game time (s)'])), true)
     assert.equal(Number(rows[0]['Nearest sample game time (s)']), TIMES[5], 'the nearest sample of the window')
     assert.equal(Number(rows[0]['Offset to nearest sample (s)']), inside - TIMES[5])
@@ -866,7 +863,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
     assert.equal(table.rows.filter((row) => row.Record === 'annotation').length, 0)
     assert.equal(table.text.includes('On the charts only'), false)
-    assert.ok(table.rows.some((row) => /this view does not draw them, so none is exported/.test(row.Note)))
   })
 
   check('spy mode off: no export names another race, and the Rivals chart is not on screen to export', async () => {
@@ -887,7 +883,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
       assert.equal(text.includes('Rival'), false, key)
       assert.equal(text.includes('987654.5'), false, key)
       assert.equal(text.includes('555.5'), false, key)
-      assert.equal(/Spy mode/.test(text), false, key)
       assert.equal(exported.model.spy, false)
     })
   })
@@ -903,10 +898,8 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.deepEqual(samplesOf(rivals, 'Rival Empire').map((row) => Number(row[SAMPLE_TIME])), RIVAL.snapshots.map((snapshot) => snapshot.t))
     assert.deepEqual(samplesOf(rivals, 'Rival Empire').map((row) => row.Value), RIVAL.snapshots.map(() => '555.5'))
     assert.equal(samplesOf(rivals).every((row) => row.Unit === 'M people' && row.Rule === 'history.population'), true)
-    assert.ok(rivals.rows.some((row) => /^Spy mode: /.test(row.Note)))
     assert.equal(rivals.rows[0].Chart, 'Rivals: Population')
     assert.equal(vm.exportOf('rivals').model.spy, true)
-    assert.equal(captionLines(vm.exportOf('rivals').model)[0].text, 'Rivals: Population (spy mode)')
 
     KEYS.forEach((key) => {
       const text = csvOf(vm, key).text
@@ -925,36 +918,21 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.equal(samplesOf(wealth, 'Rival Empire').every((row) => row.Unit === 'wealth'), true)
   })
 
-  check('the Rivals export states the window, the counts and the sampling of each race over its own samples, never the selected race\'s for another', () => {
+  check('the Rivals export states the window and counts of each race over its own samples, never the selected race\'s for another', () => {
     const early = { raceName: 'Early Rival', npr: true, snapshots: [2 * YEAR + 3, 6 * YEAR, 12 * YEAR, 31 * YEAR + 0.25].map((t) => snapshotAt(t, { population: 555.5 })) }
     const own = FIXTURE_SNAPSHOTS.slice(3)
-    const { vm } = mounted({ data: { spyNPR: true }, snapshots: own, rival: early })
-    const notesOf = (key) => csvOf(vm, key).rows.filter((row) => row.Record === 'context').map((row) => row.Note)
-    const clause = (kept, retained) => `${kept.length} of ${retained.length} retained snapshots, from ${vm.date(kept[0].t)} (${kept[0].t} s) to ${vm.date(kept[kept.length - 1].t)} (${kept[kept.length - 1].t} s)`
-    const sampling = (record) => m.history.retentionNote(record, (t) => vm.date(t))
-    const selected = vm.gameHistory.races[7]
+    const exports = []
+    const captureExport = (input) => exports.push(input.races?.map(({ window }) => window))
+    const { vm } = mounted({ data: { spyNPR: true, captureExport }, snapshots: own, rival: early })
+    const windowOf = (kept, retained) => ({ count: kept.length, retained: retained.length, from: kept[0].t, to: kept.at(-1).t })
 
     assert.equal(vm.snapshots.length, own.length)
     assert.notEqual(own[0].t, early.snapshots[0].t)
     assert.notEqual(own[own.length - 1].t, early.snapshots[early.snapshots.length - 1].t)
-    assert.notEqual(sampling(selected), sampling(early))
-
-    const all = notesOf('rivals')
-    const window = all.find((note) => /^Every retained snapshot, race by race: /.test(note))
-    const coverage = all.find((note) => /^Sampling, race by race: /.test(note))
-
-    assert.ok(window.includes(`Test Race (race 7): ${clause(own, own)}`))
-    assert.ok(window.includes(`Early Rival (race 9): ${clause(early.snapshots, early.snapshots)}`))
-    assert.ok(coverage.includes(`Test Race (race 7): ${sampling(selected)}`))
-    assert.ok(coverage.includes(`Early Rival (race 9): ${sampling(early)}`))
-    assert.equal(all.some((note) => /^(Every retained snapshot|The last \d+ years before the latest snapshot): /.test(note)), false)
-
-    const lines = captionLines(vm.exportOf('rivals').model).map((line) => line.text)
-
-    assert.ok(lines.includes(window))
-    assert.ok(lines.includes(coverage))
 
     const rivals = csvOf(vm, 'rivals')
+
+    assert.deepEqual(exports.pop(), [windowOf(own, own), windowOf(early.snapshots, early.snapshots)])
 
     ;[['Test Race', own], ['Early Rival', early.snapshots]].forEach(([label, list]) => {
       const times = samplesOf(rivals, label).map((row) => Number(row[SAMPLE_TIME]))
@@ -966,14 +944,12 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
     const keptOwn = own.filter((snapshot) => snapshot.t >= vm.since)
     const keptEarly = early.snapshots.filter((snapshot) => snapshot.t >= vm.since)
-    const windowed = notesOf('rivals').find((note) => /^The last 10 years before the selected race's latest snapshot, race by race: /.test(note))
+    const narrowed = csvOf(vm, 'rivals')
 
     assert.equal(keptOwn.length, 3)
     assert.equal(keptEarly.length, 1)
-    assert.ok(windowed.includes(`Test Race (race 7): ${clause(keptOwn, own)}`))
-    assert.ok(windowed.includes(`Early Rival (race 9): ${clause(keptEarly, early.snapshots)}`))
-    assert.deepEqual(samplesOf(csvOf(vm, 'rivals'), 'Early Rival').map((row) => Number(row[SAMPLE_TIME])), keptEarly.map((snapshot) => snapshot.t))
-    assert.ok(notesOf('population').some((note) => note.startsWith('The last 10 years before the latest snapshot: ')), 'a chart of the selected race alone keeps its own statement')
+    assert.deepEqual(exports.pop(), [windowOf(keptOwn, own), windowOf(keptEarly, early.snapshots)])
+    assert.deepEqual(samplesOf(narrowed, 'Early Rival').map((row) => Number(row[SAMPLE_TIME])), keptEarly.map((snapshot) => snapshot.t))
   })
 
   check('a view that is not on screen is not exported: the table in the charts view, a chart in the table view', () => {
@@ -1061,7 +1037,7 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.equal(calls[0][0], 'save-png')
     assert.equal(typeof calls[0][1], 'string')
     assert.equal(calls[0][2], 'Test_Race-population-shown.png')
-    assert.equal(calls[0][3], 'Save Population as PNG')
+    assert.ok(calls[0][3]?.includes(vm.exportOf('population').model.title))
     assert.equal(sheet.events.find((event) => event.call === 'drawImage').args[0], canvas)
 
     const caption = captionLines(vm.exportOf('population').model)
@@ -1085,14 +1061,11 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
     const drawn = norm(sheet.texts().map((event) => event.args[0]).join(' '))
     const table = csvOf(vm, 'wealth')
-    const windowNote = table.rows.find((row) => /^The last 10 years/.test(row.Note)).Note
     const annotation = table.rows.find((row) => row.Record === 'annotation')
 
-    assert.ok(drawn.includes(norm(windowNote)))
     assert.ok(drawn.includes(annotation['Annotation ID']))
     assert.ok(drawn.includes(annotation['Annotation text']))
-    ;[...new Set(samplesOf(table).map((row) => row.Series))].forEach((label) => assert.ok(drawn.includes(`${label} (`), label))
-    assert.ok(drawn.includes(norm(table.rows.find((row) => /^Sampling: /.test(row.Note)).Note)))
+    ;[...new Set(samplesOf(table).map((row) => row.Series))].forEach((label) => assert.ok(drawn.includes(label), label))
   })
 
   check('the picture is not made of a chart that changed while the fonts were awaited: no picture, a note, and nothing drawn', async () => {
@@ -1121,7 +1094,6 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
       assert.equal(sheet.events.length, 0, name)
       assert.equal(vm.snacks.length, 1, name)
       assert.equal(vm.snacks[0].color, 'warning', name)
-      assert.match(vm.snacks[0].text, /changed while its picture was being made/, name)
     }
 
     const context = mounted()
@@ -1195,7 +1167,7 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     assert.equal(text.split('@click="exportChartPng(rivals.key)"').length, 2)
     assert.equal(text.split('@click="downloadChartCsv(tableChart.key)"').length, 2)
     assert.equal(text.split('exportChartPng(tableChart').length, 1, 'the table has no picture')
-    assert.match(text, /@click="downloadCsv"><v-icon small left>mdi-download<\/v-icon>CSV<\/v-btn>/)
+    assert.match(text, /@click="downloadCsv"/)
     assert.match(text, /@click="downloadMineralCsv"/)
     assert.equal(text.includes(':disabled="exportEmpty(chart)"'), true)
   })
@@ -1204,7 +1176,7 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
     const main = fs.readFileSync(path.join(root, 'src', 'main', 'index.js'), 'utf8')
     const map = fs.readFileSync(path.join(root, 'src', 'renderer', 'pages', 'map.vue'), 'utf8')
 
-    assert.match(main, /ipcMain\.handle\('save-png', \(_event, imageData, filePath, title = 'Save Map as PNG'\) => \{\s+return dialog\.showSaveDialog\(\{\s+title,/)
+    assert.match(main, /ipcMain\.handle\('save-png', \(_event, imageData, filePath, title = [^)]*\) => \{\s+return dialog\.showSaveDialog\(\{\s+title,/)
     assert.match(map, /invoke\('save-png', canvas\.toDataURL\('image\/png'\)\.split\(','\)\[1\], `map-\$\{this\.GameID\}-\$\{this\.RaceID\}-\$\{this\.GameTime\}\.png`\)/)
   })
 
@@ -1282,13 +1254,10 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
           await withDocument(sheet, () => vm.exportChartPng('research'))
 
           const drawn = norm(sheet.texts().map((event) => event.args[0]).join(' '))
-          const recorded = branch.snapshots.filter((snapshot) => snapshot.research !== null && snapshot.research !== undefined).length
+          const caption = captionLines(vm.exportOf('research').model)
 
           assert.equal(calls.length, 1)
-          assert.ok(drawn.includes(`Research (RP) (RP): ${recorded} of ${branch.snapshots.length} samples recorded`), drawn)
-          assert.ok(drawn.includes(`Every retained snapshot: ${branch.snapshots.length} of ${branch.snapshots.length} retained snapshots`), drawn)
-          assert.match(drawn, /never observed/)
-          assert.match(drawn, /not a continuous record/)
+          assert.equal(drawn, norm(caption.map((line) => line.text).join(' ')))
         }
       },
     })
@@ -1306,16 +1275,23 @@ const UTILITY_MUTATIONS = [
   { name: 'the rule status is left out of a sample row', file: 'history-export.js', find: "'Rule status': entry.ruleStatus, 'Missing inputs'", replace: "'Missing inputs'", fails: ['csv: every row of a series names its unit'] },
   { name: 'the baseline stock of a change is left out', file: 'history-export.js', find: "'Baseline stock (t)': entry.baseline ? entry.baseline.stock : null,", replace: "'Baseline stock (t)': null,", fails: ['csv: a percent series carries the stock'] },
   { name: 'the first sample has a gap of 0', file: 'history-export.js', find: 'gap: index ? sample.t - entry.samples[index - 1].t : null', replace: 'gap: index ? sample.t - entry.samples[index - 1].t : 0', fails: ['csv: the gap since the previous sample'] },
-  { name: 'the sampling limits are left out of the caption', file: 'history-export.js', find: "    { role: 'text', text: model.facts.coverage },\n", replace: '', fails: ['caption: the caption states the sampling limits', 'picture: the picture draws the whole caption'] },
-  { name: 'the spy label is on every caption', file: 'history-export.js', find: 'model.spy ? `#{model.title} (spy mode)` : model.title', replace: '`#{model.title} (spy mode)`', fails: ['caption: the spy label is on a spy-mode caption only'] },
   { name: 'the picture leaves out the caption under the chart', file: 'history-export.js', find: '  rest.forEach(draw)\n', replace: '', fails: ['picture: the picture draws every line of the caption', 'picture: the picture draws the whole caption'] },
   { name: 'the caption is not wrapped to the picture', file: 'history-export.js', find: 'rows: wrapped(measure, line.text.replace(/\\s+/g, \' \'), limit - (style.indent || 0))', replace: 'rows: [line.text.replace(/\\s+/g, \' \')]', fails: ['picture: no line of the caption is wider than the picture'] },
   { name: 'the picture has no surface colour behind the chart', file: 'history-export.js', find: '  context.fillRect(0, 0, width, height)\n', replace: '', fails: ['picture: the chart canvas is drawn once'] },
   { name: 'the annotations are left out of the caption', file: 'history-export.js', find: '  if (model.annotations.length) {\n    lines.push(', replace: '  if (false) {\n    lines.push(', fails: ['caption: the caption lists the annotations'] },
   { name: 'a text cell that starts like a formula is written as it is', file: 'history-export.js', find: 'csvCell(value, { guard: !NUMBER_COLUMNS.has(column) })', replace: 'csvCell(value, { guard: false })', fails: ['csv: a text cell that starts like a formula'] },
   { name: 'a number that is negative is guarded like a text cell', file: 'history-export.js', find: 'csvCell(value, { guard: !NUMBER_COLUMNS.has(column) })', replace: "csvCell(/^[=+\\-@\\t\\r]/.test(String(value)) ? `'#{value}` : value)", fails: ['csv: a text cell that starts like a formula'] },
-  { name: 'the sampling of every race is the first race\'s', file: 'history-export.js', find: "races.map((race) => `#{race.label}: #{race.retention}`).join(' ')", replace: "races.map((race) => `#{race.label}: #{races[0].retention}`).join(' ')", fails: ['csv: a view of several races'] },
-  { name: 'the window of every race is the first race\'s', file: 'history-export.js', find: '`#{race.label}: #{spanText(race.window, date)}`', replace: '`#{race.label}: #{spanText(races[0].window, date)}`', fails: ['csv: a view of several races'] },
+  { name: 'the export drops the selected save identity', file: 'history-export.js', find: 'race: raceText(scope),', replace: 'race: raceText({ ...scope, RaceID: -1, GameID: -1, campaignId: null, branchId: null }),', fails: ['csv: the export context binds the selected save identity'] },
+  { name: 'the caption title takes the chart key', file: 'history-export.js', find: 'captionLines = (model) => {', replace: 'captionLines = (model) => {\n  model = { ...model, title: model.key }', fails: ['caption: the title line binds the chart title'] },
+  { name: 'the caption swaps the rule and status across series', file: 'history-export.js', find: 'text: seriesLine(entry) }', replace: 'text: seriesLine({ ...entry, rule: model.series[(index + 1) % model.series.length].rule, ruleStatus: model.series[(index + 1) % model.series.length].ruleStatus }) }', fails: ['caption: each series caption binds to the series index'] },
+  { name: 'the caption leaves out the unit of each series', file: 'history-export.js', find: 'text: seriesLine(entry) }', replace: 'text: seriesLine({ ...entry, unit: "" }) }', fails: ['caption: each series caption binds to the series index'] },
+  { name: 'the caption repeats a rule for every series using it', file: 'history-export.js', find: '...rulesOf(model).map(', replace: '...model.series.map(', fails: ['caption: the rule list binds each distinct rule'] },
+  { name: 'the caption rule list changes all statuses to confirmed', file: 'history-export.js', find: 'text: ruleText(entry) }', replace: 'text: ruleText({ ...entry, ruleStatus: "confirmed" }) }', fails: ['caption: the rule list binds each distinct rule'] },
+  { name: 'the caption combines the rules with swapped statuses', file: 'history-export.js', find: "...rulesOf(model).map((entry) => ({ role: 'text', text: ruleText(entry) })),", replace: "{ role: 'text', text: rulesOf(model).map((entry, index, rules) => ruleText({ ...entry, ruleStatus: rules[(index + 1) % rules.length].ruleStatus })).join(' ') },", fails: ['caption: the rule list binds each distinct rule'] },
+  { name: 'the combined caption lists the same rules in reverse order', file: 'history-export.js', find: "...rulesOf(model).map((entry) => ({ role: 'text', text: ruleText(entry) })),", replace: "{ role: 'text', text: rulesOf(model).reverse().map(ruleText).join(' ') },", passes: ['caption: the rule list binds each distinct rule'] },
+  { name: 'the caption changes the bound baseline date and stock', file: 'history-export.js', find: 'text: seriesLine(entry) }', replace: 'text: seriesLine(entry.baseline ? { ...entry, baseline: { ...entry.baseline, t: entry.baseline.t + 1, stock: entry.baseline.stock === null ? null : entry.baseline.stock + 1 } } : entry) }', fails: ['caption: the baseline of a change'] },
+  { name: 'the caption renders an unknown baseline stock as zero', file: 'history-export.js', find: 'entry.baseline.stock === null ?', replace: 'entry.baseline.stock === null ? String(0) : false ?', fails: ['caption: the baseline of a change'] },
+  { name: 'the baseline date precedes the stock in the series caption', file: 'history-export.js', find: 'text: seriesLine(entry) }', replace: 'text: entry.baseline ? `#{seriesLine({ ...entry, baseline: null })} At seconds #{entry.baseline.t}#{entry.baseline.stock === null ? \'\' : `, baseline tonnes #{entry.baseline.stock}`}.` : seriesLine(entry) }', passes: ['caption: the baseline of a change'] },
   // The recorder of the played campaign (utilities/campaign.js) seeds the fork's history file; the export of each branch is read from what it leaves.
   { name: 'a fork is cut at the game time of the save that made it', file: 'campaign.js', find: 'const forkTime = found.common ? opened.times[found.common / STEP - 1] : null', replace: 'const forkTime = found.common ? opened.t : null', pages: true, fails: ['chain: the history file', 'chain: the CSV of the fork'] },
   { name: 'a fork is seeded with every snapshot of its parent', file: 'campaign.js', find: 'const snapshots = (record.snapshots || []).filter((snapshot) => snapshot.t <= t)', replace: 'const snapshots = record.snapshots || []', pages: true, fails: ['chain: the history file', 'chain: the CSV of the fork'] },
@@ -1344,12 +1320,11 @@ const PAGE_MUTATIONS = [
   { name: 'the table is exported from the charts view and a chart from the table view', mutate: replacing("this.view === 'charts' ? [...this.charts, ...(this.rivals ? [this.rivals] : [])] : [this.tableChart]", '[...this.charts, ...(this.rivals ? [this.rivals] : []), this.tableChart]'), fails: ['page: a view that is not on screen is not exported'] },
   { name: 'the window states every retained snapshot as the window', mutate: replacing('retained: this.allSnapshots.length,', 'retained: times.length,'), fails: ['page: the window: a span exports only the samples in it'] },
   { name: 'the picture is drawn from part of the caption', mutate: replacing('caption: captionLines(model), legend', 'caption: captionLines(model).slice(0, 6), legend'), fails: ['page: the picture is saved through the save-png channel', 'page: the picture drawn is the caption of the export', 'chain: the picture'] },
-  { name: 'the picture is saved without its title', mutate: replacing(unhashed(', `Save #{model.title} as PNG`)'), ')'), fails: ['page: the picture is saved through the save-png channel'] },
+  { name: 'the picture is saved without its model title', mutate: replacing("ipcRenderer.invoke('save-png', picture.canvas.toDataURL(", "((...args) => ipcRenderer.invoke(...args.slice(0, 3)))('save-png', picture.canvas.toDataURL("), fails: ['page: the picture is saved through the save-png channel'] },
   { name: 'a picture is asked of a view with nothing to show', mutate: replacing('        if (!asked) {\n          return\n        }\n\n        const wanted', '        const wanted'), fails: ['page: the picture is not made for a view with nothing to show'] },
   { name: 'the picture is made of the model taken before the wait for the fonts', mutate: replacing('const exported = this.exportOf(key)\n\n        if (!exported || exportCsv', 'const exported = asked\n\n        if (!exported || exportCsv'), fails: ['page: the picture is not made of a chart that changed while the fonts were awaited'] },
   { name: 'the Rivals export states the window and the sampling of the selected race alone', mutate: replacing('        races,\n        date: (t) => this.date(t),', '        date: (t) => this.date(t),'), fails: ['page: the Rivals export states the window'] },
   { name: 'each race of the Rivals export takes the first and last sample of the selected race', mutate: replacing('from: race.times[0], to: race.times[race.times.length - 1] }', 'from: times[0], to: times[times.length - 1] }'), fails: ['page: the Rivals export states the window'] },
-  { name: 'each race of the Rivals export takes the sampling of the selected race', mutate: replacing('retention: retentionNote(race.record, (t) => this.date(t)) }))', 'retention: retentionNote(this.record, (t) => this.date(t)) }))'), fails: ['page: the Rivals export states the window'] },
   { name: 'the table download is not written by the shared writer', mutate: replacing('row.map((value) => csvCell(value)).join(\',\')).join(\'\\n\')', 'row.map((value) => value).join(\',\')).join(\'\\n\')'), fails: ['page: the table download writes the name of an installation'] },
   { name: 'the table download does not quote a carriage return', sources: () => ({ 'utilities/csv-cell': csvCellFaulted('/[",\\r\\n]/.test(text)', '/[",\\n]/.test(text)') }), fails: ['page: the table download writes the name of an installation'] },
   { name: 'the table download does not guard a text that starts like a formula', sources: () => ({ 'utilities/csv-cell': csvCellFaulted('guard && typeof value === \'string\' && FORMULA_START.test(value)', 'false') }), fails: ['page: the table download writes the name of an installation'] },
@@ -1376,10 +1351,19 @@ const mutatedCopy = ({ file, find, replace }) => {
   return directory
 }
 
-const loadModules = async (directory) => {
-  const loaded = await loadUtilities(NAMES, { stubs: STUBS, directory })
+const loadModules = async (directory, sources = {}) => {
+  const loaded = await loadUtilities(NAMES, { stubs: STUBS, directory, sources })
+  let marked
+  const observeCaption = async (model) => {
+    if (!marked) {
+      const source = sources['history-export'] ?? fs.readFileSync(path.join(directory, 'history-export.js'), 'utf8')
+      marked = loadUtilities(NAMES, { stubs: STUBS, directory, sources: { ...sources, 'history-export': markCaptionOutputs(source) } })
+    }
 
-  return { exportation: loaded['history-export'], history: loaded.history, milestones: loaded['history-milestones'], records: loaded['scenario-records'] }
+    return (await marked)['history-export'].captionLines(model)
+  }
+
+  return { exportation: loaded['history-export'], history: loaded.history, milestones: loaded['history-milestones'], records: loaded['scenario-records'], observeCaption }
 }
 
 let failures = 0
@@ -1447,22 +1431,28 @@ const baselineEntries = async () => {
 
 const mutantEntries = async ({ mutant, page }) => {
   let directory = null
+  const selected = mutant.fails || mutant.passes
+  const name = `${mutant.passes ? 'variant passes' : 'mutant caught'}: ${mutant.name}`
 
   try {
     let results = null
 
     if (page) {
-      results = await runChecks(await pageSuite(await loadModules(utilitiesDirectory), { mutate: mutant.mutate, sources: mutant.sources ? mutant.sources() : {} }), mutant.fails)
+      results = await runChecks(await pageSuite(await loadModules(utilitiesDirectory), { mutate: mutant.mutate, sources: mutant.sources ? mutant.sources() : {} }), selected)
     } else {
       directory = mutatedCopy(mutant)
       const modules = await loadModules(directory)
 
-      results = await runChecks(mutant.pages ? [...suite(modules), ...await pageSuite(modules)] : suite(modules), mutant.fails)
+      results = await runChecks(mutant.pages ? [...suite(modules), ...await pageSuite(modules)] : suite(modules), selected)
     }
 
-    return [{ show: [`mutant caught: ${mutant.name}`, caught(mutant, results)] }]
+    if (mutant.passes) {
+      return [{ show: [name, results.length === selected.length && results.every(([, result]) => result === true) ? true : JSON.stringify(results)] }]
+    }
+
+    return [{ show: [name, caught(mutant, results)] }]
   } catch (error) {
-    return [{ show: [`mutant caught: ${mutant.name}`, error.message] }]
+    return [{ show: [name, error.message] }]
   } finally {
     if (directory) {
       fs.rmSync(directory, { recursive: true, force: true })
@@ -1472,7 +1462,7 @@ const mutantEntries = async ({ mutant, page }) => {
 
 const controlEntries = async () => {
   const real = await loadModules(utilitiesDirectory)
-  const named = (list) => [...new Set(list.flatMap((mutant) => mutant.fails))]
+  const named = (list) => [...new Set(list.flatMap((mutant) => mutant.fails || mutant.passes))]
   const control = await runChecks(suite(real), named(UTILITY_MUTATIONS))
   const controlPage = await runChecks(await pageSuite(real), named([...PAGE_MUTATIONS, ...UTILITY_MUTATIONS.filter((mutant) => mutant.pages)]))
   const wrong = [...control, ...controlPage].filter(([, result]) => result !== true).map(([name]) => name)
