@@ -181,7 +181,7 @@
           </v-simple-table>
         </v-card>
 
-        <v-card ref="classPanel" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them." elevation="1" data-class-panel>
+        <v-card ref="classPanel" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them, and its ships in service." elevation="1" data-class-panel>
           <div class="panel-head">
             <span>{{ activeClass ? activeClass.label : 'Class' }}<provenance-mark rule="designedTech.classMarks" /></span>
             <span v-if="activeClass" class="text--secondary body-2">{{ count(activeClass.Ships) }} ships in service<provenance-mark rule="designedTech.shipCount" /></span>
@@ -203,6 +203,7 @@
             <template v-if="activeClass && classReady">
               <class-components v-guide-anchor="'designed-tech.class.components'" class="mt-3" :groups="classTree" />
               <class-summary v-guide-anchor="'designed-tech.class.summary'" class="mt-4" :class-id="activeClass.ShipClassID" />
+              <class-ships v-guide-anchor="'designed-tech.class.ships'" class="mt-4" :ships="classShipRows" />
             </template>
             <div v-else-if="!activeClass" class="body-2 text--secondary mt-3">{{ shipClasses.length ? 'Pick a class to list its components.' : 'The race has no class.' }}</div>
           </div>
@@ -222,6 +223,7 @@ import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
 import ClassComponents from '../components/designed-tech/ClassComponents.vue'
+import ClassShips from '../components/designed-tech/ClassShips.vue'
 import ClassSummary from '../components/designed-tech/ClassSummary.vue'
 import DesignMarks from '../components/designed-tech/DesignMarks.vue'
 import LoadState from '../components/page/LoadState.vue'
@@ -239,7 +241,7 @@ import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
-import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, obsoleteResult, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
+import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classShip, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, obsoleteResult, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
@@ -256,9 +258,10 @@ const INPUT_LABELS = {
   shipClasses: 'the classes of the race',
   crewDesignTechs: 'the race\'s crew quarters technology',
   classLines: 'the components of the class',
+  classShips: 'the ships of the class',
 }
 // The reads of the class panel: the page never waits for them, and the panel shows their state itself.
-const CLASS_INPUTS = ['shipClasses', 'crewDesignTechs', 'classLines']
+const CLASS_INPUTS = ['shipClasses', 'crewDesignTechs', 'classLines', 'classShips']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !CLASS_INPUTS.includes(key))
 
 const PAGE_SIZES = [15, 30, -1]
@@ -287,7 +290,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 
 export default {
   name: 'DesignedTechPage',
-  components: { ClassComponents, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -384,6 +387,15 @@ export default {
     // The class's components, grouped and marked as the class design lists them.
     classTree() {
       return this.activeClass ? classComponentTree(this.classLines, { classFactor: this.activeClass.CrewDesignEfficiency == null ? null : Number(this.activeClass.CrewDesignEfficiency), raceFactor: this.raceCrewFactor }) : []
+    },
+
+    // The ships of the class as the panel lists them, each with the Galaxy Map link of its fleet's system.
+    classShipRows() {
+      return this.classShips.map((row) => {
+        const ship = classShip(row)
+
+        return { ...ship, name: ship.display.text, hullNumber: ship.HullNumber, mapLink: ship.SystemID > 0 ? linkTo.map(ship.SystemID) : null }
+      })
     },
 
     allItems() {
@@ -926,6 +938,19 @@ export default {
         return await loadFormulaVersion(this.database)
       }),
       default: null,
+    },
+    // The ships of the picked class still in service, with what their displayed name takes (hull abbreviation, hull number, the race's and the class's hull number settings, a shipping line), their fleet and its system, whether they are docked, and their assigned mothership with what its name takes and its fleet. A ship's links resolve within its game, as the game resolves them on load.
+    classShips: {
+      get: tracked('classShips', async function () {
+        if (!this.database || !this.GameID || !this.RaceID || !Number.isInteger(this.selectedClassId)) {
+          return []
+        }
+
+        const [items] = await this.database.query(`select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.HullNumber, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_ShipClass.Size as ClassSize, FCT_ShipClass.ClassName, FCT_ShipClass.ClassHullNumbers, FCT_HullDescription.HullAbbr, FCT_Race.chkUseHullNumbers as UseHullNumbers, (FCT_ShippingLines.ShippingLineID is not null) as ShippingLine, (Mothership.ShipID is not null) as Docked, Assigned.ShipID as AssignedID, Assigned.ShipName as AssignedName, Assigned.HullNumber as AssignedHullNumber, AssignedClass.ClassHullNumbers as AssignedClassHullNumbers, AssignedHull.HullAbbr as AssignedHullAbbr, AssignedRace.chkUseHullNumbers as AssignedUseHullNumbers, (AssignedLine.ShippingLineID is not null) as AssignedShippingLine, AssignedFleet.FleetName as AssignedFleetName from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID left join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID and FCT_Race.GameID = FCT_Ship.GameID left join FCT_ShippingLines on FCT_ShippingLines.ShippingLineID = FCT_Ship.ShippingLineID and FCT_ShippingLines.GameID = FCT_Ship.GameID left join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID and FCT_Fleet.GameID = FCT_Ship.GameID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Ship as Mothership on Mothership.ShipID = FCT_Ship.MothershipID and Mothership.GameID = FCT_Ship.GameID left join FCT_Ship as Assigned on Assigned.ShipID = FCT_Ship.AssignedMSID and Assigned.GameID = FCT_Ship.GameID left join FCT_ShipClass as AssignedClass on AssignedClass.ShipClassID = Assigned.ShipClassID left join FCT_HullDescription as AssignedHull on AssignedHull.HullDescriptionID = AssignedClass.HullDescriptionID left join FCT_Race as AssignedRace on AssignedRace.RaceID = Assigned.RaceID and AssignedRace.GameID = Assigned.GameID left join FCT_ShippingLines as AssignedLine on AssignedLine.ShippingLineID = Assigned.ShippingLineID and AssignedLine.GameID = Assigned.GameID left join FCT_Fleet as AssignedFleet on AssignedFleet.FleetID = Assigned.FleetID and AssignedFleet.GameID = Assigned.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShipClassID = ${this.selectedClassId} and FCT_Ship.Destroyed = 0`)
+
+        return Object.freeze(items)
+      }),
+      default: [],
     },
   },
 }

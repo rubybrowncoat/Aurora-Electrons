@@ -88,6 +88,24 @@ registerRule({
 })
 
 registerRule({
+  id: 'designedTech.shipName',
+  versions: DESIGNED_VERSIONS,
+  units: 'ships',
+  verification: 'confirmed',
+  structure: ['FCT_Ship.ShipName, HullNumber, ShippingLineID', 'FCT_ShipClass.ClassHullNumbers, HullDescriptionID', 'FCT_HullDescription.HullAbbr', 'FCT_Race.chkUseHullNumbers', 'FCT_ShippingLines.ShippingLineID'],
+  note: 'A ship\'s name as the game displays it: the hull abbreviation, a dash, the stored hull number written with two digits at least, and the name, where the race uses hull numbers, the class numbers its hulls and the ship belongs to no shipping line; otherwise the abbreviation and the name. A hull number the save does not hold is unknown, never 0.',
+})
+
+registerRule({
+  id: 'designedTech.selection',
+  versions: DESIGNED_VERSIONS,
+  units: 'ships',
+  verification: 'confirmed',
+  structure: ['FCT_Ship.ShipClassID, MothershipID, AssignedMSID, FleetID', 'FCT_ShipClass.Size, ClassName, HullDescriptionID', 'FCT_HullDescription.HullAbbr', 'FCT_Fleet.FleetName'],
+  note: 'The line the game shows under a selection of ships: per class, the ships selected, the hull abbreviation and the class name, the classes in the order the ships fall when sorted by class size, largest first; then the assigned mothership and its fleet, where every selected ship that is not docked has one and it is the same ship. Docked ships take no part in that test.',
+})
+
+registerRule({
   id: 'designedTech.shipCount',
   versions: DESIGNED_VERSIONS,
   units: 'ships',
@@ -1107,4 +1125,81 @@ export const classComponentTree = (lines, context) => {
 
     return { ...group, lines: sorted, marked: sorted.some((line) => line.marks.some((mark) => !mark.unknown)) }
   })
+}
+
+// ---- The ships of a class: their names as the game displays them and the line a selection of them makes ---------------------------
+
+const SHIP_NAME = 'designedTech.shipName'
+
+// A stored hull number as the game writes it, two digits at least; null where the save holds none.
+export const hullNumberText = (value) => {
+  if (!isKnownNumber(value)) {
+    return null
+  }
+
+  const number = Number(value)
+
+  return number >= 10 ? String(number) : `0${number}`
+}
+
+// The stored hull number as a result: unavailable where the save holds none.
+export const hullNumberResult = (value) => (isKnownNumber(value) ? ofRule({ rule: SHIP_NAME, value: Number(value) }) : unavailable({ rule: SHIP_NAME, missing: ['the hull number'] }))
+
+// Whether the game numbers a ship's name: never for a ship of a shipping line, nor where the race's setting is not 1 or the class numbers no hulls (0); otherwise it does. Null where a setting it hangs on is not stored.
+const numberedName = ({ UseHullNumbers, ClassHullNumbers, ShippingLine }) => {
+  if (ShippingLine) {
+    return false
+  } else if (isKnownNumber(UseHullNumbers) && Number(UseHullNumbers) !== 1) {
+    return false
+  } else if (isKnownNumber(ClassHullNumbers) && Number(ClassHullNumbers) === 0) {
+    return false
+  }
+
+  return isKnownNumber(UseHullNumbers) && isKnownNumber(ClassHullNumbers) ? true : null
+}
+
+// A ship's name as the game displays it: `{abbreviation}-{hull number} {name}` where the game numbers it, `{abbreviation} {name}` where it does not. `ship` is { HullAbbr, ShipName, HullNumber, UseHullNumbers, ClassHullNumbers, ShippingLine }. `result` is unavailable, naming what is missing, where the abbreviation, the hull number the name needs or a setting it hangs on is not stored: the text then writes the missing number as a dash, and the plain form where the settings are not known.
+export const shipDisplayName = (ship) => {
+  const abbreviation = ship.HullAbbr == null ? UNKNOWN_TEXT : ship.HullAbbr
+  const name = ship.ShipName == null ? UNKNOWN_TEXT : ship.ShipName
+  const numbered = numberedName(ship)
+  const hull = hullNumberText(ship.HullNumber)
+  const missing = [...(ship.HullAbbr == null ? ['the hull abbreviation'] : []), ...(numbered === null ? ['the hull number settings of the race and the class'] : []), ...(numbered && hull === null ? ['the hull number'] : [])]
+  const text = numbered ? `${abbreviation}-${hull === null ? UNKNOWN_TEXT : hull} ${name}` : `${abbreviation} ${name}`
+
+  return { text, numbered, result: missing.length ? unavailable({ rule: SHIP_NAME, missing }) : ofRule({ rule: SHIP_NAME, value: text }) }
+}
+
+// A ship of a class as the class panel lists it, from its read row: its display name, its stored hull number, whether it is docked, and its assigned mothership ({ id, name, fleetName }) or null.
+export const classShip = (row) => ({
+  ...row,
+  display: shipDisplayName(row),
+  hull: hullNumberResult(row.HullNumber),
+  Docked: Boolean(row.Docked),
+  Assigned: row.AssignedID == null ? null : { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName },
+})
+
+// The line the game shows under a selection of ships, or null for none. Each ship is { ShipClassID, ClassSize, HullAbbr, ClassName, Docked, Assigned }. The ships are sorted by class size, largest first (ships of one size keep the selection order; a size not stored goes last), and the classes taken in the order they then appear, each `{count}x {abbreviation} {class name}`; the assigned mothership follows where the selected ships that are not docked are at least one, each has one, and it is the same ship. `text` is the line as the game writes it.
+export const selectionSummary = (ships) => {
+  if (!ships.length) {
+    return null
+  }
+
+  const size = (ship) => (isKnownNumber(ship.ClassSize) ? Number(ship.ClassSize) : -Infinity)
+  const sorted = [...ships].sort((a, b) => (size(a) === size(b) ? 0 : size(b) > size(a) ? 1 : -1))
+  const groups = new Map()
+
+  sorted.forEach((ship) => {
+    const group = groups.get(ship.ShipClassID) || { classId: ship.ShipClassID, count: 0, abbreviation: ship.HullAbbr == null ? UNKNOWN_TEXT : ship.HullAbbr, className: ship.ClassName == null ? UNKNOWN_TEXT : ship.ClassName }
+
+    group.count += 1
+    groups.set(ship.ShipClassID, group)
+  })
+
+  const free = sorted.filter((ship) => !ship.Docked)
+  const assigned = free.filter((ship) => ship.Assigned)
+  const mothership = free.length > 0 && assigned.length === free.length && new Set(assigned.map((ship) => ship.Assigned.id)).size === 1 ? assigned[0].Assigned : null
+  const list = [...groups.values()]
+
+  return { groups: list, mothership, text: `${list.map((group) => `${group.count}x ${group.abbreviation} ${group.className}   `).join('')}${mothership ? `   Assigned Mothership: ${mothership.name} (${mothership.fleetName})   ` : ''}` }
 }
