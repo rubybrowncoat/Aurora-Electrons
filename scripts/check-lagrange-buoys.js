@@ -4,7 +4,7 @@
   node scripts/check-lagrange-buoys.js [--no-mutations]
 
   - lagrange-buoys: the Buoy column of /lagrange names, for each charted jump point, buoy where SQL counts a covering salvo and none where it counts none, never unknown, and the two never share their words;
-  - lagrange-risk: the Buoys in other races' territory panel lists the buoys SQL lists, each with its system, the controlling race under the race's own name, the race's own stance toward it and the fire condition as the rule's words, and no verdict, and is not drawn where there are none;
+  - lagrange-risk: the Buoys in other races' territory panel lists the buoys SQL lists, each with its system, the controlling race under the race's own name, the race's own stance toward it and no Fire column, and is not drawn where there are none;
   - lagrange-aether: the Aether Gate monitoring panel gives each known system the class SQL gives, the counts of the classes, the cost of the station and the state of the two techs;
   - map-mark: Show on the Galaxy Map marks the systems SQL says hold a covered charted point, while the race's option for the marker is on; with the option off none is marked and the map says so;
   - map-point: the selected jump point of the side panel says covered, not covered or unknown as SQL does.
@@ -139,8 +139,9 @@ const readLagrange = (page) => page.evaluate(() => {
 
   return {
     buoys: cells('[data-jump-infrastructure] [data-jump-cell="buoys"]', 'data-jump'),
-    risk: ['name', 'system', 'controller', 'stance', 'fire'].map((cell) => [cell, cells(`[data-buoy-risk] [data-risk-cell="${cell}"]`, 'data-risk')]),
+    risk: ['name', 'system', 'controller', 'stance'].map((cell) => [cell, cells(`[data-buoy-risk] [data-risk-cell="${cell}"]`, 'data-risk')]),
     riskPanel: Boolean(document.querySelector('[data-buoy-risk]')),
+    riskHeads: [...document.querySelectorAll('[data-buoy-risk] th')].map((element) => text(element)),
     riskRows: (view.riskRows || []).map((row) => ({ id: row.MissileSalvoID, stance: row.stance })),
     aether: ['name', 'coverage'].map((cell) => [cell, cells(`[data-aether-table] [data-aether-cell="${cell}"]`, 'data-system')]),
     counts: [...document.querySelectorAll('[data-aether-count]')].map((element) => [element.getAttribute('data-aether-count'), text(element)]),
@@ -179,14 +180,13 @@ const lagrangeSpec = (truth) => ({
     check('lagrange-buoys: each charted point is buoy or none as SQL counts, two words that differ, never unknown', seen.buoys.length === truth.points.length && covered.size > 0 && none.size > 0 && yes.length === 1 && no.length === 1 && yes[0] !== no[0] && !/unknown/i.test(`${yes[0]} ${no[0]}`))
 
     const byId = (cell) => Object.fromEntries(cell.map((entry) => [entry.id, entry.text]))
-    const [name, system, controller, stance, fire] = seen.risk.map(([, cells]) => byId(cells))
+    const [name, system, controller, stance] = seen.risk.map(([, cells]) => byId(cells))
     const want = Object.fromEntries(truth.risks.map((row) => [row.id, row]))
     const ids = Object.keys(want).map(String).sort()
-    const classes = (cells) => [...new Set(Object.values(cells))]
 
     const stances = Object.fromEntries(Object.entries(stance).map(([id, text]) => [id, text]))
 
-    check('lagrange-risk: the panel lists the buoys SQL lists, each with its system, the controlling race under the race\'s own name, the race\'s own stance toward it and one condition for the fire, never a verdict', seen.riskPanel && same(Object.keys(name).sort(), ids) && ids.every((id) => system[id] === want[id].systemName && controller[id] === want[id].controlName && stances[id] === 'Friendly') && same(seen.riskRows.map((row) => String(row.id)).sort(), ids) && seen.riskRows.every((row) => row.stance === 2) && classes(fire).length === 1 && classes(fire)[0] !== classes(stance)[0])
+    check('lagrange-risk: the panel lists the buoys SQL lists, each with its system, the controlling race under the race\'s own name, the race\'s own stance toward it and no Fire column', seen.riskPanel && same(Object.keys(name).sort(), ids) && ids.every((id) => system[id] === want[id].systemName && controller[id] === want[id].controlName && stances[id] === 'Friendly') && same(seen.riskRows.map((row) => String(row.id)).sort(), ids) && seen.riskRows.every((row) => row.stance === 2) && !seen.riskHeads.includes('Fire') && seen.riskHeads.includes('Stance'))
 
     const coverage = Object.fromEntries(seen.aether[1][1].map((entry) => [entry.id, entry.coverage]))
     const counts = Object.fromEntries(seen.counts.map(([key, text]) => [key, numbers(text)[0]]))
@@ -246,7 +246,7 @@ const FAULTS = [
   ['the buoy column says buoy for every point', PAGE, swap('(value > 0 ? BUOY_TEXT : NO_BUOY_TEXT)', 'BUOY_TEXT'), ['lagrange-buoys']],
   ['the risk panel is not drawn', PAGE, swap('v-if="riskRows.length" class="panel" data-buoy-risk', 'v-if="false" class="panel" data-buoy-risk'), ['lagrange-risk']],
   ['the controlling race column draws the system', PAGE, swap('data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.controlName }}', 'data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.systemName }}'), ['lagrange-risk']],
-  ['the stance column draws the fire', PAGE, swap('data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.stanceText }}', 'data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.fireText }}'), ['lagrange-risk']],
+  ['the stance column draws the controlling race', PAGE, swap('data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.stanceText }}', 'data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.controlName }}'), ['lagrange-risk']],
   ['every system is drawn covered', PAGE, swap(':data-coverage="item.coverage"', ':data-coverage="\'covered\'"'), ['lagrange-aether']],
   ['the station cost leaves out the minerals', PAGE, swap('...station.minerals.map((part) => `${this.count(part.amount)} ${part.mineral}`)', ''), ['lagrange-aether-station']],
   ['every tech is drawn none', PAGE, swap(':data-state="tech.state"', ':data-state="\'none\'"'), ['lagrange-aether-techs']],

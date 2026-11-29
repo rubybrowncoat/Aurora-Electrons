@@ -145,7 +145,7 @@
 
         <v-card v-if="riskRows.length" class="panel" data-buoy-risk data-summary="List the race's buoys in systems another race controls and what that race can do to them." elevation="1">
           <div class="panel-head">
-            <span>Buoys in other races' territory<provenance-mark rule="buoyRisk.relations" label /></span>
+            <span>Buoys in other races' territory<provenance-mark rule="buoyRisk.relations" label /><provenance-mark rule="buoyRisk.fire" /></span>
           </div>
           <section-guide topic="lagrange.buoys" />
           <v-data-table v-guide-anchor="'lagrange.buoys.table'" data-risk-table :headers="riskHeaders" :items="riskRows" item-key="MissileSalvoID" :custom-sort="sortNullLast" disable-pagination hide-default-footer>
@@ -158,7 +158,6 @@
             </template>
             <template #[`item.controlName`]="{ item }"><span class="text-no-wrap" data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.controlName }}</span></template>
             <template #[`item.stanceText`]="{ item }"><span class="text-no-wrap" data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.stanceText }}</span></template>
-            <template #[`item.fireText`]="{ item }"><span class="text-no-wrap" data-risk-cell="fire" :data-risk="item.MissileSalvoID">{{ item.fireText }}<provenance-mark rule="buoyRisk.fire" /></span></template>
             <template #[`item.presenceSort`]="{ item }"><span class="text-no-wrap" data-risk-cell="presence" :data-risk="item.MissileSalvoID">{{ item.presenceText }}</span></template>
           </v-data-table>
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ unknownText }} is never none. Treaties are not read.</div>
@@ -258,7 +257,6 @@ const STABILISE_ACTION = 217
 const PRODUCTION_BONUS = 5
 const STATE_TEXTS = { damaged: 'Module damaged', 'no-crew': 'No crew', bonus: 'Bonus too high', unknown: 'Crew unknown' }
 const NO_ORDER_TEXT = 'No stabilisation order'
-const FIRE_TEXT = 'Conditional'
 const COVERAGE_TEXT = { [COVERAGE.COVERED]: 'Covered', [COVERAGE.UNCOVERED]: 'Uncovered', [COVERAGE.NO_COLONY]: 'No colony' }
 const TECH_STATE_TEXT = { [TECH_STATE.RESEARCHED]: 'Researched', [TECH_STATE.NONE]: 'None' }
 const placeKey = (place) => (Number.isFinite(place) ? place : Infinity)
@@ -652,7 +650,6 @@ export default {
       return buoyRiskRows(this.buoyRisk).map((row) => ({
         ...row,
         stanceText: contactStatus(row.stance).label,
-        fireText: FIRE_TEXT,
         presenceSort: row.presence.value,
         presenceText: `${row.presence.atLeast ? 'At least ' : ''}${this.count(row.presence.value)} t`,
       }))
@@ -664,7 +661,6 @@ export default {
         { text: 'System', value: 'systemName' },
         { text: 'Controlled by', value: 'controlName' },
         { text: 'Stance', value: 'stanceText' },
-        { text: 'Fire', value: 'fireText' },
         { text: 'Presence', value: 'presenceSort', align: 'end' },
       ]
     },
