@@ -4,7 +4,8 @@
   The statements:
   - `best` and `fastest`: Tau Cephei A I of saves/AuroraDB-320-thexruler.db (game 161, race 909, body 2485971, the Human species 878), a tide-locked planet with a 94.79 % liquid ocean. Best drains the ocean to 75 % with oxygen at 0.3 atm and about 0.241 atm of Frigusium, free to colonise, holding 1,180.5 M before and 5,666.2 M after; Fastest sets the same oxygen and about 0.24 atm of Frigusium, drains nothing and keeps the ocean at 94.8 %, free to colonise, with less work and a time from the capacity, not a minimum. The figures are held against a working of the game's climate, capacity and work rules from the save's own rows, with no call of the code under test.
   - `same plan`: bodies whose best and fastest plans are the same show the same plan in both modes (planted bodies, and every body of the save whose Best plan drains nothing).
-  - `never costlier`: over every body of the save for every species of the race, the two modes leave the same colony cost and outcome, and Fastest never needs more work.
+  - `never costlier`: over every body of the save for every species of the race, the two modes leave the same colony cost and outcome, and Best's plan is never shown to take less time than Fastest's at the race's capacity (the times worked here from the work and the time basis: a plan that drains nothing takes its work over the capacity, a drain at least that).
+  - `time order`: the ranking of two plans by their measures (cost, people, work, stated time) under each mode, on hand-made measures: Fastest takes a drain over a plan whose time is the terraformers' estimate only when the drain's minimum is shorter, never at an equal or unknown minimum.
   - `agreement`: the ranking (`assessBodies`, `rankBodies`), the plan state of the row, the header and the stage table of the body detail read the plan of the selected mode.
   - `switch`: the page assesses by its plan mode, so a switch of it re-ranks from the loaded reads without reading the save again; the toggle beside the blueprint emits the mode, the page keeps it, and the mode is a planner setting kept per campaign.
 
@@ -110,7 +111,8 @@ const saved = memo(async () => {
 
 // The modules under test, loaded from `text` (the sources as they are, or with one fault planted).
 const worldOf = (text) => {
-  const sources = { terraforming: text.terraforming, colonization: text.colonization }
+  // The terraforming module with its ranking of plan measures made reachable, so that `time order` reads it on hand-made measures.
+  const sources = { terraforming: `${text.terraforming}\nexport { rankMeasures }`, colonization: text.colonization }
   const modules = memo(async () => {
     const loaded = await loadUtilities(['habitability', 'terraforming', 'terraform-limits', 'colonization', 'colonization-states', 'colonies'], { stubs: STUBS, sources })
 
@@ -281,12 +283,18 @@ check('same plan', 'a body whose best and fastest plans are the same shows the s
   assert.ok(compared > 10, `the save has bodies whose Best plan drains nothing: ${compared}`)
 })
 
-check('never costlier', 'over every body of the save for every species of the race the two modes leave the same colony cost and outcome, and Fastest never needs more work than Best', async (w) => {
+check('never costlier', 'over every body of the save for every species of the race the two modes leave the same colony cost and outcome, and Best\'s plan is never shown to take less time than Fastest\'s at the race\'s capacity', async (w) => {
   const save = await saved()
   const { h, t } = await w.modules()
   const info = (id) => save.gases.find((row) => row.GasID === id)
   let compared = 0
   let priced = 0
+  let drains = 0
+  // The race's capacity at 10 terraformers, in Earth atm a year, and the time of a plan at it: a plan that drains nothing takes its work over the capacity (an estimate), a drain at least that (a lower bound). A plan is shown to take less time than another where its time, or its bound, is below the other's: an estimate below a drain's bound, a drain's bound below an estimate, two of a kind by their figures. A drain is not shown faster than an estimate equal to its bound.
+  const capacity = save.rules.TerraformingRate * save.rules.TerraformingSpeed / 100 * 10
+  const timeOf = (assessment) => ({ years: assessment.work / capacity, bound: assessment.timeBasis === t.TIME_BASIS.MINIMUM })
+
+  assert.ok(capacity > 0, `the race has a capacity: ${capacity}`)
 
   for (const row of save.species) {
     const species = h.speciesLimits(row)
@@ -300,11 +308,38 @@ check('never costlier', 'over every body of the save for every species of the ra
       priced += best.plan ? 1 : 0
       assert.equal(cost(fastest), cost(best), `body ${body.SystemBodyID}, species ${row.SpeciesID}: Fastest leaves the cost Best leaves`)
       assert.equal(fastest.outcome, best.outcome, `body ${body.SystemBodyID}, species ${row.SpeciesID}: and the same outcome`)
-      assert.ok(fastest.work <= best.work + 1e-12, `body ${body.SystemBodyID}, species ${row.SpeciesID}: Fastest needs no more work than Best: ${fastest.work} against ${best.work}`)
+
+      const [x, y] = [timeOf(fastest), timeOf(best)]
+
+      drains += x.bound !== y.bound ? 1 : 0
+      assert.ok(!(y.years < x.years), `body ${body.SystemBodyID}, species ${row.SpeciesID}: Best's plan is not shown to be faster than Fastest's: ${y.years} years (${y.bound ? 'at least' : 'estimate'}) against ${x.years} (${x.bound ? 'at least' : 'estimate'})`)
+      assert.ok(!(x.bound && !y.bound) || x.years < y.years, `body ${body.SystemBodyID}, species ${row.SpeciesID}: Fastest takes a drain over Best's estimate only when the drain's minimum is shorter`)
     }
   }
 
-  assert.ok(compared > 1000 && priced > 30, `the sweep covers the save: ${compared} assessments, ${priced} with a plan`)
+  assert.ok(compared > 1000 && priced > 30 && drains > 0, `the sweep covers the save: ${compared} assessments, ${priced} with a plan, ${drains} where one mode drains and the other does not`)
+})
+
+// Hand-made measures of plans of one body: `years` is the time at a capacity of 1, `minimum` whether it is only a lower bound (a drain).
+const measure = (years, minimum, extra = {}) => ({ cost: 0, population: 100, work: years, years, minimum, ...extra })
+
+check('time order', 'Fastest orders plans of the same cost by the time the planner states: a drain goes before a plan whose time is the terraformers\' estimate only when its minimum is shorter, after it at an equal, longer or unknown minimum; two estimates or two minimums by their figures; then the people. Best orders by the people, then the work; both by the cost first', async (w) => {
+  const { t } = await w.modules()
+  const first = (a, b, mode) => t.rankMeasures(a, b, mode) < 0 && t.rankMeasures(b, a, mode) > 0
+  const F = t.PLAN_MODE.FASTEST
+  const B = t.PLAN_MODE.BEST
+
+  assert.ok(first(measure(1, true), measure(2, false), F), 'a drain whose minimum, 1 year, is below the estimate of 2 goes first')
+  assert.ok(first(measure(1, false), measure(2, true), F), 'an estimate of 1 year goes before a drain of at least 2')
+  assert.ok(first(measure(1, false), measure(1, true), F), 'at an equal time the estimate goes before the drain, which cannot be shown faster')
+  assert.ok(first(measure(5, false), measure(Infinity, true), F), 'a drain whose minimum is unknown goes after an estimate')
+  assert.ok(first(measure(1, true), measure(2, true), F), 'two drains by their minimums')
+  assert.ok(first(measure(1, false), measure(2, false), F), 'two estimates by their years')
+  assert.ok(first(measure(1, false, { population: 200 }), measure(1, false), F), 'at the same time the larger population')
+  assert.ok(first(measure(9, true, { cost: 0 }), measure(1, false, { cost: 1 }), F), 'the lower cost before any time')
+  assert.ok(first(measure(9, true, { population: 200 }), measure(1, false), B), 'Best: the larger population before the time')
+  assert.ok(first(measure(1, true, { work: 1 }), measure(2, false, { work: 2 }), B), 'Best: at the same people the less work')
+  assert.ok(first(measure(9, false, { cost: 0 }), measure(1, false, { cost: 1, population: 900 }), B), 'Best: the lower cost before the people')
 })
 
 check('agreement', 'the ranking, the plan state, the header and the stage table of Tau Cephei A I read the plan of the selected mode: its work, its years, its time basis, its capacity, its cost and its end state', async (w) => {
@@ -416,8 +451,11 @@ check('switch', 'the page assesses by its plan mode, so a switch re-ranks from t
 
 // ---- Planted faults ----------------------------------------------------------------------------------------------------------
 const faults = [
-  { name: 'Best ignores the population', file: 'terraforming', from: ': people || x.work - y.work', to: ': x.work - y.work', fails: ['best', 'agreement'] },
-  { name: 'Fastest ignores the time', file: 'terraforming', from: '? time || people :', to: '? people :', fails: ['fastest', 'agreement'] },
+  { name: 'Best ignores the population', file: 'terraforming', from: ': people || x.work - y.work', to: ': x.work - y.work', fails: ['best', 'agreement', 'time order'] },
+  { name: 'Fastest ignores the time', file: 'terraforming', from: '? compareTimes(x, y) || people :', to: '? people :', fails: ['fastest', 'agreement', 'time order'] },
+  { name: 'a drain whose minimum is longer than the estimate wins', file: 'terraforming', from: 'const drainFirst = Number.isFinite(drain.years) && drain.years < estimate.years', to: 'const drainFirst = Number.isFinite(drain.years)', fails: ['fastest', 'time order'] },
+  { name: 'a drain wins at a minimum equal to the estimate', file: 'terraforming', from: 'drain.years < estimate.years', to: 'drain.years <= estimate.years', fails: ['time order'] },
+  { name: 'Fastest orders by the work, not the stated time', file: 'terraforming', from: '? compareTimes(x, y) || people :', to: '? x.work - y.work || people :', fails: ['time order'] },
   { name: 'Fastest ranks the time before the colony cost, so it can cost more than Best', file: 'terraforming', from: '  if (x.cost !== y.cost) {', to: '  if (mode !== PLAN_MODE.FASTEST && x.cost !== y.cost) {', fails: ['never costlier'] },
   { name: 'Fastest is never offered the ocean kept', file: 'terraforming', from: 'const kept = planFor(body, species, gasInfo, targetMean, hold, false, lever, true)', to: 'const kept = null', fails: ['fastest', 'agreement'] },
   { name: 'the ranking assesses every body by Best', file: 'colonization', from: 'assessTerraforming(body, one, skill, gasInfo, mode)', to: 'assessTerraforming(body, one, skill, gasInfo)', fails: ['agreement', 'switch'] },

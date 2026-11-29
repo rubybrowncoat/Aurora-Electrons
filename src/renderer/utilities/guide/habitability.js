@@ -38,8 +38,8 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
       },
       {
         title: 'Best or fastest plan',
-        body: 'Beside the terraforming blueprint of an expanded row, [[ui:Best]] chooses the plan that leaves the lowest colony cost and then holds the most people, and [[ui:Fastest]] the plan that leaves the same lowest colony cost and then takes the least terraforming time. The choice applies to every body and species: the ranking, the plan state, the colony cost and the stage table all follow it, and it is kept with the planner settings of the campaign.',
-        detail: 'The two differ where people and time pull apart, as on an oxygen breather\'s ocean above 75 %: [[ui:Best]] drains it to 75 %, which holds more people, and [[ui:Fastest]] can keep it as it is, which needs less work. A drain\'s time is only a minimum, so [[ui:Fastest]] ranks it after a plan of the same work whose time is known. Neither mode ever leaves a higher colony cost than the other.',
+        body: 'Beside the terraforming blueprint of an expanded row, [[ui:Best]] chooses the plan that leaves the lowest colony cost and then holds the most people, and [[ui:Fastest]] the plan that leaves the same lowest colony cost and then has the shortest terraforming time the planner states. The choice applies to every body and species: the ranking, the plan state, the colony cost and the stage table all follow it, and it is kept with the planner settings of the campaign.',
+        detail: 'A plan\'s time is its work over the colony\'s terraforming capacity. A plan that drains surface water has only a minimum time, since the water evaporates into the air at its own pace, so [[ui:Fastest]] takes a drain over another plan only when the drain\'s minimum is shorter than that plan\'s time. The two modes differ where people and time pull apart, as on an oxygen breather\'s ocean above 75 %: [[ui:Best]] drains it to 75 %, which holds more people, and [[ui:Fastest]] can keep it as it is, which takes less time. Neither mode ever leaves a higher colony cost than the other.',
         anchor: 'habitability.bodies.plan-mode',
       },
     ],

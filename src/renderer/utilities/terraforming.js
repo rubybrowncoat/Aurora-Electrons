@@ -33,7 +33,7 @@ const LEVER_RUNGS = 8
 // How near the solver's temperature must come to the aim for the aim to be attained, in kelvin; the solver stops at a ratio within 1e-4, so an attained mean is within a few hundredths of a kelvin.
 const ATTAINED = 0.1
 
-// How the planner chooses between plans that end at the same colony cost. `BEST`: the most people the end state holds, then the least work. `FASTEST`: the least terraforming time, then the most people. Both put the lowest final whole-orbit colony cost first, so the two never differ in it.
+// How the planner chooses between plans that end at the same colony cost. `BEST`: the most people the end state holds, then the least work. `FASTEST`: the shortest terraforming time the planner states (the work over the colony's capacity; a drain's time is only a lower bound, so a drain goes first only when that bound is below the other plan's time), then the most people. Both put the lowest final whole-orbit colony cost first, so the two never differ in it.
 export const PLAN_MODE = Object.freeze({ BEST: 'best', FASTEST: 'fastest' })
 
 // How a body ends up after terraforming, best first. An outcome reads the colony costs the player pays, so the race's colonisation skill (a multiplier under 1 with the tech) counts, as in the game's own lists. `color` is a tone (`toneColor` in appearance.js).
@@ -744,7 +744,7 @@ const leverLadders = (body, species) => {
 // The colony cost a plan leaves, worst of the three priced points before the race's skill; Infinity where no colony can stand on the body.
 const leftCost = (body, species, plan, gasInfo) => planMeasures(body, species, plan, gasInfo).cost
 
-// What ranks a plan, worked out once for each plan: the colony cost it leaves (`leftCost`), the people its end state holds and its work. The people are `bodyCapacity` at a density of 1: every plan compared is for one species on one body, whose density, radius and tidal lock are the same, so only the surface water it ends with orders them.
+// What ranks a plan, worked out once for each plan: the colony cost it leaves (`leftCost`), the people its end state holds, its work, and the time the planner states for it (`years`, at a capacity of one Earth atm a year, and `minimum`, whether that time is only a lower bound: a plan that drains). The people are `bodyCapacity` at a density of 1: every plan compared is for one species on one body, whose density, radius and tidal lock are the same, so only the surface water it ends with orders them. The time is `planYears` of the work, which every place that shows a plan's time divides by the colony's capacity; every plan of one body is divided by the same capacity, so the times at a capacity of 1 stand in the same order as at any capacity above 0.
 const MEASURES = new WeakMap()
 const planMeasures = (body, species, plan, gasInfo) => {
   let measures = MEASURES.get(plan)
@@ -753,27 +753,42 @@ const planMeasures = (body, species, plan, gasInfo) => {
     const end = terraformedBody(body, species, plan, gasInfo)
     const cost = end ? colonyCost(end, species, 1, true) : null
 
-    measures = { cost: cost && cost.colonisable ? cost.raw : Infinity, population: end ? bodyCapacity({ Radius: body.Radius, HydroExt: end.HydroExt, TidalLock: body.TidalLock, BodyClass: body.BodyClass, PopulationDensityModifier: 1 }) : 0, work: plan.work, minimum: planTimeBasis(plan) === TIME_BASIS.MINIMUM ? 1 : 0 }
+    measures = { cost: cost && cost.colonisable ? cost.raw : Infinity, population: end ? bodyCapacity({ Radius: body.Radius, HydroExt: end.HydroExt, TidalLock: body.TidalLock, BodyClass: body.BodyClass, PopulationDensityModifier: 1 }) : 0, work: plan.work, years: planYears(plan.work, 1), minimum: planTimeBasis(plan) === TIME_BASIS.MINIMUM }
     MEASURES.set(plan, measures)
   }
 
   return measures
 }
 
-// Below 0 where plan `a` ranks before plan `b` under `mode` (`PLAN_MODE`): the lower colony cost first, then for Best the larger population and the less work, for Fastest the shorter time and the larger population. The time at the colony's capacity is the work over that capacity, the same divisor for every plan of the body, so the work orders it; a drain's time is a minimum and ranks after a plan of the same work whose time is the capacity's.
-const comparePlans = (body, species, gasInfo, a, b, mode = PLAN_MODE.BEST) => {
-  const x = planMeasures(body, species, a, gasInfo)
-  const y = planMeasures(body, species, b, gasInfo)
+// Below 0 where the plan of measures `x` is shown to take less time than the plan of `y`, by the times the planner states (`planMeasures`). Two times of one basis are compared as they are, a time that is not a finite number last. A drain's time is only a lower bound, so it goes before a plan whose time is the terraformers' estimate only when that bound is below the estimate; at an equal or greater bound, or one that is not a finite number, the drain cannot be shown to be faster and goes after.
+const compareTimes = (x, y) => {
+  if (x.minimum !== y.minimum) {
+    const [drain, estimate] = x.minimum ? [x, y] : [y, x]
+    const drainFirst = Number.isFinite(drain.years) && drain.years < estimate.years
 
+    return drainFirst === x.minimum ? -1 : 1
+  }
+
+  if (Number.isFinite(x.years) !== Number.isFinite(y.years)) {
+    return Number.isFinite(x.years) ? -1 : 1
+  }
+
+  return Number.isFinite(x.years) ? x.years - y.years : 0
+}
+
+// Below 0 where the plan of measures `x` ranks before the plan of `y` under `mode` (`PLAN_MODE`): the lower colony cost first, then for Best the larger population and the less work, for Fastest the shorter stated time (`compareTimes`) and the larger population.
+const rankMeasures = (x, y, mode) => {
   if (x.cost !== y.cost) {
     return x.cost < y.cost ? -1 : 1
   }
 
   const people = y.population - x.population
-  const time = x.work - y.work || x.minimum - y.minimum
 
-  return mode === PLAN_MODE.FASTEST ? time || people : people || x.work - y.work
+  return mode === PLAN_MODE.FASTEST ? compareTimes(x, y) || people : people || x.work - y.work
 }
+
+// Below 0 where plan `a` ranks before plan `b` of the same body and species under `mode` (`rankMeasures`).
+const comparePlans = (body, species, gasInfo, a, b, mode = PLAN_MODE.BEST) => rankMeasures(planMeasures(body, species, a, gasInfo), planMeasures(body, species, b, gasInfo), mode)
 
 // The plan an aim offers under `mode`: the search's own trial, or where that drains an oxygen breather's ocean, the plan that keeps the ocean as it is, when it ranks first and is as complete as the drain (a whole-orbit plan is never traded for a partial one, nor the reverse, so each aim leaves the same colony cost in either mode). Only the plain search offers it; a dampening lever's plans stay the search's own.
 const keptAlternative = (body, species, gasInfo, targetMean, hold, lever, mode, plan) => {
