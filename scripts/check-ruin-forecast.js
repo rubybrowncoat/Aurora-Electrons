@@ -196,7 +196,7 @@ const CHECKS = []
 const check = (id, name, body) => CHECKS.push({ id, name, run: body })
 
 check('roll-boundaries', 'the chance counts the whole numbers 1 to 10,000 strictly below T, never rounding T first', async ({ 'ruin-forecast': forecast }) => {
-  const cases = [[0.5, 0], [1, 0], [1.0001, 1 / 10000], [2, 1 / 10000], [99.3, 99 / 10000], [99.9, 99 / 10000], [100, 99 / 10000], [100.5, 100 / 10000], [9999.5, 9999 / 10000], [10000, 9999 / 10000], [10000.0001, 1], [20000, 1]]
+  const cases = [[0, 0], [0.5, 0], [1, 0], [1.0001, 1 / 10000], [1.5, 1 / 10000], [2, 1 / 10000], [99.3, 99 / 10000], [99.9, 99 / 10000], [100, 99 / 10000], [100.5, 100 / 10000], [9999.5, 9999 / 10000], [10000, 9999 / 10000], [10000.0001, 1], [10001, 1], [20000, 1]]
   const wrong = cases.filter(([threshold, expected]) => !near(forecast.rollChance(threshold), expected)).map(([threshold, expected]) => [threshold, forecast.rollChance(threshold), expected])
 
   assert.deepEqual(wrong, [], 'each threshold has its strict chance')
@@ -212,6 +212,8 @@ check('worked-examples', 'the worked examples of the rules: 0.99 % and 6.59 %', 
   const dig = forecast.digThreshold({ morale: 100, xeno: 1.2, years: 0.01, units: 1, rating: 1, production: 1.1 })
 
   assert.ok(near(forecast.rollChance(dig), 0.0659), 'one unit of rating 1, Production 1.1, morale 100, Xenoarchaeology 1.2 over 0.01 year gives T = 660 and 6.59 %')
+  // Saved values of fifteen significant digits whose exact product lies 3e-15 above 2: the exact threshold leaves the roll of 2 below it, while a floating-point product rounds back to 2 at fifteen digits and drops that roll.
+  assert.ok(near(forecast.rollChance(forecast.digThreshold({ morale: 100, xeno: 1, years: 0.0000399999999999997, units: 1, rating: 0.999999999999999, production: 1.00000000000001 })), 2 / 10000), 'a threshold just above 2 in exact decimal counts the rolls 1 and 2')
   assert.equal(forecast.digThreshold({ morale: null, xeno: 1, years: 0.01, units: 1, rating: 1, production: 1 }), null, 'an unknown morale leaves the threshold unknown')
 })
 
@@ -318,6 +320,9 @@ const swap = (name, from, to) => (text) => plantedPatch(FILES[name], text, from,
 // [name, module, from, to, the checks that must fail]
 const FAULTS = [
   ['a roll at T counts', 'ruin-forecast', 'const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', 'const above = toNumber(whole) + 1', ['roll-boundaries', 'worked-examples']],
+  ['T of 1 or less is not cut', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n', '', ['roll-boundaries']],
+  ['T of 1 succeeds', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', '  if (less(exact, ONE)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = toNumber(whole) + 1', ['roll-boundaries']],
+  ['the dig threshold is worked in floating point', 'ruin-forecast', 'const construction = multiply(multiply(fromDouble(units), fromDouble(rating)), fromDouble(production))\n\n  return multiply(multiply(multiply(multiply(fromDouble(morale), fromDouble(xeno)), FIVE_HUNDRED), fromDouble(years)), construction)', 'return morale * xeno * 500 * years * units * rating * production', ['worked-examples']],
   ['T is rounded first', 'ruin-forecast', 'const whole = floor(exact)', 'const whole = floor(fromDouble(Math.round(toNumber(exact))))', ['roll-boundaries']],
   ['T = 10,000 is certain', 'ruin-forecast', 'if (less(LIMIT, exact)) {', 'if (!less(exact, LIMIT)) {', ['roll-boundaries']],
   ['the dig ignores the Production bonus', 'ruin-forecast', 'const construction = multiply(multiply(fromDouble(units), fromDouble(rating)), fromDouble(production))', 'const construction = multiply(fromDouble(units), fromDouble(rating))', ['worked-examples', 'forecast-played']],
