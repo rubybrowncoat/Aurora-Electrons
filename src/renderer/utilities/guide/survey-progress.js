@@ -109,7 +109,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
       {
         title: 'Digging an identified ruin',
         body: 'For an identified ruin the row gives the installations expected a cycle and a year, and the expected time to recover those left. A ruin whose builders are not identified shows that its dig waits for identification.',
-        detail: 'Each construction element at a colony on the body rolls once a cycle and recovers at most one installation: its threshold is its morale times its commander\'s Xenoarchaeology bonus times 500 times the cycle\'s years times its units, construction rating and commander\'s Production bonus. A formation with Do not recover on, and a colony with No ruin recovery checked, add nothing. Each recovery may raise morale and the commander\'s bonus, so the pace drifts upward from what is shown. The artifact reserve an exhausted ruin keeps stays hidden.',
+        detail: 'Each construction element at a colony on the body rolls once a cycle and recovers at most one installation: its threshold is its morale times its commander\'s Xenoarchaeology bonus times 500 times the cycle\'s years times its units, construction rating and commander\'s Production bonus. A formation with Do not recover on, and a colony with No ruin recovery checked, add nothing. Each recovery may raise morale and the commander\'s bonus, so the pace drifts upward from what is shown. The installations left count only once the builders are identified; before that the game shows no count, and neither does this panel.',
         anchor: 'survey-progress.forecast.table',
       },
     ],
@@ -129,7 +129,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
       {
         title: 'Artifacts, study rate and technology cap',
         body: 'Compare the artifacts held with the artifacts studied a year, each worth one research point, and the time the ones held last at that rate.',
-        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study costs at most the cap shown, set by the ruin level of the body. An exhausted ruin keeps a reserve of artifacts that construction formations dig out; the reserve is hidden in the game and stays unknown here.',
+        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study costs at most the cap shown, set by the level of the ruin on the body; a colony on a body without a ruin the race knows shows no cap. Whatever artifacts a body may still hold beyond those the colonies keep are hidden in the game and do not show here.',
         anchor: 'survey-progress.xenoarchaeology.table',
       },
     ],

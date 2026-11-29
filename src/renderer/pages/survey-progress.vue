@@ -294,7 +294,6 @@
             <template #[`item.artifactSort`]="{ item }">
               <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts === null ? 'Unknown' : item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
               <div v-if="item.accruedArtifacts" class="caption text--secondary">{{ count(item.accruedArtifacts, 1) }} accrued</div>
-              <div v-if="item.exhausted" class="caption text--secondary" data-xeno="reserve">Exhausted ruin: reserve unknown</div>
             </template>
             <template #[`item.studySort`]="{ item }">
               <template v-if="item.artifactRate">
@@ -303,7 +302,7 @@
               </template>
               <span v-else class="text--secondary">—</span>
             </template>
-            <template #[`item.capSort`]="{ item }"><span data-figure="tech-cap" :data-value="figureData(item.techCap)">{{ figureOf(item.techCap, 0) }}</span><provenance-mark :result="item.techCap" /></template>
+            <template #[`item.capSort`]="{ item }"><span v-if="item.techCap" data-figure="tech-cap" :data-value="figureData(item.techCap)">{{ figureOf(item.techCap, 0) }}<provenance-mark :result="item.techCap" /></span><span v-else class="text--secondary" data-figure="tech-cap" data-value="none">—</span></template>
           </v-data-table>
         </v-card>
 
@@ -1545,7 +1544,7 @@ export default {
       }),
       default: null,
     },
-    // The colonies with artifacts, accrued xenoarchaeology research, an ancient construct or an exhausted ruin on their body (`loadXenoColonies`), or { supported: false, missing } for a save without what it reads.
+    // The colonies with artifacts, accrued xenoarchaeology research, an ancient construct on their body or a ground formation (`loadXenoColonies`), or { supported: false, missing } for a save without what it reads.
     xenoColonies: {
       get: tracked('xenoColonies', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

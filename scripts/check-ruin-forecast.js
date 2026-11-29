@@ -8,7 +8,7 @@
   - worked-examples: rating 10 over 0.1 year gives T = 100 and 0.99 % a cycle; one unit of construction rating 1 with a Production bonus of 1.1, morale 100, a Xenoarchaeology bonus of 1.2 and 0.01 year gives T = 660 and 6.59 %;
   - compounding: two colonies on one construct compound as 1 - Π(1 - p), a year of cycles as 1 - (1 - p)^cycles, the mean wait as the cycle over p;
   - forecast-played: the played sites have the identification, activation and dig figures SQL and the rules give, an unidentified ruin's dig draws no figure and an identified ruin's expected time is the installations left over the installations a year;
-  - forecast-planted: formations of two colonies on one ruin sum for identification and stay separate for the dig, two colonies on one construct compound, a formation with Do not recover on or a colony with No ruin recovery adds nothing to the dig, a ruin with none left shows nothing left, and a ruin of the race 909 with a planted xenoarchaeology formation has its odds;
+  - forecast-planted: formations of two colonies on one ruin sum for identification and stay separate for the dig, two colonies on one construct compound, a formation with Do not recover on or a colony with No ruin recovery adds nothing to the dig, an identified ruin with none left shows nothing left, an unidentified ruin reads the same whatever its hidden count of installations (none, a few, not stored), and a ruin of the race 909 with a planted xenoarchaeology formation has its odds;
   - forecast-unknown: a morale, a construction period or a column the save lacks leaves that figure unknown, never 0.
 
   Each planted fault must fail the checks it names by an assertion. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
@@ -172,6 +172,8 @@ const SECOND_COLONY = [
 const DO_NOT_RECOVER = [`update FCT_GroundUnitFormation set DoNotRecover = 1 where FormationID = (select f.FormationID from FCT_GroundUnitFormation f join FCT_GroundUnitFormationElement e on e.FormationID = f.FormationID join FCT_GroundUnitClass c on c.GroundUnitClassID = e.ClassID where f.PopulationID = ${DIG_COLONY} and c.ConstructionRating > 0 order by f.FormationID limit 1)`]
 const NO_RUIN_RECOVERY = [`update FCT_Population set NoRuinRecovery = 1 where PopulationID = ${DIG_COLONY}`]
 const NOTHING_LEFT = [`update FCT_SystemBody set AbandonedFactories = 0 where SystemBodyID = ${DIG_BODY}`]
+// The installations left on race 914's unidentified ruin, which the game keeps hidden until its builders are identified: planted as none, a few and not stored.
+const HIDDEN_COUNT = (count) => [`update FCT_SystemBody set AbandonedFactories = ${count} where SystemBodyID = ${RUIN_BODY}`]
 
 // Race 909's capital body given race 914's ruin (builders unknown to 909, 20 installations left) and a copy of race 914's xenoarchaeology formation at the capital.
 const PLAYER_RUIN = [
@@ -285,6 +287,14 @@ check('forecast-planted', 'planted colonies, flags and ruins', async (modules) =
 
   assert.deepEqual([nothing.state, nothing.dig], ['used', { left: 0, nothing: true }], 'a ruin with none left shows nothing left')
 
+  const unidentified = []
+
+  for (const count of [0, 7, 'null']) {
+    unidentified.push(JSON.stringify(site(await forecastOf(modules, await planted(HIDDEN_COUNT(count)), 914), 'ruin', RUIN_BODY)))
+  }
+
+  assert.ok(JSON.parse(unidentified[0]).state === 'found' && unidentified.every((text) => text === unidentified[0]), 'an unidentified ruin reads the same whatever its hidden count of installations, none and not stored included')
+
   const own = await planted(PLAYER_RUIN)
   const [capital] = await all(own, `select SystemBodyID as body from FCT_Population where GameID = ${G} and RaceID = ${PLAYER} order by Population desc limit 1`)
   const mine = site(await forecastOf(modules, own, PLAYER), 'ruin', capital.body)
@@ -320,6 +330,7 @@ const swap = (name, from, to) => (text) => plantedPatch(FILES[name], text, from,
 // [name, module, from, to, the checks that must fail]
 const FAULTS = [
   ['a roll at T counts', 'ruin-forecast', 'const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', 'const above = toNumber(whole) + 1', ['roll-boundaries', 'worked-examples']],
+  ['an unidentified ruin shows its hidden count', 'ruin-forecast', 'const state = !known ? \'found\' : left === null ? \'unknown\' : left <= 0 ? \'used\' : \'identified\'', 'const state = left === null ? \'unknown\' : left <= 0 ? \'used\' : known ? \'identified\' : \'found\'', ['forecast-planted']],
   ['T of 1 or less is not cut', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n', '', ['roll-boundaries']],
   ['T of 1 succeeds', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', '  if (less(exact, ONE)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = toNumber(whole) + 1', ['roll-boundaries']],
   ['the dig threshold is worked in floating point', 'ruin-forecast', 'const construction = multiply(multiply(fromDouble(units), fromDouble(rating)), fromDouble(production))\n\n  return multiply(multiply(multiply(multiply(fromDouble(morale), fromDouble(xeno)), FIVE_HUNDRED), fromDouble(years)), construction)', 'return morale * xeno * 500 * years * units * rating * production', ['worked-examples']],

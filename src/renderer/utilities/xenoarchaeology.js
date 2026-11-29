@@ -75,18 +75,19 @@ registerRule({
 // The columns the colony read needs; a save that lacks one has no xenoarchaeology research ledger, and the read says which.
 const COLUMNS = {
   FCT_Population: ['PopulationID', 'PopName', 'RaceID', 'GameID', 'SystemID', 'SystemBodyID', 'AlienArtifacts', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'ConstructPriority'],
-  FCT_SystemBody: ['SystemBodyID', 'StarID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'RadiationLevel', 'RuinLevel', 'RuinID', 'ArtifactReserve'],
+  FCT_SystemBody: ['SystemBodyID', 'StarID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'RadiationLevel', 'RuinLevel', 'RuinID'],
   FCT_Star: ['StarID', 'ComponentNumber'],
   FCT_SystemBodyName: ['SystemBodyID', 'RaceID', 'Name'],
   FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
   FCT_AncientConstruct: ['SystemBodyID', 'GameID', 'Active', 'ResearchField', 'ResearchBonus'],
+  FCT_SystemBodySurveys: ['SystemBodyID', 'RaceID', 'GameID'],
   DIM_ResearchField: ['ResearchFieldID', 'FieldName'],
   FCT_Race: ['RaceID', 'GameID', 'Research'],
   FCT_Game: ['GameID', 'ResearchSpeed'],
   FCT_GroundUnitFormation: ['PopulationID', 'GameID', 'RaceID'],
 }
 
-// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body, an exhausted ruin's reserve on their body or a ground formation, one row each: { supported: true, rows } or { supported: false, missing }. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation and ruin level, `Reserve` (1 when the body keeps an artifact reserve, never the reserve itself) and the race's research rate and the game's research speed.
+// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body or a ground formation, one row each: { supported: true, rows } or { supported: false, missing }. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation, ruin and ruin level, `Surveyed` (1 when the race has surveyed the body, so knows a ruin on it) and the race's research rate and the game's research speed. The artifact reserve the game keeps on a body is hidden from the race and is not read.
 export const loadXenoColonies = async (database, { GameID, RaceID }) => {
   const missing = []
 
@@ -98,7 +99,7 @@ export const loadXenoColonies = async (database, { GameID, RaceID }) => {
     return { supported: false, missing }
   }
 
-  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, FCT_Population.AlienArtifacts, FCT_Population.AccruedArtifactPoints, FCT_Population.AccruedConstructPoints, FCT_Population.ConstructPriority, FCT_SystemBody.RadiationLevel, FCT_SystemBody.RuinLevel, FCT_SystemBody.RuinID, case when FCT_SystemBody.ArtifactReserve > 0 then 1 else 0 end as Reserve, FCT_AncientConstruct.SystemBodyID as ConstructBodyID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField, DIM_ResearchField.FieldName, FCT_AncientConstruct.ResearchBonus, FCT_Race.Research, FCT_Game.ResearchSpeed from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_AncientConstruct on FCT_AncientConstruct.SystemBodyID = FCT_Population.SystemBodyID and FCT_AncientConstruct.GameID = ${GameID} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField left join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = ${GameID} left join FCT_Game on FCT_Game.GameID = ${GameID} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.AlienArtifacts > 0 or FCT_Population.AccruedArtifactPoints > 0 or FCT_Population.AccruedConstructPoints > 0 or FCT_AncientConstruct.SystemBodyID is not null or FCT_SystemBody.ArtifactReserve > 0 or FCT_Population.PopulationID in (select FCT_GroundUnitFormation.PopulationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID})) order by FCT_Population.PopulationID`)
+  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, FCT_Population.AlienArtifacts, FCT_Population.AccruedArtifactPoints, FCT_Population.AccruedConstructPoints, FCT_Population.ConstructPriority, FCT_SystemBody.RadiationLevel, FCT_SystemBody.RuinLevel, FCT_SystemBody.RuinID, case when exists (select 1 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = FCT_Population.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID} and FCT_SystemBodySurveys.GameID = ${GameID}) then 1 else 0 end as Surveyed, FCT_AncientConstruct.SystemBodyID as ConstructBodyID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField, DIM_ResearchField.FieldName, FCT_AncientConstruct.ResearchBonus, FCT_Race.Research, FCT_Game.ResearchSpeed from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_AncientConstruct on FCT_AncientConstruct.SystemBodyID = FCT_Population.SystemBodyID and FCT_AncientConstruct.GameID = ${GameID} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField left join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = ${GameID} left join FCT_Game on FCT_Game.GameID = ${GameID} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.AlienArtifacts > 0 or FCT_Population.AccruedArtifactPoints > 0 or FCT_Population.AccruedConstructPoints > 0 or FCT_AncientConstruct.SystemBodyID is not null or FCT_Population.PopulationID in (select FCT_GroundUnitFormation.PopulationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID})) order by FCT_Population.PopulationID`)
 
   return { supported: true, rows }
 }
@@ -217,7 +218,7 @@ export const colonyStudy = (colony) => {
 const numberOrNull = (value) => (isNumber(value) ? value : null)
 const flagOf = (value) => (value === null || value === undefined ? null : Number(value) !== 0)
 
-// One row per colony of the ledger, from the read's rows (`loadXenoColonies`) and the colonies' xenoarchaeology teams (`colonyXenoTeams`): { id, name, bodyId, bodyName, systemId, systemName, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations, construct, exhausted, ...colonyStudy }. A colony is listed when it holds artifacts, has accrued research points, stands on a construct or on an exhausted ruin that keeps a reserve; one with xenoarchaeology formations and none of these has no research to show and is left to the ruin forecast. `teams` null (the formations could not be read) leaves every rating unknown.
+// One row per colony of the ledger, from the read's rows (`loadXenoColonies`) and the colonies' xenoarchaeology teams (`colonyXenoTeams`): { id, name, bodyId, bodyName, systemId, systemName, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations, construct, ...colonyStudy }. A colony is listed when it holds artifacts, has accrued research points or stands on a construct; one with xenoarchaeology formations and none of these has no research to show and is left to the ruin forecast. The tech cost cap is null where the race knows no ruin on the body (none there, or the body not surveyed by the race), as the game shows no ruin level. `teams` null (the formations could not be read) leaves every rating unknown.
 export const xenoLedgerRows = (rows, teams) => {
   const seen = new Set()
 
@@ -232,9 +233,8 @@ export const xenoLedgerRows = (rows, teams) => {
     const accruedArtifacts = numberOrNull(row.AccruedArtifactPoints)
     const accruedConstruct = numberOrNull(row.AccruedConstructPoints)
     const construct = row.ConstructBodyID === null || row.ConstructBodyID === undefined ? null : { active: flagOf(row.Active), field: row.FieldName ?? null, bonus: numberOrNull(row.ResearchBonus) }
-    const exhausted = Number(row.Reserve) === 1 && !(row.RuinID > 0)
 
-    if (!(artifacts !== 0 || accruedArtifacts > 0 || accruedConstruct > 0 || construct || exhausted)) {
+    if (!(artifacts !== 0 || accruedArtifacts > 0 || accruedConstruct > 0 || construct)) {
       return []
     }
 
@@ -242,7 +242,8 @@ export const xenoLedgerRows = (rows, teams) => {
     const rating = team === null ? null : team.rating
     const priority = row.ConstructPriority === null || row.ConstructPriority === undefined ? null : Number(row.ConstructPriority) === 1 ? 1 : 0
     const study = colonyStudy({ rating, artifacts, priority, construct, research: numberOrNull(row.Research), radiation: numberOrNull(row.RadiationLevel), speed: numberOrNull(row.ResearchSpeed), ruinLevel: Number.isInteger(row.RuinLevel) ? row.RuinLevel : null })
+    const ruinKnown = row.RuinID > 0 && Number(row.Surveyed) === 1
 
-    return [{ id: row.PopulationID, name: row.PopName || `Colony ${row.PopulationID}`, bodyId: row.SystemBodyID, bodyName: systemBodyName(row, { Name: row.SystemName }), systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations: team ? team.formations.length : null, construct, exhausted, ...study }]
+    return [{ id: row.PopulationID, name: row.PopName || `Colony ${row.PopulationID}`, bodyId: row.SystemBodyID, bodyName: systemBodyName(row, { Name: row.SystemName }), systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations: team ? team.formations.length : null, construct, ...study, techCap: ruinKnown ? study.techCap : null }]
   })
 }

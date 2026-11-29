@@ -240,7 +240,7 @@ export const forecastRows = ({ ruins, ledger, teams, recovery, blocked = new Set
   sites.forEach(({ row, colonies }, bodyId) => {
     const left = isNumber(row.AbandonedFactories) ? row.AbandonedFactories : null
     const known = Boolean(row.Known)
-    const state = left === null ? 'unknown' : left <= 0 ? 'used' : known ? 'identified' : 'found'
+    const state = !known ? 'found' : left === null ? 'unknown' : left <= 0 ? 'used' : 'identified'
     const rating = sum(colonies.map((colony) => colony.xeno))
     let identify = null
     let dig = null
