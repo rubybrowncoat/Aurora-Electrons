@@ -494,8 +494,14 @@ export const harvesterObtainable = (basis, horizon, version = null, drain = null
   const assumptions = assumptionsFor(rule, version)
   const inputs = { present: ['the undamaged modules', 'the undamaged tanks', 'the tank level', 'the deposit'] }
   const drained = Boolean(drain) && drain.state === 'drained' && (basis.idle === null || basis.idle === 'Tanks full')
+  // A harvester that works needs the deposit's Sorium and its rate: a deposit the save does not give (a drained harvester with full tanks over a body the race has not surveyed, say) leaves its fuel unknown, never held to 0.
+  const noDeposit = () => ({ result: unavailable({ rule, missing: ['the Sorium deposit'], present: ['the tank level', 'the harvester modules'] }), litres: null, limit: null })
 
   if (drained) {
+    if (basis.depositLitres === null || basis.perYear === null) {
+      return noDeposit()
+    }
+
     const transfer = Math.min(drain.pool, drain.rate * horizon * HOURS_PER_YEAR)
     const cycles = (horizon * SECONDS_PER_YEAR) / drain.cycleSeconds
     const bounds = [
@@ -511,6 +517,10 @@ export const harvesterObtainable = (basis, horizon, version = null, drain = null
 
   if (basis.idle) {
     return { result: envelope({ value: 0, status, rule, inputs, assumptions }), litres: 0, limit: null }
+  }
+
+  if (basis.depositLitres === null) {
+    return noDeposit()
   }
 
   const litres = Math.min(basis.perYear * horizon, basis.depositLitres, basis.room)

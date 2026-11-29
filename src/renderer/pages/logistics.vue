@@ -628,7 +628,7 @@ export default {
       const lifetime = this.burnRows.reduce((sum, row) => sum + row.lifetime, 0)
       const moving = this.burnRows.reduce((sum, row) => sum + row.moving, 0)
 
-      return { colonies, tankers, ships, stock: valueOrNull(stockResult), stockResult, stockUnknown: colonyStock.unknown + tankerStock.unknown + shipStock.unknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, harvestersDrainUnknown: this.harvesterYear.drainUnknown, harvestersFull: this.harvesterYear.fullRate.litres, harvestersFullKnown: this.harvesterYear.fullRate.knownLitres, harvestersFullUnknown: this.harvesterYear.fullRate.unknown, production: refineries === null || harvesters === null ? null : refineries + harvesters, low: Math.min(lifetime, moving), high: Math.max(lifetime, moving), lifetime, moving }
+      return { colonies, tankers, ships, stock: valueOrNull(stockResult), stockResult, stockUnknown: colonyStock.unknown + tankerStock.unknown + shipStock.unknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, harvestersDrainUnknown: this.harvesterYear.drainUnknown, productionAtLeast: this.harvesterYear.drainUnknown > 0, harvestersFull: this.harvesterYear.fullRate.litres, harvestersFullKnown: this.harvesterYear.fullRate.knownLitres, harvestersFullUnknown: this.harvesterYear.fullRate.unknown, production: refineries === null || harvesters === null ? null : refineries + harvesters, low: Math.min(lifetime, moving), high: Math.max(lifetime, moving), lifetime, moving }
     },
 
     // The Made group: the refineries and the harvesters' fuel that fits, which make its total, and the harvesters' full rate beside them, which the total leaves out.
@@ -642,7 +642,9 @@ export default {
       return [
         {
           label: 'Made',
-          total: this.litres(totals.production),
+          // A harvester whose drain is not known is held to its own tanks, so the total is a minimum while any is.
+          total: `${totals.productionAtLeast && totals.production !== null ? 'at least ' : ''}${this.litres(totals.production)}`,
+          atLeast: totals.productionAtLeast && totals.production !== null,
           lines: [line('refineries', `Refineries${totals.refineriesUnknown ? ` (${totals.refineriesUnknown} unknown)` : ''}`, totals.refineries, 'success'), ...harvesterLines],
         },
         {
@@ -794,8 +796,9 @@ export default {
         },
         {
           label: 'Fuel per year',
+          hook: 'fuelPerYear',
           value: this.signedLitres(fuelNet),
-          note: `Made ${this.litres(fuel.production)}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuelDown && fuel.stock > 0 && !fuel.stockUnknown ? `: stock lasts ${this.years(fuel.stock / -fuelNet)}` : ''}`,
+          note: `Made ${fuel.productionAtLeast && fuel.production !== null ? 'at least ' : ''}${this.litres(fuel.production)}${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuelDown && fuel.stock > 0 && !fuel.stockUnknown ? `: stock lasts ${this.years(fuel.stock / -fuelNet)}` : ''}`,
           titleProse: [{ text: 'Refineries: ' }, ...describeResultRuns(this.refineryTotals.result), { text: `.${this.harvesterRows.length ? ` Harvesters, fit in tanks: ${fuel.harvestersUnknown ? `${fuel.harvestersUnknown} of ${this.harvesterRows.length} have no figure, so the fuel made and the balance are not given.` : 'every harvester has a figure.'} Harvesters at their full rate would make ${this.litres(fuel.harvestersFull)} if every tank were emptied between harvests; that figure is not counted in the fuel made.` : ''} The balance takes the higher of the two burn estimates.` }],
           icon: fuelNet === null ? null : fuelDown ? 'mdi-trending-down' : 'mdi-trending-up',
           iconColor: fuelDown ? 'error' : 'success',

@@ -12,7 +12,7 @@
 
   --years sets the horizon of the obtainable-output column (default 1). --list prints one line per ship. Read-only: the save is opened read-only and nothing is written.
 
-  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued order, a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked). Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
+  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued order, a standing order and a conditional order (the drain not known, the Made total a minimum), a save without the standing orders table (not known, counted on the Fuel per year tile), a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, a deposit the save does not give (no figure, drained or not), the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked). Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
 */
 const fs = require('fs')
 const path = require('path')
@@ -784,7 +784,7 @@ const sqlite3Like = (database) => ({ all: (sql, parameters, callback) => { try {
 
 // The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued order; a Sorium amount of the body in tonnes; a column of FCT_Ship dropped.
 const plantDrain = (database, changes = {}) => {
-  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, sorium: null, drop: null, ...changes }
+  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, drop: null, dropTable: null, ...changes }
   const one = (sql) => {
     const row = database.query(sql).get()
 
@@ -827,6 +827,21 @@ const plantDrain = (database, changes = {}) => {
     run(`update VIR_Order set MoveOrderID = ${PLANT.order}, GameID = ${game}, RaceID = ${race}, FleetID = ${PLANT.fleet}, MoveOrder = 1`)
     run('insert into FCT_MoveOrders select * from VIR_Order')
     run('drop table VIR_Order')
+  }
+
+  if (plan.standing) {
+    run(`insert into FCT_FleetStandingOrder (FleetID, StandingOrderID, Priority, GameID) values (${PLANT.fleet}, 1, 1, ${game})`)
+  }
+
+  if (plan.conditional) {
+    run('create temp table VIR_Conditional as select * from FCT_FleetConditionalOrder limit 1')
+    run(`update VIR_Conditional set FleetID = ${PLANT.fleet}, GameID = ${game}`)
+    run('insert into FCT_FleetConditionalOrder select * from VIR_Conditional')
+    run('drop table VIR_Conditional')
+  }
+
+  if (plan.dropTable) {
+    run(`drop table ${plan.dropTable}`)
   }
 
   if (plan.sorium !== null) {
@@ -983,6 +998,8 @@ const PLANTED_CHECKS = [
     assert.equal(seen.row.limit, limit, 'the bound that holds')
     assert.ok(litres > seen.planted.plan.tankValue, 'the oracle\'s year is more than the harvester\'s tanks')
     assertBalance(assert, seen, litres, 'drained')
+    assert.equal(seen.totals.harvestersDrainUnknown, 0, 'no drain unknown')
+    assert.equal(seen.balance[0].atLeast, false, 'the Made total is not a minimum while every drain is known')
 
     const cell = drainCell(texts, seen)
 
@@ -1091,6 +1108,55 @@ const PLANTED_CHECKS = [
     assert.equal(cell.state, 'unknown', 'the drain cell draws the unknown state')
     assert.ok(cell.marks.some((result) => result && result.status === 'unavailable' && result.rule && result.rule.id === 'fuelService.harvesterDrain'), 'the drain cell carries the mark of an unknown drain')
   }],
+  ['standing-orders', 'a standing order of the fleet leaves the drain unknown with its reason, the harvester held to its own tanks and the Made total a minimum', async ({ texts, app, assert }) => {
+    const seen = await plantedCase(texts, app, { standing: true })
+
+    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the drain is unknown')
+    assert.equal(seen.row.drain.reason, 'standing-orders', 'for the standing orders')
+    assert.ok(seen.vm.drainText(seen.row.drain).reason !== null, 'the cell gives the reason')
+    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
+    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'standing-orders')
+    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'one drain unknown')
+    assert.equal(seen.totals.productionAtLeast, true, 'the fuel made is a minimum')
+    assert.equal(seen.balance[0].atLeast, true, 'the Made total is marked a minimum')
+  }],
+  ['conditional-orders', 'a conditional order of the fleet leaves the drain unknown', async ({ texts, app, assert }) => {
+    const seen = await plantedCase(texts, app, { conditional: true })
+
+    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the drain is unknown')
+    assert.equal(seen.row.drain.reason, 'standing-orders', 'for the conditional orders')
+    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), 'held to its own tanks')
+  }],
+  ['missing-order-table', 'a save without the standing orders table leaves the drain of a harvester no other gate stops unknown, and the Fuel per year tile counts it', async ({ texts, app, assert }) => {
+    const seen = await plantedCase(texts, app, { dropTable: 'FCT_FleetStandingOrder' })
+    const tile = seen.vm.tiles.find((entry) => entry.hook === 'fuelPerYear')
+    const numbers = (String(tile && tile.note).match(/\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((token) => Number(token.replace(/['’,]/g, '')))
+
+    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the planted harvester\'s drain is unknown')
+    assert.equal(seen.row.drain.reason, 'standing-unknown', 'for the missing table')
+    assert.ok(seen.rows.filter((row) => row.ShipID !== PLANT.harvester).every((row) => row.drain && row.drain.state === 'not' && row.drain.reason === 'no-status'), 'a failing gate still stops the others')
+    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), 'held to its own tanks')
+    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'one drain unknown')
+    assert.ok(numbers.includes(1), `the tile's Made text gives the one harvester of unknown drain: ${numbers.join(' ')}`)
+  }],
+  ['null-deposit', 'a harvester whose deposit the save does not give has no figure, drained or not, never 0', async ({ texts, assert }) => {
+    const { logistics } = await loadUtilities(['logistics'], { sources: { logistics: texts.util } })
+    const row = { ClassCrew: 100, CurrentCrew: 100, Harvesters: 10, ClassHarvesters: 10, FuelProduction: 40000, MiningBonus: 1, SoriumAccessibility: 1, SoriumAmount: 1000, Surveyed: 1, SystemBodyID: 1, Fuel: 0, FuelCapacity: 1000000 }
+    // A drained harvester with full tanks over a body the race has not surveyed: the game harvests there, the deposit is not visible.
+    const hidden = logistics.harvesterBasis({ ...row, Fuel: 1000000, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null })
+    // A working harvester whose deposit is not given, the rest known: the helper's own contract.
+    const working = { ...logistics.harvesterBasis(row), depositLitres: null }
+    const drain = { state: 'drained', pool: 1000000, rate: 30000, minimum: 0, cycleSeconds: 86400, recipients: [] }
+    const drained = logistics.harvesterObtainable(hidden, 1, null, drain)
+    const undrained = logistics.harvesterObtainable(working, 1)
+
+    assert.equal(hidden.idle, 'Tanks full', 'the case: full tanks, which a drain empties')
+    assert.equal(hidden.depositLitres, null, 'the case: the deposit is not given')
+    assert.equal(drained.litres, null, 'drained: no figure')
+    assert.equal(drained.result.status, 'unavailable', 'drained: unavailable')
+    assert.equal(undrained.litres, null, 'not drained: no figure')
+    assert.equal(undrained.result.status, 'unavailable', 'not drained: unavailable')
+  }],
 ]
 
 /* eslint-disable no-template-curly-in-string */
@@ -1115,6 +1181,15 @@ const PLANTED_FAULTS = [
   { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })', to: 'horizon: 1, version: this.formulaVersion, drains: null })', fails: ['drained'] },
   { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['missing-column'] },
   { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['missing-column'] },
+  { name: 'standing and conditional orders do not settle the drain', target: 'donors', from: "? unknown('standing', 'standing-orders') : pass('standing')", to: "? pass('standing') : pass('standing')", fails: ['standing-orders', 'conditional-orders'] },
+  { name: 'conditional orders are not read', target: 'donors', from: 'ship.StandingOrders + ship.ConditionalOrders > 0', to: 'ship.StandingOrders > 0', fails: ['conditional-orders'] },
+  { name: 'standing orders stop the drain instead of leaving it unknown', target: 'donors', from: "? unknown('standing', 'standing-orders') : pass('standing')", to: "? fail('standing', 'standing-orders') : pass('standing')", fails: ['standing-orders'] },
+  { name: 'a missing standing orders table is read as none', target: 'donors', from: "standingColumns.has('FleetID') ? '(select count(*) from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Ship.FleetID)' : 'null'", to: "standingColumns.has('FleetID') ? '(select count(*) from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Ship.FleetID)' : '0'", fails: ['missing-order-table'] },
+  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['standing-orders'] },
+  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['standing-orders'] },
+  { name: 'the tile does not count the harvesters of unknown drain', target: 'page', from: "${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}", to: '', fails: ['missing-order-table'] },
+  { name: 'a working harvester with no deposit is held to 0', target: 'util', from: '  if (basis.depositLitres === null) {\n    return noDeposit()\n  }\n\n  const litres', to: '  const litres', fails: ['null-deposit'] },
+  { name: 'a drained harvester with no deposit is held to 0', target: 'util', from: '    if (basis.depositLitres === null || basis.perYear === null) {\n      return noDeposit()\n    }\n\n    const transfer', to: '    const transfer', fails: ['null-deposit'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
