@@ -12,6 +12,11 @@ export const INTELLIGENCE_TOPICS = admitTopics('intelligence', [
         detail: 'Every count is what the race has observed, not the alien race\'s full strength.',
         anchor: 'intelligence.races.table',
       },
+      {
+        title: 'Lost Colonies game option',
+        body: 'A line above the race table states the Lost Colonies game option while it is on, or while the save does not hold it; with the option off, no line is shown.',
+        detail: 'The save stores nothing that marks a colony as founded by the option, so no colony is labelled as one: only the option itself is stated.',
+      },
     ],
     terms: ['observed-intel', 'ton', 'estimated-output'],
   },

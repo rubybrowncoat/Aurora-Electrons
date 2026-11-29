@@ -331,8 +331,8 @@ const mapBodies = async (bodies, transform) => {
   return result
 }
 
-// Every body assessed for every species, once: costs now and after terraforming, outcome and plan. The plan doesn't depend on the colony's capacity, so changing the terraformers doesn't redo any of this. A body or species the save lacks a figure of that the cost or the plan reads is not assessed: its entry is unknown (`missing` names the figures), never a cost worked out from a default. That includes a gas the plan introduces that DIM_Gases holds no figures of (`assessTerraforming` says so before pricing the plan, whatever it would have priced at); a gas the plan does not use is not asked for. A race row without a colonisation skill is assessed at 1, which `rankBodies` reports as an assumption.
-export const assessBodies = async (bodies, speciesRows, rules, gasInfo) => {
+// Every body assessed for every species, once: costs now and after terraforming, outcome and plan, the plan as `mode` chooses it (`PLAN_MODE` of terraforming.js, Best when not given). The plan doesn't depend on the colony's capacity, so changing the terraformers doesn't redo any of this. A body or species the save lacks a figure of that the cost or the plan reads is not assessed: its entry is unknown (`missing` names the figures), never a cost worked out from a default. That includes a gas the plan introduces that DIM_Gases holds no figures of (`assessTerraforming` says so before pricing the plan, whatever it would have priced at); a gas the plan does not use is not asked for. A race row without a colonisation skill is assessed at 1, which `rankBodies` reports as an assumption.
+export const assessBodies = async (bodies, speciesRows, rules, gasInfo, mode) => {
   const species = speciesRows.map(speciesLimits)
   const speciesMissing = species.map(missingSpeciesInputs)
   const skill = isNumber(rules.ColonizationSkill) ? rules.ColonizationSkill : ASSUMED_SKILL
@@ -347,7 +347,7 @@ export const assessBodies = async (bodies, speciesRows, rules, gasInfo) => {
           return { species: one, assessment: UNKNOWN_ASSESSMENT, capacityNow: null, capacityAfter: null, missing: [...bodyMissing, ...speciesMissing[index]] }
         }
 
-        const assessment = assessTerraforming(body, one, skill, gasInfo)
+        const assessment = assessTerraforming(body, one, skill, gasInfo, mode)
 
         if (assessment.missing) {
           return { species: one, assessment: UNKNOWN_ASSESSMENT, capacityNow: null, capacityAfter: null, missing: assessment.missing }

@@ -61,12 +61,46 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
     cards: [
       {
         title: 'Gates, salvos, and detection limits',
-        body: 'For each charted jump point the table shows whether it is a gate, the race\'s own stabilisation orders, the minefields and buoys within 1 km of it on each axis, and the contacts detected there. The link beside a point opens it on the [[ui:Galaxy Map]].',
-        detail: '[[ui:Minefields]] and [[ui:Buoys]] count the race\'s own stationary missile salvos at the point, each salvo once whatever missiles it holds: a salvo of a two-stage design counts as a mine, any other as a buoy. Salvos of other races are counted under [[ui:Detected (other races)]]. The save has no flag for a probe, so [[ui:Probes]] gives no count. A stabilisation order shows no time left, because the unit of its stored time is not known. Earlier contacts are detections last updated before the current game time.',
+        body: 'For each charted jump point the table shows whether it is a gate, the race\'s own stabilisation orders, the minefields within 1 km of it on each axis, whether a buoy covers it and the contacts detected there. The link beside a point opens it on the [[ui:Galaxy Map]].',
+        detail: '[[ui:Minefields]] counts the race\'s own stationary missile salvos at the point, each salvo once whatever missiles it holds: a salvo of a two-stage design counts as a mine. [[ui:Buoy]] says Buoy when a salvo of a missile type with speed 0 is in the system within 1,000 km of the point on each axis, and None when no salvo is; no sensor is needed, and it reads Unknown while a salvo has no position or no saved missile type. Salvos of other races are counted under [[ui:Detected (other races)]]. The save has no flag for a probe, so [[ui:Probes]] gives no count. A stabilisation order shows no time left, because the unit of its stored time is not known. Earlier contacts are detections last updated before the current game time.',
         anchor: 'lagrange.infrastructure.table',
       },
     ],
     terms: ['jump-point', 'stabilisation', 'estimated-output'],
+  },
+  {
+    id: 'lagrange.buoys',
+    title: 'Buoys in other races\' territory',
+    subtitle: 'List the race\'s buoys in systems another race controls with the stance toward each controlling race; whether that race fires on them is not in the save.',
+    cards: [
+      {
+        title: 'Stance',
+        body: 'Each row is one of the race\'s buoys in a system another race controls, under the race\'s own name for that race. [[ui:Stance]] is the race\'s own recorded stance toward the controlling race, Unknown where it has no record. Whether that race fires on a buoy is not in the race\'s save, so no row carries a verdict. [[ui:Presence]] is the salvos\' share of territorial presence, with a floor of 1,000 t that applies to any positive total.',
+        detail: 'The controlling race fires on a buoy when it regards the race as neutral, values the system at Medium or higher and has a hostile contact there at that moment; it treats the buoy as an enemy\'s when it regards the race as hostile, and Allied or Friendly races do not fire. The same race counts the salvos as presence that costs the race standing, in a system it values at Medium or higher, unless it is allied with the race or friendly in a system valued below High, or the relationship is fixed; a colony of the race in the system can also exempt it. What that race thinks of the race and how it values the system are its own and not in the race\'s save, so the outcome is not known from here and no row carries a verdict. Treaties are not read.',
+        anchor: 'lagrange.buoys.table',
+      },
+    ],
+    terms: ['jump-point', 'estimated-output'],
+  },
+  {
+    id: 'lagrange.aether',
+    title: 'Aether Gate monitoring',
+    subtitle: 'See which known systems a monitoring station covers, what a station costs and how far the two ruin-only techs are.',
+    cards: [
+      {
+        title: 'Coverage by system',
+        body: 'A station covers only the system it stands in. Each known system is covered, uncovered (a colony and no station) or without a colony; uncovered systems come first, those with the most colonies first, as the places a station would help most. [[ui:Gates seen]] counts the gates of a covered system.',
+        detail: 'A system is covered when the stations of the race\'s colonies there add up to 1 or more. Gates of uncovered systems are not seen, so their count reads Unknown. The cost is the installation\'s own row.',
+        anchor: 'lagrange.aether.table',
+      },
+      {
+        title: 'Aether Gate Detection and Prevention',
+        body: 'The two techs come from ruins only. Detection is needed to build the station; Prevention stops new gates in a system where a colony is covered. Each reads researched, partial with the research points put in, or none.',
+        detail: 'Points already put in sit in a paused project or an active one; the points still required fall as research proceeds.',
+        anchor: 'lagrange.aether.techs',
+      },
+    ],
+    terms: ['jump-point', 'estimated-output'],
   },
 ])
 
@@ -77,4 +111,7 @@ export const LAGRANGE_ANCHORS = freezeContent({
   'lagrange.bodies.table': { component: 'pages/lagrange.vue', reason: 'Always shown once Lagrange inputs load.' },
   'lagrange.ships.table': { component: 'pages/lagrange.vue', reason: 'Shown when ships with jump point stabilisation modules are known and confirmed.' },
   'lagrange.infrastructure.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has charted at least one jump point.' },
+  'lagrange.buoys.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has a buoy in a system another race controls.' },
+  'lagrange.aether.table': { component: 'pages/lagrange.vue', reason: 'Shown whenever the race knows any system.' },
+  'lagrange.aether.techs': { component: 'pages/lagrange.vue', reason: 'Shown when the save lists the Aether Gate techs.' },
 })

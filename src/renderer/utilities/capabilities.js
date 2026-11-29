@@ -64,13 +64,17 @@ const OPTIONAL = Object.freeze({
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
   // The life pods and wrecks of the recovery ledger of the Galaxy Map (`recoveryObjects`) are read only when the ledger is opened: a save that lacks a table or column of them leaves the ledger without them, and the ledger says so in place. The formations read for an observation (`observationRead`) are reached through the choice of the ledger's observation, which names every observed kind; the map reads no formation for it.
   // The formations read for the observation (`observationRead`) are an opt-in feature of Survey Progress and of the recorder behind History: a save without a column of that read leaves the observation unavailable (Survey Progress says so in place of the switch, and the recorder notes the failed read in the record), and nothing else of either page.
-  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'observationRead'].includes(key),
+  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'recoveryElements', 'observationRead'].includes(key),
   '/history': (key) => key === 'observationRead',
   // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read.
   '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'noResearch',
   // The race's No Research Projects setting is read by a loader that names its column first (`loadNoResearchProjects`): a save without the column leaves the setting unknown, and the Research page and the Commanders suggestions say so and go on as for any race. The items of the Engineering, Ordnance and Ground Unit Projects of the Industry jobs (`developments`) are read the same way: a save without a table of them leaves the line under those jobs saying so, and the jobs stay.
   '/technologies': (key) => key === 'noResearch',
   '/production': (key) => key === 'developments',
+  // The class summary of the Designed Tech page's class view (`ClassSummary`) reads the class, its templates, the race's rates and ranks and its fire control speed itself: a save without a table or column of them leaves the summary saying in place that the class could not be read, and the rest of the page stays.
+  '/designed-tech': (key) => key === 'ClassSummary',
+  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by a loader that names its column first (`loadLostColoniesOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
+  '/intelligence': (key) => key === 'lostColonies',
 })
 
 // The life pods and wrecks read for the observation (`recoveryObservationRead`) are an opt-in of the Galaxy Map's recovery ledger and of the recorder behind History, which any page that switches observation on or reads a record reaches: a save without a column of that read leaves the observation unavailable, in place of its switch, and nothing else of any page.
@@ -97,6 +101,7 @@ export const SOFT = Object.freeze({
   '/survey-progress': Object.freeze([navalRank('the survey rates of the fleets, which rest on the ranks of the naval admin commanders')]),
   '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
   '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
+  '/designed-tech': Object.freeze([Object.freeze({ key: 'assignedMothership', label: 'Assigned motherships', affects: 'the Assigned mothership column of the class\'s ship list, which shows unknown while the save does not store the column', fields: Object.freeze(['FCT_Ship.AssignedMSID']) })]),
 })
 
 const MINERAL_NAMES = Object.freeze(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'])
@@ -192,6 +197,9 @@ const ANCHORED_OBJECT_READS = 'FCT_Lifepods(LifepodID GameID SystemID OrbitLagra
 // The columns the shared orbital colonist census reads; every input that consumes it names them.
 const ORBITAL_CENSUS_READS = 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_DamagedComponent(ComponentID GameID Number ShipID) FCT_Fleet(AssignedPopulationID CivilianFunction FleetID GameID RaceID Xcor Ycor) FCT_MoveOrders(FleetID GameID) FCT_Population(GameID Population PopulationID RaceID SystemBodyID) FCT_Ship(FleetID GameID ShipClassID ShipID) FCT_ShipCargo(Amount CargoTypeID GameID ShipID SpeciesID) FCT_ShipClass(ArkShip GameID ShipClassID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID SDComponentID SpecialFunction) FCT_Species(GameID SpeciesID) FCT_SystemBody(GameID SystemBodyID Xcor Ycor)'
 
+// The installation amount the naval headquarters level and the factory categories are summed from: the shared helper that builds their decimal terms names the column through its table alias, where the scan does not see it.
+const INSTALLATION_AMOUNT_READS = 'FCT_PopulationInstallations(Amount)'
+
 // Reads the scan of the pages cannot see, as 'Table(Column Column)', added to the generated ones: a query that names its columns without the table, a column built by name through a helper, a column named by a value (`DIM_PlanetaryInstallation.${value}`). An input whose scan finds a table and no column of it needs an entry here, or one in `TOLERATED`.
 const EXTRA_READS = Object.freeze({
   shell: Object.freeze({ probe: 'FCT_Game(GameID StartYear GameTime)' }),
@@ -200,6 +208,8 @@ const EXTRA_READS = Object.freeze({
     researches: ORBITAL_CENSUS_READS,
     procurementSources: 'FCT_ShipDesignComponents(Size Cost)',
     page: FLEET_COMMAND_READS,
+    navalAdmins: INSTALLATION_AMOUNT_READS,
+    populationProductionModifiers: INSTALLATION_AMOUNT_READS,
   }),
   '/warnings': Object.freeze({
     page: `DIM_PlanetaryInstallation(ConstructionValue OrdnanceProductionValue FighterProductionValue) ${STOCKPILES}`,
@@ -215,20 +225,24 @@ const EXTRA_READS = Object.freeze({
     gases: 'DIM_Gases(GasID Name FreezingPoint GHGas AntiGHGas DangerousOxygen DangerousPPMOxygen DangerousMethane DangerousPPMMethane DangerousSulphur DangerousPPMSulphur DangerousAmmonia DangerousPPMAmmonia)',
     outlook: `FCT_MassDriverPackets(GameID RaceID ${MINERAL_LIST})`,
     BodyDetail: FLEET_COMMAND_READS,
+    navalAdmins: INSTALLATION_AMOUNT_READS,
   }),
-  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS }),
+  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/minerals': Object.freeze({ page: 'FCT_IndustrialProjects(* Amount GameID PopulationID RaceID) FCT_MassDriverPackets(* DestID GameID RaceID) FCT_Population(* Reserve* GameID PopulationID RaceID) FCT_ShipyardTask(* CompletedBP GameID PopulationID RaceID TaskTypeID TotalBP)' }),
-  '/colony-outlook': Object.freeze({ bootstrapSources: BUILDABILITY_READS, page: START_DELAY_READS }),
+  '/colony-outlook': Object.freeze({ bootstrapSources: BUILDABILITY_READS, page: START_DELAY_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/routes': Object.freeze({ page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS }),
-  '/mineral-outlook': Object.freeze({ DeficitSites: 'DIM_PlanetaryInstallation(MiningProductionValue Workers) FCT_MineralDeposit(Accessibility Amount) FCT_SystemBody(Xcor)', deploymentSources: BUILDABILITY_READS, page: MASS_DRIVER_READS }),
-  '/hauling': Object.freeze({ ResourceReserves: RESERVE_PANEL_READS, page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS }),
-  '/information': Object.freeze({ page: START_DELAY_READS, shipments: 'FCT_MoveOrders(FleetID DestinationItemID DestinationItemType PopulationID GameID MoveActionID)', fuelSites: FUEL_SITE_READS, shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)', positionFacts: ANCHORED_OBJECT_READS }),
+  '/mineral-outlook': Object.freeze({ DeficitSites: 'DIM_PlanetaryInstallation(MiningProductionValue Workers) FCT_MineralDeposit(Accessibility Amount) FCT_SystemBody(Xcor)', deploymentSources: BUILDABILITY_READS, page: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
+  '/hauling': Object.freeze({ ResourceReserves: RESERVE_PANEL_READS, page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
+  '/information': Object.freeze({ page: START_DELAY_READS, shipments: 'FCT_MoveOrders(FleetID DestinationItemID DestinationItemType PopulationID GameID MoveActionID)', fuelSites: FUEL_SITE_READS, shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)', positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
   '/technologies': Object.freeze({ constructs: ORBITAL_CENSUS_READS }),
   '/designed-tech': Object.freeze({
     categories: 'DIM_ResearchCategories(CategoryID Name)',
     classUsage: 'FCT_Ship(ShipClassID GameID RaceID Destroyed)',
+    shipClasses: 'FCT_Ship(ShipClassID GameID RaceID Destroyed)',
   }),
   '/finances': Object.freeze({ shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)' }),
+  '/survey-progress': Object.freeze({ navalAdmins: INSTALLATION_AMOUNT_READS }),
+  '/shipyards': Object.freeze({ populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
 })
 
 // Reads of an input that guard themselves, so the preflight does not check their columns: { [route]: { [input]: { [table]: why } } }. The table still has to exist.
@@ -265,11 +279,12 @@ export const BONUS_NAMES = Object.freeze({
   2: Object.freeze({ name: 'Survey', percentage: true, routes: Object.freeze(['/survey-progress', '/commanders']), effect: Object.freeze({ default: 'the survey rates of the fleets', '/commanders': OFFICERS }) }),
   3: Object.freeze({ name: 'Research', percentage: true, routes: Object.freeze(['/production', '/technologies', '/commanders']), effect: Object.freeze({ '/production': 'the research rates of projects with a scientist', '/technologies': 'the research bonus of the scientists', '/commanders': OFFICERS }) }),
   4: Object.freeze({ name: 'Shipbuilding', percentage: true, routes: Object.freeze(MIXIN_REPORTS), effect: 'the shipyard build rates of the colonies' }),
-  5: Object.freeze({ name: 'Production', percentage: true, routes: Object.freeze([...MIXIN_REPORTS, '/hauling', '/lagrange']), effect: Object.freeze({ default: 'the construction, ordnance and light naval capacity of the colonies', '/hauling': 'the maintenance supplies and fuel the colonies make in the reserve ledger', '/lagrange': 'the stabilisation ships and the stabilisation times' }) }),
+  5: Object.freeze({ name: 'Production', percentage: true, routes: Object.freeze([...MIXIN_REPORTS, '/hauling', '/lagrange', '/survey-progress']), effect: Object.freeze({ default: 'the construction, ordnance and light naval capacity of the colonies', '/hauling': 'the maintenance supplies and fuel the colonies make in the reserve ledger', '/lagrange': 'the stabilisation ships and the stabilisation times', '/survey-progress': 'the construction ratings of the commanded formations that dig the ruins, and the dig forecast that rests on them' }) }),
   6: Object.freeze({ name: 'Mining', percentage: true, routes: Object.freeze(['/commanders', '/mineral-outlook', '/habitability', '/logistics', '/minerals']), effect: Object.freeze({ '/commanders': OFFICERS, '/mineral-outlook': 'the mining rates of the colonies and the orbital miners', '/habitability': 'the mineral runway that sets the plan\'s mineral weights', '/logistics': 'the fuel output of the Sorium harvesters', '/minerals': 'the output of the civilian mining policy' }) }),
   8: Object.freeze({ name: 'Population Growth', percentage: true, routes: Object.freeze(['/colony-outlook', '/commanders']), effect: Object.freeze({ default: 'the growth rates of the colonies', '/commanders': OFFICERS }) }),
   9: Object.freeze({ name: 'Terraforming', percentage: true, routes: Object.freeze(['/production', '/habitability', '/commanders']), effect: Object.freeze({ default: 'the terraforming capacity and rates of the colonies, with the commanders and naval admin chain behind them', '/commanders': OFFICERS }) }),
   11: Object.freeze({ name: 'Ground Construction', percentage: true, routes: Object.freeze(MIXIN_REPORTS), effect: 'the ground unit construction rates of the colonies' }),
+  16: Object.freeze({ name: 'Xenoarchaeology', percentage: true, routes: Object.freeze(['/survey-progress']), effect: 'the xenoarchaeology ratings of the formations with a commander, and the research and odds that rest on them' }),
   21: Object.freeze({ name: 'Tactical', percentage: true, routes: Object.freeze(['/commanders']), effect: 'the Tactical bonus shown beside the Light Tactical ranking of a light naval ship over 20 hull spaces' }),
   22: Object.freeze({ name: 'Communications', percentage: true, routes: Object.freeze(['/intelligence']), effect: 'the contact rating that the captains of the ships with a Diplomacy Module give an attempt at communication' }),
   24: Object.freeze({ name: 'Logistics', percentage: true, routes: Object.freeze(['/hauling', '/information']), effect: 'the commander, naval admin, governor and sector terms of the cargo handling times' }),
@@ -355,12 +370,9 @@ export const DECLARED = Object.freeze([
   Object.freeze({ item: 'AE-308-05', readBy: 'AE-303-03', table: 'FCT_OrdnanceSeriesMissileType', columns: Object.freeze(['OrdnanceSeriesID', 'MissileTypeID', 'GameID', 'Priority', 'RaceID']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Fleet', columns: Object.freeze(['AutoLP']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game reads a fleet\'s Lagrange mode from LagrangeStatus and this column from nothing, so the app reads it nowhere' }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-05', table: 'FCT_SystemBody', columns: Object.freeze(['FixedBodyLagrangePointID']) }),
-  Object.freeze({ item: 'AE-308-06', readBy: 'AE-303-01', table: 'FCT_SystemBody', columns: Object.freeze(['ArtifactReserve', 'RuinLevel']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Game', columns: Object.freeze(['OrbitalMotionAst']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game gates no body by it, so the app reads it nowhere' }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['LostColonies', 'GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
+  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-302-01', table: 'FCT_Race', columns: Object.freeze(['chkShowBodyColours', 'chkCCIncludeLowG', 'chkGasGiantColour']) }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-303-04', table: 'FCT_Race', columns: Object.freeze(['chkJumpPointBuoys']) }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-303-01', table: 'FCT_Population', columns: Object.freeze(['AlienArtifacts', 'ConstructPriority', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'NoRuinRecovery']) }),
 
 ])
 

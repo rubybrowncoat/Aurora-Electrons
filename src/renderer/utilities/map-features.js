@@ -29,7 +29,7 @@ registerRule({
   units: 'state',
   verification: 'confirmed',
   structure: ['FCT_SystemBody.AbandonedFactories, RuinRaceID', 'FCT_KnownRuinRace'],
-  note: 'The state of a ruin as the stored values give it: "used" when no abandoned installations are left, "identified" when the race has identified the builders, otherwise "found". A ruin with no stored count of installations has no state. What each state means for play is read from the stored values, not checked in the game.',
+  note: 'The state of a ruin as the stored values give it: "found" while the race has not identified the builders, whatever installations are left, as the game shows no count before then; once identified, "used" when no abandoned installations are left and otherwise "identified". An identified ruin with no stored count of installations has no state. What each state means for play is read from the stored values, not checked in the game.',
 })
 
 registerRule({
@@ -50,8 +50,8 @@ registerRule({
   note: 'Whether the protection of the race\'s ships in a system falls short of its danger rating, the protection added as the game\'s decimal and compared without rounding. This is the danger the map shows, not the auto-route avoidance test. A ship that cannot move adds nothing. A system with no ships of the race has a protection of 0; a ship class with no stored protection or speed leaves the protection unknown.',
 })
 
-// A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'), unavailable when its installations left are not stored. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
-export const ruinState = (ruin) => (Number.isFinite(ruin.factories) ? ofRule({ rule: 'map.ruinState', value: ruin.factories <= 0 ? 'used' : ruin.known ? 'identified' : 'found', inputs: { present: ['the installations left', 'whether its builders are known'] } }) : unavailable({ rule: 'map.ruinState', missing: ['the installations left on the ruin'] }))
+// A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'): 'found' while its builders are not known, whatever its hidden count of installations; once they are, unavailable when its installations left are not stored. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
+export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: 'map.ruinState', value: 'found', inputs: { present: ['whether its builders are known'] } }) : Number.isFinite(ruin.factories) ? ofRule({ rule: 'map.ruinState', value: ruin.factories <= 0 ? 'used' : 'identified', inputs: { present: ['the installations left', 'whether its builders are known'] } }) : unavailable({ rule: 'map.ruinState', missing: ['the installations left on the ruin'] }))
 
 // An active construct's research bonus as a result of 'map.constructBonus', in percent; unavailable when no bonus is stored.
 export const constructBonus = (construct) => (Number.isFinite(construct.bonus) ? ofRule({ rule: 'map.constructBonus', value: Math.round((construct.bonus - 1) * 100), inputs: { present: ['the construct\'s research bonus'] } }) : unavailable({ rule: 'map.constructBonus', missing: ['the construct\'s research bonus'] }))
@@ -168,7 +168,7 @@ group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus`),
     return features[id]
   }
 
-  ruins.forEach((row) => of(row.SystemID).ruins.push({ body: systemBodyName(row), ruin: row.Ruin || 'Ruins', race: row.Known ? row.RuinRaceName : null, known: Boolean(row.Known), factories: Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null }))
+  ruins.forEach((row) => of(row.SystemID).ruins.push({ body: systemBodyName(row), ruin: row.Ruin || 'Ruins', race: row.Known ? row.RuinRaceName : null, known: Boolean(row.Known), factories: row.Known && Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null }))
   constructs.forEach((row) => of(row.SystemID).constructs.push({ body: systemBodyName(row), active: Boolean(row.Active), field: row.FieldName || 'an unknown field', bonus: Number.isFinite(row.ResearchBonus) ? row.ResearchBonus : null }))
   rifts.forEach((row) => {
     of(row.SystemID).rifts = row.Rifts

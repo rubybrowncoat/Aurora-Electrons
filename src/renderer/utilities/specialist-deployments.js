@@ -55,12 +55,12 @@ export const geoTargets = (rows) => rows.map((row) => {
   return { key: `geo:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'geo', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: row.name, colony: colonyOf(row), potential: row.Potential, required: row.PointsRequired, done, left: Math.max(0, row.PointsRequired - done) }
 })
 
-// The ruin states of the ruins on bodies the race has surveyed in systems it knows (`loadRuinSites` rows), counted: `found` (builders not identified, work left for xenoarchaeology), `identified`, `used` (no installations left) and `unknown` (the save does not give the installations left).
+// The ruin states of the ruins on bodies the race has surveyed in systems it knows (`loadRuinSites` rows), counted: `found` (builders not identified, whatever the hidden count of installations), `identified`, `used` (identified, no installations left) and `unknown` (identified, the save does not give the installations left).
 const RUIN_STATES = Object.freeze(['found', 'identified', 'used'])
 
 const stateOfRuin = (row) => valueOrNull(ruinState({ factories: Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null, known: Boolean(row.Known) }))
 
-// The xenoarchaeology targets and the ruin counts from the ruin rows: `targets` is one per known ruin whose builders are not identified (and per colony of the race on it), { key, role: 'xeno', bodyId, systemId, systemName, name, colony, ruin, race: null, left (installations left) }; `states` counts the known ruins by state, the colonies of one ruin counted once. A row is known when the race has surveyed its body in a system it knows (`Surveyed` and `SystemKnown`); the read also holds the ruins on colony bodies that are not, which are never a target or counted. `unseen` is the set of bodies the game may work with no known target: a colony body with a ruin the race has not surveyed (or in a system it does not know) and whose builders are not identified or whose installations left are not stored, and a known ruin whose installations left are not stored.
+// The xenoarchaeology targets and the ruin counts from the ruin rows: `targets` is one per known ruin whose builders are not identified (and per colony of the race on it), { key, role: 'xeno', bodyId, systemId, systemName, name, colony, ruin, race: null, left: null (the game shows no count of installations before the builders are identified) }; `states` counts the known ruins by state, the colonies of one ruin counted once. A row is known when the race has surveyed its body in a system it knows (`Surveyed` and `SystemKnown`); the read also holds the ruins on colony bodies that are not, which are never a target or counted. `unseen` is the set of bodies the game may work with no known target: a colony body with a ruin the race has not surveyed (or in a system it does not know) and whose builders are not identified or whose installations left are not stored, and a known identified ruin whose installations left are not stored.
 export const ruinTargets = (rows) => {
   const states = { found: 0, identified: 0, used: 0, unknown: 0 }
   const counted = new Set()
@@ -89,7 +89,7 @@ export const ruinTargets = (rows) => {
     }
 
     if (state === 'found') {
-      targets.push({ key: `xeno:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'xeno', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: systemBodyName(row, { Name: row.SystemName }), colony: colonyOf(row), ruin: row.Ruin || 'Ruins', left: row.AbandonedFactories })
+      targets.push({ key: `xeno:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'xeno', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: systemBodyName(row, { Name: row.SystemName }), colony: colonyOf(row), ruin: row.Ruin || 'Ruins', left: null })
     }
   })
 
@@ -475,6 +475,35 @@ export const colonyGeoTeams = (model, multipliers) => {
       team.units += node.geo.from.reduce((sum, item) => sum + item.units, 0)
       team.base += node.geo.value
       team.formations.push({ id: node.id, base: node.geo.value, multiplier: multipliers === null ? null : multipliers.has(node.id) ? multipliers.get(node.id) : 1 })
+    }
+  })
+
+  return teams
+}
+
+// The xenoarchaeology rating of each colony from the model's formations stationed at it, the rating the game's construct study, artifact study, ruin identification and construct activation read: a map from a colony's PopulationID to { base, rating, formations, unknown }. `base` adds the formations' equipment rating, `formations` lists each formation with a rating above 0 as { id, name, base, multiplier, rating } and `rating` adds each formation's rating times its commander's effective Xenoarchaeology multiplier (`groundCommandMultipliers` over the commanders' Xenoarchaeology bonus): null when a formation's rating (`unknown`) or a multiplier is not known. `multipliers` reads as in `colonyGeoTeams`: a formation not in it has no commander and counts as 1, one mapped to null has a multiplier the save does not settle, and with `multipliers` null no multiplier is known.
+export const colonyXenoTeams = (model, multipliers) => {
+  const teams = new Map()
+
+  model.formations.forEach((node) => {
+    const { location } = node
+
+    if (location.kind !== 'colony' || !location.population || !isId(location.population.id)) {
+      return
+    }
+
+    const team = teams.get(location.population.id) || teams.set(location.population.id, { base: 0, rating: 0, formations: [], unknown: [] }).get(location.population.id)
+
+    if (node.xeno.value === null) {
+      team.unknown.push(node.id)
+      team.rating = null
+    } else if (node.xeno.value > 0) {
+      const multiplier = multipliers === null ? null : multipliers.has(node.id) ? multipliers.get(node.id) : 1
+      const rating = Number.isFinite(multiplier) ? node.xeno.value * multiplier : null
+
+      team.base += node.xeno.value
+      team.formations.push({ id: node.id, name: node.name, base: node.xeno.value, multiplier, rating })
+      team.rating = team.rating === null || rating === null ? null : team.rating + rating
     }
   })
 

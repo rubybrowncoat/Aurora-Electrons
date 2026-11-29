@@ -10,6 +10,8 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
+        <div v-if="lostColoniesText" class="caption text--secondary mb-2" data-lost-colonies="statement">{{ lostColoniesText }}<provenance-mark v-if="lostColonies === true" rule="intelligence.lostColonies" /></div>
+
         <v-alert v-if="!rows.length" type="info" outlined dense>
           The race hasn't met another race yet. Alien races appear here once they're detected.
         </v-alert>
@@ -288,6 +290,7 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal, separatedNumber } from '../utilities/math'
 import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
 import { loadFormulaVersion } from '../utilities/capabilities'
+import { loadLostColoniesOption, lostColoniesStatement } from '../utilities/game-options'
 
 const INPUT_LABELS = {
   races: 'the known races',
@@ -301,6 +304,7 @@ const INPUT_LABELS = {
   raceOptions: 'the race colours and the hostile contact settings',
   prisoners: 'the prisoners held',
   diplomacyShips: 'the ships with a Diplomacy Module',
+  lostColonies: 'the Lost Colonies game option',
   formulaVersion: 'the save\'s schema',
 }
 
@@ -391,6 +395,10 @@ export default {
   },
   computed: {
     ...mapGetters(['config', 'database', 'GameID', 'RaceID', 'StartYear', 'historyRecorded']),
+
+    lostColoniesText() {
+      return lostColoniesStatement(this.lostColonies)
+    },
 
     separator() {
       const selectedSeparator = this.config.get('selectedSeparator', 'Tick')
@@ -975,6 +983,17 @@ export default {
     },
   },
   asyncComputed: {
+    // The Lost Colonies game option of the open game (utilities/game-options.js): true, false, or null where the save does not hold it.
+    lostColonies: {
+      get: tracked('lostColonies', async function () {
+        if (!this.database || !this.GameID) {
+          return false
+        }
+
+        return await loadLostColoniesOption(this.database, this.GameID)
+      }),
+      default: false,
+    },
     // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
     formulaVersion: {
       get: tracked('formulaVersion', async function () {

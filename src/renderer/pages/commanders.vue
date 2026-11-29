@@ -283,7 +283,7 @@
               <v-chip x-small label color="warning" class="mr-2" data-wip-chip>WIP</v-chip>
               <v-switch v-if="structureView === 'naval'" v-model="shippingLines" label="Shipping lines" dense hide-details class="mt-0 mr-4" data-structure-shipping-lines />
               <v-btn-toggle v-model="structureView" mandatory dense>
-                <v-btn v-for="view in structureViews" :key="view.value" :value="view.value" small>{{ view.text }}</v-btn>
+                <v-btn v-for="view in structureViews" :key="view.value" :value="view.value" small :data-structure-view="view.value">{{ view.text }}</v-btn>
               </v-btn-toggle>
               <v-btn small text :disabled="!structureExportable" class="ml-2" aria-label="Download the command structure as CSV" data-structure-csv @click="downloadStructure('csv')"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
               <v-btn small text :disabled="!structureExportable" aria-label="Download the command structure as Markdown" data-structure-markdown @click="downloadStructure('markdown')"><v-icon small left>mdi-download</v-icon>Markdown</v-btn>
@@ -295,19 +295,13 @@
           <div v-if="structureNotice" class="panel-body caption text--secondary" data-structure-notice>{{ structureNotice }}</div>
           <template v-if="structureExportable">
             <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex align-center pt-0 branch-export">
-              <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to export on its own" data-structure-branch />
+              <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to show and export on its own" data-structure-branch @change="revealBranch" />
               <v-btn small text :disabled="!chosenBranch" class="ml-2" aria-label="Download the chosen branch as Markdown" data-structure-branch-markdown @click="downloadBranch"><v-icon small left>mdi-download</v-icon>Branch</v-btn>
             </div>
             <div class="panel-body caption text--secondary" data-structure-summary>{{ structureSummary }}</div>
-            <v-data-table v-guide-anchor="'commanders.structure.table'" :headers="structureHeaders" :items="structureRows" item-key="key" :items-per-page.sync="structureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: structurePageSizes }" class="roster-table" data-structure-table>
-              <template #[`item.Name`]="{ item }">
-                <span :style="{ paddingLeft: `${Math.min(item.Depth, 12) * 16}px` }" :data-structure-name="item.key">{{ item.Name === null || item.Name === '' ? '—' : item.Name }}</span>
-              </template>
-              <template #[`item.Holder`]="{ item }">
-                <span v-if="item.Holder" data-structure-holder>{{ item.Holder }}</span>
-                <span v-else class="text--secondary" data-structure-holder>—</span>
-              </template>
-            </v-data-table>
+            <div v-guide-anchor="'commanders.structure.table'" class="panel-body pt-0">
+              <structure-tree ref="structureTree" :items="structureRows" :headers="structureHeaders" :tree="structureView" :open="structureFoldNow.open" :search="structureFoldNow.search" :separator="separator" :label="structureView === 'naval' ? 'Naval command structure' : 'Ground command structure'" @update:open="setStructureFold('open', $event)" @update:search="setStructureFold('search', $event)" />
+            </div>
           </template>
           <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
@@ -319,6 +313,7 @@
 <script>
 import { mapGetters, mapState } from 'vuex'
 
+import StructureTree from '../components/commanders/StructureTree.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
@@ -374,7 +369,6 @@ const FORMER_GROUPS = [
 const ROSTER_PAGE_SIZES = [25, 50, 100]
 const SHIP_PAGE_SIZES = [15, 30, -1]
 const FORMER_PAGE_SIZES = [15, 50, -1]
-const STRUCTURE_PAGE_SIZES = [25, 50, 100]
 const STRUCTURE_VIEWS = [
   { value: 'naval', text: 'Naval' },
   { value: 'ground', text: 'Ground' },
@@ -382,10 +376,8 @@ const STRUCTURE_VIEWS = [
 const STRUCTURE_HEADERS = [
   { text: 'Name', value: 'Name', sortable: false },
   { text: 'Kind', value: 'Kind', sortable: false },
-  { text: 'ID', value: 'ID', sortable: false, align: 'end' },
-  { text: 'Post', value: 'Post', sortable: false },
   { text: 'Holder', value: 'Holder', sortable: false },
-  { text: 'Vacancy', value: 'Vacancy', sortable: false },
+  { text: 'Below', value: 'Below', sortable: false },
   { text: 'Note', value: 'Note', sortable: false },
 ]
 const SHIPPING_LINE_HEADER = { text: 'Shipping line', value: 'Shipping line', sortable: false }
@@ -394,7 +386,7 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse, WipNotice },
+  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
   mixins: [
     deepLink,
     guideTopics,
@@ -413,7 +405,6 @@ export default {
       ageMax: { key: 'commandersAgeMax', default: null, valid: validBound },
       structureView: { key: 'commandersStructureView', default: 'naval', valid: oneOf(STRUCTURE_VIEWS.map((view) => view.value)) },
       shippingLines: { key: 'commandersShippingLines', default: false, valid: (value) => typeof value === 'boolean' },
-      structureTable: tableView('commandersStructureTable', { itemsPerPage: 25, itemsPerPageOptions: STRUCTURE_PAGE_SIZES }),
       rosterTable: tableView('commandersRosterTable', { sortDesc: [], itemsPerPage: 25, itemsPerPageOptions: ROSTER_PAGE_SIZES }),
       formerView: { key: 'commandersFormerView', default: 'prisoner', valid: oneOf(FORMER_GROUPS.map((group) => group.value)) },
       formerOwnTable: tableView('commandersFormerOwnTable', { sortBy: ['lastTime'], sortDesc: [true], itemsPerPage: 15, itemsPerPageOptions: FORMER_PAGE_SIZES }),
@@ -426,13 +417,14 @@ export default {
       rosterPageSizes: ROSTER_PAGE_SIZES,
       shipPageSizes: SHIP_PAGE_SIZES,
       formerPageSizes: FORMER_PAGE_SIZES,
-      structurePageSizes: STRUCTURE_PAGE_SIZES,
       structureViews: STRUCTURE_VIEWS,
       diagramLimit: DIAGRAM_LIMIT,
       ageNotes: AGE_NOTES,
       focusCommanderId: null,
       focusColonyId: null,
       structureBranch: null,
+      // The open heads and the search of each structure, kept for the race they were made for while the structure is read again.
+      structureFold: { scope: null, naval: { open: null, search: '' }, ground: { open: null, search: '' } },
     }
   },
   computed: {
@@ -733,8 +725,26 @@ export default {
       return this.structureExportable && this.structureModel.shippingLines ? STRUCTURE_HEADERS.flatMap((header) => (header.value === 'Kind' ? [header, SHIPPING_LINE_HEADER] : [header])) : STRUCTURE_HEADERS
     },
 
+    // The rows of the structure, one per entry in tree order, each keyed by its path from the top and carrying the state of its post, which the tree counts per branch.
     structureRows() {
-      return this.structureExportable ? hierarchyRows(this.structureModel, this.structureView).map((row) => ({ ...row, key: row['Path IDs'] })) : []
+      if (!this.structureExportable) {
+        return []
+      }
+
+      const model = this.structureModel
+      const postOf = (row) => (this.structureView === 'naval' ? model.byKey.get(`${row.Kind}:${row.ID}`) : model.byId.get(row.ID)).post.state
+
+      return hierarchyRows(model, this.structureView).map((row) => ({ ...row, key: row['Path IDs'], state: postOf(row) }))
+    },
+
+    // The race the open heads and the search of the structure belong to.
+    structureScope() {
+      return `${this.GameID}:${this.RaceID}`
+    },
+
+    // The open heads (null for the tree as first shown) and the search of the listed structure.
+    structureFoldNow() {
+      return this.structureFold.scope === this.structureScope ? this.structureFold[this.structureView] : { open: null, search: '' }
     },
 
     // The race's former commanders with their status, captor, last career record and age; the dead age only to their last record.
@@ -1160,6 +1170,18 @@ export default {
     // The text, file name and type of the chosen structure in a format ('csv' or 'markdown'), or of one of its branches as Markdown, or null while there is nothing to export.
     structureExport(format, branch = null) {
       return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch) : null
+    },
+    // Keeps what the tree reports of the listed structure (`part` is 'open' or 'search'), for the race it is shown for.
+    setStructureFold(part, value) {
+      const base = this.structureFold.scope === this.structureScope ? this.structureFold : { scope: this.structureScope, naval: { open: null, search: '' }, ground: { open: null, search: '' } }
+
+      this.structureFold = { ...base, [this.structureView]: { ...base[this.structureView], [part]: value } }
+    },
+    // A branch picked is also brought into view in the tree, opened down to it and focused.
+    revealBranch(key) {
+      if (key && this.$refs.structureTree) {
+        this.$refs.structureTree.reveal(key)
+      }
     },
     downloadBranch() {
       if (this.chosenBranch) {

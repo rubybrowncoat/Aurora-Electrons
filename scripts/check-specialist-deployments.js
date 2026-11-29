@@ -222,13 +222,13 @@ const body = (SystemBodyID, over = {}) => ({ SystemBodyID, GameID: GAME, SystemI
 
 const colony = (PopulationID, SystemBodyID, Population, over = {}) => ({ PopulationID, GameID: GAME, RaceID: RACE, SystemBodyID, SystemID: 50, PopName: `Colony ${PopulationID}`, Population, GroundGeoSurvey: 0, ...over })
 
-// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 with no installations count stored (a colony), 117 used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
+// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 identified and used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 identified with no installations count stored (a colony), 117 identified, used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
 const MEMORY = {
   FCT_SystemBody: [
     body(101, { GroundMineralSurvey: 3 }), body(102, { GroundMineralSurvey: 3 }), body(103, { GroundMineralSurvey: 2 }), body(104, { GroundMineralSurvey: 2 }), body(105, { GroundMineralSurvey: 2 }), body(106, { GroundMineralSurvey: 1 }),
     body(107, { GroundMineralSurvey: 4 }), body(108, { GroundMineralSurvey: 2, SystemID: 51 }), body(109, { GroundMineralSurvey: 0 }),
-    body(111, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(112, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 4 }), body(113, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 0 }), body(114, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }),
-    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: null }), body(117, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
+    body(111, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(112, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 4 }), body(113, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(114, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }),
+    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: null }), body(117, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
   ],
   FCT_SystemBodySurveys: [101, 102, 103, 104, 105, 106, 108, 109, 111, 112, 113, 115, 116, 120, 123].map((SystemBodyID) => ({ SystemBodyID, RaceID: RACE, GameID: GAME })),
   FCT_RaceSysSurvey: [{ SystemID: 50, RaceID: RACE, GameID: GAME, Name: 'Sol' }],
@@ -403,9 +403,10 @@ const oracle = async (database, GameID, RaceID) => {
 
     return { ...row, formations: here, perDay: here.reduce((all, item) => all + item.base * item.multiplier * item.multiplier, 0) }
   })
-  const found = new Set(ruinsAll.filter((row) => row.seen && row.factories > 0 && !row.identified).map((row) => row.id))
-  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified, and a ruin whose installations left are not stored.
-  const unseen = new Set(ruinsAll.filter((row) => row.colony && ((!row.seen && (row.factories === null || (row.factories > 0 && !row.identified))) || (row.seen && row.factories === null))).map((row) => row.id))
+  // A ruin is found while the race has not identified its builders, whatever its hidden count of installations.
+  const found = new Set(ruinsAll.filter((row) => row.seen && !row.identified).map((row) => row.id))
+  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified or installations left not stored, and an identified ruin whose installations left are not stored.
+  const unseen = new Set(ruinsAll.filter((row) => row.colony && ((!row.seen && (!row.identified || row.factories === null)) || (row.seen && row.identified && row.factories === null))).map((row) => row.id))
   // The ancient constructs on the bodies the race has a colony on: the game works a xenoarchaeology formation at a colony on one that is not active, with no ruin and whatever the survey, and one with no stored state may be worked.
   const constructsAll = await q(`select distinct c.SystemBodyID as id, c.Active as active from FCT_AncientConstruct c where c.GameID = ${GameID} and exists (select 1 from FCT_Population p where p.SystemBodyID = c.SystemBodyID and p.RaceID = ${RaceID} and p.GameID = ${GameID})`)
   const inactive = new Set(constructsAll.filter((row) => row.active === 0).map((row) => row.id))
@@ -621,11 +622,21 @@ add('target-rows', 'each target is one row with its colony, the work left, the f
   assert.equal(of('xeno:111:6').busy, 1)
   assert.equal(of('xeno:111:11').busy, 1)
   assert.equal(of('xeno:111:11').status, 'worked')
-  assert.equal(of('xeno:111:6').left, 5)
+  assert.equal(of('xeno:111:6').left, null, 'a ruin whose builders are not identified shows no count of installations')
   assert.equal(rows.filter((row) => row.status === 'unstaffed').length, 0)
   assert.equal(surveyView(ctx, { deployUnstaffed: true }).targetList.length, rows.filter((row) => row.status !== 'worked').length)
   assert.deepEqual(surveyView(ctx, { deployRoles: ['xeno'] }).targetList.map((row) => row.role), ['xeno', 'xeno'])
   assert.deepEqual(surveyView(ctx, { deployRoles: [] }).targetList, [])
+})
+
+add('hidden-count', 'the targets and ruin counts of a ruin whose builders are not identified are the same whatever its hidden count of installations, none and not stored included', (ctx) => {
+  const views = [5, 0, null].map((count) => {
+    const vm = surveyView(ctx, { ruinSites: { ...ctx.memory.ruinSites, rows: ctx.memory.ruinSites.rows.map((row) => (row.SystemBodyID === 111 ? { ...row, AbandonedFactories: count } : row)) } })
+
+    return JSON.stringify([vm.targetList.filter((row) => row.role === 'xeno'), vm.deployment.ruinStates])
+  })
+
+  assert.ok(JSON.parse(views[0])[0].length === 2 && views.every((view) => view === views[0]), 'ruin 111 is a target of its two colonies with the same rows and counts at 5, 0 and no stored count')
 })
 
 add('lifts', 'a formation larger than the largest troop bay needs none, one that fits but must wait needs a later lift, the rest one lift; each verdict is the first-fit packing of the model\'s mass', (ctx) => {
@@ -1049,8 +1060,8 @@ const movedStatement = (fixture) => `update FCT_GroundUnitFormation set Populati
 
 // The optional reads of the page, each case with what is taken from a copy of the browser's save so that the read finds nothing, and the text of the capability registry that makes the input required (the planted fault).
 const UNREAD = [
-  { kind: 'construct-column', input: 'constructSites', statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'construct-table', input: 'constructSites', statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
+  { kind: 'construct-column', input: 'constructSites', also: ['xenoColonies'], statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
+  { kind: 'construct-table', input: 'constructSites', also: ['xenoColonies'], statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
   { kind: 'ruin-table', input: 'ruinSites', statements: ['drop table FCT_KnownRuinRace'], from: "'ruinSites', 'constructSites'", to: "'constructSites'" },
   { kind: 'troop-column', input: 'troopBays', statements: ['alter table FCT_ShipClass drop column TroopCapacity'], from: "'constructSites', 'troopBays'", to: "'constructSites'" },
 ]
@@ -1386,7 +1397,7 @@ add('browser-unread', 'a save without what an optional read of the page needs le
     const { initial, capability } = halves[0][1].value
     const expected = unreadRows(ctx, entry.kind)
 
-    assert.deepEqual(capability, { status: 'degraded', missing: [], degraded: [entry.input] }, `${entry.kind}: the capability report`)
+    assert.deepEqual({ ...capability, degraded: capability && [...capability.degraded].sort() }, { status: 'degraded', missing: [], degraded: [entry.input, ...(entry.also || [])].sort() }, `${entry.kind}: the capability report`)
     assert.deepEqual(initial.panels.filter((panel) => panel.kind !== 'other').map((panel) => `${panel.kind} ${panel.visible}`).sort(), ['deploy true', 'targets true'], entry.kind)
     assert.deepEqual(hiddenOf(initial), [], entry.kind)
     assert.deepEqual(formationProblems(initial, expected), [], entry.kind)
@@ -1421,6 +1432,8 @@ const MUTANTS = [
   ['a formation on a ruin outside the known ones is idle', 'index.unseen.has(bodyId)', 'false', SPEC_FILE, ['states', 'state-details', 'unknown-sites']],
   ['a known ruin with no installations count is no place the game may work', 'if (!RUIN_STATES.includes(state) && isId(row.PopulationID)) {', 'if (false) {', SPEC_FILE, ['targets-eligible', 'states']],
   ['a spent or identified ruin out of sight is a place the game may work', "state === 'found' || !RUIN_STATES.includes(state)", 'true', SPEC_FILE, ['targets-eligible', 'states']],
+  ['a target shows the hidden count of an unidentified ruin', "ruin: row.Ruin || 'Ruins', left: null })", "ruin: row.Ruin || 'Ruins', left: row.AbandonedFactories })", SPEC_FILE, ['target-rows', 'hidden-count']],
+  ['an unidentified ruin with none left is used up', 'const stateOfRuin = (row) => valueOrNull(', "const stateOfRuin = (row) => (row.AbandonedFactories === 0 ? 'used' : null) || valueOrNull(", SPEC_FILE, ['hidden-count']],
   ['a geological formation is of unknown activity wherever the ruins are unread', 'if (roles.xeno !== false) {', 'if (true) {', SPEC_FILE, ['unknown-sites']],
   ['a formation of unknown activity is packed with the idle ones', '(row) => row.state === \'idle\')', '(row) => row.state === \'idle\' || row.state === \'unknown\')', SPEC_FILE, ['lifts']],
   ['every formation is packed with the idle ones', '(row) => row.state === \'idle\')', '() => true)', SPEC_FILE, ['lifts', 'save-0-lifts']],

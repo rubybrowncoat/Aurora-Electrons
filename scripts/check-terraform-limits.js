@@ -250,15 +250,15 @@ const worldOf = (mutation = null) => {
   const component = memo(() => loadPage('components/planner/BodyDetail', { stubs: { 'lodash/groupBy': GROUP_BY }, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'utilities/habitability': text.habitability, 'utilities/terraforming': text.terraforming, 'utilities/terraform-limits': text.limits, 'components/planner/BodyDetail': text.vue } }))
   const cache = new Map()
 
-  // The assessment and the stages of a fixture body at a colonisation skill; `stages` is null where the body has no plan.
-  const staged = async (name, skill = 1, row = SPECIES_ROW, info = gasInfo) => {
-    const key = `${name}/${skill}/${row.BreatheID}/${row.MaximumPressure}/${info === gasInfo}`
+  // The assessment and the stages of a fixture body at a colonisation skill, the plan chosen by `mode` (Best by default); `stages` is null where the body has no plan.
+  const staged = async (name, skill = 1, row = SPECIES_ROW, info = gasInfo, mode = 'best') => {
+    const key = `${name}/${skill}/${row.BreatheID}/${row.MaximumPressure}/${info === gasInfo}/${mode}`
 
     if (!cache.has(key)) {
       const { habitability, terraforming, limits } = await modules()
       const species = habitability.speciesLimits(row)
       const body = BODIES[name]
-      const assessment = terraforming.assessTerraforming(body, species, skill, info)
+      const assessment = terraforming.assessTerraforming(body, species, skill, info, mode)
 
       cache.set(key, { name, body, species, assessment, result: limits.terraformStages({ assessment, body, species, skill, gasInfo: info }) })
     }
@@ -267,8 +267,8 @@ const worldOf = (mutation = null) => {
   }
 
   // The component with the figures of one fixture body as the page gives them.
-  const detail = async (name, skill = 1, row = SPECIES_ROW) => {
-    const { body, species, assessment } = await staged(name, skill, row)
+  const detail = async (name, skill = 1, row = SPECIES_ROW, mode = 'best') => {
+    const { body, species, assessment } = await staged(name, skill, row, gasInfo, mode)
     const options = await component()
 
     return instantiate(options, { $store: { getters: {}, state: {} }, data: { item: { body }, shown: { species, assessment }, rules: { ColonizationSkill: skill }, gases: GAS_LIST, separator: ',', terraformCapacity: 1 } })
@@ -1767,8 +1767,12 @@ check('levers', 'where the gases leave an extreme of an eccentric orbit outside 
   assert.ok(vapour.work > 0, 'the lever is priced: the vapour is atm to raise')
   assert.equal(wetStages.find(({ step }) => step === vapour || (step && step.key === 'water')).timeBasis, 'capacity', 'a lever takes the terraformers\' time, no more than it needs')
 
-  // The cold wet body on the 0.5 orbit for a species that bears 10 atm: the dampening rises by both, the pressure at its own step.
-  const both = await w.staged('leverBoth', 1, WIDE_ROW)
+  // The cold wet body on the 0.5 orbit for a species that bears 10 atm: the plan that needs the least work raises the dampening by both, the pressure at its own step, and is the Fastest plan. Best takes the pressure alone, which needs more work but keeps the surface water at 50 %, where the body holds twice the people of 87.5 %, at the same cost.
+  const both = await w.staged('leverBoth', 1, WIDE_ROW, gasInfo, 'fastest')
+  const best = await w.staged('leverBoth', 1, WIDE_ROW)
+
+  assert.deepEqual([best.assessment.plan.dampening, best.assessment.plan.target.hydroExt, best.assessment.after.raw], [{ levers: ['pressure'] }, 50, both.assessment.after.raw], 'Best raises the pressure alone, keeps the water at 50 % and leaves the cost Fastest leaves')
+  assert.ok(best.assessment.work > both.assessment.work, 'Best needs more work than Fastest for the people it keeps')
   const bothStages = both.result.stages
   const bothEnd = bothStages[bothStages.length - 1]
   const air = bothStages.find(({ lever, step }) => lever === 'pressure' && step)
@@ -1846,8 +1850,8 @@ check('leverGuard', 'a lever that costs the species more than the temperature it
 })
 
 check('leverComponent', 'the body detail draws the dampening and temperature endpoints for the pressure step, settling stage and plan, only when the lever applies', async (w) => {
-  const found = await w.staged('leverBoth', 1, WIDE_ROW)
-  const vm = await w.detail('leverBoth', 1, WIDE_ROW)
+  const found = await w.staged('leverBoth', 1, WIDE_ROW, gasInfo, 'fastest')
+  const vm = await w.detail('leverBoth', 1, WIDE_ROW, 'fastest')
   const none = await w.detail('airless')
   const { stages } = found.result
   const percent = (value) => Number((value * 100).toFixed(1))
@@ -1915,8 +1919,8 @@ const FAULTS = [
   ['equal-cost water danger removal is not another goal', 'terraforming', 'const meetsOtherGoal = body.Atmosphere.some((gas) => isDangerousGas(gas, species, body.SurfaceTemp, false) && plan.steps.some((step) => step.gasId === gas.AtmosGasID && step.set < gas.GasAtm) && !target.Atmosphere.some((after) => after.AtmosGasID === gas.AtmosGasID && isDangerousGas(after, species, target.SurfaceTemp, true)))', "const meetsOtherGoal = plan.steps.some((step) => step.key === 'toxic')", ['dangerousWater']],
   ['every equal-cost water removal is another goal', 'terraforming', 'const meetsOtherGoal = body.Atmosphere.some((gas) => isDangerousGas(gas, species, body.SurfaceTemp, false) && plan.steps.some((step) => step.gasId === gas.AtmosGasID && step.set < gas.GasAtm) && !target.Atmosphere.some((after) => after.AtmosGasID === gas.AtmosGasID && isDangerousGas(after, species, target.SurfaceTemp, true)))', "const meetsOtherGoal = plan.steps.some((step) => step.key === 'water' && step.set < step.from)", ['dangerousWater']],
   ['a partial drain wins before either alternative is priced', 'terraforming', 'return dryCost < wetCost || (dryCost === wetCost && draining.work < plan.work) ? draining : plan', 'return draining', ['wetPartial']],
-  ['the partial fallback keeps the first solved aim', 'terraforming', 'if (!fallback || cost < fallbackCost || (cost === fallbackCost && trial.work < fallback.work)) {', 'if (!fallback) {', ['hotPeriapsis']],
-  ['the partial fallback ranks only the present position', 'terraforming', 'const cost = leftCost(body, species, trial, gasInfo)', 'const cost = colonyCost(terraformedBody(body, species, trial, gasInfo), species, 1, true).current', ['hotPeriapsis']],
+  ['the partial fallback keeps the first solved aim', 'terraforming', 'if (trial && (!fallback || comparePlans(body, species, gasInfo, trial, fallback, mode) < 0)) {', 'if (trial && !fallback) {', ['hotPeriapsis']],
+  ['the partial fallback ranks only the present position', 'terraforming', 'measures = { cost: cost && cost.colonisable ? cost.raw : Infinity,', 'measures = { cost: cost && cost.colonisable ? cost.current : Infinity,', ['hotPeriapsis']],
   ['partial aims stay inside the species comfort range', 'terraforming', 'index <= PARTIAL_TEMPERATURE_RUNGS', 'index < 0', ['hotPeriapsis']],
   ['a plan is rejected only if all three points worsen', 'terraforming', 'planned.raw > cost.raw || (!improvesCost && !meetsOtherGoal)', '(planned.raws.current > cost.raws.current && planned.raws.periapsis > cost.raws.periapsis && planned.raws.apoapsis > cost.raws.apoapsis) || (!improvesCost && planned.raw === cost.raw && !meetsOtherGoal)', ['noBenefit']],
   ['equal-cost work without another goal is kept', 'terraforming', '(!improvesCost && !meetsOtherGoal)', 'false', ['noBenefit']],
@@ -2030,7 +2034,7 @@ const FAULTS = [
 
     return { current: body.SurfaceTemp, periapsis: circular * blend(Math.max(1, Math.sqrt(distance / (distance * (1 - eccentricity))))), apoapsis: circular * blend(Math.min(1, Math.sqrt(distance / (distance * (1 + eccentricity))))) }
   })()`, ['phase']],
-  ['no dampening lever is ever pulled', 'terraforming', 'return plan && plan.partial && reached ? raisedDampening(body, species, gasInfo, plan) || plan : plan', 'return plan', ['levers', 'leverSweep', 'leverComponent']],
+  ['no dampening lever is ever pulled', 'terraforming', 'return plan && plan.partial && reached ? raisedDampening(body, species, gasInfo, plan, mode) || plan : plan', 'return plan', ['levers', 'leverSweep', 'leverComponent']],
   ['the water step never names its lever', 'terraforming', 'raisedWater ? LEVER.WATER : null', 'null', ['levers', 'leverSweep']],
   ['the neutral gas never names the pressure lever', 'terraforming', 'raisedPressure ? LEVER.PRESSURE : null', 'null', ['levers', 'leverSweep']],
   ['a lever step is priced at half its atm', 'terraforming', 'work: (Math.abs(to - from) + off / HYDRO_PER_ATM) * areaRatio })', 'work: (Math.abs(to - from) + off / HYDRO_PER_ATM) * areaRatio * (pulled ? 0.5 : 1) })', ['levers']],

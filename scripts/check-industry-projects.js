@@ -744,7 +744,7 @@ check('manifest-view', 'the manifest component draws the development project cou
   const options = await w.manifestView()
   const text = w.texts.manifestView
   const sources = { classes: [{ id: 1, name: 'Alpha', obsolete: false }], parts: PARTS, stock: STOCK, minerals: {} }
-  const view = (projects) => instantiate(options, { ...STORE, data: { sources, procurement: { colonies: COLONIES, tasks: [], projects, components: COMPONENTS, read: { colonies: true, tasks: true, projects: true, components: true } }, plans: [{ id: 1, classId: 1, hulls: '2' }], chosenTarget: 1, entered: [], message: '', headers: [], moveHeaders: [] } })
+  const view = (projects) => instantiate(options, { ...STORE, data: { sources, shippingLines: { classIds: null, engineIds: null }, procurement: { colonies: COLONIES, tasks: [], projects, components: COMPONENTS, read: { colonies: true, tasks: true, projects: true, components: true } }, plans: [{ id: 1, classId: 1, hulls: '2' }], chosenTarget: 1, entered: [], message: '', headers: [], moveHeaders: [] } })
   const drawn = (projects) => { const vm = view(projects); const { tree } = renderTree(text, vm); return treeOf(tree).filter((node) => attrsOf(node)['data-manifest-projects'] !== undefined) }
 
   const some = [5, 6, 7].flatMap((type, index) => Array.from({ length: index + 2 }, (_entry, project) => queued(type * 10 + project, type, 1, 102, 3)))

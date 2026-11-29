@@ -118,6 +118,19 @@ ipcMain.handle('save-png', (_event, imageData, filePath, title = 'Save Map as PN
   })
 })
 
+// A text file the renderer made (the Galaxy Map's positions as an SQL file), written where the save dialog says, as UTF-8. `filter` is the dialog's file type, { name, extensions }. Answers { canceled, filePath }, with the path written.
+ipcMain.handle('save-text', async (_event, text, filePath, title, filter) => {
+  const result = await dialog.showSaveDialog({ title, defaultPath: filePath, filters: [filter] })
+
+  if (result.canceled || !result.filePath) {
+    return { canceled: true, filePath: null }
+  }
+
+  await fsPromises.writeFile(result.filePath, text, 'utf8')
+
+  return { canceled: false, filePath: result.filePath }
+})
+
 // Quit when all windows are closed.
 app.on('window-all-closed', function () {
   // On macOS it is common for applications and their menu bar to stay active until the user quits explicitly with Cmd + Q

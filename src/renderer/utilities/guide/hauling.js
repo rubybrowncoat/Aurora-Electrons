@@ -28,12 +28,30 @@ export const HAULING_TOPICS = admitTopics('hauling', [
     cards: [
       {
         title: 'Fleet cycle walk and exclusions',
-        body: 'Inspect each repeating fleet route, cycle duration, yearly trips, yearly tonnage or colonists, and fuel use; expand any row for leg distances, slowest-stop loading breakdown, and ship participation.',
+        body: 'Inspect each repeating fleet route, cycle duration, yearly trips, yearly tonnage or colonists, and fuel use; expand any row for leg distances, slowest-stop loading breakdown, and ship participation. A ship still in jump shock after a transit is marked J under the fleet name with the seconds its timer held at the save.',
         detail: 'The orders are followed one after another, each leg starting where the last arrival or transit left the fleet. An order with a minimum distance stops that far short of its destination, and a destination at the fleet\'s own position is first moved 100 km on both axes, so the distance can differ from the [[ui:Route Finder & Distances]]\'s path. Loading assumes full loads, or the amounts set on the orders. Every ship works at once and the slowest sets the time of the stop; a ship over 500 tonnes with no shuttle bay counts as having one. Ship components take hold space until they are unloaded but are not counted as freight. The fleet sails at the speed of its slowest ship under its own power, and a ship in a hangar or under tow burns no fuel and adds no holds. After each jump the fleet waits out the jump shock its crews draw; the wait is a range, and the cycle is timed at its longest, up to 12 hours past the moment the shock clears. Where no order has a minimum distance, moving bodies are placed where they will be at each arrival over a year (eccentric orbits within one update period), and the cycle time on the saved positions is shown beside it.',
         anchor: 'hauling.routes.table',
       },
     ],
     terms: ['round-trip', 'ton', 'speed', 'fuel-litres', 'estimated-output'],
+  },
+  {
+    id: 'hauling.standing',
+    title: 'Standing-order fleets',
+    subtitle: 'Find the fleets on the Civilian Contract standing order and see its fuel and payment.',
+    cards: [
+      {
+        title: 'Civilian Contract filter',
+        body: 'Switch on [[ui:Civilian Contract only]] to list only the fleets set to the Civilian Contract. A fleet is identified by its saved standing-order row; the installation loads and unloads it queues are ordinary orders that look the same as manual ones.',
+        anchor: 'hauling.standing.filter',
+      },
+      {
+        title: 'Fuel and payment',
+        body: 'The order burns the ordinary flight fuel and adds a refuel from the colony after its last job only when one is queued. It pays nothing: revenue and tax apply to the ships of a shipping line, whose fleets are left out here. A fleet set to ignore standing orders keeps the order but does not run it.',
+        anchor: 'hauling.standing.table',
+      },
+    ],
+    terms: ['fuel-litres'],
   },
   {
     id: 'hauling.coverage',
@@ -108,6 +126,8 @@ export const HAULING_ANCHORS = freezeContent({
   'hauling.plan.controls': { component: 'pages/hauling.vue', reason: 'Always shown once hauling inputs load.' },
   'hauling.plan.table': { component: 'pages/hauling.vue', reason: 'Always shown once hauling inputs load.' },
   'hauling.routes.table': { component: 'pages/hauling.vue', reason: 'Always shown once hauling inputs load.' },
+  'hauling.standing.filter': { component: 'components/hauling/StandingFleets.vue', reason: 'Shown once the standing orders load and the save supports them.' },
+  'hauling.standing.table': { component: 'components/hauling/StandingFleets.vue', reason: 'Shown once the standing orders load and at least one fleet holds one.' },
   'hauling.coverage.filter': { component: 'components/hauling/RouteGroups.vue', reason: 'Shown once route queues load and saved queues are supported.' },
   'hauling.coverage.table': { component: 'components/hauling/RouteGroups.vue', reason: 'Shown once saved route queues load cleanly.' },
   'hauling.coverage.closed': { component: 'components/hauling/RouteGroups.vue', reason: 'Shown once saved route queues load cleanly.' },

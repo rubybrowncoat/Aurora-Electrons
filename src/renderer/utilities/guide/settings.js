@@ -40,6 +40,11 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         body: 'Export the appearance shown, or import one, as a JSON file in the app\'s own format.',
         detail: 'Imported files are validated as a whole and opened as a preview draft showing any omitted colour roles and measured contrast checks. [[ui:Apply]] saves the draft; an invalid file changes nothing.',
       },
+      {
+        title: 'Aurora palette',
+        body: 'Read the colours the game loads from its AuroraConfig.xml and preview them as a draft on the maps, the contact and survey marks, the warnings and the planner\'s tones.',
+        detail: 'The file is only read, never written. Each field is listed as taken as it is, taken with a difference, not taken, unsupported, unknown, unreadable or repeated, and a mapped colour the file lacks takes the default the game draws without it. A file that is not well formed or declares another version changes nothing; [[ui:Apply]] keeps the draft like an appearance file, and it is read back at the next start.',
+      },
     ],
   },
   {

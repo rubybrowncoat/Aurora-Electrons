@@ -94,15 +94,17 @@
           <section-guide topic="hauling.routes" />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
           <route-positions v-if="fleetPositions.records.length" :positions="fleetPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
-          <v-data-table v-guide-anchor="'hauling.routes.table'" :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-guide-anchor="'hauling.routes.table'" data-hauling-fleets :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
-                <div class="font-weight-medium" data-fleet-name>{{ item.FleetName }}<page-link :to="item.routesLink" :name="item.routesName" class="ml-1" /></div>
+                <div class="font-weight-medium" data-fleet-name :data-fleet-name-id="item.FleetID">{{ item.FleetName }}<page-link :to="item.routesLink" :name="item.routesName" class="ml-1" /></div>
                 <div class="caption text--secondary">{{ item.Ships }} {{ item.Ships === 1 ? 'ship' : 'ships' }}<provenance-mark rule="transport.fleetSpeed" /> at {{ item.speedText }}<provenance-mark v-if="item.profile.status === 'ok'" rule="transport.fleetSpeed" /><template v-if="item.savedText"> {{ item.savedText }}<provenance-mark rule="transport.fleetSpeed" /></template></div>
+                <div v-if="item.jumpShock.marked" class="caption warning--text" data-jump-shock><help-tooltip :prose="jumpShockTitle" dedicated><template #activator="{ on, attrs }"><span class="jump-shock-mark" data-jump-shock-mark :aria-label="`Under jump shock: ${jumpShockMark}`" v-bind="attrs" v-on="on">{{ jumpShockMark }}</span></template></help-tooltip> {{ item.jumpShockText }}</div>
+                <div v-if="item.jumpShock.unknown.length" class="caption text--secondary" data-jump-shock-unknown>Jump shock not in the save for {{ item.jumpShockUnknownText }}.</div>
               </div>
             </template>
             <template #[`item.route`]="{ item }">
-              <div class="caption route-cell">{{ item.stopsText || 'No stops, only moves' }}</div>
+              <div class="caption route-cell" data-route-stops>{{ item.stopsText || 'No stops, only moves' }}</div>
             </template>
             <template #[`item.kmSort`]="{ item }">
               <span v-if="item.route.km !== null" class="text-no-wrap" data-haul="round-trip">{{ gkm(item.route.km) }}<provenance-mark v-if="item.distanceResult" :result="item.distanceResult" /></span>
@@ -177,6 +179,8 @@
 
         <route-groups :audit="routeAudit" :state="routeQueuesState" :separator="separator" :finder-link="groupFinder" :fleet-link="fleetPlace" @retry="retryRouteQueues" />
 
+        <standing-fleets :read="standingFleets" :state="standingFleetsState" :separator="separator" :fleet-link="fleetPlace" @retry="retryStandingFleets" />
+
         <route-desires :state="desireState" :read="desireRead" :covers="routeAudit.desires" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />
 
         <v-row>
@@ -232,6 +236,7 @@ import RoutePositions from '../components/page/RoutePositions.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import RouteDesires from '../components/hauling/RouteDesires.vue'
 import RouteGroups from '../components/hauling/RouteGroups.vue'
+import StandingFleets from '../components/hauling/StandingFleets.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import avoidRoutes from '../mixins/avoid-routes'
 import capabilityGates from '../mixins/capability-gates'
@@ -247,6 +252,7 @@ import { HAULING_TOPICS } from '../utilities/guide/hauling'
 import { HAUL_REASONS, haulByClass, planHauls } from '../utilities/haul-plan'
 import { CARGO_POINTS, CARGO_UNSETTLED, classYear, cycleCargo, cycleHandling, cycleWalk, propagatedRoute, routeResults, routeYear, walkRoute } from '../utilities/hauling'
 import { fleetProfile, hauledFleet, loadFleetShips, participantRows } from '../utilities/fleet-profile'
+import { JUMP_SHOCK_MARK, fleetJumpShock } from '../utilities/jump-shock'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, routeResults as routeFigures, searchRoutes } from '../utilities/jump-graph'
 import { loadHandlingSupport } from '../utilities/handling-support'
 import { timeHauls } from '../utilities/msp-supply'
@@ -262,6 +268,8 @@ import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, colonyPlaceEndpoint, figureOf, orderEndpoint, orderExitEndpoint, routePositions, summarisePositions, withPositions, withSavedComparison } from '../utilities/route-position'
 import { fleetTimingOf, flightOnly, loadSystemDust } from '../utilities/route-time'
 import { auditOf, colonyChoices, desiresOf } from '../utilities/route-audit'
+import { loadStandingFleets } from '../utilities/civilian-contract'
+import { loadOrderBodies, orderBodyName } from '../utilities/order-bodies'
 import { loadRouteQueues } from '../utilities/route-queues'
 import { cycleStopsOf } from '../utilities/route-signatures'
 import { CLASS_SHUTTLE_STRENGTH_COLUMNS, SHUTTLE_SERVICE_COLUMNS, bareEndpoint, colonyEndpoint, describeFormulaVersion, handlingRows, shuttleServiceJoin, tripResult } from '../utilities/transport'
@@ -282,10 +290,12 @@ const INPUT_LABELS = {
   avoidSystems: 'the danger and control of the systems',
   ...POSITION_LABELS,
   routeQueues: 'the saved queues',
+  standingFleets: 'the standing orders',
+  orderBodies: 'the bodies of the colonies the orders name',
   ...DESIRE_LABELS,
 }
 // The reads that feed one optional feature alone: the page never waits for them, and each has its own note when it is not in (the officers' Logistics bonuses, the danger and control the avoid settings read).
-const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'routeQueues', ...DESIRE_INPUTS, ...POSITION_INPUTS]
+const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'routeQueues', 'standingFleets', 'orderBodies', ...DESIRE_INPUTS, ...POSITION_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 // DIM_MoveAction: "Move to Location".
 const MOVE_TO_LOCATION = 2
@@ -329,7 +339,7 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StatTiles, UiProse },
+  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, StandingFleets, SectionGuide, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,
@@ -355,6 +365,8 @@ export default {
       expanded: [],
       planExpanded: [],
       ungatedTitle: 'Jump points on the route that are not stabilised on both sides: freighters without a jump drive need a jump-capable ship with them.',
+      jumpShockMark: JUMP_SHOCK_MARK,
+      jumpShockTitle: 'Marked as the ship list marks it: the ship still carries a jump shock timer. The time shown is what the timer held when the game was saved.',
       routePageSizes: ROUTE_PAGE_SIZES,
       summaryPageSizes: SUMMARY_PAGE_SIZES,
     }
@@ -392,6 +404,13 @@ export default {
       const error = this.loadErrors.routeQueues
 
       return { loading: error === undefined, failed: error ? INPUT_LABELS.routeQueues : '', error: error || '' }
+    },
+
+    // The state of the standing orders' read for their panel.
+    standingFleetsState() {
+      const error = this.loadErrors.standingFleets
+
+      return { loading: error === undefined, failed: error ? INPUT_LABELS.standingFleets : '', error: error || '' }
     },
 
     // The route rows by fleet, for the coverage of each route.
@@ -465,12 +484,13 @@ export default {
         const found = routeResults(route, year, handling, walk)
         const results = found && Object.fromEntries(Object.entries(found).map(([name, result]) => [name, withPositions(result, positions)]))
         // A stop does something where it goes: transits and plain moves only pass through.
-        const stops = orders.filter((order) => !order.Jumps && order.MoveActionID !== MOVE_TO_LOCATION).map((order) => `${placeOf(order)}: ${order.ActionName}`)
+        const stops = orders.filter((order) => !order.Jumps && order.MoveActionID !== MOVE_TO_LOCATION).map((order) => { const body = orderBodyName(order, this.orderBodies); return `${placeOf(order)}${body ? ` (${body})` : ''}: ${order.ActionName}` })
         const freightText = year ? [year.minerals ? `${this.tons(year.minerals)} minerals` : null, year.installations ? `${this.tons(year.installations)} installations` : null].filter(Boolean).join(', ') : ''
         const colonistsText = year && year.colonists ? `${this.count(year.colonists)} colonists` : ''
         const componentsText = year && cargo.deliveries.some((delivery) => delivery.kind === 'components' && delivery.amount > 0) ? 'Components delivered, not counted in tonnage' : ''
         const tripText = [cargo.perTrip.minerals ? `${this.tons(cargo.perTrip.minerals)} of minerals` : null, cargo.perTrip.installations ? `${this.tons(cargo.perTrip.installations)} of installations` : null].filter(Boolean).join(' and ')
         const routesLink = this.routesLink(fleet, orders)
+        const shock = fleetJumpShock(profile.participants)
 
         return {
           ...fleet,
@@ -481,6 +501,9 @@ export default {
           profileText: profile.reasons.map((reason) => capital(reason.text)).join('; '),
           profileNotes: profile.notes.map((note) => capital(note.text)),
           participantRows: participantRows(profile),
+          jumpShock: shock,
+          jumpShockText: shock.shocked.map((ship) => `${ship.name} ${this.count(ship.seconds)} s`).join(', '),
+          jumpShockUnknownText: shock.unknown.join(', '),
           speeds: { cruise: profile.cruise, cruiseSource: profile.cruiseSource, saved: profile.savedSpeed, useMaximum: profile.useMaximumSpeed, effectiveMax: profile.effectiveMax, designMax: profile.designMax, limiting: profile.limiting ? profile.limiting.name : '' },
           route,
           cargo,
@@ -787,6 +810,9 @@ export default {
     retryRouteQueues() {
       this.$asyncComputed.routeQueues.update()
     },
+    retryStandingFleets() {
+      this.$asyncComputed.standingFleets.update()
+    },
     count(value) {
       return known(value) ? separatedNumber(roundToDecimal(value, 0), this.separator) : '—'
     },
@@ -1049,6 +1075,28 @@ export default {
       }),
       default: null,
     },
+    // The bodies of the colonies the orders name, shown beside each stop. Optional: a stop shows no body while this is not in.
+    orderBodies: {
+      get: tracked('orderBodies', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return {}
+        }
+
+        return await loadOrderBodies(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: {},
+    },
+    // The race's fleets with standing orders, for the Civilian Contract view.
+    standingFleets: {
+      get: tracked('standingFleets', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return await loadStandingFleets(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: null,
+    },
   },
 }
 </script>
@@ -1061,6 +1109,16 @@ export default {
 
   .plan-tools {
     gap: 12px;
+  }
+
+  .jump-shock-mark {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 4px;
+    border: 1px solid currentcolor;
+    border-radius: 4px;
+    font-weight: 500;
+    text-align: center;
   }
 
   .route-cell {

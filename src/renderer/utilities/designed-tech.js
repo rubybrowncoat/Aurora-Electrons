@@ -24,7 +24,13 @@ const PASSIVE_CATEGORY_IDS = [34, 14]
 const JUMP_DRIVE_TYPE_ID = 16
 const COMMERCIAL_JUMP_FUNCTION = 2
 
-const PROTOTYPES = { 1: 'Prototype', 2: 'Future prototype', 3: 'Research prototype' }
+// The prototype kinds a design stores (0 is an ordinary design) and the suffix the game puts after a prototype's name in a class's component list.
+export const PROTOTYPE_KINDS = { 1: 'Prototype', 2: 'Future prototype', 3: 'Research prototype' }
+const PROTOTYPE_SUFFIXES = { 1: ' (P)', 2: ' (FP)', 3: ' (RP)' }
+
+// DIM_ComponentType: Crew Quarters; DIM_TechType: Crew Quarter Design, whose techs store the crew design factor they give in AdditionalInfo.
+export const CREW_QUARTERS_TYPE = 2
+export const CREW_DESIGN_TECH_TYPE = 285
 
 const DESIGNED_VERSIONS = ['3.3.x']
 const STORED = 'designedTech.stored'
@@ -70,6 +76,33 @@ registerRule({
   verification: 'confirmed',
   structure: ['FCT_RaceTech.Obsolete'],
   note: 'Count of designs the race has marked obsolete. A species the race holds without a tech row is not marked.',
+})
+
+registerRule({
+  id: 'designedTech.classMarks',
+  versions: DESIGNED_VERSIONS,
+  units: 'components',
+  verification: 'confirmed',
+  structure: ['FCT_RaceTech.TechID, RaceID, Obsolete', 'FCT_ShipDesignComponents.Prototype, ComponentTypeID', 'FCT_ShipClass.CrewDesignEfficiency', 'FCT_TechSystem.TechTypeID, DevelopCost, AdditionalInfo'],
+  note: 'The marks of a component on a class, as the class design marks them: a design the race has not researched; a prototype, by its stored kind (0 is an ordinary design); a design the race has marked obsolete; and Crew Quarters that are no prototype, not obsolete and researched by the race, on a class whose crew design factor is above the factor of the race\'s most advanced Crew Quarter Design technology (of those it holds, the one with the highest development cost).',
+})
+
+registerRule({
+  id: 'designedTech.shipName',
+  versions: DESIGNED_VERSIONS,
+  units: 'ships',
+  verification: 'confirmed',
+  structure: ['FCT_Ship.ShipName, HullNumber, ShippingLineID', 'FCT_ShipClass.ClassHullNumbers, HullDescriptionID', 'FCT_HullDescription.HullAbbr', 'FCT_Race.chkUseHullNumbers', 'FCT_ShippingLines.ShippingLineID'],
+  note: 'A ship\'s name as the game displays it: the hull abbreviation, a dash, the stored hull number written with two digits at least, and the name, where the race uses hull numbers, the class numbers its hulls and the ship belongs to no shipping line; otherwise the abbreviation and the name. A hull number the save does not hold is unknown, never 0.',
+})
+
+registerRule({
+  id: 'designedTech.mothership',
+  versions: DESIGNED_VERSIONS,
+  units: 'ships',
+  verification: 'confirmed',
+  structure: ['FCT_Ship.AssignedMSID, FleetID', 'FCT_Fleet.FleetName'],
+  note: 'A ship\'s assigned mothership, as the game names it under a selection of ships: the mothership\'s name as the game displays it and the name of its fleet. A ship assigned to none (a stored 0) shows a dash. The mothership is unknown where the save has no assigned mothership column, the cell is empty, or the stored ship is no ship of the race in the save or is marked destroyed: an assignment is stored but cannot be named.',
 })
 
 registerRule({
@@ -715,10 +748,6 @@ export const tagsOf = (item, { role = false } = {}) => {
     tags.push('Civilian')
   }
 
-  if (PROTOTYPES[item.Prototype]) {
-    tags.push(PROTOTYPES[item.Prototype])
-  }
-
   return tags
 }
 
@@ -830,12 +859,13 @@ export const classUsageByComponent = (rows) => {
     ordnanceByClass.set(row.ClassID, ordnance)
 
     const perShip = isKnownNumber(row.NumComponent) ? row.NumComponent : null
+    const crewFactor = isKnownNumber(row.CrewDesignEfficiency) ? Number(row.CrewDesignEfficiency) : null
     const existing = classes.get(row.ClassID)
 
     if (existing) {
       existing.perShip = existing.perShip === null || perShip === null ? null : existing.perShip + perShip
     } else {
-      classes.set(row.ClassID, { id: row.ClassID, name: row.ClassName == null ? `Class ${row.ClassID}` : row.ClassName, perShip, ships: isKnownNumber(row.Ships) ? row.Ships : null, obsolete: isKnownNumber(row.Obsolete) ? !!row.Obsolete : null })
+      classes.set(row.ClassID, { id: row.ClassID, name: row.ClassName == null ? `Class ${row.ClassID}` : row.ClassName, perShip, ships: isKnownNumber(row.Ships) ? row.Ships : null, obsolete: isKnownNumber(row.Obsolete) ? !!row.Obsolete : null, crewFactor })
     }
   })
 
@@ -991,3 +1021,182 @@ export const compareMarks = (column, rows, cells, differs) => {
 
 // Whether the race marked a design obsolete, as a result: unavailable where the save has no flag for it.
 export const obsoleteResult = (item) => (item.ObsoleteKnown ? ofRule({ rule: 'designedTech.obsolete', value: item.Obsolete ? 1 : 0 }) : unavailable({ rule: 'designedTech.obsolete', missing: ['the obsolete flag of the design'] }))
+
+// ---- A class of the race: its components with the marks the class design gives them ----------------------------------------------
+
+// The tech the game takes as a race's most advanced of a type: of those the race holds, the one with the highest development cost, the first in id order where two cost the same. `held` are { TechSystemID, DevelopCost, AdditionalInfo }; null when the race holds none or a cost is not stored.
+export const mostAdvancedTech = (held) => {
+  if (!held.length || held.some((tech) => !isKnownNumber(tech.DevelopCost))) {
+    return null
+  }
+
+  return [...held].sort((a, b) => a.TechSystemID - b.TechSystemID).reduce((best, tech) => (best === null || Number(tech.DevelopCost) > Number(best.DevelopCost) ? tech : best), null)
+}
+
+// The crew design factor of the race's most advanced Crew Quarter Design tech, or null where the race holds none or the factor is not stored.
+export const racialCrewFactor = (held) => {
+  const tech = mostAdvancedTech(held)
+
+  return tech && isKnownNumber(tech.AdditionalInfo) ? Number(tech.AdditionalInfo) : null
+}
+
+// The Crew Quarters test of the class design, for a design the race holds: a prototype or an obsolete design is never marked, any other is where the class's factor is above the race's. Null where a flag or a factor is not stored.
+const crewQuartersTest = ({ prototype, obsolete }, classFactor, raceFactor) => {
+  if (prototype !== null && prototype !== 0) {
+    return false
+  } else if (prototype === null || obsolete === null) {
+    return null
+  } else if (obsolete) {
+    return false
+  }
+
+  return classFactor === null || raceFactor === null ? null : classFactor > raceFactor
+}
+
+// The state of a component on a class as the class design tells it. `line` is { Researched, Prototype, Obsolete, ComponentTypeID }: whether the race holds the design's tech, its stored prototype kind and the race's obsolete flag. `researched` is that holding; `prototype` the kind (0 ordinary, null not stored); `obsolete` the race's flag, null where the race holds no row or the flag is not stored; `crewQuarters` whether Crew Quarters take the warning: a component of the race, no prototype and not obsolete, on a class whose factor is above the race's (`classFactor` against `raceFactor`). It is false for any other component and null where an input of the test is not stored.
+export const classComponentState = (line, { classFactor = null, raceFactor = null } = {}) => {
+  const researched = Boolean(line.Researched)
+  const prototype = isKnownNumber(line.Prototype) ? Number(line.Prototype) : null
+  const obsolete = researched && isKnownNumber(line.Obsolete) ? Number(line.Obsolete) !== 0 : null
+  const crewQuarters = line.ComponentTypeID === CREW_QUARTERS_TYPE && researched ? crewQuartersTest({ prototype, obsolete }, classFactor, raceFactor) : false
+
+  return { researched, prototype, obsolete, crewQuarters, classFactor, raceFactor }
+}
+
+// The marks a design carries, in the order the class design weighs them: not researched by the race, a prototype by kind, obsolete, and the Crew Quarters warning. A flag the save does not hold is a mark of its own (`unknown`), never read as clear; a prototype kind left out (a missile or a species has none) gives no mark.
+export const marksOf = ({ researched = true, prototype, obsolete, crewQuarters = false, classFactor = null, raceFactor = null }) => {
+  const marks = []
+
+  if (!researched) {
+    marks.push({ key: 'unresearched' })
+  }
+
+  if (prototype === null) {
+    marks.push({ key: 'prototype', unknown: true })
+  } else if (PROTOTYPE_KINDS[prototype]) {
+    marks.push({ key: 'prototype', kind: prototype })
+  }
+
+  if (researched && obsolete === null) {
+    marks.push({ key: 'obsolete', unknown: true })
+  } else if (obsolete) {
+    marks.push({ key: 'obsolete' })
+  }
+
+  if (crewQuarters === null) {
+    marks.push({ key: 'crewQuarters', unknown: true, classFactor, raceFactor })
+  } else if (crewQuarters) {
+    marks.push({ key: 'crewQuarters', classFactor, raceFactor })
+  }
+
+  return marks
+}
+
+// A count of components as the class design writes it: rounded to a tenth, a half to the even tenth.
+const tenths = (value) => {
+  const scaled = value * 10
+  const floor = Math.floor(scaled)
+  const rest = scaled - floor
+  const rounded = Math.abs(rest - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled)
+
+  return rounded / 10
+}
+
+// The class's components as the class design lists them: under the summary type of each component's type, the types by name and the components by name within each, a line reading `{count}x {name}` with a prototype's suffix, its state and marks. A type is marked where any of its lines is, as the game colours the type with its line. `lines` are the class's component rows { ComponentID, NumComponent, Name, Prototype, ComponentTypeID, TypeDescription, SummaryType, Researched, Obsolete }; `context` is { classFactor, raceFactor }.
+export const classComponentTree = (lines, context) => {
+  const groups = new Map()
+
+  lines.forEach((line) => {
+    const group = line.SummaryType == null ? UNKNOWN_TEXT : line.SummaryType
+    const name = line.Name == null ? `Design ${line.ComponentID}` : line.Name
+    const state = classComponentState(line, context)
+    const count = isKnownNumber(line.NumComponent) ? tenths(Number(line.NumComponent)) : null
+    const entry = { id: line.ComponentID, name, type: line.TypeDescription || UNKNOWN_TEXT, count, text: `${count === null ? UNKNOWN_TEXT : count}x ${name}${PROTOTYPE_SUFFIXES[state.prototype] || ''}`, state, marks: marksOf(state) }
+
+    if (!groups.has(group)) {
+      groups.set(group, { name: group, lines: [] })
+    }
+
+    groups.get(group).lines.push(entry)
+  })
+
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).map((group) => {
+    const sorted = [...group.lines].sort((a, b) => a.name.localeCompare(b.name))
+
+    return { ...group, lines: sorted, marked: sorted.some((line) => line.marks.some((mark) => !mark.unknown)) }
+  })
+}
+
+// ---- The ships of a class: their names as the game displays them and their assigned motherships ---------------------------
+
+const SHIP_NAME = 'designedTech.shipName'
+
+// A stored hull number as the game writes it, two digits at least; null where the save holds none.
+export const hullNumberText = (value) => {
+  if (!isKnownNumber(value)) {
+    return null
+  }
+
+  const number = Number(value)
+
+  return number >= 10 ? String(number) : `0${number}`
+}
+
+// The stored hull number as a result: unavailable where the save holds none.
+export const hullNumberResult = (value) => (isKnownNumber(value) ? ofRule({ rule: SHIP_NAME, value: Number(value) }) : unavailable({ rule: SHIP_NAME, missing: ['the hull number'] }))
+
+// Whether the game numbers a ship's name: never for a ship of a shipping line, nor where the race's setting is not 1 or the class numbers no hulls (0); otherwise it does. Null where a setting it hangs on is not stored.
+const numberedName = ({ UseHullNumbers, ClassHullNumbers, ShippingLine }) => {
+  if (ShippingLine) {
+    return false
+  } else if (isKnownNumber(UseHullNumbers) && Number(UseHullNumbers) !== 1) {
+    return false
+  } else if (isKnownNumber(ClassHullNumbers) && Number(ClassHullNumbers) === 0) {
+    return false
+  }
+
+  return isKnownNumber(UseHullNumbers) && isKnownNumber(ClassHullNumbers) ? true : null
+}
+
+// A ship's name as the game displays it: `{abbreviation}-{hull number} {name}` where the game numbers it, `{abbreviation} {name}` where it does not. `ship` is { HullAbbr, ShipName, HullNumber, UseHullNumbers, ClassHullNumbers, ShippingLine }. `result` is unavailable, naming what is missing, where the abbreviation, the hull number the name needs or a setting it hangs on is not stored: the text then writes the missing number as a dash, and the plain form where the settings are not known.
+export const shipDisplayName = (ship) => {
+  const abbreviation = ship.HullAbbr == null ? UNKNOWN_TEXT : ship.HullAbbr
+  const name = ship.ShipName == null ? UNKNOWN_TEXT : ship.ShipName
+  const numbered = numberedName(ship)
+  const hull = hullNumberText(ship.HullNumber)
+  const missing = [...(ship.HullAbbr == null ? ['the hull abbreviation'] : []), ...(numbered === null ? ['the hull number settings of the race and the class'] : []), ...(numbered && hull === null ? ['the hull number'] : [])]
+  const text = numbered ? `${abbreviation}-${hull === null ? UNKNOWN_TEXT : hull} ${name}` : `${abbreviation} ${name}`
+
+  return { text, numbered, result: missing.length ? unavailable({ rule: SHIP_NAME, missing }) : ofRule({ rule: SHIP_NAME, value: text }) }
+}
+
+const MOTHERSHIP = 'designedTech.mothership'
+
+// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), or false for a ship assigned to none (a stored id of 0 or less; a result needs a value). Unavailable, naming why, where the save has no assigned mothership column (`AssignedStored` 0), the cell is empty, or the stored id matches no ship of the race (the ship is gone or another race's) or a ship the save marks destroyed: the save holds an assignment the panel cannot name, so it is unknown, never none.
+export const assignedMothership = (row) => {
+  if (!row.AssignedStored) {
+    return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership column'] })
+  } else if (!isKnownNumber(row.AssignedMSID)) {
+    return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership of the ship'] })
+  } else if (Number(row.AssignedMSID) <= 0) {
+    return ofRule({ rule: MOTHERSHIP, value: false })
+  } else if (row.AssignedID == null) {
+    return unavailable({ rule: MOTHERSHIP, missing: [`the assigned mothership, ship ${row.AssignedMSID}, which is no ship of the race in the save`] })
+  } else if (!isKnownNumber(row.AssignedDestroyed) || Number(row.AssignedDestroyed) !== 0) {
+    return unavailable({ rule: MOTHERSHIP, missing: [`the assigned mothership, ship ${row.AssignedMSID}, which the save marks destroyed`] })
+  }
+
+  return ofRule({ rule: MOTHERSHIP, value: { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName } })
+}
+
+// The key the ship list sorts the assigned mothership column by: named motherships by name, then ships assigned to none, then unknown ones.
+export const mothershipSortKey = (result) => (!isAvailable(result) ? '2' : result.value ? `0 ${result.value.name}` : '1')
+
+// A ship of a class as the class panel lists it, from its read row: its display name, its stored hull number, whether it is docked, and its assigned mothership (`assignedMothership`).
+export const classShip = (row) => ({
+  ...row,
+  display: shipDisplayName(row),
+  hull: hullNumberResult(row.HullNumber),
+  Docked: Boolean(row.Docked),
+  Assigned: assignedMothership(row),
+})

@@ -8,7 +8,7 @@
           <div v-guide-anchor="'map.toolbar.layers'" class="toolbar__layers">
             <div class="tool tool--find">
               <div class="tool__label caption text--secondary">Find</div>
-              <v-autocomplete v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
+              <v-autocomplete ref="find" v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" data-map-find dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
             </div>
             <div class="tool tool--layer">
               <div class="tool__label caption text--secondary">Colour by</div>
@@ -165,6 +165,7 @@
                 <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
                 <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
                 <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
+                <div v-if="pointBuoyText" class="caption text--secondary" data-map-point-buoy>{{ pointBuoyText }}</div>
                 <div class="side-actions">
                   <v-btn small outlined @click="openSystemView(panelSystem.id)">Show in System view</v-btn>
                   <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Jump point infrastructure</v-btn>
@@ -264,7 +265,19 @@
     </template>
 
     <v-dialog v-model="saveDialog" max-width="440" :persistent="saving">
-      <v-card>
+      <v-card v-if="positionsAsSqlFile" data-positions-file>
+        <v-card-title class="text-h6">Save positions</v-card-title>
+        <v-card-text>
+          <ui-prose :text="positionsFileProse" />
+        </v-card-text>
+        <v-progress-linear v-if="saving" indeterminate />
+        <v-card-actions>
+          <v-spacer />
+          <v-btn text :disabled="saving" @click="saveDialog = false">Cancel</v-btn>
+          <v-btn color="primary" depressed :loading="saving" @click="savePositionsFile">Save file</v-btn>
+        </v-card-actions>
+      </v-card>
+      <v-card v-else>
         <v-card-title class="text-h6">Save positions</v-card-title>
         <v-card-text>
           Write the positions of {{ movedIds.length }} {{ movedIds.length === 1 ? 'system' : 'systems' }} to the save? Only systems that moved are written, rounded to whole units. The game reads the map when it loads a save and writes its own copy back when it saves, so do this with the game closed, or load the save again in the game before playing on.
@@ -341,8 +354,10 @@ import { activeAppearance, MAP_MENU } from '../utilities/appearance'
 import { fontRoles, whenFontsReady } from '../utilities/appearance-font'
 import { glyphFace } from '../utilities/glyph-faces'
 import { linkTo, place, queryId } from '../utilities/deep-links'
+import { FEATURES } from '../utilities/features'
 import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/grid-layout'
 import { loadJumpPoints } from '../utilities/jump-graph'
+import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT } from '../utilities/map-borders'
 import { drawGrid, drawLegend, exportComposition, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
@@ -352,7 +367,7 @@ import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAt
 import { gridDotColor, hierarchyView, HIERARCHY_LEVELS, labelInk, labelMinPx, linkStyle } from '../utilities/map-hierarchy'
 import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
-import { savePositions } from '../utilities/map-positions'
+import { positionsSql, savePositions } from '../utilities/map-positions'
 import { jumpPointPlaces } from '../utilities/places'
 import { failureWords, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE } from '../utilities/recovery-ledger'
@@ -371,6 +386,7 @@ const INPUT_LABELS = {
   aliens: 'the known alien races',
   features: 'what the map can mark',
   groundFormations: 'the ground formations',
+  buoys: 'the jump point buoys',
   formulaVersion: 'the save\'s schema',
   ...RECOVERY_LABELS,
 }
@@ -475,6 +491,7 @@ const MAP_MARKER_PATH = 'M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2
 const RADAR_PATH = 'M19.07,4.93L17.66,6.34C19.1,7.79 20,9.79 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12C4,7.92 7.05,4.56 11,4.07V6.09C8.16,6.57 6,9.03 6,12A6,6 0 0,0 12,18A6,6 0 0,0 18,12C18,10.34 17.33,8.84 16.24,7.76L14.83,9.17C15.55,9.9 16,10.9 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12C8,10.14 9.28,8.59 11,8.14V10.28C10.4,10.63 10,11.26 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12C14,11.26 13.6,10.62 13,10.28V2H12A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12C22,9.24 20.88,6.74 19.07,4.93Z'
 const FLAG_PATH = 'M14.4,6L14,4H5V21H7V14H12.6L13,16H20V6H14.4Z'
 const TAG_PATH = 'M3,3H11L21,13L13,21L3,11ZM7.5,6A1.5,1.5 0 1,0 7.5,9A1.5,1.5 0 1,0 7.5,6Z'
+const BUOY_PATH = 'M12,2A10,10 0 1,1 12,22A10,10 0 1,1 12,2ZM12,7A5,5 0 1,0 12,17A5,5 0 1,0 12,7ZM12,10.5A1.5,1.5 0 1,1 12,13.5A1.5,1.5 0 1,1 12,10.5Z'
 // MDI draws these two off the middle of their square, the crane to the left and the flag to the lower right.
 const CRANE_OFFSET = [1, 0]
 const FLAG_OFFSET = [-0.5, -0.5]
@@ -503,6 +520,7 @@ const MARKS = [
   { value: 'contacts', text: 'Alien contacts now', short: 'contacts', place: 'glyph', path: RADAR_PATH, color: 'danger' },
   { value: 'flags', text: 'System flags', short: 'flags', place: 'glyph', path: FLAG_PATH, color: 'ring', offset: FLAG_OFFSET },
   { value: 'tags', text: 'Tagged bodies', short: 'tagged bodies', place: 'glyph', path: TAG_PATH, color: 'yours' },
+  { value: 'buoys', text: 'Buoyed jump points', short: 'buoyed points', place: 'glyph', path: BUOY_PATH, color: 'yours' },
   { value: 'danger', text: 'Danger and protection', short: 'danger', place: 'line', path: ALERT_PATH, offset: [0, 0.5] },
   { value: 'discovered', text: 'Discovery date', short: 'discovery', place: 'line', path: CALENDAR_PATH, offset: [0, 1] },
 ]
@@ -719,6 +737,8 @@ export default {
   data() {
     return {
       guideTopics: MAP_TOPICS,
+      // The node and zoom of a centring that is running, else null; frozen, so Vue does not walk the graph element it holds.
+      centring: null,
       // Set once the first reads are in, so the map stays up while the page reads a changed save.
       loaded: false,
 
@@ -743,6 +763,8 @@ export default {
 
       saveDialog: false,
       saving: false,
+      // Save positions makes an SQL file to apply by hand instead of writing to the save (utilities/features.js).
+      positionsAsSqlFile: FEATURES.positionsAsSqlFile,
       systemDialog: false,
       systemViewId: null,
 
@@ -785,6 +807,16 @@ export default {
       const race = game && game.Races.find((entry) => entry.RaceID === this.RaceID)
 
       return race ? race.RaceTitle : ''
+    },
+
+    // The file dialog's copy, with DB Browser for SQLite linked.
+    positionsFileProse() {
+      return `Aurora Electrons does not change the save. The file holds the positions of the ${this.movedIds.length} moved ${this.movedIds.length === 1 ? 'system' : 'systems'}, rounded to whole units. Apply it with Aurora closed, using [[link:https://sqlitebrowser.org/|DB Browser for SQLite]]; the guide of the map's toolbar lists the steps.`
+    },
+
+    // What the guide's copy depends on: Save positions writes to the save, or makes an SQL file.
+    guideState() {
+      return { positionsAsSqlFile: this.positionsAsSqlFile }
     },
 
     // The appearance in force: a switch of preset, light to dark or between two darks, restyles the graph (the `appearance.key` watcher).
@@ -1250,6 +1282,7 @@ export default {
         flags: { path: FLAG_PATH, offset: FLAG_OFFSET, color: colors.ring, label: 'Flagged system' },
         tags: { path: TAG_PATH, color: colors.yours, label: 'Systems with tagged bodies' },
         'tags-stale': { path: TAG_PATH, color: colors.yours, hollow: true, label: 'Systems whose tagged bodies are all gone' },
+        buoys: { path: BUOY_PATH, color: colors.yours, label: 'Systems with a jump point a buoy covers' },
       }
     },
 
@@ -1265,6 +1298,35 @@ export default {
 
     remoteBySystem() {
       return this.remoteGrouping ? this.remoteGrouping.systems : {}
+    },
+
+    // Each charted jump point with whether a buoy of the race covers it, by the game's rule, while the map marks them (`buoyCoverage`); null before the read.
+    buoyCover() {
+      return this.buoys ? buoyCoverage(this.jumpPoints, this.buoys.salvos) : null
+    },
+
+    // The systems with a covered jump point, which the game marks only while the race's option for it is on.
+    buoyedSystems() {
+      const cover = this.buoyCover
+
+      if (!cover || this.buoys.shown !== true) {
+        return new Set()
+      }
+
+      return new Set(this.jumpPoints.filter((point) => valueOrNull(cover[point.WarpPointID]) > 0).map((point) => `${point.SystemID}`))
+    },
+
+    // What the panel says of the selected jump point's buoy: covered, not, or unknown while the salvos cannot place it.
+    pointBuoyText() {
+      const result = this.selectedPoint && this.buoyCover ? this.buoyCover[this.selectedPoint.jumpPoint.WarpPointID] : null
+
+      if (!result) {
+        return ''
+      }
+
+      const value = valueOrNull(result)
+
+      return value === null ? 'Buoy coverage unknown' : value > 0 ? 'Covered by a buoy' : 'No buoy covers it'
     },
 
     // The remote formations of the race by role, whatever roles are selected.
@@ -1328,6 +1390,8 @@ export default {
           items.push({ kind: 'note', label: `${mark.text}: unknown, the game's start year is not read`, result: this.gameStart })
         } else if (mark.value === 'remote' && !this.remoteModel) {
           items.push({ kind: 'note', label: this.groundFormations ? `${mark.text}: unknown, the save lacks ${fieldList(this.groundFormations.missing)}` : `${mark.text}: reading the ground formations` })
+        } else if (mark.value === 'buoys' && (!this.buoys || this.buoys.shown !== true)) {
+          items.push({ kind: 'note', label: !this.buoys ? `${mark.text}: reading the buoys` : this.buoys.shown === null ? `${mark.text}: unknown, the save lacks the game's option for them` : `${mark.text}: none shown, the game's map option for them is off` })
         } else if (mark.place === 'glyph') {
           const names = Object.keys(this.glyphStyles).filter((name) => name === mark.value || name.startsWith(`${mark.value}-`))
           const shown = names.filter((name) => counts[name])
@@ -1606,7 +1670,7 @@ export default {
         system.star && { label: system.stars > 1 ? 'Stars' : 'Star', value: system.star },
         // Each band counts the bodies not already in a lower one. Unknown while the costs are not worked out, which the map does only while it shows them.
         (isAvailable(costs) || this.needsHabitability) && { label: 'Bodies by colony cost', value: isAvailable(costs) ? costs.value || `None under ${COLONY_COST_BANDS[COLONY_COST_BANDS.length - 1]}` : '—', result: costs },
-        ruins.length && { label: 'Ruins', value: ruins.map(({ ruin, state }) => `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}, ${!isAvailable(state) ? 'installations left not stored' : ruin.factories > 0 ? `${this.count(ruin.factories)} installations left` : 'nothing left'}`).join('; '), result: weakestResult(ruins.map((entry) => entry.state)) },
+        ruins.length && { label: 'Ruins', value: ruins.map(({ ruin, state }) => `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}, ${!isAvailable(state) ? 'installations left not stored' : !ruin.known ? 'installations left unknown until the builders are identified' : ruin.factories > 0 ? `${this.count(ruin.factories)} installations left` : 'nothing left'}`).join('; '), result: weakestResult(ruins.map((entry) => entry.state)) },
         // As the game shows them, a dormant construct keeps its field and bonus hidden.
         constructs.length && { label: 'Ancient constructs', value: constructs.map(({ construct, bonus }) => `${construct.body}: ${!bonus ? 'dormant' : isAvailable(bonus) ? `${construct.field} research +${bonus.value}%` : `${construct.field} research, bonus not stored`}`).join('; '), result: bonuses.length ? weakestResult(bonuses) : null },
         features.ownWrecks && { label: 'Own wrecks', value: this.count(features.ownWrecks) },
@@ -1958,6 +2022,10 @@ export default {
       this.restyle()
     },
 
+    buoys() {
+      this.restyle()
+    },
+
     habitableBands() {
       this.restyle()
     },
@@ -2057,7 +2125,12 @@ export default {
     // Settles when the face of the family in force has been looked up, which a capture of the map waits for.
     this.glyphReady = this.loadGlyphFace(this.roles.family)
   },
+  // Ctrl-F belongs to the map while it is open.
+  mounted() {
+    window.addEventListener('keydown', this.findKey)
+  },
   beforeDestroy() {
+    window.removeEventListener('keydown', this.findKey)
     this.keepMap()
     this.run = null
     clearTimeout(this.zoomStyleTimer)
@@ -2497,6 +2570,10 @@ export default {
         names.push(this.tagSystems[row.id].stale ? 'tags-stale' : 'tags')
       }
 
+      if (marks.has('buoys') && this.buoyedSystems.has(`${row.id}`)) {
+        names.push('buoys')
+      }
+
       const glyphs = names.map((name) => {
         const style = this.glyphStyles[name]
 
@@ -2559,6 +2636,7 @@ export default {
       })
       graph.on('scrollzoom pinchzoom dragpan', () => {
         this.fitted = false
+        this.endCentring()
       })
       graph.on('scrollzoom pinchzoom', () => {
         this.zoomedByHand = true
@@ -2588,10 +2666,21 @@ export default {
       // The side panel opening narrows the map; cytoscape only notices the window resizing. A map the user hasn't moved is fitted again, so a larger window isn't left with it in a corner.
       this.resizeObserver = new ResizeObserver(() => {
         this.sizeBorders()
+
+        // A view the user or a link has placed keeps its middle through the resize: the stage settles its size after the map opens and when the side panel opens, and a pan kept as it was would carry a centred system off the middle.
+        const zoom = graph.zoom()
+        const pan = graph.pan()
+        const middle = { x: (graph.width() / 2 - pan.x) / zoom, y: (graph.height() / 2 - pan.y) / zoom }
+
         graph.resize()
 
-        if (this.fitted && !this.busy) {
+        if (this.centring) {
+          graph.stop()
+          this.centreOn(this.centring.node, this.centring.zoom)
+        } else if (this.fitted && !this.busy) {
           graph.fit(undefined, 40)
+        } else if (!this.fitted) {
+          graph.pan({ x: graph.width() / 2 - middle.x * zoom, y: graph.height() / 2 - middle.y * zoom })
         }
 
         this.paintBorders()
@@ -2777,6 +2866,7 @@ export default {
     // Starts the map afresh for the game and race shown, as the player left it if they have been here. The previous race's reads no longer count as loaded: every read depends on the race and runs again, and until it settles `ready` keeps a sync from drawing the old rows in the new view.
     resetGraph() {
       this.loadErrors = {}
+      this.endCentring()
 
       if (this.graph) {
         this.graph.elements().remove()
@@ -3056,6 +3146,24 @@ export default {
       this.foundId = null
     },
 
+    // Ctrl-F (Cmd-F) moves to the find field with its text selected and its list open, in place of the browser's own find, while the field is on the page.
+    findKey(event) {
+      const field = this.$refs.find
+
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || typeof event.key !== 'string' || event.key.toLowerCase() !== 'f' || !field) {
+        return
+      }
+
+      event.preventDefault()
+      field.focus()
+
+      if (field.$refs.input) {
+        field.$refs.input.select()
+      }
+
+      field.activateMenu()
+    },
+
     focusSystem(id) {
       const node = this.graph && this.graph.getElementById(String(id))
 
@@ -3067,7 +3175,23 @@ export default {
       node.select()
       this.selectedIds = [node.id()]
       this.fitted = false
-      this.graph.animate({ center: { eles: node }, zoom: Math.max(this.graph.zoom(), 1) }, { duration: 400 })
+      this.centreOn(node, Math.max(this.graph.zoom(), 1))
+    },
+
+    // Ends a running centring: the player's own pan or zoom, or a map reset, takes the view over, so a resize does not carry it back to the node.
+    endCentring() {
+      if (this.centring) {
+        this.centring = null
+        this.graph?.stop()
+      }
+    },
+
+    // Animates the view to `zoom` with `node` at the middle of the map. The pan is worked out for the target zoom, as an animation given a centre and a zoom together ends off the middle wherever the zoom changes; a resize while it runs starts it again for the new size.
+    centreOn(node, zoom) {
+      const position = node.position()
+
+      this.centring = Object.freeze({ node, zoom })
+      this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, { duration: 400, complete: () => { this.centring = null } })
     },
 
     // The map shows the system the link names, or none, and selects the jump point it names in that system.
@@ -3100,7 +3224,7 @@ export default {
 
       if (node && node.nonempty()) {
         this.fitted = false
-        this.graph.animate({ center: { eles: node }, zoom: 1 }, { duration: 400 })
+        this.centreOn(node, 1)
       }
     },
 
@@ -3357,6 +3481,31 @@ export default {
       }
     },
 
+    // The systems that moved as an SQL file to apply to the save by hand, with the whole numbers the write would use: nothing is written to the save, so the moved systems keep their places on the map (and Revert keeps working) until the file is applied and the save read again.
+    async savePositionsFile() {
+      const positions = this.graphPositions()
+      const ids = this.movedIds.filter((id) => positions[id])
+      const game = this.games.find((entry) => entry.GameID === this.GameID)
+      const names = Object.fromEntries(this.systemRows.map((row) => [row.id, row.Name]))
+      const text = positionsSql({ GameID: this.GameID, RaceID: this.RaceID, ids, positions, names, game: game ? game.GameName : '', race: this.raceTitle, date: game ? game.date : '' })
+
+      this.saving = true
+
+      try {
+        const result = await ipcRenderer.invoke('save-text', text, `map-positions-${this.GameID}-${this.RaceID}-${this.GameTime}.sql`, 'Save positions as an SQL file', { name: 'SQL script', extensions: ['sql'] })
+
+        if (result && !result.canceled) {
+          this.saveDialog = false
+          this.activateSnackbar({ color: 'success', text: `Saved the positions of ${ids.length} ${ids.length === 1 ? 'system' : 'systems'} as an SQL file: ${result.filePath}` })
+        }
+      } catch (error) {
+        console.error("Couldn't save the positions file", error)
+        this.activateSnackbar({ color: 'error', text: `Couldn't save the positions file: ${failureWords(error)}` })
+      } finally {
+        this.saving = false
+      }
+    },
+
     // The whole map with its borders. Keep both canvases within a bounded size;
     // oversized canvases produce an empty data URL that Image.decode() rejects.
     async exportPng() {
@@ -3496,6 +3645,17 @@ export default {
         }
 
         return Object.freeze(await loadGroundFormations(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
+      }),
+      default: null,
+    },
+    // The race's own stationary salvos and the game's option for marking buoyed jump points, read while the map marks them or a jump point is selected (`loadOwnBuoys`).
+    buoys: {
+      get: tracked('buoys', async function () {
+        if (!this.database || !this.GameID || !this.RaceID || !(this.marksSet.has('buoys') || this.pointId !== null)) {
+          return null
+        }
+
+        return Object.freeze(await loadOwnBuoys(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: null,
     },
@@ -3781,7 +3941,8 @@ export default {
   }
 
   .map-body {
-    flex: 1 1 auto;
+    // Sized by the room the page leaves, not by its content: a long side panel scrolls inside it rather than stretching the map past the window.
+    flex: 1 1 0;
     min-height: 360px;
     display: flex;
     border-top: 1px solid var(--ae-border);

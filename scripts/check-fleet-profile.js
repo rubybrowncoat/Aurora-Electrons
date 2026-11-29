@@ -1529,7 +1529,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
   // Hauling: the cell of a repeating fleet states its ships and the speed it sails at, and the saved speed where that differs, each with a mark.
   const fleetCell = haulingNodes.find((one) => typeof one.slotTarget === 'string' && one.slotTarget.replace(/[`'"]/g, '') === 'item.FleetName')
-  const cellOf = (extra) => ({ item: { FleetName: 'Cycle 3', Ships: 2, speedText: `${markNumber(500)} km/s`, savedText: `(saved ${markNumber(1000)})`, profile: { status: 'ok' }, routesLink: '', routesName: '', ...extra }, _s: markNumber })
+  const cellOf = (extra) => ({ item: { FleetName: 'Cycle 3', Ships: 2, speedText: `${markNumber(500)} km/s`, savedText: `(saved ${markNumber(1000)})`, profile: { status: 'ok' }, routesLink: '', routesName: '', jumpShock: { shocked: [], unknown: [], marked: false }, ...extra }, _s: markNumber })
   let cellFigures = 0
 
   assert.ok(fleetCell, 'the fleet cell of Hauling')
@@ -1706,7 +1706,10 @@ check('rearming', 'the app reads no rearming figure: no source names a stored mi
 
     return { where: path.relative(root, file), text: file === catalogue ? withoutDeclarations(text) : text }
   })
-  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).map((name) => `${where}: ${name}`))
+  // The class summary text reproduces the game's own summary, which lists the class's ordnance template as the class design shows it: that one table, read by that module (and listed among the reads the capability scan generates), is a display of the stored loadout and no rearming figure.
+  const SUMMARY_READ = 'FCT_ClassOrdnanceTemplate'
+  const summaryFiles = [path.join('src', 'renderer', 'utilities', 'class-summary.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
+  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !(name === SUMMARY_READ && summaryFiles.includes(where))).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
 

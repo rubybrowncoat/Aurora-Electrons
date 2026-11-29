@@ -93,7 +93,8 @@ const kindsOf = (result) => [...new Set(result.errors.map((error) => error.kind)
 
 const fieldsOf = (result) => result.errors.map((error) => `${error.kind}:${error.field}`)
 
-const SCANNED = ['src/renderer/utilities/appearance-file.js', 'src/renderer/utilities/appearance-contrast.js', 'src/renderer/utilities/appearance.js', 'src/renderer/pages/settings.vue', 'src/renderer/components/settings/AppearanceFile.vue']
+// The files of the Electrons appearance format, which claims no game format. The Settings page is not among them: it also hosts the import of the game's own palette file (utilities/aurora-palette.js, scripts/check-aurora-palette.js), which converts into this format.
+const SCANNED = ['src/renderer/utilities/appearance-file.js', 'src/renderer/utilities/appearance-contrast.js', 'src/renderer/utilities/appearance.js', 'src/renderer/components/settings/AppearanceFile.vue']
 
 const CHECKS = [
   ['the roles of the table are the roles of the five presets, each with the kind of value the presets use', (ctx) => {

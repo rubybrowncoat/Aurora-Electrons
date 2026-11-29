@@ -96,6 +96,46 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     terms: ['survey-progress', 'deposit', 'estimated-output'],
   },
   {
+    id: 'survey-progress.forecast',
+    title: 'Ruins and ancient constructs',
+    subtitle: 'Estimate the odds that xenoarchaeology formations identify a ruin\'s builders or activate a construct, and the pace of a dig.',
+    cards: [
+      {
+        title: 'Reading the odds',
+        body: 'Each known ruin and each ancient construct on a colony body is one row, with the colonies of the race there and their ratings. [[ui:A cycle]] and [[ui:A year]] give the chance of identifying the builders or activating the construct; [[ui:Mean wait or time to dig]] gives the mean wait for that first success.',
+        detail: 'The game rolls once a construction cycle against a threshold of the summed xenoarchaeology rating times the cycle\'s years times 100, and succeeds when a roll of 1 to 10,000 falls strictly below it. A ruin\'s identification sums the formations of every colony of the race on the body; a construct rolls once for each colony with formations, and activates when any succeeds. The game keeps no progress between rolls, so time already waited brings success no nearer.',
+        anchor: 'survey-progress.forecast.table',
+      },
+      {
+        title: 'Digging an identified ruin',
+        body: 'For an identified ruin the row gives the installations expected a cycle and a year, and the expected time to recover those left. A ruin whose builders are not identified shows that its dig waits for identification.',
+        detail: 'Each construction element at a colony on the body rolls once a cycle and recovers at most one installation: its threshold is its morale times its commander\'s Xenoarchaeology bonus times 500 times the cycle\'s years times its units, construction rating and commander\'s Production bonus. A formation with Do not recover on, and a colony with No ruin recovery checked, add nothing. Each recovery may raise morale and the commander\'s bonus, so the pace drifts upward from what is shown. The installations left count only once the builders are identified; before that the game shows no count, and neither does this panel.',
+        anchor: 'survey-progress.forecast.table',
+      },
+    ],
+    terms: ['survey-progress', 'commander-bonus', 'estimated-output'],
+  },
+  {
+    id: 'survey-progress.xenoarchaeology',
+    title: 'Xenoarchaeology research',
+    subtitle: 'See the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from an ancient construct.',
+    cards: [
+      {
+        title: 'Construct research and the share left for artifacts',
+        body: 'Read each colony\'s xenoarchaeology rating, the research points a year its formations draw from an active ancient construct on its body, and the share of their time left for the artifacts.',
+        detail: 'The rating is the formations\' equipment times each commander\'s Xenoarchaeology multiplier. A year of construct study gives the rating times the race\'s research rate over 200, the body\'s radiation factor and the game\'s research speed over 100, in full. The threshold below it is what the construct takes of the formations\' time before anything is left for the artifacts: output at or below it leaves nothing, and output above it leaves the part above it. A colony that holds artifacts and has its construct priority off studies only the artifacts. On a construct that is not active the formations try to activate it and leave nothing for the artifacts.',
+        anchor: 'survey-progress.xenoarchaeology.table',
+      },
+      {
+        title: 'Artifacts and study rate',
+        body: 'Compare the artifacts held with the artifacts studied a year, each worth one research point, and the time the ones held last at that rate.',
+        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study has a cost cap that depends on the level of the ruin on the colony\'s body; the game does not show the race that level, so no cap shows here. Whatever artifacts a body may still hold beyond those the colonies keep are hidden in the game and do not show here.',
+        anchor: 'survey-progress.xenoarchaeology.table',
+      },
+    ],
+    terms: ['survey-progress', 'research-points', 'commander-bonus', 'estimated-output'],
+  },
+  {
     id: 'survey-progress.formations',
     title: 'Ground formations',
     subtitle: 'Find the formations stationed at no colony, compare each formation with its template, and read its role, symbol and echelon and when it was observed.',
@@ -128,4 +168,6 @@ export const SURVEY_PROGRESS_ANCHORS = freezeContent({
   'survey-progress.targets.table': { component: 'pages/survey-progress.vue', reason: 'Shown when specialist ground formations data loads.' },
   'survey-progress.formations.filters': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
   'survey-progress.formations.table': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
+  'survey-progress.xenoarchaeology.table': { component: 'pages/survey-progress.vue', reason: 'Shown when the save holds what the research ledger reads.' },
+  'survey-progress.forecast.table': { component: 'pages/survey-progress.vue', reason: 'Shown once the ruins or the colonies of the research ledger have been read.' },
 })

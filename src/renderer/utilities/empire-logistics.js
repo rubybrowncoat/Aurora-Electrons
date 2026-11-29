@@ -3,6 +3,7 @@
 import { MAINTENANCE_MODULE, ORDINARY_SHARE, undamagedCount, withinUnits } from './maintenance-pools'
 import { registerRule, unavailable } from './provenance'
 import { wholeCapacity } from './minerals'
+import { capacityTerms } from './mining-data'
 
 const SUMMARY_VERSIONS = ['3.3.x']
 const SUMMARY_RULE = 'logistics.empireSummary'
@@ -43,15 +44,22 @@ registerRule({
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
+// A service mark: whether the whole count of the category (its terms, mining-data.js `capacityTerms`, summed in decimal) is above 0, null while an amount or value of it is not in the save, never a mark the save cannot settle read as none.
+const serviceMark = (points, terms) => {
+  const count = wholeCapacity(points, terms)
+
+  return Number.isNaN(count) ? null : count > 0
+}
+
 // What the summary reads beside the page's colony rows, read once and for the summary alone.
 // `tonnage`: one row per colony that has ships counting against its maintenance: { PopulationID, Ships, Size, Cost, Unknown } (the hull spaces and the cost summed, `Unknown` the ships whose class lacks either). A ship counts when its fleet is in the colony's system at the colony body's exact position, its class is not commercial, it is not carried by a ship whose class has no commercial hangar, and it is not in a shipyard task of a shipyard of the colony.
 // `modules`: one row per ship of the race in a fleet with no civilian function that has undamaged maintenance modules (or whose count the save does not give): { FleetID, ShipID, Xcor, Ycor, AssignedPopulationID, Modules (null where not given) }.
-// `services`: one row per colony with installations: { PopulationID, RefuelPoints, OrdnancePoints, ShuttlePoints } (the sums of amount times the installation's refuelling, ordnance transfer and cargo shuttle value).
+// `services`: one row per colony with installations: { PopulationID, RefuelPoints, OrdnancePoints, ShuttlePoints } (the sums of amount times the installation's refuelling, ordnance transfer and cargo shuttle value), each with its terms (`RefuelTerms`, `OrdnanceTerms`, `ShuttleTerms`, mining-data.js `capacityTerms`) that the whole count is taken from in decimal, as the game takes it.
 // `listing`: the race's colonies' IDs in the order the save stores them, the order the game lists its colonies in.
 export const loadSummarySources = async (database, { GameID, RaceID }) => {
   const tonnage = `select FCT_Population.PopulationID, count(*) as Ships, sum(FCT_ShipClass.Size) as Size, sum(FCT_ShipClass.Cost) as Cost, sum(case when FCT_ShipClass.Size is null or FCT_ShipClass.Cost is null then 1 else 0 end) as Unknown from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join FCT_Fleet on FCT_Fleet.GameID = FCT_Population.GameID and FCT_Fleet.RaceID = FCT_Population.RaceID and FCT_Fleet.SystemID = FCT_Population.SystemID and FCT_Fleet.Xcor = FCT_SystemBody.Xcor and FCT_Fleet.Ycor = FCT_SystemBody.Ycor inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join (select FCT_Ship.ShipID, FCT_ShipClass.CommercialHangar from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${GameID}) as VIR_Mothership on VIR_Mothership.ShipID = FCT_Ship.MothershipID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and FCT_Ship.GameID = ${GameID} and coalesce(FCT_ShipClass.Commercial, 0) = 0 and (VIR_Mothership.CommercialHangar is null or VIR_Mothership.CommercialHangar <> 0) and not exists (select 1 from FCT_ShipyardTask inner join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID where FCT_ShipyardTask.ShipID = FCT_Ship.ShipID and FCT_Shipyard.PopulationID = FCT_Population.PopulationID) group by FCT_Population.PopulationID`
   const modules = `select * from (select FCT_Fleet.FleetID, FCT_Ship.ShipID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.AssignedPopulationID, ${undamagedCount(MAINTENANCE_MODULE)} as Modules from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.CivilianFunction = 0) where Modules is null or Modules > 0 order by FleetID, ShipID`
-  const services = `select FCT_PopulationInstallations.PopID as PopulationID, sum(DIM_PlanetaryInstallation.MassRefuelling * FCT_PopulationInstallations.Amount) as RefuelPoints, sum(DIM_PlanetaryInstallation.MassOrdnanceTransfer * FCT_PopulationInstallations.Amount) as OrdnancePoints, sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) as ShuttlePoints from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
+  const services = `select FCT_PopulationInstallations.PopID as PopulationID, sum(DIM_PlanetaryInstallation.MassRefuelling * FCT_PopulationInstallations.Amount) as RefuelPoints, sum(DIM_PlanetaryInstallation.MassOrdnanceTransfer * FCT_PopulationInstallations.Amount) as OrdnancePoints, sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) as ShuttlePoints, ${capacityTerms('DIM_PlanetaryInstallation.MassRefuelling')} as RefuelTerms, ${capacityTerms('DIM_PlanetaryInstallation.MassOrdnanceTransfer')} as OrdnanceTerms, ${capacityTerms('DIM_PlanetaryInstallation.CargoShuttleValue')} as ShuttleTerms from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
   const listing = `select FCT_Population.PopulationID from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.rowid`
   const [tonnageRows] = await database.query(tonnage)
   const [moduleRows] = await database.query(modules)
@@ -166,9 +174,9 @@ export const summaryRows = ({ colonies, sources, modifierOf, order = 'capacity' 
       production: figure('production', product(colony.MSPProduction, modifier, whole(colony.MaintenanceFacilities), PRODUCTION_PERIODS), ['the colony\'s production modifier and the racial maintenance supply production']),
       fuel: figure('fuel', isNumber(colony.FuelStockpile) ? colony.FuelStockpile : null, ['the fuel in stock']),
       fuelProduction: figure('fuelProduction', product(colony.FuelProduction, modifier, (isNumber(colony.Refineries) ? wholeCapacity(colony.Refineries, colony.RefineriesTerms) : null)), ['the colony\'s production modifier and the racial fuel production']),
-      refuel: whole(service.RefuelPoints) > 0,
-      resupply: whole(colony.MaintenanceFacilities) > 0 || moduleCount > 0 || whole(service.ShuttlePoints) > 0,
-      ordnance: whole(service.OrdnancePoints) > 0,
+      refuel: figure('refuel', serviceMark(service.RefuelPoints, service.RefuelTerms), ['the amount or refuelling value of an installation of the colony']),
+      resupply: whole(colony.MaintenanceFacilities) > 0 || moduleCount > 0 ? true : figure('resupply', serviceMark(service.ShuttlePoints, service.ShuttleTerms), ['the amount or cargo shuttle value of an installation of the colony']),
+      ordnance: figure('ordnance', serviceMark(service.OrdnancePoints, service.OrdnanceTerms), ['the amount or ordnance transfer value of an installation of the colony']),
       missing,
     }
     const productionOn = switchOf(colony.MaintProdStatus)
@@ -180,7 +188,7 @@ export const summaryRows = ({ colonies, sources, modifierOf, order = 'capacity' 
 
     return row
   })
-  const shown = (row) => row.orbital !== 0 || row.tons !== 0 || row.production !== 0 || row.fuel !== 0 || row.fuelProduction !== 0 || row.refuel || row.resupply || row.ordnance || row.stock !== 0
+  const shown = (row) => row.orbital !== 0 || row.tons !== 0 || row.production !== 0 || row.fuel !== 0 || row.fuelProduction !== 0 || row.refuel !== false || row.resupply !== false || row.ordnance !== false || row.stock !== 0
   // The game adds decimals, so colonies with the same ships have equal figures whatever the order of the sum; the same sums in binary differ in their last digits, so a key is cleaned of them before the figures are compared.
   const keyOf = (row) => (isNumber(row[order]) ? Number(row[order].toPrecision(12)) : -Infinity)
 
