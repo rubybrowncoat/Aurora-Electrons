@@ -12,7 +12,7 @@
 
   --years sets the horizon of the obtainable-output column (default 1). --list prints one line per ship. Read-only: the save is opened read-only and nothing is written.
 
-  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued order, a standing order and a conditional order (the drain not known, the Made total a minimum), a save without the standing orders table (not known, counted on the Fuel per year tile), a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, a deposit the save does not give (no figure, drained or not), the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked). One case reads a played save of the owner's, saves/AuroraDB-331-watem-harvestbalance.db, where it is (UNSUPPORTED where it is not): a harvester of the Fleet Tankers status at exactly 20,000 LPH drained into a tanker of 809 HS, its year and the balance against the same oracle. Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
+  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued order, a standing order and a conditional order (the drain not known, the Made total a minimum), a save without the standing orders table (not known, counted on the Fuel per year tile), a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, a deposit the save does not give (no figure, drained or not), the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked). One case reads a played save, saves/AuroraDB-331-watem-harvestbalance.db, where it is (UNSUPPORTED where it is not, the faults only it catches counted on the last line as not run): the save's harvester of the Fleet Tankers status at exactly 20,000 LPH, found by SQL, drained into the other tankers of its fleet, one over 20 HS, its year and the balance against the same oracle. Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
 */
 const fs = require('fs')
 const path = require('path')
@@ -938,18 +938,27 @@ const balanceOracle = (oracle, plantedLitres, harvesterId = PLANT.harvester) => 
   return { made: held('made'), full: held('full'), unknown: [...bodies.values()].reduce((sum, body) => sum + body.unknown, 0) }
 }
 
-// A played save of the owner's (game 163, race 909): fleet FHB-Saturn at Saturn, where Ballarat 001, a tanker class of 50 harvester modules, 250,000 L of tanks and a 20,000 LPH Transfer - Fuel system with the refuel status Fleet Tankers, feeds Tasmania 001, a tanker of 30,000,000 L with no refuel status. Not in the registry of scripts/lib/fixtures.js; the check that reads it runs where the file is.
-const PLAYED_DRAIN = { file: path.resolve(__dirname, '..', 'saves', 'AuroraDB-331-watem-harvestbalance.db'), game: 163, race: 909, harvester: 272289, store: 272216 }
+// A played save with a harvester whose class is a tanker with a 20,000 LPH Transfer - Fuel system and whose refuel status is Fleet Tankers, in a fleet with other tankers of no refuel status. Not in the registry of scripts/lib/fixtures.js; the check that reads it runs where the file is.
+const PLAYED_SAVE = path.resolve(__dirname, '..', 'saves', 'AuroraDB-331-watem-harvestbalance.db')
+const FLEET_TANKERS = 3
 
-// The played harvester's inputs by SQL, beside the rule's reading of the race's harvesters: the store's free room (its class tanks, no damage row, less its fuel), and the harvester class's rate and minimum and the game's construction cycle in the shape `drainedYear` takes.
-const playedOracle = async (database, app) => {
-  const world = await loadWorld(sqlite3Like(database), PLAYED_DRAIN.race, app)
+// The played case found in the save by SQL: every harvester ship whose class is a tanker at 20,000 LPH and whose refuel status is Fleet Tankers (the case wants one), and the other tankers of its fleet with no refuel status, the ships that status serves, each with its free room (its class tanks less its fuel), size in HS and damage rows.
+const playedCase = (database) => {
+  const harvesters = database.query(`select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.RaceID, FCT_Ship.GameID from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_ShipClass.Harvesters > 0 and FCT_ShipClass.FuelTanker = 1 and FCT_ShipClass.RefuellingRate = 20000 and FCT_Ship.RefuelStatus = ${FLEET_TANKERS}`).all()
+  const harvester = harvesters[0] || null
+  const recipients = harvester ? database.query(`select FCT_Ship.ShipID, FCT_ShipClass.FuelCapacity - FCT_Ship.Fuel as Room, FCT_ShipClass.Size, (select count(*) from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID) as Damaged from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.FleetID = ${harvester.FleetID} and FCT_Ship.ShipID <> ${harvester.ShipID} and FCT_ShipClass.FuelTanker = 1 and FCT_Ship.RefuelStatus = 0 order by FCT_Ship.ShipID`).all() : []
+
+  return { harvesters, harvester, recipients, ids: harvester && { game: harvester.GameID, race: harvester.RaceID } }
+}
+
+// The played harvester's inputs by SQL, beside the rule's reading of the race's harvesters: the recipients' free room, and the harvester class's rate and minimum and the game's construction cycle in the shape `drainedYear` takes.
+const playedOracle = async (database, played, app) => {
+  const world = await loadWorld(sqlite3Like(database), played.harvester.RaceID, app)
   const read = world.ships.map((ship) => readShip(world, ship, app))
-  const harvester = read.find((state) => state.id === PLAYED_DRAIN.harvester)
-  const store = database.query(`select FCT_Ship.Fuel, FCT_ShipClass.FuelCapacity, FCT_ShipClass.FuelTanker, (select count(*) from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID) as Damaged from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.ShipID = ${PLAYED_DRAIN.store}`).get()
-  const limits = database.query(`select FCT_ShipClass.RefuellingRate, FCT_ShipClass.MinimumFuel, FCT_Game.MinConstructionPeriod from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Game on FCT_Game.GameID = FCT_Ship.GameID where FCT_Ship.ShipID = ${PLAYED_DRAIN.harvester}`).get()
+  const harvester = read.find((state) => state.id === played.harvester.ShipID)
+  const limits = database.query(`select FCT_ShipClass.RefuellingRate, FCT_ShipClass.MinimumFuel, FCT_Game.MinConstructionPeriod from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Game on FCT_Game.GameID = FCT_Ship.GameID where FCT_Ship.ShipID = ${played.harvester.ShipID}`).get()
 
-  return { world, read, harvester, store, storeRoom: store.FuelCapacity - store.Fuel, planted: { plan: { rate: limits.RefuellingRate, minimum: limits.MinimumFuel }, cycle: limits.MinConstructionPeriod } }
+  return { world, read, harvester, storeRoom: played.recipients.reduce((sum, recipient) => sum + recipient.Room, 0), planted: { plan: { rate: limits.RefuellingRate, minimum: limits.MinimumFuel }, cycle: limits.MinConstructionPeriod } }
 }
 
 // One planted case: the copy with `changes`, the page on it and the oracle. `texts` is the page and its modules (a fault planted, or none).
@@ -1171,22 +1180,26 @@ const PLANTED_CHECKS = [
     assert.equal(undrained.litres, null, 'not drained: no figure')
     assert.equal(undrained.result.status, 'unavailable', 'not drained: unavailable')
   }],
-  ['played-drain', 'the owner\'s played save: Ballarat 001 (Fleet Tankers, 20,000 LPH, which is not a low rate) is drained into Tasmania 001, a tanker of 809 HS, and its year and the balance equal the rule\'s', async ({ texts, app, assert }) => {
+  ['played-drain', 'a played save: a harvester of the Fleet Tankers status at exactly 20,000 LPH (not a low rate) is drained into the other tankers of its fleet, one over 20 HS, and its year and the balance equal the rule\'s', async ({ texts, app, assert }) => {
     const { Database } = require('bun:sqlite')
-    const database = new Database(PLAYED_DRAIN.file, { readonly: true })
+    const database = new Database(PLAYED_SAVE, { readonly: true })
 
     try {
-      const oracle = await playedOracle(database, app)
-      const vm = await plantedPage(texts, database, PLAYED_DRAIN)
-      const row = vm.harvesterRows.find((entry) => entry.ShipID === PLAYED_DRAIN.harvester)
-      const [litres, limit] = drainedYear(oracle, oracle.planted)
-      const expected = balanceOracle(oracle, litres, PLAYED_DRAIN.harvester)
+      const played = playedCase(database)
 
-      assert.equal(oracle.store.FuelTanker, 1, 'the save: the store is a tanker, which Fleet Tankers serves')
-      assert.equal(oracle.store.Damaged, 0, 'the save: the store has no damage row')
-      assert.equal(oracle.planted.plan.rate, 20000, 'the save: the class rate is 20,000 LPH')
-      assert.equal(row && row.drain && row.drain.state, 'drained', 'Ballarat is drained')
-      assert.deepEqual(row.drain.recipients.map((recipient) => recipient.ShipID), [PLAYED_DRAIN.store], 'into Tasmania')
+      assert.equal(played.harvesters.length, 1, 'the save: one harvester of the case')
+      assert.ok(played.recipients.length > 0, 'the save: its fleet has other tankers with no refuel status')
+      assert.ok(played.recipients.every((recipient) => recipient.Damaged === 0), 'the save: the recipients have no damage row')
+      assert.ok(played.recipients.some((recipient) => recipient.Size > 20), 'the save: a recipient over 20 HS, which a low rate does not serve')
+
+      const oracle = await playedOracle(database, played, app)
+      const vm = await plantedPage(texts, database, played.ids)
+      const row = vm.harvesterRows.find((entry) => entry.ShipID === played.harvester.ShipID)
+      const [litres, limit] = drainedYear(oracle, oracle.planted)
+      const expected = balanceOracle(oracle, litres, played.harvester.ShipID)
+
+      assert.equal(row && row.drain && row.drain.state, 'drained', 'the harvester is drained')
+      assert.deepEqual(row.drain.recipients.map((recipient) => recipient.ShipID).sort((a, b) => a - b), played.recipients.map((recipient) => recipient.ShipID), 'into the other tankers of its fleet')
       assert.ok(close(row.obtainableLitres, litres), `the year's fuel is ${row.obtainableLitres}, expected ${litres}`)
       assert.equal(row.limit, limit, 'the bound that holds')
       assert.ok(litres > oracle.harvester.capacity, 'the oracle: more than its tanks')
@@ -1196,7 +1209,7 @@ const PLANTED_CHECKS = [
     } finally {
       database.close()
     }
-  }, PLAYED_DRAIN.file],
+  }, PLAYED_SAVE],
 ]
 
 /* eslint-disable no-template-curly-in-string */
@@ -1268,10 +1281,15 @@ const runPlanted = async () => {
     console.log(`  ${failure ? 'FAIL' : 'ok  '} ${name}: ${words}${failure ? `\n    ${String(failure.error && failure.error.message ? failure.error.message : failure.error).split('\n').slice(0, 4).join('\n    ')}` : ''}`)
   })
 
+  // The faults only an absent save's checks catch are not run: the count is given on the last line, the coverage a run without that save loses.
+  const wanted = PLANTED_FAULTS.filter((entry) => !only.length || entry.fails.some((id) => only.includes(id)))
+  const runnable = wanted.filter((entry) => entry.fails.some((id) => chosen.some(([name]) => name === id)))
+  const dropped = mutating() ? wanted.length - runnable.length : 0
+
   if (mutating()) {
     console.log('planted faults:')
 
-    for (const fault of PLANTED_FAULTS.filter((entry) => (!only.length || entry.fails.some((id) => only.includes(id))) && entry.fails.some((id) => chosen.some(([name]) => name === id)))) {
+    for (const fault of runnable) {
       fault.fails.forEach((id) => assert.ok(PLANTED_CHECKS.some(([name]) => name === id), `${fault.name}: no check named ${id}`))
 
       const caught = await runChecks(plantTexts([{ ...fault, planted: true }]), fault.fails)
@@ -1283,7 +1301,7 @@ const runPlanted = async () => {
     }
   }
 
-  console.log(`${passed} of ${total} checks passed`)
+  console.log(`${passed} of ${total} checks passed${dropped ? `; ${dropped} planted ${dropped === 1 ? 'fault' : 'faults'} not run, their save not there` : ''}`)
 
   return passed === total
 }
