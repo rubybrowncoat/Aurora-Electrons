@@ -812,7 +812,7 @@ const BREAKDOWN_FAULTS = [
   { label: 'an unassigned fleet at the colony ignored', from: 'if (placed ? fleetCountsForColony(fleet, colony) : fleet.RaceID === colony.RaceID && fleetClaimable(fleet, colony)) {', to: 'if (fleet.AssignedPopulationID === colony.PopulationID && fleetPlaced(fleet, colony) && fleetCountsForColony(fleet, colony)) {', fails: ['planted: an unassigned fleet at the colony is counted'] },
   { label: 'an ambiguous fleet resolved silently', from: 'contested: reach.length > 1', to: 'contested: false', fails: ['planted: a fleet the game may give to two colonies leaves the term unavailable'] },
   { label: 'the rules labelled for the earlier line', from: "const VERSIONS = ['3.3.x']", to: "const VERSIONS = ['2.7.x']", fails: ['arith'] },
-  { label: 'installation sum not rounded down', from: 'raceRate * Math.trunc(source.installations) * modifier.value', to: 'raceRate * source.installations * modifier.value', fails: ['arith'] },
+  { label: 'installation sum not rounded down', from: 'raceRate * wholeCapacity(source.installations, source.installationTerms) * modifier.value', to: 'raceRate * source.installations * modifier.value', fails: ['arith'] },
   { label: 'Math.PI for the body area', from: 'EARTH_SURFACE_AREA / (4 * PI_APPROX * radius * radius)', to: 'EARTH_SURFACE_AREA / (4 * Math.PI * radius * radius)', fails: ['arith'] },
   { label: 'game speed ignored', from: '(values.installations + values.orbital) * speed / 100', to: '(values.installations + values.orbital)', fails: ['arith'] },
   { label: 'naval admin chain ignored', from: 'group.admin * group.effective', to: 'group.effective', fails: ['arith'] },

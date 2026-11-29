@@ -269,15 +269,22 @@ export const SECONDS_PER_DAY = 86400
 // Accessibility never falls below this; the deposit is empty when it gets there.
 export const ACCESSIBILITY_FLOOR = 0.1
 
-// t/yr at the deposit's current accessibility, as the game works it out: each kind summed as decimal installation amounts times their weights, then cut to a whole number; manned mines scale with the colony's efficiency, stability and political status, automated mines and civilian complexes don't; radiation, the governor and a quarter of the sector commander's bonus scale them all. `owned` drops civilian complexes the race taxes instead of buying from.
-export const wholeCapacity = (capacity, terms = null) => {
-  if (terms === null || terms === undefined) return known(capacity) ? toNumber(floor(fromDouble(capacity))) : NaN
+// An installation category summed as the game sums it, from its terms (the JSON of mining-data.js `capacityTerms`): each saved amount and weight converted to decimal, multiplied and added in decimal. A decimal, or null while a term's amount or weight is unknown.
+export const capacitySum = (terms) => {
   let total = ZERO
   for (const term of JSON.parse(terms)) {
     if (term === null) continue
-    if (term.includes(null)) return NaN
+    if (term.includes(null)) return null
     total = add(total, multiply(fromDouble(Number(term[0])), fromDouble(Number(term[1]))))
   }
+  return total
+}
+
+// t/yr at the deposit's current accessibility, as the game works it out: each kind summed as decimal installation amounts times their weights, then cut to a whole number; manned mines scale with the colony's efficiency, stability and political status, automated mines and civilian complexes don't; radiation, the governor and a quarter of the sector commander's bonus scale them all. `owned` drops civilian complexes the race taxes instead of buying from.
+export const wholeCapacity = (capacity, terms = null) => {
+  if (terms === null || terms === undefined) return known(capacity) ? toNumber(floor(fromDouble(capacity))) : NaN
+  const total = capacitySum(terms)
+  if (total === null) return NaN
   return toNumber(floor(total))
 }
 
