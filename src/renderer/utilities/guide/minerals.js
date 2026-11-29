@@ -12,6 +12,12 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
         detail: '[[ui:Options]] filters by orbital mining eligibility, minimum accessibility, and minimum tonnage. The civilian mining panels (candidates, system summary, and colony policy) are not affected by these filters.',
         anchor: 'minerals.toolbar.picks',
       },
+      {
+        title: 'Several minerals at once',
+        body: 'With a mineral picked in [[ui:Mineral]], [[ui:Also require]] adds the other minerals a body must hold. The deposit table then lists only the bodies where every required mineral has a recorded deposit that passes [[ui:Accessibility from]] and [[ui:Tonnes from]], with one sortable column per mineral giving its tonnes and accessibility.',
+        detail: '[[ui:Per mine]] and [[ui:Potential]] stay those of the mineral in [[ui:Mineral]], and the tiles, the map, the colony table and the runway link follow that mineral alone. A deposit without a recorded amount or accessibility never counts as held.',
+        anchor: 'minerals.toolbar.require',
+      },
     ],
     terms: ['deposit', 'accessibility'],
   },
@@ -121,6 +127,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
 
 export const MINERAL_ANCHORS = freezeContent({
   'minerals.toolbar.picks': { component: 'pages/minerals.vue', reason: 'Shown once mineral inputs load.' },
+  'minerals.toolbar.require': { component: 'pages/minerals.vue', reason: 'Shown once mineral inputs load.' },
   'minerals.deposits.filters': { component: 'pages/minerals.vue', reason: 'Shown once mineral inputs load.' },
   'minerals.deposits.table': { component: 'pages/minerals.vue', reason: 'Shown once mineral inputs load.' },
   'minerals.candidates.controls': { component: 'pages/minerals.vue', reason: 'Shown once mineral inputs load.' },

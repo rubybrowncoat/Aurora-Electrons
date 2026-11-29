@@ -11,6 +11,10 @@
                 <div class="tool__label caption text--secondary">Mineral</div>
                 <v-select v-model="focusId" :items="mineralItems" item-text="name" item-value="id" aria-label="Mineral" prepend-inner-icon="mdi-diamond-stone" dense outlined hide-details />
               </div>
+              <div v-guide-anchor="'minerals.toolbar.require'" class="tool tool--also">
+                <div class="tool__label caption text--secondary">Also require</div>
+                <v-select v-model="alsoRequire" :items="alsoItems" item-text="name" item-value="id" aria-label="Also require" :placeholder="focus ? 'No other mineral' : 'Pick a mineral first'" :disabled="!focus" multiple small-chips deletable-chips dense outlined hide-details clearable />
+              </div>
               <div class="tool tool--reach">
                 <div class="tool__label caption text--secondary">Systems</div>
                 <v-select v-model="reach" :items="reachItems" item-text="label" item-value="id" aria-label="Systems" :disabled="!!selection" dense outlined hide-details>
@@ -145,7 +149,7 @@
 
         <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
-            <span>{{ focus ? `${focus.name} deposits` : 'Bodies with deposits' }}<provenance-mark rule="minerals.potential" /></span>
+            <span>{{ depositTitle }}<provenance-mark rule="minerals.potential" /></span>
             <span v-guide-anchor="'minerals.deposits.filters'" class="head-tools">
               <v-btn-toggle v-model="depositView" mandatory dense>
                 <v-btn v-for="view in depositViews" :key="view.id" :value="view.id" small>{{ view.label }}&nbsp;<span class="text--secondary">{{ count(viewCounts[view.id]) }}</span></v-btn>
@@ -185,6 +189,14 @@
                   <template #activator="{ on, attrs }"><div class="caption text--secondary text-no-wrap" v-bind="attrs" v-on="on">{{ compact(item.amount) }} in {{ counted(item.minerals, 'mineral', 'minerals') }}</div></template>
                 </help-tooltip>
                 <div v-if="item.unreadable" class="caption warning--text text-no-wrap">+ {{ counted(item.unreadable, 'deposit', 'deposits') }} not recorded</div>
+              </div>
+            </template>
+            <template v-for="column in requiredColumns" #[`item.${column.value}`]="{ item }">
+              <div :key="column.value" class="py-2 text-right">
+                <help-tooltip :text="`${count(item.requiredById[column.id].Amount)} t`" dedicated>
+                  <template #activator="{ on, attrs }"><div class="text-no-wrap" v-bind="attrs" v-on="on">{{ compact(item.requiredById[column.id].Amount) }}</div></template>
+                </help-tooltip>
+                <div class="caption text--secondary text-no-wrap">at {{ item.requiredById[column.id].Accessibility }}</div>
               </div>
             </template>
             <template #[`item.accessibility`]="{ item }">
@@ -592,6 +604,7 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { ACCESSIBILITY_FLOOR, CMC_MINERAL_IDS, MASS_DRIVER_TONS, MINERALS, bestSiteResult, betterSite, bodyPotentialResult, compact, compactYears, depositPotential, depositPotentialResult, depositReadable, massDriverRateResult, miningDistanceResult, pastHalf, perMineResult, qualifiesForCmc, withinOrbitalReach } from '../utilities/minerals'
+import { normaliseRequired, passesPair, requiredDeposits, requiredIds } from '../utilities/mineral-require'
 import { describeResultRuns, isAvailable, ruleSupports, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { loadFormulaVersion } from '../utilities/capabilities'
 
@@ -663,6 +676,7 @@ export default {
     loadState(INPUT_LABELS),
     persistedView({
       focusId: { key: 'mineralsFocus', default: 0, scope: 'race', valid: oneOf(MINERALS.map((mineral) => mineral.id)) },
+      alsoRequire: { key: 'mineralsAlsoRequire', default: [], scope: 'race', normalise: normaliseRequired },
       reach: { key: 'mineralsReach', default: 'all', scope: 'race', valid: oneOf(REACHES.map((option) => option.id)) },
       depositView: { key: 'mineralsDepositView', default: 'all', scope: 'race', valid: oneOf(DEPOSIT_VIEWS.map((option) => option.id)) },
       orbital: { key: 'mineralsFilterOrbitalEligibility', default: 'all', valid: oneOf(ORBITAL_OPTIONS.map((option) => option.value)) },
@@ -751,9 +765,9 @@ export default {
       return Number.isFinite(production) ? `${this.count(production)} t` : 'an amount the save does not record'
     },
 
-    // Deposits in view (of the focus mineral, if one is picked) with no recorded amount or accessibility: they are left out of every figure and table, and counted here.
+    // Deposits in view (of the required minerals, if a focus mineral is picked) with no recorded amount or accessibility: they are left out of every figure and table, and counted here.
     unreadableCount() {
-      return this.scopedBodies.reduce((total, body) => total + body.depositList.filter((deposit) => (!this.focus || deposit.MaterialID === this.focus.id) && !depositReadable(deposit)).length, 0)
+      return this.scopedBodies.reduce((total, body) => total + body.depositList.filter((deposit) => (!this.focus || this.required.includes(deposit.MaterialID)) && !depositReadable(deposit)).length, 0)
     },
 
     unreadableResult() {
@@ -770,6 +784,39 @@ export default {
 
     mineralItems() {
       return [{ id: 0, name: 'All minerals' }, ...MINERALS]
+    },
+
+    // The minerals beside the focus that Also require offers: every one but the focus.
+    alsoItems() {
+      return MINERALS.filter((mineral) => mineral.id !== this.focusId)
+    },
+
+    // The minerals a listed body must hold: the focus first, then the ones Also require adds; none without a focus.
+    required() {
+      return requiredIds(this.focusId, this.alsoRequire)
+    },
+
+    // Two or more minerals required: the deposit table lists only bodies holding all of them, with a column for each.
+    requireMany() {
+      return this.required.length > 1
+    },
+
+    requiredColumns() {
+      return this.requireMany ? this.required.map((id) => ({ id, value: `mineral${id}`, text: this.mineralName(id) })) : []
+    },
+
+    depositPair() {
+      return { minAccessibility: this.minAccessibility, minAmount: this.minAmount }
+    },
+
+    depositTitle() {
+      if (this.requireMany) {
+        const names = this.required.map((id) => this.mineralName(id))
+
+        return `Bodies with ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+      }
+
+      return this.focus ? `${this.focus.name} deposits` : 'Bodies with deposits'
     },
 
     activeOptionCount() {
@@ -1170,8 +1217,19 @@ export default {
       }).filter(Boolean)
     },
 
+    // With several minerals required: the focus mineral's rows of the bodies whose deposit of every required mineral is there and passes the options, each with those deposits by mineral and their amounts as the sort keys of their columns.
+    requiredRows() {
+      const { required, depositPair } = this
+
+      return this.focusRows.map((row) => {
+        const deposits = requiredDeposits(row.body.deposits, required, depositPair)
+
+        return deposits && { ...row, requiredById: Object.fromEntries(deposits.map((deposit) => [deposit.MaterialID, deposit])), ...Object.fromEntries(deposits.map((deposit) => [`mineral${deposit.MaterialID}`, deposit.Amount])) }
+      }).filter(Boolean)
+    },
+
     viewRows() {
-      return this.focus ? this.focusRows : this.allMineralRows
+      return this.requireMany ? this.requiredRows : this.focus ? this.focusRows : this.allMineralRows
     },
 
     viewCounts() {
@@ -1191,7 +1249,7 @@ export default {
     depositHeaders() {
       return [
         { text: 'Body', value: 'nameSort' },
-        ...(this.focus ? [
+        ...(this.requireMany ? this.requiredColumns.map(({ text, value }) => ({ text, value, align: 'end' })) : this.focus ? [
           { text: 'In the ground', value: 'amount', align: 'end' },
           { text: 'Accessibility', value: 'accessibility' },
         ] : [{ text: 'Deposits', value: 'amount' }]),
@@ -1484,6 +1542,13 @@ export default {
     },
   },
   watch: {
+    // The focus mineral is required as the focus, never twice.
+    focusId(id) {
+      if (this.alsoRequire.includes(id)) {
+        this.alsoRequire = this.alsoRequire.filter((other) => other !== id)
+      }
+    },
+
     // A picked system or set of bodies belongs to one race's map, so another race starts without them.
     RaceID(_value, previous) {
       if (previous) {
@@ -1548,7 +1613,7 @@ export default {
     },
 
     passesDeposit(deposit) {
-      return depositReadable(deposit) && deposit.Accessibility >= this.minAccessibility && (!(this.minAmount > 0) || deposit.Amount >= this.minAmount)
+      return passesPair(deposit, this.depositPair)
     },
 
     mineralName(id) {
@@ -1994,6 +2059,11 @@ export default {
   .tool--mineral {
     flex: 0 1 220px;
     min-width: 180px;
+  }
+
+  .tool--also {
+    flex: 0 1 320px;
+    min-width: 200px;
   }
 
   .tool--reach {
