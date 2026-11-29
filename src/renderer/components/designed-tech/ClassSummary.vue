@@ -120,7 +120,7 @@ export default {
     padding: 8px 12px;
     overflow-x: auto;
     font-family: Consolas, 'Courier New', monospace;
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.45;
     white-space: pre;
     border: 1px solid rgba(128, 128, 128, 0.35);

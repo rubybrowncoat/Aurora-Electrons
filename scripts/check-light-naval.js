@@ -397,7 +397,8 @@ check('names', 'production type 2 draws on the light naval capacity, which uses 
 check('reads', 'no source or script reads FighterClass, the mission brief check reads LightNavalUnit, and the shipped 3.1 fixtures hold LightNavalUnit and no FighterClass, installation 35 named Light Naval Factory with the rating the capacity reads', async () => {
   const removed = ['Fighter', 'Class'].join('')
   const own = path.join(root, 'scripts', 'check-light-naval.js')
-  const readers = [...filesUnder(path.join(root, 'src')), ...filesUnder(path.join(root, 'scripts'))].filter((file) => file !== own && fs.readFileSync(file, 'utf8').includes(removed))
+  // The removed column as a whole name: FCT_ClassSC.FighterClassID, which the game still stores, is another column.
+  const readers = [...filesUnder(path.join(root, 'src')), ...filesUnder(path.join(root, 'scripts'))].filter((file) => file !== own && new RegExp(`\\b${removed}\\b`).test(fs.readFileSync(file, 'utf8')))
 
   assert.deepEqual(readers.map((file) => path.relative(root, file)), [], `no file names the removed column ${removed}`)
   assert.ok(/from FCT_ShipClass where GameID = :GameID and LightNavalUnit = 1/.test(fs.readFileSync(path.join(root, 'scripts', 'check-mission-briefs.js'), 'utf8')), 'the mission brief check reads the light naval flag from LightNavalUnit')
