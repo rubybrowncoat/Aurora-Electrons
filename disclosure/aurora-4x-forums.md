@@ -41,7 +41,8 @@ Steve owns the forum and pays for it, and he decides who posts there. This page 
 | 29 November, 14:08 | The post is removed, with a moderation message citing harassment and “long diatribes on GitHub”. |
 | 29 November, 14:20 | I ask the moderators to restore it. |
 | 29 November, 17:11 | [The moderators reply](#record-reddit) that this page is harassment, and that the tool has been removed because of my conduct and because it writes to the database. |
-| 29 November, 17:31 | [I ask](#record-reddit) that a moderator who isn't involved review the removal, and where the tool stands. No answer so far. |
+| 29 November, 17:31 | [I ask](#record-reddit) that a moderator who isn't involved review the removal, and where the tool stands. |
+| 29 November, 22:16 | [The moderators answer](#record-reddit) that the tool is banned from r/aurora until four conditions are met, one of which is removing this page. |
 
 </details>
 
@@ -187,9 +188,20 @@ At 14:20 I wrote to the moderators that there is no harassment and no diatribe, 
 
 The reply gives a second reason besides my conduct: that the tool “now writes to the database”. Aurora Electrons has one action that writes to a save, the Galaxy Map's Save positions button, which stores the map layout after a confirmation. It is not new. It has been part of the tool since v0.11.0, which I announced on the Aurora forum on 12 October 2026 with the sentence “Save positions writes the new layout to AuroraDB.db.” Steve's chat message, written a month later, describes the tool as one that “didn't modify anything”.
 
-I replied at 17:31. Steve is a party to this dispute and is on the moderator list, so I asked that a moderator who isn't involved review the removal and the reply, and said that I don't know who wrote it. I also said that the only warning I know of is Steve's private message of 12 November, and asked whether the tool is barred from the subreddit altogether or only posts that lead to this page. I have had no answer so far.
+I replied at 17:31. Steve is a party to this dispute and is on the moderator list, so I asked that a moderator who isn't involved review the removal and the reply, and said that I don't know who wrote it. I also said that the only warning I know of is Steve's private message of 12 November, and asked whether the tool is barred from the subreddit altogether or only posts that lead to this page.
 
-The full post, all three messages and the subreddit's rules are in [the record](#record-reddit).
+The moderators answered at 22:16. Aurora Electrons is banned from r/aurora until four things are done:
+
+- **A.** Remove any code that saves to the database.
+- **B.** Remove this page.
+- **C.** Accept the rules on modding, “without further attempts to generate public pressure on the developer”.
+- **D.** Resolve the tool's standing on the main forums, where it “is currently not permitted”.
+
+On the database, the answer says: “While it saved before, that wasn't noticed until your recent actions drew more attention to Electrons.” On this page, it says: “Even if it is entirely true and unbiased, it changes nothing, causes bad feeling and is plainly 'harassment'”.
+
+The answer does not say who wrote it, or whether a moderator who isn't involved reviewed the removal. It does not point to any earlier warning. It ends by saying that further responses arguing against the rules, or against the developer's stance, will not be answered.
+
+The full post, all four messages and the subreddit's rules are in [the record](#record-reddit).
 
 ## Aurora Electrons now
 
@@ -451,7 +463,7 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 <a name="record-reddit"></a>
 
 <details>
-<summary>The r/aurora post, its removal, the moderators' reply and the subreddit's rules</summary>
+<summary>The r/aurora post, its removal, the messages exchanged with the moderators and the subreddit's rules</summary>
 
 **[My post on r/aurora](https://www.reddit.com/r/aurora/comments/1y7t72w/comment/19td9jrg2r41x), 28 November 2026**
 
@@ -507,6 +519,34 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 > 2. If Save positions is what makes it a mod under rule 3, would a version without it be allowed?
 >
 > I'll wait for an answer and won't message again in the meantime.
+
+**The moderators' second reply, 29 November 2026, 22:16**
+
+> As a reminder, here are the rules for r/aurora. These rules were not written by Steve.
+>
+> Be civil and good to one another. Remember that this is a game and we're here to have fun and support one-another. Disagreements may arise, but insults and harassment are not allowed on this subreddit. Reddit is a place for creating community and belonging, not for attacking people - particularly marginalized or vulnerable groups of people.
+>
+> Keep it on topic. This subreddit is about the video game Aurora4x.
+>
+> No modding posts (unless Steve has approved the mod). Note that it's safe to link to Mods on the official Aurora4x forum.
+>
+> In line with those rules, Aurora Electrons is banned from r/aurora until the following actions are taken:
+>
+> A) Remove any code that saves to the database. While it saved before, that wasn't noticed until your recent actions drew more attention to Electrons. Electrons will not be an 'approved mod' if it modifies the database.
+>
+> B) Remove the page regarding "Why Aurora Electrons isn't on the Aurora 4x forums". The 'Why' post has nothing to do with the function of the software and seems to be an attempt to 'win' an imaginary debate (see below). Even if it is entirely true and unbiased, it changes nothing, causes bad feeling and is plainly 'harassment', which is also against the r/aurora rules.
+>
+> C) Accept the rules on modding, as per the r/aurora rules, without further attempts to generate public pressure on the developer to change his very clear and long-standing stance on modding.
+>
+> D) The r/aurora rules state "No modding posts unless Steve has approved the mod". Give that Electrons is currently not permitted on the main forums, it would help considerably with respect to r/aurora if that could be resolved. Otherwise, it appears to be a 'banned mod'
+>
+> Please understand that this isn't a 'dispute' or debate. Forums have rules. You can choose to follow them, or not. Electrons was allowed on the forums and on Reddit because both you and the software followed those rules. It was removed because you decided not to follow the rules.
+>
+> Whether you think the rules are reasonable is completely irrelevant. Endlessly trying to find ways to get around the rules, or argue the rules are wrong, or try to find other outlets to air your unhappiness about the rules, does nothing except create even more bad feeling and make forums moderators less likely to be sympathetic.
+>
+> Ultimately, this is not a complex problem. If you want Electrons to be available on r/aurora, all you have to do is follow the r/aurora rules.
+>
+> Any further responses that continue to argue against the r/aurora rules, or argue that you are not breaking those rules, or argue against the stance of the developer will not be answered.
 
 **The comments**
 
