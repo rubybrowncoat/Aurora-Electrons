@@ -41,7 +41,7 @@ export default {
   },
   mounted () { const trigger = this.$refs.surface.getActivator(); this.attachTarget = (trigger && trigger.closest('.v-dialog')) || false },
   methods: {
-    getActivator () { return this.$refs.surface.getActivator() },
+    getActivator () { return this.$refs.surface ? this.$refs.surface.getActivator() : null },
     describedAttrs (attrs) {
       const result = { ...attrs }
       if (!this.disabled) result['data-help-trigger'] = ''
