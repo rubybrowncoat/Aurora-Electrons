@@ -102,7 +102,7 @@ registerRule({
   units: 'ships',
   verification: 'confirmed',
   structure: ['FCT_Ship.AssignedMSID, FleetID', 'FCT_Fleet.FleetName'],
-  note: 'A ship\'s assigned mothership, as the game names it under a selection of ships: the mothership\'s name as the game displays it and the name of its fleet. A ship assigned to none shows a dash; where the save has no assigned mothership column, the mothership is unknown.',
+  note: 'A ship\'s assigned mothership, as the game names it under a selection of ships: the mothership\'s name as the game displays it and the name of its fleet. A ship assigned to none (a stored 0) shows a dash. The mothership is unknown where the save has no assigned mothership column, the cell is empty, or the stored ship is no ship of the race in the save or is marked destroyed: an assignment is stored but cannot be named.',
 })
 
 registerRule({
@@ -1172,14 +1172,25 @@ export const shipDisplayName = (ship) => {
 
 const MOTHERSHIP = 'designedTech.mothership'
 
-// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), false for a ship assigned to none (a result needs a value), and unavailable where the save has no assigned mothership column (`AssignedStored` 0).
+// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), or false for a ship assigned to none (a stored id of 0 or less; a result needs a value). Unavailable, naming why, where the save has no assigned mothership column (`AssignedStored` 0), the cell is empty, or the stored id matches no ship of the race (the ship is gone or another race's) or a ship the save marks destroyed: the save holds an assignment the panel cannot name, so it is unknown, never none.
 export const assignedMothership = (row) => {
   if (!row.AssignedStored) {
     return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership column'] })
+  } else if (!isKnownNumber(row.AssignedMSID)) {
+    return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership of the ship'] })
+  } else if (Number(row.AssignedMSID) <= 0) {
+    return ofRule({ rule: MOTHERSHIP, value: false })
+  } else if (row.AssignedID == null) {
+    return unavailable({ rule: MOTHERSHIP, missing: [`the assigned mothership, ship ${row.AssignedMSID}, which is no ship of the race in the save`] })
+  } else if (!isKnownNumber(row.AssignedDestroyed) || Number(row.AssignedDestroyed) !== 0) {
+    return unavailable({ rule: MOTHERSHIP, missing: [`the assigned mothership, ship ${row.AssignedMSID}, which the save marks destroyed`] })
   }
 
-  return ofRule({ rule: MOTHERSHIP, value: row.AssignedID == null ? false : { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName } })
+  return ofRule({ rule: MOTHERSHIP, value: { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName } })
 }
+
+// The key the ship list sorts the assigned mothership column by: named motherships by name, then ships assigned to none, then unknown ones.
+export const mothershipSortKey = (result) => (!isAvailable(result) ? '2' : result.value ? `0 ${result.value.name}` : '1')
 
 // A ship of a class as the class panel lists it, from its read row: its display name, its stored hull number, whether it is docked, and its assigned mothership (`assignedMothership`).
 export const classShip = (row) => ({
