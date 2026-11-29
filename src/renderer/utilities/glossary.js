@@ -2,6 +2,7 @@
 //
 // How far a figure holds is stated by its mark (components/page/ProvenanceMark.vue), never by a definition: no entry names a rule or a verification. scripts/check-glossary.js enforces it.
 
+import { FEATURES } from './features'
 import { PAGES } from './navigation'
 
 const term = (id, name, definition, units = '') => Object.freeze({ id, term: name, units, definition })
@@ -202,10 +203,11 @@ const PAGE_HELP = Object.freeze({
     terms: ['round-trip', 'speed', 'civilian-shipping', 'ton', 'estimated-output'],
   },
   '/map': {
-    overview: '[[ui:Galaxy Map]] displays known systems and jump links, coloured by survey progress, [[ui:Colonies]], [[ui:Sectors]], [[ui:Alien control]] or another choice of [[ui:Colour by]]. Systems can be arranged and pinned in place, and their bodies tagged. [[ui:Save positions]] is the one action in the app that writes to the save; tags, pins, clusters and recovery statuses are stored locally.',
+    overview: FEATURES.positionsAsSqlFile ? '[[ui:Galaxy Map]] displays known systems and jump links, coloured by survey progress, [[ui:Colonies]], [[ui:Sectors]], [[ui:Alien control]] or another choice of [[ui:Colour by]]. Systems can be arranged and pinned in place, and their bodies tagged. The app never writes to the save: [[ui:Save positions]] saves the moved systems\' places as an SQL file to apply to the save with a SQLite editor, and tags, pins, clusters and recovery statuses are stored locally.' : '[[ui:Galaxy Map]] displays known systems and jump links, coloured by survey progress, [[ui:Colonies]], [[ui:Sectors]], [[ui:Alien control]] or another choice of [[ui:Colour by]]. Systems can be arranged and pinned in place, and their bodies tagged. [[ui:Save positions]] is the one action in the app that writes to the save; tags, pins, clusters and recovery statuses are stored locally.',
     usage: [
       'The map can be centred on a system with [[ui:Find]] and coloured by a measure picked in [[ui:Colour by]]. Groups of systems such as sectors can be outlined with [[ui:Borders]], and the systems that hold a body with a chosen tag can be picked out with [[ui:Tag]].',
-      'Markers can be added to the systems from the binoculars button under the map, where [[ui:Dim systems with none of these]] fades the systems that get none. The systems can be laid out on a grid with [[ui:Arrange]] and their positions written to the save with [[ui:Save positions]], and [[ui:Recovery]] opens the ledger of life pods and wrecks.',
+      FEATURES.positionsAsSqlFile ? 'Markers can be added to the systems from the binoculars button under the map, where [[ui:Dim systems with none of these]] fades the systems that get none. The systems can be laid out on a grid with [[ui:Arrange]] and their positions saved as an SQL file with [[ui:Save positions]], and [[ui:Recovery]] opens the ledger of life pods and wrecks.' : 'Markers can be added to the systems from the binoculars button under the map, where [[ui:Dim systems with none of these]] fades the systems that get none. The systems can be laid out on a grid with [[ui:Arrange]] and their positions written to the save with [[ui:Save positions]], and [[ui:Recovery]] opens the ledger of life pods and wrecks.',
+      ...(FEATURES.positionsAsSqlFile ? ['Apply the positions file to the save with [[link:https://sqlitebrowser.org/|DB Browser for SQLite]] (free, for Windows, macOS and Linux), with Aurora closed; the guide of the map\'s toolbar lists the steps.'] : []),
       'Several systems can be selected with Shift-click or Shift-drag, then pinned or made into a cluster from the side panel. A right-click on a system opens its quick menu, which leads to [[ui:System view]]. The buttons at the top right of the map centre, fit, lock and export it, and [[ui:Colour by]] [[ui:Discovery era]] can add a year slider to the legend.',
       'A system the save leaves at the centre of the galactic map is drawn beside a linked system until the map is saved.',
     ],

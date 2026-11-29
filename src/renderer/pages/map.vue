@@ -265,7 +265,19 @@
     </template>
 
     <v-dialog v-model="saveDialog" max-width="440" :persistent="saving">
-      <v-card>
+      <v-card v-if="positionsAsSqlFile" data-positions-file>
+        <v-card-title class="text-h6">Save positions</v-card-title>
+        <v-card-text>
+          <ui-prose :text="positionsFileProse" />
+        </v-card-text>
+        <v-progress-linear v-if="saving" indeterminate />
+        <v-card-actions>
+          <v-spacer />
+          <v-btn text :disabled="saving" @click="saveDialog = false">Cancel</v-btn>
+          <v-btn color="primary" depressed :loading="saving" @click="savePositionsFile">Save file</v-btn>
+        </v-card-actions>
+      </v-card>
+      <v-card v-else>
         <v-card-title class="text-h6">Save positions</v-card-title>
         <v-card-text>
           Write the positions of {{ movedIds.length }} {{ movedIds.length === 1 ? 'system' : 'systems' }} to the save? Only systems that moved are written, rounded to whole units. The game reads the map when it loads a save and writes its own copy back when it saves, so do this with the game closed, or load the save again in the game before playing on.
@@ -342,6 +354,7 @@ import { activeAppearance, MAP_MENU } from '../utilities/appearance'
 import { fontRoles, whenFontsReady } from '../utilities/appearance-font'
 import { glyphFace } from '../utilities/glyph-faces'
 import { linkTo, place, queryId } from '../utilities/deep-links'
+import { FEATURES } from '../utilities/features'
 import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/grid-layout'
 import { loadJumpPoints } from '../utilities/jump-graph'
 import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
@@ -354,7 +367,7 @@ import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAt
 import { gridDotColor, hierarchyView, HIERARCHY_LEVELS, labelInk, labelMinPx, linkStyle } from '../utilities/map-hierarchy'
 import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
-import { savePositions } from '../utilities/map-positions'
+import { positionsSql, savePositions } from '../utilities/map-positions'
 import { jumpPointPlaces } from '../utilities/places'
 import { failureWords, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE } from '../utilities/recovery-ledger'
@@ -750,6 +763,8 @@ export default {
 
       saveDialog: false,
       saving: false,
+      // Save positions makes an SQL file to apply by hand instead of writing to the save (utilities/features.js).
+      positionsAsSqlFile: FEATURES.positionsAsSqlFile,
       systemDialog: false,
       systemViewId: null,
 
@@ -792,6 +807,16 @@ export default {
       const race = game && game.Races.find((entry) => entry.RaceID === this.RaceID)
 
       return race ? race.RaceTitle : ''
+    },
+
+    // The file dialog's copy, with DB Browser for SQLite linked.
+    positionsFileProse() {
+      return `Aurora Electrons does not change the save. The file holds the positions of the ${this.movedIds.length} moved ${this.movedIds.length === 1 ? 'system' : 'systems'}, rounded to whole units. Apply it with Aurora closed, using [[link:https://sqlitebrowser.org/|DB Browser for SQLite]]; the guide of the map's toolbar lists the steps.`
+    },
+
+    // What the guide's copy depends on: Save positions writes to the save, or makes an SQL file.
+    guideState() {
+      return { positionsAsSqlFile: this.positionsAsSqlFile }
     },
 
     // The appearance in force: a switch of preset, light to dark or between two darks, restyles the graph (the `appearance.key` watcher).
@@ -3451,6 +3476,31 @@ export default {
       } catch (error) {
         console.error("Couldn't save the positions", error)
         this.activateSnackbar({ color: 'error', text: `Couldn't save the positions: ${failureWords(error)}` })
+      } finally {
+        this.saving = false
+      }
+    },
+
+    // The systems that moved as an SQL file to apply to the save by hand, with the whole numbers the write would use: nothing is written to the save, so the moved systems keep their places on the map (and Revert keeps working) until the file is applied and the save read again.
+    async savePositionsFile() {
+      const positions = this.graphPositions()
+      const ids = this.movedIds.filter((id) => positions[id])
+      const game = this.games.find((entry) => entry.GameID === this.GameID)
+      const names = Object.fromEntries(this.systemRows.map((row) => [row.id, row.Name]))
+      const text = positionsSql({ GameID: this.GameID, RaceID: this.RaceID, ids, positions, names, game: game ? game.GameName : '', race: this.raceTitle, date: game ? game.date : '' })
+
+      this.saving = true
+
+      try {
+        const result = await ipcRenderer.invoke('save-text', text, `map-positions-${this.GameID}-${this.RaceID}-${this.GameTime}.sql`, 'Save positions as an SQL file', { name: 'SQL script', extensions: ['sql'] })
+
+        if (result && !result.canceled) {
+          this.saveDialog = false
+          this.activateSnackbar({ color: 'success', text: `Saved the positions of ${ids.length} ${ids.length === 1 ? 'system' : 'systems'} as an SQL file: ${result.filePath}` })
+        }
+      } catch (error) {
+        console.error("Couldn't save the positions file", error)
+        this.activateSnackbar({ color: 'error', text: `Couldn't save the positions file: ${failureWords(error)}` })
       } finally {
         this.saving = false
       }

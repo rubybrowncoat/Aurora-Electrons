@@ -35,6 +35,16 @@ const downloadPng = (base64, fileName) => {
   link.click()
 }
 
+// The browser's download of a text file the app made; the browser picks the folder (its downloads folder, unless it asks).
+const downloadText = (text, fileName) => {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
 export const ipcRenderer = {
   invoke (channel, ...args) {
     switch (channel) {
@@ -72,6 +82,13 @@ export const ipcRenderer = {
         const [imageData, filePath] = args
 
         downloadPng(imageData, filePath)
+
+        return Promise.resolve({ canceled: false, filePath })
+      }
+      case 'save-text': {
+        const [text, filePath] = args
+
+        downloadText(text, filePath)
 
         return Promise.resolve({ canceled: false, filePath })
       }

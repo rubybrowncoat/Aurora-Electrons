@@ -208,6 +208,10 @@ tr.v-data-table__selected > td:last-child:not(:first-child) {
 }
 
 .ae-label-ref { font-weight: 600; }
+// Lines and numbered steps of authored prose (components/help/UiProse.vue): `[[br]]` starts a line, and lines that begin "1. ", "2. " … form a list of steps.
+.ae-prose-line, .ae-prose-steps, .ae-prose-step { display: block; }
+.ae-prose-steps { margin: 0.25em 0; }
+.ae-prose-step { padding-left: 1.5em; text-indent: -1.5em; }
 
 // Shared help tooltip (components/help/HelpTooltip.vue). Compact, readable, themed.
 .ae-help-tooltip.v-tooltip__content {

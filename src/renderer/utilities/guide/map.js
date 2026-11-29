@@ -14,8 +14,10 @@ export const MAP_TOPICS = admitTopics('map', [
       },
       {
         title: 'Arrange, Free layout, Revert, Recovery, and Save positions',
-        body: '[[ui:Rebuild]] or [[ui:Tidy]] positions with [[ui:Arrange]], apply [[ui:Forces]] or [[ui:Scramble]] from [[ui:Free layout]], restore saved game coordinates with [[ui:Revert]], open the [[ui:Recovery ledger]], or write adjusted coordinates back to the save.',
-        detail: '[[ui:Pin in place]] locks individual systems before arranging. Clustering keeps multi-selected systems together when arranging, and [[ui:Save positions]] is the only action that modifies the save file.',
+        state: (s) => {
+          if (s.positionsAsSqlFile) return { body: '[[ui:Rebuild]] or [[ui:Tidy]] positions with [[ui:Arrange]], apply [[ui:Forces]] or [[ui:Scramble]] from [[ui:Free layout]], restore saved game coordinates with [[ui:Revert]], open the [[ui:Recovery ledger]], or save adjusted coordinates as an SQL file with [[ui:Save positions]] and [[ui:Save file]].', detail: '[[ui:Pin in place]] locks individual systems before arranging. Clustering keeps multi-selected systems together when arranging. Aurora Electrons does not change the save, and the moved systems keep their places on the map until the file is applied. To apply the file:[[br]]1. Close Aurora and back up AuroraDB.db.[[br]]2. Open AuroraDB.db in [[link:https://sqlitebrowser.org/|DB Browser for SQLite]] (free, for Windows, macOS and Linux) with Open Database.[[br]]3. On the Execute SQL tab, open the file with Open SQL file(s) and run it with Execute all/selected SQL (Ctrl+Return).[[br]]4. Click Write Changes (Ctrl+S).[[br]]5. Start Aurora and load the game.[[br]]From a command line, sqlite3 -bail AuroraDB.db < map-positions.sql does the same.' }
+          return { body: '[[ui:Rebuild]] or [[ui:Tidy]] positions with [[ui:Arrange]], apply [[ui:Forces]] or [[ui:Scramble]] from [[ui:Free layout]], restore saved game coordinates with [[ui:Revert]], open the [[ui:Recovery ledger]], or write adjusted coordinates back to the save.', detail: '[[ui:Pin in place]] locks individual systems before arranging. Clustering keeps multi-selected systems together when arranging, and [[ui:Save positions]] is the only action that modifies the save file.' }
+        },
         anchor: 'map.toolbar.actions',
       },
     ],
