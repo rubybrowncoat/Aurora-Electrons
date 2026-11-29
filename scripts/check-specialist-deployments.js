@@ -1049,8 +1049,8 @@ const movedStatement = (fixture) => `update FCT_GroundUnitFormation set Populati
 
 // The optional reads of the page, each case with what is taken from a copy of the browser's save so that the read finds nothing, and the text of the capability registry that makes the input required (the planted fault).
 const UNREAD = [
-  { kind: 'construct-column', input: 'constructSites', statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'construct-table', input: 'constructSites', statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
+  { kind: 'construct-column', input: 'constructSites', also: ['xenoColonies'], statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
+  { kind: 'construct-table', input: 'constructSites', also: ['xenoColonies'], statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
   { kind: 'ruin-table', input: 'ruinSites', statements: ['drop table FCT_KnownRuinRace'], from: "'ruinSites', 'constructSites'", to: "'constructSites'" },
   { kind: 'troop-column', input: 'troopBays', statements: ['alter table FCT_ShipClass drop column TroopCapacity'], from: "'constructSites', 'troopBays'", to: "'constructSites'" },
 ]
@@ -1386,7 +1386,7 @@ add('browser-unread', 'a save without what an optional read of the page needs le
     const { initial, capability } = halves[0][1].value
     const expected = unreadRows(ctx, entry.kind)
 
-    assert.deepEqual(capability, { status: 'degraded', missing: [], degraded: [entry.input] }, `${entry.kind}: the capability report`)
+    assert.deepEqual({ ...capability, degraded: capability && [...capability.degraded].sort() }, { status: 'degraded', missing: [], degraded: [entry.input, ...(entry.also || [])].sort() }, `${entry.kind}: the capability report`)
     assert.deepEqual(initial.panels.filter((panel) => panel.kind !== 'other').map((panel) => `${panel.kind} ${panel.visible}`).sort(), ['deploy true', 'targets true'], entry.kind)
     assert.deepEqual(hiddenOf(initial), [], entry.kind)
     assert.deepEqual(formationProblems(initial, expected), [], entry.kind)

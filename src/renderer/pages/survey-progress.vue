@@ -230,6 +230,52 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ ruinSummary }}</div>
         </v-card>
 
+        <v-card v-if="xenoColonies" class="panel" data-xeno="panel" data-summary="Review the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from ancient constructs." elevation="1">
+          <div class="panel-head">
+            <span>Xenoarchaeology research</span>
+            <v-chip v-if="xenoRows" small>{{ count(xenoRows.length) }} {{ xenoRows.length === 1 ? 'colony' : 'colonies' }}</v-chip>
+          </div>
+          <section-guide topic="survey-progress.xenoarchaeology" />
+          <div v-if="!xenoRows" class="panel-body text--secondary" data-xeno="unsupported">The save lacks {{ xenoGaps }}, so the artifacts and the research of the colonies cannot be listed.</div>
+          <v-data-table v-else v-guide-anchor="'survey-progress.xenoarchaeology.table'" :headers="xenoHeaders" :items="xenoRows" item-key="id" :sort-by.sync="xenoTable.sortBy" :sort-desc.sync="xenoTable.sortDesc" :items-per-page.sync="xenoTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No colony of the race holds artifacts, has accrued xenoarchaeology research or stands on an ancient construct">
+            <template #[`item.name`]="{ item }">
+              <div class="py-2" :data-xeno-colony="item.id">
+                <div class="font-weight-medium">{{ item.name }}</div>
+                <div class="caption text--secondary">{{ item.bodyName }}<page-link v-if="item.systemId" class="ml-1" :to="linkTo.map(item.systemId)" :name="item.systemName || item.bodyName" /></div>
+              </div>
+            </template>
+            <template #[`item.constructOrder`]="{ item }">
+              <div class="py-2" :data-xeno-construct="item.construct ? constructState(item.construct) : 'none'">
+                <span :class="{ 'text--secondary': !item.construct }">{{ constructText(item.construct) }}</span>
+                <div v-if="item.construct" class="caption text--secondary" :data-xeno-priority="String(item.priority)">{{ priorityText(item) }}</div>
+              </div>
+            </template>
+            <template #[`item.ratingSort`]="{ item }"><span :class="{ 'text--secondary': !item.rating }" :data-figure="'xeno-rating'">{{ ratingText(item.rating) }}</span><div v-if="item.formations" class="caption text--secondary">{{ count(item.formations) }} {{ item.formations === 1 ? 'formation' : 'formations' }}</div></template>
+            <template #[`item.constructSort`]="{ item }">
+              <template v-if="item.constructRate">
+                <span data-figure="construct-rate" :data-value="figureData(item.constructRate)">{{ figureOf(item.constructRate, 1) }}</span><provenance-mark :result="item.constructRate" />
+                <div v-if="item.threshold" class="caption text--secondary">Threshold <span data-figure="construct-threshold" :data-value="figureData(item.threshold)">{{ figureOf(item.threshold, 0) }}</span><provenance-mark :result="item.threshold" /></div>
+              </template>
+              <span v-else class="text--secondary">—</span>
+              <div v-if="item.accruedConstruct" class="caption text--secondary">{{ count(item.accruedConstruct, 1) }} accrued</div>
+            </template>
+            <template #[`item.shareSort`]="{ item }"><span data-figure="artifact-share" :data-value="figureData(item.share)">{{ shareText(item.share) }}</span><provenance-mark :result="item.share" /></template>
+            <template #[`item.artifactSort`]="{ item }">
+              <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts === null ? 'Unknown' : item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
+              <div v-if="item.accruedArtifacts" class="caption text--secondary">{{ count(item.accruedArtifacts, 1) }} accrued</div>
+              <div v-if="item.exhausted" class="caption text--secondary" data-xeno="reserve">Exhausted ruin: reserve unknown</div>
+            </template>
+            <template #[`item.studySort`]="{ item }">
+              <template v-if="item.artifactRate">
+                <span data-figure="artifact-rate" :data-value="figureData(item.artifactRate)">{{ figureOf(item.artifactRate, 1) }}</span><provenance-mark :result="item.artifactRate" />
+                <div v-if="item.studyTime" class="caption text--secondary">About <span data-figure="study-time">{{ yearsText(item.studyTime) }}</span> for those held<provenance-mark :result="item.studyTime" /></div>
+              </template>
+              <span v-else class="text--secondary">—</span>
+            </template>
+            <template #[`item.capSort`]="{ item }"><span data-figure="tech-cap" :data-value="figureData(item.techCap)">{{ figureOf(item.techCap, 0) }}</span><provenance-mark :result="item.techCap" /></template>
+          </v-data-table>
+        </v-card>
+
         <v-card v-if="formations" ref="formationsPanel" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
           <div class="panel-head">
             <span>Ground formations</span>
@@ -384,8 +430,10 @@ import { observationEstimate, observedKinds, readObservations, readOpenSave, sav
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE, observationRows, observationText, readObservationRecord, recordNote } from '../utilities/observation-view'
 import { BASES, basisView, carryParts, compareFormation, gapOf, identityText, noComparisonText, obsolescenceText, templateParts } from '../utilities/formation-composition'
 import { loadBootstrapFreight } from '../utilities/mine-bootstrap-data'
-import { candidatesOf, candidateText, colonyGeoTeams, constructBodies, deploymentTotals, liftText, loadConstructSites, loadRuinSites, rolesView as deployRolesView, ROLE_CHOICES, ruinTargets, selectDeployments, specialistRows, STATE_CHOICES, statesView as deployStatesView, targetRows, geoTargets } from '../utilities/specialist-deployments'
+import { candidatesOf, candidateText, colonyGeoTeams, colonyXenoTeams, constructBodies, deploymentTotals, liftText, loadConstructSites, loadRuinSites, rolesView as deployRolesView, ROLE_CHOICES, ruinTargets, selectDeployments, specialistRows, STATE_CHOICES, statesView as deployStatesView, targetRows, geoTargets } from '../utilities/specialist-deployments'
 import { loadFormulaVersion } from '../utilities/capabilities'
+import { constructBonus } from '../utilities/map-features'
+import { loadXenoColonies, xenoLedgerRows, XENOARCHAEOLOGY_BONUS } from '../utilities/xenoarchaeology'
 
 const INPUT_LABELS = {
   game: 'the game settings',
@@ -404,6 +452,8 @@ const INPUT_LABELS = {
   navalAdmins: 'naval admin commands',
   observationRead: 'the formations observed',
   formulaVersion: 'the save\'s schema',
+  xenoCommanders: 'the xenoarchaeology commanders',
+  xenoColonies: 'the artifacts and xenoarchaeology research of the colonies',
 }
 // FCT_SystemBody.GroundMineralSurvey, as the Minerals page labels it.
 const POTENTIAL = { 1: 'Minimal', 2: 'Low', 3: 'Good', 4: 'High', 5: 'Excellent' }
@@ -413,6 +463,8 @@ const PAGE_SIZES = [15, 30, -1]
 const NO_TEAM = Object.freeze({ units: 0, base: 0, formations: Object.freeze([]), unknown: Object.freeze([]) })
 const STATE_STYLE = { idle: { icon: 'mdi-sleep', color: 'warning' }, busy: { icon: 'mdi-hammer-wrench', color: 'success' }, embarked: { icon: 'mdi-ferry', color: '' }, unresolved: { icon: 'mdi-help-circle-outline', color: '' }, unknown: { icon: 'mdi-help-rhombus-outline', color: '' } }
 const TARGET_STATUS = { worked: 'A formation is working here', unstaffed: 'No formation here', 'no-colony': 'No colony yet' }
+// The order the construct column sorts by: active, not active, state not stored, none.
+const CONSTRUCT_ORDER = { active: 0, inactive: 1, unknown: 2 }
 
 export default {
   name: 'SurveyProgressPage',
@@ -438,6 +490,7 @@ export default {
       deployUnstaffed: { key: 'deployUnstaffedOnly', scope: 'race', default: false },
       deployTable: { ...tableView('surveyDeployTable', { sortBy: ['stateOrder'], sortDesc: false, itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }), scope: 'race' },
       targetsTable: { ...tableView('surveyTargetsTable', { sortBy: ['name'], sortDesc: false, itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }), scope: 'race' },
+      xenoTable: { ...tableView('surveyXenoTable', { sortBy: ['artifactSort'], sortDesc: true, itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }), scope: 'race' },
     }),
   ],
   data() {
@@ -598,6 +651,44 @@ export default {
     // The geosurvey units, rating and formations of each colony, from the model's formations (`colonyGeoTeams`), so a colony's ground survey rate and the specialist list use the same ratings; null while the save lacks what the model reads.
     colonyTeams() {
       return this.formationModel ? colonyGeoTeams(this.formationModel, this.commanderMultipliers) : null
+    },
+
+    // The effective Xenoarchaeology multiplier of each formation that has a commander, as `commanderMultipliers` gives the Survey one, over the commanders' Xenoarchaeology bonus (16); null while the save lacks what the read needs or its lookup row for the bonus is not confirmed, which leaves every rating with a commander unknown.
+    xenoMultipliers() {
+      return !this.blockedBonuses.has(XENOARCHAEOLOGY_BONUS) && this.xenoCommanders && this.xenoCommanders.supported ? groundCommandMultipliers(this.xenoCommanders.rows) : null
+    },
+
+    // The xenoarchaeology rating and formations of each colony (`colonyXenoTeams`), the rating the research ledger and the ruin forecast read; null while the save lacks what the formation model reads.
+    colonyXeno() {
+      return this.formationModel ? colonyXenoTeams(this.formationModel, this.xenoMultipliers) : null
+    },
+
+    // The research ledger's colonies (`xenoLedgerRows`) with the keys their columns sort by, a figure that is not known sorting below every known one; null while the save lacks what the ledger reads.
+    xenoRows() {
+      if (!this.xenoColonies || !this.xenoColonies.supported) {
+        return null
+      }
+
+      const sortOf = (result) => (result && result.status !== 'unavailable' ? result.value : -1)
+
+      return xenoLedgerRows(this.xenoColonies.rows, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts ?? -1, studySort: sortOf(row.artifactRate), capSort: sortOf(row.techCap) }))
+    },
+
+    xenoGaps() {
+      return this.xenoColonies && this.xenoColonies.missing ? fieldList(this.xenoColonies.missing) : ''
+    },
+
+    xenoHeaders() {
+      return [
+        { text: 'Colony', value: 'name' },
+        { text: 'Ancient construct', value: 'constructOrder' },
+        { text: 'Xenoarchaeology', value: 'ratingSort', align: 'end' },
+        { text: 'Construct RP / year', value: 'constructSort', align: 'end' },
+        { text: 'Share for artifacts', value: 'shareSort', align: 'end' },
+        { text: 'Artifacts held', value: 'artifactSort', align: 'end' },
+        { text: 'Artifact RP / year', value: 'studySort', align: 'end' },
+        { text: 'Tech cost cap (RP)', value: 'capSort', align: 'end' },
+      ]
     },
 
     groundRows() {
@@ -1071,6 +1162,49 @@ export default {
       return value === null ? 'Unknown' : value > 0 ? this.fixed(value, 2) : '—'
     },
 
+    // A figure of a provenance result with its decimals, or Unknown when it is unavailable; the value as the hooks read it.
+    figureOf(result, decimals) {
+      return result.status === 'unavailable' ? 'Unknown' : this.count(result.value, decimals)
+    },
+
+    figureData(result) {
+      return result.status === 'unavailable' ? 'unknown' : String(result.value)
+    },
+
+    shareText(result) {
+      return result.status === 'unavailable' ? 'Unknown' : `${this.count(result.value * 100, 0)}%`
+    },
+
+    yearsText(result) {
+      return this.duration(result.value * 365)
+    },
+
+    // The state of a construct: active, inactive or unknown (no state stored).
+    constructState(construct) {
+      return construct.active === true ? 'active' : construct.active === false ? 'inactive' : 'unknown'
+    },
+
+    // A construct as its state, field and research bonus; None when the body holds none.
+    constructText(construct) {
+      if (!construct) {
+        return 'None'
+      }
+
+      const bonus = valueOrNull(constructBonus(construct))
+      const state = { active: 'Active', inactive: 'Not active', unknown: 'State not stored' }[this.constructState(construct)]
+
+      return `${state} · ${construct.field || 'Field not stored'} ${bonus === null ? '(bonus not stored)' : `+${bonus}%`}`
+    },
+
+    // Whether the colony's construct priority is set and what it does with the artifacts the colony holds.
+    priorityText(item) {
+      if (item.priority === null) {
+        return 'Construct priority not stored'
+      }
+
+      return item.takesPart === false ? 'Construct priority off: the artifacts are studied instead' : `Construct priority ${item.priority ? 'on' : 'off'}`
+    },
+
     revealLinked() {
       if (this.revealPending && this.revealSystem(this.selectedSystemId)) {
         this.revealPending = false
@@ -1272,6 +1406,28 @@ export default {
         }
 
         return Object.freeze(await loadGroundCommand(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
+      }),
+      default: null,
+    },
+    // The race's ground formations with their commanders' Xenoarchaeology bonus (`loadGroundCommand` over bonus 16), which the xenoarchaeology rating of a formation reads through `groundCommandMultipliers`, or { supported: false, missing } for a save without what it reads.
+    xenoCommanders: {
+      get: tracked('xenoCommanders', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return Object.freeze(await loadGroundCommand(this.database, { GameID: this.GameID, RaceID: this.RaceID }, XENOARCHAEOLOGY_BONUS))
+      }),
+      default: null,
+    },
+    // The colonies with artifacts, accrued xenoarchaeology research, an ancient construct or an exhausted ruin on their body (`loadXenoColonies`), or { supported: false, missing } for a save without what it reads.
+    xenoColonies: {
+      get: tracked('xenoColonies', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return Object.freeze(await loadXenoColonies(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: null,
     },

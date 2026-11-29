@@ -64,7 +64,7 @@ const OPTIONAL = Object.freeze({
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
   // The life pods and wrecks of the recovery ledger of the Galaxy Map (`recoveryObjects`) are read only when the ledger is opened: a save that lacks a table or column of them leaves the ledger without them, and the ledger says so in place. The formations read for an observation (`observationRead`) are reached through the choice of the ledger's observation, which names every observed kind; the map reads no formation for it.
   // The formations read for the observation (`observationRead`) are an opt-in feature of Survey Progress and of the recorder behind History: a save without a column of that read leaves the observation unavailable (Survey Progress says so in place of the switch, and the recorder notes the failed read in the record), and nothing else of either page.
-  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'observationRead'].includes(key),
+  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'observationRead'].includes(key),
   '/history': (key) => key === 'observationRead',
   // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read.
   '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'noResearch',
@@ -275,6 +275,7 @@ export const BONUS_NAMES = Object.freeze({
   8: Object.freeze({ name: 'Population Growth', percentage: true, routes: Object.freeze(['/colony-outlook', '/commanders']), effect: Object.freeze({ default: 'the growth rates of the colonies', '/commanders': OFFICERS }) }),
   9: Object.freeze({ name: 'Terraforming', percentage: true, routes: Object.freeze(['/production', '/habitability', '/commanders']), effect: Object.freeze({ default: 'the terraforming capacity and rates of the colonies, with the commanders and naval admin chain behind them', '/commanders': OFFICERS }) }),
   11: Object.freeze({ name: 'Ground Construction', percentage: true, routes: Object.freeze(MIXIN_REPORTS), effect: 'the ground unit construction rates of the colonies' }),
+  16: Object.freeze({ name: 'Xenoarchaeology', percentage: true, routes: Object.freeze(['/survey-progress']), effect: 'the xenoarchaeology ratings of the formations with a commander, and the research and odds that rest on them' }),
   21: Object.freeze({ name: 'Tactical', percentage: true, routes: Object.freeze(['/commanders']), effect: 'the Tactical bonus shown beside the Light Tactical ranking of a light naval ship over 20 hull spaces' }),
   22: Object.freeze({ name: 'Communications', percentage: true, routes: Object.freeze(['/intelligence']), effect: 'the contact rating that the captains of the ships with a Diplomacy Module give an attempt at communication' }),
   24: Object.freeze({ name: 'Logistics', percentage: true, routes: Object.freeze(['/hauling', '/information']), effect: 'the commander, naval admin, governor and sector terms of the cargo handling times' }),
@@ -360,11 +361,10 @@ export const DECLARED = Object.freeze([
   Object.freeze({ item: 'AE-308-05', readBy: 'AE-303-03', table: 'FCT_OrdnanceSeriesMissileType', columns: Object.freeze(['OrdnanceSeriesID', 'MissileTypeID', 'GameID', 'Priority', 'RaceID']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Fleet', columns: Object.freeze(['AutoLP']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game reads a fleet\'s Lagrange mode from LagrangeStatus and this column from nothing, so the app reads it nowhere' }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-05', table: 'FCT_SystemBody', columns: Object.freeze(['FixedBodyLagrangePointID']) }),
-  Object.freeze({ item: 'AE-308-06', readBy: 'AE-303-01', table: 'FCT_SystemBody', columns: Object.freeze(['ArtifactReserve', 'RuinLevel']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Game', columns: Object.freeze(['OrbitalMotionAst']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game gates no body by it, so the app reads it nowhere' }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-302-01', table: 'FCT_Race', columns: Object.freeze(['chkShowBodyColours', 'chkCCIncludeLowG', 'chkGasGiantColour']) }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-303-01', table: 'FCT_Population', columns: Object.freeze(['AlienArtifacts', 'ConstructPriority', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'NoRuinRecovery']) }),
+  Object.freeze({ item: 'AE-308-07', readBy: 'AE-164-01', table: 'FCT_Population', columns: Object.freeze(['NoRuinRecovery']) }),
 
 ])
 

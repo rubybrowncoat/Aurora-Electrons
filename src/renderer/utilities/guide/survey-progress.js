@@ -96,6 +96,26 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     terms: ['survey-progress', 'deposit', 'estimated-output'],
   },
   {
+    id: 'survey-progress.xenoarchaeology',
+    title: 'Xenoarchaeology research',
+    subtitle: 'See the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from an ancient construct.',
+    cards: [
+      {
+        title: 'Construct research and the share left for artifacts',
+        body: 'Read each colony\'s xenoarchaeology rating, the research points a year its formations draw from an active ancient construct on its body, and the share of their time left for the artifacts.',
+        detail: 'The rating is the formations\' equipment times each commander\'s Xenoarchaeology multiplier. A year of construct study gives the rating times the race\'s research rate over 200, the body\'s radiation factor and the game\'s research speed over 100, in full. The threshold below it is what the construct takes of the formations\' time before anything is left for the artifacts: output at or below it leaves nothing, and output above it leaves the part above it. A colony that holds artifacts and has its construct priority off studies only the artifacts. On a construct that is not active the formations try to activate it and leave nothing for the artifacts.',
+        anchor: 'survey-progress.xenoarchaeology.table',
+      },
+      {
+        title: 'Artifacts, study rate and technology cap',
+        body: 'Compare the artifacts held with the artifacts studied a year, each worth one research point, and the time the ones held last at that rate.',
+        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study costs at most the cap shown, set by the ruin level of the body. An exhausted ruin keeps a reserve of artifacts that construction formations dig out; the reserve is hidden in the game and stays unknown here.',
+        anchor: 'survey-progress.xenoarchaeology.table',
+      },
+    ],
+    terms: ['survey-progress', 'research-points', 'commander-bonus', 'estimated-output'],
+  },
+  {
     id: 'survey-progress.formations',
     title: 'Ground formations',
     subtitle: 'Find the formations stationed at no colony, compare each formation with its template, and read its role, symbol and echelon and when it was observed.',
@@ -128,4 +148,5 @@ export const SURVEY_PROGRESS_ANCHORS = freezeContent({
   'survey-progress.targets.table': { component: 'pages/survey-progress.vue', reason: 'Shown when specialist ground formations data loads.' },
   'survey-progress.formations.filters': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
   'survey-progress.formations.table': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
+  'survey-progress.xenoarchaeology.table': { component: 'pages/survey-progress.vue', reason: 'Shown when the save holds what the research ledger reads.' },
 })

@@ -480,3 +480,32 @@ export const colonyGeoTeams = (model, multipliers) => {
 
   return teams
 }
+
+// The xenoarchaeology rating of each colony from the model's formations stationed at it, the rating the game's construct study, artifact study, ruin identification and construct activation read: a map from a colony's PopulationID to { base, rating, formations, unknown }. `base` adds the formations' equipment rating, `formations` lists each formation with a rating above 0 as { id, name, base, multiplier, rating } and `rating` adds each formation's rating times its commander's effective Xenoarchaeology multiplier (`groundCommandMultipliers` over the commanders' Xenoarchaeology bonus): null when a formation's rating (`unknown`) or a multiplier is not known. `multipliers` reads as in `colonyGeoTeams`: a formation not in it has no commander and counts as 1, one mapped to null has a multiplier the save does not settle, and with `multipliers` null no multiplier is known.
+export const colonyXenoTeams = (model, multipliers) => {
+  const teams = new Map()
+
+  model.formations.forEach((node) => {
+    const { location } = node
+
+    if (location.kind !== 'colony' || !location.population || !isId(location.population.id)) {
+      return
+    }
+
+    const team = teams.get(location.population.id) || teams.set(location.population.id, { base: 0, rating: 0, formations: [], unknown: [] }).get(location.population.id)
+
+    if (node.xeno.value === null) {
+      team.unknown.push(node.id)
+      team.rating = null
+    } else if (node.xeno.value > 0) {
+      const multiplier = multipliers === null ? null : multipliers.has(node.id) ? multipliers.get(node.id) : 1
+      const rating = Number.isFinite(multiplier) ? node.xeno.value * multiplier : null
+
+      team.base += node.xeno.value
+      team.formations.push({ id: node.id, name: node.name, base: node.xeno.value, multiplier, rating })
+      team.rating = team.rating === null || rating === null ? null : team.rating + rating
+    }
+  })
+
+  return teams
+}
