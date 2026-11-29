@@ -482,6 +482,7 @@ import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE
 import { RESPONSIVENESS, TERMINATION, countText, createRunSlot, describeOutcome } from '../utilities/search-run'
 import { describeSweep } from '../utilities/sweep-domain'
 import { NO_TECH_CHOICES, candidateText, hypotheticalAssumptionsOf, hypotheticalOf, loadTechChoices, markAllHypothetical, markHypothetical, readScenario, registerTechScenarios, resolveChoices, saveChoice, scopeOf, selectionOf } from '../utilities/tech-scenarios'
+import { NO_SHIPPING_LINE_DESIGNS, loadShippingLineDesigns, withoutShippingLines } from '../utilities/shipping-lines'
 
 const INPUT_LABELS = {
   tech: 'the race\'s tech lines, researched levels and research graph',
@@ -489,6 +490,7 @@ const INPUT_LABELS = {
   classParts: 'the engines, tanks and jump drives of the classes',
   tanks: 'the fuel tanks',
   raceEngines: 'the race\'s engines',
+  shippingLines: 'the classes and engines of shipping lines',
   classFigures: 'the classes\' cargo, hangar and deployment',
 }
 
@@ -788,7 +790,9 @@ export default {
     },
 
     classItems() {
-      return this.classes.map((shipClass) => ({ text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name, value: shipClass.id }))
+      const items = this.classes.map((shipClass) => ({ text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name, value: shipClass.id }))
+
+      return withoutShippingLines(items, this.shippingLines.classIds, { idOf: (item) => item.value, held: this.target.kind === 'class' ? [this.target.value] : [] })
     },
 
     existingEngine() {
@@ -796,7 +800,9 @@ export default {
     },
 
     engineItems() {
-      return this.raceEngines.map((engine) => ({ text: `${engine.name} · ${this.count(engine.sizeHS, 2)} HS · ${this.count(engine.power, 2)} EP${engine.obsolete ? ' (obsolete)' : ''}`, value: engine.id }))
+      const items = this.raceEngines.map((engine) => ({ text: `${engine.name} · ${this.count(engine.sizeHS, 2)} HS · ${this.count(engine.power, 2)} EP${engine.obsolete ? ' (obsolete)' : ''}`, value: engine.id }))
+
+      return withoutShippingLines(items, this.shippingLines.engineIds, { idOf: (item) => item.value, held: this.engineId ? [this.engineId] : [] })
     },
 
     engineOptionCount() {
@@ -2102,6 +2108,16 @@ export default {
         return await loadRaceEngines(this.database, this.context)
       }),
       default: EMPTY_LIST,
+    },
+    shippingLines: {
+      get: tracked('shippingLines', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return NO_SHIPPING_LINE_DESIGNS
+        }
+
+        return await loadShippingLineDesigns(this.database, this.context)
+      }),
+      default: NO_SHIPPING_LINE_DESIGNS,
     },
     classFigures: {
       get: tracked('classFigures', async function () {

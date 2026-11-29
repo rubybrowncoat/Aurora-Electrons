@@ -1354,7 +1354,7 @@ const templates = (ctx) => {
   })
 
   add('page: the manifest is mounted on the Production page with the read of the page and its own, and the read is tracked and labelled under one name', () => {
-    assert.ok(page.includes('<procurement-manifest :sources="componentSources" :procurement="procurementSources" />'))
+    assert.ok(page.includes('<procurement-manifest :sources="componentSources" :procurement="procurementSources" :shipping-lines="shippingLines" />'))
     assert.ok(/components: \{[^}]*ProcurementManifest[^}]*\}/.test(page))
     assert.match(page, /const INPUT_LABELS = \{[^}]*\bprocurementSources:/)
     assert.ok(/procurementSources: \{\n\s+get: tracked\('procurementSources'/.test(page), 'not tracked under its own name')

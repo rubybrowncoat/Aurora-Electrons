@@ -8,7 +8,7 @@
       </span>
     </div>
     <section-guide topic="production.procurement" />
-    <div v-if="!classes.length" class="pa-4 text--secondary">The race has no ship class to take components from.</div>
+    <div v-if="!classItems.length" class="pa-4 text--secondary">The race has no ship class to take components from.</div>
     <div v-else-if="!colonyItems.length" class="pa-4 text--secondary">The race has no colony the components could be needed at.</div>
     <template v-else>
       <div v-guide-anchor="'production.procurement.form'" class="manifest-form">
@@ -100,6 +100,7 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import countFormat from '../../mixins/count-format'
 import { TASK_TYPE, defaultTarget, developmentNote, manifestCsv, manifestText, reconcile } from '../../utilities/procurement-manifest'
+import { NO_SHIPPING_LINE_DESIGNS, withoutShippingLines } from '../../utilities/shipping-lines'
 
 const HEADERS = [
   { text: 'Component', value: 'name' },
@@ -159,6 +160,8 @@ export default {
     sources: { type: Object, required: true },
     // What the page read for the manifest: { colonies, tasks, projects, components, read } (`loadProcurementSources`).
     procurement: { type: Object, required: true },
+    // The ids of the classes and engines of shipping lines (`loadShippingLineDesigns`); null where the save does not say, which hides nothing.
+    shippingLines: { type: Object, default: () => NO_SHIPPING_LINE_DESIGNS },
   },
   data() {
     return {
@@ -177,7 +180,9 @@ export default {
     },
 
     classItems() {
-      return this.classes.map((shipClass) => ({ id: shipClass.id, text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name }))
+      const items = this.classes.map((shipClass) => ({ id: shipClass.id, text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name }))
+
+      return withoutShippingLines(items, this.shippingLines.classIds, { idOf: (item) => item.id, held: this.plans.map((plan) => plan.classId) })
     },
 
     colonyList() {
@@ -296,7 +301,7 @@ export default {
     },
 
     planClass(plan) {
-      return plan.classId !== null && this.classes.some((shipClass) => shipClass.id === plan.classId) ? plan.classId : this.classes.length ? this.classes[0].id : null
+      return plan.classId !== null && this.classes.some((shipClass) => shipClass.id === plan.classId) ? plan.classId : this.classItems.length ? this.classItems[0].id : null
     },
 
     planClassName(plan) {

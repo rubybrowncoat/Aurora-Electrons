@@ -217,7 +217,7 @@
         </v-row>
 
         <component-calculator :sources="componentSources" :colonies="componentColonies" :industry="industry" :arrivals="arrivals" :npr="RaceNPR" />
-        <procurement-manifest :sources="componentSources" :procurement="procurementSources" />
+        <procurement-manifest :sources="componentSources" :procurement="procurementSources" :shipping-lines="shippingLines" />
       </template>
     </v-container>
   </div>
@@ -265,6 +265,7 @@ import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
 import { SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES } from '../utilities/shipyard-growth'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, loadTerraformSources, terraformBreakdown } from '../utilities/terraform-capacity'
 import { NO_PROCUREMENT_SOURCES, loadProcurementSources } from '../utilities/procurement-data'
+import { NO_SHIPPING_LINE_DESIGNS, loadShippingLineDesigns } from '../utilities/shipping-lines'
 
 const INPUT_LABELS = {
   populationProductionModifiers: 'the colonies\' production rates',
@@ -279,6 +280,7 @@ const INPUT_LABELS = {
   navalAdmins: 'the naval admin commands',
   componentSources: 'the ship classes\' components and the colonies\' component stock',
   procurementSources: 'the shipyard tasks, the queued component projects and the colonies',
+  shippingLines: 'the classes and engines of shipping lines',
   developments: 'the items of the Engineering, Ordnance and Ground Unit Projects',
 }
 
@@ -1299,6 +1301,16 @@ export default {
         return await loadProcurementSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_PROCUREMENT_SOURCES,
+    },
+    shippingLines: {
+      get: tracked('shippingLines', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return NO_SHIPPING_LINE_DESIGNS
+        }
+
+        return await loadShippingLineDesigns(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: NO_SHIPPING_LINE_DESIGNS,
     },
     // The items the race's Engineering, Ordnance and Ground Unit Projects develop and the development cost of each, for the line under those jobs. The jobs do not rest on it: a save without the tables leaves the line saying so.
     developments: {
