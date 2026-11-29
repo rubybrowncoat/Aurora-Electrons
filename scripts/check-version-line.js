@@ -4,13 +4,13 @@
   bun scripts/check-version-line.js [--no-mutations] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]] [--detail]
 
   A release is numbered <Aurora major>.<Aurora minor>.<count of releases for that line> (3.3.0 is the first of the 3.3 line), so the first two numbers of the version in package.json and the first two of the stated formula version (STATED_FORMULA_VERSION of utilities/capabilities.js, `3.3.x` on `3.3`) are one statement made in two places. The head reads both as the app does (package.json as JSON, the constant from the module) and proves:
-  - version-form: the package version is a plain three-part version (numbers without a leading zero) and the stated one a line `major.minor.x`;
+  - version-form: the package version is a three-part version (numbers without a leading zero) with an optional label of lowercase letters and digits (`3.3.1-compliant`), and the stated one a line `major.minor.x`;
   - version-line: the major.minor of the package version is the stated line's.
-  Planted faults are states of the two files, never a change of this script's own logic, each naming both values so that a move of the real line changes none of them: a package version one minor or one major ahead of the line, the stated line moved to 3.0.x or 3.3.x with the package left at 3.2.0, a package version of two parts or with a leading zero, a stated line that names a patch. Each must fail the check named for it by a wrong value. The rewrites that must pass: the next count of the line (3.2.1) and the 3.3 line once both move (3.3.0 against 3.3.x).
+  Planted faults are states of the two files, never a change of this script's own logic, each naming both values so that a move of the real line changes none of them: a package version one minor or one major ahead of the line, the stated line moved to 3.0.x or 3.3.x with the package left at 3.2.0, a package version of two parts or with a leading zero, a label with an uppercase letter or a space, a stated line that names a patch. Each must fail the check named for it by a wrong value. The rewrites that must pass: the next count of the line (3.2.1), a labelled version (3.2.1-compliant) and the 3.3 line once both move (3.3.0 against 3.3.x).
 
   The About page (src/renderer/pages/about.vue) is served by scripts/lib/page-server.js over a copy of the fixture save (scripts/lib/fixtures.js) and read in Chromium (scripts/lib/browser-observe.js). The usual-size views serve the real values, a different supported major from capabilities, and a separate package.json substitution in which all three version components differ:
   - about-line: at least one visible numeric token changes from the real supported major to the substituted one, and no other numeric token changes; unrelated numbers may appear anywhere in the chip;
-  - about-version: the version chip shows the served package version as an ordered major.minor.patch figure with both the real and substituted package.json; other copy and numbers may appear anywhere in the chip;
+  - about-version: the version chip shows the whole served package version, label included, as an ordered major.minor.patch figure with both the real and substituted package.json; other copy and numbers may appear anywhere in the chip;
   - about-beside: the line chip is on screen, on the row of the version chip and right of it;
   - about-quiet: the page raises no error in any view;
   - about-narrow: in a window of 960 x 720 with Verdana at text scale 1.25, each chip is inside the panel and its content fits.
@@ -37,7 +37,7 @@ const SAVE = FIXTURE.file
 const TIMEOUT = 90000
 const MOVED = ['4.0.x', '5.1.x']
 const NUMBER = '(0|[1-9]\\d*)'
-const PACKAGE_FORM = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}$`)
+const PACKAGE_FORM = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-[a-z0-9]+)?$`)
 const STATED_FORM = new RegExp(`^${NUMBER}\\.${NUMBER}\\.x$`)
 const DETAIL = process.argv.includes('--detail')
 
@@ -46,7 +46,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 const partsOf = (version, form) => {
   const match = typeof version === 'string' ? form.exec(version) : null
 
-  return match ? match.slice(1).map(Number) : null
+  return match ? match.slice(1, 4).map(Number) : null
 }
 
 // ---------- the two statements of the line ----------
@@ -70,7 +70,7 @@ const check = (id, name, run) => ({ id, name, run })
 
 const VERSION_CHECKS = [
   check('version-form', 'the package version is a plain three-part version and the stated one a line major.minor.x', ({ packageVersion, stated }) => {
-    assert.ok(partsOf(packageVersion, PACKAGE_FORM) !== null, `the package version ${JSON.stringify(packageVersion)} is not major.minor.patch`)
+    assert.ok(partsOf(packageVersion, PACKAGE_FORM) !== null, `the package version ${JSON.stringify(packageVersion)} is not major.minor.patch with an optional lowercase label`)
     assert.ok(partsOf(stated, STATED_FORM) !== null, `the stated version ${JSON.stringify(stated)} is not a line major.minor.x`)
   }),
   check('version-line', 'the major.minor of the package version is the stated line\'s', ({ packageVersion, stated }) => {
@@ -93,6 +93,8 @@ const VERSION_FAULTS = [
   { name: 'the stated line moves to 3.3.x and the package version stays 3.2.0', state: { version: '3.2.0', constant: '3.3.x' }, fails: ['version-line'] },
   { name: 'the package version has two parts (3.2)', state: { version: '3.2', constant: '3.2.x' }, fails: ['version-form'] },
   { name: 'the package version has a leading zero (3.02.0)', state: { version: '3.02.0', constant: '3.2.x' }, fails: ['version-form'] },
+  { name: 'the package version has a label with an uppercase letter (3.2.0-Compliant)', state: { version: '3.2.0-Compliant', constant: '3.2.x' }, fails: ['version-form'] },
+  { name: 'the package version has a label with a space (3.2.0 compliant)', state: { version: '3.2.0 compliant', constant: '3.2.x' }, fails: ['version-form'] },
   { name: 'the stated version names a patch (3.2.1)', state: { version: '3.2.0', constant: '3.2.1' }, fails: ['version-form'] },
 ]
 
@@ -100,6 +102,7 @@ const VERSION_BENIGN = [
   { name: 'the next count of the line (3.2.1 against 3.2.x)', state: { version: '3.2.1', constant: '3.2.x' } },
   { name: 'the first count of the line (3.2.0 against 3.2.x)', state: { version: '3.2.0', constant: '3.2.x' } },
   { name: 'both move to the 3.3 line (3.3.0 against 3.3.x)', state: { version: '3.3.0', constant: '3.3.x' } },
+  { name: 'the next count of the line with a label (3.2.1-compliant against 3.2.x)', state: { version: '3.2.1-compliant', constant: '3.2.x' } },
 ]
 
 // ---------- the About page ----------
@@ -218,7 +221,7 @@ const observedRuns = ({ observation }) => {
 const aboutRuns = (ctx) => observedRuns(ctx).filter((run) => !run.narrow && !run.movedVersion)
 const narrowRun = (ctx) => observedRuns(ctx).find((run) => run.narrow)
 
-const showsVersion = (text, version) => (text.match(/\d+(?:\.\d+){2,}/g) ?? []).some((token) => token.replace(/(^|\.)0+(?=\d)/g, '$1') === version)
+const showsVersion = (text, version) => (text.match(/\d+(?:\.\d+){2,}(?:-[a-z0-9]+)?/gi) ?? []).some((token) => token.replace(/(^|\.)0+(?=\d)/g, '$1') === version)
 
 const ABOUT_CHECKS = [
   check('about-line', 'the visible supported major follows the served capabilities constant', (ctx) => {
@@ -262,7 +265,7 @@ const ABOUT_CHECKS = [
     const moved = observedRuns(ctx).find((run) => run.movedVersion)
 
     for (const { seen, packageVersion } of [real, moved]) {
-      assert.ok(PACKAGE_FORM.test(packageVersion), `the package version ${JSON.stringify(packageVersion)} is not major.minor.patch`)
+      assert.ok(PACKAGE_FORM.test(packageVersion), `the package version ${JSON.stringify(packageVersion)} is not major.minor.patch with an optional lowercase label`)
       assert.ok(showsVersion(seen.version, packageVersion), `the version chip drew ${JSON.stringify(seen.version)} with package version ${packageVersion}`)
     }
   }),
@@ -302,7 +305,8 @@ const ABOUT_FAULTS = [
   { name: 'the page logs a console error when it opens', change: swap("  name: 'AboutPage',", "  name: 'AboutPage',\n  mounted() {\n    console.error('planted console error')\n  },"), fails: ['about-quiet'] },
   { name: 'the line is written out after an unrelated number', change: compose(numberBeforeLine, writtenLine), fails: ['about-line'] },
   { name: 'the package version stands in place of the line after an unrelated number', change: compose(numberBeforeLine, packageLine), fails: ['about-line'] },
-  { name: 'the version chip displays a different patch number', change: (text) => swap(VERSION_BINDING, ENV.packageVersion.replace(/\d+$/, (patch) => patch === '0' ? '1' : '0'))(text), fails: ['about-version'] },
+  { name: 'the version chip displays a different patch number', change: (text) => swap(VERSION_BINDING, ENV.packageVersion.replace(/\d+(?=(?:-[a-z0-9]+)?$)/, (patch) => patch === '0' ? '1' : '0'))(text), fails: ['about-version'] },
+  { name: 'the version chip displays the package version without its label', change: swap(VERSION_BINDING, '{{ version.split("-")[0] }}'), fails: ['about-version'] },
   {
     name: 'the version chip draws a wrong version beside a literal copy of the package version',
     change: (text) => {
@@ -366,7 +370,7 @@ const setUp = async (queue) => {
     const packageText = read(PACKAGE_FILE)
 
     env.packageVersion = JSON.parse(packageText).version
-    const realParts = env.packageVersion.split('.')
+    const realParts = env.packageVersion.split('-')[0].split('.')
 
     env.movedPackageVersion = ['1', '2', '3', '4', '5', '6'].filter((part) => !realParts.includes(part)).slice(0, 3).join('.')
     env.movedPackage = patched(PACKAGE_FILE, packageText, `"version": ${JSON.stringify(env.packageVersion)}`, `"version": ${JSON.stringify(env.movedPackageVersion)}`)
