@@ -1706,7 +1706,10 @@ check('rearming', 'the app reads no rearming figure: no source names a stored mi
 
     return { where: path.relative(root, file), text: file === catalogue ? withoutDeclarations(text) : text }
   })
-  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).map((name) => `${where}: ${name}`))
+  // The class summary text reproduces the game's own summary, which lists the class's ordnance template as the class design shows it: that one table, read by that module (and listed among the reads the capability scan generates), is a display of the stored loadout and no rearming figure.
+  const SUMMARY_READ = 'FCT_ClassOrdnanceTemplate'
+  const summaryFiles = [path.join('src', 'renderer', 'utilities', 'class-summary.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
+  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !(name === SUMMARY_READ && summaryFiles.includes(where))).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
 

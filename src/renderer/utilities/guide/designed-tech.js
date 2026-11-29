@@ -54,6 +54,31 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     terms: ['component-design', 'hull-space', 'build-points'],
   },
   {
+    id: 'designed-tech.class',
+    title: 'Class',
+    subtitle: 'Pick a class of the race and read its components with the marks the class design gives them.',
+    cards: [
+      {
+        title: 'Class picker',
+        body: 'Pick a class in [[ui:Class]], or press the arrow beside a class in an expanded design of the table above to open it here; obsolete classes are listed too.',
+        anchor: 'designed-tech.class.picker',
+      },
+      {
+        title: 'Components and their marks',
+        body: 'Components are grouped as the class design groups them, each as its count and name, with a prototype\'s name followed by (P), (FP) or (RP). A mark names what the class design marks by colour: a design the race has not researched, a prototype by kind, a design the race has marked obsolete, and Crew Quarters above the racial crew design.',
+        detail: 'Crew Quarters are marked when the design is no prototype, not obsolete and researched by the race, and the class keeps a crew design factor above the factor of the race\'s most advanced Crew Quarter Design technology, the one of highest research cost among those it holds. Such a class was designed before that technology and carries larger crew quarters than a class designed now. A flag the save does not hold reads as not stored, never as clear.',
+        anchor: 'designed-tech.class.components',
+      },
+      {
+        title: 'Class summary text',
+        body: 'The text the game\'s class design window shows for the class, rebuilt from the save. [[ui:Narrow]] switches to the game\'s narrow text form; [[ui:Copy]] puts the text as shown on the clipboard.',
+        detail: 'Size, cost, crew and armour are the stored figures of the class: a class designed under older crew quarters or armour technology shows them as stored, where the game would recalculate them. Show Bands figures are not part of the text.',
+        anchor: 'designed-tech.class.summary',
+      },
+    ],
+    terms: ['component-design', 'hull-space'],
+  },
+  {
     id: 'designed-tech.hit-chance',
     title: 'Missile hit chance',
     subtitle: 'Test saved and proposed missiles against target speed, missile jammer strength, and tactical modifier.',
@@ -86,6 +111,9 @@ export const DESIGNED_TECH_ANCHORS = freezeContent({
   'designed-tech.table.rows': { component: 'pages/designed-tech.vue', reason: 'Shown in the designs panel once design inputs finish loading.' },
   'designed-tech.compare.legend': { component: 'pages/designed-tech.vue', reason: 'Shown when two or more designs are selected for comparison.' },
   'designed-tech.compare.table': { component: 'pages/designed-tech.vue', reason: 'Shown when two or more designs are selected for comparison.' },
+  'designed-tech.class.picker': { component: 'pages/designed-tech.vue', reason: 'Shown at the class panel once design inputs finish loading.' },
+  'designed-tech.class.components': { component: 'pages/designed-tech.vue', reason: 'Shown when a class is picked and its components are read.' },
+  'designed-tech.class.summary': { component: 'pages/designed-tech.vue', reason: 'Shown when a class is picked and its components are read.' },
   'designed-tech.hit-chance.inputs': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.table': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.focus': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles and at least one saved or proposed missile is listed.' },

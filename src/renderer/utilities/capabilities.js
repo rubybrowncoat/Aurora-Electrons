@@ -71,6 +71,8 @@ const OPTIONAL = Object.freeze({
   // The race's No Research Projects setting is read by a loader that names its column first (`loadNoResearchProjects`): a save without the column leaves the setting unknown, and the Research page and the Commanders suggestions say so and go on as for any race. The items of the Engineering, Ordnance and Ground Unit Projects of the Industry jobs (`developments`) are read the same way: a save without a table of them leaves the line under those jobs saying so, and the jobs stay.
   '/technologies': (key) => key === 'noResearch',
   '/production': (key) => key === 'developments',
+  // The class summary of the Designed Tech page's class view (`ClassSummary`) reads the class, its templates, the race's rates and ranks and its fire control speed itself: a save without a table or column of them leaves the summary saying in place that the class could not be read, and the rest of the page stays.
+  '/designed-tech': (key) => key === 'ClassSummary',
 })
 
 // The life pods and wrecks read for the observation (`recoveryObservationRead`) are an opt-in of the Galaxy Map's recovery ledger and of the recorder behind History, which any page that switches observation on or reads a record reaches: a save without a column of that read leaves the observation unavailable, in place of its switch, and nothing else of any page.
@@ -227,6 +229,7 @@ const EXTRA_READS = Object.freeze({
   '/designed-tech': Object.freeze({
     categories: 'DIM_ResearchCategories(CategoryID Name)',
     classUsage: 'FCT_Ship(ShipClassID GameID RaceID Destroyed)',
+    shipClasses: 'FCT_Ship(ShipClassID GameID RaceID Destroyed)',
   }),
   '/finances': Object.freeze({ shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)' }),
 })

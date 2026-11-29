@@ -24,7 +24,13 @@ const PASSIVE_CATEGORY_IDS = [34, 14]
 const JUMP_DRIVE_TYPE_ID = 16
 const COMMERCIAL_JUMP_FUNCTION = 2
 
-const PROTOTYPES = { 1: 'Prototype', 2: 'Future prototype', 3: 'Research prototype' }
+// The prototype kinds a design stores (0 is an ordinary design) and the suffix the game puts after a prototype's name in a class's component list.
+export const PROTOTYPE_KINDS = { 1: 'Prototype', 2: 'Future prototype', 3: 'Research prototype' }
+const PROTOTYPE_SUFFIXES = { 1: ' (P)', 2: ' (FP)', 3: ' (RP)' }
+
+// DIM_ComponentType: Crew Quarters; DIM_TechType: Crew Quarter Design, whose techs store the crew design factor they give in AdditionalInfo.
+export const CREW_QUARTERS_TYPE = 2
+export const CREW_DESIGN_TECH_TYPE = 285
 
 const DESIGNED_VERSIONS = ['3.3.x']
 const STORED = 'designedTech.stored'
@@ -70,6 +76,15 @@ registerRule({
   verification: 'confirmed',
   structure: ['FCT_RaceTech.Obsolete'],
   note: 'Count of designs the race has marked obsolete. A species the race holds without a tech row is not marked.',
+})
+
+registerRule({
+  id: 'designedTech.classMarks',
+  versions: DESIGNED_VERSIONS,
+  units: 'components',
+  verification: 'confirmed',
+  structure: ['FCT_RaceTech.TechID, RaceID, Obsolete', 'FCT_ShipDesignComponents.Prototype, ComponentTypeID', 'FCT_ShipClass.CrewDesignEfficiency', 'FCT_TechSystem.TechTypeID, DevelopCost, AdditionalInfo'],
+  note: 'The marks of a component on a class, as the class design marks them: a design the race has not researched; a prototype, by its stored kind (0 is an ordinary design); a design the race has marked obsolete; and Crew Quarters that are no prototype, not obsolete and researched by the race, on a class whose crew design factor is above the factor of the race\'s most advanced Crew Quarter Design technology (of those it holds, the one with the highest development cost).',
 })
 
 registerRule({
@@ -715,10 +730,6 @@ export const tagsOf = (item, { role = false } = {}) => {
     tags.push('Civilian')
   }
 
-  if (PROTOTYPES[item.Prototype]) {
-    tags.push(PROTOTYPES[item.Prototype])
-  }
-
   return tags
 }
 
@@ -830,12 +841,13 @@ export const classUsageByComponent = (rows) => {
     ordnanceByClass.set(row.ClassID, ordnance)
 
     const perShip = isKnownNumber(row.NumComponent) ? row.NumComponent : null
+    const crewFactor = isKnownNumber(row.CrewDesignEfficiency) ? Number(row.CrewDesignEfficiency) : null
     const existing = classes.get(row.ClassID)
 
     if (existing) {
       existing.perShip = existing.perShip === null || perShip === null ? null : existing.perShip + perShip
     } else {
-      classes.set(row.ClassID, { id: row.ClassID, name: row.ClassName == null ? `Class ${row.ClassID}` : row.ClassName, perShip, ships: isKnownNumber(row.Ships) ? row.Ships : null, obsolete: isKnownNumber(row.Obsolete) ? !!row.Obsolete : null })
+      classes.set(row.ClassID, { id: row.ClassID, name: row.ClassName == null ? `Class ${row.ClassID}` : row.ClassName, perShip, ships: isKnownNumber(row.Ships) ? row.Ships : null, obsolete: isKnownNumber(row.Obsolete) ? !!row.Obsolete : null, crewFactor })
     }
   })
 
@@ -991,3 +1003,108 @@ export const compareMarks = (column, rows, cells, differs) => {
 
 // Whether the race marked a design obsolete, as a result: unavailable where the save has no flag for it.
 export const obsoleteResult = (item) => (item.ObsoleteKnown ? ofRule({ rule: 'designedTech.obsolete', value: item.Obsolete ? 1 : 0 }) : unavailable({ rule: 'designedTech.obsolete', missing: ['the obsolete flag of the design'] }))
+
+// ---- A class of the race: its components with the marks the class design gives them ----------------------------------------------
+
+// The tech the game takes as a race's most advanced of a type: of those the race holds, the one with the highest development cost, the first in id order where two cost the same. `held` are { TechSystemID, DevelopCost, AdditionalInfo }; null when the race holds none or a cost is not stored.
+export const mostAdvancedTech = (held) => {
+  if (!held.length || held.some((tech) => !isKnownNumber(tech.DevelopCost))) {
+    return null
+  }
+
+  return [...held].sort((a, b) => a.TechSystemID - b.TechSystemID).reduce((best, tech) => (best === null || Number(tech.DevelopCost) > Number(best.DevelopCost) ? tech : best), null)
+}
+
+// The crew design factor of the race's most advanced Crew Quarter Design tech, or null where the race holds none or the factor is not stored.
+export const racialCrewFactor = (held) => {
+  const tech = mostAdvancedTech(held)
+
+  return tech && isKnownNumber(tech.AdditionalInfo) ? Number(tech.AdditionalInfo) : null
+}
+
+// The Crew Quarters test of the class design, for a design the race holds: a prototype or an obsolete design is never marked, any other is where the class's factor is above the race's. Null where a flag or a factor is not stored.
+const crewQuartersTest = ({ prototype, obsolete }, classFactor, raceFactor) => {
+  if (prototype !== null && prototype !== 0) {
+    return false
+  } else if (prototype === null || obsolete === null) {
+    return null
+  } else if (obsolete) {
+    return false
+  }
+
+  return classFactor === null || raceFactor === null ? null : classFactor > raceFactor
+}
+
+// The state of a component on a class as the class design tells it. `line` is { Researched, Prototype, Obsolete, ComponentTypeID }: whether the race holds the design's tech, its stored prototype kind and the race's obsolete flag. `researched` is that holding; `prototype` the kind (0 ordinary, null not stored); `obsolete` the race's flag, null where the race holds no row or the flag is not stored; `crewQuarters` whether Crew Quarters take the warning: a component of the race, no prototype and not obsolete, on a class whose factor is above the race's (`classFactor` against `raceFactor`). It is false for any other component and null where an input of the test is not stored.
+export const classComponentState = (line, { classFactor = null, raceFactor = null } = {}) => {
+  const researched = Boolean(line.Researched)
+  const prototype = isKnownNumber(line.Prototype) ? Number(line.Prototype) : null
+  const obsolete = researched && isKnownNumber(line.Obsolete) ? Number(line.Obsolete) !== 0 : null
+  const crewQuarters = line.ComponentTypeID === CREW_QUARTERS_TYPE && researched ? crewQuartersTest({ prototype, obsolete }, classFactor, raceFactor) : false
+
+  return { researched, prototype, obsolete, crewQuarters, classFactor, raceFactor }
+}
+
+// The marks a design carries, in the order the class design weighs them: not researched by the race, a prototype by kind, obsolete, and the Crew Quarters warning. A flag the save does not hold is a mark of its own (`unknown`), never read as clear; a prototype kind left out (a missile or a species has none) gives no mark.
+export const marksOf = ({ researched = true, prototype, obsolete, crewQuarters = false, classFactor = null, raceFactor = null }) => {
+  const marks = []
+
+  if (!researched) {
+    marks.push({ key: 'unresearched' })
+  }
+
+  if (prototype === null) {
+    marks.push({ key: 'prototype', unknown: true })
+  } else if (PROTOTYPE_KINDS[prototype]) {
+    marks.push({ key: 'prototype', kind: prototype })
+  }
+
+  if (researched && obsolete === null) {
+    marks.push({ key: 'obsolete', unknown: true })
+  } else if (obsolete) {
+    marks.push({ key: 'obsolete' })
+  }
+
+  if (crewQuarters === null) {
+    marks.push({ key: 'crewQuarters', unknown: true, classFactor, raceFactor })
+  } else if (crewQuarters) {
+    marks.push({ key: 'crewQuarters', classFactor, raceFactor })
+  }
+
+  return marks
+}
+
+// A count of components as the class design writes it: rounded to a tenth, a half to the even tenth.
+const tenths = (value) => {
+  const scaled = value * 10
+  const floor = Math.floor(scaled)
+  const rest = scaled - floor
+  const rounded = Math.abs(rest - 0.5) < 1e-9 ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled)
+
+  return rounded / 10
+}
+
+// The class's components as the class design lists them: under the summary type of each component's type, the types by name and the components by name within each, a line reading `{count}x {name}` with a prototype's suffix, its state and marks. A type is marked where any of its lines is, as the game colours the type with its line. `lines` are the class's component rows { ComponentID, NumComponent, Name, Prototype, ComponentTypeID, TypeDescription, SummaryType, Researched, Obsolete }; `context` is { classFactor, raceFactor }.
+export const classComponentTree = (lines, context) => {
+  const groups = new Map()
+
+  lines.forEach((line) => {
+    const group = line.SummaryType == null ? UNKNOWN_TEXT : line.SummaryType
+    const name = line.Name == null ? `Design ${line.ComponentID}` : line.Name
+    const state = classComponentState(line, context)
+    const count = isKnownNumber(line.NumComponent) ? tenths(Number(line.NumComponent)) : null
+    const entry = { id: line.ComponentID, name, type: line.TypeDescription || UNKNOWN_TEXT, count, text: `${count === null ? UNKNOWN_TEXT : count}x ${name}${PROTOTYPE_SUFFIXES[state.prototype] || ''}`, state, marks: marksOf(state) }
+
+    if (!groups.has(group)) {
+      groups.set(group, { name: group, lines: [] })
+    }
+
+    groups.get(group).lines.push(entry)
+  })
+
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name)).map((group) => {
+    const sorted = [...group.lines].sort((a, b) => a.name.localeCompare(b.name))
+
+    return { ...group, lines: sorted, marked: sorted.some((line) => line.marks.some((mark) => !mark.unknown)) }
+  })
+}

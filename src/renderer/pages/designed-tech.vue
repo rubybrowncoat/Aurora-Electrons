@@ -75,7 +75,7 @@
                 <v-icon small class="mr-2">{{ iconOf(item) }}</v-icon>
                 <div class="name-cell">
                   <div class="font-weight-medium text-no-wrap">{{ item.Name }}<page-link v-if="sensorLink(item)" :to="sensorLink(item)" :name="item.Name" class="ml-1" /><page-link v-if="missileLink(item)" :to="missileLink(item)" :name="item.Name" class="ml-1" /></div>
-                  <div class="caption text--secondary text-no-wrap">{{ typeLine(item) }}<span v-if="item.Obsolete" class="warning--text font-weight-medium"> · Obsolete</span></div>
+                  <div class="caption text--secondary text-no-wrap">{{ typeLine(item) }}<design-marks v-if="designMarksOf(item).length" :marks="designMarksOf(item)" class="ml-2" data-row-marks /></div>
                 </div>
               </div>
             </template>
@@ -107,9 +107,10 @@
                   <tbody>
                     <tr v-for="shipClass in item.classes" :key="shipClass.id">
                       <td>
-                        <span class="font-weight-medium">{{ shipClass.name }}</span>
+                        <span class="font-weight-medium">{{ shipClass.name }}</span><v-btn icon x-small class="ml-1" :aria-label="`Show the class ${shipClass.name}`" data-pick-class :data-class-id="shipClass.id" @click.stop="pickClass(shipClass.id)"><v-icon x-small>mdi-arrow-down-circle-outline</v-icon></v-btn>
                         <span v-if="shipClass.obsolete" class="warning--text caption"> · Obsolete class</span>
                         <span v-else-if="shipClass.obsolete === null" class="text--secondary caption"> · Obsolete flag not stored</span>
+                        <design-marks v-if="crewMarksOf(item, shipClass).length" :marks="crewMarksOf(item, shipClass)" class="ml-2 caption" data-usage-marks :data-class-id="shipClass.id" />
                       </td>
                       <td class="text-right text-no-wrap">{{ count(shipClass.perShip, 2) }}</td>
                       <td class="text-right text-no-wrap">{{ count(shipClass.ships) }}</td>
@@ -180,6 +181,33 @@
           </v-simple-table>
         </v-card>
 
+        <v-card ref="classPanel" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them." elevation="1" data-class-panel>
+          <div class="panel-head">
+            <span>{{ activeClass ? activeClass.label : 'Class' }}<provenance-mark rule="designedTech.classMarks" /></span>
+            <span v-if="activeClass" class="text--secondary body-2">{{ count(activeClass.Ships) }} ships in service<provenance-mark rule="designedTech.shipCount" /></span>
+          </div>
+          <section-guide topic="designed-tech.class" />
+          <div class="class-body">
+            <div v-guide-anchor="'designed-tech.class.picker'" class="tool tool--class">
+              <div class="tool__label caption text--secondary">Class</div>
+              <v-autocomplete v-model="classModel" :items="classOptions" item-text="label" item-value="ShipClassID" aria-label="Class" placeholder="A class of the race" prepend-inner-icon="mdi-ferry" data-class-picker auto-select-first dense outlined hide-details clearable>
+                <template #item="{ item }">
+                  <v-list-item-content>
+                    <v-list-item-title>{{ item.label }}<span v-if="item.Obsolete" class="caption text--secondary"> · Obsolete class</span></v-list-item-title>
+                  </v-list-item-content>
+                  <v-list-item-action class="category-count caption text--secondary">{{ count(item.Ships) }}</v-list-item-action>
+                </template>
+              </v-autocomplete>
+            </div>
+            <load-state class="mt-3" :failed="classFailedText" :error="classError" :loading="classLoading" @retry="retryClassInputs" />
+            <template v-if="activeClass && classReady">
+              <class-components v-guide-anchor="'designed-tech.class.components'" class="mt-3" :groups="classTree" />
+              <class-summary v-guide-anchor="'designed-tech.class.summary'" class="mt-4" :class-id="activeClass.ShipClassID" />
+            </template>
+            <div v-else-if="!activeClass" class="body-2 text--secondary mt-3">{{ shipClasses.length ? 'Pick a class to list its components.' : 'The race has no class.' }}</div>
+          </div>
+        </v-card>
+
         <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" :version="formulaVersion" />
       </template>
     </v-container>
@@ -193,6 +221,9 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import ClassComponents from '../components/designed-tech/ClassComponents.vue'
+import ClassSummary from '../components/designed-tech/ClassSummary.vue'
+import DesignMarks from '../components/designed-tech/DesignMarks.vue'
 import LoadState from '../components/page/LoadState.vue'
 import MissileHitScenarios from '../components/missiles/MissileHitScenarios.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -208,8 +239,8 @@ import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
-import { HIGH, LOW, MISSILE_CATEGORY_ID, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, obsoleteResult, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
-import { tracked } from '../utilities/load-tracking'
+import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, obsoleteResult, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
+import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
 import { isAvailable } from '../utilities/provenance'
@@ -222,7 +253,13 @@ const INPUT_LABELS = {
   species: 'the species',
   classUsage: 'the classes that mount them',
   formulaVersion: 'the save\'s schema',
+  shipClasses: 'the classes of the race',
+  crewDesignTechs: 'the race\'s crew quarters technology',
+  classLines: 'the components of the class',
 }
+// The reads of the class panel: the page never waits for them, and the panel shows their state itself.
+const CLASS_INPUTS = ['shipClasses', 'crewDesignTechs', 'classLines']
+const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !CLASS_INPUTS.includes(key))
 
 const PAGE_SIZES = [15, 30, -1]
 const MAX_COMPARE = 3
@@ -250,7 +287,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 
 export default {
   name: 'DesignedTechPage',
-  components: { HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { ClassComponents, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -265,6 +302,7 @@ export default {
       perHullSpace: { key: 'designedTechPerHullSpace', default: false },
       search: { key: 'designedTechSearch', default: '', scope: 'race', normalise: (stored) => (typeof stored === 'string' ? stored : '') },
       compareByCategory: { key: 'designedTechCompare', default: {}, scope: 'race', normalise: normaliseCompare },
+      selectedClassId: { key: 'designedTechClassId', default: null, scope: 'race', normalise: (stored) => (Number.isInteger(stored) ? stored : undefined) },
       componentsTable: tableView('designedTechComponentsTable', { sortBy: ['Name'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }),
     }),
   ],
@@ -288,6 +326,64 @@ export default {
 
     fmt() {
       return { count: this.count }
+    },
+
+    // The page waits for its own reads alone; the class panel shows the state of its reads itself.
+    failedInputs() {
+      return CORE_INPUTS.filter((key) => this.loadErrors[key])
+    },
+
+    inputsLoaded() {
+      return allLoaded(this.loadErrors, CORE_INPUTS)
+    },
+
+    classFailed() {
+      return CLASS_INPUTS.filter((key) => this.loadErrors[key])
+    },
+
+    classFailedText() {
+      return joinLabels(this.classFailed.map((key) => INPUT_LABELS[key]))
+    },
+
+    classError() {
+      return this.classFailed.length ? this.loadErrors[this.classFailed[0]] : ''
+    },
+
+    classReady() {
+      return allLoaded(this.loadErrors, CLASS_INPUTS)
+    },
+
+    classLoading() {
+      return !this.classReady && !this.classFailed.length
+    },
+
+    // The classes of the race for the picker, each named by its hull abbreviation and name as the game names it.
+    classOptions() {
+      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: `${shipClass.HullAbbr == null ? '—' : shipClass.HullAbbr} ${shipClass.ClassName}` }))
+    },
+
+    // The class the panel shows: the one picked, while the race still has it.
+    activeClass() {
+      return this.classOptions.find((shipClass) => shipClass.ShipClassID === this.selectedClassId) || null
+    },
+
+    classModel: {
+      get() {
+        return this.activeClass ? this.activeClass.ShipClassID : null
+      },
+      set(id) {
+        this.selectedClassId = id == null ? null : id
+      },
+    },
+
+    // The crew design factor of the race's most advanced Crew Quarter Design tech: what a class's own factor is held against.
+    raceCrewFactor() {
+      return racialCrewFactor(this.crewDesignTechs)
+    },
+
+    // The class's components, grouped and marked as the class design lists them.
+    classTree() {
+      return this.activeClass ? classComponentTree(this.classLines, { classFactor: this.activeClass.CrewDesignEfficiency == null ? null : Number(this.activeClass.CrewDesignEfficiency), raceFactor: this.raceCrewFactor }) : []
     },
 
     allItems() {
@@ -454,7 +550,7 @@ export default {
       }
 
       // A missile or a species has no marks, so only a ship component's compare shows them, its role always among them.
-      const marks = this.mountable ? [textRow('marks', 'Marked as', (row) => tagsOf(row, { role: true }).join(', '))] : []
+      const marks = this.mountable ? [textRow('marks', 'Marked as', (row) => [...tagsOf(row, { role: true }), PROTOTYPE_KINDS[row.Prototype]].filter(Boolean).join(', '))] : []
 
       return [...attributes, statusRow, ...marks]
     },
@@ -625,6 +721,37 @@ export default {
       return item.Commercial ? 'mdi-truck' : 'mdi-shield-star'
     },
 
+    // The marks of a design in the table: a prototype by kind and the race's obsolete flag, one not stored included.
+    designMarksOf(item) {
+      return marksOf({ prototype: item.Prototype === undefined ? undefined : item.Prototype == null ? null : Number(item.Prototype), obsolete: item.ObsoleteKnown ? item.Obsolete : null })
+    },
+
+    // The Crew Quarters warning of a Crew Quarters design on one of the classes that mount it, as that class's design marks it; none for any other design.
+    crewMarksOf(item, shipClass) {
+      if (item.ComponentTypeID !== CREW_QUARTERS_TYPE) {
+        return []
+      }
+
+      const state = classComponentState({ Researched: true, Prototype: item.Prototype, Obsolete: item.ObsoleteKnown ? Number(item.Obsolete) : null, ComponentTypeID: item.ComponentTypeID }, { classFactor: shipClass.crewFactor, raceFactor: this.raceCrewFactor })
+
+      return marksOf(state).filter((mark) => mark.key === 'crewQuarters')
+    },
+
+    // Opens a class in the class panel and brings the panel into view.
+    pickClass(id) {
+      this.selectedClassId = id
+
+      const panel = this.$refs && this.$refs.classPanel
+
+      if (panel && panel.$el) {
+        this.$nextTick(() => panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      }
+    },
+
+    retryClassInputs() {
+      this.classFailed.forEach((key) => this.$asyncComputed[key].update())
+    },
+
     typeLine(item) {
       const type = item.CategoryID === MISSILE_CATEGORY_ID ? 'Missile' : item.CategoryID === SPECIES_CATEGORY_ID ? 'Species' : item.TypeDescription || this.categoryName
 
@@ -744,7 +871,46 @@ export default {
           return []
         }
 
-        const [items] = await this.database.query(`select FCT_ClassComponent.ComponentID, FCT_ClassComponent.ClassID, FCT_ClassComponent.NumComponent, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, FCT_ShipClass.OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID, FCT_Race.OrdnanceProduction, coalesce(Fleet.Ships, 0) as Ships from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID left join (select ShipClassID, count(*) as Ships from FCT_Ship where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Destroyed = 0 group by ShipClassID) as Fleet on Fleet.ShipClassID = FCT_ShipClass.ShipClassID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID}`)
+        const [items] = await this.database.query(`select FCT_ClassComponent.ComponentID, FCT_ClassComponent.ClassID, FCT_ClassComponent.NumComponent, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, FCT_ShipClass.CrewDesignEfficiency, FCT_ShipClass.OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID, FCT_Race.OrdnanceProduction, coalesce(Fleet.Ships, 0) as Ships from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID left join (select ShipClassID, count(*) as Ships from FCT_Ship where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Destroyed = 0 group by ShipClassID) as Fleet on Fleet.ShipClassID = FCT_ShipClass.ShipClassID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID}`)
+
+        return Object.freeze(items)
+      }),
+      default: [],
+    },
+    // The classes of the race, obsolete ones included, with the hull abbreviation, the stored crew design factor and the ships still in service.
+    shipClasses: {
+      get: tracked('shipClasses', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return []
+        }
+
+        const [items] = await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Obsolete, FCT_ShipClass.CrewDesignEfficiency, FCT_HullDescription.HullAbbr, coalesce(Fleet.Ships, 0) as Ships from FCT_ShipClass left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID left join (select ShipClassID, count(*) as Ships from FCT_Ship where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Destroyed = 0 group by ShipClassID) as Fleet on Fleet.ShipClassID = FCT_ShipClass.ShipClassID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} order by FCT_ShipClass.ClassName`)
+
+        return Object.freeze(items)
+      }),
+      default: [],
+    },
+    // The Crew Quarter Design techs the race holds, with the development cost that ranks them and the crew design factor each gives.
+    crewDesignTechs: {
+      get: tracked('crewDesignTechs', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return []
+        }
+
+        const [items] = await this.database.query(`select FCT_TechSystem.TechSystemID, FCT_TechSystem.DevelopCost, FCT_TechSystem.AdditionalInfo from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = ${this.GameID} and FCT_RaceTech.RaceID = ${this.RaceID} and FCT_TechSystem.TechTypeID = ${CREW_DESIGN_TECH_TYPE}`)
+
+        return Object.freeze(items)
+      }),
+      default: [],
+    },
+    // The components of the picked class: the count it mounts, the design's name, prototype kind and type with the type's summary group, and whether the race holds the design's tech and has marked it obsolete. The class table scopes it, as for the usage read.
+    classLines: {
+      get: tracked('classLines', async function () {
+        if (!this.database || !this.GameID || !this.RaceID || !Number.isInteger(this.selectedClassId)) {
+          return []
+        }
+
+        const [items] = await this.database.query(`select FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.Prototype, FCT_ShipDesignComponents.ComponentTypeID, DIM_ComponentType.TypeDescription, DIM_ClassSummaryType.Description as SummaryType, (FCT_RaceTech.TechID is not null) as Researched, FCT_RaceTech.Obsolete from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join DIM_ComponentType on DIM_ComponentType.ComponentTypeID = FCT_ShipDesignComponents.ComponentTypeID left join DIM_ClassSummaryType on DIM_ClassSummaryType.ClassSummaryTypeID = DIM_ComponentType.ClassSummaryTypeID left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.GameID = FCT_ShipClass.GameID and FCT_RaceTech.RaceID = FCT_ShipClass.RaceID where FCT_ShipClass.ShipClassID = ${this.selectedClassId} and FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID}`)
 
         return Object.freeze(items)
       }),
@@ -860,6 +1026,14 @@ export default {
   .detail-table {
     max-width: 720px;
     background: transparent !important;
+  }
+
+  .class-body {
+    padding: 0 24px 16px;
+  }
+
+  .tool--class {
+    max-width: 420px;
   }
 
   .compare-table th:first-child {
