@@ -16,8 +16,10 @@ export const ABOUT_TOPICS = admitTopics('about', [
     cards: [
       {
         title: 'Save and app files',
-        body: 'Aurora save files are only read, with one exception. Settings and [[ui:Empire History]] snapshots are stored separately in the data folder shown here.',
-        detail: 'The only action that writes to a save is [[ui:Galaxy Map]]\'s [[ui:Save positions]] button, which asks for confirmation first. Remembered page views can be cleared in [[ui:Settings]].',
+        state: (s) => {
+          if (s.positionsAsSqlFile) return { body: 'Aurora save files are only read. Settings and [[ui:Empire History]] snapshots are stored separately in the data folder shown here.', detail: '[[ui:Galaxy Map]]\'s [[ui:Save positions]] saves the moved systems\' places as an SQL file to apply to the save by hand; the app itself does not write to the save. Remembered page views can be cleared in [[ui:Settings]].' }
+          return { body: 'Aurora save files are only read, with one exception. Settings and [[ui:Empire History]] snapshots are stored separately in the data folder shown here.', detail: 'The only action that writes to a save is [[ui:Galaxy Map]]\'s [[ui:Save positions]] button, which asks for confirmation first. Remembered page views can be cleared in [[ui:Settings]].' }
+        },
       },
     ],
   },

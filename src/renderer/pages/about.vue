@@ -202,6 +202,7 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import guideTopics from '../mixins/guide-topics'
 import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
+import { FEATURES } from '../utilities/features'
 import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
 import { FORUMS_NOTE_URL } from '../utilities/navigation'
@@ -276,6 +277,11 @@ export default {
       'GameID',
       'savePath',
     ]),
+
+    // What the Data guide's copy depends on: whether Save positions writes to the save (utilities/features.js).
+    guideState() {
+      return { positionsAsSqlFile: FEATURES.positionsAsSqlFile }
+    },
 
     settingsPath() {
       return (this.config && this.config.path) || ''

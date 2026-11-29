@@ -9,7 +9,7 @@
   - applied as DB Browser for SQLite's Execute SQL runs a script (its two blanking rules for a leading `BEGIN TRANSACTION;` and a trailing `COMMIT;`, then the statements inside its own savepoint, released by Write Changes), the file runs without an error and sets the same rows;
   - system names with quotes, semicolons, newlines, carriage returns, line separators and `--` stay inside their comment lines: the file still sets only the moved rows, and the game table keeps its row;
   - switch off: the dialog's primary action writes the moved systems through the database, rounded, and saves no file; switch on: it saves the file through the `save-text` channel with the default name `map-positions-<GameID>-<RaceID>-<GameTime>.sql`, writes nothing to the database, leaves the moved systems as they are and closes the dialog, and a canceled save leaves the dialog open; the page's guide state carries the switch;
-  - the switch is off by default, a development build's page query turns it on or off by name and ignores unknown names, and a production build or a check ignores the query;
+  - the switch is on by default (the file); the build switch AE_POSITIONS_WRITE=1 of scripts/build-variant.mjs, applied as a define by esbuild as Vite applies it, turns it off (the write) and any other value leaves it on; a development build's page query turns it on or off by name and ignores unknown names, and a production build or a check ignores the query;
   - prose links, on fixture text: UiProse draws `[[link:https://…|words]]` as an ExternalLink (inline and inside `[[br]]` steps), leaves any other address as text, ExternalLink opens it through the system browser, and the plain-text projections keep the words. No product copy is asserted.
 
   The expected rows are written out here by hand from the fixture's stored rows; the other races' rows come from the save through SQL. The page runs through scripts/lib/page-loader.js and its dialog is rendered in-process by scripts/lib/vue-render.js. Each planted fault rewrites one line of a copy of the module, the page, the prose renderer or the switch and must make a check it names fail by a wrong value; `mutant:<N>` runs only that fault. Exit code 1 when a check fails.
@@ -26,6 +26,7 @@ const { loadUtilities } = require('./lib/utilities')
 const { renderTree, treeOf, attrsOf } = require('./lib/vue-render')
 const { patched } = require('./lib/mutant-source')
 const { FIXTURE, fixturePath } = require('./lib/fixtures')
+const { moduleTree } = require('./lib/module-files')
 
 const root = path.resolve(__dirname, '..')
 const requireHere = createRequire(`${root}/`)
@@ -35,6 +36,7 @@ const FILES = {
   'utilities/features': path.join(renderer, 'utilities', 'features.js'),
   'pages/map': path.join(renderer, 'pages', 'map.vue'),
   'utilities/label-ref': path.join(renderer, 'utilities', 'label-ref.js'),
+  'build-variant': path.join(root, 'scripts', 'build-variant.mjs'),
   'components/help/UiProse': path.join(renderer, 'components', 'help', 'UiProse.vue'),
 }
 
@@ -197,16 +199,19 @@ const MODULES = {
   'components/charts/theme': 'export const chartTheme = () => ({}); export const mapFont = () => ({}); export const markerPoints = () => null; export const seriesIdentity = () => null; export const withAlpha = (color) => color',
 }
 
-// The switch's text with its default set to `on`: the one-line change a release makes.
+// The switch's text with its default forced `on` or off, for the checks of the page in either state.
 const switched = (text, on) => {
-  const pattern = /positionsAsSqlFile: (?:true|false),/
+  const pattern = /^ {2}positionsAsSqlFile: [^,\n]+,$/m
 
-  if ((text.match(new RegExp(pattern.source, 'g')) || []).length !== 1) {
+  if ((text.match(new RegExp(pattern.source, 'gm')) || []).length !== 1) {
     throw new Error('the switch positionsAsSqlFile is not one line of features.js')
   }
 
-  return text.replace(pattern, `positionsAsSqlFile: ${on},`)
+  return text.replace(pattern, `  positionsAsSqlFile: ${on},`)
 }
+
+// The defines a build gives the renderer for an environment, from scripts/build-variant.mjs as it is (or planted).
+const variantDefinesOf = async (text, env) => (await import(moduleTree()(text, 'build-variant'))).variantDefines(env)
 
 // The Save positions dialog of the page's template, as a template of its own.
 const dialogOf = (pageText) => {
@@ -252,11 +257,12 @@ const writesOf = (database) => sorted(database.calls.filter(([kind]) => kind ===
 
 // ---- The switch --------------------------------------------------------------------------------------------------------
 
-// The switch module as a build gives it: `env` is what `import.meta.env` is there (undefined in a check), `search` the query of the page's address.
-const switchIn = async (text, env, search) => {
-  const harnessed = text.replace('const env = import.meta.env', 'const env = globalThis.__featureEnv')
+// The switch module as a build gives it: `env` is what `import.meta.env` is there (undefined in a check), `search` the query of the page's address, and `define` the build's defines, applied by esbuild as Vite applies them (none in a check).
+const switchIn = async (text, env, search, define = null) => {
+  const read = text.replace('const env = import.meta.env', 'const env = globalThis.__featureEnv')
+  const harnessed = define ? requireHere('esbuild').transformSync(read, { define, format: 'esm', loader: 'js' }).code : read
 
-  if (harnessed === text) {
+  if (read === text) {
     throw new Error('features.js no longer reads import.meta.env as the harness expects')
   }
 
@@ -373,21 +379,28 @@ const CHECKS = [
     assert.equal(canceled.vm.saveDialog, true)
     assert.deepEqual(canceled.snacks, [])
   }],
-  ['the switch: off by default, a development build\'s page query turns it on or off by name and ignores other names, a production build and a check ignore the query', async (ctx) => {
+  ['the switch: on by default, the build switch AE_POSITIONS_WRITE=1 turns it off, a development build\'s page query turns it on or off by name and ignores other names, a production build and a check ignore the query', async (ctx) => {
     const text = ctx.texts['utilities/features']
-    const on = switched(text, true)
+    const variant = ctx.texts['build-variant']
+    const off = switched(text, false)
+    const writeBuild = await variantDefinesOf(variant, { AE_POSITIONS_WRITE: '1' })
+    const normalBuild = await variantDefinesOf(variant, { AE_POSITIONS_WRITE: '0' })
+    const bareBuild = await variantDefinesOf(variant, {})
 
-    assert.equal((await switchIn(text, undefined, null)).positionsAsSqlFile, false, 'default')
-    assert.equal((await switchIn(text, undefined, '?features=positionsAsSqlFile')).positionsAsSqlFile, false, 'a check')
-    assert.equal((await switchIn(text, { DEV: false, PROD: true }, '?features=positionsAsSqlFile')).positionsAsSqlFile, false, 'a production build')
-    assert.equal((await switchIn(text, { DEV: true }, '')).positionsAsSqlFile, false, 'a development build without the query')
+    assert.equal((await switchIn(text, undefined, null)).positionsAsSqlFile, true, 'default')
+    assert.equal((await switchIn(text, { DEV: false }, null, normalBuild)).positionsAsSqlFile, true, 'a normal build')
+    assert.equal((await switchIn(text, { DEV: false }, null, bareBuild)).positionsAsSqlFile, true, 'a build with no variable')
+    assert.equal((await switchIn(text, { DEV: false }, null, writeBuild)).positionsAsSqlFile, false, 'the db-write build')
+    assert.equal((await switchIn(text, undefined, '?features=-positionsAsSqlFile')).positionsAsSqlFile, true, 'a check')
+    assert.equal((await switchIn(text, { DEV: false, PROD: true }, '?features=-positionsAsSqlFile', normalBuild)).positionsAsSqlFile, true, 'a production build')
+    assert.equal((await switchIn(text, { DEV: true }, '', normalBuild)).positionsAsSqlFile, true, 'a development build without the query')
 
-    const development = await switchIn(text, { DEV: true }, '?features=bogus,positionsAsSqlFile')
+    const development = await switchIn(text, { DEV: true }, '?features=bogus,-positionsAsSqlFile', normalBuild)
 
-    assert.equal(development.positionsAsSqlFile, true, 'a development build with the query')
+    assert.equal(development.positionsAsSqlFile, false, 'a development build with the query')
     assert.equal(Object.hasOwn(development, 'bogus'), false, 'an unknown name')
-    assert.equal((await switchIn(on, { DEV: true }, '?features=-positionsAsSqlFile')).positionsAsSqlFile, false, 'turned off by the query')
-    assert.equal((await switchIn(on, { DEV: false }, '?features=-positionsAsSqlFile')).positionsAsSqlFile, true, 'switched on, in a production build')
+    assert.equal((await switchIn(off, { DEV: true }, '?features=positionsAsSqlFile')).positionsAsSqlFile, true, 'turned on by the query')
+    assert.equal((await switchIn(off, { DEV: false }, '?features=positionsAsSqlFile')).positionsAsSqlFile, false, 'switched off, in a production build')
   }],
   ['prose links: a [[link:https://…|words]] in authored prose is drawn as an external link that opens in the system browser, only for https, and plain text keeps its words without markup', async (ctx) => {
     const sources = { 'utilities/label-ref': ctx.texts['utilities/label-ref'], 'components/help/UiProse': ctx.texts['components/help/UiProse'] }
@@ -428,7 +441,9 @@ const MUTATIONS = [
   ['the file names another race', 'pages/map', 'positionsSql({ GameID: this.GameID, RaceID: this.RaceID,', 'positionsSql({ GameID: this.GameID, RaceID: this.GameID,', ['switch on: the dialog']],
   ['the page\'s guide state ignores the switch', 'pages/map', 'return { positionsAsSqlFile: this.positionsAsSqlFile }', 'return { positionsAsSqlFile: false }', ['switch on: the dialog']],
   ['a production build reads the query', 'utilities/features', 'if (!env || env.DEV !== true || !globalThis.location) {', 'if (!env || !globalThis.location) {', ['the switch']],
-  ['the switch is on by default', 'utilities/features', 'positionsAsSqlFile: false,', 'positionsAsSqlFile: true,', ['the switch']],
+  ['the default is off', 'utilities/features', 'positionsAsSqlFile: !POSITIONS_WRITE,', 'positionsAsSqlFile: POSITIONS_WRITE,', ['the switch']],
+  ['the build ignores AE_POSITIONS_WRITE', 'build-variant', "JSON.stringify(env.AE_POSITIONS_WRITE === '1')", 'JSON.stringify(false)', ['the switch']],
+  ['the app ignores the build\'s define', 'utilities/features', '__AE_POSITIONS_WRITE__ === true', 'false', ['the switch']],
   ['a link is drawn as its words only', 'components/help/UiProse', 'h(ExternalLink, { props: { href: run.href } }, run.text)', 'run.text', ['prose links']],
   ['plain text keeps the link markup', 'utilities/label-ref', ": part.text)).join('')", ": `[[link:${part.href}|${part.text}]]`)).join('')", ['prose links']],
 ]
