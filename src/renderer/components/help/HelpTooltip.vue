@@ -9,11 +9,14 @@
 import { helpTrigger } from '../../utilities/help-surfaces'
 import UiProse from './UiProse.vue'
 
+// Vuetify's detachable moves a tooltip's activator out beside the tooltip's own empty root, so a menu or dialog that takes this component as its activator would measure that root (a box of no size at the top left) and place itself there. Vuetify hands the lookup to a component it recognises by the name `activatable` on the `options` of one of its mixins; this one carries the name and answers with the control the tooltip wraps.
+const ActivatorOwner = { options: { name: 'activatable' } }
+
 // The passive help shell: text only, never a control inside. When it opens and closes is the shared trigger policy of utilities/help-surfaces.js.
 export default {
   name: 'HelpTooltip',
   components: { UiProse },
-  mixins: [helpTrigger],
+  mixins: [helpTrigger, ActivatorOwner],
   props: {
     text: { type: String, default: null },
     prose: { type: [String, Array], default: null },
@@ -38,6 +41,7 @@ export default {
   },
   mounted () { const trigger = this.$refs.surface.getActivator(); this.attachTarget = (trigger && trigger.closest('.v-dialog')) || false },
   methods: {
+    getActivator () { return this.$refs.surface.getActivator() },
     describedAttrs (attrs) {
       const result = { ...attrs }
       if (!this.disabled) result['data-help-trigger'] = ''
