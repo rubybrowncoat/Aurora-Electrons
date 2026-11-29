@@ -10,7 +10,7 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <div v-if="lostColoniesText" class="caption text--secondary mb-2" data-lost-colonies="statement">{{ lostColoniesText }}</div>
+        <div v-if="lostColoniesText" class="caption text--secondary mb-2" data-lost-colonies="statement">{{ lostColoniesText }}<provenance-mark v-if="lostColonies === true" rule="intelligence.lostColonies" /></div>
 
         <v-alert v-if="!rows.length" type="info" outlined dense>
           The race hasn't met another race yet. Alien races appear here once they're detected.
