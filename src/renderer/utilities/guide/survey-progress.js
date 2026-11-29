@@ -96,6 +96,26 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     terms: ['survey-progress', 'deposit', 'estimated-output'],
   },
   {
+    id: 'survey-progress.forecast',
+    title: 'Ruins and ancient constructs',
+    subtitle: 'Estimate the odds that xenoarchaeology formations identify a ruin\'s builders or activate a construct, and the pace of a dig.',
+    cards: [
+      {
+        title: 'Reading the odds',
+        body: 'Each known ruin and each ancient construct on a colony body is one row, with the colonies of the race there and their ratings. [[ui:A cycle]] and [[ui:A year]] give the chance of identifying the builders or activating the construct; [[ui:Mean wait or time to dig]] gives the mean wait for that first success.',
+        detail: 'The game rolls once a construction cycle against a threshold of the summed xenoarchaeology rating times the cycle\'s years times 100, and succeeds when a roll of 1 to 10,000 falls strictly below it. A ruin\'s identification sums the formations of every colony of the race on the body; a construct rolls once for each colony with formations, and activates when any succeeds. The game keeps no progress between rolls, so time already waited brings success no nearer.',
+        anchor: 'survey-progress.forecast.table',
+      },
+      {
+        title: 'Digging an identified ruin',
+        body: 'For an identified ruin the row gives the installations expected a cycle and a year, and the expected time to recover those left. A ruin whose builders are not identified shows that its dig waits for identification.',
+        detail: 'Each construction element at a colony on the body rolls once a cycle and recovers at most one installation: its threshold is its morale times its commander\'s Xenoarchaeology bonus times 500 times the cycle\'s years times its units, construction rating and commander\'s Production bonus. A formation with Do not recover on, and a colony with No ruin recovery checked, add nothing. Each recovery may raise morale and the commander\'s bonus, so the pace drifts upward from what is shown. The artifact reserve an exhausted ruin keeps stays hidden.',
+        anchor: 'survey-progress.forecast.table',
+      },
+    ],
+    terms: ['survey-progress', 'commander-bonus', 'estimated-output'],
+  },
+  {
     id: 'survey-progress.xenoarchaeology',
     title: 'Xenoarchaeology research',
     subtitle: 'See the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from an ancient construct.',
@@ -149,4 +169,5 @@ export const SURVEY_PROGRESS_ANCHORS = freezeContent({
   'survey-progress.formations.filters': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
   'survey-progress.formations.table': { component: 'pages/survey-progress.vue', reason: 'Shown when ground formations models load without missing lookup columns.' },
   'survey-progress.xenoarchaeology.table': { component: 'pages/survey-progress.vue', reason: 'Shown when the save holds what the research ledger reads.' },
+  'survey-progress.forecast.table': { component: 'pages/survey-progress.vue', reason: 'Shown once the ruins or the colonies of the research ledger have been read.' },
 })
