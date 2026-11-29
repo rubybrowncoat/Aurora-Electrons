@@ -5,8 +5,8 @@
 
   The played save of scripts/lib/fixtures.js `PLAYED_D2_1` (game 161, race 909; 71 stationary salvos of the race, three systems another race controls) is read as it is and in copies with planted rows, in a folder of its own. Each oracle is a statement of SQL here, never the module.
   - coverage: every charted jump point of the race has the count of its own salvos of a speed-0 design in its system within 1,000 km on each axis, and a salvo 999 km off on both axes covers a planted point while one 1,000 km off does not;
-  - risk-list: the buoys listed are those of the race in a system the race's record names as controlled by another race, that race's standing and valuation of the system permitting; a buoy in the race's own systems, in a system nobody controls or of a moving design is never listed;
-  - risk-conditions: for each status of the controlling race toward the race, with its valuation of the system and a fixed relationship, relations and fire are as the planted rows say (the matrix of the evidence), unknown where the record is lacking;
+  - risk-list: the buoys listed are those of the race in a system the race's own survey names as controlled by another race, each under the race's own name for it with the race's own stance toward it; a buoy in the race's own systems, in a system nobody controls or of a moving design is not listed;
+  - risk-stance: each status of the race toward the controlling race is the stance of its buoys, unknown where the record is lacking, and nothing the controlling race holds of the race (its own view, fixed flag, valuation) changes a row or is read;
   - risk-weight: the salvos' presence is the sum of size times missiles times 2.5 raised to 1,000, a least figure where a missile count is not saved;
   - aether-coverage: each known system is covered, uncovered or without a colony as the stations of the race's colonies say, and the station's cost is its installation row;
   - aether-techs: the two techs are researched, partial with the points put in, or none, from the race's saved research.
@@ -92,46 +92,15 @@ const coverageOracle = (raw) => all(raw, `select p.WarpPointID as id, (select co
 from FCT_JumpPoint p inner join FCT_RaceJumpPointSurvey s on s.GameID = p.GameID and s.WarpPointID = p.WarpPointID and s.RaceID = ${R}
 where p.GameID = ${G} and s.Charted = 1 and p.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${G} and RaceID = ${R})`)
 
-// The buoys the race has in systems another race controls, with that race's standing toward the race, whether the relationship is fixed and its valuation of the system, and the two answers the rules give from them.
-const riskOracle = async (raw) => {
-  const rows = await all(raw, `select m.MissileSalvoID as id, m.SystemID as system, c.ControlRaceID as controller, theirs.ContactStatus as status, theirs.FixedRelationship as fixed, v.SystemValue as value, m.MissileNum as missiles, t.Size as size
+// The buoys the race has in systems another race controls, under the race's own name for that race and with the race's own recorded stance toward it; nothing of the controlling race's own view is read.
+const riskOracle = (raw) => all(raw, `select m.MissileSalvoID as id, m.SystemID as system, c.ControlRaceID as controller, own.AlienRaceName as controlName, own.ContactStatus as stance, m.MissileNum as missiles, t.Size as size
 from FCT_MissileSalvo m
 inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID and t.Speed = 0
 inner join FCT_RaceSysSurvey c on c.GameID = m.GameID and c.RaceID = m.RaceID and c.SystemID = m.SystemID and c.ControlRaceID > 0 and c.ControlRaceID <> m.RaceID
-left join FCT_AlienRace theirs on theirs.GameID = m.GameID and theirs.ViewRaceID = c.ControlRaceID and theirs.AlienRaceID = m.RaceID
-left join FCT_RaceSysSurvey v on v.GameID = m.GameID and v.RaceID = c.ControlRaceID and v.SystemID = m.SystemID
+left join FCT_AlienRace own on own.GameID = m.GameID and own.ViewRaceID = m.RaceID and own.AlienRaceID = c.ControlRaceID
 where m.GameID = ${G} and m.RaceID = ${R} order by m.SystemID, m.MissileSalvoID`)
 
-  return rows.map((row) => {
-    const known = row.status !== null
-    const valued = row.value !== null
-    let relations = 'unknown'
-    let fire = 'unknown'
-
-    if (known && row.status >= 3) {
-      relations = 'no'
-      fire = 'no'
-    } else if (row.fixed === 1) {
-      relations = 'no'
-    }
-
-    if (known && row.status === 0) {
-      fire = 'yes'
-    } else if (known && row.status === 2) {
-      fire = 'no'
-    } else if (known && row.status === 1 && valued) {
-      fire = row.value >= 3 ? 'conditional' : 'no'
-    }
-
-    if (relations === 'unknown' && known && valued) {
-      relations = row.value >= 3 && !(row.status === 2 && row.value < 4) ? 'yes' : 'no'
-    }
-
-    return { ...row, relations, fire }
-  }).filter((row) => row.relations !== 'no' || row.fire !== 'no')
-}
-
-const riskSummary = (rows) => rows.map((row) => [row.MissileSalvoID === undefined ? row.id : row.MissileSalvoID, row.relations, row.fire])
+const riskSummary = (rows) => rows.map((row) => [row.MissileSalvoID === undefined ? row.id : row.MissileSalvoID, row.stance === undefined ? null : row.stance])
 
 // ---------- the checks ----------
 
@@ -144,10 +113,10 @@ const moduleRows = async (modules, raw) => {
   return risk.buoyRiskRows(await risk.loadBuoyRisk(adapter(raw), { GameID: G, RaceID: R }))
 }
 
-// The statements that set the standing, the fixed flag and the valuation of the controlling race (916) of the three systems.
-const setting = ({ status, fixed, value, control }) => [
-  `update FCT_AlienRace set ContactStatus = ${status === null ? 'NULL' : status}, FixedRelationship = ${fixed} where GameID = ${G} and ViewRaceID = 916 and AlienRaceID = ${R}`,
-  `update FCT_RaceSysSurvey set SystemValue = ${value === null ? 'NULL' : value} where GameID = ${G} and RaceID = 916 and SystemID in (27762, 27954, 27757)`,
+// The statements that set the race's own stance toward the controlling race (916) of the three systems (null removes the record), what 916 itself holds of the race (its own view and valuations, which the race does not know) and who controls the systems.
+const setting = ({ status, theirs, control }) => [
+  status === null ? `delete from FCT_AlienRace where GameID = ${G} and ViewRaceID = ${R} and AlienRaceID = 916` : status === undefined ? 'select 1' : `update FCT_AlienRace set ContactStatus = ${status} where GameID = ${G} and ViewRaceID = ${R} and AlienRaceID = 916`,
+  ...(theirs ? [`update FCT_AlienRace set ContactStatus = ${theirs.status}, FixedRelationship = ${theirs.fixed} where GameID = ${G} and ViewRaceID = 916 and AlienRaceID = ${R}`, `update FCT_RaceSysSurvey set SystemValue = ${theirs.value} where GameID = ${G} and RaceID = 916 and SystemID in (27762, 27954, 27757)`] : []),
   ...(control === undefined ? [] : [`update FCT_RaceSysSurvey set ControlRaceID = ${control} where GameID = ${G} and RaceID = ${R} and SystemID in (27762, 27954, 27757)`]),
 ]
 
@@ -212,73 +181,54 @@ check('risk-list', async (modules) => {
 
     assert.ok(truth.length >= 3, 'the save holds three buoys of the race in systems another race controls')
     assert.deepEqual(rows.map((row) => [row.MissileSalvoID, row.SystemID, row.controlRaceID]), truth.map((row) => [row.id, row.system, row.controller]), 'the listed buoys are the SQL ones, with their system and controlling race')
-    assert.deepEqual(riskSummary(rows), riskSummary(truth), 'each with the answers the rules give')
+    assert.deepEqual(riskSummary(rows), riskSummary(truth), 'each with the race\'s own stance toward the controlling race')
+    assert.deepEqual(rows.map((row) => row.controlName), truth.map((row) => row.controlName || 'An unknown race'), 'under the race\'s own name for it')
     assert.ok(rows.every((row) => row.controlName && row.systemName), 'each names its system and the controlling race')
   } finally {
     real.close()
   }
 
-  const own = await planted(setting({ status: 1, fixed: 0, value: 4, control: R }))
-  const free = await planted(setting({ status: 1, fixed: 0, value: 4, control: 0 }))
-  const moving = await planted([...setting({ status: 1, fixed: 0, value: 4 }), 'update FCT_MissileType set Speed = 5 where Speed = 0'])
+  const own = await planted(setting({ status: 1, control: R }))
+  const free = await planted(setting({ status: 1, control: 0 }))
+  const moving = await planted([...setting({ status: 1 }), 'update FCT_MissileType set Speed = 5 where Speed = 0'])
 
   assert.deepEqual((await moduleRows(modules, own)).map((row) => row.MissileSalvoID), [], 'a buoy in the race\'s own system is not listed')
   assert.deepEqual((await moduleRows(modules, free)).map((row) => row.MissileSalvoID), [], 'nor one in a system nobody controls')
   assert.deepEqual((await moduleRows(modules, moving)).map((row) => row.MissileSalvoID), [], 'nor a salvo of a moving design')
 })
 
-// [name, planted standing, fixed flag and valuation, relations, fire] for the three buoys of the three systems: the matrix of the evidence.
-const MATRIX = [
-  ['Hostile, valued Medium', { status: 0, fixed: 0, value: 3 }, 'yes', 'yes'],
-  ['Hostile, valued Low', { status: 0, fixed: 0, value: 2 }, 'no', 'yes'],
-  ['Hostile, fixed', { status: 0, fixed: 1, value: 4 }, 'no', 'yes'],
-  ['Neutral, valued Medium', { status: 1, fixed: 0, value: 3 }, 'yes', 'conditional'],
-  ['Neutral, valued Low', { status: 1, fixed: 0, value: 2 }, 'no', 'no'],
-  ['Neutral, valued Extreme', { status: 1, fixed: 0, value: 5 }, 'yes', 'conditional'],
-  ['Neutral, fixed', { status: 1, fixed: 1, value: 4 }, 'no', 'conditional'],
-  ['Friendly, valued Medium', { status: 2, fixed: 0, value: 3 }, 'no', 'no'],
-  ['Friendly, valued High', { status: 2, fixed: 0, value: 4 }, 'yes', 'no'],
-  ['Allied, valued High', { status: 3, fixed: 0, value: 4 }, 'no', 'no'],
-  ['Civilian, valued High', { status: 4, fixed: 0, value: 4 }, 'no', 'no'],
-  ['None, valued High', { status: 5, fixed: 0, value: 4 }, 'no', 'no'],
-  ['Combat, valued High', { status: 6, fixed: 0, value: 4 }, 'no', 'no'],
-  ['Neutral, valuation not saved', { status: 1, fixed: 0, value: null }, 'unknown', 'unknown'],
-  ['Hostile, valuation not saved', { status: 0, fixed: 0, value: null }, 'unknown', 'yes'],
-  ['Friendly, valuation not saved', { status: 2, fixed: 0, value: null }, 'unknown', 'no'],
-  ['standing not saved, valued High', { status: null, fixed: 0, value: 4 }, 'unknown', 'unknown'],
-  ['standing not saved, fixed', { status: null, fixed: 1, value: 4 }, 'no', 'unknown'],
-]
-
-check('risk-conditions', async (modules) => {
+check('risk-stance', async (modules) => {
   const wrong = []
+  const blind = JSON.stringify(riskSummary(await moduleRows(modules, await planted(setting({ status: 1 })))))
 
-  for (const [name, state, relations, fire] of MATRIX) {
-    const raw = await planted(setting(state))
-    const rows = await moduleRows(modules, raw)
-    const truth = await riskOracle(raw)
-    const listed = relations !== 'no' || fire !== 'no'
-    const got = [...new Set(rows.map((row) => `${row.relations}/${row.fire}`))]
+  for (const status of [0, 1, 2, 3, 4, 5, 6]) {
+    const rows = await moduleRows(modules, await planted(setting({ status })))
+    const got = [...new Set(rows.map((row) => row.stance))]
 
-    if (JSON.stringify(riskSummary(rows)) !== JSON.stringify(riskSummary(truth)) || (listed && (rows.length !== 3 || got.length !== 1 || got[0] !== `${relations}/${fire}`)) || (!listed && rows.length !== 0)) {
-      wrong.push([name, got, rows.length, `${relations}/${fire}`])
+    if (rows.length !== 3 || got.length !== 1 || got[0] !== status) {
+      wrong.push([status, got, rows.length])
     }
   }
 
-  const missing = await planted(['delete from FCT_AlienRace where GameID = ' + G + ' and ViewRaceID = ' + R + ' and AlienRaceID = 916'])
-  const rows = await moduleRows(modules, missing)
-  const theirs = await planted(['delete from FCT_AlienRace where GameID = ' + G + ' and ViewRaceID = 916 and AlienRaceID = ' + R])
-  const unrecorded = await moduleRows(modules, theirs)
+  // The controlling race's own view of the race and its valuations are not the race's to know: whatever they hold, the rows do not change.
+  const held = await moduleRows(modules, await planted(setting({ status: 1, theirs: { status: 0, fixed: 1, value: 5 } })))
+  const emptied = await moduleRows(modules, await planted(setting({ status: 1, theirs: { status: 4, fixed: 0, value: 0 } })))
+  const missing = await moduleRows(modules, await planted(setting({ status: null })))
+  const unrecorded = await planted([...setting({ status: 1 }), 'delete from FCT_AlienRace where GameID = ' + G + ' and ViewRaceID = 916 and AlienRaceID = ' + R])
 
-  assert.deepEqual(wrong.slice(0, 3), [], 'each standing, fixed flag and valuation has the answers of the matrix and is listed only while one is not no')
-  assert.deepEqual([...new Set(rows.map((row) => `${row.relations}/${row.fire}`))], ['unknown/unknown'], 'a controlling race with no record of the race leaves both unknown, and the buoys listed')
-  assert.equal(rows.length, 3)
-  assert.deepEqual([...new Set(rows.map((row) => row.controlName))], ['An unknown race'], 'a controlling race the race has no record of is named unknown')
-  assert.deepEqual([...new Set(unrecorded.map((row) => `${row.relations}/${row.fire}`))], ['unknown/unknown'], 'and so is one whose record of the race is missing')
+  assert.deepEqual(wrong.slice(0, 3), [], 'each status of the race toward the controlling race is the stance of every buoy there')
+  assert.equal(JSON.stringify(riskSummary(held)), blind, 'what the controlling race holds of the race (its status, fixed flag and valuation) does not change a row')
+  assert.equal(JSON.stringify(riskSummary(emptied)), blind, 'whatever its values are')
+  assert.equal(JSON.stringify(riskSummary(await moduleRows(modules, unrecorded))), blind, 'and a missing record of the race in it changes nothing')
+  assert.equal(missing.length, 3, 'a race with no record of the controlling race still lists the buoys')
+  assert.deepEqual([...new Set(missing.map((row) => row.stance))], [null], 'with the stance unknown, never a status')
+  assert.deepEqual([...new Set(missing.map((row) => row.controlName))], ['An unknown race'], 'and the controlling race named unknown')
+  assert.ok(missing.every((row) => row.result && row.result.status !== undefined), 'and no verdict: each row carries the rule as unavailable')
 })
 
 check('risk-weight', async (modules) => {
   const real = await open(SAVE)
-  const sized = await planted([...setting({ status: 1, fixed: 0, value: 4 }), 'update FCT_MissileType set Size = 500 where Speed = 0', 'update FCT_MissileSalvo set MissileNum = 4 where RaceID = ' + R + ' and SystemID = 27762', 'update FCT_MissileSalvo set MissileNum = 1 where RaceID = ' + R + ' and SystemID = 27954'])
+  const sized = await planted([...setting({ status: 1 }), 'update FCT_MissileType set Size = 500 where Speed = 0', 'update FCT_MissileSalvo set MissileNum = 4 where RaceID = ' + R + ' and SystemID = 27762', 'update FCT_MissileSalvo set MissileNum = 1 where RaceID = ' + R + ' and SystemID = 27954'])
 
   try {
     const bare = await moduleRows(modules, real)
@@ -384,14 +334,10 @@ const FAULTS = [
   ['a buoy covers a point within a kilometre only', 'jump-infrastructure', 'export const BUOY_KM = 1000', 'export const BUOY_KM = 1', ['coverage-edges']],
   ['a moving design covers a point', 'jump-infrastructure', '(salvo) => salvo.TypeSpeed === 0 || !Number.isFinite(salvo.TypeSpeed))', '() => true)', ['coverage-edges']],
   ['the salvos of every race are read for the coverage', 'jump-infrastructure', 'where FCT_MissileSalvo.GameID = ${GameID} and FCT_MissileSalvo.RaceID = ${RaceID} and (FCT_MissileSalvo.MissileSpeed = 0 or FCT_MissileType.Speed = 0)`),\n    database.query(`select FCT_Race', 'where FCT_MissileSalvo.GameID = ${GameID} and (FCT_MissileSalvo.MissileSpeed = 0 or FCT_MissileType.Speed = 0)`),\n    database.query(`select FCT_Race', ['coverage-edges']],
-  ['an ally\'s territory lists the buoy', 'buoy-risk', 'if (known && status >= CONTACT.allied) {', 'if (false) {', ['risk-conditions']],
-  ['a fixed relationship still counts the presence', 'buoy-risk', '} else if (fixed === 1 || fixed === true) {', '} else if (false) {', ['risk-conditions']],
-  ['a friendly race counts the presence below High', 'buoy-risk', '!(status === CONTACT.friendly && value < VALUE.high)', 'true', ['risk-conditions']],
-  ['a hostile race does not fire', 'buoy-risk', 'fire = CONDITION.YES', 'fire = CONDITION.NO', ['risk-list', 'risk-conditions']],
-  ['a neutral race fires below Medium', 'buoy-risk', 'fire = value >= VALUE.medium ? CONDITION.CONDITIONAL : CONDITION.NO', 'fire = CONDITION.CONDITIONAL', ['risk-conditions']],
-  ['an unsaved valuation is none', 'buoy-risk', 'let relations = CONDITION.UNKNOWN\n  let fire = CONDITION.UNKNOWN', 'let relations = CONDITION.NO\n  let fire = CONDITION.NO', ['risk-conditions']],
+  ['the controlling race\'s own view is read for the stance', 'buoy-risk', 'where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID}`', 'where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID <> ${RaceID}`', ['risk-list', 'risk-stance']],
+  ['a missing record is a stance of none', 'buoy-risk', 'stance: record && isNumber(record.ContactStatus) ? record.ContactStatus : null', 'stance: record && isNumber(record.ContactStatus) ? record.ContactStatus : 5', ['risk-stance']],
+  ['a stance is the other way round', 'buoy-risk', 'stance: record && isNumber', 'stance: !record && isNumber', ['risk-stance', 'risk-list']],
   ['the race\'s own systems are listed', 'buoy-risk', 'and FCT_RaceSysSurvey.ControlRaceID <> ${RaceID}`)', '`)', ['risk-list']],
-  ['a record that is missing counts as none', 'buoy-risk', 'const record = records.get(system.ControlRaceID) || {}', 'const record = records.get(system.ControlRaceID) || { ContactStatus: 3 }', ['risk-conditions']],
   ['the presence has no floor', 'buoy-risk', 'value: Math.max(sum, PRESENCE_FLOOR)', 'value: sum', ['risk-weight']],
   ['the presence ignores the missile count', 'buoy-risk', 'salvo.TypeSize * salvo.MissileNum * PRESENCE_PER_SIZE', 'salvo.TypeSize * PRESENCE_PER_SIZE', ['risk-weight']],
   ['a station covers by its installation count only', 'aether-monitoring', 'kept.monitoring += colony.Monitoring || 0', 'kept.monitoring += 1', ['aether-coverage']],

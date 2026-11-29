@@ -4,7 +4,7 @@
   node scripts/check-lagrange-buoys.js [--no-mutations]
 
   - lagrange-buoys: the Buoy column of /lagrange names, for each charted jump point, buoy where SQL counts a covering salvo and none where it counts none, never unknown, and the two never share their words;
-  - lagrange-risk: the Buoys in other races' territory panel lists the buoys SQL lists, each with its system and controlling race and the classes of relations and fire of the module, and is not drawn where there are none;
+  - lagrange-risk: the Buoys in other races' territory panel lists the buoys SQL lists, each with its system, the controlling race under the race's own name, the race's own stance toward it and the fire condition as the rule's words, and no verdict, and is not drawn where there are none;
   - lagrange-aether: the Aether Gate monitoring panel gives each known system the class SQL gives, the counts of the classes, the cost of the station and the state of the two techs;
   - map-mark: Show on the Galaxy Map marks the systems SQL says hold a covered charted point, while the race's option for the marker is on; with the option off none is marked and the map says so;
   - map-point: the selected jump point of the side panel says covered, not covered or unknown as SQL does.
@@ -58,12 +58,13 @@ const copyWith = async (statements) => {
   return file
 }
 
-// The station of the race in a colony of system 27445, the first tech researched and the second held by a project, and the buoys' controlling race standing Neutral toward the race with the system valued High.
+// The station of the race in a colony of system 27445, the first tech researched and the second held by a project, the race's own stance toward the controlling race Friendly, and that race's own view of the race Hostile with the system valued High (which the page must not show).
 const PLANTED = [
   `insert into FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID, Amount) values (${G}, 52443, 54, 2)`,
   `insert into FCT_RaceTech (GameID, TechID, RaceID, Obsolete) values (${G}, 19, ${R}, 0)`,
   `insert into FCT_ResearchProject (GameID, TechID, RaceID, PopulationID, Facilities, ResSpecID, ResearchPointsRequired, Pause, AssignNew) values (${G}, 20, ${R}, 52443, 1, 1, 20000, 0, 0)`,
-  `update FCT_AlienRace set ContactStatus = 1 where GameID = ${G} and ViewRaceID = 916 and AlienRaceID = ${R}`,
+  `update FCT_AlienRace set ContactStatus = 2 where GameID = ${G} and ViewRaceID = ${R} and AlienRaceID = 916`,
+  `update FCT_AlienRace set ContactStatus = 0 where GameID = ${G} and ViewRaceID = 916 and AlienRaceID = ${R}`,
   `update FCT_RaceSysSurvey set SystemValue = 4 where GameID = ${G} and RaceID = 916 and SystemID in (27762, 27954, 27757)`,
 ]
 
@@ -74,7 +75,7 @@ const truthOf = async (file) => {
     const points = await all(raw, `select p.WarpPointID as id, p.SystemID as system, (select count(distinct m.MissileSalvoID) from FCT_MissileSalvo m inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID where m.GameID = ${G} and m.RaceID = ${R} and t.Speed = 0 and m.SystemID = p.SystemID and abs(m.Xcor - p.Xcor) < 1000 and abs(m.Ycor - p.Ycor) < 1000) as buoys
 from FCT_JumpPoint p inner join FCT_RaceJumpPointSurvey s on s.GameID = p.GameID and s.WarpPointID = p.WarpPointID and s.RaceID = ${R}
 where p.GameID = ${G} and s.Charted = 1 and p.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${G} and RaceID = ${R})`)
-    const risks = await all(raw, `select m.MissileSalvoID as id, m.SystemID as system, r.Name as systemName, c.ControlRaceID as controller, a.AlienRaceName as controlName
+    const risks = await all(raw, `select m.MissileSalvoID as id, m.SystemID as system, r.Name as systemName, c.ControlRaceID as controller, a.AlienRaceName as controlName, a.ContactStatus as stance
 from FCT_MissileSalvo m
 inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID and t.Speed = 0
 inner join FCT_RaceSysSurvey c on c.GameID = m.GameID and c.RaceID = m.RaceID and c.SystemID = m.SystemID and c.ControlRaceID > 0 and c.ControlRaceID <> m.RaceID
@@ -138,9 +139,9 @@ const readLagrange = (page) => page.evaluate(() => {
 
   return {
     buoys: cells('[data-jump-infrastructure] [data-jump-cell="buoys"]', 'data-jump'),
-    risk: ['name', 'system', 'controller', 'relations', 'fire'].map((cell) => [cell, cells(`[data-buoy-risk] [data-risk-cell="${cell}"]`, 'data-risk')]),
+    risk: ['name', 'system', 'controller', 'stance', 'fire'].map((cell) => [cell, cells(`[data-buoy-risk] [data-risk-cell="${cell}"]`, 'data-risk')]),
     riskPanel: Boolean(document.querySelector('[data-buoy-risk]')),
-    riskRows: (view.riskRows || []).map((row) => ({ id: row.MissileSalvoID, relations: row.relations, fire: row.fire })),
+    riskRows: (view.riskRows || []).map((row) => ({ id: row.MissileSalvoID, stance: row.stance })),
     aether: ['name', 'coverage'].map((cell) => [cell, cells(`[data-aether-table] [data-aether-cell="${cell}"]`, 'data-system')]),
     counts: [...document.querySelectorAll('[data-aether-count]')].map((element) => [element.getAttribute('data-aether-count'), text(element)]),
     cost: text(document.querySelector('[data-aether-cost]')),
@@ -178,12 +179,14 @@ const lagrangeSpec = (truth) => ({
     check('lagrange-buoys: each charted point is buoy or none as SQL counts, two words that differ, never unknown', seen.buoys.length === truth.points.length && covered.size > 0 && none.size > 0 && yes.length === 1 && no.length === 1 && yes[0] !== no[0] && !/unknown/i.test(`${yes[0]} ${no[0]}`))
 
     const byId = (cell) => Object.fromEntries(cell.map((entry) => [entry.id, entry.text]))
-    const [name, system, controller, relations, fire] = seen.risk.map(([, cells]) => byId(cells))
+    const [name, system, controller, stance, fire] = seen.risk.map(([, cells]) => byId(cells))
     const want = Object.fromEntries(truth.risks.map((row) => [row.id, row]))
     const ids = Object.keys(want).map(String).sort()
     const classes = (cells) => [...new Set(Object.values(cells))]
 
-    check('lagrange-risk: the panel lists the buoys SQL lists, each with its system and controlling race, and the classes the module gives', seen.riskPanel && same(Object.keys(name).sort(), ids) && ids.every((id) => system[id] === want[id].systemName && controller[id] === want[id].controlName) && same(seen.riskRows.map((row) => String(row.id)).sort(), ids) && seen.riskRows.every((row) => row.relations === 'yes' && row.fire === 'conditional') && classes(relations).length === 1 && classes(fire).length === 1 && classes(relations)[0] !== classes(fire)[0])
+    const stances = Object.fromEntries(Object.entries(stance).map(([id, text]) => [id, text]))
+
+    check('lagrange-risk: the panel lists the buoys SQL lists, each with its system, the controlling race under the race\'s own name, the race\'s own stance toward it and one condition for the fire, never a verdict', seen.riskPanel && same(Object.keys(name).sort(), ids) && ids.every((id) => system[id] === want[id].systemName && controller[id] === want[id].controlName && stances[id] === 'Friendly') && same(seen.riskRows.map((row) => String(row.id)).sort(), ids) && seen.riskRows.every((row) => row.stance === 2) && classes(fire).length === 1 && classes(fire)[0] !== classes(stance)[0])
 
     const coverage = Object.fromEntries(seen.aether[1][1].map((entry) => [entry.id, entry.coverage]))
     const counts = Object.fromEntries(seen.counts.map(([key, text]) => [key, numbers(text)[0]]))
@@ -243,7 +246,7 @@ const FAULTS = [
   ['the buoy column says buoy for every point', PAGE, swap('(value > 0 ? BUOY_TEXT : NO_BUOY_TEXT)', 'BUOY_TEXT'), ['lagrange-buoys']],
   ['the risk panel is not drawn', PAGE, swap('v-if="riskRows.length" class="panel" data-buoy-risk', 'v-if="false" class="panel" data-buoy-risk'), ['lagrange-risk']],
   ['the controlling race column draws the system', PAGE, swap('data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.controlName }}', 'data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.systemName }}'), ['lagrange-risk']],
-  ['the relations column draws the fire', PAGE, swap('data-risk-cell="relations" :data-risk="item.MissileSalvoID">{{ item.relationsText }}', 'data-risk-cell="relations" :data-risk="item.MissileSalvoID">{{ item.fireText }}'), ['lagrange-risk']],
+  ['the stance column draws the fire', PAGE, swap('data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.stanceText }}', 'data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.fireText }}'), ['lagrange-risk']],
   ['every system is drawn covered', PAGE, swap(':data-coverage="item.coverage"', ':data-coverage="\'covered\'"'), ['lagrange-aether']],
   ['the station cost leaves out the minerals', PAGE, swap('...station.minerals.map((part) => `${this.count(part.amount)} ${part.mineral}`)', ''), ['lagrange-aether-station']],
   ['every tech is drawn none', PAGE, swap(':data-state="tech.state"', ':data-state="\'none\'"'), ['lagrange-aether-techs']],

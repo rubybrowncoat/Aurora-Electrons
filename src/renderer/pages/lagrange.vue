@@ -157,7 +157,7 @@
               </div>
             </template>
             <template #[`item.controlName`]="{ item }"><span class="text-no-wrap" data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.controlName }}</span></template>
-            <template #[`item.relationsText`]="{ item }"><span class="text-no-wrap" data-risk-cell="relations" :data-risk="item.MissileSalvoID">{{ item.relationsText }}</span></template>
+            <template #[`item.stanceText`]="{ item }"><span class="text-no-wrap" data-risk-cell="stance" :data-risk="item.MissileSalvoID">{{ item.stanceText }}</span></template>
             <template #[`item.fireText`]="{ item }"><span class="text-no-wrap" data-risk-cell="fire" :data-risk="item.MissileSalvoID">{{ item.fireText }}<provenance-mark rule="buoyRisk.fire" /></span></template>
             <template #[`item.presenceSort`]="{ item }"><span class="text-no-wrap" data-risk-cell="presence" :data-risk="item.MissileSalvoID">{{ item.presenceText }}</span></template>
           </v-data-table>
@@ -225,10 +225,11 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { COVERAGE, coverageCounts, coverageRows, loadAetherMonitoring, stationOf, TECH_STATE, techRows } from '../utilities/aether-monitoring'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
-import { buoyRiskRows, CONDITION, loadBuoyRisk } from '../utilities/buoy-risk'
+import { buoyRiskRows, loadBuoyRisk } from '../utilities/buoy-risk'
 import { crewFraction } from '../utilities/crew'
 import { linkTo, place, queryId } from '../utilities/deep-links'
 import { LAGRANGE_TOPICS } from '../utilities/guide/lagrange'
+import { contactStatus } from '../utilities/intelligence'
 import { jumpLinks, loadJumpPoints } from '../utilities/jump-graph'
 import { arrivalOf, BUOY_TEXT, DETECTED_ZERO_TEXT, FAR_SIDE_TEXT, GATE_TEXT, infrastructureRows as readInfrastructure, loadJumpBuilders, loadJumpInfrastructure, NO_BUOY_TEXT, STABILISATION_TEXT, UNKNOWN_TEXT } from '../utilities/jump-infrastructure'
 import { bestStabilisation, stabilisationDays, stabilisationMultiplier, timeLeft } from '../utilities/lagrange'
@@ -257,8 +258,7 @@ const STABILISE_ACTION = 217
 const PRODUCTION_BONUS = 5
 const STATE_TEXTS = { damaged: 'Module damaged', 'no-crew': 'No crew', bonus: 'Bonus too high', unknown: 'Crew unknown' }
 const NO_ORDER_TEXT = 'No stabilisation order'
-const RELATIONS_TEXT = { [CONDITION.YES]: 'Counts', [CONDITION.CONDITIONAL]: 'Counts', [CONDITION.NO]: 'Does not count', [CONDITION.UNKNOWN]: UNKNOWN_TEXT }
-const FIRE_TEXT = { [CONDITION.YES]: 'As an enemy', [CONDITION.CONDITIONAL]: 'Conditional', [CONDITION.NO]: 'No', [CONDITION.UNKNOWN]: UNKNOWN_TEXT }
+const FIRE_TEXT = 'Conditional'
 const COVERAGE_TEXT = { [COVERAGE.COVERED]: 'Covered', [COVERAGE.UNCOVERED]: 'Uncovered', [COVERAGE.NO_COLONY]: 'No colony' }
 const TECH_STATE_TEXT = { [TECH_STATE.RESEARCHED]: 'Researched', [TECH_STATE.NONE]: 'None' }
 const placeKey = (place) => (Number.isFinite(place) ? place : Infinity)
@@ -647,12 +647,12 @@ export default {
       return this.infrastructureRows.filter((row) => !this.selectedSystemId || row.SystemID === this.selectedSystemId)
     },
 
-    // The race's buoys in systems another race controls that it can act against, with the words of the table (utilities/buoy-risk.js).
+    // The race's buoys in systems another race controls, with the words of the table (utilities/buoy-risk.js).
     riskRows() {
       return buoyRiskRows(this.buoyRisk).map((row) => ({
         ...row,
-        relationsText: RELATIONS_TEXT[row.relations],
-        fireText: FIRE_TEXT[row.fire],
+        stanceText: contactStatus(row.stance).label,
+        fireText: FIRE_TEXT,
         presenceSort: row.presence.value,
         presenceText: `${row.presence.atLeast ? 'At least ' : ''}${this.count(row.presence.value)} t`,
       }))
@@ -663,7 +663,7 @@ export default {
         { text: 'Buoy', value: 'name' },
         { text: 'System', value: 'systemName' },
         { text: 'Controlled by', value: 'controlName' },
-        { text: 'Relations', value: 'relationsText' },
+        { text: 'Stance', value: 'stanceText' },
         { text: 'Fire', value: 'fireText' },
         { text: 'Presence', value: 'presenceSort', align: 'end' },
       ]
@@ -912,7 +912,7 @@ export default {
       }),
       default: null,
     },
-    // The race's buoys in systems another race controls, that race's record of the race and its valuation of those systems (`loadBuoyRisk`).
+    // The race's buoys in systems another race controls, the race's own stance toward each controlling race (`loadBuoyRisk`).
     buoyRisk: {
       get: tracked('buoyRisk', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

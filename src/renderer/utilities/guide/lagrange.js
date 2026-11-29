@@ -71,12 +71,12 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
   {
     id: 'lagrange.buoys',
     title: 'Buoys in other races\' territory',
-    subtitle: 'List the race\'s buoys in systems another race controls and what that race can do to them.',
+    subtitle: 'List the race\'s buoys in systems another race controls and when that race fires on them.',
     cards: [
       {
-        title: 'Relations and fire',
-        body: 'Each row is one of the race\'s buoys in a system another race controls, with that race\'s standing toward the race. [[ui:Relations]] says whether the buoy counts as territorial presence that costs the race standing with the controlling race, and [[ui:Fire]] whether that race fires on it. [[ui:Presence]] is the salvos\' share of that presence, with a floor of 1,000 t that applies to any positive total.',
-        detail: 'Presence counts unless the controlling race is Allied or beyond, Friendly in a system it values below High, or fixed in its relationship, and only in a system it values at Medium or higher. Fire needs a Neutral race that values the system at Medium or higher and has a hostile contact there at that moment, which the save does not show, so it reads Conditional; a Hostile race treats the buoy as an enemy\'s. Treaties are not read by either rule. A colony of the race in the same system can also exempt it, which is not shown. Unknown is never none: a missing record of the controlling race leaves both unknown.',
+        title: 'Stance and fire',
+        body: 'Each row is one of the race\'s buoys in a system another race controls, under the race\'s own name for that race. [[ui:Stance]] is the race\'s own recorded stance toward the controlling race, Unknown where it has no record. [[ui:Fire]] states the condition under which that race fires, never a verdict. [[ui:Presence]] is the salvos\' share of territorial presence, with a floor of 1,000 t that applies to any positive total.',
+        detail: 'The controlling race fires on a buoy when it regards the race as neutral, values the system at Medium or higher and has a hostile contact there at that moment; it treats the buoy as an enemy\'s when it regards the race as hostile, and Allied or Friendly races do not fire. The same race counts the salvos as presence that costs the race standing, in a system it values at Medium or higher, unless it is allied with the race or friendly in a system valued below High, or the relationship is fixed; a colony of the race in the system can also exempt it. What that race thinks of the race and how it values the system are its own and not in the race\'s save, so the outcome is not known from here and every row reads Conditional. Treaties are not read.',
         anchor: 'lagrange.buoys.table',
       },
     ],
