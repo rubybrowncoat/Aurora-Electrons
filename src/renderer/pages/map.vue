@@ -2638,10 +2638,21 @@ export default {
       // The side panel opening narrows the map; cytoscape only notices the window resizing. A map the user hasn't moved is fitted again, so a larger window isn't left with it in a corner.
       this.resizeObserver = new ResizeObserver(() => {
         this.sizeBorders()
+
+        // A view the user or a link has placed keeps its middle through the resize: the stage settles its size after the map opens and when the side panel opens, and a pan kept as it was would carry a centred system off the middle.
+        const zoom = graph.zoom()
+        const pan = graph.pan()
+        const middle = { x: (graph.width() / 2 - pan.x) / zoom, y: (graph.height() / 2 - pan.y) / zoom }
+
         graph.resize()
 
-        if (this.fitted && !this.busy) {
+        if (this.centring) {
+          graph.stop()
+          this.centreOn(this.centring.node, this.centring.zoom)
+        } else if (this.fitted && !this.busy) {
           graph.fit(undefined, 40)
+        } else if (!this.fitted) {
+          graph.pan({ x: graph.width() / 2 - middle.x * zoom, y: graph.height() / 2 - middle.y * zoom })
         }
 
         this.paintBorders()
@@ -3135,7 +3146,15 @@ export default {
       node.select()
       this.selectedIds = [node.id()]
       this.fitted = false
-      this.graph.animate({ center: { eles: node }, zoom: Math.max(this.graph.zoom(), 1) }, { duration: 400 })
+      this.centreOn(node, Math.max(this.graph.zoom(), 1))
+    },
+
+    // Animates the view to `zoom` with `node` at the middle of the map. The pan is worked out for the target zoom, as an animation given a centre and a zoom together ends off the middle wherever the zoom changes; a resize while it runs starts it again for the new size.
+    centreOn(node, zoom) {
+      const position = node.position()
+
+      this.centring = { node, zoom }
+      this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, { duration: 400, complete: () => { this.centring = null } })
     },
 
     // The map shows the system the link names, or none, and selects the jump point it names in that system.
@@ -3168,7 +3187,7 @@ export default {
 
       if (node && node.nonempty()) {
         this.fitted = false
-        this.graph.animate({ center: { eles: node }, zoom: 1 }, { duration: 400 })
+        this.centreOn(node, 1)
       }
     },
 
@@ -3860,7 +3879,8 @@ export default {
   }
 
   .map-body {
-    flex: 1 1 auto;
+    // Sized by the room the page leaves, not by its content: a long side panel scrolls inside it rather than stretching the map past the window.
+    flex: 1 1 0;
     min-height: 360px;
     display: flex;
     border-top: 1px solid var(--ae-border);
