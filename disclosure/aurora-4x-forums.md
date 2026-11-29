@@ -39,7 +39,7 @@ Steve owns the forum and pays for it, and he decides who posts there. This page 
 | 25 November, after about 16:00 | My account is deleted, along with all of my posts. |
 | 28 November | I release Aurora Electrons 3.3.0 and [announce it on r/aurora](#record-reddit). |
 | 29 November, 14:08 | The post is removed, with a moderation message citing harassment and “long diatribes on GitHub”. |
-| 29 November | I ask the moderators to restore it. |
+| 29 November, 14:20 | I ask the moderators to restore it. |
 | 29 November, 17:11 | [The moderators reply](#record-reddit) that this page is harassment, and that the tool has been removed because of my conduct and because it writes to the database. |
 | 29 November, 17:31 | [I ask](#record-reddit) that a moderator who isn't involved review the removal, and where the tool stands. No answer so far. |
 
@@ -175,7 +175,7 @@ The post was removed on 29 November at 14:08, with this message:
 
 The message comes from the moderators' shared account, so it does not show which moderator removed the post. The subreddit's moderator list, as shown on 29 November, includes an account flaired “AuroraSteve” (u/SteveRT4077).
 
-I wrote to the moderators that there is no harassment and no diatribe, and asked them to restore the post. They replied at 17:11:
+At 14:20 I wrote to the moderators that there is no harassment and no diatribe, and asked them to restore the post. They replied at 17:11:
 
 > **r/aurora moderators**
 >
@@ -473,7 +473,7 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 
 > r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation.
 
-**My message to the moderators, 29 November 2026**
+**My message to the moderators, 29 November 2026, 14:20**
 
 > The post was removed with this message: "r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation."
 >
