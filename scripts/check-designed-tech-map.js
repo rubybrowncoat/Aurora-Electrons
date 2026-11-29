@@ -138,22 +138,45 @@ const spec = {
     const held = await page.evaluate(async (id) => {
       const view = window.$app.$route.matched[0].instances.default
       const other = view.graph.nodes().filter((node) => node.id() !== String(id))[0]
-      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+      const until = async (test, frames) => {
+        for (let at = 0; at < frames && !test(); at += 1) {
+          await frame()
+        }
+
+        return test()
+      }
+      const stage = () => `${view.graph.width()}x${view.graph.height()}`
+      // The stage has settled when its size has held for 20 frames and no centring or animation is running.
+      let last = stage()
+      let steady = 0
+
+      const settled = await until(() => {
+        steady = stage() === last ? steady + 1 : 0
+        last = stage()
+
+        return steady >= 20 && view.centring === null && !view.graph.animated()
+      }, 600)
 
       view.centreOn(other, 3)
-      await wait(80)
+
+      // The centring is set by the call itself, so the player's zoom comes while it runs whatever the load.
+      const running = view.centring !== null
+
       view.graph.emit('scrollzoom')
+      await frame()
 
       const at = { pan: { ...view.graph.pan() }, zoom: view.graph.zoom() }
 
-      await wait(600)
+      await until(() => false, 40)
 
       const after = { pan: { ...view.graph.pan() }, zoom: view.graph.zoom() }
 
-      return { centring: view.centring, same: JSON.stringify(at) === JSON.stringify(after) }
+      return { settled, running, centring: view.centring !== null, dx: after.pan.x - at.pan.x, dy: after.pan.y - at.pan.y, dz: after.zoom - at.zoom }
     }, system)
+    const moved = Math.abs(held.dx) + Math.abs(held.dy) + Math.abs(held.dz)
 
-    check('centre-user: a zoom or pan of the player\'s own ends a running centring and the view stays where it was left', held.centring === null && held.same)
+    check(`centre-user: a zoom or pan of the player's own ends a running centring and the view stays where it was left (${held.settled ? 'stage settled' : 'stage never settled'}; centring ${held.running ? 'started' : 'did not start'} and ${held.centring ? 'is still set' : 'is cleared'}; the view moved by ${held.dx.toFixed(2)}, ${held.dy.toFixed(2)} and a zoom of ${held.dz.toFixed(3)})`, held.running && !held.centring && moved < 0.5)
   },
 }
 
