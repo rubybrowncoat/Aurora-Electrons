@@ -1529,7 +1529,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
 
   // Hauling: the cell of a repeating fleet states its ships and the speed it sails at, and the saved speed where that differs, each with a mark.
   const fleetCell = haulingNodes.find((one) => typeof one.slotTarget === 'string' && one.slotTarget.replace(/[`'"]/g, '') === 'item.FleetName')
-  const cellOf = (extra) => ({ item: { FleetName: 'Cycle 3', Ships: 2, speedText: `${markNumber(500)} km/s`, savedText: `(saved ${markNumber(1000)})`, profile: { status: 'ok' }, routesLink: '', routesName: '', ...extra }, _s: markNumber })
+  const cellOf = (extra) => ({ item: { FleetName: 'Cycle 3', Ships: 2, speedText: `${markNumber(500)} km/s`, savedText: `(saved ${markNumber(1000)})`, profile: { status: 'ok' }, routesLink: '', routesName: '', jumpShock: { shocked: [], unknown: [], marked: false }, ...extra }, _s: markNumber })
   let cellFigures = 0
 
   assert.ok(fleetCell, 'the fleet cell of Hauling')
