@@ -11,6 +11,7 @@
   - contract-listed: the panel lists exactly the race's fleets with a standing order that are not shipping lines, each marked Civilian Contract exactly when the fleet holds order 57;
   - contract-filter: the switch leaves exactly the fleets on order 57;
   - contract-status: a fleet set to ignore standing orders reads as ignoring them, one with queued installation loads and unloads reads their count, one with none reads as waiting, and one on other orders as other;
+  - contract-unknowns: with the flag that says a fleet ignores its standing orders absent a contract fleet reads as unknown and not as waiting, and with the shipping-line flag absent its payment reads as unknown; a contract fleet with no ships shows no ships and 0 L, not unknown fuel;
   - contract-fuel-payment: a fleet on the order shows the fuel its ships hold (the sum of FCT_Ship.Fuel) and whether a refuel from the colony is queued, and shows no payment; a fleet on other orders shows no payment.
   Planted faults are served in place of a module and must each fail the check they name by a value.
 
@@ -25,6 +26,7 @@ const { patched } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { openRoute } = require('./lib/app-page')
 const { settled, HarnessError } = require('./lib/browser-observe')
+const { loadUtilities } = require('./lib/utilities')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -82,7 +84,8 @@ const plantedSave = async () => {
     await run(raw, `update FCT_Fleet set IgnoreStanding = 1 where FleetID = ${ignoring}`)
     await run(raw, `update FCT_Fleet set IgnoreStanding = 0 where FleetID in (${queued}, ${waiting})`)
     await run(raw, `update FCT_Fleet set ShippingLine = 1 where FleetID = ${lined}`)
-    await run(raw, `update FCT_Fleet set IgnoreStanding = 0 where FleetID in (select FleetID from FCT_FleetStandingOrder) and FleetID not in (select FleetID from FCT_FleetStandingOrder where StandingOrderID = 57)`)
+    await run(raw, `update FCT_Ship set FleetID = 0 where FleetID = ${ignoring}`)
+    await run(raw, 'update FCT_Fleet set IgnoreStanding = 0 where FleetID in (select FleetID from FCT_FleetStandingOrder) and FleetID not in (select FleetID from FCT_FleetStandingOrder where StandingOrderID = 57)')
 
     for (const [action, order] of [[176, 1], [177, 2], [7, 3]]) {
       await run(raw, `insert into FCT_MoveOrders (MoveOrderID, GameID, RaceID, FleetID, MoveActionID, MoveOrder, StartSystemID, DestinationType, DestinationID, PopulationID, Description) values ((select max(MoveOrderID) + 1 from FCT_MoveOrders), ${IDS.GameID}, ${IDS.RaceID}, ${queued}, ${action}, ${order}, 0, 2, 0, 0, 'planted job')`)
@@ -203,6 +206,22 @@ const checks = (truth, standing) => [
     },
   },
   {
+    id: 'contract-unknowns',
+    name: 'absent flags read as unknown, and a fleet without ships has no fuel rather than unknown fuel',
+    run: async ({ page, rowsOf }) => {
+      const contract = { orders: [{ id: 57, name: 'x', priority: 1 }], jobs: { load: 0, unload: 0, refuel: 0 }, fuel: 10 }
+      const [absent] = await rowsOf([{ ...contract, FleetID: 1, IgnoreStanding: null }])
+      const [present] = await rowsOf([{ ...contract, FleetID: 2, IgnoreStanding: false }])
+      const [unlined] = await rowsOf([{ ...contract, FleetID: 3, IgnoreStanding: false }], { lineFiltered: false })
+
+      assert.equal(absent.status, 'unknown')
+      assert.equal(present.status, 'waiting')
+      assert.equal(present.payment, 'none')
+      assert.equal(unlined.payment, 'unknown')
+      assert.equal(await fleetRow(page, '[data-standing-fleets]', 'data-standing-fleet', truth.ignoring).locator('[data-standing-fuel]').innerText(), 'No ships, 0 L on board')
+    },
+  },
+  {
     id: 'contract-fuel-payment',
     name: 'a contract fleet shows its fuel on board and no payment; another fleet shows no payment',
     run: async ({ page }) => {
@@ -224,10 +243,13 @@ const checks = (truth, standing) => [
 const FAULTS = [
   { name: 'a timer of 0 is marked', file: 'src/renderer/utilities/jump-shock.js', from: 'timer > 0 ? { state', to: 'timer >= 0 ? { state', fails: ['shock-clear-unmarked'] },
   { name: 'the timer needs more than a minute', file: 'src/renderer/utilities/jump-shock.js', from: 'timer > 0 ? { state', to: 'timer > 100 ? { state', fails: ['shock-marked'] },
-  { name: 'the body is shown whatever the stored body', file: 'src/renderer/utilities/order-bodies.js', from: "(order.DestinationType === SYSTEM_BODY_DESTINATION && order.DestinationID !== body.SystemBodyID)", to: 'false', fails: ['stop-body-none'] },
+  { name: 'the body is shown whatever the stored body', file: 'src/renderer/utilities/order-bodies.js', from: '(order.DestinationType === SYSTEM_BODY_DESTINATION && order.DestinationID !== body.SystemBodyID)', to: 'false', fails: ['stop-body-none'] },
   { name: 'the colony is shown in place of its body', file: 'src/renderer/utilities/order-bodies.js', from: 'return body.name\n', to: 'return String(order.PopulationID)\n', fails: ['stop-body-shown'] },
   { name: 'every standing fleet is on the contract', file: 'src/renderer/utilities/civilian-contract.js', from: 'order.id === CIVILIAN_CONTRACT_ORDER', to: 'order.id > 0', fails: ['contract-listed', 'contract-filter'] },
-  { name: 'payment is shown for every fleet', file: 'src/renderer/utilities/civilian-contract.js', from: "payment: contract ? 'none' : null", to: "payment: 'none'", fails: ['contract-fuel-payment'] },
+  { name: 'payment is shown for every fleet', file: 'src/renderer/utilities/civilian-contract.js', from: "payment: contract ? (lineFiltered ? 'none' : 'unknown') : null", to: "payment: 'none'", fails: ['contract-fuel-payment'] },
+  { name: 'an absent ignore flag reads as waiting', file: 'src/renderer/utilities/civilian-contract.js', from: ": fleet.IgnoreStanding === null ? 'unknown' : queued", to: ': queued', fails: ['contract-unknowns'] },
+  { name: 'payment is none without the shipping-line flag', file: 'src/renderer/utilities/civilian-contract.js', from: "(lineFiltered ? 'none' : 'unknown')", to: "'none'", fails: ['contract-unknowns'] },
+  { name: 'a fleet without ships has unknown fuel', file: 'src/renderer/utilities/civilian-contract.js', from: 'case when count(*) = 0 then 0 when', to: 'case when', fails: ['contract-unknowns'] },
   { name: 'ignoring is not read', file: 'src/renderer/utilities/civilian-contract.js', from: "fleet.IgnoreStanding === true ? 'ignored'", to: "false ? 'ignored'", fails: ['contract-status'] },
 ]
 
@@ -235,6 +257,9 @@ const main = async () => {
   const { startPageServer } = require('./lib/page-server')
   const copy = await plantedSave()
   const standing = await standingTruth(copy.file)
+  // The module's row logic is run from the same text the page is served, so a planted fault reaches it.
+  let served = {}
+  const rowsOf = async (fleets, options) => (await loadUtilities(['civilian-contract'], { sources: served }))['civilian-contract'].standingRows(fleets, options)
   const server = await startPageServer({ save: copy.file })
   const chrome = await require('playwright').chromium.launch()
   let total = 0
@@ -250,7 +275,7 @@ const main = async () => {
       await page.locator('[data-hauling-fleets] tbody tr').first().waitFor({ timeout: 120000 })
       await showAll(page, '[data-hauling-fleets]')
 
-      return await runChecks(checks(copy.truth, standing), { page })
+      return await runChecks(checks(copy.truth, standing), { page, rowsOf })
     } finally {
       await context.close()
     }
@@ -270,12 +295,16 @@ const main = async () => {
 
     if (mutating()) {
       for (const fault of FAULTS) {
-        server.replace(fault.file, patched(fault.file, fs.readFileSync(path.join(root, fault.file), 'utf8'), fault.from, fault.to))
+        const text = patched(fault.file, fs.readFileSync(path.join(root, fault.file), 'utf8'), fault.from, fault.to)
+
+        server.replace(fault.file, text)
+        served = { [path.basename(fault.file, '.js')]: text }
 
         const results = await observe()
 
         report(caughtBy(judged(results, fault.name), fault.fails, fault), `fault caught: ${fault.name}`)
         server.replace(fault.file, null)
+        served = {}
         await server.reset()
       }
     }

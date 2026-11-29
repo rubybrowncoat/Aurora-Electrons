@@ -28,13 +28,14 @@
         </template>
         <template #[`item.fuel`]="{ item }">
           <template v-if="item.fuel">
-            <div class="text-no-wrap" data-standing-fuel>{{ item.fuel.onBoard === null ? 'Fuel on board not in the save' : `${number(item.fuel.onBoard)} L on board` }}</div>
-            <div class="caption text--secondary">{{ item.fuel.refuelQueued ? 'Refuel from colony queued after the last job' : 'Ordinary flight fuel only' }}</div>
+            <div class="text-no-wrap" data-standing-fuel>{{ item.fuel.onBoard === null ? 'Fuel on board not in the save' : item.ships === 0 ? 'No ships, 0 L on board' : `${number(item.fuel.onBoard)} L on board` }}</div>
+            <div class="caption text--secondary">{{ item.fuel.refuelQueued ? 'Refuel from colony queued after the last job' : 'No refuel queued' }}<provenance-mark rule="hauling.contractFuel" /></div>
           </template>
           <span v-else class="text--secondary">—</span>
         </template>
         <template #[`item.payment`]="{ item }">
-          <span v-if="item.payment === 'none'" data-standing-payment="none">None paid</span>
+          <span v-if="item.payment === 'none'" data-standing-payment="none">Not paid<provenance-mark rule="hauling.contractPayment" /></span>
+          <span v-else-if="item.payment === 'unknown'" data-standing-payment="unknown">Not known<provenance-mark rule="hauling.contractPayment" /></span>
           <span v-else class="text--secondary">—</span>
         </template>
       </v-data-table>
@@ -46,6 +47,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
+import ProvenanceMark from '../page/ProvenanceMark.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
 import { standingRows } from '../../utilities/civilian-contract'
@@ -63,7 +65,7 @@ const HEADERS = [
 // The race's fleets with standing orders (utilities/civilian-contract.js): `read` is what `loadStandingFleets` gives, `state` the read's own `{ loading, failed, error }`.
 export default {
   name: 'StandingFleets',
-  components: { LoadState, PageLink, SectionGuide },
+  components: { LoadState, PageLink, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       contractOnly: { key: 'haulingStandingContractOnly', default: false, valid: (value) => typeof value === 'boolean' },
@@ -96,7 +98,7 @@ export default {
       return !this.state.loading && !this.state.failed && Boolean(this.read) && this.read.supported
     },
     rows() {
-      return this.read && this.read.supported ? standingRows(this.read.fleets).map((row) => ({ ...row, orderText: row.orders.map((order) => `${order.priority}. ${order.name}`).join('; ') })) : []
+      return this.read && this.read.supported ? standingRows(this.read.fleets, { lineFiltered: this.read.lineFiltered }).map((row) => ({ ...row, orderText: row.orders.map((order) => `${order.priority}. ${order.name}`).join('; ') })) : []
     },
     items() {
       return this.contractOnly ? this.rows.filter((row) => row.contract) : this.rows
@@ -112,7 +114,7 @@ export default {
     statusText(row) {
       const jobs = row.jobs.load + row.jobs.unload
 
-      return { ignored: 'Set to ignore standing orders', 'job-queued': `${jobs} ${jobs === 1 ? 'job' : 'jobs'} queued`, waiting: 'No job queued', other: 'Other standing orders' }[row.status]
+      return { ignored: 'Set to ignore standing orders', unknown: 'Whether it ignores standing orders is not in the save', 'job-queued': `${jobs} ${jobs === 1 ? 'job' : 'jobs'} queued`, waiting: 'No job queued', other: 'Other standing orders' }[row.status]
     },
   },
 }
