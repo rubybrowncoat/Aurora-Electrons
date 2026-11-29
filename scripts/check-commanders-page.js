@@ -5,11 +5,11 @@
 
   The data behind the page (the model, the exports, the filters against SQL) is checked by scripts/check-hierarchy-export.js; this script proves that the page puts them on the screen. It reads the screen through the shared readers of scripts/lib/browser-observe.js (`installScreen`): hooks the template carries (data attributes) say what an element is, an element counts when it is on screen with its opacity and its ancestors', its text is the text it draws, a control takes input when the browser's own element of it is enabled, and never a heading or other wording is read as a decision. The choices of a select are the words its menu draws, read back to the post each stands for through the module's own table of posts (utilities/commanders.js `POSTS`, `labelKey`), and each line of the roster is set against the officers SQL gives by the CommanderID its hook carries (`pairedBy`), never by place or by name, and must draw that officer's name. The save is served as a copy in which two serving officers share one name (`NAMESAKES`), so that the checks meet two lines of one name on every roster they compare; a control says that they did:
   - the roster's Post control is visible and offers the posts the save's serving naval officers hold, and choosing one leaves exactly the officers of that post (compared with SQL written here); the Rank control offers choices and narrows the roster; the two age controls bound it by the age worked out in SQL here; each choice can be cleared again;
-  - the command structure panel is visible, lists rows each with a name and a holder cell naming commanders of the save, and its CSV download holds one record for each entry with every record as wide as its header;
-  - the Shipping lines switch adds the shipping lines' fleets and ships to the table and to the download, marked in a column of their own, and taking it off removes them: the rows drawn again are set against the first ones by the key of each row (the hook of its name) and draw the same name and holder, their order checked on its own;
-  - while the structure is read again (the answer held back) the table shows no row of the earlier model and both downloads are off, and the rows of the new read come when it is answered;
+  - the command structure panel is visible, its tree (scrolled into view, as only the rows in the window are drawn) draws rows each with a name and a holder cell naming commanders of the save, and its CSV download holds one record for each entry with every record as wide as its header;
+  - the Shipping lines switch adds the shipping lines' fleets and ships to the tree and to the download, marked in a column of their own, and taking it off removes them: the rows drawn again are set against the first ones by the key of each row (the hook of its name) and draw the same name and holder, their order checked on its own;
+  - while the structure is read again (the answer held back) the tree shows no row of the earlier model and both downloads are off, and the rows of the new read come when it is answered;
   - a save without the species or the ranks the age and rank filters rest on, with a bound of each stored, still lists the roster of the save as it is, with the age controls off, the note on screen read back through the module's own words (utilities/commanders.js `AGE_NOTES`) as the note that the ages cannot be worked out, and the rank control not on screen (the same page server serves a copy of the save with FCT_Species and FCT_Ranks dropped, `useSave`, until the reset after the variant).
-  Every planted fault is served in place of the page's file and the page is read again: each must fail the checks it names (a hidden Post control, a Post control without choices, a Post control whose choices draw the words of another post, hidden age fields, a hidden Rank control, a roster line of one of two officers of one name that carries the other's identity, a Post control and the name and holder of each structure row drawn at opacity 0, a Holder cell that throws, a slot nothing consumes, a structure panel that is not displayed, a structure shown from the model of an earlier read, a structure read without the shipping lines, the age filter applied and the age controls left on for a save that lacks its columns, a note on the ages that draws other words); one fault stands for each way the page can be wrong, each named check has one, and the rank filter applied to a save without ranks is planted in scripts/check-hierarchy-export.js (`page-rank-gate`). A fault is credited only when every check named for it fails by an assertion of its own, its verdict on what the page showed (scripts/lib/fault-credit.js); a page that could not be driven (an observation that failed in itself, a context that did not close included where a screen was kept), or a check that throws, stops the run (HarnessError, exit status 2) and credits nothing. Variants that say the same thing in another way (a control bound by an explicit value and event, the longhand of an event, a native click listener, a control registered under an alias of the page, the words of a choice drawn through a function, a control drawn at opacity 1, the note on the ages drawn through v-text) are served the same way and must pass every check, those of the save with all its tables with the screen they draw equal to the page's.
+  Every planted fault is served in place of the page's file, or of the structure tree's (src/renderer/components/commanders/StructureTree.vue), and the page is read again: each must fail the checks it names (a hidden Post control, a Post control without choices, a Post control whose choices draw the words of another post, hidden age fields, a hidden Rank control, a roster line of one of two officers of one name that carries the other's identity, a Post control and the name and holder of each structure row drawn at opacity 0, a Holder cell that throws, a Holder column drawn without its cell, a structure panel that is not displayed, a structure shown from the model of an earlier read, a structure read without the shipping lines, the age filter applied and the age controls left on for a save that lacks its columns, a note on the ages that draws other words); one fault stands for each way the page can be wrong, each named check has one, and the rank filter applied to a save without ranks is planted in scripts/check-hierarchy-export.js (`page-rank-gate`). A fault is credited only when every check named for it fails by an assertion of its own, its verdict on what the page showed (scripts/lib/fault-credit.js); a page that could not be driven (an observation that failed in itself, a context that did not close included where a screen was kept), or a check that throws, stops the run (HarnessError, exit status 2) and credits nothing. Variants that say the same thing in another way (a control bound by an explicit value and event, the longhand of an event, a native click listener, a control registered under an alias of the page, the words of a choice drawn through a function, a control drawn at opacity 1, the note on the ages drawn through v-text) are served the same way and must pass every check, those of the save with all its tables with the screen they draw equal to the page's.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once). The heads (`head`, `lacking`) and every fault and rewrite (`fault:N`, `benign:N`, `lacking-fault:N`, `lacking-benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that copies the save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. --only=<text> runs the heads and the variants whose names hold the text (a focused run while working; the run that counts has none).
 */
@@ -27,6 +27,7 @@ const { FIXTURE, fixtureRows } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const PAGE_FILE = 'src/renderer/pages/commanders.vue'
+const TREE_FILE = 'src/renderer/components/commanders/StructureTree.vue'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
@@ -165,10 +166,10 @@ const readScreen = () => {
     return element ? { visible: visible(element), disabled: element.matches(':disabled') } : { visible: false, disabled: true }
   }
   const panel = document.querySelector('[data-structure]')
-  const table = document.querySelector('[data-structure-table]')
+  const tree = document.querySelector('[data-structure-tree]')
   const view = window.$app.$route.matched[0]?.instances.default
   const byKey = view?.structureModel?.byKey
-  const rows = table ? [...table.querySelectorAll('tr')].filter((row) => row.querySelector('[data-structure-name], [data-structure-holder]')).map((row) => {
+  const rows = tree ? [...tree.querySelectorAll('[data-structure-row]')].map((row) => {
     const name = hooked(row, 'data-structure-name')
     const entry = byKey?.get(name[0]?.role?.split('/').at(-1))
 
@@ -290,6 +291,24 @@ const readStructure = async (page, scope) => {
 // The render that follows a change the check made: the change is committed by the event the click or the typing dispatched, and Vue's next tick is the flush of every update and watcher it queued.
 const rendered = (page) => page.evaluate(async () => { await window.$app.$nextTick() })
 
+// What `reader` reads with the structure tree scrolled into view, its head just below the app bar: the tree draws only the rows in or near the window, so the window is put at one place before every read of it, the list given the frames to draw there, and the page is scrolled back to its top afterwards.
+const atTree = async (page, reader) => {
+  await page.evaluate(async () => {
+    const tree = document.querySelector('[data-structure-tree]')
+
+    if (tree) {
+      window.scrollTo(0, window.scrollY + tree.getBoundingClientRect().top - 160)
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }
+  })
+
+  try {
+    return await reader()
+  } finally {
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
+}
+
 const downloadOf = async (page, selector) => {
   const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator(selector).click({ timeout: 30000 })])
   const records = strictRecords(fs.readFileSync(await file.path(), 'utf8'))
@@ -359,6 +378,9 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
 
   const { state } = await prepare(page, url, {}, at)
   const screen = await read(page)
+
+  at('the structure tree is scrolled into view and read')
+  screen.structure = (await atTree(page, () => read(page))).structure
 
   at('the choices of the Post and Rank controls are read from their menus')
 
@@ -441,7 +463,7 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     at('waiting for the other reads while the exact structure read is held')
     await settled(page, { limit: TIMEOUT, held: heldIds })
 
-    const during = await readStructure(page, { ids: heldIds, generation, held: true })
+    const during = await atTree(page, () => readStructure(page, { ids: heldIds, generation, held: true }))
 
     seen.reread = { held: state.held.length, structure: during.structure, csv: during.csv, markdown: during.markdown }
     state.holding = false
@@ -454,7 +476,7 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     at('the read is answered')
     await readsDone(page)
 
-    seen.linesOn = await readStructure(page, { ids: heldIds, generation, held: false })
+    seen.linesOn = await atTree(page, () => readStructure(page, { ids: heldIds, generation, held: false }))
 
     if (seen.linesOn.csv.visible && !seen.linesOn.csv.disabled) {
       at('the structure with the shipping lines is downloaded')
@@ -465,7 +487,7 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     await page.locator('.v-input--selection-controls__input:has([data-structure-shipping-lines])').click({ timeout: 30000 })
     await rendered(page)
     await readsDone(page)
-    seen.linesOff = await read(page)
+    seen.linesOff = await atTree(page, () => read(page))
   }
 
   return seen
@@ -538,7 +560,7 @@ const CHECKS = [
 
     return verdict(Boolean(table) && table.count >= structureLines(o.initial.structure).length && table.wide && markedColumn(table) === -1, table && { count: table.count, wide: table.wide })
   }],
-  ['shipping-lines', 'the Shipping lines switch adds the shipping lines to the table and to the download, marked in a column of their own, and taking it off removes them', (o) => {
+  ['shipping-lines', 'the Shipping lines switch adds the shipping lines to the tree and to the download, marked in a column of their own, and taking it off removes them', (o) => {
     const { csvOff, csvOn } = o
 
     if (!o.initial.switch.visible || o.initial.switch.disabled || !csvOff || !csvOn || !o.linesOn || !o.linesOff) {
@@ -552,7 +574,7 @@ const CHECKS = [
 
     return verdict(column !== -1 && csvOn.wide && csvOn.count > csvOff.count && marked === csvOn.count - csvOff.count && structureLines(o.linesOn.structure).length > 0 && restored.length === 0, { off: csvOff.count, on: csvOn.count, column, restored })
   }],
-  ['structure-reread', 'while the structure is read again for the shipping lines the table shows no row of the earlier read and both downloads are off, and the rows of the shipping lines come when the read is answered', (o) => {
+  ['structure-reread', 'while the structure is read again for the shipping lines the tree shows no row of the earlier read and both downloads are off, and the rows of the shipping lines come when the read is answered', (o) => {
     const { reread } = o
 
     return verdict(Boolean(reread) && reread.held > 0 && structureLines(reread.structure).length === 0 && reread.csv.disabled && reread.markdown.disabled && structureLines(o.linesOn.structure).length > 0 && !o.linesOn.csv.disabled, reread && { held: reread.held, rows: structureLines(reread.structure).length, csv: reread.csv, markdown: reread.markdown })
@@ -605,8 +627,8 @@ const NAVAL_GATE = " || this.loadErrors[this.structureView === 'naval' ? 'navalT
 const FAULTS = [
   { name: 'the Post control is not displayed', change: swap('<v-select v-model="postFilter" ', '<v-select v-show="false" v-model="postFilter" '), fails: ['post-control', 'post-filter'] },
   { name: 'the Post control has no choices', change: swap(':items="postItems"', ':items="[]"'), fails: ['post-choices', 'post-filter'] },
-  { name: 'the Holder cell reads a property that is not there', change: swap('{{ item.Holder }}</span>', '{{ item.Holder.missing.deeper }}</span>'), fails: ['structure-rows', 'no-errors'] },
-  { name: 'the slot of the Holder column is one nothing consumes', change: swap('<template #[`item.Holder`]="{ item }">', '<template #[`item.Holders`]="{ item }">'), fails: ['structure-rows'] },
+  { name: 'the Holder cell reads a property that is not there', file: TREE_FILE, change: swap('{{ items[at].Holder }}</span>', '{{ items[at].Holder.missing.deeper }}</span>'), fails: ['structure-rows', 'no-errors'] },
+  { name: 'the Holder column is drawn without its cell', file: TREE_FILE, change: swap('<template v-else-if="header.value === \'Holder\'">', '<template v-else-if="header.value === \'Holders\'">'), fails: ['structure-rows'] },
   { name: 'the command structure panel is not displayed', change: swap('elevation="1" data-structure>', 'elevation="1" data-structure style="display: none">'), fails: ['panels', 'structure-rows', 'structure-csv'] },
   { name: 'the structure is shown from the model of the earlier read', change: swap(NAVAL_GATE, ''), fails: ['structure-reread'] },
   { name: 'the age fields are not displayed', change: swap('<v-text-field :value="ageMin" ', '<v-text-field v-show="false" :value="ageMin" '), fails: ['age-controls', 'age-filter'] },
@@ -615,7 +637,7 @@ const FAULTS = [
   { name: 'the structure is read without the shipping lines whatever the switch says', change: swap('RaceID: this.RaceID, shippingLines: this.shippingLines }', 'RaceID: this.RaceID, shippingLines: false }'), fails: ['shipping-lines', 'structure-reread'] },
   { name: 'the Post control draws the words of the next post on each choice, its values left as they are', change: swap(':items="postItems" item-text="text"', ':items="postItems" :item-text="(item) => postItems[(postItems.indexOf(item) + 1) % postItems.length].text"'), fails: ['post-filter'] },
   { name: 'the Post control is drawn at opacity 0', change: swap('<v-select v-model="postFilter" ', '<v-select v-model="postFilter" style="opacity: 0" '), fails: ['post-control', 'post-filter'] },
-  { name: 'the name and the holder of each structure row are drawn at opacity 0, the rows left as they are', change: (text) => swap('<span v-else class="text--secondary" data-structure-holder>', '<span v-else class="text--secondary" style="opacity: 0" data-structure-holder>')(swap('<span v-if="item.Holder" data-structure-holder>', '<span v-if="item.Holder" style="opacity: 0" data-structure-holder>')(swap(':data-structure-name="item.key">', ':data-structure-name="item.key" style="opacity: 0">')(text))), fails: ['structure-rows'] },
+  { name: 'the name and the holder of each structure row are drawn at opacity 0, the rows left as they are', file: TREE_FILE, change: (text) => swap('<span v-else class="structure-tree__text text--secondary" data-structure-holder>', '<span v-else class="structure-tree__text text--secondary" style="opacity: 0" data-structure-holder>')(swap('<span v-if="items[at].Holder" class="structure-tree__text" data-structure-holder>', '<span v-if="items[at].Holder" class="structure-tree__text" style="opacity: 0" data-structure-holder>')(swap(':data-structure-name="items[at].key" v-on="on">', ':data-structure-name="items[at].key" v-on="on" style="opacity: 0">')(text))), fails: ['structure-rows'] },
 ]
 
 const BENIGN = [
@@ -685,7 +707,7 @@ const setUp = async () => {
 
   cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
 
-  const env = { original: pageText(), truth: await truthOf(copy.file), lackingFile: null, baseline: null, known: null }
+  const env = { original: pageText(), tree: fs.readFileSync(path.join(root, TREE_FILE), 'utf8'), truth: await truthOf(copy.file), lackingFile: null, baseline: null, known: null }
 
   env.server = await startPageServer({ save: copy.file })
   cleanups.push(() => env.server.stop())
@@ -708,20 +730,29 @@ const told = (label, seen) => {
   return seen
 }
 
-// The page with `change` made to it (null for the page as it is), read as a player uses it.
-const view = async (change) => {
+// The page with `change` made to it, or to the structure tree when `file` names it (null for the page as it is), read as a player uses it.
+const view = async (change, file = PAGE_FILE) => {
   if (change) {
     refusePlanting('a Commanders page fault or rewrite')
   }
 
+  const inTree = Boolean(change) && file === TREE_FILE
   // eslint-disable-next-line no-template-curly-in-string
   const taggedPosts = swap('return this.filterChoices.posts', 'return this.filterChoices.posts.map((item) => ({ ...item, text: `[post:${item.value}]` }))')
-  ENV.server.replace(PAGE_FILE, taggedPosts(change ? change(ENV.original) : ENV.original))
+  ENV.server.replace(PAGE_FILE, taggedPosts(change && !inTree ? change(ENV.original) : ENV.original))
+
+  if (inTree) {
+    ENV.server.replace(TREE_FILE, change(ENV.tree))
+  }
 
   try {
     return told(change ? 'a variant of the page' : 'the page', await observePage(ENV.chrome, ENV.server.url, ENV.truth))
   } finally {
     ENV.server.replace(PAGE_FILE, null)
+
+    if (inTree) {
+      ENV.server.replace(TREE_FILE, null)
+    }
   }
 }
 
@@ -842,7 +873,7 @@ const checkHead = async () => {
 }
 
 const checkFault = async (fault) => {
-  reportFault(fault, resultsOf(await view(fault.change), ENV.truth, { ids: fault.fails, label: `the page with the fault "${fault.name}"` }))
+  reportFault(fault, resultsOf(await view(fault.change, fault.file), ENV.truth, { ids: fault.fails, label: `the page with the fault "${fault.name}"` }))
 }
 
 // A rewrite must pass every check and draw the screen of the page as it is, read by the setup of its worker before the first variant (`baseline`), whichever that is, so that a rewrite reads only its own page.

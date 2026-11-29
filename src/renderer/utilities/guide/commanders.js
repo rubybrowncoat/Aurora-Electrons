@@ -84,12 +84,12 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       },
       {
         title: 'Single-branch Markdown export',
-        body: 'Pick an admin command or formation under [[ui:Branch]] and click [[ui:Branch]] to export it and everything under it as Markdown, with a Mermaid diagram of its own.',
+        body: 'Pick an admin command or formation under [[ui:Branch]] to open the tree down to it and focus its row, and click [[ui:Branch]] to export it and everything under it as Markdown, with a Mermaid diagram of its own.',
         anchor: 'commanders.structure.branch',
       },
       {
-        title: 'Hierarchy table',
-        body: 'Each entry is indented under its parent and shows who holds its post; a fleet is not a post, and entries with missing, foreign, or looping parents appear at the top level with a note. Select a row of the naval view by clicking it or tabbing to its name, then press Ctrl-C to copy its name as the save stores it.',
+        title: 'Hierarchy tree',
+        body: 'Each entry sits under its parent and shows who holds its post; a fleet is not a post, and entries with missing, foreign, or looping parents appear at the top level with a note. A chevron opens or folds a branch, and [[ui:Below]] counts what a branch holds and its vacant posts: "at least" and an unknown count when some holders are not settled or not read. Naval admin commands start open with their fleets folded; ground formations start folded. [[ui:Expand all]] and [[ui:Collapse all]] open or fold every branch. [[ui:Search]] lists each entry whose name or holder matches, with every entry above it. Arrow keys move through the rows (Right opens or steps in, Left folds or steps out, Enter toggles), and Ctrl-C copies the selected row\'s name as the save stores it.',
         anchor: 'commanders.structure.table',
       },
     ],

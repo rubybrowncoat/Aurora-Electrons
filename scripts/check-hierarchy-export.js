@@ -1332,7 +1332,7 @@ const pageSuite = async (variant, mods, into) => {
     return sameSet(narrowed, [4]) && sameSet(rosterIds(vm), [2])
   })
 
-  const structureTable = (vm) => nodesOf(tree(vm), (node) => node.tag === 'v-data-table' && Array.isArray(attr(node, 'items')) && attr(node, 'items').length > 0 && 'Path IDs' in attr(node, 'items')[0])[0] || null
+  const structureTable = (vm) => nodesOf(tree(vm), (node) => node.tag === 'structure-tree' && Array.isArray(attr(node, 'items')) && attr(node, 'items').length > 0 && 'Path IDs' in attr(node, 'items')[0])[0] || null
   const structureItems = (vm) => { const table = structureTable(vm); return table ? attr(table, 'items') : null }
   const rowsOf = (model, view) => hierarchyRows(model, view)
   const sameRows = (items, expected) => items !== null && items.length === expected.length && items.every((item, index) => item['Path IDs'] === expected[index]['Path IDs'] && item.Vacancy === expected[index].Vacancy && item['Holder ID'] === expected[index]['Holder ID'] && item.Name === expected[index].Name && item.Tree === expected[index].Tree)

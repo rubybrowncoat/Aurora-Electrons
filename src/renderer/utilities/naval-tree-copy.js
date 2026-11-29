@@ -1,4 +1,4 @@
-// The name Ctrl-C copies from the naval tree of the Commanders page: the selected row's stored name as the save holds it, as the game copies the name of the selected admin command, fleet or ship. The row's display decoration (the indent, the dash drawn for a name the save lacks) is never part of it, and a row without a stored name copies nothing: an invented name would put text on the clipboard the save never held.
+// The name Ctrl-C copies from the command structure of the Commanders page, naval or ground: the selected row's stored name as the save holds it, as the game copies the name of the selected admin command, fleet or ship. The row's display decoration (the indent, the dash drawn for a name the save lacks) is never part of it, and a row without a stored name copies nothing: an invented name would put text on the clipboard the save never held.
 
 // What the key press asks for: `none` when no listed row is selected, `unnamed` when the selected row has no stored name, otherwise `ready` with the name to copy.
 export const copyRequest = (rows, key) => {
