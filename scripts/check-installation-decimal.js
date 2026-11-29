@@ -1,10 +1,10 @@
 /*
-  Installation categories outside mining are summed as the game sums them: each saved amount and installation value converted to decimal, the category added in decimal, and only then cut to a whole count or tested against its threshold (AE-311-19, through the shared producer of utilities/minerals.js). Each family is read through its own loader from an in-memory copy of the fixture with planted installations whose binary sum lands just below the whole number the decimal sum reaches, beside a control 0.01 under it:
+  Installation categories outside mining are summed as the game sums them: each saved amount and installation value converted to decimal, the category added in decimal, and only then cut to a whole count or tested against its threshold (AE-311-19, through the shared producer of utilities/minerals.js). Each family is read through its own loader from an in-memory copy of the fixture with planted installations whose binary sum lands just below the whole number the decimal sum reaches, beside a control 0.01 under it and a case where one amount of the category is not in the save, which leaves the count unknown and never drops the installation:
   - terraforming installations (utilities/terraform-capacity.js): the whole count of the breakdown and the installations' output;
   - the naval headquarters level of an admin command's population and the reach of its radius (utilities/naval-admins.js);
   - the construction, ordnance and light naval factory categories of the production capacity (mixins/production-modifiers.js), each cut to a whole count before the yearly capacity;
   - the refuelling, ordnance transfer and cargo shuttle marks of the Empire Logistics summary (utilities/empire-logistics.js).
-  The expected counts are worked by hand from the planted amounts and the installation values. Each planted fault takes one family's count from the binary sum of the same amounts again and must fail that family's check by a value.
+  The expected counts are worked by hand from the planted amounts and the installation values. Each planted fault takes one family's count from the binary sum of the same amounts again, or drops an installation whose amount is not in the save, and must fail that family's check by a value.
 
   bun scripts/check-installation-decimal.js [--no-mutations]
   Prints `N of N checks passed`; any failed check sets exit code 1.
@@ -47,15 +47,14 @@ const COLONY = { naval: 48979, terraform: 48980, construction: 48981, ordnance: 
 const COMMAND = 1351
 const PLANTED_TYPE = { terraform: 9900001, naval: 9900002, navalSecond: 9900003 }
 
-// Three amounts of value 1 whose decimal sum is 1 and whose binary sum is 0.9999999999999999 in either order of addition; the control's last amount is 0.01 less, a decimal sum of 0.99.
-const THREE = (last) => [0.08, 0.57, last]
-const NEAR = 0.35
-const UNDER = 0.34
+// Three amounts of value 1 whose decimal sum is 1 and whose binary sum is 0.9999999999999999 in either order of addition; the control's last amount is 0.01 less, a decimal sum of 0.99; the unknown case leaves out the middle amount (null), whose type serves only the one category.
+const AMOUNTS = { near: [0.08, 0.57, 0.35], under: [0.08, 0.57, 0.34], unknown: [0.08, null, 0.35] }
+const FACTORY = { near: 0.08, under: 0.07, unknown: null }
 
-// The installations of each case, { [colony]: [[type, amount]] }: the amounts of value 1 above, and for the factories a factory of value 1 beside Conventional Industry (construction 0.1, ordnance 0.05, light naval 0.025): 0.08 + 9.2 × 0.1, 0.08 + 18.4 × 0.05 and 0.08 + 36.8 × 0.025 are 1 in decimal and 0.9999999999999999 in binary, against 0.07 for the control.
-const plantedInstallations = (last) => {
-  const [first, second, third] = THREE(last)
-  const factory = last === NEAR ? 0.08 : 0.07
+// The installations of each case, { [colony]: [[type, amount]] }: the amounts of value 1 above, and for the factories a factory of value 1 beside Conventional Industry (construction 0.1, ordnance 0.05, light naval 0.025): 0.08 + 9.2 × 0.1, 0.08 + 18.4 × 0.05 and 0.08 + 36.8 × 0.025 are 1 in decimal and 0.9999999999999999 in binary, against 0.07 for the control and no amount for the unknown case.
+const plantedInstallations = (kind) => {
+  const [first, second, third] = AMOUNTS[kind]
+  const factory = FACTORY[kind]
 
   return {
     [COLONY.terraform]: [[6, first], [64, second], [PLANTED_TYPE.terraform, third]],
@@ -71,8 +70,8 @@ const plantedInstallations = (last) => {
 
 let BYTES = null
 
-// An in-memory copy of the fixture whose planted colonies hold only the installations of the case (`last` is the third amount), every other installation of theirs removed.
-const copyOf = (last) => {
+// An in-memory copy of the fixture whose planted colonies hold only the installations of the case (`kind`, a key of AMOUNTS), every other installation of theirs removed.
+const copyOf = (kind) => {
   BYTES = BYTES || fs.readFileSync(path.join(root, FIXTURE.file))
 
   const database = Database.deserialize(BYTES)
@@ -83,7 +82,7 @@ const copyOf = (last) => {
   copyType(PLANTED_TYPE.naval, 44)
   copyType(PLANTED_TYPE.navalSecond, 44)
 
-  Object.entries(plantedInstallations(last)).forEach(([colony, rows]) => {
+  Object.entries(plantedInstallations(kind)).forEach(([colony, rows]) => {
     database.run(`delete from FCT_PopulationInstallations where PopID = ${colony}`)
     rows.forEach(([type, amount]) => database.run(`insert into FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID, Amount) values (${GAME}, ${colony}, ${type}, ${amount})`))
   })
@@ -97,8 +96,8 @@ const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - 
 
 const worldOf = (texts = ORIGINALS) => loadUtilities([...Object.values(NAMES), '../utilities/minerals', '../utilities/provenance'], { stubs: STUBS, sources: Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [name, texts[key]])) })
 
-// The whole count each case must read: 1 where the decimal sum reaches 1, 0 for the control.
-const CASES = [{ label: 'near-integer', last: NEAR, whole: 1 }, { label: 'control', last: UNDER, whole: 0 }]
+// The whole count each case must read: 1 where the decimal sum reaches 1, 0 for the control, unknown (null) where an amount is not in the save.
+const CASES = [{ label: 'near-integer', kind: 'near', whole: 1 }, { label: 'control', kind: 'under', whole: 0 }, { label: 'unknown amount', kind: 'unknown', whole: null }]
 
 const CHECKS = [
   {
@@ -111,7 +110,11 @@ const CHECKS = [
       const line = breakdown.lines.find((item) => item.key === 'installations')
 
       assert.equal(line.value, whole, 'the whole count of the terraforming installations')
-      assert.equal(breakdown.installations.status === 'unavailable', false, 'the installations\' output is given')
+      assert.equal(breakdown.installations.status === 'unavailable', whole === null, `the installations' output is ${whole === null ? 'unavailable' : 'given'}`)
+
+      if (whole === null) {
+        return
+      }
 
       const modifier = breakdown.lines.filter((item) => ['governor', 'sector', 'efficiency', 'radiation', 'stability', 'status'].includes(item.key)).reduce((product, item) => product * item.value, 1)
 
@@ -127,6 +130,13 @@ const CHECKS = [
 
       assert.equal(admin.HeadquartersLevel, whole, 'the headquarters level')
       assert.ok(admin.Systems.has(own), 'the command reaches its own system')
+
+      if (whole === null) {
+        assert.equal(m['../utilities/minerals'].navalAdminChain(admins, own, COMMAND).bonus, null, 'the chain of a command whose level is unknown is unknown, never a multiplier')
+
+        return
+      }
+
       assert.equal(admin.Systems.size > 1, whole >= 1, `a level of ${whole} reaches ${whole >= 1 ? 'beyond' : 'no system but'} its own system (${admin.Systems.size} reached)`)
     },
   },
@@ -150,6 +160,12 @@ const CHECKS = [
         const engineers = kind === 'construction' ? row.ConstructionProduction * row.GroundConstructionPower : 0
         const orbital = kind === 'ordnance' && row.OrbitalOrdnance ? row.OrbitalOrdnance.value : 0
 
+        if (expected[colony][column] === null) {
+          assert.equal(result.status, 'unavailable', `${kind} capacity with an unknown installation amount`)
+
+          return
+        }
+
         assert.ok(near(result.value, row[rate] * row.OverallProductionModifier * expected[colony][column] + engineers + orbital), `${kind} capacity ${result.value} takes ${expected[colony][column]} whole installations`)
       })
     },
@@ -166,7 +182,7 @@ const CHECKS = [
 
         return row ? [row.refuel, row.ordnance, row.resupply] : [false, false, false]
       }
-      const on = whole >= 1
+      const on = whole === null ? null : whole >= 1
 
       assert.deepEqual(marks(COLONY.refuel), [on, false, false], 'refuelling station: refuelling, ordnance transfer and resupply marks')
       assert.deepEqual(marks(COLONY.transfer), [false, on, false], 'ordnance transfer station: refuelling, ordnance transfer and resupply marks')
@@ -177,19 +193,32 @@ const CHECKS = [
 
 // The binary sum of a category's terms, as the app took it before the decimal producer: the planted faults put it back in one family each.
 const BINARY = (terms) => `Math.floor(JSON.parse(${terms}).reduce((total, term) => total + (term ? Number(term[0]) * Number(term[1]) : 0), 0))`
+// The condition that drops an installation whose amount is not in the save from its category, which the unknown-amount faults put back.
+const DROPPED = '\'FCT_PopulationInstallations.Amount is not null\''
 
+// `case`: the case whose check of the family must fail (near-integer when not given). The anchors of the unknown-amount faults are source text with an interpolation in it.
+/* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'the terraforming count taken from the binary sum', target: 'terraform', from: 'const whole = isNumber(source.installations) ? wholeCapacity(source.installations, source.installationTerms) : null', to: `const whole = isNumber(source.installations) ? ${BINARY('source.installationTerms')} : null`, fails: ['terraforming'] },
   { name: 'the terraforming output taken from the binary sum', target: 'terraform', from: 'raceRate * wholeCapacity(source.installations, source.installationTerms) * modifier.value', to: `raceRate * ${BINARY('source.installationTerms')} * modifier.value`, fails: ['terraforming'] },
-  { name: 'the headquarters level taken from the binary sum', target: 'naval', from: 'HeadquartersTerms === null ? 0 : wholeCapacity(null, HeadquartersTerms)', to: `HeadquartersTerms === null ? 0 : ${BINARY('HeadquartersTerms')}`, fails: ['naval headquarters'] },
-  { name: 'the factory categories taken from the binary sum', target: 'mixin', from: 'terms === null || terms === undefined ? 0 : wholeCapacity(null, terms)', to: `terms === null || terms === undefined ? 0 : ${BINARY('terms')}`, fails: ['production capacity'] },
-  { name: 'the refuelling mark taken from the binary sum', target: 'empire', from: 'refuel: wholeCapacity(service.RefuelPoints, service.RefuelTerms) > 0,', to: 'refuel: Math.trunc(service.RefuelPoints) > 0,', fails: ['empire logistics'] },
-  { name: 'the ordnance transfer mark taken from the binary sum', target: 'empire', from: 'ordnance: wholeCapacity(service.OrdnancePoints, service.OrdnanceTerms) > 0,', to: 'ordnance: Math.trunc(service.OrdnancePoints) > 0,', fails: ['empire logistics'] },
-  { name: 'the cargo shuttle mark taken from the binary sum', target: 'empire', from: '|| wholeCapacity(service.ShuttlePoints, service.ShuttleTerms) > 0,', to: '|| Math.trunc(service.ShuttlePoints) > 0,', fails: ['empire logistics'] },
+  { name: 'the headquarters level taken from the binary sum', target: 'naval', from: 'const level = wholeCapacity(null, terms)', to: `const level = ${BINARY('terms')}`, fails: ['naval headquarters'] },
+  { name: 'the factory categories taken from the binary sum', target: 'mixin', from: 'const count = wholeCapacity(null, terms)', to: `const count = ${BINARY('terms')}`, fails: ['production capacity'] },
+  { name: 'the refuelling mark taken from the binary sum', target: 'empire', from: 'figure(\'refuel\', serviceMark(service.RefuelPoints, service.RefuelTerms),', to: 'figure(\'refuel\', Math.trunc(service.RefuelPoints) > 0,', fails: ['empire logistics'] },
+  { name: 'the ordnance transfer mark taken from the binary sum', target: 'empire', from: 'figure(\'ordnance\', serviceMark(service.OrdnancePoints, service.OrdnanceTerms),', to: 'figure(\'ordnance\', Math.trunc(service.OrdnancePoints) > 0,', fails: ['empire logistics'] },
+  { name: 'the cargo shuttle mark taken from the binary sum', target: 'empire', from: 'figure(\'resupply\', serviceMark(service.ShuttlePoints, service.ShuttleTerms),', to: 'figure(\'resupply\', Math.trunc(service.ShuttlePoints) > 0,', fails: ['empire logistics'] },
+  { name: 'a terraforming installation without an amount dropped', target: 'terraform', from: '${capacityTerms(\'DIM_PlanetaryInstallation.TerraformValue\')} as Terms, count(*) as Lines', to: `\${capacityTerms('DIM_PlanetaryInstallation.TerraformValue', ${DROPPED})} as Terms, count(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.TerraformValue) as Lines`, fails: ['terraforming'], case: 'unknown amount' },
+  { name: 'a headquarters installation without an amount dropped', target: 'naval', from: '${capacityTerms(\'DIM_PlanetaryInstallation.NavalHeadquartersValue\')}', to: `\${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue', ${DROPPED})}`, fails: ['naval headquarters'], case: 'unknown amount' },
+  { name: 'an unknown headquarters level read as no headquarters', target: 'naval', from: 'return Number.isFinite(level) ? level : null', to: 'return Number.isFinite(level) ? level : 0', fails: ['naval headquarters'], case: 'unknown amount' },
+  { name: 'a command whose level is unknown applies its bonus', target: 'naval', from: '? { Unknown: LEVEL_UNKNOWN } : {}', to: '? {} : {}', fails: ['naval headquarters'], case: 'unknown amount' },
+  { name: 'a factory without an amount dropped', target: 'mixin', from: '${capacityTerms(\'DIM_PlanetaryInstallation.ConstructionValue\')}', to: `\${capacityTerms('DIM_PlanetaryInstallation.ConstructionValue', ${DROPPED})}`, fails: ['production capacity'], case: 'unknown amount' },
+  { name: 'an unknown factory category read as none', target: 'mixin', from: 'return isNumber(count) ? count : null', to: 'return isNumber(count) ? count : 0', fails: ['production capacity'], case: 'unknown amount' },
+  { name: 'a refuelling station without an amount dropped', target: 'empire', from: '${capacityTerms(\'DIM_PlanetaryInstallation.MassRefuelling\')} as RefuelTerms', to: `\${capacityTerms('DIM_PlanetaryInstallation.MassRefuelling', ${DROPPED})} as RefuelTerms`, fails: ['empire logistics'], case: 'unknown amount' },
+  { name: 'an unknown service mark read as no mark', target: 'empire', from: 'return Number.isNaN(count) ? null : count > 0', to: 'return count > 0', fails: ['empire logistics'], case: 'unknown amount' },
 ]
+/* eslint-enable no-template-curly-in-string */
 
 const copies = new Map()
-const copyFor = (last) => copies.get(last) || copies.set(last, copyOf(last)).get(last)
+const copyFor = (kind) => copies.get(kind) || copies.set(kind, copyOf(kind)).get(kind)
 
 const failedOf = async (m) => {
   const failed = []
@@ -199,7 +228,7 @@ const failedOf = async (m) => {
       const label = `${name} (${item.label})`
 
       try {
-        await run(m, copyFor(item.last), item)
+        await run(m, copyFor(item.kind), item)
       } catch (error) {
         failed.push({ name: label, message: error.message, valueFailure: kindOf(error) === 'assertion' && !isSubjectThrow(error) })
       }
@@ -232,7 +261,7 @@ const main = async () => {
           throw new Error(`a check failed without a value: ${invalid.name}: ${invalid.message}`)
         }
 
-        const missing = fault.fails.filter((start) => !result.some((failure) => failure.name.startsWith(start) && failure.name.endsWith('(near-integer)')))
+        const missing = fault.fails.filter((start) => !result.some((failure) => failure.name.startsWith(start) && failure.name.endsWith(`(${fault.case || 'near-integer'})`)))
 
         if (missing.length) {
           throw new Error(`the check does not fail: ${missing.join(', ')}`)

@@ -27,7 +27,7 @@
               <help-tooltip :prose="titleOf(row, column.key)" :disabled="!titleOf(row, column.key)" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" :class="classOf(row, column.key)" :data-figure="column.key" v-bind="attrs" v-on="on">{{ figureText(row, column.key) }}<provenance-mark v-if="row.missing[column.key]" :result="row.missing[column.key]" /></span></template></help-tooltip>
             </td>
             <td v-for="service in services" :key="service.key" class="text-center">
-              <span class="text-no-wrap" :class="{ 'text--secondary': !row[service.key] }" :data-service="service.key">{{ row[service.key] ? 'Yes' : UNKNOWN_TEXT }}</span>
+              <span class="text-no-wrap" :class="{ 'text--secondary': !row[service.key] }" :data-service="service.key">{{ row[service.key] ? 'Yes' : UNKNOWN_TEXT }}<provenance-mark v-if="row.missing[service.key]" :result="row.missing[service.key]" /></span>
             </td>
           </tr>
         </tbody>
