@@ -354,6 +354,8 @@ const defineSuite = (m, fixtures, base) => {
   const { a, b } = fixtures
   const flags = () => m['renderer/utilities/flags']
   const world = (options) => buildWorld(m, { start: a, saves: fixtures, ...options })
+  // The same app built as the build that writes Save positions (`m.write`): its connection could write, so a case that holds that nothing is written proves it of the app's own code, not of the read-only open.
+  const writableWorld = (options) => buildWorld(m.write, { start: a, saves: fixtures, ...options })
   // A folder of the case's own, removed after the worlds that opened files in it are closed.
   const scratch = async (prefix, work) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -1617,7 +1619,7 @@ const defineSuite = (m, fixtures, base) => {
       const file = await savedIn(root)
       const before = checksumOf(file)
       const listing = fs.readdirSync(root).sort()
-      const w = await world({ start: file, recovery: FAST, recording: true })
+      const w = await writableWorld({ start: file, recovery: FAST, recording: true })
 
       await until(() => w.store.getters.campaignId !== null || Object.keys(w.store.state.history.campaigns).length > 0, 'the recording of the save', 120000)
       await pick(w)
@@ -1633,11 +1635,20 @@ const defineSuite = (m, fixtures, base) => {
       w.store.commit('freshness/retryRequested')
       assert.equal(generationOf(w), 3, 'the manual retry did not open the save at once')
       await until(() => generationOf(w) === 3 && recoveryOf(w).state === 'ok' && w.store.state.freshness.refresh.outcome === 'ok', 'the manual retry to be read', 30000)
-      await m['renderer/utilities/database'].retireDatabase(w.store.state.database)
+      await m.write['renderer/utilities/database'].retireDatabase(w.store.state.database)
 
       assert.equal(checksumOf(file), before, 'reading the save changed its bytes')
       assert.deepEqual(fs.readdirSync(root).sort(), listing, 'something was added beside the save')
       assert.ok(globalThis.__stores.size > 0, 'the history was not kept in the app’s own store')
+
+      // The default build's own open refuses a write outright.
+      const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+      const plain = resetDatabase(file)
+      const refused = await plain.query(`update FCT_Game set GameTime = GameTime + 1 where GameID = ${GAME}`).then(() => null, (error) => [error.original, error.parent, error].map((source) => source && source.code).find(Boolean))
+
+      await retireDatabase(plain)
+      assert.equal(refused, 'SQLITE_READONLY', 'the default build opened the save for writing')
+      assert.equal(checksumOf(file), before, 'the refused write changed the save')
     })
   })
 

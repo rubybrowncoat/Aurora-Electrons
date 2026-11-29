@@ -37,7 +37,7 @@ bun install
 bun run build:db-write
 ```
 
-**Close Aurora and back up `AuroraDB.db` before saving positions with that build.** The game keeps its own copy of the map while it runs and writes it back when it saves, so a write made while the game is open is lost. `bun run build` always builds the default, which never writes to the save. In development, `?features=-positionsAsSqlFile` before the `#` of the page's address (`bun run dev`, `bun run web`) tries the direct write without a separate build.
+**Close Aurora and back up `AuroraDB.db` before saving positions with that build.** The game keeps its own copy of the map while it runs and writes it back when it saves, so a write made while the game is open is lost. `bun run build` always builds the default, which never writes to the save and opens it read-only. In `bun run dev`, `?features=-positionsAsSqlFile` before the `#` of the page's address tries the direct write without a separate build. In `bun run web` the save is opened by the server, which never sees the page's address: there the query only switches the page to the write dialog, and the write itself fails as read-only unless the server was started with `AE_POSITIONS_WRITE=1` (for example `AE_POSITIONS_WRITE=1 bun run web`).
 
 The terraforming planner compares a blueprint's final colony cost over the whole orbit with leaving the body as it is. Partial plans use that same worst-point cost, including the atmosphere's seasonal dampening and tidal locking. When the bounded search finds no lower cost or equal-cost dangerous-gas removal, no blueprint is shown and the body ranks as it is.
 

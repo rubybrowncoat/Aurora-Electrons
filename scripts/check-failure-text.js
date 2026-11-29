@@ -7,7 +7,8 @@
 const fs = require('fs')
 const path = require('path')
 const { Database } = require('bun:sqlite')
-const { loadModule, instantiate } = require('./lib/page-loader')
+const { loadModule, loadModules, instantiate } = require('./lib/page-loader')
+const { runChild } = require('./lib/check-pool')
 const { patched } = require('./lib/mutant-source')
 const { endSection, runSections, printSection } = require('./lib/check-sections')
 
@@ -108,6 +109,7 @@ const FILES = {
   'utilities/provenance': 'utilities/provenance.js',
   'web-error': '../../scripts/web/shims/web-error.js',
   'utilities/database': 'utilities/database.js',
+  'utilities/features': 'utilities/features.js',
   'web-middleware': '../../scripts/web/database-middleware.js',
 }
 
@@ -281,6 +283,66 @@ const statementsOf = async (sources) => {
     }
 
     return true
+  })
+
+  // A save left with a hot journal (a writer killed mid-transaction, as a game that stops mid-save): the default build's read-only open cannot roll it back, so the read is refused with SQLite's read-only error. It is named as the journal there, never as a read-only file, and leaves the save and its journal as they were; the build that writes Save positions keeps the read-only wording, since a write of its own can meet a read-only file.
+  add('save-journal', 'a save with a hot journal is named as the journal in the default build and as read-only in the build that writes, and the read changes neither file', async () => {
+    const file = path.join(require('os').tmpdir(), `ae-journal-${process.pid}-${Date.now()}.db`)
+    const journal = `${file}-journal`
+    const made = new Database(file)
+
+    made.exec('create table FCT_Game (GameID integer, Pad blob); with recursive n(i) as (select 1 union all select i + 1 from n where i < 600) insert into FCT_Game select i, randomblob(4000) from n')
+    made.close()
+
+    const graph = (on) => loadModules(['utilities/database', 'utilities/provenance'], { stubs: { ...STUBS, ...MAP_STUBS, sequelize: `import { createRequire } from 'module'; const sequelize = createRequire(${JSON.stringify(`${root}/`)})('sequelize'); export const Model = sequelize.Model; export const Sequelize = sequelize.Sequelize; export default sequelize` }, sources: { 'utilities/database': sources['utilities/database'], 'utilities/provenance': sources['utilities/provenance'], 'utilities/features': sources['utilities/features'].replace(/^ {2}positionsAsSqlFile: [^,\n]+,$/m, `  positionsAsSqlFile: ${on},`) } })
+    const log = console.log
+    let database
+
+    try {
+      await runChild(__filename, ['--plant-journal', file])
+
+      if (!fs.existsSync(journal) || fs.statSync(journal).size === 0) {
+        return 'the planted writer left no journal'
+      }
+
+      const before = [fs.readFileSync(file), fs.readFileSync(journal)]
+      const fileBuild = await graph(true)
+      const writeBuild = await graph(false)
+
+      console.log = () => {}
+      database = fileBuild['utilities/database'].resetDatabase(file)
+
+      const error = await database.query('select GameID from FCT_Game').then(() => null, (failure) => failure)
+
+      if (!error) {
+        return 'the read of a save with a hot journal succeeded'
+      }
+
+      const { failureWords, SAVE_JOURNAL_WORDS } = fileBuild['utilities/provenance']
+
+      if (failureWords(error) !== SAVE_JOURNAL_WORDS) {
+        return `the default build says "${failureWords(error)}"`
+      }
+
+      if (writeBuild['utilities/provenance'].failureWords(error) === SAVE_JOURNAL_WORDS) {
+        return 'the build that writes names a read-only file as a journal'
+      }
+
+      if (!before[0].equals(fs.readFileSync(file)) || !before[1].equals(fs.readFileSync(journal))) {
+        return 'the read changed the save or its journal'
+      }
+
+      return true
+    } finally {
+      console.log = log
+
+      if (database) {
+        await database.close().catch(() => {})
+      }
+
+      fs.rmSync(file, { force: true })
+      fs.rmSync(journal, { force: true })
+    }
   })
 
   // Fire the intercepted read timeout, then check the rejection and console diagnostic.
@@ -485,6 +547,7 @@ const MUTATIONS = [
   { name: 'the web mode sends no code of the error', file: 'web-middleware', find: '...(code === undefined ? {} : { code })', replace: '...{}', fails: ['web-transport'] },
   { name: 'the web mode throws a new error without the code', file: 'web-error', find: 'if (body && body.code !== undefined && body.code !== null) {', replace: 'if (false) {', fails: ['web-transport'] },
   { name: 'a file error that Sequelize wraps is worded as a database error', file: 'utilities/provenance', find: 'if (codesOf(error).some((code) => !/^SQLITE/.test(code))) {', replace: 'if (false) {', fails: ['wrapped-file'] },
+  { name: 'a hot journal is worded as a read-only save in the default build', file: 'utilities/provenance', find: '() => (FEATURES.positionsAsSqlFile ? SAVE_JOURNAL_WORDS : \'the save is read-only\')', replace: '() => \'the save is read-only\'', fails: ['save-journal'] },
 ]
 const MUTANTS = MUTATIONS.map((mutation, index) => ({ id: `mutant:${index}`, ...mutation }))
 
@@ -526,11 +589,13 @@ const checkMutant = async (mutant) => {
 }
 
 const parseArguments = (argv) => {
-  const options = { part: null, mutations: true }
+  const options = { part: null, mutations: true, plant: null }
 
   for (let index = 0; index < argv.length; index++) {
     if (argv[index] === '--part') {
       options.part = argv[++index]
+    } else if (argv[index] === '--plant-journal') {
+      options.plant = argv[++index]
     } else if (argv[index] === '--no-mutations') {
       options.mutations = false
     } else if (argv[index] === '--no-saves') {
@@ -546,6 +611,16 @@ const parseArguments = (argv) => {
 
 const main = async () => {
   const options = parseArguments(process.argv.slice(2))
+
+  // The writer of the save-journal case: a transaction big enough to spill its pages to the file, so its journal is synced and hot, ended by the process being killed as a game that stops mid-save is.
+  if (options.plant !== null) {
+    const writer = new Database(options.plant)
+
+    writer.exec('PRAGMA cache_size = 2')
+    writer.exec('BEGIN')
+    writer.exec('update FCT_Game set Pad = randomblob(4000)')
+    process.kill(process.pid, 'SIGKILL')
+  }
 
   if (options.part !== null) {
     const mutant = MUTANTS.find(({ id }) => id === options.part)
