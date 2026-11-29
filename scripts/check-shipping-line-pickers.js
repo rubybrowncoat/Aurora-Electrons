@@ -164,6 +164,26 @@ const checksOf = (pages, universe) => {
     },
   })
 
+  list.push({
+    id: 'engine-read',
+    group: 'engine-read',
+    name: 'the engine read takes the flagged engines of the game and the catalogue, whatever the flag is stored as, and no other game\'s or type',
+    run: async () => {
+      const planted = databaseOf(null, { memory: true })
+
+      try {
+        await planted.run("create table FCT_ShipClass (ShipClassID integer, GameID integer, RaceID integer, ClassShippingLineID integer, Commercial integer); create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, GameID integer, ShippingLineSystem); insert into FCT_ShipDesignComponents values (1, 1, 5, 1), (2, 1, 5, 'TRUE'), (3, 1, 5, 0), (4, 1, 5, 'FALSE'), (5, 1, 6, 1), (6, 1, 0, 1), (7, 2, 5, 1)")
+
+        const module = await loadModule(UTILITY, { sources: pages.sources })
+        const read = await module.loadShippingLineDesigns(planted, { GameID: 5, RaceID: 7 })
+
+        assert.deepEqual([...read.engineIds].sort((a, b) => a - b), [1, 2, 6])
+      } finally {
+        planted.close()
+      }
+    },
+  })
+
   return list
 }
 
@@ -177,7 +197,8 @@ const loadPages = async (utilitySource) => {
 
 const FAULTS = [
   { name: 'the classes are told apart by the Commercial column', from: 'and FCT_ShipClass.ClassShippingLineID > 0', to: 'and FCT_ShipClass.Commercial = 1', fails: ['classes', 'manifest', 'own-commercial', 'default-class'] },
-  { name: 'the engines\' flag is ignored', from: 'and FCT_ShipDesignComponents.ShippingLineSystem = 1', to: 'and FCT_ShipDesignComponents.ShippingLineSystem = 3', fails: ['engines', 'held-engine'] },
+  { name: 'the engines\' flag is ignored', from: 'filter((row) => toBoolean(row.ShippingLineSystem))', to: 'filter((row) => row.ShippingLineSystem === 3)', fails: ['engines', 'held-engine'] },
+  { name: 'the engines of every game are read', from: '(FCT_ShipDesignComponents.GameID = :GameID or FCT_ShipDesignComponents.GameID = 0) and ', to: '', fails: ['engine-read'] },
   { name: 'a held choice is dropped', from: 'held.includes(idOf(item)) ? [mark(item)] : []', to: '[]', fails: ['held-class', 'held-engine'] },
   { name: 'a save that does not say hides every design', from: 'if (!ids) {\n    return items', to: 'if (!ids) {\n    return []', fails: ['unknown-column'] },
 ]
