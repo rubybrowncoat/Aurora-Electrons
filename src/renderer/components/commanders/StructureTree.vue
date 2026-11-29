@@ -27,8 +27,7 @@
                   </help-tooltip>
                 </template>
                 <template v-else-if="header.value === 'Holder'">
-                  <span v-if="items[at].Holder" class="structure-tree__text" data-structure-holder>{{ items[at].Holder }}</span>
-                  <span v-else class="structure-tree__text text--secondary" data-structure-holder>—</span>
+                  <span v-for="cell in [holderCell(at)]" :key="cell.state" class="structure-tree__text structure-tree__fill" data-structure-holder :data-structure-holder-state="cell.state"><span v-if="cell.names" class="structure-tree__names">{{ cell.names }}</span><span v-if="cell.mark" class="structure-tree__mark" :class="cell.tone" data-structure-holder-mark>{{ cell.mark }}</span></span>
                 </template>
                 <template v-else-if="header.value === 'Below'">
                   <span class="structure-tree__text"><span v-for="part in belowParts(at)" :key="part.hook" class="structure-tree__part" :class="part.tone" :data-structure-below="part.hook">{{ part.text }}</span></span>
@@ -55,7 +54,7 @@ import { STRUCTURE_KINDS, ancestorsOf, defaultOpen, headKeys, isHead, searchRows
 const ROW_HEIGHT = 32
 
 // The width of each column of the grid; a column the table does not name is as wide as its text needs.
-const COLUMN_WIDTHS = { Name: ['minmax(240px, 4fr)', 240], Kind: ['80px', 80], 'Shipping line': ['96px', 96], ID: ['72px', 72], Post: ['160px', 160], Holder: ['minmax(150px, 2fr)', 150], Vacancy: ['100px', 100], Below: ['minmax(220px, 2.5fr)', 220], Note: ['minmax(80px, 1fr)', 80] }
+const COLUMN_WIDTHS = { Name: ['minmax(300px, 4fr)', 300], Kind: ['80px', 80], 'Shipping line': ['96px', 96], Holder: ['minmax(170px, 2fr)', 170], Below: ['minmax(280px, 3.5fr)', 280], Note: ['minmax(80px, 0.8fr)', 80] }
 
 const NOUNS = { command: ['command', 'commands'], fleet: ['fleet', 'fleets'], ship: ['ship', 'ships'], formation: ['formation', 'formations'] }
 
@@ -170,9 +169,36 @@ export default {
     rowSummary(at) {
       const row = this.items[at]
       const below = this.belowParts(at).map((part) => part.text).join(', ')
-      const post = row.Post ? `${row.Post}: ${row.Holder || '—'}` : ''
+      const holder = this.holderCell(at)
 
-      return [row.Name === null || row.Name === '' ? '—' : row.Name, `${row.Kind} ${row.ID}`, post, row.Vacancy, below, row['Shipping line'] === 'yes' ? 'shipping line' : '', row.Note].filter(Boolean).join(' · ')
+      return [row.Name === null || row.Name === '' ? '—' : row.Name, `${row.Kind} ${row.ID}`, [holder.names, holder.mark].filter(Boolean).join(', '), below, row['Shipping line'] === 'yes' ? 'shipping line' : '', row.Note].filter(Boolean).join(' · ')
+    },
+    // What the Holder cell of a row draws: the names of its serving holders, and a mark of the post's state where the names do not say it (vacant in the warning colour, several holders, not settled, not read, a holder whose name is not stored); nothing for a row that is not a post. A post in a state the tree does not know reads as not settled, never as a dash.
+    holderCell(at) {
+      const row = this.items[at]
+      const names = row.Holder || ''
+
+      if (row.state === 'none') {
+        return { state: 'none', names: '', mark: '', tone: '' }
+      }
+
+      if (row.state === 'held') {
+        return { state: 'held', names, mark: names ? '' : 'name not stored', tone: 'text--secondary' }
+      }
+
+      if (row.state === 'shared') {
+        return { state: 'shared', names, mark: row.Vacancy || 'several holders', tone: 'text--secondary' }
+      }
+
+      if (row.state === 'vacant') {
+        return { state: 'vacant', names: '', mark: row.Vacancy || 'vacant', tone: 'warning--text' }
+      }
+
+      if (row.state === 'unread') {
+        return { state: 'unread', names: '', mark: row.Vacancy || 'not read', tone: 'text--secondary' }
+      }
+
+      return { state: 'unknown', names: '', mark: (row.state === 'unknown' && row.Vacancy) || 'not settled', tone: 'text--secondary' }
     },
     count(value, noun) {
       return `${countText(value, 0, this.separator)} ${value === 1 ? noun[0] : noun[1]}`
@@ -395,6 +421,18 @@ export default {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.structure-tree__fill {
+  flex: 1 1 auto;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.structure-tree__names + .structure-tree__mark::before {
+  content: '·';
+  margin: 0 4px;
+  opacity: 0.6;
 }
 
 .structure-tree__indent {

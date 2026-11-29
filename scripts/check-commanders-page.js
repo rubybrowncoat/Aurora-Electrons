@@ -641,7 +641,7 @@ const NAVAL_GATE = " || this.loadErrors[this.structureView === 'naval' ? 'navalT
 const FAULTS = [
   { name: 'the Post control is not displayed', change: swap('<v-select v-model="postFilter" ', '<v-select v-show="false" v-model="postFilter" '), fails: ['post-control', 'post-filter'] },
   { name: 'the Post control has no choices', change: swap(':items="postItems"', ':items="[]"'), fails: ['post-choices', 'post-filter'] },
-  { name: 'the Holder cell reads a property that is not there', file: TREE_FILE, change: swap('{{ items[at].Holder }}</span>', '{{ items[at].Holder.missing.deeper }}</span>'), fails: ['structure-rows', 'no-errors'] },
+  { name: 'the Holder cell reads a property that is not there', file: TREE_FILE, change: swap('{{ cell.names }}</span>', '{{ cell.names.missing.deeper }}</span>'), fails: ['structure-rows', 'no-errors'] },
   { name: 'the Holder column is drawn without its cell', file: TREE_FILE, change: swap('<template v-else-if="header.value === \'Holder\'">', '<template v-else-if="header.value === \'Holders\'">'), fails: ['structure-rows'] },
   { name: 'the command structure panel is not displayed', change: swap('elevation="1" data-structure>', 'elevation="1" data-structure style="display: none">'), fails: ['panels', 'structure-rows', 'structure-csv'] },
   { name: 'the structure is shown from the model of the earlier read', change: swap(NAVAL_GATE, ''), fails: ['structure-reread'] },
@@ -651,7 +651,7 @@ const FAULTS = [
   { name: 'the structure is read without the shipping lines whatever the switch says', change: swap('RaceID: this.RaceID, shippingLines: this.shippingLines }', 'RaceID: this.RaceID, shippingLines: false }'), fails: ['shipping-lines', 'structure-reread'] },
   { name: 'the Post control draws the words of the next post on each choice, its values left as they are', change: swap(':items="postItems" item-text="text"', ':items="postItems" :item-text="(item) => postItems[(postItems.indexOf(item) + 1) % postItems.length].text"'), fails: ['post-filter'] },
   { name: 'the Post control is drawn at opacity 0', change: swap('<v-select v-model="postFilter" ', '<v-select v-model="postFilter" style="opacity: 0" '), fails: ['post-control', 'post-filter'] },
-  { name: 'the name and the holder of each structure row are drawn at opacity 0, the rows left as they are', file: TREE_FILE, change: (text) => swap('<span v-else class="structure-tree__text text--secondary" data-structure-holder>', '<span v-else class="structure-tree__text text--secondary" style="opacity: 0" data-structure-holder>')(swap('<span v-if="items[at].Holder" class="structure-tree__text" data-structure-holder>', '<span v-if="items[at].Holder" class="structure-tree__text" style="opacity: 0" data-structure-holder>')(swap(':data-structure-name="items[at].key" v-on="on">', ':data-structure-name="items[at].key" v-on="on" style="opacity: 0">')(text))), fails: ['structure-rows'] },
+  { name: 'the name and the holder of each structure row are drawn at opacity 0, the rows left as they are', file: TREE_FILE, change: (text) => swap('data-structure-holder :data-structure-holder-state="cell.state">', 'data-structure-holder :data-structure-holder-state="cell.state" style="opacity: 0">')(swap(':data-structure-name="items[at].key" v-on="on">', ':data-structure-name="items[at].key" v-on="on" style="opacity: 0">')(text)), fails: ['structure-rows'] },
 ]
 
 const BENIGN = [

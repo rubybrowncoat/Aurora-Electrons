@@ -376,10 +376,7 @@ const STRUCTURE_VIEWS = [
 const STRUCTURE_HEADERS = [
   { text: 'Name', value: 'Name', sortable: false },
   { text: 'Kind', value: 'Kind', sortable: false },
-  { text: 'ID', value: 'ID', sortable: false, align: 'end' },
-  { text: 'Post', value: 'Post', sortable: false },
   { text: 'Holder', value: 'Holder', sortable: false },
-  { text: 'Vacancy', value: 'Vacancy', sortable: false },
   { text: 'Below', value: 'Below', sortable: false },
   { text: 'Note', value: 'Note', sortable: false },
 ]

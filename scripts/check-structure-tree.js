@@ -10,8 +10,9 @@
   - search-parents: a search for a ship's name, a holder's name and a short fragment shows exactly the entries whose name or holder holds it and every entry above them, in tree order, with the number of matches, and a match whose branch is open shows its branch too;
   - ancestors: the entries above a ship deep in the tree are its parents in the save, from the top;
   - below-figures: the tree's Below cell (src/renderer/components/commanders/StructureTree.vue) over hand-worked rows draws for each head the number of entries below it of each kind, the vacant posts when every post below is known, at least the vacant posts with the number unknown when some are not settled or not read or are in a state the tree does not know, no vacant figure at all (never a 0) when none is known vacant and some are unknown, and neither when no holder is read;
-  - odd-state: a post below a head in a state other than held, several holders, vacant, not settled and not read (a state the rows do not name, or none) is counted unknown, never dropped, and a fleet, which is not a post, is not counted.
-  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a post of another state dropped from the counts, a vacant figure of 0 drawn beside unknown posts, and an unknown count that leaves out the posts not read.
+  - odd-state: a post below a head in a state other than held, several holders, vacant, not settled and not read (a state the rows do not name, or none) is counted unknown, never dropped, and a fleet, which is not a post, is not counted;
+  - holder-cell: the tree's Holder cell, which holds what the Holder and Vacancy columns held, keeps every state apart over hand-worked rows: a held post draws its holder's name and no mark, several holders their names and a mark, a vacant post a mark in the warning colour and no name, a post not settled, not read or in a state the rows do not name a mark (never empty and never a dash, the last read as not settled), a holder whose name is not stored a mark, and a fleet nothing; the marks of vacant, several holders, not settled, not read and a name not stored are five different marks.
+  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a post of another state dropped from the counts, a vacant figure of 0 drawn beside unknown posts, an unknown count that leaves out the posts not read, a vacant post that shows no mark, and a post not settled that reads as a dash.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2.
 */
@@ -337,6 +338,25 @@ const checksOf = (subject, rows, oracle, component) => {
         assert.deepEqual(index.below[at].posts, { held: 0, shared: 0, vacant: 1, unknown: 2, unread: 0 })
       },
     },
+    {
+      id: 'holder-cell',
+      name: 'the Holder cell keeps every state of a post apart: names for held posts, a warning mark for a vacant one, a mark that is never empty or a dash for one not settled, not read or of another state, nothing for a fleet',
+      run: () => {
+        const states = [['held', 'Ann Holder', 'held'], ['named-not', '', 'held'], ['shared', 'Ann Holder; Bo Holder', 'several holders'], ['vacant', '', 'vacant'], ['unknown', '', 'not settled'], ['unread', '', 'not read'], ['stale', '', undefined], ['none', '', 'not a post']]
+        const items = states.map(([state, holder, vacancy], at) => ({ Kind: state === 'none' ? 'fleet' : 'ship', ID: at + 1, Name: `Row ${at}`, Holder: holder, Vacancy: vacancy, Depth: 0, key: `row:${at}`, state: state === 'named-not' ? 'held' : state }))
+        const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { items, headers: [], tree: 'naval', open: null, search: '', separator: '\'', label: '' } })
+        const cell = Object.fromEntries(states.map(([label], at) => [label, through('the component holderCell', () => vm.holderCell(at))]))
+        const marked = (entry) => typeof entry.mark === 'string' && entry.mark.trim() !== '' && entry.mark.trim() !== '—' && entry.mark.trim() !== '-'
+
+        assert.ok(cell.held.names === 'Ann Holder' && !cell.held.mark, `a held post: ${JSON.stringify(cell.held)}`)
+        assert.ok(cell.shared.names === 'Ann Holder; Bo Holder' && marked(cell.shared), `several holders: ${JSON.stringify(cell.shared)}`)
+        assert.ok(!cell.vacant.names && marked(cell.vacant) && /warning/.test(cell.vacant.tone), `a vacant post: ${JSON.stringify(cell.vacant)}`)
+        assert.ok(['unknown', 'unread', 'stale', 'named-not'].every((label) => marked(cell[label])), `the posts not settled, not read, of another state and with no stored name are marked: ${JSON.stringify([cell.unknown, cell.unread, cell.stale, cell['named-not']])}`)
+        assert.equal(cell.stale.mark, cell.unknown.mark, 'a post of another state reads as not settled')
+        assert.equal(new Set(['vacant', 'shared', 'unknown', 'unread', 'named-not'].map((label) => cell[label].mark)).size, 5, 'the five marks are different')
+        assert.ok(!cell.none.names && !cell.none.mark, `a fleet: ${JSON.stringify(cell.none)}`)
+      },
+    },
   ]
 }
 
@@ -353,6 +373,8 @@ const FAULTS = [
 const COMPONENT_FAULTS = [
   { name: 'a vacant figure of 0 is drawn beside unknown posts', from: '...(vacant ? [{ hook: \'vacant\'', to: '...(true ? [{ hook: \'vacant\'', fails: ['below-figures'] },
   { name: 'the unknown count leaves out the posts not read', from: 'const unsure = unknown + unread', to: 'const unsure = unknown', fails: ['below-figures'] },
+  { name: 'a vacant post shows no mark', from: 'mark: row.Vacancy || \'vacant\', tone: \'warning--text\'', to: 'mark: \'\', tone: \'warning--text\'', fails: ['holder-cell'] },
+  { name: 'a post not settled reads as a dash', from: 'mark: (row.state === \'unknown\' && row.Vacancy) || \'not settled\'', to: 'mark: \'—\'', fails: ['holder-cell'] },
 ]
 
 let checks = 0

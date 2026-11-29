@@ -16,8 +16,9 @@
   - expand-bounded: Expand all lists every naval entry of the save while drawing no more rows than fill the window and its margins, at the top and at the bottom of the tree;
   - copies-ground-formation: in the ground view, a formation under another, selected by a click, copies its stored name;
   - tab-reaches-grid: with a ship selected and the window scrolled away from it (its row not drawn), Tab from the control before the grid puts the focus on that ship's row, brought into the window;
-  - chevron-selects: after one fleet is selected, a click on the chevron of another fleet selects that one, so Control+C copies the fleet just clicked.
-  Planted faults are served in place of the module, the component or the page and must each fail the check they name by a value: a copy of the trimmed name, of the row's path and of an invented name for an unnamed row, Control+C read in the naval view only, every row drawn, Down moving two rows, a search field that is not wired, a count of one more ship, a picked branch that is not brought into view, a grid that Tab does not reach, and a chevron that opens without selecting its row.
+  - chevron-selects: after one fleet is selected, a click on the chevron of another fleet selects that one, so Control+C copies the fleet just clicked;
+  - holder-marks: the Holder cell of a ship the save gives no captain is marked vacant in the warning colour, and that of a ship whose one captain is planted with no stored retirement flag is marked not settled, each a mark that is neither empty nor a dash, the two different.
+  Planted faults are served in place of the module, the component or the page and must each fail the check they name by a value: a copy of the trimmed name, of the row's path and of an invented name for an unnamed row, Control+C read in the naval view only, every row drawn, Down moving two rows, a search field that is not wired, a count of one more ship, a picked branch that is not brought into view, a grid that Tab does not reach, a chevron that opens without selecting its row, a vacant post that shows no mark, and a post not settled that reads as a dash.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium.
 */
@@ -74,6 +75,16 @@ const plantedSave = async () => {
     const named = await all(raw, `select FleetID as id, FleetName as name from FCT_Fleet where FleetID in (${fleets[0].FleetID}, ${fleets[1].FleetID}) order by FleetID`)
     const ships = await all(raw, `select ShipID as id, ShipName as name from FCT_Ship where ${own('FCT_Ship')} and FleetID in (select FleetID from FCT_Fleet where ${own('FCT_Fleet')} and ShippingLine = 0) and ShipName <> '' order by ShipID limit 2`)
     const formation = await all(raw, `select FormationID as id, Name as name from FCT_GroundUnitFormation where ${own('FCT_GroundUnitFormation')} and Name <> '' and ParentFormationID in (select f.FormationID from FCT_GroundUnitFormation f where ${own('f')}) order by FormationID limit 1`)
+    const navalShip = `${own('s')} and s.ShippingLineID = 0 and s.FleetID in (select FleetID from FCT_Fleet where ${own('FCT_Fleet')} and ShippingLine = 0)`
+    const captains = (state) => `(select count(*) from FCT_Commander c where ${own('c')} and c.CommandType = 1 and c.CommandID = s.ShipID${state})`
+    const vacant = await all(raw, `select s.ShipID as id from FCT_Ship s where ${navalShip} and ${captains('')} = 0 order by s.ShipID desc limit 1`)
+    const unsettled = await all(raw, `select s.ShipID as id from FCT_Ship s where ${navalShip} and ${captains('')} = 1 and ${captains(' and c.RetireStatus = 0 and c.Prisoner = 0')} = 1 order by s.ShipID desc limit 1`)
+
+    if (vacant.length !== 1 || unsettled.length !== 1) {
+      throw new Error('the fixture lacks a naval ship with no captain or one with a single serving captain')
+    }
+
+    await run(raw, `update FCT_Commander set RetireStatus = null where ${own('FCT_Commander')} and CommandType = 1 and CommandID = ${unsettled[0].id}`)
 
     if (command.length !== 1 || ships.length !== 2 || formation.length !== 1) {
       throw new Error('the fixture lacks an admin command, two ships or a formation under another of the race')
@@ -84,7 +95,7 @@ const plantedSave = async () => {
     const navalShips = await all(raw, `select ShipID as id, ShipName as name, FleetID as parent from FCT_Ship where ${own('FCT_Ship')} and ShippingLineID = 0 and FleetID not in (select FleetID from FCT_Fleet where ${own('FCT_Fleet')} and ShippingLine <> 0)`)
     const people = (await all(raw, `select Name as name from FCT_Commander where ${own('FCT_Commander')}`)).map((row) => String(row.name ?? '').toLowerCase())
 
-    return { folder, file, truth: { command: command[0], fleets: named, ships, odd: { id: odd, name: ODD_NAME }, empty: { id: empty }, formation: formation[0], naval: navalTree(commands, navalFleets, navalShips, people) } }
+    return { folder, file, truth: { command: command[0], fleets: named, ships, odd: { id: odd, name: ODD_NAME }, empty: { id: empty }, formation: formation[0], marks: { vacant: `ship:${vacant[0].id}`, unknown: `ship:${unsettled[0].id}` }, naval: navalTree(commands, navalFleets, navalShips, people) } }
   } finally {
     await new Promise((resolve) => raw.close(resolve))
   }
@@ -429,6 +440,27 @@ const checks = (truth) => [
     },
   },
   {
+    id: 'holder-marks',
+    name: 'the Holder cell marks a ship without a captain vacant in the warning colour and one whose captain has no stored retirement flag not settled, neither mark empty nor a dash',
+    run: async ({ page }) => {
+      const cellOf = async (entry) => {
+        const key = await reveal(page, entry)
+
+        return rowOf(page, key).locator('[data-structure-holder]').evaluate((cell) => {
+          const mark = cell.querySelector('[data-structure-holder-mark]')
+
+          return { state: cell.getAttribute('data-structure-holder-state'), mark: mark ? mark.textContent.trim() : '', warning: Boolean(mark && /warning/.test(mark.className)) }
+        })
+      }
+      const vacant = await cellOf(truth.marks.vacant)
+      const unknown = await cellOf(truth.marks.unknown)
+      const marked = (cell) => cell.mark !== '' && cell.mark !== '—' && cell.mark !== '-'
+
+      assert.ok(vacant.state === 'vacant' && marked(vacant) && vacant.warning, `the ship without a captain: ${JSON.stringify(vacant)}`)
+      assert.ok(unknown.state === 'unknown' && marked(unknown) && unknown.mark !== vacant.mark, `the ship whose captain is not settled: ${JSON.stringify(unknown)}`)
+    },
+  },
+  {
     id: 'copies-ground-formation',
     name: 'Ctrl-C copies the stored name of a ground formation',
     run: async ({ page }) => {
@@ -452,6 +484,8 @@ const FAULTS = [
   { name: 'a picked branch is not brought into view', file: PAGE, from: 'this.$refs.structureTree.reveal(key)', to: 'void key', fails: ['branch-picker-reveals'] },
   { name: 'a grid that Tab does not reach', file: TREE, from: 'role="treegrid" aria-readonly="true" tabindex="0"', to: 'role="treegrid" aria-readonly="true" tabindex="-1"', fails: ['tab-reaches-grid'] },
   { name: 'a chevron that opens without selecting its row', file: TREE, from: '@click.stop="toggle(at); choose(at)"', to: '@click.stop="toggle(at)"', fails: ['chevron-selects'] },
+  { name: 'a vacant post shows no mark', file: TREE, from: 'mark: row.Vacancy || \'vacant\', tone: \'warning--text\'', to: 'mark: \'\', tone: \'warning--text\'', fails: ['holder-marks'] },
+  { name: 'a post not settled reads as a dash', file: TREE, from: 'mark: (row.state === \'unknown\' && row.Vacancy) || \'not settled\'', to: 'mark: \'—\'', fails: ['holder-marks'] },
 ]
 
 const main = async () => {
