@@ -104,7 +104,7 @@
                   <v-btn v-if="removable" small text color="error" data-appearance-action="remove" @click="removeImported">Remove imported appearance</v-btn>
                 </div>
 
-                <v-alert v-if="fileProblem" type="error" text dense class="mb-0" data-appearance-errors>
+                <v-alert v-if="fileProblem && fileProblem.source === 'file'" type="error" text dense class="mb-0" data-appearance-errors>
                   <div class="body-2">{{ fileProblem.fileName }} is rejected, and nothing is changed.</div>
                   <ul class="transfer__list">
                     <li v-for="(error, index) in shownFileErrors" :key="index" data-appearance-error><strong>{{ kindLabel(error.kind) }}.</strong> <span class="transfer__field">{{ error.field }}</span> {{ error.message }}</li>
@@ -120,6 +120,25 @@
                 </v-alert>
 
                 <appearance-file v-if="detail" :entry="detail" :kept="detailKept" @use-font="useFont" />
+              </div>
+              <div class="setting setting--block" data-aurora-palette>
+                <div class="setting__text">
+                  <div class="body-2">Aurora palette</div>
+                  <div class="caption text--secondary"><ui-prose :text="auroraNote" /></div>
+                </div>
+                <div class="presets__actions">
+                  <v-btn small outlined data-aurora-action="choose" @click="chooseAuroraConfig">Choose {{ configName }}</v-btn>
+                  <input ref="auroraConfig" type="file" accept=".xml,text/xml,application/xml" hidden aria-label="Aurora palette file to import" data-aurora-input @change="readAppearance">
+                </div>
+
+                <v-alert v-if="fileProblem && fileProblem.source === 'aurora'" type="error" text dense class="mb-0" data-aurora-errors>
+                  <div class="body-2">{{ fileProblem.fileName }} is rejected, and nothing is changed.</div>
+                  <ul class="transfer__list">
+                    <li v-for="(error, index) in shownFileErrors" :key="index" data-aurora-error :data-aurora-error-kind="error.kind"><strong>{{ kindLabel(error.kind) }}.</strong> <span class="transfer__field">{{ error.field }}</span> {{ error.message }}</li>
+                  </ul>
+                </v-alert>
+
+                <aurora-palette v-if="auroraReport" :report="auroraReport" />
               </div>
               <font-choice class="setting setting--block" :config="config" @changed="reinstantiateConfig" />
             </div>
@@ -262,6 +281,7 @@ import Config from 'electron-store'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import AppearanceFile from '../components/settings/AppearanceFile.vue'
+import AuroraPalette from '../components/settings/AuroraPalette.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
@@ -271,6 +291,7 @@ import { SETTINGS_TOPICS } from '../utilities/guide/settings'
 import { parseLabelRefs } from '../utilities/label-ref'
 import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
 import { KIND_LABELS, MAX_BYTES as FILE_BYTES, appearanceFileName } from '../utilities/appearance-file'
+import { CONFIG_NAME, MAX_CONFIG_BYTES, convertAuroraConfig } from '../utilities/aurora-palette'
 import { ACKNOWLEDGEMENT_WORDS } from '../utilities/appearance-contrast'
 import { FONT_KEY, loadFont, previewFont, readFont } from '../utilities/appearance-font'
 import { separatedNumber, thousandsSeparator } from '../utilities/math'
@@ -325,7 +346,7 @@ const download = (text, name) => {
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, FontChoice, PresetCard, PresetReference, SectionGuide, UiProse },
+  components: { AppearanceFile, AuroraPalette, FontChoice, PresetCard, PresetReference, SectionGuide, UiProse },
   mixins: [countFormat, guideTopics],
   data() {
     return {
@@ -344,9 +365,11 @@ export default {
       backup: null,
       // Why a kept undo is not offered, or '' (see `adoptBackup`).
       backupUnavailable: '',
-      // The appearance file: what a file that failed said (`fileName`, `errors`, `omitted`), and whether the contrast findings of the draft are accepted.
+      // The appearance file: what a file that failed said (`source`, `file` for an appearance file or `aurora` for an AuroraConfig.xml, `fileName`, `errors`, `omitted`), and whether the contrast findings of the draft are accepted.
       fileProblem: null,
       acknowledged: false,
+      // The AuroraConfig.xml read last: the `key` of the appearance made of it (the draft, then the kept one once applied) and what the import made of its fields (`report`).
+      aurora: null,
     }
   },
   computed: {
@@ -460,6 +483,22 @@ export default {
 
     fileNote() {
       return 'Saves the appearance shown, or reads one back, in the app\'s own JSON format for Electrons appearances. It is not an Aurora game file and no game reads it. A file is checked whole and shown as a draft: nothing is kept until [[ui:Apply]], and a file that fails changes nothing.'
+    },
+
+    configName() {
+      return CONFIG_NAME
+    },
+
+    auroraNote() {
+      return `Reads the colours the game loads from its ${CONFIG_NAME} (beside the game's executable) and previews them on the maps, the contact and survey marks, the warnings and the planner's tones, as a draft beside the presets. The file is only read, never written. Every field is listed with how it is taken; a file that is not well formed or declares another version changes nothing. [[ui:Apply]] keeps the draft.`
+    },
+
+    // What the import made of the AuroraConfig.xml read last, while the appearance made of it is the draft or the kept one.
+    auroraReport() {
+      const { custom, draft } = this.imported
+      const keys = [custom, draft].filter(Boolean).map(({ appearance }) => appearance.key)
+
+      return this.aurora && keys.includes(this.aurora.key) ? this.aurora.report : null
     },
 
     // The preset in force (the previewed one while a preview is open), resolved: the explanation of its reference is shown for it.
@@ -690,6 +729,9 @@ export default {
     },
 
     applyDraft() {
+      const { draft } = this.imported
+      const fromAurora = Boolean(this.aurora && draft && this.activeId === DRAFT_ID && draft.appearance.key === this.aurora.key)
+
       try {
         applyPreset(this.config, this.activeId)
       } catch (error) {
@@ -697,6 +739,11 @@ export default {
         this.activateSnackbar({ text: "Couldn't write the settings, so the appearance was not applied", color: 'error' })
 
         return
+      }
+
+      // The kept appearance is the draft registered anew: its report goes with it.
+      if (fromAurora) {
+        this.aurora = { ...this.aurora, key: this.imported.custom.appearance.key }
       }
 
       this.acknowledged = false
@@ -729,9 +776,15 @@ export default {
       this.$refs.appearanceFile.click()
     },
 
-    // Reads and checks a file: a valid one becomes the draft and is previewed, and one that fails changes nothing, the draft and the kept file included. Only the latest read counts: a read that is superseded by a newer one, or that finishes after the page was left, publishes nothing and starts no preview.
+    chooseAuroraConfig() {
+      this.$refs.auroraConfig.click()
+    },
+
+    // Reads and checks a file, an appearance file or (from the Aurora palette input) an AuroraConfig.xml, which is converted first: a valid one becomes the draft and is previewed, and one that fails changes nothing, the draft and the kept file included. The file is only read. Only the latest read counts: a read that is superseded by a newer one, or that finishes after the page was left, publishes nothing and starts no preview.
     async readAppearance(event) {
       const [file] = event.target.files
+      const aurora = event.target === this.$refs.auroraConfig
+      const limit = aurora ? MAX_CONFIG_BYTES : FILE_BYTES
 
       event.target.value = ''
 
@@ -743,7 +796,7 @@ export default {
       let text = null
       let unreadable = false
 
-      if (file.size <= FILE_BYTES) {
+      if (file.size <= limit) {
         try {
           text = await file.text()
         } catch (error) {
@@ -756,11 +809,15 @@ export default {
       }
 
       let result
+      let converted = null
 
-      if (file.size > FILE_BYTES) {
-        result = { ok: false, errors: [{ kind: 'field', field: 'file', message: `is ${file.size} bytes; the limit is ${FILE_BYTES}` }], omitted: 0 }
+      if (file.size > limit) {
+        result = { ok: false, errors: [{ kind: 'field', field: 'file', message: `is ${file.size} bytes; the limit is ${limit}` }], omitted: 0 }
       } else if (unreadable) {
         result = { ok: false, errors: [{ kind: 'field', field: 'file', message: 'could not be read' }], omitted: 0 }
+      } else if (aurora) {
+        converted = convertAuroraConfig(text, { fileName: file.name })
+        result = converted.ok ? importAppearanceFile(JSON.stringify(converted.document)) : converted
       } else {
         result = importAppearanceFile(text)
       }
@@ -768,9 +825,10 @@ export default {
       if (result.ok) {
         this.fileProblem = null
         this.acknowledged = false
+        this.aurora = converted ? { key: result.entry.appearance.key, report: converted.report } : null
         this.activateSnackbar({ prose: [{ text: `${result.entry.appearance.name} is previewed from ${file.name}. ` }, ...parseLabelRefs('[[ui:Apply]] keeps it.')], color: 'info' })
       } else {
-        this.fileProblem = { fileName: file.name, errors: result.errors, omitted: result.omitted }
+        this.fileProblem = { source: aurora ? 'aurora' : 'file', fileName: file.name, errors: result.errors, omitted: result.omitted }
       }
     },
 
