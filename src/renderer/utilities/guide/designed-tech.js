@@ -77,8 +77,8 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
       },
       {
         title: 'Ships in service',
-        body: 'Each ship of the class reads as the game names it: the hull abbreviation, a dash and the hull number before the name where the race uses hull numbers and the class numbers its hulls; a shipping line\'s ship has no number. [[ui:Hull number]] is the number the save stores. Tick ships to see the line the game writes for a selection; the map button beside a system opens the Galaxy Map centred on the system of the ship\'s fleet.',
-        detail: 'The selection line counts the ships per class, the largest class first, each as count, hull abbreviation and class name, and names the assigned mothership with its fleet where every ticked ship that is not docked has the same one. A hull number the save does not hold reads as a dash with its mark, never as 0.',
+        body: 'Each ship of the class reads as the game names it: the hull abbreviation, a dash and the hull number before the name where the race uses hull numbers and the class numbers its hulls; a shipping line\'s ship has no number. [[ui:Hull number]] is the number the save stores. [[ui:Assigned mothership]] names the ship each one is assigned to, with that ship\'s fleet below; the map button beside a system opens the Galaxy Map centred on the system of the ship\'s fleet.',
+        detail: 'The assigned mothership is named as the game displays a ship\'s name; a dash means the ship is assigned to none, and a save without the assigned mothership column shows it as unknown with its mark. A hull number the save does not hold reads as a dash with its mark, never as 0.',
         anchor: 'designed-tech.class.ships',
       },
     ],

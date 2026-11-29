@@ -101,6 +101,7 @@ export const SOFT = Object.freeze({
   '/survey-progress': Object.freeze([navalRank('the survey rates of the fleets, which rest on the ranks of the naval admin commanders')]),
   '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
   '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
+  '/designed-tech': Object.freeze([Object.freeze({ key: 'assignedMothership', label: 'Assigned motherships', affects: 'the Assigned mothership column of the class\'s ship list, which shows unknown while the save does not store the column', fields: Object.freeze(['FCT_Ship.AssignedMSID']) })]),
 })
 
 const MINERAL_NAMES = Object.freeze(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'])

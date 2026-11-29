@@ -97,12 +97,12 @@ registerRule({
 })
 
 registerRule({
-  id: 'designedTech.selection',
+  id: 'designedTech.mothership',
   versions: DESIGNED_VERSIONS,
   units: 'ships',
   verification: 'confirmed',
-  structure: ['FCT_Ship.ShipClassID, MothershipID, AssignedMSID, FleetID', 'FCT_ShipClass.Size, ClassName, HullDescriptionID', 'FCT_HullDescription.HullAbbr', 'FCT_Fleet.FleetName'],
-  note: 'The line the game shows under a selection of ships: per class, the ships selected, the hull abbreviation and the class name, the classes in the order the ships fall when sorted by class size, largest first; then the assigned mothership and its fleet, where every selected ship that is not docked has one and it is the same ship. Docked ships take no part in that test.',
+  structure: ['FCT_Ship.AssignedMSID, FleetID', 'FCT_Fleet.FleetName'],
+  note: 'A ship\'s assigned mothership, as the game names it under a selection of ships: the mothership\'s name as the game displays it and the name of its fleet. A ship assigned to none shows a dash; where the save has no assigned mothership column, the mothership is unknown.',
 })
 
 registerRule({
@@ -1127,7 +1127,7 @@ export const classComponentTree = (lines, context) => {
   })
 }
 
-// ---- The ships of a class: their names as the game displays them and the line a selection of them makes ---------------------------
+// ---- The ships of a class: their names as the game displays them and their assigned motherships ---------------------------
 
 const SHIP_NAME = 'designedTech.shipName'
 
@@ -1170,36 +1170,22 @@ export const shipDisplayName = (ship) => {
   return { text, numbered, result: missing.length ? unavailable({ rule: SHIP_NAME, missing }) : ofRule({ rule: SHIP_NAME, value: text }) }
 }
 
-// A ship of a class as the class panel lists it, from its read row: its display name, its stored hull number, whether it is docked, and its assigned mothership ({ id, name, fleetName }) or null.
+const MOTHERSHIP = 'designedTech.mothership'
+
+// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), false for a ship assigned to none (a result needs a value), and unavailable where the save has no assigned mothership column (`AssignedStored` 0).
+export const assignedMothership = (row) => {
+  if (!row.AssignedStored) {
+    return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership column'] })
+  }
+
+  return ofRule({ rule: MOTHERSHIP, value: row.AssignedID == null ? false : { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName } })
+}
+
+// A ship of a class as the class panel lists it, from its read row: its display name, its stored hull number, whether it is docked, and its assigned mothership (`assignedMothership`).
 export const classShip = (row) => ({
   ...row,
   display: shipDisplayName(row),
   hull: hullNumberResult(row.HullNumber),
   Docked: Boolean(row.Docked),
-  Assigned: row.AssignedID == null ? null : { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text, fleetName: row.AssignedFleetName == null ? UNKNOWN_TEXT : row.AssignedFleetName },
+  Assigned: assignedMothership(row),
 })
-
-// The line the game shows under a selection of ships, or null for none. Each ship is { ShipClassID, ClassSize, HullAbbr, ClassName, Docked, Assigned }. The ships are sorted by class size, largest first (ships of one size keep the selection order; a size not stored goes last), and the classes taken in the order they then appear, each `{count}x {abbreviation} {class name}`; the assigned mothership follows where the selected ships that are not docked are at least one, each has one, and it is the same ship. `text` is the line as the game writes it.
-export const selectionSummary = (ships) => {
-  if (!ships.length) {
-    return null
-  }
-
-  const size = (ship) => (isKnownNumber(ship.ClassSize) ? Number(ship.ClassSize) : -Infinity)
-  const sorted = [...ships].sort((a, b) => (size(a) === size(b) ? 0 : size(b) > size(a) ? 1 : -1))
-  const groups = new Map()
-
-  sorted.forEach((ship) => {
-    const group = groups.get(ship.ShipClassID) || { classId: ship.ShipClassID, count: 0, abbreviation: ship.HullAbbr == null ? UNKNOWN_TEXT : ship.HullAbbr, className: ship.ClassName == null ? UNKNOWN_TEXT : ship.ClassName }
-
-    group.count += 1
-    groups.set(ship.ShipClassID, group)
-  })
-
-  const free = sorted.filter((ship) => !ship.Docked)
-  const assigned = free.filter((ship) => ship.Assigned)
-  const mothership = free.length > 0 && assigned.length === free.length && new Set(assigned.map((ship) => ship.Assigned.id)).size === 1 ? assigned[0].Assigned : null
-  const list = [...groups.values()]
-
-  return { groups: list, mothership, text: `${list.map((group) => `${group.count}x ${group.abbreviation} ${group.className}   `).join('')}${mothership ? `   Assigned Mothership: ${mothership.name} (${mothership.fleetName})   ` : ''}` }
-}
