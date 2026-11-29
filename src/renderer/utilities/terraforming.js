@@ -1012,6 +1012,13 @@ export const assessTerraforming = (body, species, skill, gasInfo, mode = PLAN_MO
   return { ...base, reason, plan, work: plan.work, timeBasis: planTimeBasis(plan), after: planned, outcome: outcomeFromCosts(planned, lowGravity) }
 }
 
+// Whether two assessments of one body and species, one per plan mode, offer the player a choice: a different plan (its operations and what each sets and drains), a different end state (surface water, pressure, temperature) or a different terraforming time (work and its basis). Two assessments without a plan differ only in their outcome.
+export const plansDiffer = (a, b) => {
+  const facts = ({ plan, work, timeBasis, outcome }) => (plan ? JSON.stringify([plan.steps.map(({ key, gasId, set, drained }) => [key, gasId, set, drained]), plan.target.hydroExt, plan.target.pressure, plan.target.temperature, work, timeBasis]) : outcome)
+
+  return facts(a) !== facts(b)
+}
+
 // Years a plan takes at a yearly capacity (atm of an Earth-sized body); Infinity without capacity.
 export const planYears = (work, capacity) => (work <= 0 ? 0 : capacity > 0 ? work / capacity : Infinity)
 

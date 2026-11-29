@@ -7,6 +7,7 @@
   - `never costlier`: over every body of the save for every species of the race, the two modes leave the same colony cost and outcome, and Best's plan is never shown to take less time than Fastest's at the race's capacity (the times worked here from the work and the time basis: a plan that drains nothing takes its work over the capacity, a drain at least that).
   - `time order`: the ranking of two plans by their measures (cost, people, work, stated time) under each mode, on hand-made measures: Fastest takes a drain over a plan whose time is the terraformers' estimate only when the drain's minimum is shorter, never at an equal or unknown minimum.
   - `agreement`: the ranking (`assessBodies`, `rankBodies`), the plan state of the row, the header and the stage table of the body detail read the plan of the selected mode.
+  - `toggle`: the body detail shows the Best or Fastest toggle only for a body whose two plans differ (Tau Cephei A I, where switching gives the other plan), and none for a body whose two plans are the same.
   - `switch`: the page assesses by its plan mode, so a switch of it re-ranks from the loaded reads without reading the save again; the toggle beside the blueprint emits the mode, the page keeps it, and the mode is a planner setting kept per campaign.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names by a wrong value. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and a fault whose anchor does not match each set exit code 1. `--no-mutations` skips the faults. The checks that read the save are skipped, with their faults, when the save is absent.
@@ -449,6 +450,38 @@ check('switch', 'the page assesses by its plan mode, so a switch re-ranks from t
   assert.equal(scope.planMode, t.PLAN_MODE.FASTEST, 'and keeps the mode the body detail emits')
 })
 
+check('toggle', 'the body detail offers the Best or Fastest toggle only for a body whose two plans differ: on Tau Cephei A I it is shown in either mode, the other mode\'s plan it offers is that mode\'s plan, and switching gives the other plan; on a body whose two plans are the same it is not shown', async (w) => {
+  const { save, body, species, skill, info } = await reported(w)
+  const { t } = await w.modules()
+  const options = await w.detail()
+  const toggle = elementsOf(templateOf(w.text.vue, 'BodyDetail.vue')).find((node) => node.attrsMap['data-detail'] === 'plan-mode')
+  const detailOf = (assessment, mode, item, shownSpecies, rules, gases) => instantiate(options, { $store: { getters: {}, state: {} }, data: { item, shown: { species: shownSpecies, assessment, capacityNow: 0, capacityAfter: null, missing: [] }, rules, gases, separator: ',', terraformCapacity: 1, planMode: mode } })
+  const shown = (vm) => evaluated(toggle.attrsMap['v-if'], vm)
+  const plans = Object.fromEntries([t.PLAN_MODE.BEST, t.PLAN_MODE.FASTEST].map((mode) => [mode, t.assessTerraforming(body, species, skill, info, mode)]))
+
+  assert.ok(toggle && toggle.attrsMap['v-if'], 'the toggle is drawn on a condition')
+
+  for (const [mode, other] of [[t.PLAN_MODE.BEST, t.PLAN_MODE.FASTEST], [t.PLAN_MODE.FASTEST, t.PLAN_MODE.BEST]]) {
+    const vm = detailOf(plans[mode], mode, { body }, species, { ColonizationSkill: skill }, save.gases)
+
+    assert.equal(shown(vm), true, `${mode}: Tau Cephei A I shows the toggle`)
+    assert.deepEqual(stepsOf(vm.otherAssessment.plan), stepsOf(plans[other].plan), `${mode}: switching gives the ${other} plan`)
+    close(vm.otherAssessment.work, plans[other].work, 1e-12, `${mode}: with the ${other} work`)
+    assert.ok(Math.abs(vm.otherAssessment.work - vm.assessment.work) > 0.5, `${mode}: the two plans differ in work`)
+  }
+
+  const { row, body: same } = SAME['warm oxygen world']
+  const sameSpecies = (await w.modules()).h.speciesLimits(row)
+  const gases = Object.keys(GAS_ROWS).map((id) => plantedInfo(Number(id)))
+
+  for (const mode of [t.PLAN_MODE.BEST, t.PLAN_MODE.FASTEST]) {
+    const vm = detailOf(t.assessTerraforming(same, sameSpecies, 1, plantedInfo, mode), mode, { body: same }, sameSpecies, { ColonizationSkill: 1 }, gases)
+
+    assert.ok(vm.assessment.plan, `${mode}: the warm oxygen world has a plan`)
+    assert.equal(shown(vm), false, `${mode}: a body whose two plans are the same shows no toggle`)
+  }
+})
+
 // ---- Planted faults ----------------------------------------------------------------------------------------------------------
 const faults = [
   { name: 'Best ignores the population', file: 'terraforming', from: ': people || x.work - y.work', to: ': x.work - y.work', fails: ['best', 'agreement', 'time order'] },
@@ -463,12 +496,14 @@ const faults = [
   { name: 'the mode is kept for the app, not per campaign', file: 'page', from: "default: PLAN_MODE.BEST, scope: 'race',", to: 'default: PLAN_MODE.BEST,', fails: ['switch'] },
   { name: 'the toggle emits nothing', file: 'vue', from: '@change="(mode) => $emit(\'plan-mode\', mode)"', to: '@change="() => {}"', fails: ['switch'] },
   { name: 'the page drops the emitted mode', file: 'page', from: '@plan-mode="(mode) => (planMode = mode)"', to: '@plan-mode="() => {}"', fails: ['switch'] },
+  { name: 'the toggle is always shown', file: 'vue', from: '<v-btn-toggle v-if="modesDiffer"', to: '<v-btn-toggle v-if="true"', fails: ['toggle'] },
+  { name: 'two plans never differ', file: 'terraforming', from: '  return facts(a) !== facts(b)', to: '  return false', fails: ['toggle'] },
 ]
 
 const main = async () => {
   if (!(await saved())) {
-    console.log(`SKIP best, fastest, never costlier, agreement, switch: ${REPORTED.file} is absent`)
-    ;['best', 'fastest', 'never costlier', 'agreement', 'switch'].forEach((id) => SKIP.add(id))
+    console.log(`SKIP best, fastest, never costlier, agreement, switch, toggle: ${REPORTED.file} is absent`)
+    ;['best', 'fastest', 'never costlier', 'agreement', 'switch', 'toggle'].forEach((id) => SKIP.add(id))
   }
 
   const active = checks.filter(({ id }) => !SKIP.has(id))

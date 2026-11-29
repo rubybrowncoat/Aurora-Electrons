@@ -71,7 +71,7 @@
         <div class="d-flex align-baseline flex-wrap">
           <h3 class="mr-3">{{ plan ? 'Terraforming blueprint' : 'Terraforming' }}</h3>
           <span v-if="plan" class="caption text--secondary mr-3">{{ planSummary }}</span>
-          <v-btn-toggle v-guide-anchor="'habitability.bodies.plan-mode'" :value="planMode" mandatory dense class="ml-auto my-1" data-detail="plan-mode" @change="(mode) => $emit('plan-mode', mode)">
+          <v-btn-toggle v-if="modesDiffer" v-guide-anchor="'habitability.bodies.plan-mode'" :value="planMode" mandatory dense class="ml-auto my-1" data-detail="plan-mode" @change="(mode) => $emit('plan-mode', mode)">
             <v-btn v-for="mode in planModes" :key="mode.id" :value="mode.id" small :data-plan-mode="mode.id">{{ mode.label }}</v-btn>
           </v-btn-toggle>
         </div>
@@ -197,7 +197,7 @@ import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../../u
 import { compact } from '../../utilities/minerals'
 import { isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, oneYearEstimate, terraformBreakdown } from '../../utilities/terraform-capacity'
-import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, PLAN_MODE, TIME_BASIS, planYears, stepTimeBasis, timeWords } from '../../utilities/terraforming'
+import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, PLAN_MODE, TIME_BASIS, assessTerraforming, planYears, plansDiffer, stepTimeBasis, timeWords } from '../../utilities/terraforming'
 import { terraformStages } from '../../utilities/terraform-limits'
 
 const GROUND_SURVEY = { 0: 'completed', 1: 'minimal', 2: 'low', 3: 'good', 4: 'high', 5: 'excellent' }
@@ -280,6 +280,19 @@ export default {
       const byId = new Map(this.gases.map((gas) => [gas.GasID, gas]))
 
       return (id) => byId.get(id)
+    },
+
+    // The same body and species assessed under the other plan mode, worked out for this body alone and only while its detail is open; null where the shown species cannot be assessed or cannot live here.
+    otherAssessment() {
+      if (this.shown.missing.length || !this.assessment.cost.colonisable) {
+        return null
+      }
+
+      return assessTerraforming(this.item.body, this.shown.species, this.rules.ColonizationSkill, this.gasInfo, this.planMode === PLAN_MODE.FASTEST ? PLAN_MODE.BEST : PLAN_MODE.FASTEST)
+    },
+    // Whether Best and Fastest give this body different plans (`plansDiffer`): only then is the choice offered.
+    modesDiffer() {
+      return !!this.otherAssessment && plansDiffer(this.assessment, this.otherAssessment)
     },
 
     // The plan's stages with what limits the colony cost at each, null without a plan.

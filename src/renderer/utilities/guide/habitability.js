@@ -38,7 +38,7 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
       },
       {
         title: 'Best or fastest plan',
-        body: 'Beside the terraforming blueprint of an expanded row, [[ui:Best]] chooses the plan that leaves the lowest colony cost and then holds the most people, and [[ui:Fastest]] the plan that leaves the same lowest colony cost and then has the shortest terraforming time the planner states. The choice applies to every body and species: the ranking, the plan state, the colony cost and the stage table all follow it, and it is kept with the planner settings of the campaign.',
+        body: 'Where the two give a body different plans, a toggle beside the terraforming blueprint of an expanded row chooses between them: [[ui:Best]] the plan that leaves the lowest colony cost and then holds the most people, [[ui:Fastest]] the plan that leaves the same lowest colony cost and then has the shortest terraforming time the planner states. A body whose two plans are the same shows its one plan and no toggle. The choice applies to every body and species: the ranking, the plan state, the colony cost and the stage table all follow it, and it is kept with the planner settings of the campaign.',
         detail: 'A plan\'s time is its work over the colony\'s terraforming capacity. A plan that drains surface water has only a minimum time, since the water evaporates into the air at its own pace, so [[ui:Fastest]] takes a drain over another plan only when the drain\'s minimum is shorter than that plan\'s time. The two modes differ where people and time pull apart, as on an oxygen breather\'s ocean above 75 %: [[ui:Best]] drains it to 75 %, which holds more people, and [[ui:Fastest]] can keep it as it is, which takes less time. Neither mode ever leaves a higher colony cost than the other.',
         anchor: 'habitability.bodies.plan-mode',
       },
@@ -64,5 +64,5 @@ export const HABITABILITY_ANCHORS = freezeContent({
   'habitability.toolbar.goal': { component: 'pages/habitability.vue', reason: 'Shown whenever the planner toolbar renders.' },
   'habitability.toolbar.ranking': { component: 'pages/habitability.vue', reason: 'Shown whenever the planner toolbar renders.' },
   'habitability.toolbar.filters': { component: 'pages/habitability.vue', reason: 'Shown whenever the planner toolbar renders.' },
-  'habitability.bodies.plan-mode': { component: 'components/planner/BodyDetail.vue', reason: 'Shown in the detail of an expanded row whose species can live on the body.' },
+  'habitability.bodies.plan-mode': { component: 'components/planner/BodyDetail.vue', reason: 'Shown in the detail of an expanded row whose Best and Fastest plans differ.' },
 })
