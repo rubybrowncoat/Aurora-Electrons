@@ -203,7 +203,7 @@
             <template v-if="activeClass && classReady">
               <class-components v-guide-anchor="'designed-tech.class.components'" class="mt-3" :groups="classTree" />
               <class-summary v-guide-anchor="'designed-tech.class.summary'" class="mt-4" :class-id="activeClass.ShipClassID" />
-              <class-ships v-guide-anchor="'designed-tech.class.ships'" class="mt-4" :ships="classShipRows" />
+              <class-ships v-if="shipsReady" v-guide-anchor="'designed-tech.class.ships'" class="mt-4" :ships="classShipRows" />
             </template>
             <div v-else-if="!activeClass" class="body-2 text--secondary mt-3">{{ shipClasses.length ? 'Pick a class to list its components.' : 'The race has no class.' }}</div>
           </div>
@@ -260,8 +260,9 @@ const INPUT_LABELS = {
   classLines: 'the components of the class',
   classShips: 'the ships of the class',
 }
-// The reads of the class panel: the page never waits for them, and the panel shows their state itself.
+// The reads of the class panel: the page never waits for them, and the panel shows their state itself. The class's components wait for the first three; the ships read gates the ships list alone.
 const CLASS_INPUTS = ['shipClasses', 'crewDesignTechs', 'classLines', 'classShips']
+const CLASS_TREE_INPUTS = ['shipClasses', 'crewDesignTechs', 'classLines']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !CLASS_INPUTS.includes(key))
 
 const PAGE_SIZES = [15, 30, -1]
@@ -353,11 +354,15 @@ export default {
     },
 
     classReady() {
-      return allLoaded(this.loadErrors, CLASS_INPUTS)
+      return allLoaded(this.loadErrors, CLASS_TREE_INPUTS)
+    },
+
+    shipsReady() {
+      return allLoaded(this.loadErrors, ['classShips'])
     },
 
     classLoading() {
-      return !this.classReady && !this.classFailed.length
+      return !allLoaded(this.loadErrors, CLASS_INPUTS) && !this.classFailed.length
     },
 
     // The classes of the race for the picker, each named by its hull abbreviation and name as the game names it.
