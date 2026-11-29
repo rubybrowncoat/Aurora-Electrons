@@ -73,6 +73,8 @@ const OPTIONAL = Object.freeze({
   '/production': (key) => key === 'developments',
   // The class summary of the Designed Tech page's class view (`ClassSummary`) reads the class, its templates, the race's rates and ranks and its fire control speed itself: a save without a table or column of them leaves the summary saying in place that the class could not be read, and the rest of the page stays.
   '/designed-tech': (key) => key === 'ClassSummary',
+  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by a loader that names its column first (`loadLostColoniesOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
+  '/intelligence': (key) => key === 'lostColonies',
 })
 
 // The life pods and wrecks read for the observation (`recoveryObservationRead`) are an opt-in of the Galaxy Map's recovery ledger and of the recorder behind History, which any page that switches observation on or reads a record reaches: a save without a column of that read leaves the observation unavailable, in place of its switch, and nothing else of any page.
@@ -360,7 +362,7 @@ export const DECLARED = Object.freeze([
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-05', table: 'FCT_SystemBody', columns: Object.freeze(['FixedBodyLagrangePointID']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-303-01', table: 'FCT_SystemBody', columns: Object.freeze(['ArtifactReserve', 'RuinLevel']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Game', columns: Object.freeze(['OrbitalMotionAst']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game gates no body by it, so the app reads it nowhere' }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['LostColonies', 'GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
+  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-302-01', table: 'FCT_Race', columns: Object.freeze(['chkShowBodyColours', 'chkCCIncludeLowG', 'chkGasGiantColour']) }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-303-01', table: 'FCT_Population', columns: Object.freeze(['AlienArtifacts', 'ConstructPriority', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'NoRuinRecovery']) }),
 
