@@ -1,6 +1,6 @@
 <template>
   <div class="window-virtual-scroll" :style="{ height: `${items.length * itemHeight}px` }">
-    <div v-for="index in shown" :key="index" class="window-virtual-scroll__item" :style="{ top: `${index * itemHeight}px`, height: `${itemHeight}px` }">
+    <div v-for="index in shown" :key="keyOf(index)" class="window-virtual-scroll__item" :style="{ top: `${index * itemHeight}px`, height: `${itemHeight}px` }">
       <slot :item="items[index]" :index="index" />
     </div>
   </div>
@@ -22,6 +22,11 @@ export default {
     bench: {
       type: Number,
       default: 4,
+    },
+    // The identity of a row: a field of its item, or a function of the item and its place; by default its place, so a row's element is reused for whichever item comes to that place.
+    itemKey: {
+      type: [String, Function],
+      default: null,
     },
   },
   data () {
@@ -57,6 +62,13 @@ export default {
 
       this.first = Math.max(0, Math.floor(-top / this.itemHeight) - this.bench)
       this.last = Math.ceil((window.innerHeight - top) / this.itemHeight) + this.bench
+    },
+    keyOf (index) {
+      if (typeof this.itemKey === 'function') {
+        return this.itemKey(this.items[index], index)
+      }
+
+      return this.itemKey ? this.items[index][this.itemKey] : index
     },
   },
 }

@@ -5,7 +5,7 @@ export const STRUCTURE_KINDS = ['command', 'fleet', 'ship', 'formation']
 
 const emptyCounts = () => ({ entries: 0, kinds: { command: 0, fleet: 0, ship: 0, formation: 0 }, posts: { held: 0, shared: 0, vacant: 0, unknown: 0, unread: 0 } })
 
-// The index of `rows`: for each row (by place) the place of its parent (-1 at the top) and the place just past its branch, the counts of what lies below each head (null for a row with nothing below: { entries, kinds by kind, posts by state, a post's own state never counted for itself }), and the place of each entry by its entry key (`command:12`, as the branch picker names it).
+// The index of `rows`: for each row (by place) the place of its parent (-1 at the top) and the place just past its branch, the counts of what lies below each head (null for a row with nothing below: { entries, kinds by kind, posts by state, a post's own state never counted for itself; a row that is not a post (`none`) is no post, and a post in a state other than the five is counted unknown, never dropped }), and the place of each entry by its entry key (`command:12`, as the branch picker names it).
 export const treeIndex = (rows) => {
   const size = rows.length
   const parent = new Int32Array(size).fill(-1)
@@ -39,8 +39,8 @@ export const treeIndex = (rows) => {
       sum.entries += 1
       sum.kinds[row.Kind] = (sum.kinds[row.Kind] || 0) + 1
 
-      if (Object.prototype.hasOwnProperty.call(sum.posts, row.state)) {
-        sum.posts[row.state] += 1
+      if (row.state !== 'none') {
+        sum.posts[Object.prototype.hasOwnProperty.call(sum.posts, row.state) ? row.state : 'unknown'] += 1
       }
 
       if (mine) {

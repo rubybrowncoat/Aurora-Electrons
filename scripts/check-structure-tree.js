@@ -9,8 +9,9 @@
   - counts-sql: each head's counts of the entries below it by kind and of its posts that are held, vacant, not settled and not read are those of the entries below it in the save, and a row with nothing below it has no counts;
   - search-parents: a search for a ship's name, a holder's name and a short fragment shows exactly the entries whose name or holder holds it and every entry above them, in tree order, with the number of matches, and a match whose branch is open shows its branch too;
   - ancestors: the entries above a ship deep in the tree are its parents in the save, from the top;
-  - below-figures: the tree's Below cell (src/renderer/components/commanders/StructureTree.vue) over hand-worked rows draws for each head the number of entries below it of each kind, the vacant posts when every post below is known, at least the vacant posts with the number unknown when some are not settled or not read, no vacant figure at all (never a 0) when none is known vacant and some are unknown, and neither when no holder is read.
-  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a vacant figure of 0 drawn beside unknown posts, and an unknown count that leaves out the posts not read.
+  - below-figures: the tree's Below cell (src/renderer/components/commanders/StructureTree.vue) over hand-worked rows draws for each head the number of entries below it of each kind, the vacant posts when every post below is known, at least the vacant posts with the number unknown when some are not settled or not read or are in a state the tree does not know, no vacant figure at all (never a 0) when none is known vacant and some are unknown, and neither when no holder is read;
+  - odd-state: a post below a head in a state other than held, several holders, vacant, not settled and not read (a state the rows do not name, or none) is counted unknown, never dropped, and a fleet, which is not a post, is not counted.
+  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a post of another state dropped from the counts, a vacant figure of 0 drawn beside unknown posts, and an unknown count that leaves out the posts not read.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2.
 */
@@ -143,6 +144,7 @@ const BELOW_CASES = [
   { id: 4, ships: ['vacant', 'vacant', 'held'], draws: { fleet: 1, ship: 3, vacant: 2 } },
   { id: 5, ships: ['unknown', 'unread', 'held'], draws: { fleet: 1, ship: 3, unknown: 2 } },
   { id: 6, ships: ['held', 'held'], draws: { fleet: 1, ship: 2, vacant: 0 } },
+  { id: 7, ships: ['vacant', 'stale', null], draws: { fleet: 1, ship: 3, vacant: 1, unknown: 2 } },
 ]
 const BELOW_ROWS = BELOW_CASES.flatMap((item) => [
   { Kind: 'command', ID: item.id, Name: `Command ${item.id}`, Holder: '', Depth: 0, key: `command:${item.id}`, state: 'held' },
@@ -325,6 +327,16 @@ const checksOf = (subject, rows, oracle, component) => {
         })
       },
     },
+    {
+      id: 'odd-state',
+      name: 'a post below a head in a state the tree does not know is counted unknown, never dropped, and a fleet is not counted as a post',
+      run: () => {
+        const index = subject.treeIndex(BELOW_ROWS)
+        const at = BELOW_ROWS.findIndex((row) => row.key === 'command:7')
+
+        assert.deepEqual(index.below[at].posts, { held: 0, shared: 0, vacant: 1, unknown: 2, unread: 0 })
+      },
+    },
   ]
 }
 
@@ -332,7 +344,8 @@ const FAULTS = [
   { name: 'a folded head hides one row too few', from: 'at = isHead(index, at) && !open.has(index.rows[at].key) ? index.end[at] : at + 1', to: 'at = isHead(index, at) && !open.has(index.rows[at].key) ? index.end[at] - 1 : at + 1', fails: ['branch-whole', 'default-open'] },
   { name: 'the counts leave out the branches below a child', from: '      if (mine) {', to: '      if (false) {', fails: ['counts-sql'] },
   { name: 'a search drops the entries above a match', from: '        mark[up] |= 2', to: '        mark[up] |= 0', fails: ['search-parents'] },
-  { name: 'a vacant post is left out of the counts', from: 'if (Object.prototype.hasOwnProperty.call(sum.posts, row.state)) {', to: 'if (Object.prototype.hasOwnProperty.call(sum.posts, row.state) && row.state !== \'vacant\') {', fails: ['counts-sql'] },
+  { name: 'a vacant post is left out of the counts', from: 'if (row.state !== \'none\') {', to: 'if (row.state !== \'none\' && row.state !== \'vacant\') {', fails: ['counts-sql'] },
+  { name: 'a post of another state is dropped from the counts', from: 'if (row.state !== \'none\') {', to: 'if (row.state !== \'none\' && Object.prototype.hasOwnProperty.call(sum.posts, row.state)) {', fails: ['odd-state'] },
   { name: 'the parent of a row is the row before it', from: 'parent[at] = open.length ? open[open.length - 1] : -1', to: 'parent[at] = at - 1', fails: ['counts-sql', 'ancestors'] },
 ]
 

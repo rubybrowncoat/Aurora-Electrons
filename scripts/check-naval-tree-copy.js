@@ -14,8 +14,10 @@
   - search-opens-parents: a search for the name of a ship deep in the tree draws exactly that ship and every entry above it in the save, each of those open;
   - branch-picker-reveals: with every branch folded, picking a command deep in the tree under Branch opens every command above it and puts the keyboard focus on its row;
   - expand-bounded: Expand all lists every naval entry of the save while drawing no more rows than fill the window and its margins, at the top and at the bottom of the tree;
-  - copies-ground-formation: in the ground view, a formation under another, selected by a click, copies its stored name.
-  Planted faults are served in place of the module, the component or the page and must each fail the check they name by a value: a copy of the trimmed name, of the row's path and of an invented name for an unnamed row, Control+C read in the naval view only, every row drawn, Down moving two rows, a search field that is not wired, a count of one more ship, and a picked branch that is not brought into view.
+  - copies-ground-formation: in the ground view, a formation under another, selected by a click, copies its stored name;
+  - tab-reaches-grid: with a ship selected and the window scrolled away from it (its row not drawn), Tab from the control before the grid puts the focus on that ship's row, brought into the window;
+  - chevron-selects: after one fleet is selected, a click on the chevron of another fleet selects that one, so Control+C copies the fleet just clicked.
+  Planted faults are served in place of the module, the component or the page and must each fail the check they name by a value: a copy of the trimmed name, of the row's path and of an invented name for an unnamed row, Control+C read in the naval view only, every row drawn, Down moving two rows, a search field that is not wired, a count of one more ship, a picked branch that is not brought into view, a grid that Tab does not reach, and a chevron that opens without selecting its row.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium.
 */
@@ -118,9 +120,10 @@ const navalTree = (commands, fleets, ships, people) => {
   const deepest = (test) => list.filter(test).sort((a, b) => b.above.length - a.above.length || a.id - b.id)[0]
   const top = list.filter((entry) => entry.kind === 'command' && entry.parent === null).map((entry) => ({ entry, below: list.filter((other) => other.above.includes(entry.key)) })).sort((a, b) => b.below.length - a.below.length)[0]
   const fleet = list.find((entry) => entry.kind === 'fleet' && entry.parent !== null && lower(entries.get(entry.parent).name) && list.some((other) => other.parent === entry.key))
-  const picked = { search: deepest((entry) => entry.kind === 'ship' && alone(entry)), branch: deepest((entry) => entry.kind === 'command' && entry.parent !== null && alone(entry) && !list.some((other) => other.kind === 'command' && other.parent === entry.key)), fleet }
+  const chevron = list.find((entry) => entry.kind === 'fleet' && entry.name && entry.name.trim() === entry.name && entry.id !== Math.min(...fleets.map((row) => row.id)) && list.some((other) => other.parent === entry.key))
+  const picked = { search: deepest((entry) => entry.kind === 'ship' && alone(entry)), branch: deepest((entry) => entry.kind === 'command' && entry.parent !== null && alone(entry) && !list.some((other) => other.kind === 'command' && other.parent === entry.key)), fleet, chevron }
 
-  if (!picked.search || !picked.branch || !picked.fleet || !top) {
+  if (!picked.search || !picked.branch || !picked.fleet || !picked.chevron || !top) {
     throw new Error('the fixture lacks a ship of a unique name, a command under another, a fleet with ships under a named command or a top-level command')
   }
 
@@ -389,6 +392,43 @@ const checks = (truth) => [
     },
   },
   {
+    id: 'tab-reaches-grid',
+    name: 'with the selected row scrolled out of the window, Tab from the control before the grid focuses that row and brings it into view',
+    run: async ({ page }) => {
+      const key = await reveal(page, `ship:${truth.ships[0].id}`)
+
+      await rowOf(page, key).locator('[data-structure-holder]').click()
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await rowOf(page, key).waitFor({ state: 'detached', timeout: 10000 }).catch(() => {})
+
+      assert.equal(await rowOf(page, key).count(), 0, 'the selected row is not drawn with the window at the top of the page')
+
+      await page.evaluate(() => document.querySelector('[data-structure-collapse]').focus({ preventScroll: true }))
+      await page.keyboard.press('Tab')
+      await page.waitForFunction((wanted) => document.activeElement?.getAttribute('data-structure-row') === wanted, key, { timeout: 5000 }).catch(() => {})
+
+      const box = await page.evaluate(() => { const rect = document.activeElement.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom } })
+
+      assert.equal(await focusedRow(page), key, 'Tab reaches the selected row')
+      assert.ok(box.top >= 0 && box.bottom <= VIEWPORT.height, `the focused row is in the window: ${JSON.stringify(box)}`)
+    },
+  },
+  {
+    id: 'chevron-selects',
+    name: 'a click on the chevron of a fleet selects it, so Ctrl-C copies the fleet just clicked and not the one selected before',
+    run: async ({ page }) => {
+      const before = await reveal(page, `fleet:${truth.fleets[0].id}`)
+
+      await rowOf(page, before).locator('[data-structure-holder]').click()
+
+      const key = await reveal(page, truth.naval.picked.chevron.key)
+
+      await page.evaluate((text) => navigator.clipboard.writeText(text), SENTINEL)
+      await rowOf(page, key).locator('[data-structure-toggle]').click()
+      assert.equal(await pressCopy(page), truth.naval.picked.chevron.name)
+    },
+  },
+  {
     id: 'copies-ground-formation',
     name: 'Ctrl-C copies the stored name of a ground formation',
     run: async ({ page }) => {
@@ -410,6 +450,8 @@ const FAULTS = [
   { name: 'the search field is not wired', file: TREE, from: '@input="$emit(\'update:search\', $event || \'\')"', to: '@input="() => {}"', fails: ['search-opens-parents'] },
   { name: 'a branch counts one ship more', file: TREE, from: 'text: this.count(sum.kinds[kind], NOUNS[kind])', to: 'text: this.count(sum.kinds[kind] + (kind === \'ship\' ? 1 : 0), NOUNS[kind])', fails: ['below-counts'] },
   { name: 'a picked branch is not brought into view', file: PAGE, from: 'this.$refs.structureTree.reveal(key)', to: 'void key', fails: ['branch-picker-reveals'] },
+  { name: 'a grid that Tab does not reach', file: TREE, from: 'role="treegrid" aria-readonly="true" tabindex="0"', to: 'role="treegrid" aria-readonly="true" tabindex="-1"', fails: ['tab-reaches-grid'] },
+  { name: 'a chevron that opens without selecting its row', file: TREE, from: '@click.stop="toggle(at); choose(at)"', to: '@click.stop="toggle(at)"', fails: ['chevron-selects'] },
 ]
 
 const main = async () => {

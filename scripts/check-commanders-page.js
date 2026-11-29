@@ -291,16 +291,30 @@ const readStructure = async (page, scope) => {
 // The render that follows a change the check made: the change is committed by the event the click or the typing dispatched, and Vue's next tick is the flush of every update and watcher it queued.
 const rendered = (page) => page.evaluate(async () => { await window.$app.$nextTick() })
 
-// What `reader` reads with the structure tree scrolled into view, its head just below the app bar: the tree draws only the rows in or near the window, so the window is put at one place before every read of it, the list given the frames to draw there, and the page is scrolled back to its top afterwards.
+// What `reader` reads with the structure tree scrolled into view, its head just below the app bar: the tree draws only the rows in or near the window, so the window is put at one place before every read of it and the read waits until the rows drawn are those of that place (the first and the last row drawn are the window's edges and the list's margin of 8 rows, as the list measures them), and the page is scrolled back to its top afterwards.
 const atTree = async (page, reader) => {
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     const tree = document.querySelector('[data-structure-tree]')
 
     if (tree) {
       window.scrollTo(0, window.scrollY + tree.getBoundingClientRect().top - 160)
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     }
   })
+  await page.waitForFunction(() => {
+    const list = document.querySelector('[data-structure-tree] .window-virtual-scroll')
+
+    if (!list) {
+      return true
+    }
+
+    const listed = Number(document.querySelector('[data-structure-tree] [role=treegrid]').getAttribute('aria-rowcount')) - 1
+    const { top } = list.getBoundingClientRect()
+    const first = Math.max(0, Math.floor(-top / 32) - 8)
+    const last = Math.min(listed - 1, Math.ceil((window.innerHeight - top) / 32) + 8)
+    const drawn = [...list.querySelectorAll('[data-structure-row]')].map((row) => Number(row.getAttribute('aria-rowindex')) - 2)
+
+    return last < first ? drawn.length === 0 : drawn.length === last - first + 1 && Math.min(...drawn) === first && Math.max(...drawn) === last
+  }, null, { timeout: 10000 }).catch(() => {})
 
   try {
     return await reader()

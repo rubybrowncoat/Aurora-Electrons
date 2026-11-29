@@ -8,17 +8,17 @@
       <v-btn small text aria-label="Fold every branch" data-structure-collapse @click="collapseAll"><v-icon small left>mdi-arrow-collapse-vertical</v-icon>Collapse all</v-btn>
     </div>
     <div class="structure-tree__scroll">
-      <div role="treegrid" aria-readonly="true" :aria-label="label" :aria-rowcount="shown.length + 1" class="structure-tree__grid" :style="{ minWidth: `${minWidth}px` }">
+      <div role="treegrid" aria-readonly="true" tabindex="0" :aria-label="label" :aria-rowcount="shown.length + 1" class="structure-tree__grid" :style="{ minWidth: `${minWidth}px` }" data-structure-grid @focus="enterGrid">
         <div role="row" aria-rowindex="1" class="structure-tree__row structure-tree__header" :style="columnStyle">
           <div v-for="header in headers" :key="header.value" role="columnheader" class="structure-tree__cell" :class="{ 'text-right': header.align === 'end' }">{{ header.text }}</div>
         </div>
-        <window-virtual-scroll ref="list" :items="shown" :item-height="rowHeight" :bench="8">
+        <window-virtual-scroll ref="list" :items="shown" :item-height="rowHeight" :bench="8" :item-key="rowKeyOf">
           <template #default="{ item: at, index: place }">
-            <div role="row" :aria-rowindex="place + 2" :aria-level="items[at].Depth + 1" :aria-expanded="expandedState(at)" :aria-selected="String(items[at].key === activeKey)" :tabindex="items[at].key === focusKey ? 0 : -1" class="structure-tree__row" :class="{ 'structure-selected': items[at].key === activeKey }" :style="columnStyle" :data-structure-row="items[at].key" @click="choose(at)" @focus="activeKey = items[at].key" @keydown="onKey($event, at, place)">
+            <div role="row" :aria-rowindex="place + 2" :aria-level="items[at].Depth + 1" :aria-expanded="expandedState(at)" :aria-selected="String(items[at].key === activeKey)" tabindex="-1" class="structure-tree__row" :class="{ 'structure-selected': items[at].key === activeKey }" :style="columnStyle" :data-structure-row="items[at].key" @click="choose(at)" @focus="activeKey = items[at].key" @keydown="onKey($event, at, place)">
               <div v-for="header in headers" :key="header.value" role="gridcell" class="structure-tree__cell" :class="{ 'text-right': header.align === 'end' }">
                 <template v-if="header.value === 'Name'">
                   <span class="structure-tree__indent" :style="{ width: `${Math.min(items[at].Depth, 12) * 16}px` }" />
-                  <v-icon v-if="isHead(at)" small tabindex="-1" class="structure-tree__toggle" :disabled="forced(at)" :aria-label="expandedState(at) === 'true' ? 'Fold the branch' : 'Open the branch'" data-structure-toggle @click.stop="toggle(at)">{{ expandedState(at) === 'true' ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon>
+                  <v-icon v-if="isHead(at)" small tabindex="-1" class="structure-tree__toggle" :disabled="forced(at)" :aria-label="expandedState(at) === 'true' ? 'Fold the branch' : 'Open the branch'" data-structure-toggle @click.stop="toggle(at); choose(at)">{{ expandedState(at) === 'true' ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon>
                   <span v-else class="structure-tree__toggle" />
                   <help-tooltip :text="rowSummary(at)" placement="bottom" :max-width="480">
                     <template #activator="{ on, attrs }">
@@ -123,7 +123,7 @@ export default {
     shownSet() {
       return new Set(this.shown)
     },
-    // The row that takes the Tab key: the selected one while it is listed, else the first.
+    // The row the grid passes the keyboard focus to when Tab reaches it: the selected one while it is listed, else the first.
     focusKey() {
       return this.activeKey !== null && this.shownSet.has(this.placeOfKey.get(this.activeKey)) ? this.activeKey : this.shown.length ? this.items[this.shown[0]].key : null
     },
@@ -140,6 +140,18 @@ export default {
     },
   },
   methods: {
+    rowKeyOf(at) {
+      return this.items[at].key
+    },
+    // Tab into the grid (from outside it) goes on to the row that holds the focus, brought into view when it is scrolled away; Shift-Tab out of a row stops on the grid itself.
+    enterGrid(event) {
+      if (event.target !== event.currentTarget || (event.relatedTarget && event.currentTarget.contains(event.relatedTarget)) || this.focusKey === null) {
+        return
+      }
+
+      this.activeKey = this.focusKey
+      this.focusRow(this.focusKey)
+    },
     isHead(at) {
       return isHead(this.index, at)
     },
