@@ -138,17 +138,18 @@ const sqlOf = ({ GameID: G, RaceID: R }) => {
     NOW: `(select GameTime from FCT_Game where GameID = ${G})`,
     CHARTED: `from FCT_JumpPoint p inner join FCT_RaceJumpPointSurvey s on s.GameID = p.GameID and s.WarpPointID = p.WarpPointID and s.RaceID = ${R} where p.GameID = ${G} and s.Charted = 1 and p.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${G} and RaceID = ${R})`,
     SALVOS: (test) => `(select count(distinct m.MissileSalvoID) from FCT_MissileSalvo m inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID where m.GameID = ${G} and m.RaceID = ${R} and (m.MissileSpeed = 0 or m.LurkerMode = 1) and ${NEAR('m')} and ${test})`,
+    BUOYS: `(select count(distinct m.MissileSalvoID) from FCT_MissileSalvo m inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID where m.GameID = ${G} and m.RaceID = ${R} and t.Speed = 0 and m.SystemID = p.SystemID and abs(m.Xcor - p.Xcor) < 1000 and abs(m.Ycor - p.Ycor) < 1000)`,
   }
 }
 
 // What the save says of each charted point of the race: { points: Map(WarpPointID -> row), systemNames, charted }, one row each with its system, its number among the charted points of the system, the system beyond it, its gate, the state of the orders, the names of the fleets, the stationary salvos of the race by kind and the contacts of the race, the current and the earlier.
 const truthOf = async (file, dataset) => {
   const raw = await open(file)
-  const { G, R, NEAR, OWN, CONTACTS, NOW, CHARTED, SALVOS } = sqlOf(dataset.ids)
+  const { G, R, NEAR, OWN, CONTACTS, NOW, CHARTED, SALVOS, BUOYS } = sqlOf(dataset.ids)
 
   try {
     const points = await all(raw, `select p.WarpPointID as id, p.SystemID as system, p.WPLink as link, p.JumpGateStrength as strength, p.JumpGateRaceID as builder, s.Explored as explored, row_number() over (partition by p.SystemID order by p.Distance, p.WarpPointID) as number,
-      ${SALVOS('t.SecondStageID > 0')} as mines, ${SALVOS('t.SecondStageID = 0')} as buoys,
+      ${SALVOS('t.SecondStageID > 0')} as mines, ${BUOYS} as buoys,
       (select count(distinct c.ContactID) from FCT_Contacts c where c.${CONTACTS.replace(/ and /g, ' and c.')} and ${NEAR('c')} and c.LastUpdate = ${NOW} and c.ContactID not in (${OWN})) as detected,
       (select count(distinct c.ContactID) from FCT_Contacts c where c.${CONTACTS.replace(/ and /g, ' and c.')} and ${NEAR('c')} and c.LastUpdate <> ${NOW} and c.ContactID not in (${OWN}) and c.ContactID not in (select ContactID from FCT_Contacts where ${CONTACTS} and LastUpdate = ${NOW})) as earlier
       ${CHARTED}`)
@@ -213,16 +214,16 @@ const SMALL = [
   'create table FCT_Game (GameID integer, GameTime real)',
   'create table FCT_Fleet (FleetID integer, FleetName text)',
   'create table FCT_MoveOrders (MoveOrderID integer, GameID integer, RaceID integer, FleetID integer, MoveActionID integer, DestinationType integer, DestinationID integer, Arrived integer, TimeRequired real, MoveOrder integer)',
-  'create table FCT_MissileType (MissileID integer, GameID integer, SecondStageID integer)',
+  'create table FCT_MissileType (MissileID integer, GameID integer, SecondStageID integer, Speed real)',
   'create table FCT_MissileSalvo (MissileSalvoID integer, GameID integer, RaceID integer, MissileID integer, MissileSpeed real, SystemID integer, Xcor real, Ycor real, LurkerMode integer default 0, OrbitLagrangeID integer default 0)',
   'create table FCT_Contacts (ContactID integer, GameID integer, DetectRaceID integer, ContactType integer, Speed real, SystemID integer, Xcor real, Ycor real, LastUpdate real)',
   'insert into FCT_Game values (1, 1000)',
   "insert into FCT_Fleet values (10, 'Alpha'), (11, 'Bravo')",
   'insert into FCT_MoveOrders values (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (2, 1, 2, 10, 64, 1, 1, 0, 0, 2), (3, 1, 2, 11, 64, 1, 2, 0, 0, 1), (4, 1, 2, 11, 64, 1, 2, 1, 0, 2), (5, 1, 3, 10, 64, 1, 1, 1, 500, 1), (6, 1, 2, 10, 217, 1, 1, 1, 500, 3), (7, 1, 2, 10, 64, 2, 1, 1, 500, 4), (8, 1, 2, 11, 64, 1, 4, 1, NULL, 3), (9, 1, 2, 11, 64, 1, 6, NULL, 500, 4)',
-  'insert into FCT_MissileType values (70, 1, 7), (71, 1, 0)',
-  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor) values (501, 1, 2, 70, 0, 10, 100.5, 100), (501, 1, 2, 70, 0, 10, 100.5, 100), (502, 1, 2, 70, 0, 10, 100, 100.9), (503, 1, 2, 71, 0, 10, 99.2, 100), (504, 1, 2, 71, 0, 10, 101, 100), (505, 1, 2, 70, 5, 10, 100, 100), (506, 1, 3, 70, 0, 10, 100, 100), (507, 1, 2, 70, 0, 11, 100, 100), (508, 1, 2, 70, 0, 10, 5000, 5000), (509, 1, 2, 99, 0, 10, 5000.2, 5000), (510, 1, 2, 70, 0, 13, NULL, 200)',
-  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode) values (511, 1, 2, 71, 5, 10, 100.2, 100.2, 1), (511, 1, 2, 71, 5, 10, 100.2, 100.2, 1), (513, 1, 3, 71, 5, 10, 100, 100.1, 1), (514, 1, 2, 70, 5, 10, 100.1, 99.9, 1), (515, 1, 2, 71, 5, 10, 100.1, 99.9, 0)',
-  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode, OrbitLagrangeID) values (516, 1, 2, 70, 0, 10, 100, 100, 0, 7), (517, 1, 2, 71, 5, 10, 100.1, 100, 1, 7), (518, 1, 2, 70, 0, 10, 9000, 9000, 0, 8), (519, 1, 2, 71, 5, 10, 9000, 9000, 1, 8)',
+  'insert into FCT_MissileType values (70, 1, 7, 0), (71, 1, 0, 0), (72, 1, 7, 5), (73, 1, 0, 5)',
+  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor) values (501, 1, 2, 70, 0, 10, 100.5, 100), (501, 1, 2, 70, 0, 10, 100.5, 100), (502, 1, 2, 70, 0, 10, 100, 100.9), (503, 1, 2, 71, 0, 10, 99.2, 100), (504, 1, 2, 71, 0, 10, 101, 100), (505, 1, 2, 72, 5, 10, 100, 100), (506, 1, 3, 70, 0, 10, 100, 100), (507, 1, 2, 70, 0, 11, 100, 100), (508, 1, 2, 70, 0, 10, 5000, 5000), (509, 1, 2, 99, 0, 10, 5000.2, 5000), (510, 1, 2, 70, 0, 13, NULL, 200), (520, 1, 2, 71, 0, 14, 1299, 1299), (521, 1, 2, 70, 0, 15, 1400, 400), (522, 1, 3, 70, 0, 16, 500, 500), (523, 1, 2, 70, 0, 10, 150, 100)',
+  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode) values (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (513, 1, 3, 73, 5, 10, 100, 100.1, 1), (514, 1, 2, 72, 5, 10, 100.1, 99.9, 1), (515, 1, 2, 73, 5, 10, 100.1, 99.9, 0)',
+  'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode, OrbitLagrangeID) values (516, 1, 2, 70, 0, 10, 100, 100, 0, 7), (517, 1, 2, 73, 5, 10, 100.1, 100, 1, 7), (518, 1, 2, 70, 0, 10, 9000, 9000, 0, 8), (519, 1, 2, 73, 5, 10, 9000, 9000, 1, 8)',
   'insert into FCT_Contacts values (601, 1, 2, 3, 0, 10, 100, 100, 1000), (601, 1, 2, 3, 0, 10, 100, 100, 1000), (602, 1, 2, 3, 0, 10, 100.2, 100, 500), (503, 1, 2, 3, 0, 10, 99.2, 100, 1000), (603, 1, 3, 3, 0, 10, 100, 100, 1000), (604, 1, 2, 3, 7, 10, 100, 100, 1000), (605, 1, 2, 4, 0, 10, 100, 100, 1000), (606, 1, 2, 3, 0, 10, 5000, 5000, 1000), (607, 1, 2, 3, 0, 10, 100, 100, 1000), (607, 1, 2, 3, 0, 10, 100, 100, 400), (608, 1, 2, 3, 0, 13, NULL, 200, 1000), (609, 1, 2, 3, 0, 15, 400, 400, NULL), (610, 1, 2, 3, 0, 16, 500, 500, NULL), (610, 1, 2, 3, 0, 16, 500, 500, 1000)',
 ]
 const SMALL_POINTS = [
@@ -301,7 +302,7 @@ const MODULE_CHECKS = [
 
     return (wrong.length === 0 && (!t.dataset.cases.orders || ['none', 'queued', 'running', 'awaiting'].every((state) => states.has(state)))) || short({ wrong: wrong.slice(0, 3), states: [...states] })
   }],
-  ['m-counts', 'the mines and the buoys of each row are the distinct stationary salvos of the race within a kilometre of the point, by the design\'s second stage, and 0 where there are none', (o, t) => {
+  ['m-counts', 'the mines of each row are the distinct stationary salvos of the race within a kilometre of the point whose design has a second stage, its buoys the distinct salvos of a speed-0 design within 1,000 km on each axis, and 0 where there are none', (o, t) => {
     const wrong = sameRows(o.rows, t).pairs.filter(([truth, row]) => valueOf(row.minefields) !== truth.mines || valueOf(row.buoys) !== truth.buoys).map(([truth, row]) => [truth.id, valueOf(row.minefields), truth.mines, valueOf(row.buoys), truth.buoys])
 
     return (wrong.length === 0 && (!t.dataset.cases.salvos || (o.rows.some((row) => valueOf(row.minefields) > 0) && o.rows.some((row) => valueOf(row.buoys) > 0)))) || short(wrong.slice(0, 3))
@@ -315,9 +316,16 @@ const MODULE_CHECKS = [
   ['m-small-counts', 'coincident anchored salvos count by saved location and distant anchored salvos count nowhere: each stationary or lurking salvo counts once within a kilometre, while moving salvos, other races and systems do not', (o) => {
     const [a, b, , d] = o.small
     const got = [valueOf(a.minefields), valueOf(a.buoys), valueOf(a.detected), a.earlier, valueOf(d.minefields), valueOf(d.buoys), valueOf(d.detected), d.earlier, valueOf(b.detected), b.earlier]
-    const want = [4, 3, 2, 1, 0, 0, 0, 0, 1, 0]
+    const want = [4, 6, 2, 1, 0, 0, 0, 0, 1, 0]
 
     return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
+  }],
+  ['m-small-buoys', 'on the small save a buoy covers a point when a salvo of the race of a speed-0 design is in its system within 1,000 km on each axis, strictly: 999 km on both axes covers, 1,000 km does not, a salvo of another race or of a moving design does not, and a salvo with no position, or of no known design, leaves the points near it unknown', (o) => {
+    const got = o.small.map((row) => valueOf(row.buoys))
+    const want = [6, 'unknown', 'unknown', 0, 'unknown', 1, 0, 0]
+    const withheld = o.withheld.map((row) => valueOf(row.buoys))
+
+    return (JSON.stringify(got) === JSON.stringify(want) && withheld.every((figure) => figure === 'unknown')) || short({ got, want, withheld })
   }],
   ['m-small-orders', 'on the small save the furthest order of a fleet counts and its fleet once, the fleets of a point are named, and an order that has arrived with no time is unknown at its point only', (o) => {
     const [a, b, c, d] = o.small
@@ -523,7 +531,7 @@ const oneName = (table, id, cell) => {
 const MODULE_FILES = [MODULE, PLACES]
 
 // The words of the modules' own tables, read once from the modules: the Gate and Stabilisation columns, the words for a figure the save cannot give and for a count of 0, and the label of a jump point by its number.
-const wordsOf = ({ infrastructure, places }) => ({ gate: { ...infrastructure.GATE_TEXT }, stabilisation: { ...infrastructure.STABILISATION_TEXT }, far: { ...infrastructure.FAR_SIDE_TEXT }, unknown: infrastructure.UNKNOWN_TEXT, zero: infrastructure.DETECTED_ZERO_TEXT, label: places.jumpPointLabel, farUnknown: places.FAR_UNKNOWN_TEXT })
+const wordsOf = ({ infrastructure, places }) => ({ gate: { ...infrastructure.GATE_TEXT }, stabilisation: { ...infrastructure.STABILISATION_TEXT }, far: { ...infrastructure.FAR_SIDE_TEXT }, unknown: infrastructure.UNKNOWN_TEXT, zero: infrastructure.DETECTED_ZERO_TEXT, buoy: infrastructure.BUOY_TEXT, noBuoy: infrastructure.NO_BUOY_TEXT, label: places.jumpPointLabel, farUnknown: places.FAR_UNKNOWN_TEXT })
 
 // Whether a cell says the figure is unknown, in the module's own word for it.
 const isUnknown = (text) => text !== null && text.trim() === ENV.words.unknown
@@ -553,6 +561,11 @@ const fleetsRead = (text, expected, known = expected) => {
 
 // A figure of a count cell: the number, 'unknown' for the table's word for it, or null for words that are neither.
 const countOf = (text) => (text === null ? null : isUnknown(text) ? 'unknown' : readFigure(text, 'None'))
+
+// What the buoy cell says, as 'buoy', 'none' or 'unknown'; the oracle's count of covering salvos is 'buoy' above 0.
+const buoyOf = (text) => (text === null ? null : isUnknown(text) ? 'unknown' : text.trim() === ENV.words.buoy ? 'buoy' : text.trim() === ENV.words.noBuoy ? 'none' : text.trim())
+const buoyWord = (count) => (count > 0 ? 'buoy' : 'none')
+
 // A figure of the detected cell: the module's word for an unknown figure first, then its word for 0 exactly, then a count.
 const detectedOf = (text) => (text !== null && !isUnknown(text) && text.trim() === ENV.words.zero ? 0 : countOf(text))
 // The number of the earlier caption: the text of the element the page gives the figure, wherever the words around it stand.
@@ -631,11 +644,11 @@ const PAGE_CHECKS = [
 
     return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
   }],
-  ['counts', 'the minefields and the buoys of each row are the figures SQL gives, 0 where the race has none there', (o, t) => verdict(eachRow(o, t, (table, row) => {
+  ['counts', 'the minefields of each row are the figure SQL gives and its buoy cell says buoy where a salvo of a speed-0 design is within 1,000 km on each axis and none where there is none', (o, t) => verdict(eachRow(o, t, (table, row) => {
     const mines = countOf(oneText(table, row.id, 'minefields'))
-    const buoys = countOf(oneText(table, row.id, 'buoys'))
+    const buoys = buoyOf(oneText(table, row.id, 'buoys'))
 
-    return (mines === row.mines && buoys === row.buoys) || [mines, row.mines, buoys, row.buoys]
+    return (mines === row.mines && buoys === buoyWord(row.buoys)) || [mines, row.mines, buoys, buoyWord(row.buoys)]
   }))],
   ['probes', 'the probe count of each row is unknown, never a number', (o, t) => verdict(eachRow(o, t, (table, row) => {
     const probes = countOf(oneText(table, row.id, 'probes'))
@@ -706,7 +719,7 @@ const BUILDER_CHECKS = [
   ['lacking-builders', 'a save lacking the column of the gate builder still draws every point: a gate reads as built by none recorded, no gate as no gate, and the stabilisation and the counts are the ones SQL gives', (o, t) => {
     const table = o.table
     const rows = wanted(t, t.dataset.systems.gates)
-    const wrong = rows.filter((row) => labelKey(oneText(table, row.id, 'gate') || '', ENV.words.gate) !== (row.gate === 'none' ? 'none' : 'unrecorded') || labelKey(oneText(table, row.id, 'stabilisation') || '', ENV.words.stabilisation) !== row.state || countOf(oneText(table, row.id, 'minefields')) !== row.mines || countOf(oneText(table, row.id, 'buoys')) !== row.buoys).map((row) => [row.id, oneText(table, row.id, 'gate'), row.gate])
+    const wrong = rows.filter((row) => labelKey(oneText(table, row.id, 'gate') || '', ENV.words.gate) !== (row.gate === 'none' ? 'none' : 'unrecorded') || labelKey(oneText(table, row.id, 'stabilisation') || '', ENV.words.stabilisation) !== row.state || countOf(oneText(table, row.id, 'minefields')) !== row.mines || buoyOf(oneText(table, row.id, 'buoys')) !== buoyWord(row.buoys)).map((row) => [row.id, oneText(table, row.id, 'gate'), row.gate])
     const distinct = !t.dataset.cases.builders || (rows.some((row) => row.gate === 'own') && rows.some((row) => row.gate === 'other'))
 
     return (rowProblems(table, rows).length === 0 && wrong.length === 0 && distinct) || short({ problems: rowProblems(table, rows), wrong: wrong.slice(0, 2), distinct })
@@ -738,6 +751,11 @@ const MODULE_FAULTS = [
   { name: 'every contact counts as current', file: MODULE, change: swap('|| (dated && contact.LastUpdate === facts.gameTime)', '|| contact.LastUpdate > 0'), fails: ['m-detected', 'm-small-counts'] },
   { name: 'a salvo of two rows counts twice', file: MODULE, change: swap('own.set(salvo.MissileSalvoID, salvo)', 'own.set(own.size, salvo)'), fails: ['m-small-counts'] },
   { name: 'a buoy counts as a mine', file: MODULE, change: swap('count((salvo) => salvo.SecondStageID > 0)', 'count((salvo) => salvo.SecondStageID >= 0)'), fails: ['m-counts', 'm-small-counts'] },
+  { name: 'a buoy covers a point 1 km away only', file: MODULE, change: swap('export const BUOY_KM = 1000', 'export const BUOY_KM = 1'), fails: ['m-small-counts', 'm-small-buoys'] },
+  { name: 'a buoy 1,000 km away covers a point', file: MODULE, change: swap('Math.abs(object.Xcor - point.Xcor) < BUOY_KM && Math.abs(object.Ycor - point.Ycor) < BUOY_KM', 'Math.abs(object.Xcor - point.Xcor) <= BUOY_KM && Math.abs(object.Ycor - point.Ycor) <= BUOY_KM'), fails: ['m-small-buoys'] },
+  { name: 'a buoy covers a point within 1,000 km by radial distance', file: MODULE, change: swap('Math.abs(object.Xcor - point.Xcor) < BUOY_KM && Math.abs(object.Ycor - point.Ycor) < BUOY_KM', 'Math.hypot(object.Xcor - point.Xcor, object.Ycor - point.Ycor) < BUOY_KM'), fails: ['m-small-buoys'] },
+  { name: 'a salvo of a moving design covers a point', file: MODULE, change: swap('(salvo) => salvo.TypeSpeed === 0 || !Number.isFinite(salvo.TypeSpeed))', '() => true)'), fails: ['m-small-counts', 'm-small-buoys'] },
+  { name: 'a salvo of a design not saved covers no point', file: MODULE, change: swap('const untyped = close.filter((salvo) => !Number.isFinite(salvo.TypeSpeed)).length', 'const untyped = 0'), fails: ['m-small-buoys', 'm-small-unknown'] },
   { name: 'an object 100 km away is at the point', file: MODULE, change: swap('export const NEAR_KM = 1', 'export const NEAR_KM = 100'), fails: ['m-counts', 'm-small-counts'] },
   { name: 'a salvo of no known design counts as neither kind', file: MODULE, change: swap('const unclassified = mines.filter((salvo) => !Number.isFinite(salvo.SecondStageID))', 'const unclassified = []'), fails: ['m-small-unknown'] },
   { name: 'a gate with no builder recorded is the race\'s own', file: MODULE, change: swap("return builder > 0 ? (builder === RaceID ? 'own' : 'other') : 'unrecorded'", "return builder > 0 && builder !== RaceID ? 'other' : 'own'"), fails: ['m-gate', 'm-small-gates'] },
@@ -751,10 +769,10 @@ const MODULE_FAULTS = [
   { name: 'a missing game time reads every contact as earlier', file: MODULE, change: swap('const timeKnown = Boolean(facts) && Number.isFinite(facts.gameTime)', 'const timeKnown = Boolean(facts)'), fails: ['m-small-unknown'] },
   { name: 'an order not yet at the point is being stabilised', file: MODULE, change: swap("!arrived ? 'queued' : order.TimeRequired > 0", "!arrived ? 'running' : order.TimeRequired > 0"), fails: ['m-orders', 'm-small-orders'] },
   { name: 'the orders of every race are read', file: MODULE, change: swap(' and FCT_MoveOrders.RaceID = ${RaceID}', ''), fails: ['m-orders'] },
-  { name: 'the salvos of every race are read', file: MODULE, change: swap('FCT_MissileSalvo.RaceID = ${RaceID} and ', ''), fails: ['m-small-counts'] },
-  { name: 'a salvo that lurks is read as moving', file: MODULE, change: swap(' or FCT_MissileSalvo.LurkerMode = 1)', ')'), fails: ['m-small-counts', 'm-small-unknown', 'm-small-positions'] },
-  { name: 'a salvo that moves is read as lurking', file: MODULE, change: swap('FCT_MissileSalvo.LurkerMode = 1)', 'FCT_MissileSalvo.MissileSpeed > 0)'), fails: ['m-small-counts', 'm-small-unknown', 'm-small-positions'] },
-  { name: 'a coincident anchored salvo is excluded from its saved jump-point location', file: MODULE, change: swap('FCT_MissileSalvo.LurkerMode = 1)`', 'FCT_MissileSalvo.LurkerMode = 1) and coalesce(FCT_MissileSalvo.OrbitLagrangeID, 0) <= 0`'), fails: ['m-small-counts'] },
+  { name: 'the salvos of every race are read', file: MODULE, change: swap('FCT_MissileSalvo.RaceID = ${RaceID} and ', '', 2), fails: ['m-small-counts', 'm-small-buoys'] },
+  { name: 'a salvo that lurks is read as moving', file: MODULE, change: swap(' or FCT_MissileSalvo.LurkerMode = 1 or', ' or'), fails: ['m-small-counts', 'm-small-unknown', 'm-small-positions'] },
+  { name: 'a salvo that moves is read as lurking', file: MODULE, change: swap('FCT_MissileSalvo.LurkerMode = 1 or', 'FCT_MissileSalvo.MissileSpeed > 0 or'), fails: ['m-small-counts', 'm-small-unknown', 'm-small-positions'] },
+  { name: 'a coincident anchored salvo is excluded from its saved jump-point location', file: MODULE, change: swap('FCT_MissileSalvo.LurkerMode = 1 or FCT_MissileType.Speed = 0)`', 'FCT_MissileSalvo.LurkerMode = 1 or FCT_MissileType.Speed = 0) and coalesce(FCT_MissileSalvo.OrbitLagrangeID, 0) <= 0`'), fails: ['m-small-counts'] },
   { name: 'the contacts of every kind are read', file: MODULE, change: swap('and FCT_Contacts.ContactType = 3 and ', 'and '), fails: ['m-detected', 'm-small-counts'] },
   { name: 'the contacts that move are read', file: MODULE, change: swap(' and FCT_Contacts.Speed = 0`', '`'), fails: ['m-detected', 'm-small-counts'] },
   { name: 'the points the race has not charted are read', file: GRAPH, change: swap(' and FCT_RaceJumpPointSurvey.Charted = 1\ninner join FCT_RaceSysSurvey', '\ninner join FCT_RaceSysSurvey'), fails: ['m-charted'] },

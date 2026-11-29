@@ -8,7 +8,7 @@
           <div v-guide-anchor="'map.toolbar.layers'" class="toolbar__layers">
             <div class="tool tool--find">
               <div class="tool__label caption text--secondary">Find</div>
-              <v-autocomplete v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
+              <v-autocomplete ref="find" v-model="foundId" :items="searchItems" :search-input.sync="findText" placeholder="A system" prepend-inner-icon="mdi-magnify" aria-label="Find a system" data-map-find dense outlined hide-details clearable auto-select-first @change="(id) => id && focusSystem(id)" />
             </div>
             <div class="tool tool--layer">
               <div class="tool__label caption text--secondary">Colour by</div>
@@ -165,6 +165,7 @@
                 <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
                 <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
                 <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
+                <div v-if="pointBuoyText" class="caption text--secondary" data-map-point-buoy>{{ pointBuoyText }}</div>
                 <div class="side-actions">
                   <v-btn small outlined @click="openSystemView(panelSystem.id)">Show in System view</v-btn>
                   <v-btn small outlined :to="linkTo.lagrange(panelSystem.SystemID)">Jump point infrastructure</v-btn>
@@ -343,6 +344,7 @@ import { glyphFace } from '../utilities/glyph-faces'
 import { linkTo, place, queryId } from '../utilities/deep-links'
 import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/grid-layout'
 import { loadJumpPoints } from '../utilities/jump-graph'
+import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT } from '../utilities/map-borders'
 import { drawGrid, drawLegend, exportComposition, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
@@ -371,6 +373,7 @@ const INPUT_LABELS = {
   aliens: 'the known alien races',
   features: 'what the map can mark',
   groundFormations: 'the ground formations',
+  buoys: 'the jump point buoys',
   formulaVersion: 'the save\'s schema',
   ...RECOVERY_LABELS,
 }
@@ -475,6 +478,7 @@ const MAP_MARKER_PATH = 'M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2
 const RADAR_PATH = 'M19.07,4.93L17.66,6.34C19.1,7.79 20,9.79 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12C4,7.92 7.05,4.56 11,4.07V6.09C8.16,6.57 6,9.03 6,12A6,6 0 0,0 12,18A6,6 0 0,0 18,12C18,10.34 17.33,8.84 16.24,7.76L14.83,9.17C15.55,9.9 16,10.9 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12C8,10.14 9.28,8.59 11,8.14V10.28C10.4,10.63 10,11.26 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12C14,11.26 13.6,10.62 13,10.28V2H12A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12C22,9.24 20.88,6.74 19.07,4.93Z'
 const FLAG_PATH = 'M14.4,6L14,4H5V21H7V14H12.6L13,16H20V6H14.4Z'
 const TAG_PATH = 'M3,3H11L21,13L13,21L3,11ZM7.5,6A1.5,1.5 0 1,0 7.5,9A1.5,1.5 0 1,0 7.5,6Z'
+const BUOY_PATH = 'M12,2A10,10 0 1,1 12,22A10,10 0 1,1 12,2ZM12,7A5,5 0 1,0 12,17A5,5 0 1,0 12,7ZM12,10.5A1.5,1.5 0 1,1 12,13.5A1.5,1.5 0 1,1 12,10.5Z'
 // MDI draws these two off the middle of their square, the crane to the left and the flag to the lower right.
 const CRANE_OFFSET = [1, 0]
 const FLAG_OFFSET = [-0.5, -0.5]
@@ -503,6 +507,7 @@ const MARKS = [
   { value: 'contacts', text: 'Alien contacts now', short: 'contacts', place: 'glyph', path: RADAR_PATH, color: 'danger' },
   { value: 'flags', text: 'System flags', short: 'flags', place: 'glyph', path: FLAG_PATH, color: 'ring', offset: FLAG_OFFSET },
   { value: 'tags', text: 'Tagged bodies', short: 'tagged bodies', place: 'glyph', path: TAG_PATH, color: 'yours' },
+  { value: 'buoys', text: 'Buoyed jump points', short: 'buoyed points', place: 'glyph', path: BUOY_PATH, color: 'yours' },
   { value: 'danger', text: 'Danger and protection', short: 'danger', place: 'line', path: ALERT_PATH, offset: [0, 0.5] },
   { value: 'discovered', text: 'Discovery date', short: 'discovery', place: 'line', path: CALENDAR_PATH, offset: [0, 1] },
 ]
@@ -1250,6 +1255,7 @@ export default {
         flags: { path: FLAG_PATH, offset: FLAG_OFFSET, color: colors.ring, label: 'Flagged system' },
         tags: { path: TAG_PATH, color: colors.yours, label: 'Systems with tagged bodies' },
         'tags-stale': { path: TAG_PATH, color: colors.yours, hollow: true, label: 'Systems whose tagged bodies are all gone' },
+        buoys: { path: BUOY_PATH, color: colors.yours, label: 'Systems with a jump point a buoy covers' },
       }
     },
 
@@ -1265,6 +1271,35 @@ export default {
 
     remoteBySystem() {
       return this.remoteGrouping ? this.remoteGrouping.systems : {}
+    },
+
+    // Each charted jump point with whether a buoy of the race covers it, by the game's rule, while the map marks them (`buoyCoverage`); null before the read.
+    buoyCover() {
+      return this.buoys ? buoyCoverage(this.jumpPoints, this.buoys.salvos) : null
+    },
+
+    // The systems with a covered jump point, which the game marks only while the race's option for it is on.
+    buoyedSystems() {
+      const cover = this.buoyCover
+
+      if (!cover || this.buoys.shown !== true) {
+        return new Set()
+      }
+
+      return new Set(this.jumpPoints.filter((point) => valueOrNull(cover[point.WarpPointID]) > 0).map((point) => `${point.SystemID}`))
+    },
+
+    // What the panel says of the selected jump point's buoy: covered, not, or unknown while the salvos cannot place it.
+    pointBuoyText() {
+      const result = this.selectedPoint && this.buoyCover ? this.buoyCover[this.selectedPoint.jumpPoint.WarpPointID] : null
+
+      if (!result) {
+        return ''
+      }
+
+      const value = valueOrNull(result)
+
+      return value === null ? 'Buoy coverage unknown' : value > 0 ? 'Covered by a buoy' : 'No buoy covers it'
     },
 
     // The remote formations of the race by role, whatever roles are selected.
@@ -1328,6 +1363,8 @@ export default {
           items.push({ kind: 'note', label: `${mark.text}: unknown, the game's start year is not read`, result: this.gameStart })
         } else if (mark.value === 'remote' && !this.remoteModel) {
           items.push({ kind: 'note', label: this.groundFormations ? `${mark.text}: unknown, the save lacks ${fieldList(this.groundFormations.missing)}` : `${mark.text}: reading the ground formations` })
+        } else if (mark.value === 'buoys' && (!this.buoys || this.buoys.shown !== true)) {
+          items.push({ kind: 'note', label: !this.buoys ? `${mark.text}: reading the buoys` : this.buoys.shown === null ? `${mark.text}: unknown, the save lacks the game's option for them` : `${mark.text}: none shown, the game's map option for them is off` })
         } else if (mark.place === 'glyph') {
           const names = Object.keys(this.glyphStyles).filter((name) => name === mark.value || name.startsWith(`${mark.value}-`))
           const shown = names.filter((name) => counts[name])
@@ -1958,6 +1995,10 @@ export default {
       this.restyle()
     },
 
+    buoys() {
+      this.restyle()
+    },
+
     habitableBands() {
       this.restyle()
     },
@@ -2057,7 +2098,12 @@ export default {
     // Settles when the face of the family in force has been looked up, which a capture of the map waits for.
     this.glyphReady = this.loadGlyphFace(this.roles.family)
   },
+  // Ctrl-F belongs to the map while it is open.
+  mounted() {
+    window.addEventListener('keydown', this.findKey)
+  },
   beforeDestroy() {
+    window.removeEventListener('keydown', this.findKey)
     this.keepMap()
     this.run = null
     clearTimeout(this.zoomStyleTimer)
@@ -2495,6 +2541,10 @@ export default {
 
       if (marks.has('tags') && this.tagSystems[row.id]) {
         names.push(this.tagSystems[row.id].stale ? 'tags-stale' : 'tags')
+      }
+
+      if (marks.has('buoys') && this.buoyedSystems.has(`${row.id}`)) {
+        names.push('buoys')
       }
 
       const glyphs = names.map((name) => {
@@ -3056,6 +3106,24 @@ export default {
       this.foundId = null
     },
 
+    // Ctrl-F (Cmd-F) moves to the find field with its text selected and its list open, in place of the browser's own find, while the field is on the page.
+    findKey(event) {
+      const field = this.$refs.find
+
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || typeof event.key !== 'string' || event.key.toLowerCase() !== 'f' || !field) {
+        return
+      }
+
+      event.preventDefault()
+      field.focus()
+
+      if (field.$refs.input) {
+        field.$refs.input.select()
+      }
+
+      field.activateMenu()
+    },
+
     focusSystem(id) {
       const node = this.graph && this.graph.getElementById(String(id))
 
@@ -3496,6 +3564,17 @@ export default {
         }
 
         return Object.freeze(await loadGroundFormations(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
+      }),
+      default: null,
+    },
+    // The race's own stationary salvos and the game's option for marking buoyed jump points, read while the map marks them or a jump point is selected (`loadOwnBuoys`).
+    buoys: {
+      get: tracked('buoys', async function () {
+        if (!this.database || !this.GameID || !this.RaceID || !(this.marksSet.has('buoys') || this.pointId !== null)) {
+          return null
+        }
+
+        return Object.freeze(await loadOwnBuoys(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: null,
     },

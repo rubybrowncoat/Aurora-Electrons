@@ -1223,9 +1223,11 @@ check('U1', 'unchanged: the label collision of the system view is the source of 
   return different.length ? `changed: ${different.join(', ')}` : true
 })
 
-// The glyph of remote ground formations and the body tags' glyph and dimming are added after the commit before; the rest of each method must still be the source of that commit.
+// The glyph of remote ground formations, the buoyed jump points' glyph and the body tags' glyph and dimming are added after the commit before; the rest of each method must still be the source of that commit.
 const REMOTE_GLYPH = "      if (marks.has('remote') && this.remoteBySystem[row.id]) {\n        names.push('remote')\n      }\n\n"
 const TAG_GLYPH = "      if (marks.has('tags') && this.tagSystems[row.id]) {\n        names.push(this.tagSystems[row.id].stale ? 'tags-stale' : 'tags')\n      }\n\n"
+/* eslint-disable-next-line no-template-curly-in-string */
+const BUOY_GLYPH = "      if (marks.has('buoys') && this.buoyedSystems.has(`${row.id}`)) {\n        names.push('buoys')\n      }\n\n"
 const TAG_FADE = ' || (this.tagFilterValue !== ALL_TAGS && !this.tagSystems[row.id])'
 
 check('U2', 'unchanged: the overlay controls, the dimming, the wheel and the right-click menu are the source of the commit before', (ctx) => {
@@ -1236,7 +1238,7 @@ check('U2', 'unchanged: the overlay controls, the dimming, the wheel and the rig
     const source = methodSource(before, name)
 
     if (name === 'glyphsOf') {
-      return source?.replace("      if (marks.has('contacts')", `${REMOTE_GLYPH}$&`).replace('      const glyphs = names.map', `${TAG_GLYPH}$&`)
+      return source?.replace("      if (marks.has('contacts')", `${REMOTE_GLYPH}$&`).replace('      const glyphs = names.map', `${TAG_GLYPH}${BUOY_GLYPH}$&`)
     } else if (name === 'fades') {
       return source?.replace(" || (this.layer === 'discovery'", `${TAG_FADE}$&`)
     } else if (name === 'markText') {

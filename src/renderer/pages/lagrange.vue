@@ -142,6 +142,65 @@
           </v-data-table>
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>None detected is not none there. {{ unknownText }} is never 0.</div>
         </v-card>
+
+        <v-card v-if="riskRows.length" class="panel" data-buoy-risk data-summary="List the race's buoys in systems another race controls and what that race can do to them." elevation="1">
+          <div class="panel-head">
+            <span>Buoys in other races' territory<provenance-mark rule="buoyRisk.relations" label /></span>
+          </div>
+          <section-guide topic="lagrange.buoys" />
+          <v-data-table v-guide-anchor="'lagrange.buoys.table'" data-risk-table :headers="riskHeaders" :items="riskRows" item-key="MissileSalvoID" :custom-sort="sortNullLast" disable-pagination hide-default-footer>
+            <template #[`item.name`]="{ item }"><span class="text-no-wrap" data-risk-cell="name" :data-risk="item.MissileSalvoID">{{ item.name }}</span></template>
+            <template #[`item.systemName`]="{ item }">
+              <div class="py-2 d-flex align-center">
+                <span class="flex-grow-1 text-no-wrap" data-risk-cell="system" :data-risk="item.MissileSalvoID">{{ item.systemName }}</span>
+                <page-link :to="linkTo.map(item.SystemID)" :name="item.systemName" />
+              </div>
+            </template>
+            <template #[`item.controlName`]="{ item }"><span class="text-no-wrap" data-risk-cell="controller" :data-risk="item.MissileSalvoID">{{ item.controlName }}</span></template>
+            <template #[`item.relationsText`]="{ item }"><span class="text-no-wrap" data-risk-cell="relations" :data-risk="item.MissileSalvoID">{{ item.relationsText }}</span></template>
+            <template #[`item.fireText`]="{ item }"><span class="text-no-wrap" data-risk-cell="fire" :data-risk="item.MissileSalvoID">{{ item.fireText }}<provenance-mark rule="buoyRisk.fire" /></span></template>
+            <template #[`item.presenceSort`]="{ item }"><span class="text-no-wrap" data-risk-cell="presence" :data-risk="item.MissileSalvoID">{{ item.presenceText }}</span></template>
+          </v-data-table>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ unknownText }} is never none. Treaties are not read.</div>
+        </v-card>
+
+        <v-card v-if="aetherRows.length" class="panel" data-aether data-summary="Show which known systems an Aether Gate monitoring station covers, what a station costs and how far the two ruin-only techs are." elevation="1">
+          <div class="panel-head">
+            <span>Aether Gate monitoring<provenance-mark rule="aetherMonitoring.coverage" label /></span>
+          </div>
+          <section-guide topic="lagrange.aether" />
+          <div class="px-4 pt-2 d-flex flex-wrap" data-aether-summary>
+            <span class="mr-6" data-aether-count="covered">Covered: {{ count(aetherCounts.covered) }}</span>
+            <span class="mr-6" data-aether-count="uncovered">Uncovered: {{ count(aetherCounts.uncovered) }}</span>
+            <span class="mr-6" data-aether-count="no-colony">No colony: {{ count(aetherCounts['no-colony']) }}</span>
+            <span data-aether-cost>{{ stationText }}</span>
+          </div>
+          <v-simple-table v-guide-anchor="'lagrange.aether.techs'" dense data-aether-techs>
+            <thead>
+              <tr>
+                <th>Tech</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="tech in aetherTechs" :key="tech.TechSystemID" :data-aether-tech="tech.kind">
+                <td>{{ tech.name }}</td>
+                <td><span data-aether-state :data-state="tech.state">{{ tech.stateText }}</span><provenance-mark :result="tech.result" /></td>
+              </tr>
+            </tbody>
+          </v-simple-table>
+          <v-data-table v-guide-anchor="'lagrange.aether.table'" data-aether-table :headers="aetherHeaders" :items="aetherRows" item-key="SystemID" :sort-by.sync="aetherTable.sortBy" :sort-desc.sync="aetherTable.sortDesc" :items-per-page.sync="aetherTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: bodyPageSizes }">
+            <template #[`item.name`]="{ item }">
+              <div class="py-2 d-flex align-center">
+                <span class="flex-grow-1 text-no-wrap" data-aether-cell="name" :data-system="item.SystemID">{{ item.name }}</span>
+                <page-link :to="linkTo.map(item.SystemID)" :name="item.name" />
+              </div>
+            </template>
+            <template #[`item.rank`]="{ item }"><span class="text-no-wrap" data-aether-cell="coverage" :data-system="item.SystemID" :data-coverage="item.coverage">{{ item.coverageText }}</span></template>
+            <template #[`item.colonies`]="{ item }"><span :class="{ 'text--secondary': !item.colonies }" data-aether-cell="colonies" :data-system="item.SystemID">{{ item.colonies }}</span></template>
+            <template #[`item.gatesSort`]="{ item }"><span :class="{ 'text--secondary': item.gates === null }" data-aether-cell="gates" :data-system="item.SystemID">{{ item.gatesText }}</span></template>
+          </v-data-table>
+        </v-card>
       </template>
     </v-container>
   </div>
@@ -163,13 +222,15 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
+import { COVERAGE, coverageCounts, coverageRows, loadAetherMonitoring, stationOf, TECH_STATE, techRows } from '../utilities/aether-monitoring'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
+import { buoyRiskRows, CONDITION, loadBuoyRisk } from '../utilities/buoy-risk'
 import { crewFraction } from '../utilities/crew'
 import { linkTo, place, queryId } from '../utilities/deep-links'
 import { LAGRANGE_TOPICS } from '../utilities/guide/lagrange'
 import { jumpLinks, loadJumpPoints } from '../utilities/jump-graph'
-import { arrivalOf, DETECTED_ZERO_TEXT, FAR_SIDE_TEXT, GATE_TEXT, infrastructureRows as readInfrastructure, loadJumpBuilders, loadJumpInfrastructure, STABILISATION_TEXT, UNKNOWN_TEXT } from '../utilities/jump-infrastructure'
+import { arrivalOf, BUOY_TEXT, DETECTED_ZERO_TEXT, FAR_SIDE_TEXT, GATE_TEXT, infrastructureRows as readInfrastructure, loadJumpBuilders, loadJumpInfrastructure, NO_BUOY_TEXT, STABILISATION_TEXT, UNKNOWN_TEXT } from '../utilities/jump-infrastructure'
 import { bestStabilisation, stabilisationDays, stabilisationMultiplier, timeLeft } from '../utilities/lagrange'
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
@@ -185,6 +246,8 @@ const INPUT_LABELS = {
   ships: 'the stabilisation ships',
   jumpInfrastructure: 'the jump point infrastructure',
   jumpBuilders: 'the gate builders',
+  buoyRisk: 'the buoys in other races\' territory',
+  aetherMonitoring: 'the Aether Gate monitoring',
   orders: 'stabilisation orders',
   formulaVersion: 'the save\'s schema',
 }
@@ -194,6 +257,10 @@ const STABILISE_ACTION = 217
 const PRODUCTION_BONUS = 5
 const STATE_TEXTS = { damaged: 'Module damaged', 'no-crew': 'No crew', bonus: 'Bonus too high', unknown: 'Crew unknown' }
 const NO_ORDER_TEXT = 'No stabilisation order'
+const RELATIONS_TEXT = { [CONDITION.YES]: 'Counts', [CONDITION.CONDITIONAL]: 'Counts', [CONDITION.NO]: 'Does not count', [CONDITION.UNKNOWN]: UNKNOWN_TEXT }
+const FIRE_TEXT = { [CONDITION.YES]: 'As an enemy', [CONDITION.CONDITIONAL]: 'Conditional', [CONDITION.NO]: 'No', [CONDITION.UNKNOWN]: UNKNOWN_TEXT }
+const COVERAGE_TEXT = { [COVERAGE.COVERED]: 'Covered', [COVERAGE.UNCOVERED]: 'Uncovered', [COVERAGE.NO_COLONY]: 'No colony' }
+const TECH_STATE_TEXT = { [TECH_STATE.RESEARCHED]: 'Researched', [TECH_STATE.NONE]: 'None' }
 const placeKey = (place) => (Number.isFinite(place) ? place : Infinity)
 const TYPES = { 2: 'Terrestrial planet', 3: 'Dwarf planet', 4: 'Gas giant', 5: 'Super-jovian' }
 const VIEW_OPTIONS = [
@@ -218,6 +285,7 @@ export default {
       bodiesTable: tableView('lagrangeBodiesTable', { sortBy: ['daysSort'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: BODY_PAGE_SIZES }),
       shipsTable: tableView('lagrangeShipsTable', {}),
       infrastructureTable: tableView('lagrangeInfrastructureTable', { sortBy: ['sortName'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: BODY_PAGE_SIZES }),
+      aetherTable: tableView('lagrangeAetherTable', { sortBy: ['rank'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: BODY_PAGE_SIZES }),
     }),
   ],
   data() {
@@ -505,7 +573,7 @@ export default {
         { text: 'Gate (stabilised)', value: 'gateSort' },
         { text: 'Stabilisation', value: 'stabilisationSort' },
         { text: 'Minefields', value: 'minefieldsSort', align: 'end' },
-        { text: 'Buoys', value: 'buoysSort', align: 'end' },
+        { text: 'Buoy', value: 'buoysSort', align: 'end' },
         { text: 'Probes', value: 'probesSort', align: 'end' },
         { text: 'Detected (other races)', value: 'detectedSort', align: 'end' },
       ]
@@ -545,7 +613,7 @@ export default {
       return readInfrastructure(this.jumpPoints, this.jumpInfrastructure, { RaceID: this.RaceID, missing: this.infrastructureMissing, builders: this.jumpBuilders }).map((row) => {
         const state = figure(row.stabilisation, (value) => STABILISATION_TEXT[value])
         const mines = figure(row.minefields, (value) => this.count(value))
-        const buoys = figure(row.buoys, (value) => this.count(value))
+        const buoys = figure(row.buoys, (value) => (value > 0 ? BUOY_TEXT : NO_BUOY_TEXT))
         const probes = figure(row.probes, (value) => this.count(value))
         const detected = figure(row.detected, (value) => (value === 0 ? DETECTED_ZERO_TEXT : this.count(value)))
 
@@ -577,6 +645,63 @@ export default {
 
     visibleInfrastructure() {
       return this.infrastructureRows.filter((row) => !this.selectedSystemId || row.SystemID === this.selectedSystemId)
+    },
+
+    // The race's buoys in systems another race controls that it can act against, with the words of the table (utilities/buoy-risk.js).
+    riskRows() {
+      return buoyRiskRows(this.buoyRisk).map((row) => ({
+        ...row,
+        relationsText: RELATIONS_TEXT[row.relations],
+        fireText: FIRE_TEXT[row.fire],
+        presenceSort: row.presence.value,
+        presenceText: `${row.presence.atLeast ? 'At least ' : ''}${this.count(row.presence.value)} t`,
+      }))
+    },
+
+    riskHeaders() {
+      return [
+        { text: 'Buoy', value: 'name' },
+        { text: 'System', value: 'systemName' },
+        { text: 'Controlled by', value: 'controlName' },
+        { text: 'Relations', value: 'relationsText' },
+        { text: 'Fire', value: 'fireText' },
+        { text: 'Presence', value: 'presenceSort', align: 'end' },
+      ]
+    },
+
+    aetherRows() {
+      return coverageRows(this.aetherMonitoring).map((row) => ({ ...row, coverageText: COVERAGE_TEXT[row.coverage], gatesSort: row.gates, gatesText: row.gates === null ? this.unknownText : this.count(row.gates) }))
+    },
+
+    aetherCounts() {
+      return coverageCounts(this.aetherRows)
+    },
+
+    aetherHeaders() {
+      return [
+        { text: 'System', value: 'name' },
+        { text: 'Coverage', value: 'rank' },
+        { text: 'Colonies', value: 'colonies', align: 'end' },
+        { text: 'Gates seen', value: 'gatesSort', align: 'end' },
+      ]
+    },
+
+    // The station's cost as its installation row gives it.
+    stationText() {
+      const station = stationOf(this.aetherMonitoring)
+
+      if (!station) {
+        return `Station cost: ${this.unknownText}`
+      }
+
+      return `${station.name}: ${[`${this.count(station.cost)} BP`, ...station.minerals.map((part) => `${this.count(part.amount)} ${part.mineral}`)].join(', ')}`
+    },
+
+    aetherTechs() {
+      return techRows(this.aetherMonitoring).map((tech) => ({
+        ...tech,
+        stateText: tech.state === TECH_STATE.PARTIAL ? `Partial: ${this.mass(tech.points)} of ${this.count(tech.cost)} RP` : TECH_STATE_TEXT[tech.state],
+      }))
     },
   },
   watch: {
@@ -784,6 +909,28 @@ export default {
         }
 
         return await loadJumpInfrastructure(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: null,
+    },
+    // The race's buoys in systems another race controls, that race's record of the race and its valuation of those systems (`loadBuoyRisk`).
+    buoyRisk: {
+      get: tracked('buoyRisk', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return await loadBuoyRisk(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: null,
+    },
+    // The monitoring stations of the race's colonies, its known systems, the two techs and its progress on them (`loadAetherMonitoring`).
+    aetherMonitoring: {
+      get: tracked('aetherMonitoring', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return await loadAetherMonitoring(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: null,
     },

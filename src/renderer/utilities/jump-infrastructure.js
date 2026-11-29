@@ -12,6 +12,9 @@ const JUMP_POINT_DESTINATION = 1
 // An object sits at a jump point when it is in the same system within this many km of it on each axis (the stored coordinates are kilometres).
 export const NEAR_KM = 1
 
+// A buoy covers a jump point when it is in the same system within this many km of it on each axis, strictly (the stored coordinates are kilometres).
+export const BUOY_KM = 1000
+
 // The arrival flag of an order as the save records it: true or false for 0, 1, false or true, and null where the flag is none of them, so a state that rests on it is unknown.
 export const arrivalOf = (flag) => ([0, 1, true, false].includes(flag) ? Boolean(flag) : null)
 
@@ -32,8 +35,17 @@ registerRule({
   units: 'salvos',
   verification: 'estimated',
   structure: ['FCT_MissileSalvo.MissileSalvoID', 'FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.MissileSpeed', 'FCT_MissileSalvo.LurkerMode', 'FCT_MissileSalvo.SystemID', 'FCT_MissileSalvo.Xcor', 'FCT_MissileSalvo.Ycor', 'FCT_MissileType.SecondStageID', ...STRUCTURE_POINT],
-  note: 'Mines and sensor buoys have no table of their own: they are stationary missile salvos, one count per salvo ID. A salvo is stationary when its speed is 0 or when it lurks, whatever its speed. A Lagrange-anchored salvo has the point\'s saved coordinates and counts by that position just like any other stationary salvo; the anchor alone does not establish separation from a jump point. A design with a second stage is taken as a mine and one without as a buoy; this split matches saved design names but is not source-confirmed. A salvo counts at a jump point when it is in the same system and within 1 km of it on each axis, as one object rather than as the missiles in it.',
+  note: 'Mines and sensor buoys have no table of their own: they are stationary missile salvos, one count per salvo ID. A salvo is stationary when its speed is 0 or when it lurks, whatever its speed. A Lagrange-anchored salvo has the point\'s saved coordinates and counts by that position just like any other stationary salvo; the anchor alone does not establish separation from a jump point. A design with a second stage is taken as a mine and one without as a buoy; this split matches saved design names but is not source-confirmed. A mine counts at a jump point when it is in the same system and within 1 km of it on each axis, as one object rather than as the missiles in it. Buoy coverage is a separate rule.',
   assumptions: ['a stationary salvo of a design with a second stage is a mine', 'a stationary salvo of a design without a second stage is a buoy'],
+})
+
+registerRule({
+  id: 'jumpInfrastructure.buoys',
+  versions: VERSIONS,
+  units: 'salvos',
+  verification: 'confirmed',
+  structure: ['FCT_MissileSalvo.MissileSalvoID', 'FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.SystemID', 'FCT_MissileSalvo.Xcor', 'FCT_MissileSalvo.Ycor', 'FCT_MissileType.Speed', ...STRUCTURE_POINT],
+  note: 'A charted jump point has a buoy when a salvo of the race, of a missile type with speed 0, is in the same system within 1,000 km of the point on each axis (strictly, so a salvo 999 km off on both axes covers it). No sensor is required, and a salvo of any stationary type covers, mine or buoy. A salvo is one object whatever its missile count. A salvo with no position, or whose missile type is not saved, leaves the points of its system unknown rather than uncovered.',
 })
 
 registerRule({
@@ -58,6 +70,10 @@ export const UNKNOWN_TEXT = 'Unknown'
 
 // What the table says of a detected count of 0.
 export const DETECTED_ZERO_TEXT = 'None detected'
+
+// What the table says of a jump point a buoy covers and of one none covers.
+export const BUOY_TEXT = 'Buoy'
+export const NO_BUOY_TEXT = 'None'
 
 // What the table says of the far side of a point when no system is named: the far side is explored but not charted, or the point is not explored.
 export const FAR_SIDE_TEXT = Object.freeze({
@@ -90,6 +106,8 @@ const hasPosition = (point) => Number.isFinite(point.Xcor) && Number.isFinite(po
 
 const near = (point, object) => Math.abs(object.Xcor - point.Xcor) < NEAR_KM && Math.abs(object.Ycor - point.Ycor) < NEAR_KM
 
+const nearBuoy = (point, object) => Math.abs(object.Xcor - point.Xcor) < BUOY_KM && Math.abs(object.Ycor - point.Ycor) < BUOY_KM
+
 const groupBySystem = (rows) => {
   const groups = new Map()
 
@@ -111,10 +129,10 @@ export const loadJumpInfrastructure = async (database, { GameID, RaceID }) => {
 from FCT_MoveOrders
 left join FCT_Fleet on FCT_Fleet.FleetID = FCT_MoveOrders.FleetID
 where FCT_MoveOrders.GameID = ${GameID} and FCT_MoveOrders.RaceID = ${RaceID} and FCT_MoveOrders.MoveActionID = ${STABILISE_JUMP_POINT} and FCT_MoveOrders.DestinationType = ${JUMP_POINT_DESTINATION}`),
-    database.query(`select FCT_MissileSalvo.MissileSalvoID, FCT_MissileSalvo.SystemID, FCT_MissileSalvo.Xcor, FCT_MissileSalvo.Ycor, FCT_MissileType.SecondStageID
+    database.query(`select FCT_MissileSalvo.MissileSalvoID, FCT_MissileSalvo.SystemID, FCT_MissileSalvo.Xcor, FCT_MissileSalvo.Ycor, FCT_MissileType.SecondStageID, FCT_MissileType.Speed as TypeSpeed
 from FCT_MissileSalvo
 left join FCT_MissileType on FCT_MissileType.MissileID = FCT_MissileSalvo.MissileID and FCT_MissileType.GameID = FCT_MissileSalvo.GameID
-where FCT_MissileSalvo.GameID = ${GameID} and FCT_MissileSalvo.RaceID = ${RaceID} and (FCT_MissileSalvo.MissileSpeed = 0 or FCT_MissileSalvo.LurkerMode = 1)`),
+where FCT_MissileSalvo.GameID = ${GameID} and FCT_MissileSalvo.RaceID = ${RaceID} and (FCT_MissileSalvo.MissileSpeed = 0 or FCT_MissileSalvo.LurkerMode = 1 or FCT_MissileType.Speed = 0)`),
     database.query(`select FCT_Contacts.ContactID, FCT_Contacts.SystemID, FCT_Contacts.Xcor, FCT_Contacts.Ycor, FCT_Contacts.LastUpdate
 from FCT_Contacts
 where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactType = 3 and FCT_Contacts.Speed = 0`),
@@ -129,6 +147,44 @@ export const loadJumpBuilders = async (database, { GameID }) => {
   const [rows] = await database.query(`select FCT_JumpPoint.WarpPointID, FCT_JumpPoint.JumpGateRaceID from FCT_JumpPoint where FCT_JumpPoint.GameID = ${GameID}`)
 
   return Object.freeze(Object.fromEntries(rows.map((row) => [row.WarpPointID, row.JumpGateRaceID])))
+}
+
+// The race's own salvos of a speed-0 missile type and whether the game marks buoyed jump points on its galactic map (`FCT_Race.chkJumpPointBuoys`), for a page that marks coverage without the rest of the infrastructure: { salvos, shown }. `shown` is null where the save does not hold the option.
+export const loadOwnBuoys = async (database, { GameID, RaceID }) => {
+  const [[salvos], [races]] = await Promise.all([
+    database.query(`select FCT_MissileSalvo.MissileSalvoID, FCT_MissileSalvo.SystemID, FCT_MissileSalvo.Xcor, FCT_MissileSalvo.Ycor, FCT_MissileType.Speed as TypeSpeed
+from FCT_MissileSalvo
+left join FCT_MissileType on FCT_MissileType.MissileID = FCT_MissileSalvo.MissileID and FCT_MissileType.GameID = FCT_MissileSalvo.GameID
+where FCT_MissileSalvo.GameID = ${GameID} and FCT_MissileSalvo.RaceID = ${RaceID} and (FCT_MissileSalvo.MissileSpeed = 0 or FCT_MissileType.Speed = 0)`),
+    database.query(`select FCT_Race.chkJumpPointBuoys from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`),
+  ])
+
+  return Object.freeze({ salvos: Object.freeze(salvos), shown: races.length && Number.isFinite(races[0].chkJumpPointBuoys) ? races[0].chkJumpPointBuoys === 1 : null })
+}
+
+// Whether each of `jumpPoints` (charted points, as `loadJumpPoints` reads them) has a buoy, by the game's rule: { [WarpPointID]: result of 'jumpInfrastructure.buoys' whose value is the number of covering salvos }. `salvos` is the race's stationary salvos (`loadOwnBuoys` or the infrastructure read; a salvo more than once counts once), or null when the save cannot give them, and `withheld` names what is then lacking.
+export const buoyCoverage = (jumpPoints, salvos, withheld = []) => {
+  const unique = new Map()
+
+  ;(salvos || []).forEach((salvo) => {
+    if (!unique.has(salvo.MissileSalvoID)) {
+      unique.set(salvo.MissileSalvoID, salvo)
+    }
+  })
+
+  const bySystem = groupBySystem([...unique.values()])
+  const lacking = salvos ? withheld : withheld.length ? withheld : ['the race\'s stationary salvos']
+
+  return Object.fromEntries(jumpPoints.map((point) => {
+    const placed = hasPosition(point)
+    const candidates = placed ? (bySystem.get(point.SystemID) || []).filter((salvo) => salvo.TypeSpeed === 0 || !Number.isFinite(salvo.TypeSpeed)) : []
+    const unplaced = candidates.filter((salvo) => !hasPosition(salvo)).length
+    const close = candidates.filter((salvo) => hasPosition(salvo) && nearBuoy(point, salvo))
+    const untyped = close.filter((salvo) => !Number.isFinite(salvo.TypeSpeed)).length
+    const missing = lacking.length ? lacking : !placed ? [MISSING_POSITION] : unplaced ? [`the position of ${unplaced} stationary ${unplaced === 1 ? 'salvo' : 'salvos'} in the system`] : untyped ? [`the missile design of ${untyped} stationary ${untyped === 1 ? 'salvo' : 'salvos'}`] : []
+
+    return [point.WarpPointID, missing.length ? unavailable({ rule: 'jumpInfrastructure.buoys', missing }) : ofRule({ rule: 'jumpInfrastructure.buoys', value: close.length, inputs: { present: ['the race\'s stationary salvos'] } })]
+  }))
 }
 
 // The race's own orders at each point: { [WarpPointID]: [{ FleetID, FleetName, state }] }, one entry for each fleet with its furthest-along order ('running', 'awaiting' or 'queued'), each order counted once by its ID. `unknown` holds the points with an order whose arrival flag is not recorded, or that has arrived but whose time required is not recorded.
@@ -211,6 +267,7 @@ export const infrastructureRows = (jumpPoints, facts, { RaceID, missing = [], bu
   const ownBySystem = groupBySystem([...own.values()])
   const contactsBySystem = groupBySystem([...contacts.values()])
   const timeKnown = Boolean(facts) && Number.isFinite(facts.gameTime)
+  const buoys = buoyCoverage(jumpPoints, facts ? [...own.values()] : null, withheld)
 
   return jumpPoints.map((point) => {
     const placed = hasPosition(point)
@@ -242,7 +299,7 @@ export const infrastructureRows = (jumpPoints, facts, { RaceID, missing = [], bu
       fleets,
       stabilisation,
       minefields: count((salvo) => salvo.SecondStageID > 0),
-      buoys: count((salvo) => salvo.SecondStageID === 0),
+      buoys: buoys[point.WarpPointID],
       probes: unavailable({ rule: 'jumpInfrastructure.probes', missing: ['a probe type in the save'] }),
       detected,
       earlier: detectedMissing.length ? null : seen.filter((contact) => !contact.current).length,

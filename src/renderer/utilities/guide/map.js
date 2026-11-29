@@ -8,7 +8,7 @@ export const MAP_TOPICS = admitTopics('map', [
     cards: [
       {
         title: 'Find, Colour by, Borders, and Tag',
-        body: 'The map can be centred on a known system with [[ui:Find]]. [[ui:Colour by]] shades the systems by survey progress, [[ui:Colonies]], [[ui:Habitability]], [[ui:Star type]], [[ui:Sectors]], [[ui:Alien control]], [[ui:Clusters]], distance or [[ui:Discovery era]], and [[ui:Borders]] outlines groups such as [[ui:Sectors]] and [[ui:Stabilised networks]]. [[ui:Tag]] picks out the systems that hold a body with the chosen tag.',
+        body: 'The map can be centred on a known system with [[ui:Find]], which Ctrl-F focuses and which matches part of a name in any case. [[ui:Colour by]] shades the systems by survey progress, [[ui:Colonies]], [[ui:Habitability]], [[ui:Star type]], [[ui:Sectors]], [[ui:Alien control]], [[ui:Clusters]], distance or [[ui:Discovery era]], and [[ui:Borders]] outlines groups such as [[ui:Sectors]] and [[ui:Stabilised networks]]. [[ui:Tag]] picks out the systems that hold a body with the chosen tag.',
         detail: '[[ui:Discovery era]] shows the year slider when systems were discovered after game start. [[ui:Tag]] highlights systems holding a tagged planet, moon, asteroid, or comet; ruins and ancient constructs also require a completed body survey.',
         anchor: 'map.toolbar.layers',
       },
