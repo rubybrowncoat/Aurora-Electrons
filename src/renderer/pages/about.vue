@@ -68,9 +68,9 @@
               <v-list-item>
                 <v-list-item-icon><v-icon>mdi-forum-outline</v-icon></v-list-item-icon>
                 <v-list-item-content>
-                  <v-list-item-title>Aurora 4x forums</v-list-item-title>
+                  <v-list-item-title>Aurora 4x forums and r/aurora</v-list-item-title>
                   <v-list-item-subtitle class="text-wrap">
-                    <external-link v-if="forumsNoteUrl" :href="forumsNoteUrl" class="forum-link">Why Aurora Electrons isn't on the Aurora 4x forums</external-link>
+                    <template v-if="forumsNoteUrl"><external-link :href="forumsNoteUrl" class="forum-link">Why Aurora Electrons isn't on the Aurora 4x forums</external-link><div class="forum-reddit">The same page explains why Aurora Electrons is not allowed on r/aurora.</div></template>
                     <span v-else class="forum-soon">Coming soon</span>
                   </v-list-item-subtitle>
                 </v-list-item-content>
