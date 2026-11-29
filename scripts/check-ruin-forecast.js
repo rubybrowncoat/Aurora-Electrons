@@ -9,7 +9,8 @@
   - compounding: two colonies on one construct compound as 1 - Π(1 - p), a year of cycles as 1 - (1 - p)^cycles, the mean wait as the cycle over p;
   - forecast-played: the played sites have the identification, activation and dig figures SQL and the rules give, an unidentified ruin's dig draws no figure and an identified ruin's expected time is the installations left over the installations a year;
   - forecast-planted: formations of two colonies on one ruin sum for identification and stay separate for the dig, two colonies on one construct compound, a formation with Do not recover on or a colony with No ruin recovery adds nothing to the dig, an identified ruin with none left shows nothing left, an unidentified ruin reads the same whatever its hidden count of installations (none, a few, not stored), and a ruin of the race 909 with a planted xenoarchaeology formation has its odds;
-  - forecast-unknown: a morale, a construction period or a column the save lacks leaves that figure unknown, never 0.
+  - forecast-unknown: a morale, a construction period or a column the save lacks leaves that figure unknown, never 0;
+  - hidden-elsewhere: the Galaxy Map's ruins (utilities/map-features.js `loadMapFeatures` and `ruinState`) and the survey targets (utilities/specialist-deployments.js `ruinTargets`) read race 914's unidentified ruin the same whatever its hidden count of installations (none, a few, not stored): found, with no count, and the identified dig ruin of race 917 with none left reads used.
 
   Each planted fault must fail the checks it names by an assertion. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
 */
@@ -29,7 +30,7 @@ const SAVE = path.join(root, PLAYED_D2_2.file)
 const G = PLAYED_D2_2.gameId
 const PLAYER = PLAYED_D2_2.raceId
 const YEAR = 31536000
-const FILES = { 'ruin-forecast': 'src/renderer/utilities/ruin-forecast.js', xenoarchaeology: 'src/renderer/utilities/xenoarchaeology.js', 'specialist-deployments': 'src/renderer/utilities/specialist-deployments.js' }
+const FILES = { 'ruin-forecast': 'src/renderer/utilities/ruin-forecast.js', xenoarchaeology: 'src/renderer/utilities/xenoarchaeology.js', 'specialist-deployments': 'src/renderer/utilities/specialist-deployments.js', 'map-features': 'src/renderer/utilities/map-features.js' }
 const ONLY = (process.argv.find((arg) => arg.startsWith('--fault=')) || '').slice('--fault='.length)
 
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
@@ -85,7 +86,7 @@ const load = (changes = {}) => {
     sources[name] = change(fs.readFileSync(path.join(root, FILES[name]), 'utf8'))
   }
 
-  return loadUtilities(['ruin-forecast', 'xenoarchaeology', 'specialist-deployments', 'survey', 'ground-formations'], { stubs: STUBS, sources })
+  return loadUtilities(['ruin-forecast', 'xenoarchaeology', 'specialist-deployments', 'survey', 'ground-formations', 'map-features'], { stubs: STUBS, sources })
 }
 
 const near = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
@@ -323,6 +324,36 @@ check('forecast-unknown', 'a figure whose input the save lacks is unknown, never
   assert.deepEqual([kept917.state, valueOf(kept917.dig.perYear)], ['identified', 'unknown'], 'the ruin stays listed with its dig unknown')
 })
 
+// The ruins of one body as the map and the survey targets read them for `race`: the map's ruin entries of its system with their states, and the race's ruin targets and counts.
+const elsewhereOf = async (modules, raw, race, body) => {
+  const ids = { GameID: G, RaceID: race }
+  const [{ system }] = await all(raw, `select SystemID as system from FCT_SystemBody where SystemBodyID = ${body}`)
+  const features = await modules['map-features'].loadMapFeatures(adapter(raw), ids)
+  const ruins = (features[String(system)] || { ruins: [] }).ruins.map((ruin) => ({ ...ruin, state: valueOf(modules['map-features'].ruinState(ruin)) }))
+  const sites = await modules['specialist-deployments'].loadRuinSites(adapter(raw), ids)
+  const { targets, states } = modules['specialist-deployments'].ruinTargets(sites.rows)
+
+  return { ruins, targets: targets.filter((target) => target.bodyId === body), states }
+}
+
+check('hidden-elsewhere', 'the map and the survey targets keep an unidentified ruin\'s count hidden', async (modules) => {
+  const views = []
+
+  for (const count of [0, 7, 'null']) {
+    views.push(JSON.stringify(await elsewhereOf(modules, await planted(HIDDEN_COUNT(count)), 914, RUIN_BODY)))
+  }
+
+  const [first] = views.map((text) => JSON.parse(text))
+  const unidentified = first.ruins.filter((ruin) => !ruin.known)
+
+  assert.ok(unidentified.length > 0 && unidentified.every((ruin) => ruin.state === 'found' && ruin.factories === null) && first.targets.length > 0 && first.targets.every((target) => target.left === null), 'race 914\'s unidentified ruin is found on the map and a target, with no count')
+  assert.ok(views.every((text) => text === views[0]), 'and the map and the targets are the same at 0, 7 and no stored count')
+
+  const spent = await elsewhereOf(modules, await planted(NOTHING_LEFT), 917, DIG_BODY)
+
+  assert.ok(spent.ruins.some((ruin) => ruin.known && ruin.state === 'used' && ruin.factories === 0), 'race 917\'s identified ruin with none left reads used on the map')
+})
+
 // ---------- the faults ----------
 
 const swap = (name, from, to) => (text) => plantedPatch(FILES[name], text, from, to)
@@ -331,6 +362,9 @@ const swap = (name, from, to) => (text) => plantedPatch(FILES[name], text, from,
 const FAULTS = [
   ['a roll at T counts', 'ruin-forecast', 'const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', 'const above = toNumber(whole) + 1', ['roll-boundaries', 'worked-examples']],
   ['an unidentified ruin shows its hidden count', 'ruin-forecast', 'const state = !known ? \'found\' : left === null ? \'unknown\' : left <= 0 ? \'used\' : \'identified\'', 'const state = left === null ? \'unknown\' : left <= 0 ? \'used\' : known ? \'identified\' : \'found\'', ['forecast-planted']],
+  ['an unidentified ruin with none left is used on the map', 'map-features', 'export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: \'map.ruinState\', value: \'found\'', 'export const ruinState = (ruin) => (!ruin.known && ruin.factories !== 0 ? ofRule({ rule: \'map.ruinState\', value: \'found\'', ['hidden-elsewhere']],
+  ['the map carries the hidden count of an unidentified ruin', 'map-features', 'factories: row.Known && Number.isFinite(row.AbandonedFactories)', 'factories: Number.isFinite(row.AbandonedFactories)', ['hidden-elsewhere']],
+  ['a survey target shows the hidden count of an unidentified ruin', 'specialist-deployments', 'ruin: row.Ruin || \'Ruins\', left: null })', 'ruin: row.Ruin || \'Ruins\', left: row.AbandonedFactories })', ['hidden-elsewhere']],
   ['T of 1 or less is not cut', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n', '', ['roll-boundaries']],
   ['T of 1 succeeds', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', '  if (less(exact, ONE)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = toNumber(whole) + 1', ['roll-boundaries']],
   ['the dig threshold is worked in floating point', 'ruin-forecast', 'const construction = multiply(multiply(fromDouble(units), fromDouble(rating)), fromDouble(production))\n\n  return multiply(multiply(multiply(multiply(fromDouble(morale), fromDouble(xeno)), FIVE_HUNDRED), fromDouble(years)), construction)', 'return morale * xeno * 500 * years * units * rating * production', ['worked-examples']],

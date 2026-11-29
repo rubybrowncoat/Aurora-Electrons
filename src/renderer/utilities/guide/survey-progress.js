@@ -127,9 +127,9 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
         anchor: 'survey-progress.xenoarchaeology.table',
       },
       {
-        title: 'Artifacts, study rate and technology cap',
+        title: 'Artifacts and study rate',
         body: 'Compare the artifacts held with the artifacts studied a year, each worth one research point, and the time the ones held last at that rate.',
-        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study costs at most the cap shown, set by the level of the ruin on the body; a colony on a body without a ruin the race knows shows no cap. Whatever artifacts a body may still hold beyond those the colonies keep are hidden in the game and do not show here.',
+        detail: 'A year studies the rating times the share left times 2 times the same research factor, never more than the colony holds. A technology found by the study has a cost cap that depends on the level of the ruin on the colony\'s body; the game does not show the race that level, so no cap shows here. Whatever artifacts a body may still hold beyond those the colonies keep are hidden in the game and do not show here.',
         anchor: 'survey-progress.xenoarchaeology.table',
       },
     ],

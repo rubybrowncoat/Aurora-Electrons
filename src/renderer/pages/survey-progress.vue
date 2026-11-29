@@ -302,7 +302,6 @@
               </template>
               <span v-else class="text--secondary">—</span>
             </template>
-            <template #[`item.capSort`]="{ item }"><span v-if="item.techCap" data-figure="tech-cap" :data-value="figureData(item.techCap)">{{ figureOf(item.techCap, 0) }}<provenance-mark :result="item.techCap" /></span><span v-else class="text--secondary" data-figure="tech-cap" data-value="none">—</span></template>
           </v-data-table>
         </v-card>
 
@@ -707,7 +706,7 @@ export default {
 
       const sortOf = (result) => (result && result.status !== 'unavailable' ? result.value : -1)
 
-      return xenoLedgerRows(this.xenoColonies.rows, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts ?? -1, studySort: sortOf(row.artifactRate), capSort: sortOf(row.techCap) }))
+      return xenoLedgerRows(this.xenoColonies.rows, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts ?? -1, studySort: sortOf(row.artifactRate) }))
     },
 
     // The forecast of the race's known ruins and of the ancient constructs on its colony bodies (`forecastRows`), each row with the cells the table draws and the keys its columns sort by; null until the ruins or the colonies have been read.
@@ -749,7 +748,6 @@ export default {
         { text: 'Share for artifacts', value: 'shareSort', align: 'end' },
         { text: 'Artifacts held', value: 'artifactSort', align: 'end' },
         { text: 'Artifact RP / year', value: 'studySort', align: 'end' },
-        { text: 'Tech cost cap (RP)', value: 'capSort', align: 'end' },
       ]
     },
 
@@ -1198,8 +1196,13 @@ export default {
       return colony ? `${colony.name || `Colony ${colony.id}`}${colony.population === 0 ? ' (no residents)' : ''}` : 'No colony'
     },
 
+    // The work left at a target: the survey points left, or for a ruin whose builders are not yet identified, a count the game does not show until then.
     leftText(target) {
-      return target.role === 'geo' ? `${this.count(target.left)} points` : `${this.count(target.left)} installations`
+      if (target.role === 'geo') {
+        return `${this.count(target.left)} points`
+      }
+
+      return target.left === null ? 'Installations unknown until identified' : `${this.count(target.left)} installations`
     },
 
     liftLabel(lift) {

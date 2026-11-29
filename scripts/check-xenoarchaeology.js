@@ -4,10 +4,10 @@
   node scripts/check-xenoarchaeology.js [--no-mutations] [--fault=<text>]
 
   Expected values come from figures worked out by hand and from SQL and arithmetic written here (the colonies' ratings from scripts/lib/xeno-oracle.js), never from the modules. The played save of scripts/lib/fixtures.js `PLAYED_D2_2` (game 161) holds the real rows on races other than 909: race 915 colony 52500 and race 919 colony 52535 study an active construct with xenoarchaeology formations, race 917 colony 52524 holds artifacts and formations and no construct, race 910 colony 52448 stands on an exhausted ruin that keeps a reserve. Race 909 holds none of them, so copies of the save plant them (owner decision Q7).
-  - study-worked: hand-worked colonies give the construct's research points a year, the whole-number threshold (worked in the game's decimal type), the share left for the artifacts, the artifacts studied a year (capped at those held) and the technology cost cap, for every case of construct (none, active, not active, state not stored), priority and artifacts held;
-  - study-unknown: a rating, research rate, speed, radiation, bonus, priority or ruin level the save does not give leaves the figures resting on it unknown, never 0;
-  - ledger-played: on the played save, each listed colony of races 915, 919 and 917 has the rating, the construct research a year, the threshold and the artifact study a year that SQL and the game's rules give, and the colony of race 910 on an exhausted ruin is listed for the artifacts it holds with no mark or figure of the hidden reserve and no tech cost cap;
-  - ledger-planted: on copies with race 909 rows planted, a commanded formation's Xenoarchaeology bonus counts, an active construct leaves part of the formations' time to the artifacts above the threshold, priority off studies only the artifacts, an inactive construct leaves none, the ledger is the same whether an exhausted ruin keeps a hidden reserve or none, and the tech cost cap shows only at a ruin the race has surveyed;
+  - study-worked: hand-worked colonies give the construct's research points a year, the whole-number threshold (worked in the game's decimal type), the share left for the artifacts and the artifacts studied a year (capped at those held), for every case of construct (none, active, not active, state not stored), priority and artifacts held;
+  - study-unknown: a rating, research rate, speed, radiation, bonus or priority the save does not give leaves the figures resting on it unknown, never 0;
+  - ledger-played: on the played save, each listed colony of races 915, 919 and 917 has the rating, the construct research a year, the threshold and the artifact study a year that SQL and the game's rules give, and the colony of race 910 on an exhausted ruin is listed for the artifacts it holds with no mark or figure of the hidden reserve;
+  - ledger-planted: on copies with race 909 rows planted, a commanded formation's Xenoarchaeology bonus counts, an active construct leaves part of the formations' time to the artifacts above the threshold, priority off studies only the artifacts, an inactive construct leaves none, and the ledger is the same whether an exhausted ruin keeps a hidden reserve or none and whatever the hidden level of a ruin on a colony's body;
   - ledger-missing: a save without the construct priority column has no ledger and names the column, and a formation whose equipment is not in the catalogue leaves its colony's figures unknown.
 
   Each planted fault (a copy of a module, loaded in place of it) must fail the checks it names by an assertion. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
@@ -192,18 +192,13 @@ const PLANT_RESERVE = (reserve) => [
 ]
 const reserveColony = (raw) => all(raw, `select PopulationID as pop from FCT_Population where GameID = ${G} and RaceID = ${PLAYER} order by Population desc limit 1 offset 1`).then(([row]) => row.pop)
 
-// A ruin of level 2 on race 909's capital body, the body surveyed by race 909 or, with `surveyed` false, its survey removed.
-const PLANT_RUIN = (surveyed) => [
-  `select 1 -- ruin ${surveyed}`,
+// A ruin of hidden level `level` on race 909's capital body, which race 909 has surveyed.
+const PLANT_RUIN = (level) => [
+  `select 1 -- ruin ${level}`,
   async (raw) => {
     const { body } = await plantBase(raw)
 
-    await run(raw, `update FCT_SystemBody set RuinID = 1, RuinLevel = 2 where SystemBodyID = ${body}`)
-    await run(raw, `delete from FCT_SystemBodySurveys where SystemBodyID = ${body} and RaceID = ${PLAYER}`)
-
-    if (surveyed) {
-      await run(raw, `insert into FCT_SystemBodySurveys (GameID, RaceID, SystemBodyID) values (${G}, ${PLAYER}, ${body})`)
-    }
+    await run(raw, `update FCT_SystemBody set RuinID = 1, RuinLevel = ${level} where SystemBodyID = ${body}`)
   },
 ]
 
@@ -225,13 +220,11 @@ const WORKED = [
   ['no construct leaves all the time for the artifacts', { rating: 120, artifacts: 10000, priority: 0, construct: null }, { constructRate: null, threshold: null, share: 1, artifactRate: 48 }],
   ['a year never studies more artifacts than are held', { rating: 1000, artifacts: 30, priority: 0, construct: null }, { artifactRate: 30 }],
   ['no artifacts held shows no artifact study', { rating: 120, artifacts: 0, priority: 0, construct: null }, { artifactRate: null, studyTime: null }],
-  ['ruin level 2 caps a technology at 8,000 RP and level 0 at 2,000', { rating: 1, artifacts: 1, priority: 0, construct: null, ruinLevel: 2 }, { techCap: 8000 }],
-  ['level 0 caps it at 2,000', { rating: 1, artifacts: 1, priority: 0, construct: null, ruinLevel: 0 }, { techCap: 2000 }],
 ]
 
-const studyOf = (modules, colony) => modules.xenoarchaeology.colonyStudy({ research: 200, radiation: 0, speed: 20, ruinLevel: 1, ...colony })
+const studyOf = (modules, colony) => modules.xenoarchaeology.colonyStudy({ research: 200, radiation: 0, speed: 20, ...colony })
 
-check('study-worked', 'hand-worked colonies give the construct research, threshold, share, artifact study and tech cap of the rules', async (modules) => {
+check('study-worked', 'hand-worked colonies give the construct research, threshold, share and artifact study of the rules', async (modules) => {
   const wrong = []
 
   for (const [name, colony, expected] of WORKED) {
@@ -262,7 +255,6 @@ check('study-unknown', 'an input the save does not give leaves the figures resti
   assert.deepEqual(figures({ ...base, priority: null, artifacts: 500 }), ['unknown', 720, 'unknown', 'unknown'], 'an unknown priority with artifacts held on an active construct leaves the participation unknown')
   assert.deepEqual(figures({ ...base, priority: null, artifacts: 0 }).slice(0, 3), [20, 720, 0], 'with no artifacts held the colony takes part whatever its priority')
   assert.deepEqual(figures({ ...base, construct: { active: null, bonus: 1.9 } }).slice(0, 3), ['unknown', 720, 'unknown'], 'a construct with no stored state leaves the research and the share unknown')
-  assert.equal(valueOf(studyOf(modules, { ...base, ruinLevel: null }).techCap), 'unknown', 'an unknown ruin level leaves the tech cap unknown')
   assert.equal(valueOf(studyOf(modules, { ...base, artifacts: null }).artifactRate), 'unknown', 'unknown artifacts leave the study unknown')
 })
 
@@ -287,7 +279,7 @@ check('ledger-played', 'the played save\'s colonies have the figures SQL and the
 
     assert.ok(reserve.reserve > 0 && reserve.ruin === 0, 'the save keeps a hidden reserve on the exhausted ruin of 52448')
     assert.ok(exhausted && !('exhausted' in exhausted) && !JSON.stringify(exhausted).includes(String(reserve.reserve)), 'the colony is listed for the artifacts it holds, with no mark or figure of the reserve')
-    assert.equal(exhausted.techCap, null, 'and, with no ruin left on its body, no tech cost cap')
+    assert.ok(!('techCap' in exhausted), 'and no tech cost cap, which would reveal the hidden ruin level')
   } finally {
     raw.close()
   }
@@ -327,17 +319,13 @@ check('ledger-planted', 'planted race 909 rows: the commander\'s bonus counts, t
   assert.equal(hidden[0].rows, hidden[1].rows, 'the ledger is the same whether the exhausted ruin keeps a hidden reserve or none')
   assert.ok(!JSON.parse(hidden[0].rows).some((row) => row.id === hidden[0].pop), 'and the colony on it, holding nothing, is not listed')
 
-  const caps = []
+  const levels = []
 
-  for (const statements of [PLANT(), [...PLANT(), ...PLANT_RUIN(true)], [...PLANT(), ...PLANT_RUIN(false)]]) {
-    const raw = await planted(statements)
-    const { pop } = await plantBase(raw)
-    const row = (await ledgerOf(modules, raw, PLAYER)).rows.find((entry) => entry.id === pop)
-
-    caps.push(row.techCap === null ? null : valueOf(row.techCap))
+  for (const level of [0, 5]) {
+    levels.push(JSON.stringify((await ledgerOf(modules, await planted([...PLANT(), ...PLANT_RUIN(level)]), PLAYER)).rows))
   }
 
-  assert.deepEqual(caps, [null, 8000, null], 'the tech cost cap shows only where the race knows a ruin on the body: none without a ruin, 8,000 RP at a surveyed ruin of level 2, none at a ruin the race has not surveyed')
+  assert.equal(levels[0], levels[1], 'the ledger is the same whatever the hidden level of the ruin on the colony\'s body')
 })
 
 check('ledger-missing', 'a missing column or an unknown rating leaves the ledger or its figures unknown', async (modules) => {
@@ -373,21 +361,20 @@ const FAULTS = [
   ['artifact study is not capped at the artifacts held', 'xenoarchaeology', 'value: Math.min(rate, artifacts)', 'value: rate', ['study-worked', 'ledger-planted']],
   ['radiation is not clamped at 0', 'xenoarchaeology', '? Math.max(0, 1 - level / RADIATION_LIMIT)', '? 1 - level / RADIATION_LIMIT', ['study-worked']],
   ['the research rate counts over 100', 'xenoarchaeology', 'research / 200 * factor * (speed / 100)', 'research / 100 * factor * (speed / 100)', ['study-worked', 'ledger-played']],
-  ['the tech cap is one level low', 'xenoarchaeology', 'Math.trunc(2 ** (level + 1)) * 1000', 'Math.trunc(2 ** level) * 1000', ['study-worked']],
   ['an unknown rating counts as 0', 'xenoarchaeology', 'const ratingMissing = rating === null ? [\'the xenoarchaeology rating of a formation or the multiplier of its commander\'] : []', 'const ratingMissing = []', ['study-unknown', 'ledger-missing']],
   ['an unknown formation rating is skipped', 'specialist-deployments', 'team.unknown.push(node.id)\n      team.rating = null', 'team.unknown.push(node.id)', ['ledger-missing']],
   ['the commander\'s Xenoarchaeology multiplier is ignored', 'specialist-deployments', 'const rating = Number.isFinite(multiplier) ? node.xeno.value * multiplier : null', 'const rating = Number.isFinite(multiplier) ? node.xeno.value : null', ['ledger-planted']],
   ['the commanders are read with their Survey bonus', 'survey', 'FCT_CommanderBonuses.BonusID = ${bonus}', 'FCT_CommanderBonuses.BonusID = ${SURVEY_BONUS}', ['ledger-planted']],
   ['a colony is listed for a hidden reserve', 'xenoarchaeology', [
-    'end as Surveyed, ',
+    'FCT_SystemBody.RadiationLevel, FCT_AncientConstruct.SystemBodyID',
     'or FCT_AncientConstruct.SystemBodyID is not null or FCT_Population.PopulationID in',
     'accruedConstruct > 0 || construct)) {',
   ], [
-    'end as Surveyed, FCT_SystemBody.ArtifactReserve as Reserve, ',
+    'FCT_SystemBody.RadiationLevel, FCT_SystemBody.ArtifactReserve as Reserve, FCT_AncientConstruct.SystemBodyID',
     'or FCT_AncientConstruct.SystemBodyID is not null or FCT_SystemBody.ArtifactReserve > 0 or FCT_Population.PopulationID in',
     'accruedConstruct > 0 || construct || row.Reserve > 0)) {',
   ], ['ledger-planted']],
-  ['the tech cap shows without a known ruin', 'xenoarchaeology', 'techCap: ruinKnown ? study.techCap : null', 'techCap: study.techCap', ['ledger-played', 'ledger-planted']],
+  ['the tech cap reveals the ruin level', 'xenoarchaeology', ['FCT_SystemBody.RadiationLevel, FCT_AncientConstruct.SystemBodyID', 'construct, ...study }]'], ['FCT_SystemBody.RadiationLevel, FCT_SystemBody.RuinLevel, FCT_AncientConstruct.SystemBodyID', 'construct, ...study, techCap: 2 ** (row.RuinLevel + 1) * 1000 }]'], ['ledger-planted']],
 ]
 
 const main = async () => {
