@@ -57,7 +57,7 @@ const OPTIONAL = Object.freeze({
   '/colony-outlook': (key) => key === 'bootstrapSources' || key === 'colonistSources',
   '/mineral-outlook': (key) => key === 'siteDeposits' || key === 'deploymentSources',
   '/finances': (key) => key === 'shippingTax',
-  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves',
+  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets',
   '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts',
   '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
   '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',
@@ -167,6 +167,18 @@ const FUEL_DONOR_READS = [
   'FCT_ShipDesignComponents(ComponentTypeID SDComponentID)',
 ].join(' ')
 
+// What the drain of the harvesters reads through `loadHarvesterFleets` (utilities/fuel-donors.js), whose ship, class, order and game columns are built by name: every ship of the fleets that hold a harvester with its refuel status, subfleet and fuel, the class's designation, minimum, rate, size and tanks, its Transfer - Fuel, harvester and fuel storage components, the damage rows, the fleet's queued orders and the construction cycle.
+const HARVESTER_FLEET_READS = [
+  'FCT_ClassComponent(ClassID ComponentID NumComponent)',
+  'FCT_DamagedComponent(ComponentID GameID Number ShipID)',
+  'FCT_Fleet(FleetID FleetName)',
+  'FCT_Game(GameID MinConstructionPeriod)',
+  'FCT_MoveOrders(FleetID GameID)',
+  'FCT_Ship(Fuel FleetID GameID RaceID RefuelStatus ShipClassID ShipID ShipName ShippingLineID SubFleetID)',
+  'FCT_ShipClass(FuelCapacity FuelTanker Harvesters MinimumFuel RefuellingRate ShipClassID Size)',
+  'FCT_ShipDesignComponents(ComponentTypeID ComponentValue SDComponentID)',
+].join(' ')
+
 // What the fuel service of the Transport page reads through `loadFuelSites` (utilities/fuel-ledger.js) beside the tanker rows of `loadFuelDonors`: the colonies' refuelling points and refineries, the fleets' position, last move and first order, and the race's refuelling rates and the game clock.
 const FUEL_SITE_READS = [
   FUEL_DONOR_READS,
@@ -227,7 +239,7 @@ const EXTRA_READS = Object.freeze({
     BodyDetail: FLEET_COMMAND_READS,
     navalAdmins: INSTALLATION_AMOUNT_READS,
   }),
-  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
+  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, harvesterFleets: HARVESTER_FLEET_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/minerals': Object.freeze({ page: 'FCT_IndustrialProjects(* Amount GameID PopulationID RaceID) FCT_MassDriverPackets(* DestID GameID RaceID) FCT_Population(* Reserve* GameID PopulationID RaceID) FCT_ShipyardTask(* CompletedBP GameID PopulationID RaceID TaskTypeID TotalBP)' }),
   '/colony-outlook': Object.freeze({ bootstrapSources: BUILDABILITY_READS, page: START_DELAY_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/routes': Object.freeze({ page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS }),

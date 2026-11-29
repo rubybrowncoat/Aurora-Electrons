@@ -15,6 +15,7 @@ const MSP_PER_BP = 4
 // A refinery turns 1 t of Sorium into 2,000 L of fuel.
 export const LITRES_PER_TON = 2000
 const HOURS_PER_YEAR = 8760
+const SECONDS_PER_YEAR = HOURS_PER_YEAR * 3600
 // Minerals behind 1 MSP (docs `maintenance`, confirmed by the mineral ledger). `name` is also the colony's stock column; `Deposit<name>` says whether its body holds that mineral.
 export const MSP_MINERALS = [
   { name: 'Duranium', perMsp: 0.1 },
@@ -473,7 +474,8 @@ export const harvesterBasis = (ship, { admin = 1, adminGap = null, version = nul
 }
 
 // The fuel a harvester can add over `horizon` years, as { result, litres, limit }: its rate times the horizon, held first to the Sorium the deposit has and then to the room in its tanks (the game's order). `limit`: 'tanks', 'deposit' or 'rate' for what binds, null when the harvester gives nothing now. A harvester that cannot work for a known reason gives 0 litres; a missing module count, tank capacity or deposit gives an unavailable result with null litres, never 0. Each ship is taken against the whole deposit: `harvesterReport` holds a shared deposit to what it has.
-export const harvesterObtainable = (basis, horizon, version = null) => {
+// `drain` is the harvester's drain (`harvesterDrain` of utilities/fuel-donors.js). A drained harvester is emptied between harvests, so it is held instead to the room it can empty into: its own room now plus what its fleet passes on, the smaller of the free room of the ships it feeds (`drain.pool`) and its class rate over the horizon; and to its tanks once per construction cycle, the first lump into the room it has now and each later one into tanks emptied to the class minimum. Its `limit` is then 'tanks', 'fleet tanks', 'transfer rate', 'deposit' or 'rate'. Full tanks now do not stop it. Any other drain keeps the figure above.
+export const harvesterObtainable = (basis, horizon, version = null, drain = null) => {
   const rule = 'logistics.harvesterObtainable'
 
   if (basis.unknown) {
@@ -491,6 +493,21 @@ export const harvesterObtainable = (basis, horizon, version = null) => {
   const status = statusFor(rule, version)
   const assumptions = assumptionsFor(rule, version)
   const inputs = { present: ['the undamaged modules', 'the undamaged tanks', 'the tank level', 'the deposit'] }
+  const drained = Boolean(drain) && drain.state === 'drained' && (basis.idle === null || basis.idle === 'Tanks full')
+
+  if (drained) {
+    const transfer = Math.min(drain.pool, drain.rate * horizon * HOURS_PER_YEAR)
+    const cycles = (horizon * SECONDS_PER_YEAR) / drain.cycleSeconds
+    const bounds = [
+      ['tanks', basis.room + Math.max(0, cycles - 1) * Math.max(0, basis.capacity - drain.minimum)],
+      [drain.pool <= drain.rate * horizon * HOURS_PER_YEAR ? 'fleet tanks' : 'transfer rate', basis.room + transfer],
+      ['deposit', basis.depositLitres],
+      ['rate', basis.perYear * horizon],
+    ]
+    const litres = Math.min(...bounds.map(([, value]) => value))
+
+    return { result: envelope({ value: litres, status, rule, inputs: { present: [...inputs.present, 'the drain into the fleet'] }, assumptions }), litres, limit: bounds.find(([, value]) => value === litres)[0] }
+  }
 
   if (basis.idle) {
     return { result: envelope({ value: 0, status, rule, inputs, assumptions }), litres: 0, limit: null }
@@ -502,49 +519,90 @@ export const harvesterObtainable = (basis, horizon, version = null) => {
   return { result: envelope({ value: litres, status, rule, inputs, assumptions }), litres, limit }
 }
 
-// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a lookup row, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them.
-export const harvesterReport = (ships, { admins, horizon, version = null }) => {
+// The fuel the harvesters of a fleet that are drained can add together: each is taken against the whole of the fleet's tanks, so their total is held to their own room plus the smaller of the free room of every ship they feed (each counted once) and their rates together over the horizon.
+const fleetDrainCap = (entries, horizon) => {
+  const pool = new Map(entries.flatMap(({ drain }) => drain.recipients.filter((recipient) => !recipient.harvester).map((recipient) => [recipient.ShipID, recipient.room])))
+  const room = [...pool.values()].reduce((sum, value) => sum + value, 0)
+  const rate = entries.reduce((sum, { drain }) => sum + drain.rate * horizon * HOURS_PER_YEAR, 0)
+
+  return entries.reduce((sum, { basis }) => sum + basis.room, 0) + Math.min(room, rate)
+}
+
+// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a lookup row, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them; `version`: the formula version (`loadFormulaVersion`).
+// `drains`: the drain of each harvester by ShipID (`harvesterDrains` of utilities/fuel-donors.js), null while it is not read. Each row has `drain` (null when not read or not given), `drained`, and for a drained ship `overFleet` when the drained ships of its fleet together would add more than the fleet's tanks take; their fleet's total is held to that. `drainUnknown` counts the harvesters whose drain is not known: they keep the figure held to their own tanks.
+// `fullRate`: the harvesters' rate over the horizon held only to the deposits (shared per body as above), with no tank held against it: { litres (null while any rate is unknown), knownLitres, unknown }.
+export const harvesterReport = (ships, { admins, horizon, version = null, drains = null }) => {
   const entries = ships.map((ship) => {
     const basis = harvesterBasis(ship, { admin: harvesterAdminBonus(admins, ship), adminGap: harvesterAdminGap(admins, ship), version })
+    const drain = drains ? drains.get(ship.ShipID) || null : null
+    const taken = harvesterObtainable(basis, horizon, version, drain)
 
-    return { ship, basis, taken: harvesterObtainable(basis, horizon, version) }
+    return { ship, basis, drain, taken, drained: taken.litres !== null && Boolean(drain) && drain.state === 'drained' && (basis.idle === null || basis.idle === 'Tanks full') }
   })
+  const fleets = new Map()
+
+  entries.filter((entry) => entry.drained).forEach((entry) => fleets.set(entry.ship.FleetID, [...(fleets.get(entry.ship.FleetID) || []), entry]))
+  fleets.forEach((members, fleetId) => {
+    const demand = members.reduce((sum, { taken }) => sum + taken.litres, 0)
+    const cap = fleetDrainCap(members, horizon)
+
+    fleets.set(fleetId, { members, demand, litres: Math.min(demand, cap), over: demand > cap })
+  })
+
   const bodies = {}
 
-  entries.filter(({ ship }) => ship.SystemBodyID).forEach(({ ship, basis, taken }) => {
-    const body = (bodies[ship.SystemBodyID] = bodies[ship.SystemBodyID] || { ships: 0, demand: 0, perYear: 0, unknown: 0, depositLitres: basis.depositLitres })
+  entries.filter(({ ship }) => ship.SystemBodyID).forEach(({ ship, basis, taken, drained }) => {
+    const body = (bodies[ship.SystemBodyID] = bodies[ship.SystemBodyID] || { ships: 0, demand: 0, perYear: 0, unknown: 0, depositLitres: basis.depositLitres, full: 0, fullUnknown: 0 })
 
     body.ships++
 
     if (taken.litres === null) {
       body.unknown++
-    } else {
+    } else if (!drained) {
       body.demand += taken.litres
+    } else if (fleets.get(ship.FleetID).members[0].ship === ship) {
+      body.demand += fleets.get(ship.FleetID).litres
     }
 
     if (basis.idle === null) {
       body.perYear += basis.perYear
+    }
+
+    if (basis.idle === null || basis.idle === 'Tanks full' || basis.idle === 'Tanks unknown') {
+      if (basis.perYear === null || basis.depositLitres === null) {
+        body.fullUnknown++
+      } else {
+        body.full += basis.perYear * horizon
+      }
+    } else if (harvesterReasonIsUnknown(basis.idle)) {
+      body.fullUnknown++
     }
   })
 
   Object.values(bodies).forEach((body) => {
     body.litres = body.depositLitres === null ? body.demand : Math.min(body.demand, body.depositLitres)
     body.years = !body.unknown && body.depositLitres !== null && body.perYear > 0 ? body.depositLitres / body.perYear : null
+    body.fullLitres = body.depositLitres === null ? body.full : Math.min(body.full, body.depositLitres)
   })
 
   const unknown = entries.filter(({ taken }) => taken.litres === null)
   const known = Object.values(bodies).reduce((sum, body) => sum + body.litres, 0)
+  const fullKnown = Object.values(bodies).reduce((sum, body) => sum + body.fullLitres, 0)
+  const fullUnknown = Object.values(bodies).reduce((sum, body) => sum + body.fullUnknown, 0)
 
   return {
-    rows: entries.map(({ ship, basis, taken }) => {
+    rows: entries.map(({ ship, basis, drain, taken, drained }) => {
       const body = bodies[ship.SystemBodyID] || null
+      const fleet = drained ? fleets.get(ship.FleetID) : null
 
-      return { ...ship, ...basis, obtainable: taken.result, obtainableLitres: taken.litres, limit: taken.limit, depositYears: body ? body.years : null, ships: body ? body.ships : 0, overDeposit: body !== null && body.depositLitres !== null && body.demand > body.depositLitres }
+      return { ...ship, ...basis, fillYears: drained ? (basis.perYear > 0 ? (basis.room + drain.pool) / basis.perYear : null) : basis.fillYears, obtainable: taken.result, obtainableLitres: taken.litres, limit: taken.limit, depositYears: body ? body.years : null, ships: body ? body.ships : 0, overDeposit: body !== null && body.depositLitres !== null && body.demand > body.depositLitres, drain, drained, overFleet: fleet !== null && fleet.over }
     }),
     litres: unknown.length ? null : known,
     knownLitres: known,
     unknown: unknown.length,
     gaps: [...new Set(unknown.flatMap(({ taken }) => taken.result.inputs.missing))],
+    drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,
+    fullRate: { litres: fullUnknown ? null : fullKnown, knownLitres: fullKnown, unknown: fullUnknown },
   }
 }
 
@@ -696,7 +754,7 @@ registerRule({
   versions: HARVESTER_VERSIONS,
   units: 'L',
   verification: 'confirmed',
-  structure: ['logistics.harvesterOutput', 'FCT_Ship.Fuel and the undamaged FuelStorage components (FCT_ClassComponent, FCT_DamagedComponent)', 'FCT_MineralDeposit.Amount'],
-  note: 'Caps unconstrained harvester output over the chosen horizon by the Sorium left in the deposit (2,000 litres per tonne) and the free room in undamaged fuel tanks.',
-  assumptions: ['The deposit\'s accessibility holds over the horizon: it falls once less than half of the original amount is left, and that is not applied', 'Ships over one deposit take it in turn, so a body\'s total is held to the deposit and each ship\'s own figure is taken against all of it', 'The ship stays where it is, with its modules, crew and commanders, over the horizon'],
+  structure: ['logistics.harvesterOutput', 'FCT_Ship.Fuel and the undamaged FuelStorage components (FCT_ClassComponent, FCT_DamagedComponent)', 'FCT_MineralDeposit.Amount', 'fuelService.harvesterDrain'],
+  note: 'Caps unconstrained harvester output over the chosen horizon by the Sorium left in the deposit (2,000 litres per tonne) and the free room in undamaged fuel tanks. Harvesting lands once per construction cycle into the room the ship has then, so a harvester the game drains into its fleet is capped instead by its own room plus the free room of the ships it feeds (counted once per fleet), by its class refuelling rate over the horizon, and by its tanks emptied to the class minimum once per cycle.',
+  assumptions: ['The deposit\'s accessibility holds over the horizon: it falls once less than half of the original amount is left, and that is not applied', 'Ships over one deposit take it in turn, so a body\'s total is held to the deposit and each ship\'s own figure is taken against all of it', 'The ship stays where it is, with its modules, crew and commanders, over the horizon', 'Drained harvesters of one fleet share the free room of the ships they feed, so the fleet\'s total is held to it and each ship\'s own figure is taken against all of it'],
 })
