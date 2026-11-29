@@ -320,7 +320,7 @@
           <template #expanded-item="{ item }">
             <td :colspan="headers.length + 1" class="px-4 py-3 planner-detail">
               <v-alert v-if="terraformResult.status === 'unavailable'" type="warning" outlined dense class="mb-3">Terraforming time cannot be worked out: {{ terraformResult.inputs.missing.join(', ') }} missing. The years and installation counts below do not apply.</v-alert>
-              <body-detail :item="item" :shown="shownEvaluation(item)" :species-options="speciesChoices(item)" :terraform-capacity="terraformCapacityPerYear" :gases="gases" :terraform-sources="terraformSources" :naval-admins="navalAdmins" :rules="detailRules" :separator="separator" @species="(id) => $set(detailSpecies, item.id, id)" />
+              <body-detail :item="item" :shown="shownEvaluation(item)" :species-options="speciesChoices(item)" :terraform-capacity="terraformCapacityPerYear" :gases="gases" :terraform-sources="terraformSources" :naval-admins="navalAdmins" :rules="detailRules" :separator="separator" :plan-mode="planMode" @species="(id) => $set(detailSpecies, item.id, id)" @plan-mode="(mode) => (planMode = mode)" />
             </td>
           </template>
         </v-data-table>
@@ -369,7 +369,7 @@ import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sectionById } from '../utilities/navigation'
 import { combine, isAvailable, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, loadTerraformSources } from '../utilities/terraform-capacity'
-import { timeWords } from '../utilities/terraforming'
+import { PLAN_MODE, timeWords } from '../utilities/terraforming'
 
 const INPUT_LABELS = {
   bodies: 'the bodies of known systems',
@@ -441,6 +441,7 @@ export default {
       view: { key: 'habitabilityView', default: 'best', valid: oneOf(VIEWS.map((option) => option.id)) },
       stateFilter: { key: 'habitabilityStates', default: [], normalise: (stored) => (Array.isArray(stored) ? stored.filter((id) => STATE_BY_ID[id]) : undefined) },
       terraformers: { key: 'habitabilityTerraformers', default: 10 },
+      planMode: { key: 'habitabilityPlanMode', default: PLAN_MODE.BEST, scope: 'race', valid: oneOf(Object.values(PLAN_MODE)) },
       ...Object.fromEntries(FILTERS.map((filter) => [filter.field, { key: filter.config, default: false, normalise: Boolean }])),
       bodyClasses: { key: 'habitabilityBodyClasses', default: [1, 2, 3, 5], normalise: (stored) => (Array.isArray(stored) ? stored.filter((value) => BODY_CLASS_NAMES[value]) : undefined) },
       systems: { key: 'habitabilitySystems', default: [] },
@@ -1002,10 +1003,10 @@ export default {
     },
   },
   asyncComputed: {
-    // The expensive part: every body assessed for every species. It reads neither the goal nor the ranking. Both steps run in slices so a large save keeps the window responsive; null until the first pass is done. Each result is kept with the save (`kept`), so the page opened again, with nothing changed, shows it at once.
+    // The expensive part: every body assessed for every species, its plan chosen by the plan mode, so a switch of the mode works the assessment out again from the loaded reads without reading the save again. It reads neither the goal nor the ranking. Both steps run in slices so a large save keeps the window responsive; null until the first pass is done. Each result is kept with the save (`kept`), so the page opened again, with nothing changed, shows it at once.
     assessed: {
       async get() {
-        const inputs = () => [this.bodies, this.species, this.raceRules, this.gases]
+        const inputs = () => [this.bodies, this.species, this.raceRules, this.gases, this.planMode]
 
         // Read before the first await, so a change to any of them runs this again.
         inputs()
@@ -1017,12 +1018,12 @@ export default {
         // `ready` turns true a moment before the last of the reads is assigned to its property. Waiting a tick means the inputs are the loaded ones, not the empty values they start as, so the kept result is the one the next visit asks for.
         await this.$nextTick()
 
-        const [bodies, species, raceRules, gases] = inputs()
+        const [bodies, species, raceRules, gases, planMode] = inputs()
 
-        return kept(this, 'assessed', [bodies, species, raceRules, gases], async () => {
+        return kept(this, 'assessed', [bodies, species, raceRules, gases, planMode], async () => {
           const gasById = new Map(gases.map((gas) => [gas.GasID, gas]))
 
-          return Object.freeze(await assessBodies(bodies, species, raceRules, (id) => gasById.get(id)))
+          return Object.freeze(await assessBodies(bodies, species, raceRules, (id) => gasById.get(id), planMode))
         })
       },
       default: null,

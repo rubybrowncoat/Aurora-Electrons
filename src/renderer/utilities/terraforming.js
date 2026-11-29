@@ -2,7 +2,7 @@
 //
 // The plan itself is the page's long-standing heuristic (a target atmosphere found by iterating the greenhouse balance). It first aims at the species' ideal temperature, then searches the species' range for a mean whose complete, phase-aware orbital swing fits. It is checked against the game's formulas, not against a played-out terraform.
 
-import { PI_APPROX } from './colonies'
+import { PI_APPROX, bodyCapacity } from './colonies'
 import { GAS, HYDROSPHERE, MINIMUM_TERRAFORMING_GRAVITY, colonyCost, costPoints, dangerColumnsOf, gasDanger, hydrosphereAtTemperature, hydrosphereTypeAt, infrastructurePerMillion, isDangerousGas, orbitOf, surfaceTemperature, temperaturePoints, withAtmosphereShares } from './habitability'
 
 export const EARTH_SURFACE_AREA = 511187128
@@ -32,6 +32,9 @@ const DAMPENING_PRESSURE = 5
 const LEVER_RUNGS = 8
 // How near the solver's temperature must come to the aim for the aim to be attained, in kelvin; the solver stops at a ratio within 1e-4, so an attained mean is within a few hundredths of a kelvin.
 const ATTAINED = 0.1
+
+// How the planner chooses between plans that end at the same colony cost. `BEST`: the most people the end state holds, then the least work. `FASTEST`: the least terraforming time, then the most people. Both put the lowest final whole-orbit colony cost first, so the two never differ in it.
+export const PLAN_MODE = Object.freeze({ BEST: 'best', FASTEST: 'fastest' })
 
 // How a body ends up after terraforming, best first. An outcome reads the colony costs the player pays, so the race's colonisation skill (a multiplier under 1 with the tech) counts, as in the game's own lists. `color` is a tone (`toneColor` in appearance.js).
 export const OUTCOMES = {
@@ -114,8 +117,8 @@ export const hydrosphereState = (temperature, pressure) => {
   return hydrosphereAtTemperature(temperature)
 }
 
-// An oxygen breather aims for 20 % water (no colony cost), then for what keeps the most people: liquid water between 50 and 75 % (above 75 % the body holds fewer people), ice anywhere. Any other breather pays for liquid water by its extent (sulphur dioxide for ice as well) and never for water it lacks, so a plan for one keeps the extent as saved unless `drain` is set, when it aims for none: the game's terraformer, set to remove water vapour, keeps removing it until the surface holds no water and the oceans evaporate to refill the air. An oxygen breather's aim does not depend on `drain`: where it lies below the extent held (liquid water above 75 %) a drain takes the surface down to it, 75 %, never to none.
-const plainHydroExtent = (current, hydrosphere, species, drain) => {
+// An oxygen breather aims for 20 % water (no colony cost), then for what keeps the most people: liquid water between 50 and 75 % (above 75 % the body holds fewer people), ice anywhere. Any other breather pays for liquid water by its extent (sulphur dioxide for ice as well) and never for water it lacks, so a plan for one keeps the extent as saved unless `drain` is set, when it aims for none: the game's terraformer, set to remove water vapour, keeps removing it until the surface holds no water and the oceans evaporate to refill the air. An oxygen breather's aim does not depend on `drain`: where it lies below the extent held (liquid water above 75 %) a drain takes the surface down to it, 75 %, never to none. `keep` aims an oxygen breather's liquid ocean above 75 % at the extent held instead: the plan that keeps the water rather than drains it.
+const plainHydroExtent = (current, hydrosphere, species, drain, keep = false) => {
   if (species.BreatheID !== GAS.OXYGEN) {
     return drain ? 0 : current
   }
@@ -129,7 +132,7 @@ const plainHydroExtent = (current, hydrosphere, species, drain) => {
       return Math.min(60, Math.max(20, current + 10))
     }
 
-    return current > 75 ? 75 : clamp(current, 50, 75)
+    return current > 75 ? (keep ? current : 75) : clamp(current, 50, 75)
   }
 
   if (hydrosphere === HYDROSPHERE.VAPOUR) {
@@ -140,8 +143,8 @@ const plainHydroExtent = (current, hydrosphere, species, drain) => {
 }
 
 // The surface water a plan aims for: what it would hold anyway, or the lever's floor where that is more and nothing is drained.
-const targetHydroExtent = (current, hydrosphere, species, drain, lever) => {
-  const plain = plainHydroExtent(current, hydrosphere, species, drain)
+const targetHydroExtent = (current, hydrosphere, species, drain, lever, keep) => {
+  const plain = plainHydroExtent(current, hydrosphere, species, drain, keep)
 
   return !drain && lever.hydroExt > plain ? lever.hydroExt : plain
 }
@@ -280,7 +283,7 @@ const multipliers = (total, greenhouse, anti, dust) => ({
 
 // Solves the atmosphere for one albedo. Returns null when the species can't hold it (too much pressure).
 const solveAtmosphere = (body, species, albedo, goal, keepNeutralGas) => {
-  const { summary, targetBreathable, targetMean, sideNeutral, sideGreenhouse, sideAnti, dust, waterShare, ownGreenhouse, ownAnti, hold, drain, lever } = goal
+  const { summary, targetBreathable, targetMean, sideNeutral, sideGreenhouse, sideAnti, dust, waterShare, ownGreenhouse, ownAnti, hold, drain, lever, keepWater } = goal
   const baseReference = Math.max(body.BaseTemp * albedo, 1)
 
   if (!Number.isFinite(baseReference) || baseReference <= 0) {
@@ -338,7 +341,7 @@ const solveAtmosphere = (body, species, albedo, goal, keepNeutralGas) => {
     ratio = ratioOf(total, greenhouse, anti)
     temperature = ratio * baseReference
     hydrosphere = hydrosphereState(temperature, total)
-    extent = targetHydroExtent(body.HydroExt, hydrosphere, species, drain, lever)
+    extent = targetHydroExtent(body.HydroExt, hydrosphere, species, drain, lever, keepWater)
     water = Math.min(Math.max(equilibriumVapour(hydrosphere, extent, total), 0), species.MaximumPressure, waterCeiling(total - previousWater))
 
     const error = ratio - targetRatio
@@ -410,7 +413,7 @@ const solveAtmosphere = (body, species, albedo, goal, keepNeutralGas) => {
   ratio = ratioOf(total, greenhouse, anti)
   temperature = ratio * baseReference
   hydrosphere = hydrosphereState(temperature, total)
-  extent = targetHydroExtent(body.HydroExt, hydrosphere, species, drain, lever)
+  extent = targetHydroExtent(body.HydroExt, hydrosphere, species, drain, lever, keepWater)
 
   // Reaching a wetter target means more vapour than the equilibrium: the excess condenses onto the surface.
   const equilibrium = equilibriumVapour(hydrosphere, extent, total)
@@ -450,8 +453,8 @@ const hydrosphereSettling = (body, solution, drained) => {
   return evaporating > TOLERANCE ? { process: 'Evaporate', years: evaporating / EVAPORATION_RATE } : { process: 'Stable', years: 0 }
 }
 
-// The plan for one target mean, with the existing pressure, gas-multiplier and breathing limits. `hold` keeps the climate the air gives (the greenhouse and anti-greenhouse gases are left as they are) and `drain` takes the water off the surface down to the extent the plan aims for (`plainHydroExtent`): none for a breather other than oxygen, which the game's terraformer does by removing water vapour until the surface is dry, and 75 % for an oxygen breather's liquid ocean above that. Each trial solves its own atmosphere and albedo before pricing its swing; no ratio extrapolates an extreme from another trial.
-const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEVER) => {
+// The plan for one target mean, with the existing pressure, gas-multiplier and breathing limits. `hold` keeps the climate the air gives (the greenhouse and anti-greenhouse gases are left as they are) and `drain` takes the water off the surface down to the extent the plan aims for (`plainHydroExtent`): none for a breather other than oxygen, which the game's terraformer does by removing water vapour until the surface is dry, and 75 % for an oxygen breather's liquid ocean above that. `keepWater` holds that ocean at its extent instead (`plainHydroExtent`). Each trial solves its own atmosphere and albedo before pricing its swing; no ratio extrapolates an extreme from another trial.
+const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEVER, keepWater = false) => {
   // The body's surface in the game's unit of work: four times its pi (3.1416), the same figure the capacity rule spreads pressure over, so a plan's work and that spread are inverses.
   const area = 4 * PI_APPROX * body.Radius ** 2
   const areaRatio = area / EARTH_SURFACE_AREA
@@ -479,7 +482,7 @@ const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEV
   const own = summary.breathableGas || gasInfo(species.BreatheID)
   const ownGreenhouse = own && own.GHGas ? targetBreathable : 0
   const ownAnti = own && !own.GHGas && own.AntiGHGas ? targetBreathable : 0
-  const goal = { summary, targetBreathable, targetMean, sideNeutral, sideGreenhouse, sideAnti, waterShare, ownGreenhouse, ownAnti, hold, drain, lever, dust: Math.max(Number.isFinite(body.DustLevel) ? body.DustLevel : 0, 0) / 20000 }
+  const goal = { summary, targetBreathable, targetMean, sideNeutral, sideGreenhouse, sideAnti, waterShare, ownGreenhouse, ownAnti, hold, drain, lever, keepWater, dust: Math.max(Number.isFinite(body.DustLevel) ? body.DustLevel : 0, 0) / 20000 }
   let albedo = body.Albedo
   const solve = (value, keep) => solveAtmosphere(body, species, value, goal, keep)
   let keep = true
@@ -521,7 +524,7 @@ const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEV
   const drained = drain ? Math.max(body.HydroExt - solution.extent, 0) : 0
   const settling = hydrosphereSettling(body, solution, drained > 0)
   // The levers this plan pulls: the surface water raised over what it would hold anyway, and the pressure held at the floor the lever sets (the neutral gas that fills the air up to it).
-  const raisedWater = !drain && lever.hydroExt > 0 && solution.extent > plainHydroExtent(body.HydroExt, solution.hydrosphere, species, drain) + TOLERANCE
+  const raisedWater = !drain && lever.hydroExt > 0 && solution.extent > plainHydroExtent(body.HydroExt, solution.hydrosphere, species, drain, keepWater) + TOLERANCE
   const raisedPressure = lever.pressure > 0 && solution.total <= lever.pressure + TOLERANCE
 
   // Water that is to gain extent condenses from vapour in the air: where that vapour does not fit, the plan cannot raise the surface and is no plan.
@@ -655,33 +658,26 @@ const planAtTemperature = (body, species, gasInfo, targetMean, hold = false, lev
 }
 
 // The plan for one body and species with `reached` whether the atmosphere solver attained the mean of some aim, or null as `plan` only when no candidate solves an atmosphere. Try the clamped ideal, then the 0.25 K lattice from the minimum plus the exact maximum, nearest to the ideal first (lower on ties), without duplicates or response-based pruning. At most ceil((maximum - minimum) / 0.25) + 2 trials, with the existing bounded inner solver.
-// Every sampled feasible witness and every feasible aim interval strictly wider than 0.25 K inside the species' range is found. Narrower islands can be missed; this is neither a continuum nor an alternative-atmosphere guarantee. The first full plan that clears the non-oxygen water cost wins. Otherwise the fallback is the lowest final whole-orbit colony cost, with less work breaking ties, including 33 extra aims across the capped cooling-to-warming span. Drainage searches insertion points among that trial's gas operations, not extra temporary atmospheres outside the sampled aims.
-const searchAims = (body, species, gasInfo, lever) => {
+// Every sampled feasible witness and every feasible aim interval strictly wider than 0.25 K inside the species' range is found. Narrower islands can be missed; this is neither a continuum nor an alternative-atmosphere guarantee. The first full plan that clears the non-oxygen water cost wins. Otherwise the fallback is the plan `mode` ranks first (`comparePlans`: the lowest final whole-orbit colony cost, then the mode's order), including 33 extra aims across the capped cooling-to-warming span. Drainage searches insertion points among that trial's gas operations, not extra temporary atmospheres outside the sampled aims. Each aim offers its trial, or the plan that keeps an oxygen breather's ocean the trial drains (`keptAlternative`); whether an aim is attained is the trial's, so it does not depend on the mode.
+const searchAims = (body, species, gasInfo, lever, mode = PLAN_MODE.BEST) => {
   const minimum = species.MinimumTemperature
   const maximum = species.MaximumTemperature
   const ideal = clamp(species.IdealTemperature, minimum, maximum)
-  const initial = planAtTemperature(body, species, gasInfo, ideal, false, lever)
+  const searched = planAtTemperature(body, species, gasInfo, ideal, false, lever)
+  const initial = keptAlternative(body, species, gasInfo, ideal, false, lever, mode, searched)
   let fallback = initial
   // A mean is attained where the solver reaches it: with the greenhouse or anti-greenhouse gas at its limit it falls short, and no more dampening of the swing around it can bring that body into the range.
   const attains = (plan) => !!plan && plan.attained
-  let reached = attains(initial)
+  let reached = attains(searched)
   const clearsWater = (plan) => !leavesDrainableWater(body, species, plan, gasInfo)
 
   if (initial && !initial.partial && clearsWater(initial)) {
     return { plan: initial, reached }
   }
 
-  let fallbackCost = initial ? leftCost(body, species, initial, gasInfo) : Infinity
   const consider = (trial) => {
-    if (!trial) {
-      return
-    }
-
-    const cost = leftCost(body, species, trial, gasInfo)
-
-    if (!fallback || cost < fallbackCost || (cost === fallbackCost && trial.work < fallback.work)) {
+    if (trial && (!fallback || comparePlans(body, species, gasInfo, trial, fallback, mode) < 0)) {
       fallback = trial
-      fallbackCost = cost
     }
   }
 
@@ -699,13 +695,14 @@ const searchAims = (body, species, gasInfo, lever) => {
       continue
     }
 
-    const trial = planAtTemperature(body, species, gasInfo, aim, false, lever)
+    const tried = planAtTemperature(body, species, gasInfo, aim, false, lever)
+    const trial = keptAlternative(body, species, gasInfo, aim, false, lever, mode, tried)
 
     if (trial && !trial.partial && clearsWater(trial)) {
       return { plan: trial, reached: true }
     }
 
-    reached = reached || attains(trial)
+    reached = reached || attains(tried)
     consider(trial)
   }
 
@@ -716,7 +713,9 @@ const searchAims = (body, species, gasInfo, lever) => {
     const aim = reference * (1 / 3 + (3 - 1 / 3) * index / PARTIAL_TEMPERATURE_RUNGS)
 
     if (aim < minimum || aim > maximum) {
-      consider(planAtTemperature(body, species, gasInfo, aim, false, lever))
+      const tried = planAtTemperature(body, species, gasInfo, aim, false, lever)
+
+      consider(keptAlternative(body, species, gasInfo, aim, false, lever, mode, tried))
     }
   }
 
@@ -743,10 +742,48 @@ const leverLadders = (body, species) => {
 }
 
 // The colony cost a plan leaves, worst of the three priced points before the race's skill; Infinity where no colony can stand on the body.
-const leftCost = (body, species, plan, gasInfo) => {
-  const cost = colonyCost(terraformedBody(body, species, plan, gasInfo), species, 1, true)
+const leftCost = (body, species, plan, gasInfo) => planMeasures(body, species, plan, gasInfo).cost
 
-  return cost.colonisable ? cost.raw : Infinity
+// What ranks a plan, worked out once for each plan: the colony cost it leaves (`leftCost`), the people its end state holds and its work. The people are `bodyCapacity` at a density of 1: every plan compared is for one species on one body, whose density, radius and tidal lock are the same, so only the surface water it ends with orders them.
+const MEASURES = new WeakMap()
+const planMeasures = (body, species, plan, gasInfo) => {
+  let measures = MEASURES.get(plan)
+
+  if (!measures) {
+    const end = terraformedBody(body, species, plan, gasInfo)
+    const cost = end ? colonyCost(end, species, 1, true) : null
+
+    measures = { cost: cost && cost.colonisable ? cost.raw : Infinity, population: end ? bodyCapacity({ Radius: body.Radius, HydroExt: end.HydroExt, TidalLock: body.TidalLock, BodyClass: body.BodyClass, PopulationDensityModifier: 1 }) : 0, work: plan.work, minimum: planTimeBasis(plan) === TIME_BASIS.MINIMUM ? 1 : 0 }
+    MEASURES.set(plan, measures)
+  }
+
+  return measures
+}
+
+// Below 0 where plan `a` ranks before plan `b` under `mode` (`PLAN_MODE`): the lower colony cost first, then for Best the larger population and the less work, for Fastest the shorter time and the larger population. The time at the colony's capacity is the work over that capacity, the same divisor for every plan of the body, so the work orders it; a drain's time is a minimum and ranks after a plan of the same work whose time is the capacity's.
+const comparePlans = (body, species, gasInfo, a, b, mode = PLAN_MODE.BEST) => {
+  const x = planMeasures(body, species, a, gasInfo)
+  const y = planMeasures(body, species, b, gasInfo)
+
+  if (x.cost !== y.cost) {
+    return x.cost < y.cost ? -1 : 1
+  }
+
+  const people = y.population - x.population
+  const time = x.work - y.work || x.minimum - y.minimum
+
+  return mode === PLAN_MODE.FASTEST ? time || people : people || x.work - y.work
+}
+
+// The plan an aim offers under `mode`: the search's own trial, or where that drains an oxygen breather's ocean, the plan that keeps the ocean as it is, when it ranks first and is as complete as the drain (a whole-orbit plan is never traded for a partial one, nor the reverse, so each aim leaves the same colony cost in either mode). Only the plain search offers it; a dampening lever's plans stay the search's own.
+const keptAlternative = (body, species, gasInfo, targetMean, hold, lever, mode, plan) => {
+  if (!plan || species.BreatheID !== GAS.OXYGEN || lever.hydroExt > 0 || lever.pressure > 0 || !plan.steps.some((step) => step.drained > 0)) {
+    return plan
+  }
+
+  const kept = planFor(body, species, gasInfo, targetMean, hold, false, lever, true)
+
+  return kept && kept.partial === plan.partial && !planGasGaps(species, kept, gasInfo).length === !planGasGaps(species, plan, gasInfo).length && comparePlans(body, species, gasInfo, kept, plan, mode) < 0 ? kept : plan
 }
 
 // The weakest rung of a ladder with a plan that `fits`, taking the more dampening a rung pulls, the more of the whole orbit's swing a plan can hold in the species' range (a rung that fits is not followed by one that does not): the top rung first, which ends a ladder that cannot fit at all, then a bisection down; at most 1 + log2(LEVER_RUNGS) searches of the aims.
@@ -775,23 +812,23 @@ const weakestRung = (ladder, fits) => {
   return found
 }
 
-// Where no aim of the greenhouse and anti-greenhouse gases fits both extremes in the species' range but some aim's mean is attained, the body's own dampening can be raised: more surface water, more pressure, or both. Of the three ladders the plan that moves the least work wins; it must fit the whole orbit, need only gases the table has figures of and leave a lower colony cost than the plan with no lever (a lever the species pays for, such as the liquid water of a breather other than oxygen, is no gain when it costs more than the temperature it saves). Null when no rung does.
-const raisedDampening = (body, species, gasInfo, partial) => {
+// Where no aim of the greenhouse and anti-greenhouse gases fits both extremes in the species' range but some aim's mean is attained, the body's own dampening can be raised: more surface water, more pressure, or both. Of the three ladders the plan `mode` ranks first wins (`comparePlans`); it must fit the whole orbit, need only gases the table has figures of and leave a lower colony cost than the plan with no lever (a lever the species pays for, such as the liquid water of a breather other than oxygen, is no gain when it costs more than the temperature it saves). Null when no rung does.
+const raisedDampening = (body, species, gasInfo, partial, mode) => {
   const baseline = leftCost(body, species, partial, gasInfo)
   const fits = (lever) => {
-    const { plan } = searchAims(body, species, gasInfo, lever)
+    const { plan } = searchAims(body, species, gasInfo, lever, mode)
 
     return plan && !plan.partial && plan.dampening && !planGasGaps(species, plan, gasInfo).length && leftCost(body, species, plan, gasInfo) < baseline ? plan : null
   }
 
-  return leverLadders(body, species).map((ladder) => weakestRung(ladder, fits)).reduce((best, plan) => (plan && (!best || plan.work < best.work) ? plan : best), null)
+  return leverLadders(body, species).map((ladder) => weakestRung(ladder, fits)).reduce((best, plan) => (plan && (!best || comparePlans(body, species, gasInfo, plan, best, mode) < 0) ? plan : best), null)
 }
 
-// The plan for one body and species, or null only when no candidate solves an atmosphere. The search of the aims, and where it leaves an extreme outside the species' range although some aim's mean is attained, the cheapest plan that also pulls a dampening lever.
-export const planTerraforming = (body, species, gasInfo) => {
-  const { plan, reached } = searchAims(body, species, gasInfo, NO_LEVER)
+// The plan for one body and species under `mode` (`PLAN_MODE`), or null only when no candidate solves an atmosphere. The search of the aims, and where it leaves an extreme outside the species' range although some aim's mean is attained, the plan that also pulls a dampening lever.
+export const planTerraforming = (body, species, gasInfo, mode = PLAN_MODE.BEST) => {
+  const { plan, reached } = searchAims(body, species, gasInfo, NO_LEVER, mode)
 
-  return plan && plan.partial && reached ? raisedDampening(body, species, gasInfo, plan) || plan : plan
+  return plan && plan.partial && reached ? raisedDampening(body, species, gasInfo, plan, mode) || plan : plan
 }
 
 // The gases a plan ends the atmosphere with, as [id, atm, the body's own row of the gas or undefined]; the gases it removes are not in it.
@@ -907,14 +944,14 @@ const suitsClimate = (body, species) => {
 const paysForSurfaceWater = (body, species) => species.BreatheID !== GAS.OXYGEN && Object.values(costPoints(body, species)).some(({ factors }) => factors.hydrosphere > 0)
 
 // Hold an already suitable climate only if the water cost is cleared too. Otherwise the bounded aim search must be allowed to find a warmer thaw-and-drain target.
-const planHolding = (body, species, gasInfo) => {
-  const plan = planAtTemperature(body, species, gasInfo, body.SurfaceTemp, true)
+const planHolding = (body, species, gasInfo, mode) => {
+  const plan = keptAlternative(body, species, gasInfo, body.SurfaceTemp, true, NO_LEVER, mode, planAtTemperature(body, species, gasInfo, body.SurfaceTemp, true))
 
   return plan && !plan.partial && !leavesDrainableWater(body, species, plan, gasInfo) ? plan : null
 }
 
-// Everything to know about terraforming one body for one species, whatever the colony's capacity: the plan, its work, what its years are (`timeBasis`, see `TIME_BASIS`: a plan that drains the surface water has only a minimum), the cost after it and the outcome. `gasInfo(id)` is the DIM_Gases row of a gas. When the plan introduces a gas the table holds no figures of, the result has `missing` (the rows, by name) and no outcome of the plan: the plan cannot be priced, so it is not known to be worse or better.
-export const assessTerraforming = (body, species, skill, gasInfo) => {
+// Everything to know about terraforming one body for one species, whatever the colony's capacity: the plan `mode` chooses (`PLAN_MODE`, Best by default), its work, what its years are (`timeBasis`, see `TIME_BASIS`: a plan that drains the surface water has only a minimum), the cost after it and the outcome. `gasInfo(id)` is the DIM_Gases row of a gas. When the plan introduces a gas the table holds no figures of, the result has `missing` (the rows, by name) and no outcome of the plan: the plan cannot be priced, so it is not known to be worse or better.
+export const assessTerraforming = (body, species, skill, gasInfo, mode = PLAN_MODE.BEST) => {
   const cost = colonyCost(body, species, skill)
   const lowGravity = body.Gravity < species.MinimumGravity
   const base = { cost, lowGravity, gravityClass: cost.colonisable ? cost.gravityClass : null, plan: null, work: 0, timeBasis: TIME_BASIS.CAPACITY, after: cost.colonisable ? cost : null, outcome: 'no', reason: null }
@@ -933,7 +970,7 @@ export const assessTerraforming = (body, species, skill, gasInfo) => {
     return { ...base, reason: 'Too light to keep an atmosphere' }
   }
 
-  const plan = (suited && planHolding(body, species, gasInfo)) || planTerraforming(body, species, gasInfo)
+  const plan = (suited && planHolding(body, species, gasInfo, mode)) || planTerraforming(body, species, gasInfo, mode)
 
   if (!plan) {
     return { ...base, reason: 'No change of atmosphere in the bounded search lowers the colony cost', outcome: outcomeFromCosts(cost, lowGravity) }

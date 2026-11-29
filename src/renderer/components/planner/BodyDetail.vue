@@ -68,11 +68,14 @@
       </v-col>
 
       <v-col cols="12" md="8">
+        <div class="d-flex align-baseline flex-wrap">
+          <h3 class="mr-3">{{ plan ? 'Terraforming blueprint' : 'Terraforming' }}</h3>
+          <span v-if="plan" class="caption text--secondary mr-3">{{ planSummary }}</span>
+          <v-btn-toggle v-guide-anchor="'habitability.bodies.plan-mode'" :value="planMode" mandatory dense class="ml-auto my-1" data-detail="plan-mode" @change="(mode) => $emit('plan-mode', mode)">
+            <v-btn v-for="mode in planModes" :key="mode.id" :value="mode.id" small :data-plan-mode="mode.id">{{ mode.label }}</v-btn>
+          </v-btn-toggle>
+        </div>
         <template v-if="plan">
-          <div class="d-flex align-baseline flex-wrap">
-            <h3 class="mr-3">Terraforming blueprint</h3>
-            <span class="caption text--secondary">{{ planSummary }}</span>
-          </div>
           <div v-if="minimumTime" class="caption text--secondary mb-1" data-detail="minimum-time">{{ minimumTimeNote }}</div>
           <v-list dense class="py-0 blueprint">
             <v-list-item v-for="step in plan.steps" :key="`${step.key}-${step.gasId}`" two-line>
@@ -145,10 +148,7 @@
             <span class="text--secondary">{{ rates }}</span>
           </div>
         </template>
-        <div v-else class="text--secondary">
-          <h3 class="text--primary">Terraforming</h3>
-          <div class="mt-1">{{ noPlanText }}</div>
-        </div>
+        <div v-else class="text--secondary mt-1">{{ noPlanText }}</div>
 
         <template v-if="ownColonies.length">
           <div class="overline mt-3">The race's colonies on this body</div>
@@ -197,7 +197,7 @@ import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../../u
 import { compact } from '../../utilities/minerals'
 import { isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, oneYearEstimate, terraformBreakdown } from '../../utilities/terraform-capacity'
-import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, TIME_BASIS, planYears, stepTimeBasis, timeWords } from '../../utilities/terraforming'
+import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, PLAN_MODE, TIME_BASIS, planYears, stepTimeBasis, timeWords } from '../../utilities/terraforming'
 import { terraformStages } from '../../utilities/terraform-limits'
 
 const GROUND_SURVEY = { 0: 'completed', 1: 'minimal', 2: 'low', 3: 'good', 4: 'high', 5: 'excellent' }
@@ -206,6 +206,8 @@ const INSTALLATION_YEARS = [5, 10, 25, 50]
 const DRAIN_STAGE_NOTE = 'The stages after a drain show it complete. It completes no earlier than its minimum time, and no stage is dated.'
 // What each dampening lever is called where a stage names it.
 const LEVER_WORDS = { [LEVER.WATER]: 'surface water', [LEVER.PRESSURE]: 'pressure' }
+// The plan modes the detail offers, as the toggle names them.
+const PLAN_MODES = [{ id: PLAN_MODE.BEST, label: 'Best' }, { id: PLAN_MODE.FASTEST, label: 'Fastest' }]
 // The temperature a stage shows, in the degrees Celsius the species' range is given in.
 const degrees = (kelvin) => roundToDecimal(kelvin - 273, 1)
 // A temperature as a range figure, the unit beside it and the sign it reads with, so that a range writes the unit once.
@@ -226,8 +228,11 @@ export default {
     navalAdmins: { type: Object, default: () => ({}) },
     rules: { type: Object, required: true },
     separator: { type: String, default: "'" },
+    // How the plan is chosen (`PLAN_MODE`); the page keeps it and assesses every body by it.
+    planMode: { type: String, default: PLAN_MODE.BEST },
   },
   computed: {
+    planModes: () => PLAN_MODES,
     assessment() {
       return this.shown.assessment
     },
