@@ -724,6 +724,8 @@ export default {
   data() {
     return {
       guideTopics: MAP_TOPICS,
+      // The node and zoom of a centring that is running, else null; frozen, so Vue does not walk the graph element it holds.
+      centring: null,
       // Set once the first reads are in, so the map stays up while the page reads a changed save.
       loaded: false,
 
@@ -2609,6 +2611,7 @@ export default {
       })
       graph.on('scrollzoom pinchzoom dragpan', () => {
         this.fitted = false
+        this.endCentring()
       })
       graph.on('scrollzoom pinchzoom', () => {
         this.zoomedByHand = true
@@ -2838,6 +2841,7 @@ export default {
     // Starts the map afresh for the game and race shown, as the player left it if they have been here. The previous race's reads no longer count as loaded: every read depends on the race and runs again, and until it settles `ready` keeps a sync from drawing the old rows in the new view.
     resetGraph() {
       this.loadErrors = {}
+      this.endCentring()
 
       if (this.graph) {
         this.graph.elements().remove()
@@ -3149,11 +3153,19 @@ export default {
       this.centreOn(node, Math.max(this.graph.zoom(), 1))
     },
 
+    // Ends a running centring: the player's own pan or zoom, or a map reset, takes the view over, so a resize does not carry it back to the node.
+    endCentring() {
+      if (this.centring) {
+        this.centring = null
+        this.graph?.stop()
+      }
+    },
+
     // Animates the view to `zoom` with `node` at the middle of the map. The pan is worked out for the target zoom, as an animation given a centre and a zoom together ends off the middle wherever the zoom changes; a resize while it runs starts it again for the new size.
     centreOn(node, zoom) {
       const position = node.position()
 
-      this.centring = { node, zoom }
+      this.centring = Object.freeze({ node, zoom })
       this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, { duration: 400, complete: () => { this.centring = null } })
     },
 

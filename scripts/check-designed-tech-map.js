@@ -82,7 +82,7 @@ const mapState = (page) => page.evaluate(() => {
   return { route: { path: window.$app.$route.path, system: window.$app.$route.query.system ?? null }, ids: view ? [...view.selectedIds].map(Number) : [], nodes: graph ? nodes.map((node) => Number(node.id())) : [], offset: drawn ? { x: drawn.x - graph.width() / 2, y: drawn.y - graph.height() / 2 } : null, onScreen: drawn ? { x: box.left + drawn.x, y: box.top + drawn.y, width: window.innerWidth, height: window.innerHeight } : null }
 })
 
-const KEYS = ['centre-link', 'centre-select', 'centre-view', 'centre-visible']
+const KEYS = ['centre-link', 'centre-select', 'centre-view', 'centre-visible', 'centre-user']
 
 const spec = {
   key: 'centre',
@@ -133,6 +133,27 @@ const spec = {
     check('centre-select: the map selects that system and nothing else', JSON.stringify({ ids: seen.ids, nodes: seen.nodes }) === JSON.stringify({ ids: [system], nodes: [system] }))
     check('centre-view: the system\'s node is drawn at the middle of the canvas', seen.offset !== null && Math.abs(seen.offset.x) <= NEAR && Math.abs(seen.offset.y) <= NEAR)
     check('centre-visible: the map stays within the window, so the centred system is in sight', seen.onScreen !== null && seen.onScreen.x > 0 && seen.onScreen.x < seen.onScreen.width && seen.onScreen.y > 0 && seen.onScreen.y < seen.onScreen.height)
+
+    // A pan or zoom of the player's own while the view is being centred ends the centring: the view stays where the player left it and a resize does not carry it back.
+    const held = await page.evaluate(async (id) => {
+      const view = window.$app.$route.matched[0].instances.default
+      const other = view.graph.nodes().filter((node) => node.id() !== String(id))[0]
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+      view.centreOn(other, 3)
+      await wait(80)
+      view.graph.emit('scrollzoom')
+
+      const at = { pan: { ...view.graph.pan() }, zoom: view.graph.zoom() }
+
+      await wait(600)
+
+      const after = { pan: { ...view.graph.pan() }, zoom: view.graph.zoom() }
+
+      return { centring: view.centring, same: JSON.stringify(at) === JSON.stringify(after) }
+    }, system)
+
+    check('centre-user: a zoom or pan of the player\'s own ends a running centring and the view stays where it was left', held.centring === null && held.same)
   },
 }
 
@@ -141,6 +162,7 @@ const FAULTS = [
   ['the button opens the map on the fleet id', PAGE, [['mapLink: ship.SystemID > 0 ? linkTo.map(ship.SystemID) : null', 'mapLink: ship.SystemID > 0 ? linkTo.map(ship.FleetID) : null']], ['centre-link', 'centre-select', 'centre-view']],
   ['the button opens the map on no system', SHIPS, [['<page-link v-if="item.mapLink" :to="item.mapLink"', '<page-link v-if="item.mapLink" :to="{ path: \'/map\', query: {} }"']], ['centre-link', 'centre-select', 'centre-view']],
   ['the map centres by a centre and a zoom given together', MAP, [['this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, {', 'this.graph.animate({ center: { eles: node }, zoom }, {']], ['centre-view']],
+  ['a user zoom does not end a centring', MAP, [['        this.fitted = false\n        this.endCentring()', '        this.fitted = false']], ['centre-user']],
   ['a resize while centring keeps the pan', MAP, [['        if (this.centring) {\n          graph.stop()', '        if (false) {\n          graph.stop()']], ['centre-view']],
   ['the side panel stretches the map past the window', MAP, [['    flex: 1 1 0;\n    min-height: 360px;', '    flex: 1 1 auto;\n    min-height: 360px;']], ['centre-visible']],
   ['the list has no map button', SHIPS, [['<page-link v-if="item.mapLink" :to="item.mapLink"', '<page-link v-if="false" :to="item.mapLink"']], ['centre-link', 'centre-select', 'centre-view']],
