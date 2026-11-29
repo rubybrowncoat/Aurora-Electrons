@@ -38,7 +38,7 @@ Steve owns the forum and pays for it, and he decides who posts there. This page 
 | 19 November, 13:55 | I download my posts and [ask him to reconsider](#record-discord) the full suspension. No reply. |
 | 25 November, after about 16:00 | My account is deleted, along with all of my posts. |
 | 28 November | I release Aurora Electrons 3.3.0 and [announce it on r/aurora](#record-reddit). |
-| 29 November, 14:08 | A moderator removes the post, citing harassment and “long diatribes on GitHub”. |
+| 29 November, 14:08 | The post is removed, with a moderation message citing harassment and “long diatribes on GitHub”. |
 | 29 November | I ask the moderators to restore it. No answer so far. |
 
 </details>
@@ -163,11 +163,15 @@ These choices were mine, and readers can weigh them:
 
 On 28 November 2026 I released Aurora Electrons 3.3.0 and announced it on r/aurora, under the title “[Utility] Aurora Electrons 3.3.0 - Aurora 3.3 alignment and new guides”. The post listed the changes in the release, linked to the release notes on GitHub, and invited feedback there or in GitHub Discussions. It did not mention mods, the forums or Steve. The release notes it linked to carry a link to this page.
 
+By the time it was removed, eight other members had commented and I had replied eight times, all about the tool. None of those comments mentions Steve, the dispute or this page.
+
 The post was removed on 29 November at 14:08, with this message:
 
-> **r/aurora moderation message**
+> **u/aurora-ModTeam, the moderators' shared account**
 >
 > r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation.
+
+The message comes from the moderators' shared account, so it does not show which moderator removed the post. The subreddit's moderator list, as shown on 29 November, includes an account flaired “AuroraSteve” (u/SteveRT4077).
 
 I wrote to the moderators that there is no harassment and no diatribe, and asked them to restore the post. I have had no answer so far.
 
@@ -451,7 +455,7 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 >
 > Supports all Aurora 3.x saves. Feedback, bug reports and feature requests are welcome here or on GitHub Discussions!
 
-**Moderation message on the removed post, 29 November 2026, 14:08**
+**Moderation message from u/aurora-ModTeam on the removed post, 29 November 2026, 14:08**
 
 > r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation.
 
@@ -460,6 +464,10 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 > The post was removed with this message: "r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation."
 >
 > There is no harassment and no diatribe. Please restore the post.
+
+**The comments**
+
+The thread, as I copied it on 29 November, has ten comments from eight other members and eight replies from me. They cover what the tool does, how it runs, and feedback on the new version.
 
 **r/aurora rules, as shown on 29 November 2026**
 
