@@ -6,11 +6,24 @@
 // - From the race: its production rates for the module lines, its cargo shuttle load modifier, its naval ranks and its best fire control speed technology.
 // - From the ordnance, small craft and ground force templates of the class, and for each missile its range including the later stages.
 //
-// Numbers follow the game's formats: grouped figures and the optional decimals of `#,0.#` round a midpoint away from zero at the 15 significant digits a stored number holds; the figures the game rounds itself (`Math.Round`) round a midpoint to the even neighbour; and a decimal the game writes without a format keeps the decimals of its stored value, a product keeping the decimals of both factors (0.75 times 100 is 75.00).
+// Numbers follow the game's formats: grouped figures and the optional decimals of `#,0.#` round a midpoint away from zero at the 15 significant digits a stored number holds; the figures the game rounds itself round half to even; and a decimal the game writes without a format keeps the decimals of its stored value, a product keeping the decimals of both factors (0.75 times 100 is 75.00).
+//
+// An empty cell the text prints or works from is never read as 0: it is carried as NaN through the arithmetic, written `unknown`, and named in the summary's `unknown` list. Only flags read an empty cell as unset.
 //
 // The range band and target speed of the game's Show Bands option are values of the window, not of the save, and the option is off for a class read from a save: the band figures are never part of the text.
 
 import { roundHalfEven } from './design-rules'
+import { registerRule } from './provenance'
+
+export const SUMMARY_RULE = 'classSummary.text'
+
+registerRule({
+  id: SUMMARY_RULE,
+  versions: ['3.3.x'],
+  verification: 'estimated',
+  structure: ['FCT_ShipClass.Size, Cost, Crew, ArmourThickness, ArmourWidth, NoArmour, BaseFailureChance, MaintSupplies, PlannedDeployment, CrewDesignEfficiency, SeniorCO, MainFunction', 'FCT_ClassComponent.ComponentID, NumComponent, ChanceToHit', 'FCT_ShipDesignComponents', 'FCT_ClassOrdnanceTemplate', 'FCT_MissileType', 'FCT_ClassSC', 'FCT_ClassGroundTemplates', 'FCT_HullDescription', 'FCT_Race', 'FCT_Ranks', 'FCT_TechSystem'],
+  note: 'The class design summary rebuilt from the save by the game\'s rules: the stored size, cost, crew, armour, failure chance, maintenance supplies, deployment, crew quarters efficiency, senior commander flag and main function of the class, and every other figure worked out from its stored components. The expected texts of the checks are worked out by hand from the rules and the stored columns; no text produced by the game is compared. A class designed under older technology shows its stored figures, which the game recalculates when its class design opens.',
+})
 
 // The component types the text reads.
 export const TYPE = Object.freeze({
@@ -174,10 +187,10 @@ export const grouped = (value, decimals = 0) => {
 }
 
 // The decimals of a stored number as the game reads it: those of its shortest form at 15 significant digits.
-const scaleOf = (value) => digitsOf(value).fraction.length
+const scaleOf = (value) => (Number.isFinite(value) ? digitsOf(value).fraction.length : 0)
 
-// A decimal as the game holds it: its value and the decimals it is written with.
-export const decimal = (value, scale = scaleOf(value)) => ({ value: Number(Number(value).toFixed(Math.min(scale, 20))), scale })
+// A decimal as the game holds it: its value and the decimals it is written with (NaN when unknown).
+export const decimal = (value, scale = scaleOf(value)) => ({ value: Number.isFinite(value) ? Number(Number(value).toFixed(Math.min(scale, 20))) : NaN, scale })
 
 // The product of two decimals, written with the decimals of both factors.
 export const times = (a, b) => decimal(a.value * b.value, Math.min(a.scale + b.scale, 28))
@@ -185,11 +198,15 @@ export const times = (a, b) => decimal(a.value * b.value, Math.min(a.scale + b.s
 // The sum of two decimals, written with the decimals of the longer one.
 const plus = (a, b) => decimal(a.value + b.value, Math.max(a.scale, b.scale))
 
-// A decimal rounded by the game's `Math.Round`: a midpoint to the even neighbour, and never more decimals than it had.
+// A decimal rounded as the game rounds it itself: half to even, and never more decimals than it had.
 export const rounded = (a, digits = 0) => decimal(roundHalfEven(a.value, digits), Math.min(a.scale, digits))
 
 // A decimal as the game writes it without a format.
 export const plain = (a) => {
+  if (!Number.isFinite(a.value)) {
+    return UNKNOWN
+  }
+
   const text = a.value.toFixed(Math.min(a.scale, 20))
 
   return /^-0(\.0*)?$/.test(text) ? text.slice(1) : text
@@ -198,55 +215,82 @@ export const plain = (a) => {
 // A stored number written as the game writes it without a format.
 const raw = (value) => plain(decimal(value))
 
+// A whole number written as it is, or unknown.
+const whole = (value) => (Number.isFinite(value) ? String(value) : UNKNOWN)
+
 // The game's integer cast of a decimal: the fraction cut off.
 const int = (value) => Math.trunc(Number(Number(value).toPrecision(15)))
 
-// A quotient the game takes in decimals and then rounds with `Math.Round`: written with the decimals the rounding keeps, fewer when the quotient is exact with fewer.
+// A quotient the game takes in decimals and then rounds half to even: written with the decimals the rounding keeps, fewer when the quotient is exact with fewer.
 const roundedQuotient = (value, digits) => {
   const exact = [0, 1, 2, 3, 4].find((places) => places <= digits && Math.abs(value * 10 ** places - Math.round(value * 10 ** places)) < 1e-9)
 
   return plain(decimal(roundHalfEven(value, digits), exact === undefined ? digits : exact))
 }
 
+// Whether a figure that shows a line when above zero shows it: an unknown figure shows its line, written unknown.
+const shows = (value) => Number.isNaN(value) || value > 0
+
+// ---------- the cells of the save ----------
+
+// The cells the summary being built found empty, by name; set while `classSummaryText` runs.
+let gaps = null
+
+// A stored figure the text prints or works from: NaN, and named in the summary's unknown list, when the save leaves the cell empty.
+const col = (row, column) => {
+  const value = row ? row[column] : undefined
+
+  if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
+    if (gaps) {
+      gaps.add(`${column} of ${row && (row.Name || row.ClassName) ? row.Name || row.ClassName : 'the race'}`)
+    }
+
+    return NaN
+  }
+
+  return Number(value)
+}
+
+// A stored flag: an empty cell is unset.
+const flag = (value) => (value === null || value === undefined ? 0 : Number(value))
+
 // ---------- one component's line ----------
 
-const number = (value) => (value === null || value === undefined ? 0 : Number(value))
-
 // The ECCM and electronic hardening suffixes of a sensor or fire control line.
-const electronics = (part) => `${number(part.ECCM) > 0 ? `   ECCM-${grouped(number(part.ECCM))}` : ''}${number(part.ElectronicCTD) < 100 ? `   EH-${100 - number(part.ElectronicCTD)}` : ''}`
+const electronics = (part) => `${shows(col(part, 'ECCM')) ? `   ECCM-${grouped(col(part, 'ECCM'))}` : ''}${!(col(part, 'ElectronicCTD') >= 100) ? `   EH-${whole(100 - col(part, 'ElectronicCTD'))}` : ''}`
 
 // The range of a passive sensor against a signature of 1,000: the root the game takes as a decimal (15 significant digits) times the sensor range multiplier.
 const detection = (strength) => Number(Math.sqrt(strength * 1000).toPrecision(15)) * SENSOR_RANGE
 
-const reload = (rate, per) => grouped(Math.trunc(number(rate) / per), 1)
+const reload = (rate, per) => grouped(Math.trunc(rate / per), 1)
 
 // The line a component writes in the summary, for the types that write one; `count` is the number of the component in the class.
 export const componentLine = (part, count, narrow) => {
   const name = `${part.Name} (${raw(count)})`
-  const value = decimal(number(part.ComponentValue))
-  const n = decimal(number(count))
-  const range = number(part.MaxSensorRange)
-  const resolution = raw(number(part.Resolution))
+  const value = decimal(col(part, 'ComponentValue'))
+  const n = decimal(count)
+  const range = col(part, 'MaxSensorRange')
+  const resolution = raw(col(part, 'Resolution'))
 
   switch (part.ComponentTypeID) {
     case TYPE.thermal:
     case TYPE.em: {
-      const reach = detection(number(part.ComponentValue)) / 1000000
+      const reach = detection(col(part, 'ComponentValue')) / 1000000
 
       return narrow ? `${name}     SEN ${plain(value)}     D1K  ${grouped(reach)}m km${NL}` : `${name}     Sensitivity ${plain(value)}     Detect 1000  ${grouped(reach, 1)}m km${NL}`
     }
     case TYPE.engine: {
       const power = times(value, n)
-      const fuel = times(decimal(number(part.FuelEfficiency)), decimal(100))
-      const signature = plain(times(decimal(number(part.StealthRating)), value))
-      const exp = raw(number(part.ExplosionChance))
+      const fuel = times(decimal(col(part, 'FuelEfficiency')), decimal(100))
+      const signature = plain(times(decimal(col(part, 'StealthRating')), value))
+      const exp = raw(col(part, 'ExplosionChance'))
 
       return narrow ? `${name}    PW ${plain(rounded(power))}    FE ${plain(rounded(fuel))}%    SIG ${signature}    EX ${exp}%${NL}` : `${name}    Power ${plain(rounded(power, 1))}    Fuel Use ${plain(rounded(fuel, 2))}%    Signature ${signature}    Exp ${exp}%${NL}`
     }
     case TYPE.shields: {
-      const perSecond = grouped(number(part.ComponentValue) / number(part.RechargeRate) * number(count), 1)
+      const perSecond = grouped(col(part, 'ComponentValue') / col(part, 'RechargeRate') * count, 1)
 
-      return narrow ? `${name}     Strength ${plain(value)}     Recharge ${raw(number(part.RechargeRate))} (${perSecond} per sec)${NL}` : `${name}     Strength ${plain(value)}     Recharge ${raw(number(part.RechargeRate))} seconds (${perSecond} per second)${NL}`
+      return narrow ? `${name}     Strength ${plain(value)}     Recharge ${raw(col(part, 'RechargeRate'))} (${perSecond} per sec)${NL}` : `${name}     Strength ${plain(value)}     Recharge ${raw(col(part, 'RechargeRate'))} seconds (${perSecond} per second)${NL}`
     }
     case TYPE.missileFireControl: {
       const reach = range <= 1000000 ? `${grouped(range / 1000, narrow ? 0 : 1)}k km` : `${grouped(range / 1000000, narrow ? 0 : 1)}m km`
@@ -254,35 +298,35 @@ export const componentLine = (part, count, narrow) => {
       return `${name}     ${narrow ? '' : 'Range '}${reach}    RES ${resolution}${electronics(part)}${NL}`
     }
     case TYPE.elint: {
-      const reach = Number(Math.sqrt(number(part.ComponentValue) * number(count) * 1000).toPrecision(15)) * SENSOR_RANGE / 1000000
+      const reach = Number(Math.sqrt(col(part, 'ComponentValue') * count * 1000).toPrecision(15)) * SENSOR_RANGE / 1000000
 
       return narrow ? `ELINT Module (${raw(count)})     SEN ${plain(times(value, n))}     D1K  ${grouped(reach)}m km${NL}` : `ELINT Module (${raw(count)})     Sensitivity ${plain(times(value, n))}     Detect 1000:  ${grouped(reach, 1)}m km${NL}`
     }
     case TYPE.decoyLauncher:
-      return narrow ? `${name}     Size: ${plain(value)}    HR ${reload(part.RateOfFire, 60)}m    MFR ${reload(part.RateOfFire, 360)}h${NL}` : `${name}     Decoy Size: ${plain(value)}    Hangar Reload ${reload(part.RateOfFire, 60)} minutes    MF Reload ${reload(part.RateOfFire, 360)} hours${NL}`
+      return narrow ? `${name}     Size: ${plain(value)}    HR ${reload(col(part, 'RateOfFire'), 60)}m    MFR ${reload(col(part, 'RateOfFire'), 360)}h${NL}` : `${name}     Decoy Size: ${plain(value)}    Hangar Reload ${reload(col(part, 'RateOfFire'), 60)} minutes    MF Reload ${reload(col(part, 'RateOfFire'), 360)} hours${NL}`
     case TYPE.gravSurvey:
     case TYPE.geoSurvey:
       return `${name}   ${plain(times(value, n))} Survey Points Per Hour${NL}`
     case TYPE.jumpDrive:
-      return narrow ? `${part.Name}     ${plain(times(value, decimal(50)))} tons    Distance ${number(part.JumpDistance)}k km     Sqn Size ${number(part.JumpRating)}${NL}` : `${part.Name}     Max Ship Size ${plain(times(value, decimal(50)))} tons    Distance ${number(part.JumpDistance)}k km     Squadron Size ${number(part.JumpRating)}${NL}`
+      return narrow ? `${part.Name}     ${plain(times(value, decimal(50)))} tons    Distance ${whole(col(part, 'JumpDistance'))}k km     Sqn Size ${whole(col(part, 'JumpRating'))}${NL}` : `${part.Name}     Max Ship Size ${plain(times(value, decimal(50)))} tons    Distance ${whole(col(part, 'JumpDistance'))}k km     Squadron Size ${whole(col(part, 'JumpRating'))}${NL}`
     case TYPE.powerPlant: {
-      const output = number(part.ComponentValue) * number(count)
+      const output = col(part, 'ComponentValue') * count
 
-      return narrow ? `${name}     PW ${grouped(output)}    EX ${raw(number(part.ExplosionChance))}%${NL}` : `${name}     Total Power Output ${grouped(output, 1)}    Exp ${raw(number(part.ExplosionChance))}%${NL}`
+      return narrow ? `${name}     PW ${grouped(output)}    EX ${raw(col(part, 'ExplosionChance'))}%${NL}` : `${name}     Total Power Output ${grouped(output, 1)}    Exp ${raw(col(part, 'ExplosionChance'))}%${NL}`
     }
     case TYPE.launcher:
-      if (number(part.HangarReloadOnly)) {
-        return narrow ? `${name}     Size: ${plain(value)}    HR ${reload(part.RateOfFire, 60)}m    MFR ${reload(part.RateOfFire, 360)}h${NL}` : `${name}     Missile Size: ${plain(value)}    Hangar Reload ${reload(part.RateOfFire, 60)} minutes    MF Reload ${reload(part.RateOfFire, 360)} hours${NL}`
+      if (flag(part.HangarReloadOnly)) {
+        return narrow ? `${name}     Size: ${plain(value)}    HR ${reload(col(part, 'RateOfFire'), 60)}m    MFR ${reload(col(part, 'RateOfFire'), 360)}h${NL}` : `${name}     Missile Size: ${plain(value)}    Hangar Reload ${reload(col(part, 'RateOfFire'), 60)} minutes    MF Reload ${reload(col(part, 'RateOfFire'), 360)} hours${NL}`
       }
 
-      return narrow ? `${name}     Size: ${plain(value)}    ROF ${number(part.RateOfFire)}${NL}` : `${name}     Missile Size: ${plain(value)}    ROF ${number(part.RateOfFire)}${NL}`
+      return narrow ? `${name}     Size: ${plain(value)}    ROF ${whole(col(part, 'RateOfFire'))}${NL}` : `${name}     Missile Size: ${plain(value)}    ROF ${whole(col(part, 'RateOfFire'))}${NL}`
     case TYPE.activeSensor: {
       const digits = narrow ? 0 : 1
       const reach = range <= 1000000 ? `${grouped(range / 1000, digits)}k km` : `${grouped(range / 1000000, digits)}m km`
       const missile = (MISSILE_SIGNATURE ** 2) * range
-      const mcr = number(part.Resolution) === 1 ? `MCR ${missile < 1000000 ? `${grouped(missile / 1000, digits)}k km` : `${grouped(missile / 1000000, digits)}m km`}    ` : ''
+      const mcr = col(part, 'Resolution') === 1 ? `MCR ${missile < 1000000 ? `${grouped(missile / 1000, digits)}k km` : `${grouped(missile / 1000000, digits)}m km`}    ` : ''
 
-      return narrow ? `${name}     ${reach}    ${mcr}RES ${resolution}${electronics(part)}${NL}` : `${name}     GPS ${Math.ceil(number(part.ComponentValue) * number(part.Resolution) - 1e-9)}     Range ${reach}    ${mcr}RES ${resolution}${electronics(part)}${NL}`
+      return narrow ? `${name}     ${reach}    ${mcr}RES ${resolution}${electronics(part)}${NL}` : `${name}     GPS ${whole(Math.ceil(col(part, 'ComponentValue') * col(part, 'Resolution') - 1e-9))}     Range ${reach}    ${mcr}RES ${resolution}${electronics(part)}${NL}`
     }
     default:
       return ''
@@ -290,54 +334,54 @@ export const componentLine = (part, count, narrow) => {
 }
 
 // The line of a beam fire control.
-export const fireControlLine = (part, count, narrow) => `${part.Name} (${raw(count)})     ${narrow ? '' : 'Range '}${grouped(number(part.ComponentValue))} km   TS ${grouped(number(part.TrackingSpeed))} km/s    ECCM-${grouped(number(part.ECCM))}    ${NL}`
+export const fireControlLine = (part, count, narrow) => `${part.Name} (${raw(count)})     ${narrow ? '' : 'Range '}${grouped(col(part, 'ComponentValue'))} km   TS ${grouped(col(part, 'TrackingSpeed'))} km/s    ECCM-${grouped(col(part, 'ECCM'))}    ${NL}`
 
 // The damage of a beam weapon at a range in km, by the game's rule.
 export const damageAtRange = (part, range) => {
-  const reach = number(part.MaxWeaponRange)
+  const reach = col(part, 'MaxWeaponRange')
 
   if (reach <= 0) {
-    if (number(part.RangeModifier) === 0) {
+    if (col(part, 'RangeModifier') === 0) {
       return 1
     }
 
-    return Math.trunc(number(part.DamageOutput) / Math.max(range / number(part.RangeModifier), 1) + 1e-9)
+    return Math.trunc(col(part, 'DamageOutput') / Math.max(range / col(part, 'RangeModifier'), 1) + 1e-9)
   }
 
-  return range > reach ? 0 : number(part.DamageOutput)
+  return range > reach ? 0 : col(part, 'DamageOutput')
 }
 
 // The line of a beam weapon or CIWS: `fireControlRange` is the longest beam fire control range of the class (0 without one), `trackingSpeed` the speed the weapon tracks at (the race's best fire control speed or the class's own speed, the higher).
 export const weaponLine = (part, count, fireControlRange, trackingSpeed, narrow) => {
-  const power = number(part.PowerRequirement)
-  const cycle = power === 0 ? 1 : power / number(part.RechargeRate)
+  const power = col(part, 'PowerRequirement')
+  const cycle = power === 0 ? 1 : power / col(part, 'RechargeRate')
   const rof = Math.ceil(cycle - 1e-9) * 5
-  let reach = number(part.MaxWeaponRange) === 0 ? number(part.DamageOutput) * number(part.RangeModifier) : number(part.MaxWeaponRange)
+  let reach = col(part, 'MaxWeaponRange') === 0 ? col(part, 'DamageOutput') * col(part, 'RangeModifier') : col(part, 'MaxWeaponRange')
 
   if (fireControlRange < reach) {
     reach = fireControlRange
   }
 
   const n = raw(count)
-  const shots = number(part.NumberOfShots)
-  const modifier = number(part.WeaponToHitModifier)
+  const shots = whole(col(part, 'NumberOfShots'))
+  const modifier = col(part, 'WeaponToHitModifier')
   const accuracy = modifier > 0 && modifier < 1 ? plain(times(decimal(modifier), decimal(100))) : null
-  const pw = `${raw(power)}-${raw(number(part.RechargeRate))}`
+  const pw = `${raw(power)}-${raw(col(part, 'RechargeRate'))}`
   const ts = trackingSpeed === null ? UNKNOWN : grouped(trackingSpeed)
-  const tracking = number(part.TrackingSpeed)
+  const tracking = col(part, 'TrackingSpeed')
   const ciws = part.ComponentTypeID === TYPE.ciws
-  const tail = `ROF ${rof}       ${NL}`
+  const tail = `ROF ${whole(rof)}       ${NL}`
 
   if (narrow) {
     if (tracking > 0) {
-      return ciws ? `${part.Name} (${n}x${shots})    TS ${grouped(tracking)} km/s     ${tail}` : `${part.Name} (${n}x${shots})    ${grouped(reach)}km     TS ${tracking} km/s     PW ${pw}    ${tail}`
+      return ciws ? `${part.Name} (${n}x${shots})    TS ${grouped(tracking)} km/s     ${tail}` : `${part.Name} (${n}x${shots})    ${grouped(reach)}km     TS ${whole(tracking)} km/s     PW ${pw}    ${tail}`
     }
 
-    if (number(part.MaxWeaponRange) > 0) {
+    if (col(part, 'MaxWeaponRange') > 0) {
       return `${part.Name} (${n})    ${grouped(reach)}km     TS ${ts} km/s     PW ${pw}    ${tail}`
     }
 
-    if (shots > 1) {
+    if (col(part, 'NumberOfShots') > 1) {
       const head = `${part.Name} (${n}x${shots})    ${grouped(reach)}km     TS ${ts} km/s     `
 
       if (power === 0) {
@@ -351,14 +395,14 @@ export const weaponLine = (part, count, fireControlRange, trackingSpeed, narrow)
   }
 
   if (tracking > 0) {
-    return ciws ? `${part.Name} (${n}x${shots})    Range 1000 km     TS ${grouped(tracking)} km/s     ${tail}` : `${part.Name} (${n}x${shots})    Range ${grouped(reach)}km     TS ${tracking} km/s     Power ${pw}    ${tail}`
+    return ciws ? `${part.Name} (${n}x${shots})    Range 1000 km     TS ${grouped(tracking)} km/s     ${tail}` : `${part.Name} (${n}x${shots})    Range ${grouped(reach)}km     TS ${whole(tracking)} km/s     Power ${pw}    ${tail}`
   }
 
-  if (number(part.MaxWeaponRange) > 0) {
+  if (col(part, 'MaxWeaponRange') > 0) {
     return `${part.Name} (${n})    Range ${grouped(reach)}km     TS ${ts} km/s     Power ${pw}    ${tail}`
   }
 
-  if (shots > 1) {
+  if (col(part, 'NumberOfShots') > 1) {
     const head = `${part.Name} (${n}x${shots})    Range ${grouped(reach)}km     TS ${ts} km/s     `
 
     if (power === 0) {
@@ -375,47 +419,51 @@ export const weaponLine = (part, count, fireControlRange, trackingSpeed, narrow)
 export const ordnanceLine = (missile, amount, narrow) => {
   const name = `${missile.Name} (${amount})`
 
-  if (number(missile.GroundShots) > 0) {
-    return narrow ? `${name}   AP ${raw(number(missile.GroundAP))}     DMG ${raw(number(missile.GroundDamage))}     SH ${raw(number(missile.GroundShots))}${NL}` : `${name}    Armour Penetration ${raw(number(missile.GroundAP))}     Damage ${raw(number(missile.GroundDamage))}     Shots ${raw(number(missile.GroundShots))}${NL}`
+  if (col(missile, 'GroundShots') > 0) {
+    return narrow ? `${name}   AP ${raw(col(missile, 'GroundAP'))}     DMG ${raw(col(missile, 'GroundDamage'))}     SH ${raw(col(missile, 'GroundShots'))}${NL}` : `${name}    Armour Penetration ${raw(col(missile, 'GroundAP'))}     Damage ${raw(col(missile, 'GroundDamage'))}     Shots ${raw(col(missile, 'GroundShots'))}${NL}`
   }
 
-  if (number(missile.ShipDecoy) === 1) {
-    return narrow ? `${name}   SIG ${raw(number(missile.WarheadStrength))} tons    ECM-${number(missile.MissileECM)}    SIZ ${raw(number(missile.Size))}${NL}` : `${name}    Signature ${raw(number(missile.WarheadStrength))} tons    ECM-${number(missile.MissileECM)}    Size ${raw(number(missile.Size))}${NL}`
+  if (flag(missile.ShipDecoy) === 1) {
+    return narrow ? `${name}   SIG ${raw(col(missile, 'WarheadStrength'))} tons    ECM-${whole(col(missile, 'MissileECM'))}    SIZ ${raw(col(missile, 'Size'))}${NL}` : `${name}    Signature ${raw(col(missile, 'WarheadStrength'))} tons    ECM-${whole(col(missile, 'MissileECM'))}    Size ${raw(col(missile, 'Size'))}${NL}`
   }
 
   const reach = missile.TotalRange === null ? UNKNOWN : grouped(missile.TotalRange / 1000000, 1)
 
   if (narrow) {
-    return `${name}   ${grouped(number(missile.Speed))} km/s   Range ${reach}m km   WH ${raw(number(missile.WarheadStrength))}   Size ${raw(number(missile.Size))}${NL}`
+    return `${name}   ${grouped(col(missile, 'Speed'))} km/s   Range ${reach}m km   WH ${raw(col(missile, 'WarheadStrength'))}   Size ${raw(col(missile, 'Size'))}${NL}`
   }
 
-  const guidance = Math.max(number(missile.ATG), 1)
-  const speedFor = (chance) => grouped(number(missile.Speed) * HIT_MULTIPLIER * guidance / chance)
+  const guidance = Math.max(col(missile, 'ATG'), 1)
+  const speedFor = (chance) => grouped(col(missile, 'Speed') * HIT_MULTIPLIER * guidance / chance)
 
-  return `${name}    Speed ${grouped(number(missile.Speed))} km/s    Range ${reach}m km    WH ${raw(number(missile.WarheadStrength))}    Size ${raw(number(missile.Size))}    TH: ${speedFor(100)} / ${speedFor(50)} / ${speedFor(25)}${NL}`
+  return `${name}    Speed ${grouped(col(missile, 'Speed'))} km/s    Range ${reach}m km    WH ${raw(col(missile, 'WarheadStrength'))}    Size ${raw(col(missile, 'Size'))}    TH: ${speedFor(100)} / ${speedFor(50)} / ${speedFor(25)}${NL}`
 }
 
 // ---------- the figures the game works out from the components ----------
 
-// The maintenance life in years and the average repair cost per failure, by the game's rule: the failure chance of each year grows with the year, every failure costs the average cost of a component weighted by its share of the damage table (components that never fail left out), and the life ends when the supplies run out (0 when they last 200 years).
+// The maintenance life in years and the average repair cost per failure, by the game's rule: the failure chance of each year grows with the year, every failure costs the average cost of a component weighted by its share of the damage table (components that never fail left out), and the life ends when the supplies run out (0 when they last 200 years). The life is NaN when a figure it rests on is unknown.
 export const maintenanceLife = (components, baseFailure, supplies) => {
   let previous = 0
   let weight = 0
   let cost = 0
 
-  ;[...components].sort((a, b) => number(a.ChanceToHit) - number(b.ChanceToHit)).forEach((part) => {
-    const share = number(part.ChanceToHit) - previous
+  ;[...components].sort((a, b) => col(a, 'ChanceToHit') - col(b, 'ChanceToHit')).forEach((part) => {
+    const share = col(part, 'ChanceToHit') - previous
 
-    previous = number(part.ChanceToHit)
+    previous = col(part, 'ChanceToHit')
 
-    if (!number(part.NoMaintFailure)) {
+    if (!flag(part.NoMaintFailure)) {
       weight += share
-      cost += number(part.Cost) * share
+      cost += col(part, 'Cost') * share
     }
   })
 
-  const average = weight > 0 ? cost / weight : 0
+  const average = weight > 0 ? cost / weight : Number.isNaN(weight) ? NaN : 0
   let spent = 0
+
+  if (![average, baseFailure, supplies].every(Number.isFinite)) {
+    return { life: NaN, average }
+  }
 
   for (let year = 1; year < 201; year++) {
     const failures = baseFailure * year / 100
@@ -436,25 +484,30 @@ const lifeText = (life) => (life === 0 ? '0' : roundedQuotient(life, 2))
 
 // ---------- the whole summary ----------
 
-const total = (part) => number(part.ComponentValue) * number(part.NumComponent)
+const total = (part) => col(part, 'ComponentValue') * col(part, 'NumComponent')
 
-// The class summary text of `inputs` (what `loadClassSummaryInputs` reads) in the wide form, or the narrow form when `narrow`. Returns { text, unknown }: `unknown` lists what the text shows as unknown because the save lacks it.
-export const classSummaryText = (inputs, { narrow = false } = {}) => {
-  const { shipClass, components, ordnance = [], smallCraft = [], groundForces = [], race, ranks = [], fireControlSpeed = null } = inputs
-  const missing = new Set()
-  const size = number(shipClass.Size)
-  const deployment = number(shipClass.PlannedDeployment)
-  const swarm = number(race.SpecialNPRID) === SWARM
-  const bio = Boolean(number(race.BioShips))
-  const parts = components.map((part) => ({ ...part, NumComponent: number(part.NumComponent) }))
+// The text of the summary, naming in `missing` what it shows as unknown.
+const summaryOf = (inputs, narrow, missing) => {
+  const { shipClass, components, ordnance = [], smallCraft = [], groundForces = [], ranks = [], fireControlSpeed = null } = inputs
+  const race = inputs.race || null
+
+  if (race === null) {
+    missing.add('the race row')
+  }
+
+  const size = col(shipClass, 'Size')
+  const deployment = col(shipClass, 'PlannedDeployment')
+  const swarm = flag(race && race.SpecialNPRID) === SWARM
+  const bio = Boolean(flag(race && race.BioShips))
+  const parts = components.map((part) => ({ ...part, NumComponent: col(part, 'NumComponent') }))
   const ids = parts.map((part) => part.ComponentID)
   const bridge = ids.includes(BRIDGE) || size > 22
   let grade = 1
-  let commercial = !(deployment < 3) && !parts.some((part) => number(part.MilitarySystem))
-  const morale = parts.some((part) => number(part.MilitarySystem) || part.ComponentTypeID === TYPE.gravSurvey || part.ComponentTypeID === TYPE.geoSurvey)
-  const baseFailure = number(shipClass.BaseFailureChance)
-  const supplies = number(shipClass.MaintSupplies)
-  const f = { engine: '', survey: '', passive: '', elint: '', shields: '', jump: '', reactors: '', fireControls: '', weapons: '', launchers: '', active: '', misc: '', missileControls: '', ordnance: '', craft: '', msp: `MSP 0    AFR ${int(size * 10)}%    IFR ${roundedQuotient(size * 10 / 72, 1)}%` }
+  let commercial = !(deployment < 3) && !parts.some((part) => flag(part.MilitarySystem))
+  const morale = parts.some((part) => flag(part.MilitarySystem) || part.ComponentTypeID === TYPE.gravSurvey || part.ComponentTypeID === TYPE.geoSurvey)
+  const baseFailure = col(shipClass, 'BaseFailureChance')
+  const supplies = col(shipClass, 'MaintSupplies')
+  const f = { engine: '', survey: '', passive: '', elint: '', shields: '', jump: '', reactors: '', fireControls: '', weapons: '', launchers: '', active: '', misc: '', missileControls: '', ordnance: '', craft: '', msp: `MSP 0    AFR ${whole(int(size * 10))}%    IFR ${roundedQuotient(size * 10 / 72, 1)}%` }
   let enginePower = 0
   let fuelEfficiency = 0
   let thermal = decimal(0)
@@ -512,8 +565,8 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         break
       case TYPE.engine:
         enginePower += all
-        thermal = times(decimal(enginePower), decimal(number(part.StealthRating)))
-        fuelEfficiency = number(part.FuelEfficiency)
+        thermal = times(decimal(enginePower), decimal(col(part, 'StealthRating')))
+        fuelEfficiency = col(part, 'FuelEfficiency')
         f.engine = componentLine(part, count, narrow)
         break
       case TYPE.fuel:
@@ -534,7 +587,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         f.survey += componentLine(part, count, narrow)
         break
       case TYPE.geoSurvey:
-        geoSurvey = plus(geoSurvey, times(decimal(number(part.ComponentValue)), decimal(count)))
+        geoSurvey = plus(geoSurvey, times(decimal(col(part, 'ComponentValue')), decimal(count)))
         grade = Math.max(grade, 2)
         f.survey += componentLine(part, count, narrow)
         break
@@ -546,7 +599,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
           emSensor = Math.max(emSensor, int(part.ComponentValue))
         }
 
-        if (number(part.Size) > 1) {
+        if (col(part, 'Size') > 1) {
           commercial = false
         }
 
@@ -564,9 +617,9 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         break
       case TYPE.jumpDrive:
         grade = Math.max(grade, 2)
-        jumpRating = number(part.JumpRating)
-        jumpDistance = number(part.JumpDistance)
-        commercialJump = commercialJump || number(part.SpecialFunction) === COMMERCIAL_JUMP_DRIVE
+        jumpRating = col(part, 'JumpRating')
+        jumpDistance = col(part, 'JumpDistance')
+        commercialJump = commercialJump || flag(part.SpecialFunction) === COMMERCIAL_JUMP_DRIVE
         f.jump = componentLine(part, count, narrow)
         break
       case TYPE.colonists:
@@ -592,7 +645,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         break
       case TYPE.launcher:
         magazine += all
-        protection += number(part.Size) * count
+        protection += col(part, 'Size') * count
         f.launchers += componentLine(part, count, narrow)
         break
       case TYPE.decoyLauncher:
@@ -600,7 +653,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         f.launchers += componentLine(part, count, narrow)
         break
       case TYPE.activeSensor:
-        if (number(part.Size) > 1) {
+        if (col(part, 'Size') > 1) {
           commercial = false
         }
 
@@ -651,8 +704,8 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         parasites += all
         break
       case TYPE.cloak:
-        if (number(part.ComponentValue) >= size) {
-          sensorReduction = decimal(number(part.CloakRating))
+        if (col(part, 'ComponentValue') >= size) {
+          sensorReduction = decimal(col(part, 'CloakRating'))
         }
         break
       case TYPE.maintenanceModule:
@@ -688,7 +741,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
         break
       default:
         if (BEAM_TYPES.has(part.ComponentTypeID)) {
-          protection += number(part.Size) * count
+          protection += col(part, 'Size') * count
         }
     }
   })
@@ -698,11 +751,11 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   }
 
   // The figures of the other rules: speed, hit points, flight crew berths, the highest component cost and the maintenance life.
-  const maxSpeed = enginePower > 0 ? Math.min(int(enginePower / size * 1000), 270000) : 1
-  const htk = parts.reduce((sum, part) => sum + int(number(part.HTK) * part.NumComponent), 0)
+  const maxSpeed = Number.isNaN(enginePower) ? NaN : enginePower > 0 ? Math.min(int(enginePower / size * 1000), 270000) : 1
+  const htk = parts.reduce((sum, part) => sum + int(col(part, 'HTK') * part.NumComponent), 0)
   const berths = int(parts.filter((part) => part.ComponentTypeID === TYPE.hangar || part.ComponentTypeID === TYPE.commercialHangar).reduce((sum, part) => sum + total(part), 0))
-  const highestCost = parts.filter((part) => part.ComponentTypeID !== TYPE.armour).reduce((most, part) => Math.max(most, number(part.Cost)), 0)
-  const militaryMaintenance = !(!(deployment < 3) && !parts.some((part) => number(part.MilitarySystem)) && !parts.some((part) => (part.ComponentTypeID === TYPE.thermal || part.ComponentTypeID === TYPE.em || part.ComponentTypeID === TYPE.activeSensor) && number(part.Size) > 1))
+  const highestCost = parts.filter((part) => part.ComponentTypeID !== TYPE.armour).reduce((most, part) => Math.max(most, col(part, 'Cost')), 0)
+  const militaryMaintenance = !(!(deployment < 3) && !parts.some((part) => flag(part.MilitarySystem)) && !parts.some((part) => (part.ComponentTypeID === TYPE.thermal || part.ComponentTypeID === TYPE.em || part.ComponentTypeID === TYPE.activeSensor) && col(part, 'Size') > 1))
   const upkeep = militaryMaintenance ? maintenanceLife(parts, baseFailure, supplies) : { life: 0, average: 0 }
   const crossSection = Math.max(size * sensorReduction.value, MISSILE_SIGNATURE)
 
@@ -710,34 +763,34 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   let trackingSpeed = fireControlSpeed
 
   if (trackingSpeed === null) {
-    if (parts.some((part) => number(part.BeamWeapon) || part.ComponentTypeID === TYPE.ciws)) {
+    if (parts.some((part) => flag(part.BeamWeapon) || part.ComponentTypeID === TYPE.ciws)) {
       missing.add('the race\'s fire control speed technology')
     }
   } else if (maxSpeed > trackingSpeed) {
     trackingSpeed = maxSpeed
   }
 
-  parts.filter((part) => number(part.BeamWeapon) || part.ComponentTypeID === TYPE.ciws).map((part, at) => ({ part, at, damage: damageAtRange(part, 1000) })).sort((a, b) => b.damage - a.damage || a.at - b.at).forEach(({ part }) => {
+  parts.filter((part) => flag(part.BeamWeapon) || part.ComponentTypeID === TYPE.ciws).map((part, at) => ({ part, at, damage: damageAtRange(part, 1000) })).sort((a, b) => b.damage - a.damage || a.at - b.at).forEach(({ part }) => {
     f.weapons += weaponLine(part, part.NumComponent, fireControlRange, trackingSpeed, narrow)
   })
 
   ordnance.forEach((template) => {
-    f.ordnance += ordnanceLine(template, template.Amount, narrow)
+    f.ordnance += ordnanceLine(template, whole(col(template, 'Amount')), narrow)
 
-    if (template.TotalRange === null && number(template.GroundShots) <= 0 && number(template.ShipDecoy) !== 1) {
+    if (template.TotalRange === null && col(template, 'GroundShots') <= 0 && flag(template.ShipDecoy) !== 1) {
       missing.add(`the later stages of ${template.Name}`)
     }
   })
 
   smallCraft.forEach((craft) => {
-    f.craft += `${craft.Number}x ${craft.ClassName} ${craft.HullDescription}   Speed: ${number(craft.MaxSpeed)} km/s    Size: ${grouped(number(craft.Size), 2)}${NL}`
+    f.craft += `${whole(col(craft, 'Number'))}x ${craft.ClassName} ${craft.HullDescription}   Speed: ${whole(col(craft, 'MaxSpeed'))} km/s    Size: ${grouped(col(craft, 'Size'), 2)}${NL}`
   })
 
   const strikeGroup = f.craft !== ''
   const ground = [...groundForces].sort((a, b) => String(a.Name).localeCompare(String(b.Name), 'en'))
 
   ground.forEach((formation) => {
-    f.craft += `${formation.Number}x ${formation.Name}${NL}`
+    f.craft += `${whole(col(formation, 'Number'))}x ${formation.Name}${NL}`
   })
 
   // The deployment line.
@@ -746,14 +799,14 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   if (bio) {
     deploymentLine = 'Biological Organism - No Crew, Maintenance or Fuel Required    '
   } else {
-    deploymentLine = deployment >= 1 ? `${narrow ? 'Deployment: ' : 'Intended Deployment Time: '}${raw(deployment)} months    ` : `${narrow ? 'Deployment: ' : 'Intended Deployment Time: '}${grouped(deployment * 30, 1)} days    `
+    deploymentLine = Number.isNaN(deployment) || deployment >= 1 ? `${narrow ? 'Deployment: ' : 'Intended Deployment Time: '}${raw(deployment)} months    ` : `${narrow ? 'Deployment: ' : 'Intended Deployment Time: '}${grouped(deployment * 30, 1)} days    `
 
-    if (berths > 0) {
+    if (shows(berths)) {
       deploymentLine += `${narrow ? 'FCB ' : 'Flight Crew Berths '}${grouped(berths)}    `
     }
 
-    if (number(shipClass.CrewDesignEfficiency) < 1) {
-      deploymentLine += `CDE ${grouped((1 - number(shipClass.CrewDesignEfficiency)) * 100)}%    `
+    if (!(col(shipClass, 'CrewDesignEfficiency') >= 1)) {
+      deploymentLine += `CDE ${grouped((1 - col(shipClass, 'CrewDesignEfficiency')) * 100)}%    `
     }
 
     if (morale && !swarm) {
@@ -766,7 +819,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     control = 1
   }
 
-  let command = `Control Rating ${control}   `
+  let command = `Control Rating ${whole(control)}   `
 
   if (bridge) {
     command += 'BRG   '
@@ -787,13 +840,16 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     }
   })
 
-  if (number(shipClass.SeniorCO) === 1) {
+  const senior = col(shipClass, 'SeniorCO')
+
+  if (senior === 1) {
     grade += 1
   }
 
-  const rank = ranks[grade - 1]
+  // The grade rests on the size, the PPV and the senior commander flag: an unknown one leaves the rank unknown.
+  const rank = [size, protection, senior].some(Number.isNaN) ? undefined : ranks[grade - 1]
 
-  if (rank === undefined && !swarm) {
+  if (rank === undefined && !swarm && ![size, protection, senior].some(Number.isNaN)) {
     missing.add(`the naval rank of grade ${grade}`)
   }
 
@@ -802,11 +858,11 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   // The capacities line.
   let capacities = ''
 
-  if (parasites > 0) {
+  if (shows(parasites)) {
     capacities += `Hangar Deck Capacity ${grouped(parasites * TONS_PER_HS)} tons     `
   }
 
-  if (troops > 0) {
+  if (shows(troops)) {
     capacities += `Troop Capacity ${grouped(troops)} tons     `
   }
 
@@ -818,16 +874,16 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     capacities += 'Boarding Capable    '
   }
 
-  if (magazine > 0 || decoys > 0) {
+  if (shows(magazine) || shows(decoys)) {
     capacities += `Magazine ${grouped(magazine, 2)} / ${grouped(decoys, 2)}    `
   }
 
-  if (cargo > 0) {
+  if (shows(cargo)) {
     capacities += `Cargo ${grouped(cargo)}    `
   }
 
-  if (colonists > 0) {
-    const berthsOf = parts.filter((part) => part.ComponentTypeID === TYPE.colonists && number(part.SpecialFunction) === STANDARD_BERTHS).reduce((sum, part) => sum + total(part), 0)
+  if (shows(colonists)) {
+    const berthsOf = parts.filter((part) => part.ComponentTypeID === TYPE.colonists && flag(part.SpecialFunction) === STANDARD_BERTHS).reduce((sum, part) => sum + total(part), 0)
 
     if (berthsOf === 0) {
       capacities += `Cryogenic Berths ${grouped(colonists)}    `
@@ -838,12 +894,12 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     }
   }
 
-  if (passengers > 0) {
-    capacities += `Passengers ${passengers}    `
+  if (shows(passengers)) {
+    capacities += `Passengers ${whole(passengers)}    `
   }
 
-  if (shuttles > 0) {
-    capacities += `Cargo Shuttle Multiplier ${grouped(shuttles * number(race.CargoShuttleLoadModifier), 2)}    `
+  if (shows(shuttles)) {
+    capacities += `Cargo Shuttle Multiplier ${grouped(shuttles * col(race, 'CargoShuttleLoadModifier'), 2)}    `
   }
 
   if (tractor) {
@@ -855,10 +911,10 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   }
 
   // The head: name, size, crew, cost and signatures; then speed, armour, shields and damage control.
-  const prototype = parts.some((part) => number(part.Prototype) !== 0) ? ' (P)' : ''
+  const prototype = parts.some((part) => flag(part.Prototype) !== 0) ? ' (P)' : ''
   const hull = shipClass.HullDescription === null || shipClass.HullDescription === undefined ? null : shipClass
   const tons = grouped(Math.ceil(size * TONS_PER_HS - 1e-9))
-  const crew = bio ? 0 : number(shipClass.Crew)
+  const crew = bio ? 0 : col(shipClass, 'Crew')
   const em = grouped(shieldStrength * SHIELD_EM)
 
   if (hull === null) {
@@ -866,12 +922,12 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   }
 
   const title = narrow ? `${hull === null ? UNKNOWN : hull.HullAbbr} ${shipClass.ClassName}${prototype}` : `${shipClass.ClassName} class ${hull === null ? UNKNOWN : hull.HullDescription}${prototype}`
-  let text = narrow ? `${title}     ${tons} tons      ${grouped(crew)} CR     ${grouped(number(shipClass.Cost))} BP     SIG ${grouped(crossSection)} / ${grouped(thermal.value)} / ${em}${NL}` : `${title}      ${tons} tons       ${grouped(crew)} Crew       ${grouped(number(shipClass.Cost), 1)} BP       TCS ${grouped(crossSection)}    TH ${grouped(thermal.value)}    EM ${em}${NL}`
+  let text = narrow ? `${title}     ${tons} tons      ${grouped(crew)} CR     ${grouped(col(shipClass, 'Cost'))} BP     SIG ${grouped(crossSection)} / ${grouped(thermal.value)} / ${em}${NL}` : `${title}      ${tons} tons       ${grouped(crew)} Crew       ${grouped(col(shipClass, 'Cost'), 1)} BP       TCS ${grouped(crossSection)}    TH ${grouped(thermal.value)}    EM ${em}${NL}`
 
-  text += `${maxSpeed} km/s`
+  text += `${whole(maxSpeed)} km/s`
 
-  if (jumpRating > 0) {
-    text += `    JR ${jumpRating}-${jumpDistance}`
+  if (shows(jumpRating)) {
+    text += `    JR ${whole(jumpRating)}-${whole(jumpDistance)}`
   }
 
   if (commercialJump) {
@@ -879,21 +935,21 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   }
 
   const shield = parts.find((part) => part.ComponentTypeID === TYPE.shields)
-  const recharge = shield ? raw(number(shield.RechargeRate)) : '0'
+  const recharge = shield ? raw(col(shield, 'RechargeRate')) : '0'
   const instant = Math.min(Math.floor(damageControl * (200 / size) + 1e-9), 50)
-  const noArmour = number(shipClass.NoArmour) === 1
+  const noArmour = flag(shipClass.NoArmour) === 1
 
   if (elint > emSensor) {
     emSensor = elint
   }
 
   if (narrow) {
-    text += noArmour ? `      No Armour       SH ${shieldStrength}-${recharge}` : `      AR ${number(shipClass.ArmourThickness)}-${number(shipClass.ArmourWidth)}       SH ${shieldStrength}-${recharge}`
-    text += `      DCR ${damageControl}-${instant}      PPV ${grouped(protection)}`
+    text += noArmour ? `      No Armour       SH ${whole(shieldStrength)}-${recharge}` : `      AR ${whole(col(shipClass, 'ArmourThickness'))}-${whole(col(shipClass, 'ArmourWidth'))}       SH ${whole(shieldStrength)}-${recharge}`
+    text += `      DCR ${whole(damageControl)}-${whole(instant)}      PPV ${grouped(protection)}`
   } else {
-    text += noArmour ? `      No Armour       Shields ${shieldStrength}-${recharge}     ` : `      Armour ${number(shipClass.ArmourThickness)}-${number(shipClass.ArmourWidth)}       Shields ${shieldStrength}-${recharge}       `
-    text += `HTK ${htk}      Sensors ${passive}/${emSensor}/${gravSurvey}/${plain(geoSurvey)}`
-    text += `      DCR ${damageControl}-${instant}      PPV ${grouped(protection, 2)}`
+    text += noArmour ? `      No Armour       Shields ${whole(shieldStrength)}-${recharge}     ` : `      Armour ${whole(col(shipClass, 'ArmourThickness'))}-${whole(col(shipClass, 'ArmourWidth'))}       Shields ${whole(shieldStrength)}-${recharge}       `
+    text += `HTK ${whole(htk)}      Sensors ${whole(passive)}/${whole(emSensor)}/${whole(gravSurvey)}/${plain(geoSurvey)}`
+    text += `      DCR ${whole(damageControl)}-${whole(instant)}      PPV ${grouped(protection, 2)}`
   }
 
   text += NL
@@ -918,47 +974,47 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   text += `${deploymentLine}${NL}`
 
   // The lines of the special modules.
-  if (stabilisation > 0) {
-    text += `Jump Point Stabilisation: ${stabilisation} days${NL}`
+  if (shows(stabilisation)) {
+    text += `Jump Point Stabilisation: ${whole(stabilisation)} days${NL}`
   }
 
-  if (repairBays > 0) {
-    text += `Repair Capacity: ${repairBays} tons${NL}`
+  if (shows(repairBays)) {
+    text += `Repair Capacity: ${whole(repairBays)} tons${NL}`
   }
 
   if (recreation) {
     text += `Recreational Facilities${NL}`
   }
 
-  if (harvesters > 0) {
-    text += `Fuel Harvester: ${harvesters} modules producing ${grouped(number(race.FuelProduction) * harvesters)} litres per annum${NL}`
+  if (shows(harvesters)) {
+    text += `Fuel Harvester: ${whole(harvesters)} modules producing ${grouped(col(race, 'FuelProduction') * harvesters)} litres per annum${NL}`
   }
 
-  if (terraformers > 0) {
-    text += `Terraformer: ${terraformers} modules producing ${grouped(number(race.TerraformingRate) * terraformers, 4)} atm per annum${NL}`
+  if (shows(terraformers)) {
+    text += `Terraformer: ${whole(terraformers)} modules producing ${grouped(col(race, 'TerraformingRate') * terraformers, 4)} atm per annum${NL}`
   }
 
-  if (miners > 0) {
-    text += `Orbital Miner: ${miners} modules producing ${grouped(number(race.MineProduction) * miners)} tons per mineral per annum${NL}`
+  if (shows(miners)) {
+    text += `Orbital Miner: ${whole(miners)} modules producing ${grouped(col(race, 'MineProduction') * miners)} tons per mineral per annum${NL}`
   }
 
-  if (ordnanceModules > 0) {
-    text += `Ordnance Production: ${ordnanceModules} modules producing ${grouped(number(race.OrdnanceProduction) * ordnanceModules)} build points per annum${NL}`
+  if (shows(ordnanceModules)) {
+    text += `Ordnance Production: ${whole(ordnanceModules)} modules producing ${grouped(col(race, 'OrdnanceProduction') * ordnanceModules)} build points per annum${NL}`
   }
 
-  if (maintenanceModules > 0) {
-    text += `Maintenance Modules: ${maintenanceModules} module(s) capable of supporting ships of ${grouped(number(race.MaintenanceCapacity) * maintenanceModules)} tons${NL}`
+  if (shows(maintenanceModules)) {
+    text += `Maintenance Modules: ${whole(maintenanceModules)} module(s) capable of supporting ships of ${grouped(col(race, 'MaintenanceCapacity') * maintenanceModules)} tons${NL}`
   }
 
-  if (salvagers > 0) {
-    text += `Salvager: ${salvagers} module(s) capable of salvaging ${salvageRate} tons per day${NL}`
+  if (shows(salvagers)) {
+    text += `Salvager: ${whole(salvagers)} module(s) capable of salvaging ${whole(salvageRate)} tons per day${NL}`
   }
 
   if (hub > 0) {
     text += `Ordnance Transfer Hub - Capable of transferring ordnance to multiple ships simultaneously${NL}`
   }
 
-  if (bioEnergy > 0) {
+  if (shows(bioEnergy)) {
     text += `Bio-Energy Capacity ${grouped(bioEnergy)} Bio-Joules${NL}`
   }
 
@@ -972,15 +1028,15 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   text += f.jump
   text += f.engine
 
-  if (fuel > 0) {
-    if (!(enginePower > 0)) {
+  if (shows(fuel)) {
+    if (!(enginePower > 0) && !Number.isNaN(enginePower)) {
       text += `Fuel Capacity ${grouped(fuel)} Litres    Range N/A${NL}`
     } else {
       const hours = fuel / (enginePower * fuelEfficiency)
       const reach = hours * (maxSpeed * 3600) / 1000000000
       const days = Math.trunc(hours / 24 + 1e-12)
 
-      text += days >= 3 ? `Fuel Capacity ${grouped(fuel)} Litres    Range ${grouped(reach, 1)} billion km (${days} days at full power)${NL}` : `Fuel Capacity ${grouped(fuel)} Litres    Range ${grouped(reach, 2)} billion km (${Math.trunc(hours + 1e-12)} hours at full power)${NL}`
+      text += days >= 3 ? `Fuel Capacity ${grouped(fuel)} Litres    Range ${grouped(reach, 1)} billion km (${days} days at full power)${NL}` : `Fuel Capacity ${grouped(fuel)} Litres    Range ${grouped(reach, 2)} billion km (${whole(Math.trunc(hours + 1e-12))} hours at full power)${NL}`
     }
   }
 
@@ -988,8 +1044,8 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     refuelling = 0
   }
 
-  if (refuelling > 1000) {
-    text += `Refuelling Capability: ${grouped(refuelling)} litres per hour${fuel > 0 ? `     Complete Refuel ${grouped(Math.trunc(fuel / refuelling), 1)} hours` : ''}${NL}`
+  if (Number.isNaN(refuelling) || refuelling > 1000) {
+    text += `Refuelling Capability: ${grouped(refuelling)} litres per hour${shows(fuel) ? `     Complete Refuel ${grouped(Math.trunc(fuel / refuelling), 1)} hours` : ''}${NL}`
   }
 
   text += f.shields
@@ -1008,8 +1064,8 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   text += f.missileControls
   text += f.ordnance
 
-  if (transferRate > 10) {
-    text += `Ordnance Transfer Rate: ${grouped(transferRate)} MSP per hour${magazine > 0 ? `     Complete Transfer ${grouped(magazine / transferRate, 1)} hours` : ''}${NL}`
+  if (Number.isNaN(transferRate) || transferRate > 10) {
+    text += `Ordnance Transfer Rate: ${grouped(transferRate)} MSP per hour${shows(magazine) ? `     Complete Transfer ${grouped(magazine / transferRate, 1)} hours` : ''}${NL}`
   }
 
   if (f.ordnance !== '' || f.launchers !== '' || f.missileControls !== '') {
@@ -1022,7 +1078,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
   text += f.survey
   text += f.elint
 
-  if (sensorReduction.value < 1) {
+  if (Number.isNaN(sensorReduction.value) || sensorReduction.value < 1) {
     text += `Cloaking Device: Class cross-section reduced to ${plain(times(sensorReduction, decimal(100)))}% of normal${NL}`
   }
 
@@ -1030,7 +1086,7 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
     text += NL
   }
 
-  const jamming = `${jammers.sensor > 0 ? `Sensor ${jammers.sensor}    ` : ''}${jammers.fireControl > 0 ? `Fire Control ${jammers.fireControl}    ` : ''}${jammers.missile > 0 ? `Missile ${jammers.missile}    ` : ''}`
+  const jamming = `${shows(jammers.sensor) ? `Sensor ${whole(jammers.sensor)}    ` : ''}${shows(jammers.fireControl) ? `Fire Control ${whole(jammers.fireControl)}    ` : ''}${shows(jammers.missile) ? `Missile ${whole(jammers.missile)}    ` : ''}`
 
   if (jamming !== '') {
     text += `Electronic Warfare Jammers:   ${jamming}${NL}`
@@ -1059,16 +1115,29 @@ export const classSummaryText = (inputs, { narrow = false } = {}) => {
       }
     }
 
-    const role = MAIN_FUNCTIONS[number(shipClass.MainFunction)]
+    const role = MAIN_FUNCTIONS[col(shipClass, 'MainFunction')]
 
-    if (role === undefined) {
+    if (role === undefined && Number.isFinite(col(shipClass, 'MainFunction'))) {
       missing.add('the name of the main function')
     }
 
     text += `${NL}${classed}This design is classed as a ${role === undefined ? UNKNOWN : role} for auto-assignment purposes${NL}`
   }
 
-  return { text, unknown: [...missing] }
+  return text
+}
+
+// The class summary text of `inputs` (what `loadClassSummaryInputs` reads) in the wide form, or the narrow form when `narrow`. Returns { text, unknown }: `unknown` names what the text shows as unknown because the save lacks it (an empty cell, a missing row).
+export const classSummaryText = (inputs, { narrow = false } = {}) => {
+  const missing = new Set()
+
+  gaps = missing
+
+  try {
+    return { text: summaryOf(inputs, narrow, missing), unknown: [...missing] }
+  } finally {
+    gaps = null
+  }
 }
 
 // ---------- the reads ----------
@@ -1079,13 +1148,13 @@ const COMPONENT_COLUMNS = ['Name', 'ComponentTypeID', 'ComponentValue', 'Size', 
 
 // The range of each missile of the game including its later stages, as the game works it out when it loads: missiles in the order of their ID, each adding the range its next stage has at that point.
 const totalRanges = (missiles) => {
-  const byId = new Map(missiles.map((missile) => [missile.MissileID, { ...missile, total: number(missile.MaxRange) }]))
+  const byId = new Map(missiles.map((missile) => [missile.MissileID, { ...missile, total: col(missile, 'MaxRange') }]))
 
   byId.forEach((missile) => {
     const next = byId.get(missile.SecondStageID)
 
-    if (number(missile.SecondStageID) > 0 && next) {
-      missile.total = number(missile.MaxRange) + next.total
+    if (flag(missile.SecondStageID) > 0 && next) {
+      missile.total = col(missile, 'MaxRange') + next.total
     }
   })
 
@@ -1117,7 +1186,7 @@ export const loadClassSummaryInputs = async (database, GameID, RaceID, ShipClass
     ordnance: templates.map((template) => ({ ...template, TotalRange: ranges.has(template.MissileID) ? ranges.get(template.MissileID).total : null })),
     smallCraft: craft,
     groundForces: ground,
-    race: races[0] || {},
+    race: races[0] || null,
     ranks: ranks.map((rank) => rank.RankName),
     fireControlSpeed: speeds.length ? int(speeds[0].AdditionalInfo) : null,
   }

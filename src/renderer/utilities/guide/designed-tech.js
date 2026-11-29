@@ -71,8 +71,8 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
       },
       {
         title: 'Class summary text',
-        body: 'The text the game\'s class design window shows for the class, rebuilt from the save. [[ui:Narrow]] switches to the game\'s narrow text form; [[ui:Copy]] puts the text as shown on the clipboard.',
-        detail: 'Size, cost, crew and armour are the stored figures of the class: a class designed under older crew quarters or armour technology shows them as stored, where the game would recalculate them. Show Bands figures are not part of the text.',
+        body: 'A class design summary in the game\'s text format, rebuilt from the save by the game\'s rules; it is not text the game wrote. [[ui:Narrow]] switches to the narrow text form; [[ui:Copy]] puts the text as shown on the clipboard.',
+        detail: 'The text relies on the class\'s stored Size, Cost, Crew, armour thickness and width, BaseFailureChance, MaintSupplies, PlannedDeployment, CrewDesignEfficiency, SeniorCO and MainFunction, and on the figures they feed: the tons, TCS and speed, the MSP, AFR and IFR, the maintenance life and the 1YR and 5YR repair costs, the deployment and CDE line, the rank of the commander and the classed-as lines. The game recalculates the hull of a class when its class design opens, so a class designed under older crew quarters or armour technology can read differently there. An empty cell reads unknown, never 0. Show Bands figures are not part of the text.',
         anchor: 'designed-tech.class.summary',
       },
       {

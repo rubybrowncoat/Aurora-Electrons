@@ -1,7 +1,7 @@
 <template>
   <div class="class-summary" data-class-summary>
     <div class="class-summary__head">
-      <span class="subtitle-2">Class summary</span>
+      <span class="subtitle-2">Class summary<provenance-mark :rule="rule" /></span>
       <span class="class-summary__tools">
         <v-switch v-model="narrow" label="Narrow" aria-label="Narrow text form" dense hide-details class="mt-0 pt-0" data-class-summary-narrow />
         <v-btn small outlined :disabled="!summary" aria-label="Copy the class summary text" data-class-summary-copy @click="copy"><v-icon small left>mdi-content-copy</v-icon>Copy</v-btn>
@@ -11,7 +11,8 @@
     <div v-else-if="error" class="body-2 error--text mt-2" data-class-summary-error>The class could not be read ({{ error }}).</div>
     <template v-else-if="summary">
       <pre class="class-summary__text" data-class-summary-text>{{ summary.text }}</pre>
-      <div v-if="summary.unknown.length" class="caption text--secondary mt-1" data-guide-notice data-class-summary-unknown>Shown as unknown, missing from the save: {{ summary.unknown.join('; ') }}.</div>
+      <div class="caption text--secondary mt-1" data-class-summary-caveat>Stored figures; a class designed under older technology may differ from the game's own summary.</div>
+      <div v-if="summary.unknown.length" class="caption text--secondary mt-1" data-class-summary-unknown>Shown as unknown, missing from the save: {{ summary.unknown.join('; ') }}.</div>
     </template>
     <div v-else-if="inputs === null" class="body-2 text--secondary mt-2">The class is not one of the race's.</div>
     <div v-if="message" class="caption text--secondary mt-1" data-class-summary-message>{{ message }}</div>
@@ -21,16 +22,19 @@
 <script>
 import { mapGetters } from 'vuex'
 
-import { classSummaryText, loadClassSummaryInputs } from '../../utilities/class-summary'
+import ProvenanceMark from '../page/ProvenanceMark.vue'
+import { SUMMARY_RULE, classSummaryText, loadClassSummaryInputs } from '../../utilities/class-summary'
 
 export default {
   name: 'ClassSummary',
+  components: { ProvenanceMark },
   props: {
     classId: { type: Number, required: true },
   },
   data() {
     return {
       narrow: false,
+      rule: SUMMARY_RULE,
       inputs: undefined,
       loading: false,
       error: '',

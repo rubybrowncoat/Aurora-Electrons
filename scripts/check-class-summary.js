@@ -10,7 +10,8 @@
   - wide-ordnance, narrow-ordnance: Pakistan (survey ship with a launcher, a missile fire control and an ordnance template) of the fetterkrolle save;
   - wide-carrier: Icarus (light carrier with a strike group and shields) of the marchioness save.
   - narrow-identity: the first line of each narrow text starts with the hull abbreviation and the class name the save stores (read by SQL here).
-  - format-grouped, format-rounded, format-decimal: the game's number formats on worked cases (a midpoint of a grouped figure away from zero, of `Math.Round` to the even neighbour, a product written with the decimals of both factors).
+  - format-grouped, format-rounded, format-decimal: the game's number formats on worked cases (a midpoint of a grouped figure away from zero, a figure the game rounds itself half to even, a product written with the decimals of both factors).
+  - null-cost-unknown, null-function-unknown, null-count-unknown, missing-race-unknown: an empty Cost, MainFunction or component count of Arethusa-B, and a missing race row under Iraq, are written unknown where they print (and in every figure worked from them), never 0 or None, and are named in the summary's unknown list; every other line stays the hand-worked one.
   In a browser over a copy of the fetterkrolle save, the class Iraq picked in the class view:
   - page-wide-shown: the panel shows the wide text worked out above;
   - copy-wide: Copy puts exactly the shown text on the system clipboard, read back;
@@ -38,7 +39,7 @@ const SAVES = {
   fetterkrolle: { file: 'saves/AuroraDB-320-fetterkrolle-4-branch2.db', gameId: 161, raceId: 909, game: 'UEF', race: 'UEF' },
   thexruler: { file: 'saves/AuroraDB-330-thexruler-terraforming.db', gameId: 161, raceId: 909 },
 }
-const SENTINEL = 'sentinel text of the check'
+const SENTINEL = `sentinel text of the class summary check ${process.pid}`
 
 // A text as lines, each ended by the line feed the summary writes.
 const lines = (...rows) => rows.map((row) => `${row}\n`).join('')
@@ -315,13 +316,23 @@ const all = (raw, sql, parameters = {}) => new Promise((resolve, reject) => raw.
 const databaseOf = (raw) => ({ query: async (sql, options = {}) => [await all(raw, sql, Object.fromEntries(Object.entries(options.replacements || {}).filter(([name]) => sql.includes(`:${name}`)).map(([name, value]) => [`:${name}`, value])))] })
 
 // The text the module builds for a specimen, read through the module's own loader over the save.
-const built = async (ctx, specimen, narrow) => {
+const built = async (ctx, specimen, narrow, change = (inputs) => inputs) => {
   const save = SAVES[specimen.save]
   const database = databaseOf(ctx.handles[specimen.save])
   const inputs = await through('loadClassSummaryInputs', () => ctx.cs.loadClassSummaryInputs(database, save.gameId, save.raceId, specimen.classId))
 
-  return through('classSummaryText', () => ctx.cs.classSummaryText(inputs, { narrow }))
+  return through('classSummaryText', () => ctx.cs.classSummaryText(change(inputs), { narrow }))
 }
+
+// A hand-worked text with some of its lines (by index from 0) replaced by the hand-worked lines given.
+const withLines = (text, replaced) => text.split('\n').map((line, index) => (index in replaced ? replaced[index] : line)).join('\n')
+
+// The inputs with an empty cell planted: `table` 'shipClass' or a component ID.
+const emptied = (table, column) => (inputs) => (table === 'shipClass' ? { ...inputs, shipClass: { ...inputs.shipClass, [column]: null } } : { ...inputs, components: inputs.components.map((part) => (part.ComponentID === table ? { ...part, [column]: null } : part)) })
+
+const namesColumn = (unknown, column) => assert.ok(unknown.some((entry) => entry.includes(column)), `the unknown list names ${column}: ${JSON.stringify(unknown)}`)
+
+const LASER = 175494
 
 // The first line that differs, for a message a reader can act on.
 const firstDifference = (actual, expected) => {
@@ -351,6 +362,51 @@ const pureChecks = () => [
 
         assert.ok(first.startsWith(`${row.HullAbbr} ${row.ClassName} `), `${specimen.name}: ${JSON.stringify(first)}`)
       }
+    },
+  },
+  {
+    id: 'null-cost-unknown',
+    name: 'an empty Cost of the class is written unknown in the head, not 0',
+    run: async (ctx) => {
+      const result = await built(ctx, WARSHIP, false, emptied('shipClass', 'Cost'))
+
+      sameText(result.text, withLines(WARSHIP.wide, { 0: 'Arethusa-B class Patrol Ship      7,500 tons       246 Crew       unknown BP       TCS 150    TH 1,200    EM 0' }), 'wide')
+      namesColumn(result.unknown, 'Cost')
+    },
+  },
+  {
+    id: 'null-function-unknown',
+    name: 'an empty MainFunction of the class is written unknown in the classed-as line, not None',
+    run: async (ctx) => {
+      const result = await built(ctx, WARSHIP, false, emptied('shipClass', 'MainFunction'))
+      const lines = WARSHIP.wide.split('\n')
+
+      sameText(result.text, withLines(WARSHIP.wide, { [lines.length - 2]: 'This design is classed as a unknown for auto-assignment purposes' }), 'wide')
+      namesColumn(result.unknown, 'MainFunction')
+    },
+  },
+  {
+    id: 'null-count-unknown',
+    name: 'an empty count of the laser is written unknown in its line and in the HTK, PPV and rank it feeds',
+    run: async (ctx) => {
+      const result = await built(ctx, WARSHIP, false, emptied(LASER, 'NumComponent'))
+
+      sameText(result.text, withLines(WARSHIP.wide, {
+        1: '8000 km/s      Armour 1-34       Shields 0-0       HTK unknown      Sensors 5/0/0/0      DCR 11-14      PPV unknown',
+        3: 'unknown    Control Rating 1   BRG   ',
+        9: '15cm Laser NUV-10-6-180 (unknown)    Range 128,000km     TS 8,000 km/s     Power 6-3     ROF 10       ',
+      }), 'wide')
+      namesColumn(result.unknown, 'NumComponent')
+    },
+  },
+  {
+    id: 'missing-race-unknown',
+    name: 'a missing race row leaves the race-rate figure unknown, not 0',
+    run: async (ctx) => {
+      const result = await built(ctx, COMMERCIAL, false, (inputs) => ({ ...inputs, race: null }))
+
+      sameText(result.text, withLines(COMMERCIAL.wide, { 3: 'Cargo 25,000    Cargo Shuttle Multiplier unknown    ' }), 'wide')
+      namesColumn(result.unknown, 'race')
     },
   },
   {
@@ -485,6 +541,7 @@ const FAULTS = [
   { name: 'maintenance life a year long', file: MODULE, from: 'return { life: (year - 1) + (supplies - spent) / repair, average }', to: 'return { life: year + (supplies - spent) / repair, average }', fails: ['wide-warship', 'wide-survey'] },
   { name: 'weapon tracking speed of the tech alone', file: MODULE, from: '} else if (maxSpeed > trackingSpeed) {', to: '} else if (maxSpeed > trackingSpeed * 1e9) {', fails: ['wide-warship', 'narrow-warship'] },
   { name: 'missile range in thousands of km', file: MODULE, from: 'grouped(missile.TotalRange / 1000000, 1)', to: 'grouped(missile.TotalRange / 1000, 1)', fails: ['wide-ordnance', 'narrow-ordnance'] },
+  { name: 'an empty cell read as 0', file: MODULE, from: '    return NaN\n  }\n\n  return Number(value)', to: '    return 0\n  }\n\n  return Number(value)', fails: ['null-cost-unknown', 'null-count-unknown', 'missing-race-unknown'] },
   { name: 'copy of the wide text whatever is shown', file: PANEL, from: 'await navigator.clipboard.writeText(this.summary.text)', to: 'await navigator.clipboard.writeText(classSummaryText(this.inputs).text)', fails: ['copy-narrow'] },
   { name: 'Narrow switch ignored', file: PANEL, from: 'classSummaryText(this.inputs, { narrow: this.narrow })', to: 'classSummaryText(this.inputs, { narrow: false })', fails: ['page-narrow-shown'] },
 ]
