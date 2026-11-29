@@ -43,6 +43,7 @@ Steve owns the forum and pays for it, and he decides who posts there. This page 
 | 29 November, 17:11 | [The moderators reply](#record-reddit) that this page is harassment, and that the tool has been removed because of my conduct and because it writes to the database. |
 | 29 November, 17:31 | [I ask](#record-reddit) that a moderator who isn't involved review the removal, and where the tool stands. |
 | 29 November, 22:16 | [The moderators answer](#record-reddit) that the tool is banned from r/aurora until four conditions are met, one of which is removing this page. |
+| 29 November, around 22:35 | [I reply](#record-reddit) that the answer doesn't say whether the review happened or who wrote it, and that I have nothing further to add. |
 
 </details>
 
@@ -201,7 +202,9 @@ On the database, the answer says: “While it saved before, that wasn't noticed 
 
 The answer does not say who wrote it, or whether a moderator who isn't involved reviewed the removal. It does not point to any earlier warning. It ends by saying that further responses arguing against the rules, or against the developer's stance, will not be answered.
 
-The full post, all four messages and the subreddit's rules are in [the record](#record-reddit).
+I replied a few minutes later that I had asked for a review by a moderator who isn't involved, that the answer doesn't say whether that happened or who wrote it, and that I had nothing further to add.
+
+The full post, all five messages and the subreddit's rules are in [the record](#record-reddit).
 
 ## Aurora Electrons now
 
@@ -547,6 +550,14 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 > Ultimately, this is not a complex problem. If you want Electrons to be available on r/aurora, all you have to do is follow the r/aurora rules.
 >
 > Any further responses that continue to argue against the r/aurora rules, or argue that you are not breaking those rules, or argue against the stance of the developer will not be answered.
+
+**My second reply, 29 November 2026, around 22:35**
+
+> Noted.
+>
+> I asked that a moderator who isn't involved review this. Your answer doesn't say whether that happened, or who wrote it.
+>
+> Thank you again, I have nothing further to add.
 
 **The comments**
 
