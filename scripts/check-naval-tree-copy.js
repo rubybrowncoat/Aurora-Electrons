@@ -27,7 +27,7 @@ const { FIXTURE } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const MODULE = 'src/renderer/utilities/naval-tree-copy.js'
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
-const SENTINEL = 'sentinel text of the check'
+const SENTINEL = `sentinel text of the naval tree copy check ${process.pid}`
 const ODD_NAME = '  Odd  name — kept  '
 
 const run = (raw, sql) => new Promise((resolve, reject) => raw.run(sql, (error) => (error ? reject(error) : resolve())))
