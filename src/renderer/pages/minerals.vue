@@ -2135,8 +2135,10 @@ export default {
     max-width: 170px;
   }
 
+  // Centred on the 40 px input boxes, not on the fields with their hints below.
   .candidate-reset {
-    align-self: center;
+    align-self: flex-start;
+    margin-top: 6px;
   }
 
   .candidate-assumptions {
