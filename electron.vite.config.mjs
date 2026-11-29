@@ -4,6 +4,7 @@ import path from 'path'
 import { defineConfig } from 'electron-vite'
 
 import { RENDERER_DIR, rendererConfig } from './scripts/renderer-config.mjs'
+import { variantDefines } from './scripts/build-variant.mjs'
 
 const bridge = (name) => path.join(RENDERER_DIR, 'bridge', `${name}.js`)
 
@@ -13,6 +14,8 @@ const resolve = { preserveSymlinks: true }
 export default defineConfig({
   main: {
     resolve,
+    // The build variant, for the release Sentry reports (src/main/sentry.js).
+    define: variantDefines(),
     build: {
       // Only `bun run dev` loads it (src/main/boot.js), from node_modules; packages leave it out.
       externalizeDeps: { include: ['electron-devtools-installer'] },

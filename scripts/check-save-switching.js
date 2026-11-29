@@ -781,7 +781,7 @@ const defineSuite = (m, fixtures, base) => {
 
   // A real database on a copy of a save, with a managed transaction held open between its statements.
   const heldTransaction = async (root, { finish, afterRetire = false, write = false }) => {
-    const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+    const { resetDatabase, retireDatabase } = (write ? m.write : m)['renderer/utilities/database']
     const file = path.join(root, 'AuroraDB.db')
 
     fs.copyFileSync(a, file)
@@ -2038,7 +2038,7 @@ const defineSuite = (m, fixtures, base) => {
 
   test('the positions of the Galaxy Map are written through the database they began on: one retired mid-way stops the write, and nothing of it is kept', async () => {
     await scratch('aurora-positions-', async (root) => {
-      const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+      const { resetDatabase, retireDatabase } = m.write['renderer/utilities/database']
       const { isRetired } = m['renderer/utilities/retired']
       const file = path.join(root, 'AuroraDB.db')
 
@@ -2077,7 +2077,7 @@ const defineSuite = (m, fixtures, base) => {
       globalThis.__positionsDatabase = replacement
 
       try {
-        const saving = m['renderer/utilities/map-positions'].savePositions(database, { GameID: GAME, RaceID: RACE, ids, positions }).then(() => null, (error) => error)
+        const saving = m.write['renderer/utilities/map-positions'].savePositions(database, { GameID: GAME, RaceID: RACE, ids, positions }).then(() => null, (error) => error)
 
         await second
 
@@ -2340,7 +2340,10 @@ const runSuite = async (modules, fixtures, only = null, base = repo, positions =
 // The text of each file of the sources, read once for all the loads of the process: the folder does not change while the checks run, and a mutation's own text is given as `sources`.
 const texts = new Map()
 
-const loadModules = (sources = {}) => loadUtilities(MODULES, { stubs: STUBS, directory: src, sources, texts })
+// The default build opens the save read-only (utilities/database.js), so the cases that write (a held transaction's write, the Galaxy Map's positions) run on the modules of the build that writes Save positions (`bun run build:db-write`): the same sources, a mutation's included, with the switch of utilities/features.js off, as `m.write`.
+const writeBuild = (sources) => ({ ...sources, 'renderer/utilities/features': (sources['renderer/utilities/features'] ?? fs.readFileSync(path.join(src, 'renderer', 'utilities', 'features.js'), 'utf8')).replace(/^ {2}positionsAsSqlFile: [^,\n]+,$/m, '  positionsAsSqlFile: false,') })
+
+const loadModules = async (sources = {}) => ({ ...(await loadUtilities(MODULES, { stubs: STUBS, directory: src, sources, texts })), write: await loadUtilities(MODULES, { stubs: STUBS, directory: src, sources: writeBuild(sources), texts }) })
 
 // What a mutation of a script of the dev server is run against: the two files of it that a case reads from `base`, copied so that the mutation breaks the copy.
 const copyWeb = (copy) => {

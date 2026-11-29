@@ -8,6 +8,7 @@
               <span class="d-flex align-center flex-wrap">
                 <span>Aurora Electrons</span>
                 <v-chip small class="ml-3">v{{ version }}</v-chip>
+                <v-chip v-if="writesSave" small outlined color="warning" class="ml-2" data-positions-write>Writes Save positions to the save</v-chip>
                 <v-chip small outlined class="ml-2" data-aurora-line>For Aurora {{ auroraLine }} saves</v-chip>
               </span>
               <span class="caption text--secondary">Looking Inwards</span>
@@ -228,6 +229,8 @@ export default {
     return {
       guideTopics: ABOUT_TOPICS,
       version,
+      // The build writes Save positions to the save (`bun run build:db-write`, utilities/features.js): marked beside the version.
+      writesSave: !FEATURES.positionsAsSqlFile,
       auroraLine: READ_SAVES,
       forumsNoteUrl: FORUMS_NOTE_URL,
       repoUrl: REPO_URL,

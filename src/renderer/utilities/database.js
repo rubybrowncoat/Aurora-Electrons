@@ -2,6 +2,7 @@ import { Model, Sequelize } from 'sequelize'
 // import sqlite3 from 'sqlite3'
 
 import { gameTime } from './aurora'
+import { FEATURES } from './features'
 import { DatabaseRetired, isRetired } from './retired'
 
 // A statement that outlives this has stopped being a read and become a stall: every page waits behind it.
@@ -10,8 +11,10 @@ const QUERY_TIMEOUT_MS = 60000
 // How long retiring a database waits for the statement running on it to settle before closing it anyway.
 const RETIRE_SETTLE_MS = 5000
 
-// SQLite's open flag for read and write without create (sqlite3's OPEN_READWRITE). Sequelize's default adds OPEN_CREATE, which turned a missing save path (a save deleted or moved while the app watched it) into a new empty file there. Writes stay possible for the Galaxy Map's Save Positions.
-const OPEN_EXISTING = 0x2
+// SQLite's open flags (sqlite3's OPEN_READONLY and OPEN_READWRITE), never with OPEN_CREATE: Sequelize's default adds it, which turned a missing save path (a save deleted or moved while the app watched it) into a new empty file there. The save is opened read-only unless Save positions writes to it (`positionsAsSqlFile` off: the from-source `build:db-write`, or a development build's `?features=-positionsAsSqlFile`), so the default app cannot change the save at all.
+const OPEN_READONLY = 0x1
+const OPEN_READWRITE = 0x2
+export const SAVE_OPEN_MODE = FEATURES.positionsAsSqlFile ? OPEN_READONLY : OPEN_READWRITE
 
 const guards = new WeakMap()
 
@@ -227,7 +230,7 @@ export const resetDatabase = (storagePath) => {
     // dialectModule: sqlite3,
 
     storage: storagePath,
-    dialectOptions: { mode: OPEN_EXISTING },
+    dialectOptions: { mode: SAVE_OPEN_MODE },
   })
 
   guardQueries(sequelize)

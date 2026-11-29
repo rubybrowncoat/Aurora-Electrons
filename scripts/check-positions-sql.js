@@ -38,6 +38,8 @@ const FILES = {
   'utilities/label-ref': path.join(renderer, 'utilities', 'label-ref.js'),
   'build-variant': path.join(root, 'scripts', 'build-variant.mjs'),
   'components/help/UiProse': path.join(renderer, 'components', 'help', 'UiProse.vue'),
+  'utilities/database': path.join(renderer, 'utilities', 'database.js'),
+  'builder-config': path.join(root, 'builder.config.js'),
 }
 
 const GAME = FIXTURE.gameId
@@ -198,6 +200,9 @@ const MODULES = {
   'utilities/appearance-font': 'export const fontRoles = () => ({})\nexport const whenFontsReady = () => Promise.resolve()',
   'components/charts/theme': 'export const chartTheme = () => ({}); export const mapFont = () => ({}); export const markerPoints = () => null; export const seriesIdentity = () => null; export const withAlpha = (color) => color',
 }
+
+// The app's database module with the real Sequelize and sqlite3, as the app opens a save.
+const DATABASE_STUBS = { ...STUBS, sequelize: `import { createRequire } from 'module'; const sequelize = createRequire(${JSON.stringify(`${root}/`)})('sequelize'); export const Model = sequelize.Model; export const Sequelize = sequelize.Sequelize; export default sequelize` }
 
 // The switch's text with its default forced `on` or off, for the checks of the page in either state.
 const switched = (text, on) => {
@@ -402,6 +407,50 @@ const CHECKS = [
     assert.equal((await switchIn(off, { DEV: true }, '?features=positionsAsSqlFile')).positionsAsSqlFile, true, 'turned on by the query')
     assert.equal((await switchIn(off, { DEV: false }, '?features=positionsAsSqlFile')).positionsAsSqlFile, false, 'switched off, in a production build')
   }],
+  ['the save opens read-only in the default build: a write to it fails as read-only and a missing path is not created; with the switch off it opens read-write, still without creating a file', async (ctx) => {
+    const sqlite3 = sqlite()
+    const missing = path.join(path.dirname(ctx.saves.base), 'missing.db')
+    const attempt = async (on) => {
+      const { database } = await loadUtilities(['database'], { stubs: DATABASE_STUBS, sources: { database: ctx.texts['utilities/database'], features: switched(ctx.texts['utilities/features'], on) } })
+      const file = ctx.saves.copy()
+      const opened = through('the utility resetDatabase', () => database.resetDatabase(file), { read: false })
+      const write = await opened.query('update FCT_Game set GameName = GameName').then(() => 'written', (error) => [error.original, error.parent, error].map((source) => source && source.code).find(Boolean))
+      const absent = through('the utility resetDatabase', () => database.resetDatabase(missing), { read: false })
+      const read = await absent.query('select 1').then(() => 'read', (error) => [error.original, error.parent, error].map((source) => source && source.code).find(Boolean))
+
+      await opened.close()
+      await absent.close().catch(() => {})
+
+      return { mode: database.SAVE_OPEN_MODE, write, read, created: fs.existsSync(missing) }
+    }
+    const fileMode = await attempt(true)
+    const writeMode = await attempt(false)
+
+    assert.deepEqual(fileMode, { mode: sqlite3.OPEN_READONLY, write: 'SQLITE_READONLY', read: 'SQLITE_CANTOPEN', created: false }, 'the default build')
+    assert.deepEqual(writeMode, { mode: sqlite3.OPEN_READWRITE, write: 'written', read: 'SQLITE_CANTOPEN', created: false }, 'the db-write build')
+  }],
+  ['the db-write build is named for it: its artifact is the default\'s with -db-write after the version', async (ctx) => {
+    const nameOf = (env) => {
+      const kept = process.env.AE_POSITIONS_WRITE
+      const module = { exports: {} }
+
+      process.env.AE_POSITIONS_WRITE = env
+
+      try {
+        new Function('require', 'module', 'exports', ctx.texts['builder-config'])(requireHere, module, module.exports) // eslint-disable-line no-new-func
+      } finally {
+        if (kept === undefined) delete process.env.AE_POSITIONS_WRITE
+        else process.env.AE_POSITIONS_WRITE = kept
+      }
+
+      return module.exports.artifactName
+    }
+    const normal = nameOf('0')
+    const write = nameOf('1')
+
+    assert.equal(normal.includes('db-write'), false, `the default build is named ${normal}`)
+    assert.equal(write, normal.replace('.${ext}', '-db-write.${ext}'), 'the db-write build') // eslint-disable-line no-template-curly-in-string
+  }],
   ['prose links: a [[link:https://…|words]] in authored prose is drawn as an external link that opens in the system browser, only for https, and plain text keeps its words without markup', async (ctx) => {
     const sources = { 'utilities/label-ref': ctx.texts['utilities/label-ref'], 'components/help/UiProse': ctx.texts['components/help/UiProse'] }
     const m = await loadModules(['utilities/label-ref', 'components/help/UiProse', 'components/ExternalLink'], { stubs: STUBS, sources, namedComponents: true })
@@ -446,6 +495,9 @@ const MUTATIONS = [
   ['the app ignores the build\'s define', 'utilities/features', '__AE_POSITIONS_WRITE__ === true', 'false', ['the switch']],
   ['a link is drawn as its words only', 'components/help/UiProse', 'h(ExternalLink, { props: { href: run.href } }, run.text)', 'run.text', ['prose links']],
   ['plain text keeps the link markup', 'utilities/label-ref', ": part.text)).join('')", ": `[[link:${part.href}|${part.text}]]`)).join('')", ['prose links']],
+  ['the default build opens the save read-write', 'utilities/database', 'FEATURES.positionsAsSqlFile ? OPEN_READONLY : OPEN_READWRITE', 'OPEN_READWRITE', ['the save opens read-only']],
+  ['the save is opened with SQLite\'s create flag', 'utilities/database', 'dialectOptions: { mode: SAVE_OPEN_MODE }', 'dialectOptions: { mode: SAVE_OPEN_MODE | 0x4 }', ['the save opens read-only']],
+  ['the db-write build has the default\'s name', 'builder-config', "process.env.AE_POSITIONS_WRITE === '1' ? '-db-write' : ''", "''", ['the db-write build is named']],
 ]
 
 const contextOf = async (texts, saves) => ({ texts, saves, positions: (await loadUtilities(['map-positions'], { sources: { 'map-positions': texts['utilities/map-positions'] } }))['map-positions'] })
