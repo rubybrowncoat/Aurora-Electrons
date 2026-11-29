@@ -71,12 +71,12 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
   {
     id: 'lagrange.buoys',
     title: 'Buoys in other races\' territory',
-    subtitle: 'List the race\'s buoys in systems another race controls and when that race fires on them.',
+    subtitle: 'List the race\'s buoys in systems another race controls with the stance toward each controlling race; whether that race fires on them is not in the save.',
     cards: [
       {
-        title: 'Stance and fire',
+        title: 'Stance',
         body: 'Each row is one of the race\'s buoys in a system another race controls, under the race\'s own name for that race. [[ui:Stance]] is the race\'s own recorded stance toward the controlling race, Unknown where it has no record. Whether that race fires on a buoy is not in the race\'s save, so no row carries a verdict. [[ui:Presence]] is the salvos\' share of territorial presence, with a floor of 1,000 t that applies to any positive total.',
-        detail: 'The controlling race fires on a buoy when it regards the race as neutral, values the system at Medium or higher and has a hostile contact there at that moment; it treats the buoy as an enemy\'s when it regards the race as hostile, and Allied or Friendly races do not fire. The same race counts the salvos as presence that costs the race standing, in a system it values at Medium or higher, unless it is allied with the race or friendly in a system valued below High, or the relationship is fixed; a colony of the race in the system can also exempt it. What that race thinks of the race and how it values the system are its own and not in the race\'s save, so the outcome is not known from here and every row reads Conditional. Treaties are not read.',
+        detail: 'The controlling race fires on a buoy when it regards the race as neutral, values the system at Medium or higher and has a hostile contact there at that moment; it treats the buoy as an enemy\'s when it regards the race as hostile, and Allied or Friendly races do not fire. The same race counts the salvos as presence that costs the race standing, in a system it values at Medium or higher, unless it is allied with the race or friendly in a system valued below High, or the relationship is fixed; a colony of the race in the system can also exempt it. What that race thinks of the race and how it values the system are its own and not in the race\'s save, so the outcome is not known from here and no row carries a verdict. Treaties are not read.',
         anchor: 'lagrange.buoys.table',
       },
     ],
@@ -112,6 +112,6 @@ export const LAGRANGE_ANCHORS = freezeContent({
   'lagrange.ships.table': { component: 'pages/lagrange.vue', reason: 'Shown when ships with jump point stabilisation modules are known and confirmed.' },
   'lagrange.infrastructure.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has charted at least one jump point.' },
   'lagrange.buoys.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has a buoy in a system another race controls.' },
-  'lagrange.aether.table': { component: 'pages/lagrange.vue', reason: 'Shown when the save lists installations that monitor Aether gates.' },
+  'lagrange.aether.table': { component: 'pages/lagrange.vue', reason: 'Shown whenever the race knows any system.' },
   'lagrange.aether.techs': { component: 'pages/lagrange.vue', reason: 'Shown when the save lists the Aether Gate techs.' },
 })
