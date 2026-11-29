@@ -1,4 +1,9 @@
+const { version } = require('./package.json')
+
 const ICONS_DIR = 'build/icons/'
+
+// The executable's name carries the version with its label cut to the first letter (3.3.1-compliant gives aurora-electrons-3.3.1-c.exe); the version itself, the tag and the release name keep the whole label.
+const ARTIFACT_VERSION = version.replace(/-([a-z])[a-z0-9]*$/, '-$1')
 
 const windowsOS = {
   win: {
@@ -58,7 +63,7 @@ module.exports = {
   productName: 'Aurora Electrons',
   appId: 'net.nerdship.aurora.electrons',
   // eslint-disable-next-line no-template-curly-in-string
-  artifactName: 'aurora-electrons-${version}.${ext}',
+  artifactName: `aurora-electrons-${ARTIFACT_VERSION}.` + '${ext}',
   directories: {
     output: 'build',
   },
