@@ -299,15 +299,16 @@
               <v-btn small text :disabled="!chosenBranch" class="ml-2" aria-label="Download the chosen branch as Markdown" data-structure-branch-markdown @click="downloadBranch"><v-icon small left>mdi-download</v-icon>Branch</v-btn>
             </div>
             <div class="panel-body caption text--secondary" data-structure-summary>{{ structureSummary }}</div>
-            <v-data-table v-guide-anchor="'commanders.structure.table'" :headers="structureHeaders" :items="structureRows" item-key="key" :items-per-page.sync="structureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: structurePageSizes }" class="roster-table" data-structure-table>
+            <v-data-table v-guide-anchor="'commanders.structure.table'" :headers="structureHeaders" :items="structureRows" item-key="key" :item-class="structureRowClass" :items-per-page.sync="structureTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: structurePageSizes }" class="roster-table" data-structure-table @click:row="chooseStructureRow">
               <template #[`item.Name`]="{ item }">
-                <span :style="{ paddingLeft: `${Math.min(item.Depth, 12) * 16}px` }" :data-structure-name="item.key">{{ item.Name === null || item.Name === '' ? '—' : item.Name }}</span>
+                <span :style="{ paddingLeft: `${Math.min(item.Depth, 12) * 16}px` }" :tabindex="structureView === 'naval' ? 0 : -1" :data-structure-name="item.key" @focus="structureSelected = item.key" @keydown="copyStructureName">{{ item.Name === null || item.Name === '' ? '—' : item.Name }}</span>
               </template>
               <template #[`item.Holder`]="{ item }">
                 <span v-if="item.Holder" data-structure-holder>{{ item.Holder }}</span>
                 <span v-else class="text--secondary" data-structure-holder>—</span>
               </template>
             </v-data-table>
+            <div v-if="structureCopyNote" class="panel-body caption text--secondary" role="status" data-structure-copy>{{ structureCopyNote }}</div>
           </template>
           <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
@@ -339,6 +340,7 @@ import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyNotice, hie
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
+import { copyRequest, isCopyShortcut } from '../utilities/naval-tree-copy'
 import { describeResultsRuns, isAvailable, valueOrNull } from '../utilities/provenance'
 import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 
@@ -433,6 +435,8 @@ export default {
       focusCommanderId: null,
       focusColonyId: null,
       structureBranch: null,
+      structureSelected: null,
+      structureCopyNote: null,
     }
   },
   computed: {
@@ -1161,6 +1165,50 @@ export default {
     structureExport(format, branch = null) {
       return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch) : null
     },
+    // The class of a structure row: the selected row of the naval tree is marked.
+    structureRowClass(row) {
+      return this.structureView === 'naval' && row.key === this.structureSelected ? 'structure-selected' : ''
+    },
+    // A click on a row of the naval tree selects it and puts the focus on its name, where Ctrl-C is read.
+    chooseStructureRow(row) {
+      if (this.structureView !== 'naval') {
+        return
+      }
+
+      this.structureSelected = row.key
+      this.structureCopyNote = null
+
+      const name = [...this.$el.querySelectorAll('[data-structure-name]')].find((element) => element.getAttribute('data-structure-name') === row.key)
+
+      if (name) {
+        name.focus()
+      }
+    },
+    // Ctrl-C on the selected row of the naval tree copies its name as the save stores it. Text the reader selected in the table is left to the browser.
+    async copyStructureName(event) {
+      const selection = window.getSelection()
+
+      if (this.structureView !== 'naval' || !isCopyShortcut(event) || (selection && !selection.isCollapsed)) {
+        return
+      }
+
+      const request = copyRequest(this.structureRows, this.structureSelected)
+
+      event.preventDefault()
+
+      if (request.state === 'none') {
+        this.structureCopyNote = 'Select a row first: Ctrl-C copies the name of the selected row.'
+      } else if (request.state === 'unnamed') {
+        this.structureCopyNote = 'The selected row has no stored name, so nothing was copied.'
+      } else {
+        try {
+          await navigator.clipboard.writeText(request.text)
+          this.structureCopyNote = `Copied the name of the selected row: ${request.text}`
+        } catch (error) {
+          this.structureCopyNote = `The name could not be copied (${error && error.message ? error.message : 'the clipboard is not available'}).`
+        }
+      }
+    },
     downloadBranch() {
       if (this.chosenBranch) {
         this.downloadStructure('markdown', this.chosenBranch)
@@ -1408,6 +1456,10 @@ export default {
   .career-date {
     display: inline-block;
     width: 96px;
+  }
+
+  .structure-selected td {
+    background: var(--ae-track-soft);
   }
 }
 </style>

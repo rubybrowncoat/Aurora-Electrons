@@ -89,7 +89,7 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       },
       {
         title: 'Hierarchy table',
-        body: 'Each entry is indented under its parent and shows who holds its post; a fleet is not a post, and entries with missing, foreign, or looping parents appear at the top level with a note.',
+        body: 'Each entry is indented under its parent and shows who holds its post; a fleet is not a post, and entries with missing, foreign, or looping parents appear at the top level with a note. Select a row of the naval view by clicking it or tabbing to its name, then press Ctrl-C to copy its name as the save stores it.',
         anchor: 'commanders.structure.table',
       },
     ],
