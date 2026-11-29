@@ -39,7 +39,7 @@ Steve owns the forum and pays for it, and he decides who posts there. This page 
 | 25 November, after about 16:00 | My account is deleted, along with all of my posts. |
 | 28 November | I release Aurora Electrons 3.3.0 and [announce it on r/aurora](#record-reddit). |
 | 29 November, 14:08 | The post is removed, with a moderation message citing harassment and “long diatribes on GitHub”. |
-| 29 November | I ask the moderators to restore it. No answer so far. |
+| 29 November | I ask the moderators to restore it. [They reply](#record-reddit) that this page is harassment, and that the tool has been removed because of my conduct and because it writes to the database. |
 
 </details>
 
@@ -173,9 +173,19 @@ The post was removed on 29 November at 14:08, with this message:
 
 The message comes from the moderators' shared account, so it does not show which moderator removed the post. The subreddit's moderator list, as shown on 29 November, includes an account flaired “AuroraSteve” (u/SteveRT4077).
 
-I wrote to the moderators that there is no harassment and no diatribe, and asked them to restore the post. I have had no answer so far.
+I wrote to the moderators that there is no harassment and no diatribe, and asked them to restore the post. They replied the same day:
 
-The full post, the message I sent and the subreddit's rules are in [the record](#record-reddit).
+> **r/aurora moderators**
+>
+> You were warned many times against trying to create public pressure against a stance by the developer you don't like. The page below on Github is just the latest episode. You are completely entitled to your opinion, but the mods are also entitled to hide or remove confrontational content. By this point, it is just harassment and everyone except you recognizes that.
+>
+> https://github.com/rubybrowncoat/Aurora-Electrons/blob/master/disclosure/aurora-4x-forums.md
+>
+> The tool was previously allowed on Aurora 4x and Reddit. It has been removed due to your own conduct, plus it now writes to the database, which is expressly against the rules on mods.
+
+The reply gives a second reason besides my conduct: that the tool “now writes to the database”. Aurora Electrons has one action that writes to a save, the Galaxy Map's Save positions button, which stores the map layout after a confirmation. It is not new. It has been part of the tool since v0.11.0, which I announced on the Aurora forum on 12 October 2026 with the sentence “Save positions writes the new layout to AuroraDB.db.” Steve's chat message, written a month later, describes the tool as one that “didn't modify anything”.
+
+The full post, both messages and the subreddit's rules are in [the record](#record-reddit).
 
 ## Aurora Electrons now
 
@@ -437,7 +447,7 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 <a name="record-reddit"></a>
 
 <details>
-<summary>The r/aurora post, its removal and the subreddit's rules</summary>
+<summary>The r/aurora post, its removal, the moderators' reply and the subreddit's rules</summary>
 
 **[My post on r/aurora](https://www.reddit.com/r/aurora/comments/1y7t72w/comment/19td9jrg2r41x), 28 November 2026**
 
@@ -464,6 +474,14 @@ Steve was replying to another member, who had asked at 00:40 whether something h
 > The post was removed with this message: "r/aurora does not allow harassment. Long diatribes on GitHub against the person creating the game really don't help the situation."
 >
 > There is no harassment and no diatribe. Please restore the post.
+
+**The moderators' reply, 29 November 2026**
+
+> You were warned many times against trying to create public pressure against a stance by the developer you don't like. The page below on Github is just the latest episode. You are completely entitled to your opinion, but the mods are also entitled to hide or remove confrontational content. By this point, it is just harassment and everyone except you recognizes that.
+>
+> https://github.com/rubybrowncoat/Aurora-Electrons/blob/master/disclosure/aurora-4x-forums.md
+>
+> The tool was previously allowed on Aurora 4x and Reddit. It has been removed due to your own conduct, plus it now writes to the database, which is expressly against the rules on mods.
 
 **The comments**
 
