@@ -20,7 +20,7 @@ export const positionsSql = ({ GameID, RaceID, ids, positions, names = {}, game 
     '-- Galaxy Map positions saved by Aurora Electrons.',
     `-- Game: ${commentText(game) || 'unnamed'} (GameID ${Number(GameID)}). Race: ${commentText(race) || 'unnamed'} (RaceID ${Number(RaceID)}). In-game date: ${commentText(date) || 'unknown'}.`,
     `-- ${rows.length} ${rows.length === 1 ? 'system' : 'systems'}. Close Aurora and back up AuroraDB.db before applying this file.`,
-    '-- Apply it with DB Browser for SQLite (Execute SQL, then Write Changes) or with: sqlite3 -bail AuroraDB.db < <this file>',
+    '-- Apply it with DB Browser for SQLite (Execute SQL, then Write Changes) or with: sqlite3 -bail AuroraDB.db ".read <this file>"',
   ]
   const statements = rows.flatMap((row) => [`-- ${commentText(names[row.SystemID]) || 'unnamed system'}`, `UPDATE FCT_RaceSysSurvey SET Xcor = ${row.Xcor}, Ycor = ${row.Ycor} WHERE GameID = ${row.GameID} AND RaceID = ${row.RaceID} AND SystemID = ${row.SystemID};`])
 

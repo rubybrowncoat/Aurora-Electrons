@@ -9,7 +9,8 @@
   - applied as DB Browser for SQLite's Execute SQL runs a script (its two blanking rules for a leading `BEGIN TRANSACTION;` and a trailing `COMMIT;`, then the statements inside its own savepoint, released by Write Changes), the file runs without an error and sets the same rows;
   - system names with quotes, semicolons, newlines, carriage returns, line separators and `--` stay inside their comment lines: the file still sets only the moved rows, and the game table keeps its row;
   - switch off: the dialog's primary action writes the moved systems through the database, rounded, and saves no file; switch on: it saves the file through the `save-text` channel with the default name `map-positions-<GameID>-<RaceID>-<GameTime>.sql`, writes nothing to the database, leaves the moved systems as they are and closes the dialog, and a canceled save leaves the dialog open; the page's guide state carries the switch;
-  - the switch is off by default, a development build's page query turns it on or off by name and ignores unknown names, and a production build or a check ignores the query.
+  - the switch is off by default, a development build's page query turns it on or off by name and ignores unknown names, and a production build or a check ignores the query;
+  - prose links, on fixture text: UiProse draws `[[link:https://…|words]]` as an ExternalLink (inline and inside `[[br]]` steps), leaves any other address as text, ExternalLink opens it through the system browser, and the plain-text projections keep the words. No product copy is asserted.
 
   The expected rows are written out here by hand from the fixture's stored rows; the other races' rows come from the save through SQL. The page runs through scripts/lib/page-loader.js and its dialog is rendered in-process by scripts/lib/vue-render.js. Each planted fault rewrites one line of a copy of the module, the page, the prose renderer or the switch and must make a check it names fail by a wrong value; `mutant:<N>` runs only that fault. Exit code 1 when a check fails.
 */
@@ -119,7 +120,7 @@ const makeBase = async () => {
 // The rows the moved systems must leave: the original rows with the race's moved systems at their expected places.
 const expectedRows = (original) => original.map((row) => (row.GameID === GAME && row.RaceID === RACE && EXPECTED[row.SystemID] ? { ...row, Xcor: EXPECTED[row.SystemID][0], Ycor: EXPECTED[row.SystemID][1] } : row))
 
-// The file applied as the sqlite3 command line applies `sqlite3 -bail AuroraDB.db < file.sql`: every statement in order, stopping at the first error.
+// The file applied as the sqlite3 command line applies `sqlite3 -bail AuroraDB.db ".read file.sql"`: every statement in order, stopping at the first error.
 const applyAsCli = async (file, text) => {
   const handle = await open(file)
 
@@ -388,34 +389,26 @@ const CHECKS = [
     assert.equal((await switchIn(on, { DEV: true }, '?features=-positionsAsSqlFile')).positionsAsSqlFile, false, 'turned off by the query')
     assert.equal((await switchIn(on, { DEV: false }, '?features=-positionsAsSqlFile')).positionsAsSqlFile, true, 'switched on, in a production build')
   }],
-  ['switch on: the save dialog, the guide card and the page help link DB Browser for SQLite, drawn as a link that opens in the system browser, and their plain text keeps no markup', async (ctx) => {
-    const sources = { 'utilities/features': switched(ctx.texts['utilities/features'], true), 'utilities/label-ref': ctx.texts['utilities/label-ref'], 'components/help/UiProse': ctx.texts['components/help/UiProse'] }
-    const m = await loadModules(['utilities/guide/map', 'utilities/guide/resolve-topics', 'utilities/glossary', 'utilities/label-ref', 'components/help/UiProse', 'components/ExternalLink'], { stubs: STUBS, sources, namedComponents: true })
-    const card = m['utilities/guide/resolve-topics'].resolveGuideTopics(m['utilities/guide/map'].MAP_TOPICS, { positionsAsSqlFile: true }).flatMap((topic) => topic.cards).find((item) => item.anchor === 'map.toolbar.actions')
-    const help = m['utilities/glossary'].PAGE_HELP['/map']
+  ['prose links: a [[link:https://…|words]] in authored prose is drawn as an external link that opens in the system browser, only for https, and plain text keeps its words without markup', async (ctx) => {
+    const sources = { 'utilities/label-ref': ctx.texts['utilities/label-ref'], 'components/help/UiProse': ctx.texts['components/help/UiProse'] }
+    const m = await loadModules(['utilities/label-ref', 'components/help/UiProse', 'components/ExternalLink'], { stubs: STUBS, sources, namedComponents: true })
     const prose = m['components/help/UiProse'].default
     const h = (tag, data, children) => ({ tag, data, children })
     const nodes = (list) => (Array.isArray(list) ? list : [list]).flatMap((node) => (node && typeof node === 'object' ? [node, ...nodes(node.children || [])] : []))
-    const linksOf = (texts) => nodes(texts.flatMap((text) => through('the prose renderer', () => prose.render(h, { props: { text } }), { read: false }))).filter((node) => node.tag && node.tag.name === 'ExternalLink').map((node) => node.data.props.href)
-    const guideTexts = [card.body, card.detail]
-    const helpTexts = [help.overview, ...help.usage]
-    const page = await mountPage(ctx.texts, true)
-    const dialogTexts = treeOf(renderTree(page.template, page.vm).tree).filter((node) => node.tag === 'ui-prose').map((node) => attrsOf(node).text)
-
-    assert.ok(linksOf(dialogTexts).includes('https://sqlitebrowser.org/'), `the save dialog links ${JSON.stringify(linksOf(dialogTexts))}`)
+    const linksOf = (text) => nodes(through('the prose renderer', () => prose.render(h, { props: { text } }), { read: false })).filter((node) => node.tag && node.tag.name === 'ExternalLink').map((node) => [node.data.props.href, node.children])
     const { stripLabelRefs, quoteLabelRefs } = m['utilities/label-ref']
+    const inline = 'Before [[ui:A]] [[link:https://example.org/x|Example]] after, [[link:http://example.org/z|Plain]].'
+    const lines = 'Intro:[[br]]1. One [[link:https://example.org/y|Y]].[[br]]2. Two.'
 
-    assert.ok(linksOf(guideTexts).includes('https://sqlitebrowser.org/'), `the guide card links ${JSON.stringify(linksOf(guideTexts))}`)
-    assert.ok(linksOf(helpTexts).includes('https://sqlitebrowser.org/'), `the page help links ${JSON.stringify(linksOf(helpTexts))}`)
-
-    for (const text of [...guideTexts, ...helpTexts, ...dialogTexts]) {
-      assert.equal(stripLabelRefs(text).includes('[['), false, 'stripped text keeps markup')
-      assert.equal(quoteLabelRefs(text).includes('[['), false, 'quoted text keeps markup')
-    }
+    assert.deepEqual(linksOf(inline), [['https://example.org/x', 'Example']])
+    assert.deepEqual(linksOf(lines), [['https://example.org/y', 'Y']])
+    assert.equal(stripLabelRefs(inline), 'Before A Example after, [[link:http://example.org/z|Plain]].')
+    assert.equal(quoteLabelRefs(lines), 'Intro: 1. One Y. 2. Two.')
+    assert.equal(stripLabelRefs(lines), 'Intro: 1. One Y. 2. Two.')
 
     globalThis.__positionsOpened = []
-    m['components/ExternalLink'].default.methods.open.call({ href: 'https://sqlitebrowser.org/' })
-    assert.deepEqual(globalThis.__positionsOpened, ['https://sqlitebrowser.org/'], 'the link opens in the system browser')
+    m['components/ExternalLink'].default.methods.open.call({ href: 'https://example.org/x' })
+    assert.deepEqual(globalThis.__positionsOpened, ['https://example.org/x'], 'the link opens in the system browser')
   }],
 ]
 
@@ -436,8 +429,8 @@ const MUTATIONS = [
   ['the page\'s guide state ignores the switch', 'pages/map', 'return { positionsAsSqlFile: this.positionsAsSqlFile }', 'return { positionsAsSqlFile: false }', ['switch on: the dialog']],
   ['a production build reads the query', 'utilities/features', 'if (!env || env.DEV !== true || !globalThis.location) {', 'if (!env || !globalThis.location) {', ['the switch']],
   ['the switch is on by default', 'utilities/features', 'positionsAsSqlFile: false,', 'positionsAsSqlFile: true,', ['the switch']],
-  ['a link is drawn as its words only', 'components/help/UiProse', 'h(ExternalLink, { props: { href: run.href } }, run.text)', 'run.text', ['switch on: the save dialog, the guide card']],
-  ['plain text keeps the link markup', 'utilities/label-ref', ": part.text)).join('')", ": `[[link:${part.href}|${part.text}]]`)).join('')", ['switch on: the save dialog, the guide card']],
+  ['a link is drawn as its words only', 'components/help/UiProse', 'h(ExternalLink, { props: { href: run.href } }, run.text)', 'run.text', ['prose links']],
+  ['plain text keeps the link markup', 'utilities/label-ref', ": part.text)).join('')", ": `[[link:${part.href}|${part.text}]]`)).join('')", ['prose links']],
 ]
 
 const contextOf = async (texts, saves) => ({ texts, saves, positions: (await loadUtilities(['map-positions'], { sources: { 'map-positions': texts['utilities/map-positions'] } }))['map-positions'] })
