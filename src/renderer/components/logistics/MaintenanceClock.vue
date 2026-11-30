@@ -32,8 +32,8 @@
               <td class="text-end text-no-wrap" data-cell="age">{{ years(item.age) }}</td>
               <td class="text-end text-no-wrap" data-cell="ordinaryAge">{{ years(item.ordinaryAge) }}</td>
               <td class="text-end text-no-wrap" data-cell="overhaulAge">{{ years(item.overhaulAge) }}</td>
-              <td class="text-end text-no-wrap" data-cell="completed">{{ dayText(item.completedDay) }}</td>
-              <td class="text-end text-no-wrap" data-cell="switch">{{ dayText(item.switchDay) }}</td>
+              <td class="text-end text-no-wrap" data-cell="completed">{{ shipDay(item, item.completedDay) }}</td>
+              <td class="text-end text-no-wrap" data-cell="switch">{{ shipDay(item, item.switchDay) }}</td>
               <td class="text-end text-no-wrap" data-cell="ordinaryAllowance">{{ msp(item.ordinaryAllowance.value) }}<provenance-mark :result="item.ordinaryAllowance" /></td>
               <td class="text-end text-no-wrap" data-cell="overhaulAllowance">{{ msp(item.overhaulAllowance.value) }}<provenance-mark :result="item.overhaulAllowance" /></td>
               <td class="text-end text-no-wrap" data-cell="ordinaryChance">{{ chanceText(item.ordinaryChance) }}<provenance-mark v-if="item.ordinaryChance.result" :result="item.ordinaryChance.result" /></td>
@@ -104,7 +104,7 @@ export default {
         return null
       }
 
-      return clockScenarios(this.location.pool, { days: this.days, coverage: this.location.rate, gameTime: this.runtime.revision.gameTime })
+      return clockScenarios(this.location.pool, { days: this.days, coverage: this.location.rate, gameTime: this.runtime.revision.gameTime, modes: new Map(this.runtime.ships.map((ship) => [ship.ShipID, ship.maintenance.clockMode])) })
     },
 
     shipRows() {
@@ -125,7 +125,7 @@ export default {
         const reason = !record ? 'The ship\'s maintenance record is not read.' : stepped ? '' : record.maintenance.clockReason
         const ord = ordinary.get(ship.ShipID)
         const ovh = overhaul.get(ship.ShipID)
-        const age = (row) => (stepped ? row.ageEnd : null)
+        const age = (row) => row.ageEnd
 
         return {
           key: ship.ShipID,
@@ -134,8 +134,9 @@ export default {
           age: ord.ageStart,
           ordinaryAge: age(ord),
           overhaulAge: age(ovh),
-          completedDay: stepped ? ovh.completedDay : null,
-          switchDay: stepped ? switches.get(ship.ShipID) : null,
+          completedDay: ovh.completedDay,
+          switchDay: switches.get(ship.ShipID),
+          clockKnown: ord.ageEnd !== null && ovh.ageEnd !== null,
           ordinaryAllowance: this.allowance(record, age(ord), reason),
           overhaulAllowance: this.allowance(record, age(ovh), reason),
           ordinaryChance: this.chance(record, ord, stepped, reason),
@@ -175,7 +176,7 @@ export default {
         { key: 'short', label: 'Ships short of stock', ...both((key) => this.count(run(key).totals.short)) },
         { key: 'allowance', label: 'Failure allowance at the end clock (MSP a year)', ...both(allowance) },
         { key: 'chance', label: 'Highest failure chance in one maintenance pass at the end', ...both(highest) },
-        { key: 'completed', label: 'Last overhaul complete', ordinary: '', overhaul: this.dayText(scenarios.completedDay) },
+        { key: 'completed', label: 'Last overhaul complete', ordinary: '', overhaul: scenarios.unknownShips.length ? UNKNOWN_TEXT : this.dayText(scenarios.completedDay) },
       ]
     },
 
@@ -208,7 +209,15 @@ export default {
       return day === null ? this.words.notWithin : `day ${this.count(day)}`
     },
     switchText(day) {
+      if (this.scenarios.unknownShips.length) {
+        return `Not known: the clock of ${this.count(this.scenarios.unknownShips.length)} ${this.scenarios.unknownShips.length === 1 ? 'ship is' : 'ships are'} not known, so the day the overhaul run stops being ahead is not worked out for the location.`
+      }
+
       return day === null ? this.words.noSwitch : `The overhaul run stops being ahead on clock age on day ${this.count(day)}.`
+    },
+    // A day of a ship's row: unknown while the ship's clock is.
+    shipDay(item, day) {
+      return item.clockKnown ? this.dayText(day) : UNKNOWN_TEXT
     },
     // The MSP a year the ship's failures would draw at clock `age` (the class's average repair cost times its failure rate at that clock over 100), unavailable with the reason where the clock is not compared or an input is not known.
     allowance(record, age, reason) {

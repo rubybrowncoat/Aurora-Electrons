@@ -480,8 +480,8 @@ export const OVERHAUL_CLOCK_PROGRESS = 5
 // The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced') or is not known.
 export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'unknown'])
 
-// The maintenance age in years after `elapsedYears` at a `support` share (what the ship drew over what it needed at full support, 0 to 1): the last-overhaul date moves by the elapsed time times the support, five times that under overhaul, and never past now, so the age is the age plus the elapsed time less that move, and never below 0. Plain numbers, for a caller that steps the clock many times; `maintenanceClock` is the checked envelope.
-export const clockAgeAfter = ({ overhaul, ageYears, elapsedYears, support }) => Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))
+// The maintenance age in years after `elapsedYears` at a `support` share (what the ship drew over what it needed at full support, 0 to 1): the last-overhaul date moves by the elapsed time times the support, five times that under overhaul, and never past now, so the age is the age plus the elapsed time less that move, and never below 0. The arithmetic of `maintenanceClock`, which every caller goes through.
+const clockAgeAfter = ({ overhaul, ageYears, elapsedYears, support }) => Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))
 
 // The rule a stepped clock is worked out by: the recovery rule for an overhaul or a share between 0 and 1, the clock rule otherwise.
 const clockRuleOf = (overhaul, share) => (overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery' : 'design.maintenanceClock')

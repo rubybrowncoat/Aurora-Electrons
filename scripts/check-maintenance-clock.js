@@ -53,7 +53,6 @@ const colony = (stock) => ({ PopulationID: 1, PopName: 'Colony 1', SystemID: 1, 
 const poolOf = (m, stock, ships) => m.maintenanceClusters({ colonies: [colony(stock)], ships, capacityOf: () => 1e6, racialCapacity: 50 }).clusters[0]
 const rowOf = (run, id) => run.ships.find((row) => row.ShipID === id)
 
-// The location whose stock runs out: ship 4 has the oldest clock and the highest id, so once every overhaul has ended it is served last; the faster overhaul draw empties the colony first.
 const DRY = { stock: 6000, days: 60, ships: () => [ship(1, 0), ship(2, 0), ship(3, 0), ship(4, 0.02)] }
 
 // A day-by-day oracle of one colony's stock drawn by ships that all start in ordinary upkeep or all under overhaul, written apart from the module. Each day the ships are served by class priority, overhaul first, the oldest clock first, then by id; each draws its day's need (a quarter of its cost a year, the whole cost under overhaul) or what the colony has left; its age then moves by the day less the day times the share it drew, five times that under overhaul, never below 0, and an overhaul at 0 ends.
@@ -197,8 +196,8 @@ const PURE_CHECKS = [ordinaryCheck, overhaulCheck, stockCheck, unknownCheck]
 
 /* eslint-disable no-template-curly-in-string */
 const PURE_FAULTS = [
-  { name: 'the clock moves as if every ship drew its whole need', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const support = full > 0 ? drawn / full : 1', 'const support = 1'), fails: ['ordinary', 'stock'] },
-  { name: 'an overhaul never ends', file: POOLS_FILE, module: 'maintenance-pools', change: swap('if (overhaul && owner.age === 0) {', 'if (false) {'), fails: ['overhaul', 'stock'] },
+  { name: 'the clock moves as if every ship drew its whole need', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const support = full > 0 ? Math.min(1, drawn / full) : 1', 'const support = 1'), fails: ['ordinary', 'stock'] },
+  { name: 'an overhaul never ends', file: POOLS_FILE, module: 'maintenance-pools', change: swap('if (overhaul && isAvailable(step) && step.value.completed) {', 'if (false) {'), fails: ['overhaul', 'stock'] },
   { name: 'the ships are not served again in the game\'s order every day', file: POOLS_FILE, module: 'maintenance-pools', change: swap('owners.sort(byClock)', 'owners.length'), fails: ['stock'] },
   { name: 'the switch is the day before the overhaul run stops being ahead', file: POOLS_FILE, module: 'maintenance-pools', change: swap('    } else if (ahead) {\n      return index + 1', '    } else if (ahead) {\n      return index'), fails: ['stock'] },
   { name: 'the overhaul run leaves the ships in their saved states', file: POOLS_FILE, module: 'maintenance-pools', change: swap('state: OVERHAUL_STATE, clock: gameTime', 'state: null, clock: gameTime'), fails: ['overhaul', 'stock'] },

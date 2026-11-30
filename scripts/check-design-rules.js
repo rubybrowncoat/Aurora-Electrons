@@ -2564,8 +2564,7 @@ const clockChecks = (library) => {
       return firstFailure(
         expectThat(`a full overhaul of a quarter of a year from an age of 0.5 gives ${ageOf(past)}, expected 0`, ageOf(past) === 0),
         expectThat('and the overhaul ends', past.value.completed === true && past.value.overhaul === false),
-        expectThat(`ages below 0 from an age of 0: ${JSON.stringify(negative)}`, negative.length === 0),
-        expectThat('the plain step agrees with the envelope at the floor', library.clockAgeAfter({ overhaul: true, ageYears: 0.5, elapsedYears: 0.25, support: 1 }) === 0)
+        expectThat(`ages below 0 from an age of 0: ${JSON.stringify(negative)}`, negative.length === 0)
       )
     }],
     [C.modes, () => {
