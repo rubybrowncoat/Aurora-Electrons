@@ -10,6 +10,7 @@
   - route-filing, deep-link-isolation, pinned-view: the hosted pages' reads are filed under their own routes and none under /custom, the custom page's route keeps its page id while Colony Outlook and Mineral Breakdown (pages with a focus in their route) are hosted, and the pinned maintenance view of Fuel & Maintenance is shown without changing the page's stored view.
   - widths, layout, narrow: at 1920 px a cell takes its width's share of the row and the columns page packs its halves into two columns; at 1000 px every cell takes the whole row.
   - edit (the editor of the custom page, controls checked for their enabled state before a click): moving the first section down and setting a width are stored.
+  - fold-removed: a section folded by hand, removed from the page and added again, is open as its entry says, and no fold of it is kept.
   - reload, race-switch: the custom page keeps its category, layout and sections across a reload, and across a switch to another race and back.
   - reads: opening the rows fixture makes no more database calls than opening its three source pages one by one.
   Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
@@ -289,6 +290,18 @@ const observe = async (texts, parts) => {
         await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-folded]')
         await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-folded]')
         seen.choiceCleared = await page.evaluate(CUSTOM_STATE)
+        // A section folded by hand, removed and added again comes back as its entry says (open), then the order is put back.
+        await page.click('[data-cell="finances.sources"] [data-section-fold]')
+        await quiet(page)
+        seen.sourcesFolded = await page.evaluate(CUSTOM_STATE)
+        await press(page, '[data-custom-row="finances.sources"] [data-custom-row-remove]')
+        await page.click('input[data-custom-add-section]')
+        await page.keyboard.type('Income and spending by source')
+        await page.waitForSelector('.v-autocomplete__content .v-list-item')
+        await page.click('.v-autocomplete__content .v-list-item')
+        await quiet(page)
+        seen.sourcesBack = await page.evaluate(CUSTOM_STATE)
+        await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-down]')
       }
 
       seen.edited = await page.evaluate(CUSTOM_STATE)
@@ -485,6 +498,19 @@ const PAGE = [
     },
   },
   {
+    id: 'fold-removed',
+    part: 'create',
+    name: 'fold-removed: a section folded by hand, removed and added again, comes back as its entry says',
+    run: async (_modules, seen) => {
+      const sources = (state) => state.cells.find((one) => one.key === 'finances.sources') || {}
+      const made = seen.edited.record.pages[seen.edited.record.pages.length - 1]
+      const held = (state) => state.session.filter((key) => key.startsWith(`${made.id}/`))
+
+      assert.deepEqual([sources(seen.sourcesFolded).folded, held(seen.sourcesFolded).includes(`${made.id}/finances.sources`)], [true, true], 'folded by hand')
+      assert.deepEqual([sources(seen.sourcesBack).folded, held(seen.sourcesBack).includes(`${made.id}/finances.sources`)], [false, false], 'added again')
+    },
+  },
+  {
     id: 'reload',
     part: 'create',
     name: 'reload: the custom page keeps its category, layout and sections after a reload',
@@ -531,6 +557,7 @@ const MUTANTS = [
   { name: 'a pinned field set by a control is stored', target: 'persisted', from: '        if (this.pinnedView(name)) return\n', to: '', fails: ['pinned-view'] },
   { name: 'the checklist folds under its page\'s key', target: 'log', from: "key: this.sectionHost ? this.sectionHost.foldKey('log.checklist') : 'log.checklist'", to: "key: 'log.checklist'", fails: ['own-fold'] },
   { name: 'a fold choice keeps the fold by hand', target: 'custom', from: "      if ('startsFolded' in fields) this.$store.dispatch('sections/unfold', this.foldKeyOf(key))\n", to: '', fails: ['fold-choice'] },
+  { name: 'a removed section keeps its fold by hand', target: 'custom', from: "      this.$store.dispatch('sections/unfold', this.foldKeyOf(entries[index].key))\n", to: '', fails: ['fold-removed'] },
   { name: 'the widths are ignored', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: this.wide ? 1 / 2 : 1,', fails: ['widths'] },
   { name: 'the layout is ignored', target: 'custom', from: ':layout="customPage.layout"', to: 'layout="flex"', fails: ['layout'] },
   { name: 'narrow windows keep the widths', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: SHARE[cell.width],', fails: ['narrow'] },

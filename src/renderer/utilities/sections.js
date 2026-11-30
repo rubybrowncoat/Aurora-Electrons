@@ -555,7 +555,7 @@ export const customPageFile = (one, now = new Date()) => ({ format: PAGE_FORMAT,
 // A file name for a page's export: its name made a file name by `fileSlug` ('page' when nothing of it is left), then the date.
 export const customPageFileName = (one, now = new Date()) => `aurora-electrons-custom-page-${fileSlug(one.name) || 'page'}-${now.toISOString().slice(0, 10)}.json`
 
-// Checks a page file's text, changing nothing. `{ errors }` lists each fault by field name (`{ field, message }`), and an empty list means `{ page, dropped }`: the page as `customRecordIn` makes it whole, without an id, and the entries left out of it because no page of this version has their section, as `{ key, title }`.
+// Checks a page file's text, changing nothing. `{ errors }` lists each fault by field name (`{ field, message }`), and an empty list means `{ page, dropped }`: the page as `customRecordIn` makes it whole, without an id, and every entry of the file left out of it because no hostable section of this version has its key (an unknown page, a section gone, a page that cannot be hosted, a key that is not text), as `{ key, title }`.
 export const parseCustomPageFile = (text) => {
   if (typeof text !== 'string' || !text.trim()) return { errors: [{ field: 'file', message: 'is empty' }] }
   if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }
@@ -572,7 +572,7 @@ export const parseCustomPageFile = (text) => {
   if (file.format !== PAGE_FORMAT) return { errors: [{ field: 'format', message: `must be "${PAGE_FORMAT}"` }] }
   if (file.version !== PAGE_VERSION) return { errors: [{ field: 'version', message: typeof file.version === 'number' && file.version > PAGE_VERSION ? `${file.version} is newer than this version reads (${PAGE_VERSION})` : `must be ${PAGE_VERSION}` }] }
 
-  const errors = Object.keys(file).filter((key) => !PAGE_FILE_KEYS.includes(key)).map((key) => ({ field: key, message: 'is not a field of a page file' }))
+  const errors = Object.keys(file).filter((key) => !PAGE_FILE_KEYS.includes(key)).map((key) => ({ field: key.length > 90 ? `${key.slice(0, 89)}…` : key, message: 'is not a field of a page file' }))
   const { page } = file
 
   if (!isObject(page)) {
@@ -585,9 +585,25 @@ export const parseCustomPageFile = (text) => {
   if (errors.length) return { errors }
 
   const whole = pageIn({ ...page, id: 'imported' })
-  const dropped = whole.entries.filter((entry) => !sectionOf(entry.key)).map((entry) => ({ key: entry.key, title: entry.title }))
+  const listed = new Set()
+  const dropped = []
 
-  return { page: { name: whole.name, category: whole.category, layout: whole.layout, entries: whole.entries.filter((entry) => sectionOf(entry.key)) }, dropped }
+  page.entries.forEach((entry) => {
+    const key = isObject(entry) && typeof entry.key === 'string' ? entry.key : null
+
+    if (key !== null && isHostable(key)) return
+
+    const name = key === null ? '(no key)' : key.length > 90 ? `${key.slice(0, 89)}…` : key
+
+    if (key !== null && listed.has(key)) return
+    if (key !== null) listed.add(key)
+
+    const title = isObject(entry) && typeof entry.title === 'string' && entry.title ? entry.title : name
+
+    dropped.push({ key: name, title: title.length > 90 ? `${title.slice(0, 89)}…` : title })
+  })
+
+  return { page: { name: whole.name, category: whole.category, layout: whole.layout, entries: whole.entries.filter((entry) => isHostable(entry.key)) }, dropped }
 }
 
 // A name no page of the record holds, compared without regard to case: the name itself, else the name with the first free number from 2 in brackets ("Name (2)"); a number the name already ends in is replaced.

@@ -251,7 +251,7 @@ export default {
       entries.splice(index + step, 0, entry)
       this.change({ entries })
       this.$nextTick(() => {
-        const row = `[data-custom-row="${entry.key}"]`
+        const row = `[data-custom-row="${CSS.escape(entry.key)}"]`
 
         focusFirst(this.$el, [`${row} [data-custom-row-${step < 0 ? 'up' : 'down'}]`, `${row} [data-custom-row-${step < 0 ? 'down' : 'up'}]`, `${row} [data-custom-row-remove]`])
       })
@@ -261,7 +261,8 @@ export default {
       const next = entries[index + 1] || entries[index - 1]
 
       this.change({ entries: entries.filter((_entry, place) => place !== index) })
-      this.$nextTick(() => focusFirst(this.$el, [next ? `[data-custom-row="${next.key}"] [data-custom-row-remove]` : null, 'input[data-custom-add-section]'].filter(Boolean)))
+      this.$store.dispatch('sections/unfold', this.foldKeyOf(entries[index].key))
+      this.$nextTick(() => focusFirst(this.$el, [next ? `[data-custom-row="${CSS.escape(next.key)}"] [data-custom-row-remove]` : null, 'input[data-custom-add-section]'].filter(Boolean)))
     },
     add (key) {
       if (!key) return
@@ -275,6 +276,7 @@ export default {
     },
     deletePage () {
       this.confirmDelete = false
+      this.customPage.entries.forEach((entry) => this.$store.dispatch('sections/unfold', this.foldKeyOf(entry.key)))
       this.$store.dispatch('sections/removeCustomPage', this.pageId)
     },
   },

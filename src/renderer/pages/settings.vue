@@ -260,16 +260,17 @@
                 <v-alert v-if="pageImport && pageImport.errors" type="error" text dense class="mb-0" data-custom-page-errors>
                   <div class="body-2">{{ pageImport.fileName }} is rejected, and nothing is changed.</div>
                   <ul class="transfer__list">
-                    <li v-for="error in pageImport.errors" :key="error.field"><span class="transfer__field">{{ error.field }}</span> {{ error.message }}</li>
+                    <li v-for="(error, index) in shownPageErrors" :key="index"><span class="transfer__field">{{ error.field }}</span> {{ error.message }}</li>
                   </ul>
+                  <div v-if="hiddenPageErrors" class="caption">and {{ count(hiddenPageErrors) }} more</div>
                 </v-alert>
 
                 <v-alert v-else-if="pageImport" :type="pageImport.dropped.length ? 'warning' : 'success'" text dense class="mb-0" data-custom-page-imported :data-custom-page-id="pageImport.id">
                   <div class="body-2">{{ pageImport.fileName }} is added as the custom page {{ pageImport.name }}.</div>
                   <template v-if="pageImport.dropped.length">
-                    <div class="caption">Left out, because no page of this version has the section:</div>
+                    <div class="caption">Left out, because this version has no such section to draw:</div>
                     <ul class="transfer__list">
-                      <li v-for="entry in pageImport.dropped" :key="entry.key" data-custom-page-dropped><span class="transfer__field">{{ entry.key }}</span> {{ entry.title }}</li>
+                      <li v-for="(entry, index) in pageImport.dropped" :key="index" data-custom-page-dropped><span class="transfer__field">{{ entry.key }}</span> {{ entry.title }}</li>
                     </ul>
                   </template>
                   <v-btn small text color="primary" class="px-0" data-custom-page-action="open" @click="openImportedPage">Open the page</v-btn>
@@ -687,6 +688,14 @@ export default {
       return this.$store.state.sections.custom.pages.map((one) => ({ value: one.id, text: one.name }))
     },
 
+    shownPageErrors() {
+      return this.pageImport && this.pageImport.errors ? this.pageImport.errors.slice(0, SHOWN_ERRORS) : []
+    },
+
+    hiddenPageErrors() {
+      return this.pageImport && this.pageImport.errors ? Math.max(0, this.pageImport.errors.length - SHOWN_ERRORS) : 0
+    },
+
     sourceText() {
       const source = this.parsed.bundle.source
 
@@ -719,6 +728,10 @@ export default {
     // A game from before campaigns settles to a campaign after the page opened: an undo kept for it is offered then.
     campaignId() {
       this.loadBackup()
+    },
+    // The page chosen to export is cleared when it is deleted.
+    customPageChoices(choices) {
+      if (this.pageToExport && !choices.some((one) => one.value === this.pageToExport)) this.pageToExport = null
     },
     config: {
       immediate: true,

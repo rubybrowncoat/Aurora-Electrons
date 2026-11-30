@@ -8,6 +8,9 @@
   - bundle-without-category: a bundle exported without the category, imported with every category selected, leaves both records as they were.
   - page-round-trip: one custom page exported to its own file and imported three times gives three new pages with fresh ids, named "Name", "Name (2)" and "Name (3)", each with the page's category, layout and entries.
   - page-unknown-key: an entry whose section no page of this version has is listed with its title and left out of the page.
+  - page-dropped-entries: every entry of a page file whose key no hostable section has (an unknown page, a page that cannot be hosted, a gone section, a key that is not text) is listed once and left out.
+  - page-size-before-parse: a page file over the cap is refused as an oversize one is, though its text is not JSON.
+  - record-guards: a page name only the prototype holds is no page, and a bundle's custom pages record with a page without an id is refused.
   - wrong-format: a page file of another format or version, or larger than 1 MiB, and a bundle of another format or version, or with a sections record of another version, are refused by the field at fault.
   Expected values are hand-worked fixtures. Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -146,6 +149,42 @@ const CHECKS = [
     },
   },
   {
+    id: 'page-dropped-entries',
+    name: 'page-dropped-entries: every entry of a page file that no hostable section of this version has is listed once and left out',
+    run: ({ sections }) => {
+      const entry = (key, title) => ({ key, width: 'full', startsFolded: false, title })
+      const one = { ...FLEET, entries: [...FLEET.entries, entry('oldpage.panel', 'Old panel'), entry('custom.editor', 'Editor'), entry('finances.retired-panel', 'Retired panel'), entry('oldpage.panel', 'Old panel again'), { key: 7, title: 'Seven' }, null] }
+      const parsed = sections.parseCustomPageFile(pageFileText(sections, one))
+
+      assert.deepEqual(parsed.dropped.map((dropped) => dropped.key), ['oldpage.panel', 'custom.editor', 'finances.retired-panel', '(no key)', '(no key)'], 'the keys listed')
+      assert.deepEqual(parsed.dropped.slice(0, 3).map((dropped) => dropped.title), ['Old panel', 'Editor', 'Retired panel'], 'the titles listed')
+      assert.deepEqual(parsed.page.entries.map((kept) => kept.key), ['logistics.fuel-balance'], 'the entries kept')
+    },
+  },
+  {
+    id: 'page-size-before-parse',
+    name: 'page-size-before-parse: a page file over the cap is refused as too large whether or not it is JSON',
+    run: ({ sections }) => {
+      const file = sections.customPageFile(FLEET, NOW)
+      const valid = sections.parseCustomPageFile(JSON.stringify({ ...file, page: { ...file.page, padding: 'x'.repeat(sections.PAGE_MAX_BYTES) } }))
+      const invalid = sections.parseCustomPageFile('{'.repeat(sections.PAGE_MAX_BYTES + 1))
+      const broken = sections.parseCustomPageFile('{')
+
+      assert.deepEqual(invalid, valid, 'an oversize text that is not JSON is refused as an oversize one is')
+      assert.equal(JSON.stringify(broken) === JSON.stringify(valid), false, 'a small text that is not JSON is refused otherwise')
+    },
+  },
+  {
+    id: 'record-guards',
+    name: 'record-guards: a page name the registry does not own and a custom page without an id are not carried by a bundle record',
+    run: ({ sections }) => {
+      assert.equal(sections.isPage('constructor'), false, 'a name only the prototype holds is no page')
+      assert.deepEqual(sections.choicesRecordOf({ version: 1, pages: { constructor: { hidden: ['finances.payouts'] }, finances: CHOICES.pages.finances } }), { version: 1, pages: { finances: CHOICES.pages.finances } }, 'the pages of the record')
+      assert.equal(sections.customRecordOf({ version: 1, pages: [ECONOMY, { ...FLEET, id: undefined }] }), null, 'a record with a page without an id')
+      assert.deepEqual(sections.customRecordOf(CUSTOM), CUSTOM, 'a whole record')
+    },
+  },
+  {
     id: 'wrong-format',
     name: 'wrong-format: a page file or bundle of another format or version, or too large, is refused by the field at fault',
     run: (modules) => {
@@ -172,7 +211,13 @@ const MUTANTS = [
   { name: 'the export ignores the chosen categories', target: 'preferences', from: 'CATEGORIES.filter(({ id }) => categories.includes(id)).forEach(({ id }) => {', to: 'CATEGORIES.forEach(({ id }) => {', fails: ['bundle-without-category'] },
   { name: 'an imported page keeps a name in use', target: 'sections', from: 'if (!taken.has(name.toLowerCase())) return name', to: 'if (taken) return name', fails: ['page-round-trip'] },
   { name: 'an imported page keeps one id', target: 'sections', from: 'id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name)', to: "id: 'page-imported', name: freeCustomPageName(record, page.name)", fails: ['page-round-trip'] },
-  { name: 'an unknown key is kept', target: 'sections', from: 'entries: whole.entries.filter((entry) => sectionOf(entry.key)) }, dropped', to: 'entries: whole.entries }, dropped', fails: ['page-unknown-key'] },
+  { name: 'an unknown key is kept', target: 'sections', from: 'entries: whole.entries.filter((entry) => isHostable(entry.key)) }, dropped', to: 'entries: whole.entries }, dropped', fails: ['page-dropped-entries'] },
+  { name: 'an entry of an unknown page is not listed', target: 'sections', from: 'page.entries.forEach((entry) => {', to: 'whole.entries.filter((entry) => !sectionOf(entry.key)).forEach((entry) => {', fails: ['page-dropped-entries'] },
+  { name: 'a page of a page file is kept though it cannot be hosted', target: 'sections', from: 'if (key !== null && isHostable(key)) return', to: 'if (key !== null && sectionOf(key)) return', fails: ['page-dropped-entries'] },
+  // eslint-disable-next-line no-template-curly-in-string
+  { name: 'the size cap is applied after the parse', target: 'sections', from: "if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }\n\n  let file\n\n  try {\n    file = JSON.parse(text)\n  } catch (error) {\n    return { errors: [{ field: 'file', message: 'is not JSON' }] }\n  }\n", to: "let file\n\n  try {\n    file = JSON.parse(text)\n  } catch (error) {\n    return { errors: [{ field: 'file', message: 'is not JSON' }] }\n  }\n\n  if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }\n", fails: ['page-size-before-parse'] },
+  { name: 'a name that only the prototype holds counts as a page', target: 'sections', from: "typeof name === 'string' && Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)", to: "typeof name === 'string' && name in SECTION_PAGES", fails: ['record-guards'] },
+  { name: 'a custom page without an id is let through', target: 'sections', from: 'return record.pages.length === value.pages.length ? record : null', to: 'return record', fails: ['record-guards'] },
   { name: 'a page file of any version is read', target: 'sections', from: 'if (file.version !== PAGE_VERSION) return', to: 'if (file.version > PAGE_VERSION) return', fails: ['wrong-format'] },
 ]
 
