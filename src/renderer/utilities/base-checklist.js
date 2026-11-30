@@ -203,12 +203,12 @@ const supplyItem = ({ pool, located, roster, coverage, threshold, noOverhauls, s
   const incoming = suppliedRows && suppliedRows.every((row) => row && row.low && row.low.result && row.low.result.status !== 'unavailable') ? suppliedRows.reduce((total, row) => total + row.low.result.value, 0) / years : null
   const basis = suppliedRows ? 'incoming' : 'stock'
   const production = !pool ? 0 : basis === 'incoming' ? incoming : pool.production
-  const kept = !pool ? 0 : reserves ? sumOrNull(colonies.map((colony) => reserves.supplies(colony.PopulationID) ?? 0)) : null
-  const stock = !pool ? 0 : pool.stock === null || pool.stockUnknown > 0 || pool.supply === null ? null : pool.stock + pool.supply
+  // With no maintenance location at the base, no stock is drawn from there and none is kept back: what the ships there would have to draw on is not known.
+  const kept = !pool ? null : reserves ? sumOrNull(colonies.map((colony) => reserves.supplies(colony.PopulationID) ?? 0)) : null
+  const stock = !pool ? null : pool.stock === null || pool.stockUnknown > 0 || pool.supply === null ? null : pool.stock + pool.supply
   const usable = stock === null || kept === null ? null : Math.max(0, stock - kept)
   const net = production === null || upkeep === null ? null : production - upkeep
-  // With no maintenance location at the base, the ships there draw from no colony and no pool: the save cannot settle how long their supplies last.
-  const runway = !pool || net === null || usable === null ? null : net >= 0 ? Infinity : usable / -net
+  const runway = net === null || usable === null ? null : net >= 0 ? Infinity : usable / -net
   const state = noOverhauls === true ? 'not-needed' : threshold === null ? 'not-set' : runway === null ? 'unknown' : runway >= threshold ? 'met' : 'short'
 
   return { key: 'supplies', state, basis, stock, kept, usable, production, upkeep, net, runway, threshold, located: located.length }

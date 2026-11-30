@@ -192,7 +192,7 @@ check('supplies', 'the runway above the reserves with the roster\'s upkeep', asy
 
   const nowhere = m.baseChecklist(input({ roster, locations: [] })).supplies
 
-  assert.deepEqual([nowhere.runway, nowhere.state], [null, 'unknown'], 'with no maintenance location at the base the runway is unknown, never endless')
+  assert.deepEqual([nowhere.stock, nowhere.kept, nowhere.usable, nowhere.runway, nowhere.state], [null, null, null, null, 'unknown'], 'with no maintenance location at the base the stock, the reserve and the runway are unknown, never 0 or endless')
 })
 
 check('thresholds', 'a blank threshold is no threshold, never one of 0', async ({ checklist: m }) => {
@@ -328,7 +328,8 @@ const FAULTS = [
   ['the reserves are not held back from the supplies', 'const usable = stock === null || kept === null ? null : Math.max(0, stock - kept)\n  const net', 'const usable = stock === null || kept === null ? null : stock\n  const net', ['supplies']],
   ['overhauls off still asks capacity', "const state = noOverhauls === true ? 'not-needed' : threshold === null ? 'not-set' : coverage === null", "const state = false ? 'not-needed' : threshold === null ? 'not-set' : coverage === null", ['no-overhauls']],
   ['a blank coverage reads as met', "threshold === null ? 'not-set' : coverage === null ? 'unknown'", "coverage === null ? 'unknown'", ['thresholds']],
-  ['a base with no maintenance location has an endless runway', 'const runway = !pool || net === null', 'const runway = net === null', ['supplies']],
+  ['a base with no maintenance location keeps a reserve of 0', 'const kept = !pool ? null :', 'const kept = !pool ? 0 :', ['supplies']],
+  ['a base with no maintenance location has a stock of 0', 'const stock = !pool ? null :', 'const stock = !pool ? 0 :', ['supplies']],
   ['shore leave of a roster whose need is not known reads as missing', "state: needs === null && state === 'missing' ? 'unknown' : state,", 'state,', ['prospective']],
   ['a line whose class is not known weighs nothing', '    if (!line.cls) {\n      unknown += 1\n', '    if (!line.cls) {\n', ['roster-capacity', 'record']],
   ['an unsurveyed body gives a deposit of 0', 'amount: surveyed ? (row ? row.Amount : 0) : null', 'amount: surveyed ? (row ? row.Amount : 0) : 0', ['site']],
