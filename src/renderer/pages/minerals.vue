@@ -877,6 +877,13 @@ export default {
       return null
     },
 
+    // Whether the recorder has ended its pass on the open copy of the save: a campaign it has not settled by then, it does not settle, and a link held for it is released.
+    recorderEnded() {
+      const { ended } = this.$store.state.history
+
+      return Boolean(ended) && ended.generation === this.$store.state.freshness.generation
+    },
+
     linkQuery() {
       if (this.linkPending) {
         return null
@@ -1571,6 +1578,12 @@ export default {
         this.applyLink(this.$route.query)
       }
     },
+
+    recorderEnded(ended) {
+      if (ended) {
+        this.linkPending = false
+      }
+    },
   },
   methods: {
     cmcCandidateProse(mineral) {
@@ -1585,7 +1598,7 @@ export default {
       const mineral = queryId(query.mineral)
       const bodies = queryBodies(query.bodies)
 
-      this.linkPending = !this.$store.getters.racePrefix && Object.keys(query).length > 0
+      this.linkPending = !this.$store.getters.racePrefix && !this.recorderEnded && Object.keys(query).length > 0
       this.setUnsaved('focusId', MINERALS.some((item) => item.id === mineral) ? mineral : 0)
       this.selectedBodies = bodies
       this.selectedSystemIds = bodies.length ? [] : queryIds(query.systems)
