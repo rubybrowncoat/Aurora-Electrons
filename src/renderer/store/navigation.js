@@ -13,7 +13,6 @@ export const state = () => {
     clock: 0,
     pending: null,
     replacing: false,
-    popping: false,
     labels: {},
     lastInSection: {},
     lastRacePage: null,
@@ -151,19 +150,6 @@ const replace = (state, path) => {
   state.entries = entries
 }
 
-// The entry a pop of the browser's history lands on: the nearest one with `path`, the one behind first, -1 for none.
-const poppedTo = (state, path) => {
-  for (let distance = 1; distance < state.entries.length; distance += 1) {
-    for (const index of [state.index - distance, state.index + distance]) {
-      if (state.entries[index] && state.entries[index].path === path) {
-        return index
-      }
-    }
-  }
-
-  return -1
-}
-
 export const mutations = {
   // The window shows another save: the pages visited, their focus and the last ones used belonged to the one it left (ids in a link are that save's). The history starts at `path`.
   reset (state, path = '/') {
@@ -172,35 +158,24 @@ export const mutations = {
     state.clock = 0
     state.pending = null
     state.replacing = false
-    state.popping = false
     state.labels = {}
     state.lastInSection = {}
     state.lastRacePage = null
   },
-  // Called from the router's afterEach: a replace updates the current entry, a navigation the store asked for lands on its entry, a pop of the browser's own history (a mouse back button) lands on the nearest entry with that path, any other is a new visit.
+  // Called from the router's afterEach: a replace updates the current entry, a navigation the store asked for lands on its entry, any other is a new visit.
   settle (state, path) {
-    const popped = state.popping
-
-    state.popping = false
-
     if (state.replacing) {
       state.replacing = false
       replace(state, path)
     } else if (state.pending !== null) {
       state.index = state.pending
       state.pending = null
-    } else if (popped && poppedTo(state, path) >= 0) {
-      state.index = poppedTo(state, path)
     } else {
       visit(state, path)
     }
 
     see(state)
     remember(state, path)
-  },
-  // The browser's history moved by itself (popstate), so the next settle is a pop and not a visit.
-  pop (state) {
-    state.popping = true
   },
   moveTo (state, target) {
     state.index = target

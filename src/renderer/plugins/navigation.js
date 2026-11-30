@@ -32,9 +32,6 @@ export default ({ router, store }) => {
     })
   }
 
-  // The browser's own back and forward (a mouse button, `history.back()`) pop its history without the store: captured before the router handles it, so the settle that follows lands on an entry the history already holds.
-  window.addEventListener('popstate', () => store.commit('navigation/pop'), true)
-
   // Captured before any handler runs, so a key or click that navigates is counted before the route changes.
   for (const type of ['pointerdown', 'keydown']) {
     window.addEventListener(type, () => {

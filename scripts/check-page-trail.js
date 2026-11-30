@@ -21,6 +21,7 @@ const FILES = {
   navigation: 'src/renderer/store/navigation.js',
   deepLink: 'src/renderer/mixins/deep-link.js',
   trail: 'src/renderer/components/navigation/PageTrail.vue',
+  layout: 'src/renderer/layouts/default.vue',
 }
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
@@ -86,26 +87,6 @@ const UNIT = [
       assert.deepEqual(trail().map(({ label }) => label), [null, 'Alpha', null, 'Alpha', 'Gone page'], 'the names of the stops: the stored one never wins over the page\'s name now')
       assert.equal(getters.labelOf('/custom'), null, 'a custom page without an id has no name')
       assert.equal(getters.labelOf('/map?system=1'), null, 'a page without a label')
-    },
-  },
-  {
-    id: 'pops',
-    name: 'pops: a pop of the browser\'s history lands on the entry it holds, a visit is added otherwise',
-    run: async (modules) => {
-      const { state } = historyOf(modules, ['/', '/finances', '/production', '/settings'])
-      const settle = (path, popped) => {
-        if (popped) modules.store.mutations.pop(state)
-        modules.store.mutations.settle(state, path)
-
-        return [state.entries.map(({ path }) => path), state.index]
-      }
-      const all = ['/', '/finances', '/production', '/settings']
-
-      assert.deepEqual(settle('/production', true), [all, 2], 'a pop to the entry behind')
-      assert.deepEqual(settle('/settings', true), [all, 3], 'a pop forward again')
-      assert.deepEqual(settle('/', true), [all, 0], 'a pop to an entry further behind')
-      assert.deepEqual(settle('/production', false), [['/', '/production'], 1], 'the same page opened by a visit drops what was ahead')
-      assert.deepEqual(settle('/log', true), [['/', '/production', '/log'], 2], 'a pop to a page the history does not hold is a visit')
     },
   },
 ]
@@ -206,16 +187,18 @@ const observe = async (texts) => {
     await page.waitForTimeout(500)
     seen.renamed = await page.evaluate(TRAIL_STATE)
 
-    // The window slides: more stops than it holds, Back and Forward by the store, a jump to the middle, a new visit from there, then the browser's own Back and Forward.
+    // The window slides: more stops than it holds, Back and Forward by the store, a jump to the middle, a new visit from there, then the mouse's back and forward buttons.
     const snap = async (name) => {
       seen.slide.push({ name, ...(await page.evaluate(TRAIL_STATE)) })
     }
     const store = (action, ...argv) => page.evaluate(({ action, argv }) => window.$app.$store.dispatch(action, ...argv), { action, argv })
     const routeOf = (index) => page.evaluate((at) => window.$app.$store.state.navigation.entries[at].path, index)
-    const raw = async (move, target) => {
-      await page.keyboard.press('Shift')
-      await page.evaluate((direction) => window.history[direction](), move)
-      await settle(target)
+    const mouse = async (button) => {
+      const before = await page.evaluate(() => ({ index: window.$app.$store.state.navigation.index, count: window.$app.$store.state.navigation.entries.length }))
+
+      await page.evaluate((which) => window.dispatchEvent(new MouseEvent('mouseup', { button: which, cancelable: true })), button)
+      await page.waitForFunction(({ index, count }) => window.$app.$store.state.navigation.index !== index || window.$app.$store.state.navigation.entries.length !== count, before, { timeout: 8000 }).catch(() => {})
+      await settle(await page.evaluate(() => window.$app.$route.fullPath))
     }
 
     seen.slide = []
@@ -239,12 +222,10 @@ const observe = async (texts) => {
     await snap('visit')
     seen.afterVisit = seen.slide[seen.slide.length - 1]
 
-    const last = await page.evaluate(() => window.$app.$store.state.navigation.index)
-
-    await raw('back', await routeOf(last - 1))
-    await snap('browser back')
-    await raw('forward', await routeOf(last))
-    await snap('browser forward')
+    await mouse(3)
+    await snap('mouse back')
+    await mouse(4)
+    await snap('mouse forward')
   } finally {
     await context.close().catch(() => {})
     replaced.forEach((name) => ENV.server.replace(FILES[name], ORIGINALS[name]))
@@ -289,7 +270,7 @@ const PAGE = [
       const tabOf = (path) => modules.pages.pageByRoute[path.split('?')[0]].tab
       const textOf = (step) => `${tabOf(step.path)}${step.label ? ` · ${step.label}` : ''}`
 
-      assert.deepEqual(seen.slide.map(({ name }) => name), ['visits', 'back', 'forward', 'jump', 'visit', 'browser back', 'browser forward'], 'the states looked at')
+      assert.deepEqual(seen.slide.map(({ name }) => name), ['visits', 'back', 'forward', 'jump', 'visit', 'mouse back', 'mouse forward'], 'the states looked at')
 
       for (const state of seen.slide) {
         const expected = state.steps.flatMap((step, position) => (position ? ['>', textOf(step)] : [textOf(step)]))
@@ -301,12 +282,12 @@ const PAGE = [
     },
   },
   {
-    id: 'browser-pops',
-    name: 'browser-pops: the browser\'s own Back and Forward keep the entries and move the index',
+    id: 'mouse-back',
+    name: 'mouse-back: the mouse\'s back and forward buttons go back and forward through the entries',
     run: async (_modules, seen) => {
-      const [visit, back, forward] = ['visit', 'browser back', 'browser forward'].map((name) => seen.slide.find((one) => one.name === name))
+      const [visit, back, forward] = ['visit', 'mouse back', 'mouse forward'].map((name) => seen.slide.find((one) => one.name === name))
 
-      assert.deepEqual([back.entries, forward.entries], [visit.entries, visit.entries], 'the entries after a Back and a Forward of the browser')
+      assert.deepEqual([back.entries, forward.entries], [visit.entries, visit.entries], 'the entries after the back button and the forward button')
       assert.deepEqual([back.index, forward.index], [visit.index - 1, visit.index], 'the index after them')
     },
   },
@@ -327,7 +308,7 @@ const MUTANTS = [
   { name: 'a hosted page follows its focus onto the route', target: 'deepLink', from: 'return !this.sectionHost && this.$route.path === this.linkPath', to: 'return this.$route.path === this.linkPath', fails: ['hosted-visits'] },
   { name: 'the trail draws the page\'s tab alone', target: 'trail', from: '{{ step.page.tab }}{{ step.label ? ` · ' + '$' + '{step.label}` : \'\' }}', to: '{{ step.page.tab }}', fails: ['trail-chips'] },
   { name: 'the steps are not wrapped', target: 'trail', ...unwrapped(), fails: ['trail-slides'] },
-  { name: 'a pop of the browser is a visit', target: 'navigation', from: '} else if (popped && poppedTo(state, path) >= 0) {', to: '} else if (popped && poppedTo(state, path) >= 100000) {', fails: ['pops', 'browser-pops'] },
+  { name: 'the back button opens a page', target: 'layout', from: 'if (event.button === 3) {\n        event.preventDefault()\n        this.back()', to: "if (event.button === 3) {\n        event.preventDefault()\n        this.$router.push('/finances')", fails: ['mouse-back'] },
 ]
 
 const ALL = [...UNIT.map((one) => ({ ...one, kind: 'unit' })), ...PAGE.map((one) => ({ ...one, kind: 'page' }))]
