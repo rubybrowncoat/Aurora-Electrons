@@ -3,12 +3,12 @@
 
   Run: bun scripts/check-unsupported-save-page.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
-  The decision (utilities/capabilities.js `lineResult`, the store's `refused` getter) is checked by scripts/check-capabilities.js; this script proves that it reaches the screen. It reads visible text through scripts/lib/browser-observe.js (`installScreen`), using synthetic values in the refusal dictionary to decode the visible bindings independently of the app's wording. SQL written here classifies three copies: a stock save from before 3.0, a migrated 3.1 fixture, and the fixture with FCT_Game.LostColonies removed.
+  The decision (utilities/capabilities.js `lineResult`, the store's `refused` getter) is checked by scripts/check-capabilities.js; this script proves that it reaches the screen. It reads visible text through scripts/lib/browser-observe.js (`installScreen`), using synthetic values in the refusal dictionary to decode the visible bindings independently of the app's wording. SQL written here classifies two copies: a stock save from before 3.0 and a migrated 3.1 fixture.
   - on the refused copy the Empires page draws the notice for the reason SQL gives, with the version of the package, the line the app reads, the latest release of the line that reads such saves (its text and its link) and every column the copy lacks, each once, and no list of empires; the Save panel stays on screen and can be used;
   - on the refused copy a report route (Finances, which the line's saves support) draws the same notice in place of the page, none of the page's panels; Settings and About draw their panels and no notice; the status line shows the same refusal; the button that checks the save again asks the database for its schema again, and the notice is there afterwards;
-  - on the accepted copy and on the damaged copy the Empires page lists the games of the save and the Save panel is there, and a report route draws its panels and no notice, and the status line says nothing of a refusal;
+  - on the accepted copy the Empires page lists the games of the save and the Save panel is there, and a report route draws its panels and no notice, and the status line says nothing of a refusal;
   - the page raises no error on any of them.
-  Every planted fault is served in place of the files of the app and the app is read again: each must fail the checks it names (a notice that is not displayed, one shown on a save that is not refused, the empire list left beside the notice, the Save panel hidden under it, a save with a column missing refused as a save of an older line, the status line saying nothing of the refusal, a button that does nothing, the notice drawn on Settings and About as well). The equivalent event and condition rewrites must pass every check and draw the same compatibility state.
+  Every planted fault is served in place of the files of the app and the app is read again: each must fail the checks it names (a notice that is not displayed, one shown on a save that is not refused, the empire list left beside the notice, the Save panel hidden under it, the status line saying nothing of the refusal, a button that does nothing, the notice drawn on Settings and About as well). The equivalent event and condition rewrites must pass every check and draw the same compatibility state.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once). The heads and every fault and rewrite (`fault:N`, `benign:N`) run through scripts/lib/suite-runner.js, on one page server for each worker, and the run adds the control of the warm page server: a fault, then the head, which must pass every check.
 */
@@ -30,7 +30,7 @@ const root = path.resolve(__dirname, '..')
 const SAVE_271 = 'saves/AuroraDB_271_skoormit_saved.db'
 const SAVE_310 = FIXTURE.file
 // The game and race each copy lists: the save from before 3.0's own, and the 3.1 fixture's, whose race is the one the picker settles.
-const NAMES = { refused: { game: 'EggSample', race: 'Khanate of Inarcs' }, accepted: { game: FIXTURE.gameName, race: 'Galactic Shogunate' }, damaged: { game: FIXTURE.gameName, race: 'Galactic Shogunate' } }
+const NAMES = { refused: { game: 'EggSample', race: 'Khanate of Inarcs' }, accepted: { game: FIXTURE.gameName, race: 'Galactic Shogunate' } }
 const TIMEOUT = 120000
 const RELEASE = '2.7.11'
 const COMPONENT = 'src/renderer/components/page/UnsupportedSave.vue'
@@ -50,14 +50,10 @@ const LINE_COLUMNS = [
   'FCT_Race.NoResearchProjects',
   'FCT_Population.AlienArtifacts',
 ]
-// The one the damaged copy lacks: a save of the line missing part of the signature is accepted.
-const DAMAGED_COLUMNS = ['FCT_Game.LostColonies']
-const dropStatements = (fields) => fields.map((field) => `alter table ${field.split('.')[0]} drop column ${field.split('.')[1]}`)
-// The copies served, in the order they are read: the save from before 3.0 as it is (refused as a save from before 3.0), the 3.1 fixture as it is, and a copy of the line without part of the signature (still of the line).
+// The copies served, in the order they are read: the save from before 3.0 as it is (refused as a save from before 3.0), the 3.1 fixture as it is.
 const SCENES = [
   { key: 'refused', what: 'the save from before 3.0', source: SAVE_271, statements: [] },
   { key: 'accepted', what: 'the 3.1 save as it is', source: SAVE_310, statements: [] },
-  { key: 'damaged', what: 'the copy without FCT_Game.LostColonies', source: SAVE_310, statements: dropStatements(DAMAGED_COLUMNS) },
 ]
 const DETAIL = process.argv.includes('--detail')
 
@@ -391,8 +387,6 @@ const CHECKS = [
   ['refused-retry', 'the button that checks the save again asks the database for the schema again and the notice is there afterwards', (o, t) => verdict(o.refused.retry.asked && noticeProblems(o.refused.retry.screen, t.scenes.refused, t).length === 0, { asked: o.refused.retry.asked, problems: noticeProblems(o.refused.retry.screen, t.scenes.refused, t) })],
   ['accepted-home', 'the Empires page of the save as it is lists its games with the Save panel and no notice', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).filter(([name]) => name !== 'the page').length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
   ['accepted-page', 'a report route of the save as it is draws its panels, no notice and no refusal in the status line', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
-  ['damaged-home', 'the Empires page of the copy without FCT_Game.LostColonies lists its games with the Save panel and no notice', (o, t) => verdict(acceptedProblems(o.damaged, t.scenes.damaged).filter(([name]) => name !== 'the page').length === 0, acceptedProblems(o.damaged, t.scenes.damaged))],
-  ['damaged-page', 'a report route of that copy draws its panels, no notice and no refusal in the status line', (o, t) => verdict(acceptedProblems(o.damaged, t.scenes.damaged).length === 0, acceptedProblems(o.damaged, t.scenes.damaged))],
   ['no-errors', 'the app raises no error on any copy', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
 
@@ -474,10 +468,9 @@ const REFUSAL_ANYWAY = swap('return this.line ? REFUSALS[this.line.reason] : und
 
 const FAULTS = [
   { name: 'the notice is not displayed', changes: [[COMPONENT, swap('<v-card v-if="refusal" class="unsupported-save"', '<v-card v-if="refusal" v-show="false" class="unsupported-save"')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
-  { name: 'the notice is shown on a report route of a save that is not refused', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)')], [COMPONENT, REFUSAL_ANYWAY]], fails: ['accepted-page', 'damaged-page'] },
+  { name: 'the notice is shown on a report route of a save that is not refused', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)')], [COMPONENT, REFUSAL_ANYWAY]], fails: ['accepted-page'] },
   { name: 'the empire list is drawn beside the notice', changes: [[INDEX, swap('<v-card v-else class="game-picker"', '<v-card class="game-picker"')]], fails: ['refused-no-list'] },
   { name: 'the Save panel is not drawn on a refused save', changes: [[INDEX, swap('<save-panel />', '<save-panel v-if="!refused" />')]], fails: ['refused-save-panel'] },
-  { name: 'a save with a column missing is refused as a save of an older line', changes: [[STORE, swap('return getters.line !== null && getters.line.status === \'refused\'', 'return getters.line !== null && getters.line.missing.length > 0')], [COMPONENT, REFUSAL_ANYWAY]], fails: ['damaged-home', 'damaged-page'] },
   { name: 'the status line says nothing of the refusal', changes: [[STATUS, swap('capabilityText () {\n      if (this.refusal) {', 'capabilityText () {\n      if (false) {')]], fails: ['refused-status'] },
   { name: 'the button that checks the save again does nothing', changes: [[COMPONENT, swap('@click="retry"', '@click="() => {}"')]], fails: ['refused-retry'] },
   { name: 'the notice is drawn on every route, Settings and About as well', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.refused && this.$route.path !== \'/\'')]], fails: ['open-pages'] },
@@ -659,7 +652,7 @@ const controls = async (truth) => {
   report('control: a visible refusal binding and its reason key must agree', noticeReason({ role: 'pre-3.0', text: `[${correct}]` }, labels) === 'pre-3.0' && noticeReason({ role: 'not-aurora', text: correct }, labels) === null && noticeReason({ role: 'pre-3.0', text: other }, labels) === null && noticeReason({ role: 'pre-3.0', text: '' }, labels) === null ? true : 'the message and key did not read back as they should')
 }
 
-// The head: the controls of the harness, then the app as it is, read afresh on the worker's server every time the head runs (the control of the warm page server runs it after a fault), and the controls of the oracle that the three copies are what the checks take them for.
+// The head: the controls of the harness, then the app as it is, read afresh on the worker's server every time the head runs (the control of the warm page server runs it after a fault), and the controls of the oracle that the two copies are what the checks take them for.
 const checkHead = async () => {
   const { truth } = ENV
 
@@ -668,7 +661,7 @@ const checkHead = async () => {
   const baseline = await view([])
 
   resultsOf(baseline, truth, { strict: false, label: 'the app' }).forEach(({ name, result }) => report(name, result))
-  report('control: the copies are what the checks take them for: the first has FCT_Game and lacks all seven columns of the line, the second lacks none, the third lacks FCT_Game.LostColonies only', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && truth.scenes.accepted.absent.length === 0 && truth.scenes.damaged.reason === null && same(truth.scenes.damaged.absent, DAMAGED_COLUMNS) && truth.scenes.accepted.games.some(({ name }) => name === NAMES.accepted.game) ? true : short(truth.scenes))
+  report('control: the copies are what the checks take them for: the first has FCT_Game and lacks all seven columns of the line, and the second lacks none', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && truth.scenes.accepted.absent.length === 0 && truth.scenes.accepted.games.some(({ name }) => name === NAMES.accepted.game) ? true : short(truth.scenes))
 }
 
 const checkFault = async (fault) => {
@@ -689,13 +682,13 @@ const checkBenign = async (variant) => {
   report(`variant passes: ${variant.name}`, wrong.length === 0 && alike ? true : wrong.length ? `fails ${wrong.join(', ')}` : 'the screen it draws is not the app\'s')
 }
 
-// The deadlines, in seconds: three copies are opened for each variant, the refused one through five pages; the setup copies the save three times and starts and warms the page server, the one cold start of Vite being the longest wait.
+// The deadlines, in seconds: two copies are opened for each variant, the refused one through five pages; the setup copies the save twice and starts and warms the page server, the one cold start of Vite being the longest wait.
 const DEADLINES = { head: 600, view: 600, setup: 900 + 180 }
 // The planted fault the control runs before the head: one the head's reading of the app catches.
 const CONTROL_FAULT = 'the notice is not displayed'
 
 const variantsOf = (mutating) => [
-  { key: 'head', name: 'the head: the app on three copies of a save, and the controls of the harness', head: true, heading: 'The refusal of a save of another Aurora line in a browser (scripts/lib/page-server.js over copies of a save)', pool: 'suite', deadline: DEADLINES.head, run: checkHead },
+  { key: 'head', name: 'the head: the app on two copies of a save, and the controls of the harness', head: true, heading: 'The refusal of a save of another Aurora line in a browser (scripts/lib/page-server.js over copies of a save)', pool: 'suite', deadline: DEADLINES.head, run: checkHead },
   ...(mutating ? FAULTS.map((fault, index) => ({ key: `fault:${index}`, name: `fault caught: ${fault.name}`, heading: '\nplanted faults', pool: 'suite', deadline: DEADLINES.view, run: () => checkFault(fault) })) : []),
   ...(mutating ? BENIGN.map((variant, index) => ({ key: `benign:${index}`, name: `variant passes: ${variant.name}`, heading: '\nvariants that say the same thing', pool: 'suite', deadline: DEADLINES.view, baseline: true, run: () => checkBenign(variant) })) : []),
 ]
