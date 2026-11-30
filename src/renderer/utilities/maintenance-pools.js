@@ -1,7 +1,7 @@
 // The maintenance pools of the Logistics page: where ships are maintained, which sources give a location its capacity and its stock, and in what order the stock is drawn. A location is a cluster of sources (colonies with maintenance facilities and ships with undamaged maintenance modules) the way the game groups them, not a body or a rounded spot. The rules and what the saves hold: docs/plans/backlog/evidence/AE-097-01.md.
 
-import { maintenanceClock } from './design-rules'
-import { isAvailable, registerRule } from './provenance'
+import { clockStep } from './design-rules'
+import { registerRule } from './provenance'
 
 // DIM_ComponentType: Maintenance Module, and Transfer - Cargo / MSP (the cargo shuttle bay).
 export const MAINTENANCE_MODULE = 48
@@ -9,6 +9,8 @@ export const CARGO_SHUTTLE_BAY = 14
 // FCT_Ship.MaintenanceState of a ship in ordinary upkeep and of one under overhaul.
 export const ORDINARY_STATE = 0
 export const OVERHAUL_STATE = 2
+// The clock modes (utilities/ship-runtime.js) whose age follows the support at the location: the ships the comparison of ordinary upkeep and overhaul puts into a state and steps.
+export const STEPPED_MODES = Object.freeze(['support', 'supply'])
 // The share of its cost a ship needs a year in ordinary upkeep; an overhaul needs the whole cost.
 export const ORDINARY_SHARE = 0.25
 export const DAYS_PER_YEAR = 365
@@ -219,7 +221,7 @@ const dailyNeed = (cost, state) => (state === OVERHAUL_STATE ? cost : cost * ORD
 const bayless = (ship) => Number(ship.Bays) === 0
 
 // The stock a location's ships draw over `days` at their present states, in daily steps, drawn in the game's order. `pool`: a location of `maintenanceClusters`; `coverage`: the share of every ship's need that is requested (capacity over tonnage times the modifier, at most 1; null when not known). A source of unknown stock, a ship of unknown cost, state or bays (while a supply ship could serve it) leaves the result unavailable with `missing` naming it.
-// A scenario: `state` puts every ship in that maintenance state on day 1 (ORDINARY_STATE or OVERHAUL_STATE; null keeps the saved states), and `clock`, the game time in seconds, steps each ship's maintenance clock after its draw every day by the maintenance clock rule (utilities/design-rules.js `maintenanceClock`) at the share it drew of its need at full support and at its clock mode in `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown', whose age is not known from then on): an overhaul that brings the age to 0 ends and the ship draws ordinary upkeep from the next day, and the ships are served again in the game's order every day (class priority, overhaul first, the oldest clock first, a clock not known last).
+// A scenario: `state` puts every ship whose clock follows its support (mode 'support' or 'supply' in `modes`) in that maintenance state on day 1 (ORDINARY_STATE or OVERHAUL_STATE; null keeps the saved states); any other ship keeps its saved state, as the game neither starts nor ends an overhaul for a ship in a shipyard task or with a clock set to now. `clock`, the game time in seconds, steps each ship's maintenance clock after its draw every day by the maintenance clock rule (utilities/design-rules.js `clockStep`) at the share it drew of its need at full support and at its clock mode in `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown', whose age is not known from then on): an overhaul that brings the age to 0 ends and the ship draws ordinary upkeep from the next day, and the ships are served again in the game's order every day (class priority, overhaul first, the oldest clock first, a clock not known last).
 // The result: { available, missing, days, providers: [{ kind: 'colony' | 'supply' | 'own', id, name, start, used, left, depletedDay (the day its stock ran out, null when it did not) }], ships: [{ ShipID, need (MSP over the period at full support), requested, fromColonies, fromSupply, fromOwn, drawn, shortfall, support (drawn over need), full (every request paid) }], totals: { need, requested, fromColonies, fromSupply, fromOwn, shortfall, full, short } }. With a clock each ship also has { ageStart, ageEnd (years, null when not known), completedDay (the day its overhaul ended, null when it did not), drawnOrdinary, drawnOverhaul (MSP drawn in each state), lastSupport (the share it drew on the last day), ages (its age at the end of each day, null where not known) }.
 export const simulatePool = (pool, { days, coverage, state = null, clock = null, modes = new Map() }) => {
   const maintained = pool.assigned
@@ -264,7 +266,8 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
   const colonies = pool.colonies.map((colony) => ({ kind: 'colony', id: colony.PopulationID, name: colony.PopName, start: colony.MaintenanceStockpile, stock: colony.MaintenanceStockpile, used: 0, depletedDay: null }))
   const supply = pool.supplyShips.slice().sort(byId('ShipID')).map((ship) => ({ kind: 'supply', id: ship.ShipID, ship, name: ship.ShipName, start: ship.CurrentMaintSupplies, stock: ship.CurrentMaintSupplies, used: 0, depletedDay: null }))
   const supplyById = new Map(supply.map((provider) => [provider.id, provider]))
-  const owners = serviceOrder(maintained).map((ship) => ({ ship, own: supplyById.get(ship.ShipID) || { stock: ship.CurrentMaintSupplies, used: 0, start: ship.CurrentMaintSupplies, depletedDay: null }, need: 0, requested: 0, fromColonies: 0, fromSupply: 0, fromOwn: 0, full: true, state: state === null ? ship.MaintenanceState : state, age: clock === null ? null : (clock - ship.LastOverhaul) / SECONDS_PER_YEAR, ageStart: clock === null ? null : (clock - ship.LastOverhaul) / SECONDS_PER_YEAR, completedDay: null, drawnOrdinary: 0, drawnOverhaul: 0, lastSupport: null, ages: [] }))
+  const forced = (ship) => state !== null && STEPPED_MODES.includes(modes.get(ship.ShipID))
+  const owners = serviceOrder(maintained).map((ship) => ({ ship, own: supplyById.get(ship.ShipID) || { stock: ship.CurrentMaintSupplies, used: 0, start: ship.CurrentMaintSupplies, depletedDay: null }, need: 0, requested: 0, fromColonies: 0, fromSupply: 0, fromOwn: 0, full: true, state: forced(ship) ? state : ship.MaintenanceState, age: clock === null ? null : (clock - ship.LastOverhaul) / SECONDS_PER_YEAR, ageStart: clock === null ? null : (clock - ship.LastOverhaul) / SECONDS_PER_YEAR, completedDay: null, drawnOrdinary: 0, drawnOverhaul: 0, lastSupport: null, ages: [] }))
   const own = { kind: 'own', start: 0, used: 0 }
 
   owners.forEach((owner) => {
@@ -371,14 +374,14 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
         const drawn = remaining > 1e-9 ? request - remaining : request
         const support = full > 0 ? Math.min(1, drawn / full) : 1
         const overhaul = owner.state === OVERHAUL_STATE
-        const step = maintenanceClock({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: 1 / DAYS_PER_YEAR, support })
+        const step = owner.age === null ? null : clockStep({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: 1 / DAYS_PER_YEAR, support })
 
         owner[overhaul ? 'drawnOverhaul' : 'drawnOrdinary'] += drawn
-        owner.age = isAvailable(step) ? step.value.ageYears : null
+        owner.age = step === null ? null : step.ageYears
         owner.lastSupport = support
         owner.ages.push(owner.age)
 
-        if (overhaul && isAvailable(step) && step.value.completed) {
+        if (overhaul && step !== null && step.completed) {
           owner.state = ORDINARY_STATE
           owner.completedDay = day
         }
@@ -437,10 +440,7 @@ export const switchDay = (overhaul, ordinary) => {
   return null
 }
 
-// The clock modes whose age follows the support at the location, which the comparison steps.
-const STEPPED_MODES = ['support', 'supply']
-
-// Ordinary upkeep against overhaul at a location over the same `days`: two runs of `simulatePool` with a clock, from the game time `gameTime` (seconds) at the location's `coverage` and with the ships' clock modes `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown'), one with every ship in ordinary upkeep and one with every ship put into overhaul (each overhaul ending when the ship's age reaches 0). Returns { available, missing, days, ordinary, overhaul (the two runs), ships: [{ ShipID, switchDay }], switchDay (the same of the stepped ships' ages added up), completedDay (the day the last overhaul of a stepped ship ended; null when one did not end within the days or no ship is stepped), unknownShips (the ShipIDs whose clock is not known; while there is one, the location's switchDay and completedDay are null and not known) }. Only ships whose clock follows their support (modes 'support' and 'supply') count for the location; a ship in a shipyard task or with a clock set to now does not. What the draw lacks, or a game time not read, leaves it unavailable with `missing` naming it.
+// Ordinary upkeep against overhaul at a location over the same `days`: two runs of `simulatePool` with a clock, from the game time `gameTime` (seconds) at the location's `coverage` and with the ships' clock modes `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown'), one with every ship whose clock follows its support in ordinary upkeep and one with each of them put into overhaul (each overhaul ending when the ship's age reaches 0); any other ship keeps its saved state in both. Returns { available, missing, days, ordinary, overhaul (the two runs), ships: [{ ShipID, switchDay }], switchDay (the same of the stepped ships' ages added up), completedDay (the day the last overhaul of a stepped ship ended; null when one did not end within the days or no ship is stepped), unknownShips (the ShipIDs whose age at the end of either run is not known: a clock not known, a ship carried in a military hangar; while there is one, the location's switchDay and completedDay are null and not known) }. Only ships whose clock follows their support (modes 'support' and 'supply') count for the location; a ship in a shipyard task or with a clock set to now does not. What the draw lacks, or a game time not read, leaves it unavailable with `missing` naming it.
 export const clockScenarios = (pool, { days, coverage, gameTime, modes = new Map() }) => {
   const none = { days, ordinary: null, overhaul: null, ships: [], switchDay: null, completedDay: null, unknownShips: [] }
 
@@ -459,7 +459,7 @@ export const clockScenarios = (pool, { days, coverage, gameTime, modes = new Map
   const known = (row) => row.ageEnd !== null && ordinaryOf.get(row.ShipID).ageEnd !== null
   const modeOf = (row) => modes.get(row.ShipID) || 'unknown'
   const stepped = overhaul.ships.filter((row) => STEPPED_MODES.includes(modeOf(row)))
-  const unknownShips = overhaul.ships.filter((row) => modeOf(row) === 'unknown' || (STEPPED_MODES.includes(modeOf(row)) && !known(row))).map((row) => row.ShipID)
+  const unknownShips = overhaul.ships.filter((row) => !known(row)).map((row) => row.ShipID)
   const summed = (rows) => Array.from({ length: days }, (_, index) => rows.reduce((total, row) => total + row.ages[index], 0))
   const settled = unknownShips.length === 0
 

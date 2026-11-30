@@ -2593,8 +2593,8 @@ const CLOCK_MUTANTS = [
   { name: 'the clock goes below 0', find: 'Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))', replace: '(ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))', fails: [C.floor] },
   { name: 'ordinary upkeep recovers the age as an overhaul does', find: '(1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1))', replace: '(1 - support * OVERHAUL_CLOCK_PROGRESS)', fails: [C.ordinary] },
   { name: 'the support share left out of the clock', find: '(1 - support * (overhaul ?', replace: '(1 - 1 * (overhaul ?', fails: [C.ordinary, C.overhaul] },
-  { name: 'a set-to-now clock keeps its age', find: 'value: { ageYears: 0, overhaul: false, completed: false }', replace: 'value: { ageYears: Number(ageYears), overhaul: false, completed: false }', fails: [C.modes] },
-  { name: 'a ship carried in a military hangar worked out as a supported one', find: "  if (mode === 'advanced') {\n    missing.push", replace: '  if (false) {\n    missing.push', fails: [C.modes] },
+  { name: 'a set-to-now clock keeps its age', find: "  if (mode === 'reset') {\n    return { ageYears: 0, overhaul: false, completed: false }", replace: "  if (mode === 'reset') {\n    return { ageYears, overhaul: false, completed: false }", fails: [C.modes] },
+  { name: 'a ship carried in a military hangar worked out as a supported one', find: "if ((mode !== 'support' && mode !== 'supply') ||", replace: "if ((mode !== 'support' && mode !== 'supply' && mode !== 'advanced') ||", fails: [C.modes] },
   { name: 'an ordinary share between 0 and 1 worked out by the clock rule', find: "(overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery'", replace: "(overhaul === true || overhaul === 1 ? 'design.maintenanceClockRecovery'", fails: [C.ordinary] },
 ]
 

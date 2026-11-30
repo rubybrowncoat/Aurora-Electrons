@@ -23,7 +23,7 @@
           </tbody>
         </v-simple-table>
         <div class="pool-lines caption">
-          <div data-clock-line="switch">{{ switchText(scenarios.switchDay) }}</div>
+          <div data-clock-line="switch" :data-clock-switch="switchState.kind === 'day' ? switchState.day : switchState.kind">{{ switchText }}</div>
         </div>
         <v-data-table :headers="shipHeaders" :items="shipRows" item-key="key" :items-per-page="10" :footer-props="{ itemsPerPageOptions: [10, 30, -1] }" dense no-data-text="No ship here needs maintenance." class="pool-ships" data-clock-ships>
           <template #item="{ item }">
@@ -55,15 +55,13 @@ import RuleNotice from '../page/RuleNotice.vue'
 import countFormat from '../../mixins/count-format'
 import { incrementFailureChance } from '../../utilities/design-rules'
 import { joinLabels, tracked } from '../../utilities/load-tracking'
-import { CLOCK_WORDS, clockScenarios, serviceOrder } from '../../utilities/maintenance-pools'
+import { CLOCK_WORDS, STEPPED_MODES, clockScenarios, serviceOrder } from '../../utilities/maintenance-pools'
 import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
 import { combine, isAvailable, unavailable } from '../../utilities/provenance'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
 
 // The length of one maintenance pass the runtime chance is given for: the game's production cycle of five days.
 const INCREMENT_YEARS = 5 / 365
-// The clock modes whose age follows the support at the location; any other mode is named and not compared.
-const STEPPED = ['support', 'supply']
 const LABELS = { runtime: 'the ships\' maintenance records' }
 
 // Ordinary upkeep against overhaul at one maintenance location, over the chosen period: for each scenario the mean clock age after it, the MSP drawn (at the ordinary and at the overhaul rate), the ships short of stock, the failure allowance at the end clock and the highest runtime chance of a failure in one maintenance pass; then the day the overhaul run stops being ahead on clock age, and per ship the same figures with the day its overhaul ends. `location` is a row of `maintenanceLocations` (utilities/logistics.js) with a pool; `days` and `period` the period as the drill-down has it. With overhauls switched off nothing ages or overhauls, and the comparison says it does not apply.
@@ -121,7 +119,7 @@ export default {
       return serviceOrder(this.location.pool.assigned).map((ship) => {
         const record = this.records.get(ship.ShipID) || null
         const mode = record ? record.maintenance.clockMode : 'unknown'
-        const stepped = STEPPED.includes(mode)
+        const stepped = STEPPED_MODES.includes(mode)
         const reason = !record ? 'The ship\'s maintenance record is not read.' : stepped ? '' : record.maintenance.clockReason
         const ord = ordinary.get(ship.ShipID)
         const ovh = overhaul.get(ship.ShipID)
@@ -137,8 +135,8 @@ export default {
           completedDay: ovh.completedDay,
           switchDay: switches.get(ship.ShipID),
           clockKnown: ord.ageEnd !== null && ovh.ageEnd !== null,
-          ordinaryAllowance: this.allowance(record, age(ord), reason),
-          overhaulAllowance: this.allowance(record, age(ovh), reason),
+          ordinaryAllowance: this.allowance(record, age(ord), stepped, reason),
+          overhaulAllowance: this.allowance(record, age(ovh), stepped, reason),
           ordinaryChance: this.chance(record, ord, stepped, reason),
           overhaulChance: this.chance(record, ovh, stepped, reason),
         }
@@ -180,6 +178,20 @@ export default {
       ]
     },
 
+    // Where the location's switch stands: 'unknown' while a ship's clock is not known, 'none' when the overhaul run does not stop being ahead within the period, 'day' with the day otherwise.
+    switchState() {
+      const { scenarios } = this
+
+      return scenarios.unknownShips.length ? { kind: 'unknown', day: null } : scenarios.switchDay === null ? { kind: 'none', day: null } : { kind: 'day', day: scenarios.switchDay }
+    },
+
+    switchText() {
+      const { kind, day } = this.switchState
+      const lost = this.scenarios.unknownShips.length
+
+      return kind === 'unknown' ? `Not known: the clock of ${this.count(lost)} ${lost === 1 ? 'ship is' : 'ships are'} not known, so the day the overhaul run stops being ahead is not worked out for the location.` : kind === 'none' ? this.words.noSwitch : `The overhaul run stops being ahead on clock age on day ${this.count(day)}.`
+    },
+
     shipHeaders() {
       return [
         { text: 'Ship', value: 'name' },
@@ -208,20 +220,13 @@ export default {
     dayText(day) {
       return day === null ? this.words.notWithin : `day ${this.count(day)}`
     },
-    switchText(day) {
-      if (this.scenarios.unknownShips.length) {
-        return `Not known: the clock of ${this.count(this.scenarios.unknownShips.length)} ${this.scenarios.unknownShips.length === 1 ? 'ship is' : 'ships are'} not known, so the day the overhaul run stops being ahead is not worked out for the location.`
-      }
-
-      return day === null ? this.words.noSwitch : `The overhaul run stops being ahead on clock age on day ${this.count(day)}.`
-    },
     // A day of a ship's row: unknown while the ship's clock is.
     shipDay(item, day) {
       return item.clockKnown ? this.dayText(day) : UNKNOWN_TEXT
     },
-    // The MSP a year the ship's failures would draw at clock `age` (the class's average repair cost times its failure rate at that clock over 100), unavailable with the reason where the clock is not compared or an input is not known.
-    allowance(record, age, reason) {
-      if (!record || !isKnownNumber(age)) {
+    // The MSP a year the ship's failures would draw at clock `age` (the class's average repair cost times its failure rate at that clock over 100), unavailable with the reason where the ship's clock does not follow its support (a ship in a shipyard task is out of failure testing, a set-to-now clock is never tested) or an input is not known.
+    allowance(record, age, stepped, reason) {
+      if (!record || !stepped || !isKnownNumber(age)) {
         return unavailable({ rule: 'shipRuntime.supplyDraw', missing: [reason || 'the ship\'s clock after the period'], units: 'MSP a year' })
       }
 

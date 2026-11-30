@@ -480,47 +480,58 @@ export const OVERHAUL_CLOCK_PROGRESS = 5
 // The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced') or is not known.
 export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'unknown'])
 
-// The maintenance age in years after `elapsedYears` at a `support` share (what the ship drew over what it needed at full support, 0 to 1): the last-overhaul date moves by the elapsed time times the support, five times that under overhaul, and never past now, so the age is the age plus the elapsed time less that move, and never below 0. The arithmetic of `maintenanceClock`, which every caller goes through.
-const clockAgeAfter = ({ overhaul, ageYears, elapsedYears, support }) => Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))
-
 // The rule a stepped clock is worked out by: the recovery rule for an overhaul or a share between 0 and 1, the clock rule otherwise.
 const clockRuleOf = (overhaul, share) => (overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery' : 'design.maintenanceClock')
 
-// A ship's maintenance clock after `elapsedYears`: { ageYears, overhaul (whether it is still under overhaul), completed (an overhaul that brought the age to 0, after which the game sets the ship operational) }. `mode` is how the ship's clock runs (`CLOCK_MODES`); `overhaul` whether it is under overhaul; `ageYears` its age now; `support` the share of its need it drew. Full ordinary support holds the age, none adds the elapsed time, a set-to-now clock is 0 and a ship in a shipyard task keeps its age; an overhaul and a share between 0 and 1 are worked out by the recovery rule. A ship carried in a military hangar and a clock whose way is not known give no figure.
+// One step of a ship's maintenance clock, as plain values for a caller that steps many ships over many days: { ageYears, overhaul (whether it is still under overhaul), completed (an overhaul that brought the age to 0, after which the game sets the ship operational) }, or null where the rule gives no figure. `mode` is how the ship's clock runs (`CLOCK_MODES`); `overhaul` whether it is under overhaul (true or false); `ageYears` its age now and `elapsedYears` the step, both numbers of zero or more; `support` the share of its need it drew, 0 to 1. A clock that follows its support moves its last-overhaul date by the elapsed time times the support, five times that under overhaul, and never past now, so the age is the age plus the elapsed time less that move, and never below 0: full ordinary support holds the age, none adds the elapsed time. A set-to-now clock is 0 and a ship in a shipyard task keeps its age and its state. A ship carried in a military hangar and a clock whose way is not known give none. `maintenanceClock` is the same step as a provenance result.
+export const clockStep = ({ mode, overhaul, ageYears, elapsedYears, support }) => {
+  if (!(Number.isFinite(ageYears) && ageYears >= 0 && Number.isFinite(elapsedYears) && elapsedYears >= 0)) {
+    return null
+  }
+
+  if (mode === 'reset') {
+    return { ageYears: 0, overhaul: false, completed: false }
+  }
+
+  if (mode === 'yard') {
+    return { ageYears, overhaul, completed: false }
+  }
+
+  if ((mode !== 'support' && mode !== 'supply') || typeof overhaul !== 'boolean' || !(support >= 0 && support <= 1)) {
+    return null
+  }
+
+  const age = Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))
+  const completed = overhaul && age === 0
+
+  return { ageYears: age, overhaul: overhaul && !completed, completed }
+}
+
+// A ship's maintenance clock after `elapsedYears`, as `clockStep` gives it, in a provenance result: the clock rule for ordinary upkeep at none or full support, a set-to-now clock and a shipyard task, the recovery rule for an overhaul and a share between 0 and 1. Where the step gives no figure the result is unavailable and names why (a ship carried in a military hangar, a clock whose way is not known, an input out of range).
 export const maintenanceClock = ({ mode, overhaul, ageYears, elapsedYears, support }) => {
   const stepped = mode === 'support' || mode === 'supply'
+  const flag = overhaul === true || overhaul === 1 ? true : overhaul === false || overhaul === 0 ? false : null
   const { present, missing } = gather([
     ['clock mode', CLOCK_MODES.includes(mode), 'how the ship\'s maintenance clock runs'],
     ['maintenance age', nonNegative(ageYears), 'a maintenance age of zero or more years'],
     ['elapsed years', nonNegative(elapsedYears), 'elapsed years of zero or more'],
-    ['maintenance state', !stepped || KIND_FLAGS.includes(overhaul), 'whether the ship is under overhaul'],
+    ['maintenance state', !stepped || flag !== null, 'whether the ship is under overhaul'],
     ['support', !stepped || (given(support) && Number(support) >= 0 && Number(support) <= 1), 'a support share from 0 to 1'],
   ])
+  const rule = stepped ? clockRuleOf(flag, Number(support)) : 'design.maintenanceClock'
+  const value = missing.length ? null : clockStep({ mode, overhaul: flag === null ? false : flag, ageYears: Number(ageYears), elapsedYears: Number(elapsedYears), support: Number(support) })
 
-  if (mode === 'advanced') {
-    missing.push('a ship outside a military hangar: the clock of a carried ship is not worked out here')
-  } else if (mode === 'unknown') {
-    missing.push('how the ship\'s maintenance clock runs, which the save does not settle')
+  if (value === null) {
+    if (mode === 'advanced') {
+      missing.push('a ship outside a military hangar: the clock of a carried ship is not worked out here')
+    } else if (mode === 'unknown') {
+      missing.push('how the ship\'s maintenance clock runs, which the save does not settle')
+    }
+
+    return unavailable({ rule, present, missing, units: 'years' })
   }
 
-  if (missing.length) {
-    return unavailable({ rule: stepped ? clockRuleOf(overhaul, Number(support)) : 'design.maintenanceClock', present, missing, units: 'years' })
-  }
-
-  if (mode === 'reset') {
-    return ofRule({ rule: 'design.maintenanceClock', value: { ageYears: 0, overhaul: false, completed: false }, inputs: { present }, units: 'years' })
-  }
-
-  if (mode === 'yard') {
-    return ofRule({ rule: 'design.maintenanceClock', value: { ageYears: Number(ageYears), overhaul: overhaul === true || overhaul === 1, completed: false }, inputs: { present }, units: 'years' })
-  }
-
-  const underOverhaul = overhaul === true || overhaul === 1
-  const share = Number(support)
-  const age = clockAgeAfter({ overhaul: underOverhaul, ageYears: Number(ageYears), elapsedYears: Number(elapsedYears), support: share })
-  const completed = underOverhaul && age === 0
-
-  return ofRule({ rule: clockRuleOf(underOverhaul, share), value: { ageYears: age, overhaul: underOverhaul && !completed, completed }, inputs: { present }, units: 'years' })
+  return ofRule({ rule, value, inputs: { present }, units: 'years' })
 }
 
 // ---------- missile designs ----------
