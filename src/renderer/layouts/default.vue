@@ -6,14 +6,14 @@
         <div class="rail__label">Empires</div>
       </div>
 
-      <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
-        <div class="rail__pill">
-          <v-icon>{{ section.icon }}</v-icon>
+      <div class="rail__categories" data-rail-categories>
+        <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
+          <div class="rail__pill">
+            <v-icon>{{ section.icon }}</v-icon>
+          </div>
+          <div class="rail__label">{{ section.title }}</div>
         </div>
-        <div class="rail__label">{{ section.title }}</div>
       </div>
-
-      <div class="rail__spacer" />
 
       <div class="rail__item" :class="{ 'rail__item--active': page.route === '/settings' }" :style="neutralStyle" role="link" tabindex="0" @click="go('/settings')" @keydown.enter="go('/settings')">
         <div class="rail__pill">
@@ -602,8 +602,21 @@ export default {
   }
 }
 
-.rail__spacer {
-  flex: 1;
+// The categories take the height Empires, Settings and About leave, and scroll there, with no scrollbar drawn, once custom categories make them taller; a category reached by keyboard focus is scrolled into view by the browser.
+.rail__categories {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .rail__item {

@@ -13,6 +13,7 @@
   - column, tooltips (Finances and a custom page): the Sections button and a page's own button (the custom page's edit button) sit below the help button in its column, each names itself and opens a tooltip on hover and on focus, and the page's button reaches the page.
   - head-dblclick, head-no-select, head-control, own-fold-dblclick (Finances, About): a double-click on a section's title folds it and a second one unfolds it, selects no text, does nothing on a chip or a button of the head, and works a section's own toggle where it folds itself.
   - drag-live (Finances' drawer, a drag made with the mouse): while a row is dragged the rows stand in the order shown by the gap, the row dragged onto the fourth place stands fourth, and the drop stores the order shown at the drop.
+  - rail (1280x720, five custom categories planted, each holding a page): Empires stays at the top and Settings and About at the bottom, fully in the window, before and after every category is focused, and each category, focused, is scrolled fully into the visible part of the rail's category list.
   Each planted fault must fail a check named for it by a wrong value; the benign rewrite must fail none. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -630,12 +631,60 @@ const observe = async (texts, parts) => {
       seen.column.editPressed = await page.evaluate(() => ({ pressed: document.querySelector('[data-custom-edit]').getAttribute('aria-pressed'), editor: Boolean(document.querySelector('.v-main [data-section="custom.editor"]')) }))
       await page.close()
     }
+
+    if (parts.includes('rail')) {
+      const small = await ENV.chrome.newContext({ viewport: { width: 1280, height: 720 } })
+
+      try {
+        const { page } = await openRoute(small, ENV.server.url, { ...IDS, route: '/finances' })
+
+        page.on('pageerror', (error) => seen.errors.push(error.message))
+        await quiet(page)
+        await page.evaluate(() => {
+          const { dispatch } = window.$app.$store
+          const categories = [1, 2, 3, 4, 5].map((n) => ({ id: `category-rail-${n}`, name: `Rail ${n}`, icon: 'mdi-star-outline' }))
+
+          return categories.reduce((done, one) => done.then(() => dispatch('sections/putCustomCategory', one)).then(() => dispatch('sections/putCustomPage', { id: `page-${one.id}`, name: one.name, category: one.id, layout: 'flex', entries: [] })), Promise.resolve())
+        })
+        await quiet(page)
+        seen.rail = await page.evaluate(RAIL_REACH)
+      } finally {
+        await small.close().catch(() => {})
+      }
+    }
   } finally {
     await context.close().catch(() => {})
     replaced.forEach((name) => ENV.server.replace(FILES[name], null))
   }
 
   return seen
+}
+
+// In the page: whether Empires, Settings and About are fully in the window, before and after each category of the rail is focused in turn; whether each focused category lies fully in the visible part of the category list; and how many categories the list hid before.
+const RAIL_REACH = () => {
+  const list = document.querySelector('.rail [data-rail-categories]')
+  const categories = [...list.querySelectorAll('.rail__item')]
+  const fixed = [document.querySelector('.rail .rail__empire'), ...[...document.querySelectorAll('.rail .rail__item')].filter((item) => !categories.includes(item))]
+  const inside = (element, top, bottom) => {
+    const box = element.getBoundingClientRect()
+
+    return box.top >= top - 1 && box.bottom <= bottom + 1
+  }
+  const view = () => {
+    const box = list.getBoundingClientRect()
+
+    return [Math.max(0, box.top), Math.min(window.innerHeight, box.bottom)]
+  }
+  const fixedShown = () => fixed.map((element) => inside(element, 0, window.innerHeight))
+  const before = fixedShown()
+  const hidden = categories.filter((item) => !inside(item, ...view())).length
+  const reached = categories.map((item) => {
+    item.focus()
+
+    return inside(item, ...view())
+  })
+
+  return { count: categories.length, hidden, before, after: fixedShown(), reached }
 }
 
 const DEFAULT_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway']
@@ -830,6 +879,18 @@ const PAGE = [
       assert.deepEqual([after.listed, after.seen, stored], [during.seen, during.seen, during.seen], 'the rows after the drop, and the stored order, against those seen at the drop')
     },
   },
+  {
+    id: 'rail',
+    part: 'rail',
+    name: 'rail: with five custom categories at 1280x720, Empires, Settings and About stay in the window and every category scrolls into view when focused',
+    run: async (_modules, seen) => {
+      const { count, hidden, before, after, reached } = seen.rail
+
+      assert.ok(count >= 14 && hidden > 0, `the planted categories outgrow the rail (${count} categories, ${hidden} hidden at first)`)
+      assert.deepEqual([before, after], [[true, true, true], [true, true, true]], 'Empires, Settings and About fully in the window, before and after the categories are focused')
+      assert.deepEqual(reached, Array(count).fill(true), 'each category in view once focused')
+    },
+  },
 ]
 
 // A template literal of pixels as a component writes it, `${<expression>}px` in backquotes.
@@ -863,6 +924,7 @@ const MUTANTS = [
   { name: 'a dragged row passes a row only past its whole height', target: 'drawer', from: 'if (edge + elements[key].offsetHeight / 2 >= top) break', to: 'if (edge + elements[key].offsetHeight >= top) break', fails: ['drag-live'] },
   { name: 'the drop puts the row last', target: 'drawer', from: 'const order = this.preview\n', to: 'const order = this.preview.filter((key) => key !== this.dragging).concat(this.dragging)\n', fails: ['drag-live'] },
   { name: 'the moved rows stay where they were seen', target: 'drawer', from: "        element.style.transition = ''\n        element.style.transform = ''\n", to: "        element.style.transition = ''\n", fails: ['drag-live'] },
+  { name: 'the rail\'s categories never scroll', target: 'layout', from: '  overflow-y: auto;\n  overscroll-behavior: contain;\n', to: '', fails: ['rail'] },
 ]
 
 // A rewrite that says the same thing: the stored order completed by walking the default order once.
