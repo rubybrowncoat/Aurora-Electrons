@@ -9,6 +9,7 @@
             <v-btn value="reserves" small><v-icon small left>mdi-shield-lock-outline</v-icon>Reserves</v-btn>
             <v-btn value="summary" small><v-icon small left>mdi-table-large</v-icon>Empire summary</v-btn>
             <v-btn value="stations" small><v-icon small left>mdi-flag-variant</v-icon>Fleet stations</v-btn>
+            <v-btn value="replenish" small><v-icon small left>mdi-map-marker-path</v-icon>Replenishment</v-btn>
           </v-btn-toggle>
         </v-col>
       </v-row>
@@ -320,6 +321,10 @@
           <empire-summary :key="`${GameID}-${RaceID}`" :rows="summaryTable" :state="summaryState" :order="summaryOrder" @order="summaryOrder = $event" @retry="retrySummary" />
         </template>
 
+        <template v-else-if="view === 'replenish'">
+          <replenishment-sources :key="`${GameID}-${RaceID}`" />
+        </template>
+
         <template v-else>
           <fleet-stations :key="`${GameID}-${RaceID}`" :state="stationState" :view="stationView" :repository="stationRepository" :repository-error="stationRepositoryError" :scope="stationScope" :context="stationContext" :database="database" :game-id="GameID" :race-id="RaceID" @retry="retryStations" @changed="stationsChanged" />
         </template>
@@ -342,6 +347,7 @@ import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import FuelFigures from '../components/logistics/FuelFigures.vue'
 import FuelReserves from '../components/logistics/FuelReserves.vue'
 import HarvesterSizing from '../components/logistics/HarvesterSizing.vue'
+import ReplenishmentSources from '../components/logistics/ReplenishmentSources.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
@@ -403,7 +409,7 @@ const DRAIN_INPUTS = ['harvesterFleets']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !DRAIN_INPUTS.includes(key) && !STATION_INPUTS.includes(key))
 // Classes shown in the burn chart; the rest are folded into "Other classes".
 const BURN_CLASSES = 12
-const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations' }
+const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations', replenish: 'Replenishment' }
 const PAGE_SIZES = [15, 30, -1]
 // How far ahead the harvesters' obtainable fuel looks, in years.
 const HARVESTER_HORIZONS = [
@@ -418,7 +424,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,

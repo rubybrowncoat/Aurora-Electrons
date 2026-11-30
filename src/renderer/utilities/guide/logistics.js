@@ -213,6 +213,31 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     ],
     terms: ['deployment-time'],
   },
+  {
+    id: 'logistics.replenishment',
+    title: 'Replenishment sources',
+    subtitle: 'Rank the sources a chosen fleet can reach and take fuel or maintenance supplies from.',
+    cards: [
+      {
+        title: 'Fleet, service and amount',
+        body: 'Pick the fleet in [[ui:Fleet]], then [[ui:Fuel]] or [[ui:Maintenance supplies]]. Leave [[ui:Amount]] blank to ask for what every ship lacks of a full tank or store, or set the amount the fleet needs; [[ui:Avoid]] keeps the routes out of the systems the danger preferences bar.',
+        detail: 'Fuel and maintenance supplies have their own rules. A colony serves fuel only with a spaceport or refuelling station, and a tanker fleet only when it stands still, did not move in the last pulse and holds a tanker that passes the donor gates. A colony serves supplies to a ship of 10 hull spaces or less, a ship with an undamaged cargo shuttle bay, or any ship where the colony has a cargo shuttle station, spaceport, maintenance facility or assigned maintenance modules; a fleet serves supplies from its supply ships with an undamaged cargo shuttle bay. Where overhauls are switched off, no ship draws upkeep on the way.',
+        anchor: 'logistics.replenishment.controls',
+      },
+      {
+        title: 'Ranked sources',
+        body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service.',
+        detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. [[ui:Conditional]] marks a source that moves, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
+        anchor: 'logistics.replenishment.ranked',
+      },
+      {
+        title: 'Sources that cannot serve',
+        body: 'Read the sources nearer than the fastest one that cannot serve the fleet, each with the reason: no route, cut off by the avoid settings, out of the fleet\'s fuel range, or a gate of the source.',
+        anchor: 'logistics.replenishment.rejected',
+      },
+    ],
+    terms: ['fuel-litres', 'maintenance-supply', 'jump-point', 'estimated-output'],
+  },
 ])
 
 export const LOGISTICS_ANCHORS = freezeContent({
@@ -235,4 +260,7 @@ export const LOGISTICS_ANCHORS = freezeContent({
   'logistics.fleet-stations.new': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
   'logistics.fleet-stations.show-all': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
   'logistics.fleet-stations.table': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
+  'logistics.replenishment.controls': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab.' },
+  'logistics.replenishment.ranked': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab once a fleet is picked and its sources are ranked.' },
+  'logistics.replenishment.rejected': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab when a nearer source cannot serve the fleet.' },
 })
