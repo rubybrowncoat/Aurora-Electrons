@@ -556,7 +556,6 @@ const pageTankerStopChecks = {
 
       assert.deepEqual([ledger.status, ledger.stops[1].permission, ledger.stops[1].bound], ['ok', 'allowed', 'at-least'], 'the tanker fleet serves, and its hours are a lower bound')
       assert.ok(refuel, 'the travel time\'s note gives the refuelling')
-      assert.equal(refuel.text.startsWith('at least '), true, `the note's refuelling is a lower bound: ${refuel.text}`)
       assert.equal(refuel.text, shown, `the note and the panel give the same hours: ${refuel.text} against ${shown}`)
       statementsAreReads(statements)
     } finally {

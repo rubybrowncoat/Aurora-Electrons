@@ -544,7 +544,7 @@ export default {
       return this.fuelReserveRead && this.fuelReserveRead.ready ? this.fuelReserveRead.reader : null
     },
 
-    // The fuel of the route's fleet over the planned legs (`fuelLedger`), when the first stop is that fleet and its ships are read; null otherwise. A colony or a tanker fleet among the stops is a refuelling stop and every other stop is passed through; a leg with no route has no kilometres, so the run is not known from it. Nothing is ordered: the ledger only reads the save.
+    // The fuel of the route's fleet over the planned legs (`fuelLedger`), when the first stop is that fleet and its ships are read; null otherwise. A colony or a fleet other than the route's own among the stops is a refuelling stop (a fleet with no ship that can give fuel is rejected for it) and every other stop is passed through; a leg with no route has no kilometres, so the run is not known from it. Nothing is ordered: the ledger only reads the save.
     routeFuel() {
       const fleet = this.routeFleetRow
       const first = this.plannedStops[0]
