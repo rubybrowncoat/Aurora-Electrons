@@ -3,7 +3,7 @@
 
   node scripts/check-event-triage.js [--no-mutations]
 
-  - categories: every type of the export is in exactly one category, every `AttackEvent` type is in Combat, every type the short-interval checklist watches is in the export under its name and in Combat, no category lists a type the export lacks, and a type the export lacks falls into Other;
+  - categories: every type of the export is in exactly one category, every `AttackEvent` type is in Combat, every type only combat code emits is in Combat (and a type a combat routine shares with other code stays out), every type the short-interval checklist watches is in the export under its name and in Combat, no category lists a type the export lacks, and a type the export lacks falls into Other;
   - groups: the selector's groups come in the categories' order with Other last and present when the log holds no unknown type; a group is chosen or cleared as a whole;
   - presets: what a stored value must hold to be a preset, names, a preset's types keep every unknown type visible, keywords match any, as a case-insensitive substring, and no keyword matches everything;
   - visit: the Game Log's last look by branch (a number from before the branches is read through the ledger, a branch with no entry takes the lesser of its parent's look and the fork, an event is new when later than the look).
@@ -40,6 +40,18 @@ check('every type of the export is in exactly one category', ({ triage }) => {
 check('every attack type is in Combat', ({ triage }) => {
   EXPORT.filter(({ attack }) => attack).forEach(({ id }) => assert.equal(triage.categoryOfType(id), 'combat', `type ${id}`))
 })
+
+// Types whose every emitter is a combat routine of the game, with the routine named, against types a combat routine emits beside other code (they stay in the category of their other emitters). Written by hand from the game's event writers, never from the module under test.
+const COMBAT_ONLY = [[287, 'ground unit training abandoned when combat destroys the facility'], [299, 'ground combat round'], [310, 'ground combat round'], [311, 'ground combat round'], [355, 'point defence summaries']]
+const COMBAT_SHARED = [[317, 'ships'], [93, 'ships'], [99, 'research'], [106, 'contacts'], [285, 'contacts']]
+
+const sweptTypes = ({ triage }) => {
+  COMBAT_ONLY.forEach(([id, emitter]) => assert.equal(triage.categoryOfType(id), 'combat', `type ${id} (${emitter})`))
+  COMBAT_SHARED.forEach(([id, category]) => assert.equal(triage.categoryOfType(id), category, `type ${id}`))
+  assert.ok(COMBAT_ONLY.every(([id]) => EXPORT.some((row) => row.id === id)))
+}
+
+check('every type only combat code emits is in Combat, a shared one is not', sweptTypes)
 
 check('the types the short-interval checklist watches are in the export, named as it names them, and all in Combat', async ({ triage }) => {
   const { 'log-diagnostics': diagnostics } = await loadUtilities(['log-diagnostics'], { stubs: STUBS })
@@ -486,6 +498,40 @@ const run = async () => {
       passed++
     } catch (error) {
       console.log(`FAIL ${name}\n     ${error.message.split('\n').join('\n     ')}`)
+    }
+  }
+
+  const triageFile = path.join(rendererDirectory, 'utilities', 'event-triage.js')
+  const triageSource = fs.readFileSync(triageFile, 'utf8')
+  const SWEPT_FAULTS = [
+    { name: 'a combat-only type is filed under research again', find: '258, 287, 294, 297, 299, 300', replace: '258, 287, 294, 297, 300', fails: true },
+    { name: 'control: the combat list in another order', find: '258, 287, 294', replace: '287, 258, 294', fails: false },
+  ]
+
+  for (const fault of mutating() ? SWEPT_FAULTS : []) {
+    total++
+
+    try {
+      const planted = await loadUtilities(['event-triage'], { sources: { 'event-triage': plantedPatch('event-triage.js', triageSource, fault.find, fault.replace) } })
+
+      try {
+        sweptTypes({ triage: planted['event-triage'] })
+      } catch (error) {
+        if (!fault.fails || kindOf(error) !== 'assertion' || isSubjectThrow(error)) {
+          throw error
+        }
+
+        passed++
+        continue
+      }
+
+      if (fault.fails) {
+        throw new Error('the check does not fail')
+      }
+
+      passed++
+    } catch (error) {
+      console.log(`FAIL mutant: ${fault.name}\n     ${error.message}`)
     }
   }
 
