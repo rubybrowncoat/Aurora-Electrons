@@ -1678,8 +1678,8 @@ const pageStatements = (ctx) => {
   })
 
   // ----- the template, read as text -----
-  const startTag = (pageText.match(/<v-card class="panel mine-bootstrap"[^>]*>/) || [''])[0]
-  const panel = (pageText.match(/<v-card class="panel mine-bootstrap"[\s\S]*?<\/v-card>/) || [''])[0]
+  const startTag = (pageText.match(/<v-card is="page-section" section="colony-outlook.mine-bootstrap" class="panel mine-bootstrap"[^>]*>/) || [''])[0]
+  const panel = (pageText.match(/<v-card is="page-section" section="colony-outlook.mine-bootstrap" class="panel mine-bootstrap"[\s\S]*?<\/v-card>/) || [''])[0]
 
   add('template: the bootstrap panel has its own card', () => {
     assert.ok(startTag.length > 0, 'no panel')

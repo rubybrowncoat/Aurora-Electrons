@@ -184,7 +184,7 @@
 
       <colony-worksheet v-if="ready && rows && speciesRows.length && selectedBodies.length" :selection="selectedBodies" :rows="rows" :species="speciesRows" :loading="$asyncComputed.assessed.updating || $asyncComputed.rows.updating" />
 
-      <v-card v-if="ready && rows && speciesRows.length" class="panel mt-3" data-summary="Rank and compare candidate bodies by colony cost, population limit, mineral value, and transit time." elevation="2">
+      <v-card is="page-section" v-if="ready && rows && speciesRows.length" section="habitability.candidates" class="panel mt-3" data-summary="Rank and compare candidate bodies by colony cost, population limit, mineral value, and transit time." elevation="2">
         <div class="panel-head">
           <span>Colonization candidates</span>
           <span class="caption text--secondary">{{ summaryLine }}</span>
@@ -342,6 +342,7 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import BodyDetail from '../components/planner/BodyDetail.vue'
 import ColonyWorksheet from '../components/planner/ColonyWorksheet.vue'
 import SystemSelect from '../components/planner/SystemSelect.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
@@ -428,7 +429,7 @@ const VIEWS = [
 const kept = (vm, slot, inputs, compute) => derive(vm.database, `planner.${slot}`, inputs, compute)
 
 export default {
-  components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
+  components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
   mixins: [
     capabilityGates,
     countFormat,

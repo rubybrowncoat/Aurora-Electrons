@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel shipping-runway" data-summary="Compare when the treasury runs out under civilian shipping scenarios." elevation="1">
+  <v-card is="page-section" section="finances.shipping-runway" class="panel shipping-runway" data-summary="Compare when the treasury runs out under civilian shipping scenarios." elevation="1">
     <div class="panel-head">
       <span>Treasury runway under shipping scenarios<provenance-mark rule="shippingRunway.exhaustion" label /></span>
       <v-btn-toggle v-model="horizon" mandatory dense aria-label="Horizon in years">
@@ -204,6 +204,7 @@ import HelpMarker from '../help/HelpMarker.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import RuleNotice from '../page/RuleNotice.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import { activeAppearance } from '../../utilities/appearance'
 import { CATEGORIES } from '../../utilities/civilian-tariff'
@@ -236,7 +237,7 @@ const blankLine = () => ({ id: ++lineCount, category: PLAN_CATEGORIES[0], quanti
 
 export default {
   name: 'ShippingRunway',
-  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, RuleNotice, SectionGuide, SeriesKey },
+  components: { ChartCanvas, HelpMarker, LoadState, PageSection, ProvenanceMark, RuleNotice, SectionGuide, SeriesKey },
   mixins: [
     persistedView({
       horizon: { key: 'financesShippingHorizon', default: DEFAULT_HORIZON, valid: oneOf(HORIZONS) },

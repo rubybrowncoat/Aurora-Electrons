@@ -30,7 +30,7 @@
       <template v-if="forecastReady">
         <stat-tiles :tiles="tiles" compact class="mt-2" />
 
-        <v-card v-if="focusRow" class="panel" data-summary="Track the selected mineral's projected stock and mining output to see how long it lasts at current rates." elevation="1">
+        <v-card is="page-section" v-if="focusRow" section="mineral-outlook.focus" class="panel" data-summary="Track the selected mineral's projected stock and mining output to see how long it lasts at current rates." elevation="1">
           <div class="panel-head">
             <span>{{ focusRow.name }} outlook</span>
             <span class="d-flex align-center flex-wrap">
@@ -74,7 +74,7 @@
             </div>
           </div>
         </v-card>
-        <v-card class="panel" data-summary="Compare mineral stocks, production and use to see how long each stock lasts." elevation="1">
+        <v-card is="page-section" section="mineral-outlook.runway" class="panel" data-summary="Compare mineral stocks, production and use to see how long each stock lasts." elevation="1">
           <div class="panel-head">
             <span>Mineral runway<provenance-mark rule="mineral.runway" label /></span>
             <v-chip small>{{ coverageLabel }}</v-chip>
@@ -117,7 +117,7 @@
           </v-data-table>
           <div v-if="!hasLedger" class="px-4 py-2 caption text--secondary" data-guide-notice>No mineral ledger in this save: production comes from mines and uses are modelled over the next 12 months.</div>
         </v-card>
-        <v-card class="panel" data-summary="Review logged or modelled mineral uses and choose which to include in the runway." elevation="1">
+        <v-card is="page-section" section="mineral-outlook.uses" class="panel" data-summary="Review logged or modelled mineral uses and choose which to include in the runway." elevation="1">
           <div class="panel-head">
             <span>Mineral uses<provenance-mark rule="mineral.flowPerYear" label /></span>
             <v-chip small>{{ hasLedger ? 'Observed in the ledger' : 'Modelled, no ledger' }}</v-chip>
@@ -183,7 +183,7 @@
         </v-dialog>
       </template>
 
-      <v-card v-if="depositsReady" class="panel" data-summary="Compare deposits being mined by their yield and projected depletion." elevation="1">
+      <v-card is="page-section" v-if="depositsReady" section="mineral-outlook.deposits-mined" class="panel" data-summary="Compare deposits being mined by their yield and projected depletion." elevation="1">
         <div class="panel-head">
           <span>Deposits being mined<provenance-mark rule="mineral.depositForecast" label /></span>
           <span v-guide-anchor="'mineral-outlook.deposits.filters'" class="d-flex align-center">
@@ -254,6 +254,7 @@ import MineralSupply from '../components/minerals/MineralSupply.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -322,7 +323,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'MineralOutlookPage',
-  components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,

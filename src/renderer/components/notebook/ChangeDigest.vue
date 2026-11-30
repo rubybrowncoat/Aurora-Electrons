@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel notebook-digest" data-summary="Review economic changes since the baseline." elevation="1">
+  <v-card is="page-section" section="notebook.changes" class="panel notebook-digest" data-summary="Review economic changes since the baseline." elevation="1">
     <div class="panel-head">
       <span>Economic changes since baseline</span>
       <span class="caption text--secondary" data-digest-caption>{{ caption }}</span>
@@ -46,6 +46,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import { linkTo } from '../../utilities/deep-links'
 import { DigestChanged, DigestLimit, DigestScopeChanged, DigestUnprotected, DigestUnreadable, RECORDING_PENDING, buildDigest, coverageText, digestStore, guarded, itemText, kindText, readRace, recordFrom, recordOf, recordingText, saveDigestSafely, withItem, withRecord, withoutItem } from '../../utilities/economy-digest'
 import { entriesOf } from '../../utilities/colony-series'
@@ -59,7 +60,7 @@ const GROUP_KINDS = { empire: 'summed over the race', colony: 'colony', body: 'b
 // The panel of the Notebook page that shows what changed in the race's economy since the baseline, on the branch of the open save. `campaign` is the settled { campaignId, branchId } of the open save, `notes` the entries of the notes of the race on the branch (null when they cannot be read), `names` the installation types' names and `recording` what the recorder has reported for the open save (utilities/economy-digest.js `recordingStateOf`): '' only when a pass of it wrote the snapshot of this copy of the save, otherwise the stage of its failure or 'pending' (the default), which leaves the snapshot found at the game time unconfirmed, so nothing is compared or stored as baseline. The baseline record is read from and written to the digest's own store file under the campaign, the race and the branch (utilities/economy-digest.js).
 export default {
   name: 'ChangeDigest',
-  components: { PageLink, ProvenanceMark, SectionGuide },
+  components: { PageLink, PageSection, ProvenanceMark, SectionGuide },
   props: {
     config: {
       type: Object,

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel colony-worksheet" data-summary="Compare selected bodies side by side by colony cost, population limit and minerals." elevation="1">
+  <v-card is="page-section" section="habitability.worksheet" class="panel colony-worksheet" data-summary="Compare selected bodies side by side by colony cost, population limit and minerals." elevation="1">
     <div class="panel-head">
       <span>Colony comparison<provenance-mark :rule="depositRule" label /></span>
       <span class="d-flex align-center flex-wrap controls">
@@ -42,6 +42,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { people } from '../../utilities/colonies'
 import { GRAVITY_CLASSES } from '../../utilities/habitability'
@@ -71,7 +72,7 @@ const sortOf = (stored) => {
 
 export default {
   name: 'ColonyWorksheet',
-  components: { HelpTooltip, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       speciesId: { key: 'colonyWorksheetSpecies', default: null, scope: 'race', normalise: positiveInteger },

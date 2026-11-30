@@ -28,7 +28,7 @@
         </v-row>
 
         <template v-if="steps.length">
-          <v-card class="panel" data-summary="Track wealth earned and spent by category in each production cycle, with the net change." elevation="1">
+          <v-card is="page-section" section="finances.cycles" class="panel" data-summary="Track wealth earned and spent by category in each production cycle, with the net change." elevation="1">
             <div class="panel-head">
               <span>Income and spending, every {{ stepLabel }}<provenance-mark :result="ledger.cycle" /><provenance-mark :result="ledger.stepLedger" label /></span>
               <v-btn-toggle v-model="flowsView" v-guide-anchor="'finances.cycles.view'" mandatory dense>
@@ -57,7 +57,7 @@
 
           <v-row>
             <v-col cols="12" lg="6">
-              <v-card class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares." elevation="1">
+              <v-card is="page-section" section="finances.sources" class="panel" data-summary="Compare income sources and spending categories by yearly totals and shares." elevation="1">
                 <div class="panel-head">
                   <span>Income and spending by source</span>
                   <span><v-chip small>Per year, last {{ coverageText }}</v-chip><provenance-mark :result="ledger.coverage" /></span>
@@ -84,7 +84,7 @@
               </v-card>
             </v-col>
             <v-col cols="12" lg="6">
-              <v-card class="panel" data-summary="Track the treasury balance over the selected window." elevation="1">
+              <v-card is="page-section" section="finances.treasury" class="panel" data-summary="Track the treasury balance over the selected window." elevation="1">
                 <div class="panel-head">
                   <span>Treasury<provenance-mark :result="ledger.treasurySeries" label /></span>
                 </div>
@@ -98,7 +98,7 @@
           </v-row>
         </template>
 
-        <v-card class="panel" data-summary="Compare stored treasury changes with logged cycles between recorded snapshots." elevation="1">
+        <v-card is="page-section" section="finances.reconciliation" class="panel" data-summary="Compare stored treasury changes with logged cycles between recorded snapshots." elevation="1">
           <div class="panel-head">
             <span>Treasury against the log<provenance-mark rule="finances.treasuryResidual" label /></span>
             <v-chip small>Every recorded snapshot on this branch</v-chip>
@@ -121,7 +121,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Estimate civilian shipping-line payouts using rates per unit carried and per billion km." elevation="1">
+        <v-card is="page-section" section="finances.payouts" class="panel" data-summary="Estimate civilian shipping-line payouts using rates per unit carried and per billion km." elevation="1">
           <div class="panel-head">
             <span>Civilian shipping-line payouts<provenance-mark rule="civilianTariff.rates" label /></span>
             <v-chip small :data-lines-off="shippingLinesOff ? '' : null">{{ shippingLinesOff ? 'Off in this game' : tariffVersionText }}</v-chip>
@@ -213,6 +213,7 @@ import HelpMarker from '../components/help/HelpMarker.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
+import PageSection from '../components/page/PageSection.vue'
 import loadState from '../mixins/load-state'
 import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
@@ -270,7 +271,7 @@ const compact = (value) => {
 
 export default {
   name: 'FinancesPage',
-  components: { ChartCanvas, HelpMarker, LoadState, ProvenanceMark, RuleNotice, SectionGuide, SeriesKey, ShippingRunway },
+  components: { ChartCanvas, HelpMarker, LoadState, PageSection, ProvenanceMark, RuleNotice, SectionGuide, SeriesKey, ShippingRunway },
   mixins: [
     loadState(INPUT_LABELS),
     guideTopics,

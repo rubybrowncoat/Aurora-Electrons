@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel" data-summary="Define the ship's requirements and the preferences used to rank alternatives." elevation="1" data-brief="panel">
+  <v-card is="page-section" section="propulsion.mission-brief" class="panel" data-summary="Define the ship's requirements and the preferences used to rank alternatives." elevation="1" data-brief="panel">
     <div class="panel-head">
       <span>Mission brief<v-chip v-if="dirty" x-small color="warning" outlined class="ml-2" data-brief="dirty-chip">{{ briefWords.unsaved }}</v-chip><v-chip v-if="draft.preset" x-small outlined class="ml-2" data-brief="preset-chip">From {{ presetLabel(draft.preset) }}</v-chip></span>
       <span class="d-flex align-center flex-wrap">
@@ -179,6 +179,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { TONS_PER_HS } from '../../utilities/design-rules'
 import { stripLabelRefs } from '../../utilities/label-ref'
@@ -193,7 +194,7 @@ const CLASSIFICATIONS = [{ text: 'Not required', value: null }, { text: 'Militar
 // The fields of a mission brief, the preview of a preset against them and the verdict of every alternative, as the page hands them over. Typing is parsed here (utilities/mission-briefs.js) and only a value that parses is emitted; the fields whose text does not parse are reported (`invalid`), and the text starts over when `identity` changes, which is when another brief is opened.
 export default {
   name: 'MissionBriefPanel',
-  components: { HelpTooltip, ProvenanceMark, SectionGuide, UiProse },
+  components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     draft: { type: Object, required: true },

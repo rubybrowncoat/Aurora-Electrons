@@ -84,6 +84,7 @@
           <capability-state v-if="capabilityReport && capabilityReport.status === 'degraded'" :report="capabilityReport" :title="page.title" :checking="capabilityChecking" @retry="recheckCapabilities" />
           <wip-notice v-if="page.wip" :title="page.title" />
           <router-view :key="$route.path" />
+          <section-grid :key="`grid-${$route.path}`" :page="sectionPage" />
         </template>
         <section-nav :style="pageStyle" />
       </v-container>
@@ -115,6 +116,7 @@ import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import SectionGrid from '../components/page/SectionGrid.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
@@ -122,6 +124,7 @@ import { SYSTEM_QUERY, activeAppearance, appearanceStyle, applyPolicy, followSys
 import { REPORT_ROUTES } from '../utilities/capabilities'
 import { PAGES, SECTIONS, needsRace, pageByRoute } from '../utilities/navigation'
 import { peeks } from '../utilities/peeks'
+import { pageOfRoute } from '../utilities/sections'
 
 // The flyout id of the rail's Empires entry; the others are section ids.
 const EMPIRES_ID = 'empires'
@@ -141,6 +144,7 @@ export default {
     PageTrail,
     SaveStatus,
     SectionFlyout,
+    SectionGrid,
     SectionNav,
     UiProse,
     UnsupportedSave,
@@ -219,6 +223,10 @@ export default {
     },
     page () {
       return pageByRoute[this.$route.path]
+    },
+    // The open page in the section registry, whose sections the section grid draws in a chosen order.
+    sectionPage () {
+      return pageOfRoute(this.$route.path)
     },
     // What the capability check found of the open page (store/capabilities.js): null until it has answered, or if it failed, so the page then reads as before. A refused save has no report shown: the notice stands for every page (`refusedHere`) and on the Empires page the page draws it.
     capabilityReport () {

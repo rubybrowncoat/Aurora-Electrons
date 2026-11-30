@@ -1,0 +1,345 @@
+// The sections of every page and the choices made about them: which are hidden, which start folded and in what order they are drawn. A section is a top-level panel of a page, drawn by components/page/PageSection.vue under its key `<page>.<slug>` (or `<page>.<family>.<id>` for one of a list), which it writes on the panel as `data-section`. The registry lists each page's sections in their default order with a title, so the Sections drawer and Settings can list a page that is not open.
+//
+// A section's `width` is the share of the row its designed column takes from the `from` breakpoint up (full width below it), which the section grid keeps when the page is drawn in a chosen order; `view` names the page field and value a section is drawn under; `family` lists the ids of a section drawn once per item; `ownFold` marks a section that folds itself (it keeps its own toggle and takes its starting state from here). A page's `layout` is how the section grid lays its sections out in a chosen order: `flex` in rows, `masonry` in balanced columns.
+//
+// The choices are one app-wide settings value, `sectionChoices`: `{ version: 1, pages: { <page>: { order: [key], hidden: [key], startsFolded: [key] } } }`, read and written whole and only through this module, since keys hold dots, which a settings path would take for nesting. A page with nothing chosen has no entry, and `order` is left out while the default order stands.
+
+export const STORE_KEY = 'sectionChoices'
+export const VERSION = 1
+
+const WIDTHS = ['full', '1/2', '1/3', '2/3', '5/12', '7/12']
+
+const section = (key, title, options = {}) => Object.freeze({ key, title, width: 'full', from: null, view: null, family: null, ownFold: false, ...options })
+const half = (from) => ({ width: '1/2', from })
+
+const WARNING_GROUPS = [['industry', 'Industry'], ['research', 'Research'], ['colonies', 'Colonies'], ['fleets', 'Fleets'], ['ships', 'Ships'], ['administration', 'Administration'], ['space', 'Contacts and space']]
+const HISTORY_CHARTS = [['population', 'Population'], ['wealth', 'Wealth'], ['fleet', 'Fleet tonnage'], ['research', 'Research and exploration'], ['minerals', 'Mineral stockpiles'], ['installations', 'Installations'], ['logistics', 'Fuel and maintenance supplies']]
+const INTELLIGENCE_CHARTS = [['diplomacy', 'Diplomatic points'], ['fleet', 'Ships tracked'], ['intelligence', 'Intelligence and translation']]
+
+const family = (entries) => Object.freeze(entries.map(([id, title]) => Object.freeze({ id, title })))
+
+const page = (layout, sections, options = {}) => Object.freeze({ layout, hostable: true, reason: null, ...options, sections: Object.freeze(sections) })
+
+// Pages by their route without the slash (`/` is `empires`), sections in the order the page draws them.
+export const SECTION_PAGES = Object.freeze({
+  production: page('flex', [
+    section('production.work-in-progress', 'Work in progress'),
+    section('production.assumed-arrivals', 'Assumed arrivals'),
+    section('production.completions', 'Completions', { width: '5/12', from: 'xl' }),
+    section('production.idle-capacity', 'Idle capacity by colony', { width: '7/12', from: 'xl' }),
+    section('production.component-calculator', 'Component calculator'),
+    section('production.procurement-manifest', 'Procurement manifest'),
+  ]),
+  warnings: page('masonry', [
+    section('warnings.group', 'Warnings group', { ...half('xl'), family: family(WARNING_GROUPS) }),
+  ]),
+  log: page('flex', [
+    section('log.pinned', 'Pinned'),
+    section('log.archive', 'Event archive'),
+    section('log.checklist', 'Short-interval checklist', { ownFold: true }),
+    section('log.timeline', 'Timeline'),
+    section('log.events', 'Events'),
+  ]),
+  minerals: page('flex', [
+    section('minerals.by-mineral', 'By mineral', { width: '7/12', from: 'xl' }),
+    section('minerals.deposits-by-system', 'Deposits by system', { width: '5/12', from: 'xl' }),
+    section('minerals.bodies', 'Bodies with deposits'),
+    section('minerals.civilian-candidates', 'Civilian mining candidates'),
+    section('minerals.civilian-by-system', 'Civilian mining by system'),
+    section('minerals.colonies', 'Minerals in the colonies'),
+    section('minerals.civilian-policy', 'Civilian mining policy'),
+  ]),
+  'mineral-outlook': page('flex', [
+    section('mineral-outlook.focus', 'Outlook of the chosen mineral'),
+    section('mineral-outlook.runway', 'Mineral runway'),
+    section('mineral-outlook.uses', 'Mineral uses'),
+    section('mineral-outlook.supply', 'Extraction, export and delivered supply'),
+    section('mineral-outlook.deficit-sites', 'Sites for a deficit mineral'),
+    section('mineral-outlook.deposits-mined', 'Deposits being mined'),
+  ]),
+  finances: page('flex', [
+    section('finances.cycles', 'Income and spending per cycle'),
+    section('finances.sources', 'Income and spending by source', half('lg')),
+    section('finances.treasury', 'Treasury', half('lg')),
+    section('finances.reconciliation', 'Treasury against the log'),
+    section('finances.payouts', 'Civilian shipping-line payouts'),
+    section('finances.shipping-runway', 'Treasury runway under shipping scenarios'),
+  ]),
+  notebook: page('flex', [
+    section('notebook.changes', 'Economic changes since baseline'),
+    section('notebook.editor', 'Note editor'),
+    section('notebook.notes', 'Project notes'),
+    section('notebook.body-tags', 'Body tags'),
+  ]),
+  'colony-outlook': page('flex', [
+    section('colony-outlook.colonies', 'Colonies'),
+    section('colony-outlook.ark', 'Ark population'),
+    section('colony-outlook.colonist-floor', 'Colonist floor'),
+    section('colony-outlook.mine-bootstrap', 'Mine bootstrap'),
+  ]),
+  habitability: page('flex', [
+    section('habitability.worksheet', 'Colony comparison'),
+    section('habitability.candidates', 'Colonization candidates'),
+  ]),
+  logistics: page('flex', [
+    section('logistics.fuel-balance', 'Fuel balance per year', { width: '5/12', from: 'lg', view: { field: 'view', value: 'fuel' } }),
+    section('logistics.burn-by-class', 'Burn by class', { width: '7/12', from: 'lg', view: { field: 'view', value: 'fuel' } }),
+    section('logistics.colony-fuel', 'Colony fuel and refineries', { view: { field: 'view', value: 'fuel' } }),
+    section('logistics.tankers', 'Tankers and fuel service', { view: { field: 'view', value: 'fuel' } }),
+    section('logistics.harvesters', 'Sorium harvesters', { view: { field: 'view', value: 'fuel' } }),
+    section('logistics.harvester-sizing', 'Harvester fleet sizing', { view: { field: 'view', value: 'fuel' } }),
+    section('logistics.maintenance-locations', 'Maintenance locations', { view: { field: 'view', value: 'maintenance' } }),
+    section('logistics.msp-supply', 'Maintenance supplies with incoming minerals', { view: { field: 'view', value: 'maintenance' } }),
+    section('logistics.base-checklist', 'Frontier base checklist', { view: { field: 'view', value: 'maintenance' } }),
+    section('logistics.supply-ships', 'Supply ships', { view: { field: 'view', value: 'maintenance' } }),
+    section('logistics.reserves', 'Reserves', { view: { field: 'view', value: 'reserves' } }),
+    section('logistics.empire-summary', 'Empire summary', { view: { field: 'view', value: 'summary' } }),
+    section('logistics.replenishment', 'Replenishment sources', { view: { field: 'view', value: 'replenish' } }),
+    section('logistics.stations', 'Fleet stations and supply bases', { view: { field: 'view', value: 'stations' } }),
+  ]),
+  hauling: page('flex', [
+    section('hauling.plan', 'Hauling plan'),
+    section('hauling.repeating-routes', 'Repeating routes'),
+    section('hauling.route-coverage', 'Route coverage'),
+    section('hauling.standing-fleets', 'Standing-order fleets'),
+    section('hauling.desired-routes', 'Desired routes'),
+    section('hauling.deliveries', 'Deliveries by destination', half('xl')),
+    section('hauling.freighter-classes', 'Freighter classes', half('xl')),
+  ]),
+  information: page('flex', [
+    section('information.fleets-on-run', 'Fleets on this run'),
+    section('information.fleets-together', 'Fleets sailing together'),
+    section('information.work-orders', 'Civilian work orders'),
+  ]),
+  map: page('flex', [], { hostable: false, reason: 'no-sections' }),
+  intelligence: page('flex', [
+    section('intelligence.races', 'Known races'),
+    section('intelligence.race', 'The chosen race'),
+    section('intelligence.communication', 'Communication attempt'),
+    section('intelligence.chart', 'Intelligence chart', { width: '1/3', from: 'lg', family: family(INTELLIGENCE_CHARTS) }),
+    section('intelligence.observed', 'Observed'),
+  ]),
+  'survey-progress': page('flex', [
+    section('survey-progress.map', 'Survey map'),
+    section('survey-progress.systems', 'Systems'),
+    section('survey-progress.fleets', 'Survey fleets'),
+    section('survey-progress.ground-surveys', 'Ground surveys'),
+    section('survey-progress.deployments', 'Specialist deployments'),
+    section('survey-progress.targets', 'Survey targets'),
+    section('survey-progress.ruins', 'Ruins and ancient constructs'),
+    section('survey-progress.xenoarchaeology', 'Xenoarchaeology research'),
+    section('survey-progress.formations', 'Ground formations'),
+  ]),
+  routes: page('flex', [
+    section('routes.stops', 'Stops', { width: '5/12', from: 'lg' }),
+    section('routes.map', 'Route map', { width: '7/12', from: 'lg' }),
+    section('routes.detail', 'Route detail'),
+    section('routes.fuel', 'Fuel on the route'),
+    section('routes.distances', 'Distances from the first stop'),
+  ]),
+  lagrange: page('flex', [
+    section('lagrange.map', 'Lagrange map'),
+    section('lagrange.bodies', 'Planets and moons'),
+    section('lagrange.stabilisation-ships', 'Stabilisation ships'),
+    section('lagrange.jump-point-infrastructure', 'Jump point infrastructure'),
+    section('lagrange.foreign-buoys', 'Buoys in other races\' territory'),
+    section('lagrange.aether-gates', 'Aether Gate monitoring'),
+  ]),
+  history: page('flex', [
+    section('history.campaign', 'Campaign'),
+    section('history.rivals', 'Rivals'),
+    section('history.chart', 'History chart', { ...half('lg'), view: { field: 'view', value: 'charts' }, family: family(HISTORY_CHARTS) }),
+    section('history.snapshot-table', 'Snapshot table', { view: { field: 'view', value: 'table' } }),
+    section('history.milestones', 'Milestones'),
+    section('history.stock-rates', 'Stock rates'),
+    section('history.colony-series', 'Colony series'),
+    section('history.retention', 'Retention'),
+    section('history.backup', 'Backup'),
+  ]),
+  commanders: page('flex', [
+    section('commanders.assignments', 'Better assignments'),
+    section('commanders.roster', 'Roster'),
+    section('commanders.former', 'Former commanders'),
+    section('commanders.structure', 'Command structure'),
+    section('commanders.naval-review', 'Naval command review'),
+  ]),
+  technologies: page('flex', [], { hostable: false, reason: 'no-sections' }),
+  'designed-tech': page('flex', [
+    section('designed-tech.category', 'Designs of the chosen category'),
+    section('designed-tech.compare', 'Compare designs'),
+    section('designed-tech.class', 'Classes that mount the design'),
+    section('designed-tech.missile-hit', 'Missile hit chance'),
+  ]),
+  propulsion: page('flex', [
+    section('propulsion.sets', 'Propulsion sets'),
+    section('propulsion.mission-brief', 'Mission brief'),
+    section('propulsion.trade-off', 'Trade-off'),
+    section('propulsion.efficient-sets', 'Efficient sets'),
+    section('propulsion.fuel-tanks', 'Fuel tanks', half('xl')),
+    section('propulsion.burn-endurance', 'Burn and endurance', half('xl')),
+    section('propulsion.jump-drive', 'Jump drive'),
+  ]),
+  'missile-designer': page('flex', [
+    section('missile-designer.scenario', 'Baseline and scenario'),
+    section('missile-designer.tech-levels', 'Tech levels'),
+    section('missile-designer.comparison', 'Comparison'),
+    section('missile-designer.alternatives', 'Alternatives'),
+    section('missile-designer.optimiser', 'Missile optimiser'),
+    section('missile-designer.launcher-coverage', 'Launcher coverage'),
+    section('missile-designer.sensor-sizing', 'Sensor sizing for the target'),
+    section('missile-designer.saved', 'Saved comparisons'),
+  ]),
+  sensors: page('flex', [
+    section('sensors.missile-handoff', 'Missile from the Missile Designer'),
+    section('sensors.signatures', 'Signatures', { view: { field: 'mode', value: 'passive' } }),
+    section('sensors.speed-detection', 'Speed and detection', { view: { field: 'mode', value: 'passive' } }),
+    section('sensors.passive-range', 'Passive range', { view: { field: 'mode', value: 'passive' } }),
+    section('sensors.thermal-reduction', 'Thermal reduction', { view: { field: 'mode', value: 'passive' } }),
+    section('sensors.sizing', 'Sizing', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.range-curve', 'Range curve', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.saved-pair', 'Saved pair', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.hardening', 'Hardening and ECCM', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.existing-designs', 'Existing designs', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.classes-against-pair', 'Classes against the proposed pair', { view: { field: 'mode', value: 'active' } }),
+    section('sensors.beam-requirement', 'Requirement', { view: { field: 'mode', value: 'beam' } }),
+    section('sensors.beam-multipliers', 'Multipliers', { view: { field: 'mode', value: 'beam' } }),
+    section('sensors.beam-fire-controls', 'Existing beam fire controls', { view: { field: 'mode', value: 'beam' } }),
+  ]),
+  shipyards: page('flex', [
+    section('shipyards.yards', 'Shipyards', { view: { field: 'view', value: 'yards' } }),
+    section('shipyards.growth', 'Yard growth', { view: { field: 'view', value: 'growth' } }),
+    section('shipyards.refit-matrix', 'Refit matrix', { view: { field: 'view', value: 'refits' } }),
+    section('shipyards.selected-refit', 'Selected refit', { view: { field: 'view', value: 'refits' } }),
+    section('shipyards.class-yards', 'Yards for the class'),
+    section('shipyards.platform-paths', 'Platform production paths', { view: { field: 'view', value: 'classes' } }),
+    section('shipyards.running', 'Running refits and retools'),
+  ]),
+  empires: page('flex', [
+    section('empires.save', 'Save'),
+  ], { hostable: false, reason: 'app' }),
+  settings: page('masonry', [
+    section('settings.display-numbers', 'Number format and Computer-run empires', half('md')),
+    section('settings.remembered-views', 'Remembered views', half('md')),
+    section('settings.display', 'Display'),
+    section('settings.preferences-io', 'Export and import preferences'),
+  ], { hostable: false, reason: 'app' }),
+  about: page('masonry', [
+    section('about.app', 'Aurora Electrons', half('md')),
+    section('about.links', 'Links', half('md')),
+    section('about.data', 'Data', half('md')),
+    section('about.built-with', 'Built with', half('md')),
+    section('about.credits', 'Credits', { ownFold: true }),
+    section('about.contribute', 'Contribute', { ownFold: true }),
+  ], { hostable: false, reason: 'app' }),
+})
+
+// The page of a route (`/finances` → `finances`, `/` → `empires`); null for a route with no page here.
+export const pageOfRoute = (path) => {
+  const name = path === '/' ? 'empires' : String(path || '').replace(/^\//, '').split(/[?#]/)[0]
+
+  return SECTION_PAGES[name] ? name : null
+}
+
+// The page a key belongs to: its first segment.
+export const pageOfKey = (key) => String(key).split('.')[0]
+
+// A page's sections in default order, a family expanded into one entry per item: `{ key, title, width, from, view, ownFold, family }`, where `family` is the key of the family a generated entry belongs to.
+export const sectionsOf = (name) => {
+  const entry = SECTION_PAGES[name]
+
+  if (!entry) return []
+
+  return entry.sections.flatMap((one) => (one.family ? one.family.map((item) => ({ ...one, key: `${one.key}.${item.id}`, title: item.title, family: one.key })) : [{ ...one, family: null }]))
+}
+
+// The definition of one key, null when no page has it.
+export const sectionOf = (key) => sectionsOf(pageOfKey(key)).find((one) => one.key === key) || null
+
+export const isWidth = (width) => WIDTHS.includes(width)
+
+const keysIn = (list, known) => (Array.isArray(list) ? [...new Set(list.filter((key) => typeof key === 'string' && known.has(key)))] : [])
+
+// The stored record as a plain object, `{ version, pages }`, whatever the settings hold: anything else reads as nothing chosen.
+export const storedRecord = (config) => {
+  const stored = config.get(STORE_KEY)
+
+  return stored && typeof stored === 'object' && stored.version === VERSION && stored.pages && typeof stored.pages === 'object' ? stored : { version: VERSION, pages: {} }
+}
+
+// A page's choices from a record: `{ order, hidden, startsFolded }` as lists of keys the registry knows (a key it no longer knows is ignored), `order` null while the default order stands.
+export const choicesIn = (record, name) => {
+  const known = new Set(sectionsOf(name).map((one) => one.key))
+  const stored = (record && record.pages && record.pages[name]) || {}
+  const order = keysIn(stored.order, known)
+
+  return { order: order.length ? order : null, hidden: keysIn(stored.hidden, known), startsFolded: keysIn(stored.startsFolded, known) }
+}
+
+// A page's keys in the chosen order. A key the stored order lacks (a section added later) goes right after the nearest key before it in the default order that the stored order holds, or first when there is none.
+export const ordered = (name, order) => {
+  const defaults = sectionsOf(name).map((one) => one.key)
+
+  if (!order || !order.length) return defaults
+
+  const result = order.filter((key) => defaults.includes(key))
+
+  defaults.forEach((key, index) => {
+    if (result.includes(key)) return
+
+    const before = defaults.slice(0, index).reverse().find((one) => result.includes(one))
+
+    result.splice(before === undefined ? 0 : result.indexOf(before) + 1, 0, key)
+  })
+
+  return result
+}
+
+export const isDefaultOrder = (name, order) => {
+  const defaults = sectionsOf(name).map((one) => one.key)
+  const current = ordered(name, order)
+
+  return current.every((key, index) => key === defaults[index])
+}
+
+// The record with a page's choices replaced: keys the registry lacks are dropped, an order equal to the default is left out, and a page with nothing chosen loses its entry. Every other page's entry is kept as stored.
+export const withChoices = (record, name, choices) => {
+  const known = new Set(sectionsOf(name).map((one) => one.key))
+  const order = keysIn(choices.order, known)
+  const entry = {}
+
+  if (order.length && !isDefaultOrder(name, order)) entry.order = ordered(name, order)
+
+  const hidden = keysIn(choices.hidden, known)
+  const startsFolded = keysIn(choices.startsFolded, known)
+
+  if (hidden.length) entry.hidden = hidden
+  if (startsFolded.length) entry.startsFolded = startsFolded
+
+  const pages = { ...((record && record.pages) || {}) }
+
+  if (Object.keys(entry).length) {
+    pages[name] = entry
+  } else {
+    delete pages[name]
+  }
+
+  return { version: VERSION, pages }
+}
+
+// Writes a page's choices into the settings and returns the record written.
+export const saveChoices = (config, name, choices) => {
+  const record = withChoices(storedRecord(config), name, choices)
+
+  config.set(STORE_KEY, record)
+
+  return record
+}
+
+export const resetPage = (config, name) => saveChoices(config, name, { order: null, hidden: [], startsFolded: [] })
+
+// Whether a section starts folded this session: a fold or unfold by hand in this session wins, then the stored choice.
+export const foldedOf = (key, record, session) => {
+  if (session && Object.prototype.hasOwnProperty.call(session, key)) return session[key]
+
+  return choicesIn(record, pageOfKey(key)).startsFolded.includes(key)
+}

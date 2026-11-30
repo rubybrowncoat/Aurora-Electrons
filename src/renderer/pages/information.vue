@@ -87,7 +87,7 @@
         <v-alert v-if="!destination" type="info" dense outlined class="mt-4 mb-0">Pick a destination to see what the fleets could move there.</v-alert>
         <v-alert v-for="problem in problems" :key="problem.key" type="warning" dense outlined class="mt-4 mb-0"><ui-prose :text="problem.runs" /></v-alert>
 
-        <v-card class="panel" data-summary="Compare the ship classes of each fleet by travel time and carrying capacity on the selected run." elevation="1">
+        <v-card is="page-section" section="information.fleets-on-run" class="panel" data-summary="Compare the ship classes of each fleet by travel time and carrying capacity on the selected run." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Fleets on this run<provenance-mark rule="transport.roundTrip" label /></span>
@@ -150,7 +150,7 @@
           <div v-if="payoutNote" v-guide-anchor="'information.classes.payout'" class="panel-body caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare fleet travel times on the selected run, with each fleet moving at its slowest ship's speed." data-fleet-panel elevation="1">
+        <v-card is="page-section" section="information.fleets-together" class="panel" data-summary="Compare fleet travel times on the selected run, with each fleet moving at its slowest ship's speed." data-fleet-panel elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Fleets sailing together<provenance-mark rule="transport.fleetTrip" label /></span>
@@ -269,7 +269,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
+        <v-card is="page-section" section="information.work-orders" class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Civilian work orders<provenance-mark rule="transport.shipments" label /></span>
@@ -329,6 +329,7 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import avoidRoutes from '../mixins/avoid-routes'
 import countFormat from '../mixins/count-format'
@@ -430,7 +431,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, UiProse },
+  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,

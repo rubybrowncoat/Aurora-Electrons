@@ -1,5 +1,5 @@
 <template>
-  <v-card :class="['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']" :flat="embedded" :elevation="embedded ? 0 : 1" :data-summary="summary" data-reserve-panel>
+  <v-card is="page-section" :section="embedded ? null : 'logistics.reserves'" :class="['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']" :flat="embedded" :elevation="embedded ? 0 : 1" :data-summary="summary" data-reserve-panel>
     <div class="panel-head">
       <span>{{ title }}</span>
       <v-chip v-if="view" small :color="view.ledger.shortfalls.length ? 'warning' : undefined" :text-color="view.ledger.shortfalls.length ? 'white' : undefined" data-reserve-count><span data-reserve-value="shortfalls">{{ count(view.ledger.shortfalls.length) }}</span> {{ view.ledger.shortfalls.length === 1 ? 'shortfall' : 'shortfalls' }}<provenance-mark rule="reserveLedger.shortfall" /></v-chip>
@@ -186,6 +186,7 @@ import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import productionModifiers from '../../mixins/production-modifiers'
@@ -226,7 +227,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, colonyPick:
 // Local reserves and the timed resource ledger of one group of resources: `kind` 'supplies' (fuel and maintenance supplies) or 'minerals'. The panel reads its own saves, classes, packets and, for minerals, the colonies' supplies and production rates (the Hauling page reads neither), and keeps its records in the scenario repository (utilities/resource-reserves.js); the host passes the colonies it has read and, for minerals, the Hauling plan with the days of its hauls. The feeds of the other group run beside the ones shown, as support, so that the production of supplies and the plans on the minerals it draws on spend one stock.
 export default {
   name: 'ResourceReserves',
-  components: { HelpTooltip, LoadState, ProvenanceMark, UiProse },
+  components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, UiProse },
   mixins: [
     countFormat,
     resourceReserves,

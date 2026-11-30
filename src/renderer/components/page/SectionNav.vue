@@ -28,6 +28,11 @@
         </dl>
       </div>
     </help-popover>
+
+    <v-btn v-if="sectionPage && sectionCount" icon small class="section-nav__sections" :style="sectionsStyle" :aria-label="hiddenCount ? `Sections, ${hiddenCount} hidden` : 'Sections'" data-sections-button @click="drawer = true">
+      <v-badge :value="hiddenCount > 0" :content="hiddenCount" color="primary" overlap bordered><v-icon small>mdi-view-agenda-outline</v-icon></v-badge>
+    </v-btn>
+    <sections-drawer v-if="sectionPage" v-model="drawer" :page="sectionPage" />
   </div>
 </template>
 
@@ -35,6 +40,8 @@
 import HelpPopover from '../help/HelpPopover.vue'
 import UiProse from '../help/UiProse.vue'
 import { publishOverview } from '../../utilities/guide/registration'
+import { pageOfRoute, sectionsOf } from '../../utilities/sections'
+import SectionsDrawer from './SectionsDrawer.vue'
 
 // Section ticks scroll to existing panels. The help button opens the page index: what the page is for, how it is worked and what the help marks mean. The index reads the page overview from the store like any other guide copy, under an owner of its own; it never changes page state.
 const OVERVIEW_OWNER = 'page-overview'
@@ -68,7 +75,7 @@ const titleOf = (head) => {
     const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT)
 
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!within(node.parentElement, FIGURES, holder)) {
+      if (!within(node.parentElement, FIGURES, holder) && !within(node.parentElement, '[data-section-fold]', holder)) {
         texts.push(node.textContent)
       }
     }
@@ -103,7 +110,7 @@ const describe = (panel) => {
 }
 
 export default {
-  components: { HelpPopover, UiProse },
+  components: { HelpPopover, SectionsDrawer, UiProse },
   data () {
     return {
       sections: [],
@@ -112,6 +119,7 @@ export default {
       shown: null,
       card: null,
       cardTop: 0,
+      drawer: false,
     }
   },
   computed: {
@@ -121,6 +129,12 @@ export default {
     // What the help marks mean is said once, in the index of the Empires page, where a save is opened.
     legendShown () { return this.$route.path === '/' },
     helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
+    // The page of the open route in the section registry (utilities/sections.js), and the Sections button just left of the help button.
+    sectionPage () { return pageOfRoute(this.$route.path) },
+    sectionCount () { return sectionsOf(this.sectionPage).length },
+    hiddenCount () { return this.sectionPage ? this.$store.getters['sections/hiddenCount'](this.sectionPage) : 0 },
+    sectionsStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 6}px`, right: `${right + 32}px` } },
+    config () { return this.$store.getters.config },
     visible () {
       return this.sections.length > 1 && this.scrolls
     },
@@ -135,6 +149,11 @@ export default {
     },
   },
   watch: {
+    // The section choices are read when the app starts and whenever the settings store is replaced.
+    config: {
+      immediate: true,
+      handler () { this.$store.dispatch('sections/load') },
+    },
     '$route.path' () {
       this.panels = []
       this.pin = null
@@ -210,7 +229,7 @@ export default {
       }).filter(({ title }) => title).sort((a, b) => (Math.round(a.rect.top) - Math.round(b.rect.top)) || (a.rect.left - b.rect.left))
 
       this.panels = found.map(({ panel }) => panel)
-      this.sections = found.map(({ title }, index) => ({ key: `${index}:${title}`, title }))
+      this.sections = found.map(({ panel, title }, index) => ({ key: panel.dataset.section || `${index}:${title}`, title }))
       this.scrolls = scroller.scrollHeight > scroller.clientHeight + 1
 
       if (this.shown !== null && this.shown >= this.sections.length) {
@@ -302,6 +321,7 @@ export default {
 
 <style lang="scss" scoped>
 .section-nav__help { position: fixed; z-index: 7; }
+.section-nav__sections { position: fixed; z-index: 7; }
 .section-nav__help ::v-deep .ae-help-popover__trigger { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
 // A definite width keeps the popover from being squeezed against the right edge of the window; the popover itself scrolls when the index is taller than the window.
 .page-index { width: min(440px, calc(100vw - 96px)); }

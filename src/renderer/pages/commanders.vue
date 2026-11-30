@@ -10,7 +10,7 @@
 
         <stat-tiles :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Find unassigned officers whose relevant bonuses improve on the current post holders." elevation="1">
+        <v-card is="page-section" section="commanders.assignments" class="panel" data-summary="Find unassigned officers whose relevant bonuses improve on the current post holders." elevation="1">
           <div class="panel-head">
             <span>Better assignments<provenance-mark rule="commanders.bonusSuggestion" /></span>
             <v-btn-toggle v-model="suggestionView" v-guide-anchor="'commanders.suggestions.views'" mandatory dense>
@@ -129,7 +129,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review commander ranks, posts, bonuses and health." elevation="1">
+        <v-card is="page-section" section="commanders.roster" class="panel" data-summary="Review commander ranks, posts, bonuses and health." elevation="1">
           <div class="panel-head">
             <span>Roster<provenance-mark rule="commanders.count" /></span>
             <v-btn-toggle v-model="typeId" v-guide-anchor="'commanders.roster.type'" mandatory dense>
@@ -210,7 +210,7 @@
           <div class="panel-body caption text--secondary" data-guide-notice><ui-prose text="[[ui:Health risk]] is the game's own figure (1 is the healthiest); its scale is not documented." /></div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review the careers of commanders who are prisoners, retired or dead." elevation="1">
+        <v-card is="page-section" section="commanders.former" class="panel" data-summary="Review the careers of commanders who are prisoners, retired or dead." elevation="1">
           <div class="panel-head">
             <span>Former commanders<provenance-mark rule="commanders.groupCount" /></span>
             <v-btn-toggle v-guide-anchor="'commanders.former.group'" :value="formerGroup" mandatory dense @change="(value) => (formerView = value)">
@@ -276,7 +276,7 @@
           <div v-if="unsettled" class="panel-body caption text--secondary" data-guide-notice>{{ counted(unsettled, 'commander has', 'commanders have') }}<ui-prose text=" no stored retirement or prisoner flag, so they are in neither the [[ui:Roster]] nor these groups and the counts are lower bounds." /><provenance-mark :result="formerGroups[0].result" /></div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review naval admin commands, fleets and ships or ground formations, with the commander in each post." elevation="1" data-structure>
+        <v-card is="page-section" section="commanders.structure" class="panel" data-summary="Review naval admin commands, fleets and ships or ground formations, with the commander in each post." elevation="1" data-structure>
           <div class="panel-head">
             <span>Command structure</span>
             <span v-guide-anchor="'commanders.structure.controls'" class="d-flex align-center flex-wrap controls">
@@ -306,7 +306,7 @@
           <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Check naval admin commands and fleets against the game's rules for rank, reach and staffing, with the action that fixes each finding." elevation="1" data-review>
+        <v-card is="page-section" section="commanders.naval-review" class="panel" data-summary="Check naval admin commands and fleets against the game's rules for rank, reach and staffing, with the action that fixes each finding." elevation="1" data-review>
           <div class="panel-head">
             <span>Naval command review</span>
             <span class="d-flex align-center flex-wrap controls">
@@ -338,6 +338,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import WipNotice from '../components/page/WipNotice.vue'
+import PageSection from '../components/page/PageSection.vue'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -407,7 +408,7 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { HelpTooltip, LoadState, NavalReview, PageLink, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
+  components: { HelpTooltip, LoadState, NavalReview, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
   mixins: [
     deepLink,
     guideTopics,

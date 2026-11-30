@@ -877,7 +877,7 @@ const DOMAIN_IMPORT_CONTRACTS = {
     },
   },
   'scripts/lib/page-loader.js': {
-    sha256: ['8e4f08df57ad018e7a93083027f33d5ffcda285504233e41f7c76bdebc2cb36f', 'eafbae0c1374b6740c6b83cfe93518303eb152a3c64e0e8d18abc8a5df8a6939'],
+    sha256: ['8e4f08df57ad018e7a93083027f33d5ffcda285504233e41f7c76bdebc2cb36f', 'eafbae0c1374b6740c6b83cfe93518303eb152a3c64e0e8d18abc8a5df8a6939', '71ac3fceeeb07250cd38d6fa62ee6a0af0ac19d50d8d9890f081e1d8fa05d062'],
     callerLoads: ['loadPage', 'loadModule', 'loadModules'],
     dependencies: ['scripts/lib/module-files.js'],
     reason: 'audited page URL caches implement the public caller module/source domain',

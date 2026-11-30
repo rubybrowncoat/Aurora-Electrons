@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel save-panel" data-summary="Review the current save and previously opened saves." elevation="1" data-save-panel>
+  <v-card is="page-section" section="empires.save" class="panel save-panel" data-summary="Review the current save and previously opened saves." elevation="1" data-save-panel>
     <div class="panel-head">
       <span>Save</span>
       <v-btn small outlined :disabled="busy" data-save-choose @click="choose"><v-icon small left>mdi-folder-open-outline</v-icon>Open a save…</v-btn>
@@ -52,12 +52,13 @@ import { mapGetters, mapState } from 'vuex'
 
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import PageSection from '../page/PageSection.vue'
 import { describeRecovery } from '../../store/freshness'
 
 // The active save and the recent ones (store/saves.js, kept by the main process): open another with the system dialog, return to an earlier one, retry one that could not be reached, drop one from the list.
 export default {
   name: 'SavePanel',
-  components: { HelpTooltip, SectionGuide },
+  components: { HelpTooltip, PageSection, SectionGuide },
   data () {
     return {
       now: Date.now(),

@@ -1475,7 +1475,7 @@ const pageSuite = async (variant, mods, into) => {
     return vm.ready === true && sameSet(rosterIds(vm), everyone) && core.ready === false && rosterIds(core) === null && errorsShown(vm, 'no ground') === 1 && errorsShown(core, 'no commanders') >= 1
   })
   await add('page-summaries', 'the roster and structure retain their page panels', () => {
-    const panels = nodesOf(tree(withPeople({ navalTree: naval, groundTree: ground })), (node) => node.tag === 'v-card' && /(^|\s)panel(\s|$)/.test(node.data && node.data.staticClass ? node.data.staticClass : ''))
+    const panels = nodesOf(tree(withPeople({ navalTree: naval, groundTree: ground })), (node) => ['v-card', 'page-section'].includes(node.tag) && /(^|\s)panel(\s|$)/.test(node.data && node.data.staticClass ? node.data.staticClass : ''))
 
     return panels.length >= 4
   })

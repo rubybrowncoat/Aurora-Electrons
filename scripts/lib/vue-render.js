@@ -57,10 +57,17 @@ const renderTree = (componentText, instance, overrides = {}) => {
   const texts = []
   const make = (tag, data, children) => {
     const hasData = !Array.isArray(data)
-
-    tags.push(tag)
-
     const record = { tag, data: (hasData ? data : null) || {}, children: (hasData ? children : data) || [] }
+
+    // A section (`<v-card is="page-section" section="…">`, components/page/PageSection.vue) draws its panel: the `v-card`, with the section's key as `data-section`.
+    if (tag === 'page-section') {
+      const attrs = record.data.attrs || {}
+
+      record.tag = 'v-card'
+      record.data = { ...record.data, attrs: { ...attrs, 'data-section': attrs.section } }
+    }
+
+    tags.push(record.tag)
 
     // `<ui-prose>` draws its text as UiProse does: text nodes, and a span of class `ae-label-ref` for each label. A check then reads the words a page shows, not an empty element.
     if (tag === 'ui-prose' && !record.children.length) record.children = proseNodes(record.data.attrs && record.data.attrs.text)

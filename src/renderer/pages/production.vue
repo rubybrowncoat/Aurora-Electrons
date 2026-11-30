@@ -55,7 +55,7 @@
 
         <stat-tiles class="mt-1" :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Review colony construction, research, training and terraforming jobs, with their status and finish time." elevation="1">
+        <v-card is="page-section" section="production.work-in-progress" class="panel" data-summary="Review colony construction, research, training and terraforming jobs, with their status and finish time." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Work in progress<provenance-mark rule="production.jobCount" /></span>
@@ -133,7 +133,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Enter assumed stock arrivals at a colony." elevation="1">
+        <v-card is="page-section" section="production.assumed-arrivals" class="panel" data-summary="Enter assumed stock arrivals at a colony." elevation="1">
           <div class="panel-head">
             <span>Assumed arrivals</span>
             <v-btn small text :disabled="!arrivals.length" @click="arrivals = []">Remove all</v-btn>
@@ -157,7 +157,7 @@
 
         <v-row>
           <v-col cols="12" xl="5">
-            <v-card class="panel" data-summary="Track the number of jobs finishing in each upcoming period, by kind." elevation="1">
+            <v-card is="page-section" section="production.completions" class="panel" data-summary="Track the number of jobs finishing in each upcoming period, by kind." elevation="1">
               <div class="panel-head">
                 <span>Completions<provenance-mark rule="production.timeline" /></span>
                 <v-btn-toggle v-model="horizon" v-guide-anchor="'production.completions.horizon'" mandatory dense>
@@ -178,7 +178,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="7">
-            <v-card class="panel" data-summary="Find unused construction, ordnance, light naval, training, research and slipway capacity at each colony." elevation="1">
+            <v-card is="page-section" section="production.idle-capacity" class="panel" data-summary="Find unused construction, ordnance, light naval, training, research and slipway capacity at each colony." elevation="1">
               <div class="panel-head">
                 <span class="d-flex align-center">
                   <span>Idle capacity by colony<provenance-mark rule="production.capacityFree" /></span>
@@ -238,6 +238,7 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import ComponentCalculator from '../components/production/ComponentCalculator.vue'
 import ProcurementManifest from '../components/production/ProcurementManifest.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -353,7 +354,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'ProductionPage',
-  components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, PageSection, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,

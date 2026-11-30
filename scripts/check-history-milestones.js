@@ -1362,7 +1362,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
   check('the Milestones feature has its own panel in the template', () => {
     const text = pageSource()
-    const start = text.indexOf('<v-card class="panel history-milestones"')
+    const start = text.indexOf('<v-card is="page-section" section="history.milestones" class="panel history-milestones"')
 
     assert.ok(start > 0, 'the panel is in the template')
   })

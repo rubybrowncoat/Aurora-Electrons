@@ -22,7 +22,7 @@
         <template v-if="view === 'fuel'">
           <v-row>
             <v-col cols="12" lg="5">
-              <v-card class="panel" data-summary="Compare yearly fuel production from refineries and harvesters with ship fuel use." elevation="1">
+              <v-card is="page-section" section="logistics.fuel-balance" class="panel" data-summary="Compare yearly fuel production from refineries and harvesters with ship fuel use." elevation="1">
                 <div class="panel-head"><span>Fuel balance per year</span></div>
                 <section-guide topic="logistics.fuel-balance" />
                 <div class="panel-body">
@@ -44,7 +44,7 @@
               </v-card>
             </v-col>
             <v-col cols="12" lg="7">
-              <v-card class="panel" data-summary="Compare estimated yearly fuel burn by class using lifetime averages and full-power burn for ships moving now." elevation="1">
+              <v-card is="page-section" section="logistics.burn-by-class" class="panel" data-summary="Compare estimated yearly fuel burn by class using lifetime averages and full-power burn for ships moving now." elevation="1">
                 <div class="panel-head">
                   <span>Burn by class<provenance-mark rule="logistics.fullPowerBurn" label /></span>
                   <span v-guide-anchor="'logistics.burn.legend'" class="legend">
@@ -61,7 +61,7 @@
             </v-col>
           </v-row>
 
-          <v-card class="panel" data-summary="Review each colony's fuel stock, refineries and Sorium stock." elevation="1">
+          <v-card is="page-section" section="logistics.colony-fuel" class="panel" data-summary="Review each colony's fuel stock, refineries and Sorium stock." elevation="1">
             <div class="panel-head">
               <span>Colony fuel and refineries<provenance-mark rule="logistics.refineryOutput" label /></span>
               <v-chip small>{{ refineryRows.filter((row) => row.output > 0).length }} refining<template v-if="refineryTotals.unknown"> · {{ refineryTotals.unknown }} not known</template></v-chip>
@@ -100,7 +100,7 @@
             <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>The annualised rate applies while Sorium remains, including stocks below one tonne; a colony makes less in an increment when its Sorium runs out during it.</div>
           </v-card>
 
-          <v-card class="panel" data-summary="Review each tanker's stored fuel, transferable surplus and any reason it cannot serve." elevation="1" data-donor-panel>
+          <v-card is="page-section" section="logistics.tankers" class="panel" data-summary="Review each tanker's stored fuel, transferable surplus and any reason it cannot serve." elevation="1" data-donor-panel>
             <div class="panel-head">
               <span>Tankers and fuel service<provenance-mark rule="fuelService.eligibleSurplus" label /></span>
               <v-chip v-if="donorReport" small data-donor-chip><span data-donor-value="ships">{{ donorReport.totals.ships }}</span> {{ donorReport.totals.ships === 1 ? 'tanker' : 'tankers' }} · <span data-donor-value="chip">{{ litres(donorReport.totals.stored.value) }}</span> stored</v-chip>
@@ -151,7 +151,7 @@
             </template>
           </v-card>
 
-          <v-card v-if="harvesterRows.length" class="panel" data-summary="Compare harvester output, free tank capacity and deposits, including when tanks fill or Sorium runs out." elevation="1">
+          <v-card is="page-section" v-if="harvesterRows.length" section="logistics.harvesters" class="panel" data-summary="Compare harvester output, free tank capacity and deposits, including when tanks fill or Sorium runs out." elevation="1">
             <div class="panel-head">
               <span>Sorium harvesters<provenance-mark rule="logistics.harvesterOutput" label /><provenance-mark rule="logistics.harvesterObtainable" /></span>
               <span class="d-flex align-center">
@@ -224,7 +224,7 @@
         </template>
 
         <template v-else-if="view === 'maintenance'">
-          <v-card class="panel" data-summary="Review colonies and ships that provide maintenance, with their supply stocks, production and upkeep." elevation="1">
+          <v-card is="page-section" section="logistics.maintenance-locations" class="panel" data-summary="Review colonies and ships that provide maintenance, with their supply stocks, production and upkeep." elevation="1">
             <div class="panel-head">
               <span>Maintenance locations<provenance-mark rule="logistics.maintenanceLocation" label /></span>
               <v-switch v-model="showIdleLocations" v-guide-anchor="'logistics.maintenance.idle'" label="Show colonies without ships" dense hide-details class="mt-0" />
@@ -300,7 +300,7 @@
 
           <base-checklist :key="`checklist-${GameID}-${RaceID}`" class="mt-3" :colonies="colonies" :locations="locations" :ships="maintenanceShips" :no-overhauls="noOverhauls" :supplied="mspSupplyTable" :years="mspHorizon" />
 
-          <v-card v-if="supplyFleets.length" class="panel" data-summary="Review the fleets with supply ships and the supplies they have above their class minimums." elevation="1">
+          <v-card is="page-section" v-if="supplyFleets.length" section="logistics.supply-ships" class="panel" data-summary="Review the fleets with supply ships and the supplies they have above their class minimums." elevation="1">
             <div class="panel-head">
               <span>Supply ships</span>
               <v-chip small>{{ count(supplyTotal.value) }} MSP above their minimums<template v-if="supplyTotal.unknown"> · {{ supplyTotal.unknown }} not known<provenance-mark :result="supplyTotal.result" /></template></v-chip>
@@ -358,6 +358,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -427,7 +428,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,

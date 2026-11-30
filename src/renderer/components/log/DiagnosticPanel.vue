@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel diagnostic" data-diagnostic data-summary="Review recent fire and boarding events in the game log." elevation="1" :data-state="diagnosis ? diagnosis.state : null" :data-verdict="diagnosis ? diagnosis.verdict : null">
+  <v-card is="page-section" section="log.checklist" class="panel diagnostic" data-diagnostic data-summary="Review recent fire and boarding events in the game log." elevation="1" :data-state="diagnosis ? diagnosis.state : null" :data-verdict="diagnosis ? diagnosis.verdict : null">
     <div class="panel-head">
       <div class="subtitle-2"><v-btn icon x-small class="mr-1" :aria-label="folded ? 'Show the checklist' : 'Hide the checklist'" :aria-expanded="String(!folded)" aria-controls="diagnostic-content" data-diagnostic-toggle @click="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></v-btn>Short-interval checklist<provenance-mark v-if="diagnosis" :result="diagnosis.results.events" label /><span v-if="folded && note" class="caption text--secondary ml-2" data-diagnostic-note>{{ note }}</span></div>
       <v-select v-guide-anchor="'log.diagnostic.window'" :value="seconds" :items="windows" item-text="text" item-value="seconds" label="Window" dense outlined hide-details class="diagnostic-window" data-diagnostic-window @change="(value) => $emit('window', value)" />
@@ -88,6 +88,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { COUNT_TEXT, DEFAULT_WINDOW, GROUPS, LISTED, MARK_TEXT, POINTER_TERMS, REASON_TEXT, STATE_TEXT, VERDICT_TEXT, WATCHED, WINDOWS } from '../../utilities/log-diagnostics'
 import { termById } from '../../utilities/glossary'
@@ -98,7 +99,7 @@ const FOLDED_NOTE = { absent: 'None found', unavailable: 'Not covered by the log
 
 // The Short-interval checklist of the Game Log (utilities/log-diagnostics.js): `diagnosis` is the checklist for the open save's race, or null when none can be placed; `pending` is true while it has not been read for the race and save now open; `seconds` is the window chosen. It emits `window` with the seconds picked. It folds under its title, leaving a note of the verdict: `hand` is null until the player folds or unfolds it, then true (folded) or false, and the host keeps it for the visit (`:hand.sync`), since the panel is made again when the race changes.
 export default {
-  components: { ProvenanceMark, SectionGuide, UiProse },
+  components: { PageSection, ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],
   props: {
     diagnosis: { type: Object, default: null },

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel harvester-sizing" data-summary="Size a fleet of one saved harvester class at one gas giant against a yearly fuel demand, with the storage its surplus fills." elevation="1" data-sizing-panel>
+  <v-card is="page-section" section="logistics.harvester-sizing" class="panel harvester-sizing" data-summary="Size a fleet of one saved harvester class at one gas giant against a yearly fuel demand, with the storage its surplus fills." elevation="1" data-sizing-panel>
     <div class="panel-head">
       <span>Harvester fleet sizing<provenance-mark rule="logistics.harvesterSizing" label /></span>
       <v-chip v-if="sizing" small :color="sizing.conditions.length ? 'warning' : undefined" :outlined="Boolean(sizing.conditions.length)" data-sizing-chip>{{ sizing.status === 'infeasible' ? 'No output' : sizing.conditions.length ? 'Conditional' : 'Sized' }}</v-chip>
@@ -41,6 +41,7 @@ import { mapGetters } from 'vuex'
 import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView from '../../mixins/persisted-view'
 import { systemBodyName } from '../../utilities/aurora'
 import { allLoaded, joinLabels, tracked } from '../../utilities/load-tracking'
@@ -69,7 +70,7 @@ const fieldNumber = (text) => {
 // The sizing of a harvester fleet against a fuel demand (utilities/logistics.js `harvesterSizing`), on the Fuel view of the Logistics page. `harvesters` are the rows of the page's harvester report for one year (their rate draws on the deposit of the body they are at), `totals` the fuel totals of the page's balance (the demand's default and what the race already makes), `horizon` the years of the harvesters' horizon.
 export default {
   name: 'HarvesterSizing',
-  components: { LoadState, ProvenanceMark, SectionGuide },
+  components: { LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       classId: { key: 'logisticsSizingClass', default: null, scope: 'race', valid: (value) => value === null || Number.isInteger(value) },

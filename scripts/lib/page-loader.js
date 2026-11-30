@@ -112,6 +112,9 @@ const merged = (parts, key) => Object.assign({}, ...parts.map((part) => part[key
 // `boundary` says where the page's own code runs and where the harness's does: `subject(label, call)` runs a piece of the page (a computed value, a method, an async read, the data and hooks of the instance) and returns what it returns, and `harness(call)` runs a piece of the instance that is not the page (the store's getters and its dispatch). The default runs both as they are; a check that must tell a failure of the page from a failure of the harness gives its own.
 const DIRECT = { subject: (_label, call) => call(), harness: (call) => call() }
 
+// The getters of the sections module (store/sections.js) with nothing chosen, for a check whose store leaves them out: every section shown, none folded, a section's own fold left to its rule.
+const SECTION_GETTERS = { 'sections/isHidden': () => false, 'sections/isFolded': () => false, 'sections/startHand': () => null, 'sections/hiddenCount': () => 0 }
+
 const instantiate = (options, { $store, database = null, GameID = null, RaceID = null, data = {}, nested = false, boundary = DIRECT, emit = () => {} }) => {
   const parts = flatten(options)
   const computed = merged(parts, 'computed')
@@ -120,7 +123,7 @@ const instantiate = (options, { $store, database = null, GameID = null, RaceID =
   const state = {}
   const held = new Map()
   let depth = 0
-  const getters = new Proxy({}, { get: (_target, key) => boundary.harness(() => (key in $store.getters ? $store.getters[key] : ({ database, GameID, RaceID, config: { get: (_name, fallback) => fallback } })[key])), has: (_target, key) => boundary.harness(() => key in $store.getters) })
+  const getters = new Proxy({}, { get: (_target, key) => boundary.harness(() => (key in $store.getters ? $store.getters[key] : ({ database, GameID, RaceID, config: { get: (_name, fallback) => fallback }, ...SECTION_GETTERS })[key])), has: (_target, key) => boundary.harness(() => key in $store.getters) })
   const store = { getters, state: $store.state || {}, dispatch: (...args) => boundary.harness(() => $store.dispatch(...args)), ...($store.commit ? { commit: (...args) => boundary.harness(() => $store.commit(...args)) } : {}) }
   const own = {
     $store: store,

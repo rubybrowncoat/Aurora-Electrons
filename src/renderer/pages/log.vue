@@ -43,7 +43,7 @@
 
       <diagnostic-panel class="mb-3" :diagnosis="diagnosis" :pending="!diagnosisCurrent" :seconds="diagnosticWindow" :start-year="Number(StartYear)" :hand.sync="diagnosticHand" @window="(value) => diagnosticWindow = value" />
 
-      <v-card class="panel mb-3" data-summary="Track game-log event counts by month." elevation="1">
+      <v-card is="page-section" section="log.timeline" class="panel mb-3" data-summary="Track game-log event counts by month." elevation="1">
         <div class="panel-head">
           <div class="subtitle-2">Timeline</div>
           <div v-guide-anchor="'log.timeline.dates'" class="date-fields">
@@ -60,7 +60,7 @@
         <div v-if="dateFrom && dateTo && dateFrom > dateTo" class="px-4 pb-3 caption error--text">From is later than Through.</div>
       </v-card>
 
-      <v-card class="panel" data-summary="Review game-log events from newest to oldest." elevation="1">
+      <v-card is="page-section" section="log.events" class="panel" data-summary="Review game-log events from newest to oldest." elevation="1">
         <div class="panel-head">
           <div class="subtitle-2">Events <span class="caption text--secondary">{{ count(filteredEvents.length) }} of {{ count(listEvents.length) }}</span><span v-if="archiveListed" class="caption text--secondary"> · from the archive</span></div>
           <div class="caption text--secondary">
@@ -139,6 +139,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import WindowVirtualScroll from '../components/page/WindowVirtualScroll.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -171,7 +172,7 @@ const HIDDEN_TITLE = 'The race hid this event type in the game\'s Events window;
 const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player; the flag is read from the open save.'
 
 export default {
-  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
   mixins: [
     countFormat,
     deepLink,
@@ -204,8 +205,8 @@ export default {
       // The short-interval checklist: what the open save, the archive and the game's tables said for the race and save open when it was read ({ key, database, inputs }, `inputs` null until read), the window chosen and the read in progress.
       diagnostic: Object.freeze({ key: null, database: null, inputs: null }),
       diagnosticWindow: DEFAULT_WINDOW,
-      // Whether the player folded (true) or unfolded (false) the checklist during this visit, null until then: the panel is made again when the race changes, so the choice is kept here.
-      diagnosticHand: null,
+      // Whether the player folded (true) or unfolded (false) the checklist, null until then: the panel is made again when the race changes, so the choice is kept here. It starts as the fold made by hand earlier this session, else folded when the Sections drawer stores it as starting folded (which wins over the panel's own rule), else null.
+      diagnosticHand: this.$store.getters['sections/startHand']('log.checklist'),
       diagnosticRun: 0,
       settledContext: null,
       expandedGroups: [],
@@ -627,6 +628,10 @@ export default {
     },
   },
   watch: {
+    // A fold by hand lasts for the session (store/sections.js).
+    diagnosticHand (hand) {
+      if (hand !== null) this.$store.dispatch('sections/fold', { key: 'log.checklist', folded: hand })
+    },
     contextKey: {
       immediate: true,
       handler(prefix) {

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel fleet-stations" data-summary="Compare each fleet's position with the station and supply base noted for it." elevation="1">
+  <v-card is="page-section" section="logistics.stations" class="panel fleet-stations" data-summary="Compare each fleet's position with the station and supply base noted for it." elevation="1">
     <div class="panel-head">
       <span>Fleet stations and supply bases</span>
       <v-chip v-if="view && !view.error && !repositoryError && scope" small data-station-count>{{ count(notesCount) }} {{ notesCount === 1 ? 'note' : 'notes' }}<provenance-mark rule="fleetStation.notes" /></v-chip>
@@ -237,6 +237,7 @@ import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import { failureWords } from '../../utilities/provenance'
 import { NOTE_LENGTH, checklistOf, confirmTarget, deleteStation, loadStationBodies, rebaseStation, saveStation, stationChoices } from '../../utilities/fleet-stations'
 
@@ -251,7 +252,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, fleetPick: 
 // The intended station and supply base of each fleet as local notes (utilities/fleet-stations.js), with the fleet's location and its saved orders beside them as three separate regions. `view` is what the host's `stationView` gives; the reads behind it are the host's, each with its own loading, failure and Retry.
 export default {
   name: 'FleetStations',
-  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide, UiProse },
+  components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, UiProse },
   props: {
     // The reads' state `{ loading, failed, error }`, and what they gave once in (null until then).
     state: {

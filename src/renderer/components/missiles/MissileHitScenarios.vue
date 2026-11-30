@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel missile-hit" data-summary="Compare the hit chance of saved missile designs and of one proposed missile against the entered target." elevation="1">
+  <v-card is="page-section" section="designed-tech.missile-hit" class="panel missile-hit" data-summary="Compare the hit chance of saved missile designs and of one proposed missile against the entered target." elevation="1">
     <div class="panel-head">
       <span>Missile hit chance<provenance-mark :rule="rules.raw" /></span>
       <span class="text--secondary body-2">{{ count(rows.length) }} {{ rows.length === 1 ? 'missile' : 'missiles' }} · follows the filters and search above</span>
@@ -163,6 +163,7 @@ import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
+import PageSection from '../page/PageSection.vue'
 
 const PAGE_SIZES = [15, 30, -1]
 
@@ -193,7 +194,7 @@ const need = (value, test, message) => {
 // The hit chance panel of the Designed page's missile category: the missiles of `missiles` (the page's shown designs) and one proposed missile, each against a target speed, missile jammer and tactical modifier entered here, with the curves of one missile. The figures come from utilities/missile-hit.js; `version` is the save's formula version.
 export default {
   name: 'MissileHitScenarios',
-  components: { HelpMarker, HelpTooltip, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { HelpMarker, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     persistedView({

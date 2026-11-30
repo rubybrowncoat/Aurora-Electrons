@@ -74,7 +74,7 @@
             <stop-list :rows="stopRows" :cycle="cycle" :groups="pickerGroups" @insert="insertStop" @replace="replaceStop" @remove="removeStop" @move="moveStop" @need="ensureLarge" @update:cycle="(value) => (cycle = value)" />
           </v-col>
           <v-col cols="12" lg="7" xl="8">
-            <v-card class="panel" data-summary="Explore the planned route across known systems shaded by how far each is from the first stop." elevation="1">
+            <v-card is="page-section" section="routes.map" class="panel" data-summary="Explore the planned route across known systems shaded by how far each is from the first stop." elevation="1">
               <div class="panel-head">
                 <span>Route map<provenance-mark rule="route.reachShade" /></span>
                 <span v-guide-anchor="'routes.map.legend'" class="legend">
@@ -93,7 +93,7 @@
           </v-col>
         </v-row>
 
-        <v-card v-if="detailRows.length" class="panel" data-summary="Review each route leg, its jump points, distance and travel time." data-leg-detail elevation="1">
+        <v-card is="page-section" v-if="detailRows.length" section="routes.detail" class="panel" data-summary="Review each route leg, its jump points, distance and travel time." data-leg-detail elevation="1">
           <div class="panel-head">
             <span>Route detail<provenance-mark rule="route.detailTotal" label /></span>
           </div>
@@ -137,7 +137,7 @@
 
         <route-fuel v-if="routeFuelView" :view="routeFuelView" @insert="insertFuelSite" />
 
-        <v-card class="panel" data-summary="Compare explored-route distances, jumps and travel times from the first stop to every known system." elevation="1" data-distance-panel>
+        <v-card is="page-section" section="routes.distances" class="panel" data-summary="Compare explored-route distances, jumps and travel times from the first stop to every known system." elevation="1" data-distance-panel>
           <div class="panel-head">
             <span>Distances from {{ origin ? origin.name : '—' }}<provenance-mark rule="route.reachableCount" label /></span>
             <v-text-field v-model="search" v-guide-anchor="'routes.distances.search'" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
@@ -181,6 +181,7 @@ import RoutePositions from '../components/page/RoutePositions.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import StopList from '../components/routes/StopList.vue'
 import RouteFuel from '../components/routes/RouteFuel.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -272,7 +273,7 @@ const legSystems = (leg) => [...new Set([leg.start.SystemID, ...leg.steps.map((s
 // The route as a list of stops, each a place key of utilities/deep-links.js, planned leg by leg (utilities/route-plan.js), with the stops' places drawn on the map and listed with their legs.
 export default {
   name: 'RoutesPage',
-  components: { FuelReserveReader, HelpTooltip, LoadState, PageLink, ProvenanceMark, RouteFuel, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
+  components: { FuelReserveReader, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RouteFuel, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
   mixins: [
     countFormat,
     deepLink,

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel deficit-sites" data-summary="Compare surveyed deposits of the selected mineral by how soon a first load could reach the chosen colony." elevation="1">
+  <v-card is="page-section" section="mineral-outlook.deficit-sites" class="panel deficit-sites" data-summary="Compare surveyed deposits of the selected mineral by how soon a first load could reach the chosen colony." elevation="1">
     <div class="panel-head">
       <span>Sites for a deficit mineral<provenance-mark rule="deficitSites.rank" label /></span>
       <span class="d-flex align-center">
@@ -84,6 +84,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { systemBodyName } from '../../utilities/aurora'
@@ -131,7 +132,7 @@ const idOf = (value) => (Number.isInteger(value) ? value : null)
 
 export default {
   name: 'DeficitSites',
-  components: { HelpTooltip, LoadState, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     countFormat,
     persistedView({

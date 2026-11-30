@@ -1,5 +1,5 @@
 /*
-  Smoke test for web mode (`bun run web` must be running). Needs Playwright's Chromium: run `bunx playwright install chromium` once locally; cloud containers already provide it through PLAYWRIGHT_BROWSERS_PATH. Selects a game/race, visits every page, and reports console errors, page errors, failed database calls, and a screenshot per page.
+  Smoke test for web mode (`bun run web` must be running). Needs Playwright's Chromium: run `bunx playwright install chromium` once locally; cloud containers already provide it through PLAYWRIGHT_BROWSERS_PATH. Selects a game/race, visits every page, and reports console errors, page errors, failed database calls, a section without a `data-section` key or with a key drawn twice, and a screenshot per page.
 
   Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js; a game with one race takes that race and ignores AURORA_RACE), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
   SMOKE_VIEWPORTS (comma-separated WIDTHxHEIGHT sizes, for example 1280x720,1920x1080,2560x1440) turns on the layout check: every page is visited at every size, screenshots are named <page>-<size>.png, and each page reports layout problems at each size (see LAYOUT_CHECK below). SMOKE_THEME=dark runs that check in the dark theme, and SMOKE_FULLPAGE=1 saves the whole scrolled page instead of the visible window. Without SMOKE_VIEWPORTS the run is unchanged. External requests the network blocks (fonts, CDNs) are reported as notes, not failures.
@@ -145,6 +145,40 @@ const LAYOUT_CHECK = () => {
   }
 
   return { problems: [...new Set(problems)], scrolls: [...scrolls] }
+}
+
+/*
+  SECTION_KEYS runs in the page and returns its section problems: a section (a drawn top-level .panel with a titled .panel-head, as the section navigation finds it) without a `data-section` key, and a key drawn twice. The layout's capability notice is not a section of the page, and a page the registry gives no sections (no Sections button: the Galaxy Map, the Tech Tree) has none to key.
+ */
+const SECTION_KEYS = () => {
+  const main = document.querySelector('.v-main')
+  const curated = Boolean(document.querySelector('[data-sections-button]'))
+  const seen = new Set()
+  const problems = []
+
+  ;(main ? [...main.querySelectorAll('.panel')] : []).forEach((panel) => {
+    if (panel.parentElement.closest('.panel') || !panel.getClientRects().length || panel.matches('[data-capability-state]')) {
+      return
+    }
+
+    const head = [...panel.querySelectorAll('.panel-head')].find((part) => part.closest('.panel') === panel)
+    const title = head && head.firstElementChild ? head.firstElementChild.textContent.replace(/\s+/g, ' ').trim() : ''
+    const key = panel.dataset.section
+
+    if (!title || !curated) {
+      return
+    }
+
+    if (!key) {
+      problems.push(`section: "${title.slice(0, 60)}" has no data-section key`)
+    } else if (seen.has(key)) {
+      problems.push(`section: the key ${key} is drawn twice`)
+    }
+
+    seen.add(key)
+  })
+
+  return problems
 }
 
 const run = async () => {
@@ -294,6 +328,8 @@ const run = async () => {
         text: document.querySelector('.v-main, .v-content') ? document.querySelector('.v-main, .v-content').innerText.length : 0,
       }))
       const layout = viewport ? await page.evaluate(LAYOUT_CHECK) : { problems: [], scrolls: [] }
+
+      problems.push(...await page.evaluate(SECTION_KEYS))
 
       results.push({ route, viewport, ...stats, problems, layout, screenshot })
     }

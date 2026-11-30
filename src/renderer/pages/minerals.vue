@@ -65,7 +65,7 @@
 
         <v-row>
           <v-col cols="12" xl="7">
-            <v-card class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
+            <v-card is="page-section" section="minerals.by-mineral" class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
               <div class="panel-head">
                 <span>By mineral<provenance-mark rule="minerals.colonyStock" /></span>
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
@@ -129,7 +129,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="5">
-            <v-card class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
+            <v-card is="page-section" section="minerals.deposits-by-system" class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
               <div class="panel-head">
                 <span>Deposits by system</span>
                 <span class="legend">
@@ -147,7 +147,7 @@
           </v-col>
         </v-row>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
+        <v-card is="page-section" section="minerals.bodies" class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
             <span>{{ depositTitle }}<provenance-mark rule="minerals.potential" /></span>
             <span v-guide-anchor="'minerals.deposits.filters'" class="head-tools">
@@ -291,7 +291,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-candidates" class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
           <div class="panel-head">
             <span>Civilian mining candidates<provenance-mark rule="minerals.cmcCandidate" /></span>
             <span class="head-tools body-2">
@@ -386,7 +386,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each system's civilian mining potential and the income and expenditure of its complexes." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-by-system" class="panel" data-summary="Compare each system's civilian mining potential and the income and expenditure of its complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining by system<provenance-mark rule="cmcSummary.system" /></span>
             <span class="head-tools body-2">
@@ -424,7 +424,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
+        <v-card is="page-section" section="minerals.colonies" class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} in the colonies` : 'Minerals in the colonies' }}<provenance-mark rule="minerals.colonyStock" /></span>
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
@@ -490,7 +490,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-policy" class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining policy<provenance-mark rule="cmcPolicy.choice" /></span>
             <span class="head-tools body-2">
@@ -584,6 +584,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
@@ -670,7 +671,7 @@ const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.Populat
 
 export default {
   name: 'MineralsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
   mixins: [
     capabilityGates,
     countFormat,

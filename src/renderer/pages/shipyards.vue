@@ -15,7 +15,7 @@
 
         <stat-tiles :tiles="tiles" />
 
-        <v-card v-if="view === 'yards'" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
+        <v-card is="page-section" v-if="view === 'yards'" section="shipyards.yards" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
           <div class="panel-head">
             <span>Shipyards<provenance-mark rule="production.shipyardUpgradeFinish" label /><provenance-mark rule="shipyardGrowth.slipwayPrice" /></span>
             <span v-guide-anchor="'shipyards.yards.controls'" class="d-flex align-center flex-wrap controls">
@@ -134,7 +134,7 @@
           <div class="panel-body pt-2 caption text--secondary" data-guide-notice>Continual upgrade times (~) are approximate; a retool holds no slipway.</div>
         </v-card>
 
-        <v-card v-if="view === 'growth'" class="panel" data-summary="Compare build-point costs and time to add a slipway or capacity to a shipyard." elevation="1">
+        <v-card is="page-section" v-if="view === 'growth'" section="shipyards.growth" class="panel" data-summary="Compare build-point costs and time to add a slipway or capacity to a shipyard." elevation="1">
           <div class="panel-head">
             <span>Yard growth<provenance-mark rule="shipyardGrowth.capacityStep" label /><provenance-mark rule="shipyardGrowth.operations" /></span>
             <span v-guide-anchor="'shipyards.growth.controls'" class="d-flex align-center flex-wrap controls">
@@ -181,7 +181,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits'" class="panel" data-summary="Compare refits between ship classes in each direction." elevation="1">
+        <v-card is="page-section" v-if="view === 'refits'" section="shipyards.refit-matrix" class="panel" data-summary="Compare refits between ship classes in each direction." elevation="1">
           <div class="panel-head">
             <span>Refit matrix<provenance-mark rule="refit.cost" label /></span>
             <span v-guide-anchor="'shipyards.refit-matrix.controls'" class="d-flex align-center flex-wrap controls">
@@ -246,7 +246,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits'" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
+        <v-card is="page-section" v-if="view === 'refits'" section="shipyards.selected-refit" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
           <div class="panel-head">
             <span>Selected refit<provenance-mark rule="refit.minerals" label /><provenance-mark rule="refit.cost" /></span>
             <span v-guide-anchor="'shipyards.selected-refit.pickers'" class="d-flex align-center flex-wrap controls">
@@ -349,7 +349,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits' || view === 'classes'" class="panel" :data-summary="yardsSummary" elevation="1">
+        <v-card is="page-section" v-if="view === 'refits' || view === 'classes'" section="shipyards.class-yards" class="panel" :data-summary="yardsSummary" elevation="1">
           <div class="panel-head">
             <span>{{ yardsTitle }}<provenance-mark rule="refit.yardEligibility" label /></span>
             <span v-if="view === 'classes'" v-guide-anchor="'shipyards.class-yards.controls'" class="d-flex align-center flex-wrap controls">
@@ -413,7 +413,7 @@
 
         <platform-paths v-if="view === 'classes'" :classes="classes" :extras="platformSources.extras" :components="components" :yards="yards" :colonies="platformColonies" :context="eligibilityContext" :version="formulaVersion" :researched="platformSources.researched" />
 
-        <v-card v-if="(view === 'refits' || view === 'classes') && runningRows.length" class="panel" data-summary="Compare stored and rule-calculated costs for refits and retools currently under way." elevation="1">
+        <v-card is="page-section" v-if="(view === 'refits' || view === 'classes') && runningRows.length" section="shipyards.running" class="panel" data-summary="Compare stored and rule-calculated costs for refits and retools currently under way." elevation="1">
           <div class="panel-head">
             <span>Running refits and retools<provenance-mark rule="production.shipFinish" label /><provenance-mark rule="refit.retool" /></span>
           </div>
@@ -473,6 +473,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -549,7 +550,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,

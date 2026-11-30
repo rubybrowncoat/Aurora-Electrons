@@ -40,7 +40,7 @@
 
       <v-row v-if="panels.length">
         <v-col v-for="(stack, stackIndex) in columns" :key="stackIndex" cols="12" xl="6" class="panel-column">
-          <v-card v-for="panel in stack" :key="panel.group.key" class="panel" :data-summary="panel.group.summary" elevation="1">
+          <v-card is="page-section" v-for="panel in stack" :key="panel.group.key" :section="`warnings.group.${panel.group.key}`" class="panel" :data-summary="panel.group.summary" elevation="1">
             <div class="panel-head">
               <div class="subtitle-2">{{ panel.group.title }} <span class="caption text--secondary">{{ panelCaption(panel) }}<provenance-mark rule="warnings.summary" /></span></div>
             </div>
@@ -179,6 +179,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -232,7 +233,7 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,

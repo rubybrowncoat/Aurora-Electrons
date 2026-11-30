@@ -45,7 +45,7 @@
         The latest save couldn't be read for a snapshot (the game may have been writing it), so this history is missing it. The app tries again at the next save. The console has the details.
       </v-alert>
 
-      <v-card v-if="campaignView" class="panel history-campaign" data-summary="Review this save's campaign, its branches and attached saves." elevation="1">
+      <v-card is="page-section" v-if="campaignView" section="history.campaign" class="panel history-campaign" data-summary="Review this save's campaign, its branches and attached saves." elevation="1">
         <div class="panel-head">
           <span>Campaign<help-tooltip v-if="campaignView.carriedOver" prose="History recorded before campaigns were tracked is assumed to belong to this campaign" dedicated><template #activator="{ on, attrs }"><v-chip x-small outlined class="ml-2" v-bind="attrs" v-on="on">carried over</v-chip></template></help-tooltip></span>
           <span class="caption text--secondary">{{ campaignView.title }}</span>
@@ -107,7 +107,7 @@
           History starts here. Charts fill in as Aurora saves: each save while the app is open adds a point.
         </v-alert>
 
-        <v-card v-if="view === 'charts' && rivals" class="panel" data-summary="Compare every recorded race in the game on the selected measure over time." elevation="1">
+        <v-card is="page-section" v-if="view === 'charts' && rivals" section="history.rivals" class="panel" data-summary="Compare every recorded race in the game on the selected measure over time." elevation="1">
           <div class="panel-head">
             <span>Rivals<provenance-mark :rule="rivals.rule" /> <span class="caption text--secondary ml-2">Spy mode: every race recorded in this game</span></span>
             <span class="legend">
@@ -129,7 +129,7 @@
 
         <v-row v-if="view === 'charts'">
           <v-col v-for="chart in charts" :key="chart.key" cols="12" lg="6">
-            <v-card class="panel" :data-summary="chart.summary" elevation="1">
+            <v-card is="page-section" :section="`history.chart.${chart.key}`" class="panel" :data-summary="chart.summary" elevation="1">
               <div class="panel-head">
                 <span>{{ chart.title }}<provenance-mark v-for="rule in chart.rules" :key="rule" :rule="rule" /></span>
                 <span class="legend">
@@ -161,7 +161,7 @@
           </v-col>
         </v-row>
 
-        <v-card v-else class="panel" data-summary="Inspect recorded empire snapshots row by row and export the window to CSV." elevation="1">
+        <v-card is="page-section" v-else section="history.snapshot-table" class="panel" data-summary="Inspect recorded empire snapshots row by row and export the window to CSV." elevation="1">
           <div class="panel-head">
             <span>Snapshot table</span>
           </div>
@@ -178,7 +178,7 @@
         </v-card>
       </template>
 
-      <v-card class="panel history-milestones" data-summary="Review notes pinned to exact game times, with their types and optional object links." elevation="1">
+      <v-card is="page-section" section="history.milestones" class="panel history-milestones" data-summary="Review notes pinned to exact game times, with their types and optional object links." elevation="1">
         <div class="panel-head">
           <span>Milestones</span>
           <span class="caption text--secondary" data-milestone-count>{{ milestoneCaption }}</span>
@@ -266,7 +266,7 @@
 
       <colony-series :database="database" :config="config" :game-id="GameID" :race-id="RaceID" :game-time="GameTime" :resolved="resolved" :view="colonyBudget" :cap="retentionView.profile.cap" :date="date" :separator="separator" @changed="colonyChanges++" />
 
-      <v-card class="panel history-retention" data-summary="Review the history's retained sample count, sample spacing and record size." elevation="1">
+      <v-card is="page-section" section="history.retention" class="panel history-retention" data-summary="Review the history's retained sample count, sample spacing and record size." elevation="1">
         <div class="panel-head">
           <span>Retention</span>
           <span class="caption text--secondary">{{ retentionView.sampling }}</span>
@@ -329,7 +329,7 @@
         </div>
       </v-card>
 
-      <v-card class="panel history-backup" data-summary="Back up campaigns, race histories and planner annotations, or transfer them to another computer." elevation="1">
+      <v-card is="page-section" section="history.backup" class="panel history-backup" data-summary="Back up campaigns, race histories and planner annotations, or transfer them to another computer." elevation="1">
         <div class="panel-head">
           <span>Backup</span>
           <span class="caption text--secondary">Export the history, or restore it from a file</span>
@@ -526,6 +526,7 @@ import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { HISTORY_TOPICS } from '../utilities/guide/history'
@@ -624,7 +625,7 @@ const linkText = (link) => (link ? `${link.label}: ${link.name || link.id}${link
 
 export default {
   name: 'HistoryPage',
-  components: { ChartCanvas, ColonySeries, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates, UiProse },
+  components: { ChartCanvas, ColonySeries, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates, UiProse },
   mixins: [
     guideTopics,
     persistedView({

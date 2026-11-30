@@ -3,7 +3,7 @@
     <v-container fluid class="settings-page">
       <v-row>
         <v-col cols="12" md="6" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Set number formatting and whether computer-run empires appear alongside player empires." elevation="1">
+          <v-card is="page-section" section="settings.display-numbers" class="panel flex-grow-1" data-summary="Set number formatting and whether computer-run empires appear alongside player empires." elevation="1">
             <div class="panel-head"><span>Number format and Computer-run empires</span></div>
             <section-guide topic="settings.format" />
             <div class="panel-body">
@@ -26,7 +26,7 @@
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Reset the options, filters and table layouts that the pages remember." elevation="1">
+          <v-card is="page-section" section="settings.remembered-views" class="panel flex-grow-1" data-summary="Reset the options, filters and table layouts that the pages remember." elevation="1">
             <div class="panel-head">
               <span>Remembered views</span>
               <v-chip small>{{ count(totalCount) }} {{ totalCount === 1 ? 'value' : 'values' }}</v-chip>
@@ -54,7 +54,7 @@
 
       <v-row>
         <v-col cols="12" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
+          <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
             <div class="panel-head"><span>Display</span></div>
             <section-guide topic="settings.display" />
             <div class="panel-body">
@@ -148,7 +148,7 @@
 
       <v-row>
         <v-col cols="12" class="d-flex flex-column">
-          <v-card class="panel flex-grow-1" data-summary="Export preferences for backup or transfer, and preview changes before importing them." elevation="1">
+          <v-card is="page-section" section="settings.preferences-io" class="panel flex-grow-1" data-summary="Export preferences for backup or transfer, and preview changes before importing them." elevation="1">
             <div class="panel-head">
               <span>Export and import preferences</span>
               <v-chip v-if="backup" small>Undo kept</v-chip>
@@ -285,6 +285,7 @@ import AuroraPalette from '../components/settings/AuroraPalette.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
 import { SETTINGS_TOPICS } from '../utilities/guide/settings'
@@ -346,7 +347,7 @@ const download = (text, name) => {
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, AuroraPalette, FontChoice, PresetCard, PresetReference, SectionGuide, UiProse },
+  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, UiProse },
   mixins: [countFormat, guideTopics],
   data() {
     return {

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel route-fuel" data-summary="Follow the fuel of the first stop's fleet leg by leg, with the stops that can refuel it." data-route-fuel elevation="1">
+  <v-card is="page-section" section="routes.fuel" class="panel route-fuel" data-summary="Follow the fuel of the first stop's fleet leg by leg, with the stops that can refuel it." data-route-fuel elevation="1">
     <div class="panel-head">
       <span>Fuel on the route<provenance-mark v-if="view.result" :result="view.result" /></span>
       <span class="text-no-wrap" :data-fuel-status="view.status"><v-icon small :color="view.statusColor" class="mr-1">{{ view.statusIcon }}</v-icon>{{ view.statusText }}</span>
@@ -72,11 +72,12 @@
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 
 // The fuel of the route's fleet over the planned legs, as Route Finder works it out (`fuelLedger` of utilities/fuel-ledger.js): the litres of each ship at every stop and leg, the service at each stop that can refuel, the ship that limits the run and, where a leg runs dry, the fuel sites on the way, each with an Insert that emits `insert` with the site. `view` is built by the page; this panel only draws it.
 export default {
   name: 'RouteFuel',
-  components: { ProvenanceMark, SectionGuide },
+  components: { PageSection, ProvenanceMark, SectionGuide },
   props: {
     view: { type: Object, required: true },
   },

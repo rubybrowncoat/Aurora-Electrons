@@ -1,0 +1,614 @@
+/*
+  Checks the curation of a page's sections: the registry of every page's sections (src/renderer/utilities/sections.js), the keys the pages draw (src/renderer/components/page/PageSection.vue), the choices of the Sections drawer (components/page/SectionsDrawer.vue, store/sections.js) and how a page draws them (the fold toggle, components/page/SectionGrid.vue, the section navigation's ticks).
+
+  bun scripts/check-section-curation.js [--no-mutations] [--only=<check id prefixes, comma-separated>] [--fault=<fault name prefix>]
+
+  - order-new-key, unknown-keys, fold-state, reset-record (the module and the store, against hand-worked records): a key the stored order lacks goes after its stored neighbour; a stored key the registry lacks is ignored and dropped on the next write; a fold by hand wins for the session and only a "starts folded" choice is stored; a reset leaves no entry and no fold by hand.
+  - registry (the templates, read with vue/compiler-sfc): every top-level panel of a page or of a component a page mounts is a `page-section` with a key the page's registry entry holds, in the registry's order, and every registry key is drawn by some template.
+  - drawn (every smoke route in a browser over a copy of the fixture save, scripts/lib/page-server.js): the section navigation's ticks are keyed by `data-section`, every key belongs to the page and comes in the registry's order.
+  - hide, fold, reload, hand-fold-restart, reorder, race-switch, reset (Finances, driven through the drawer and the fold toggle as a player does, a reload standing for a restart): a hidden section leaves the page and its tick, and comes back in its place; a fold keeps the head and its tick and hides the body; a section stored as starting folded opens folded after a reload, one folded by hand opens unfolded; a moved section keeps its place after a reload and a race switch; reset brings back the designed order with nothing hidden or folded.
+  - checklist-override (Game Log, over a copy of the save with one watched event planted in the last day): the Short-interval checklist, open by its own rule while the default window holds an event, opens folded once it is stored as starting folded.
+  Each planted fault must fail a check named for it by a wrong value; the benign rewrite must fail none. Prints `N of N checks passed`; any failed check sets exit code 1.
+*/
+const fs = require('fs')
+const path = require('path')
+const sfc = require('vue/compiler-sfc')
+const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
+const { loadModules } = require('./lib/page-loader')
+const { mutating } = require('./lib/no-mutations')
+const { patched } = require('./lib/mutant-source')
+const { FIXTURE } = require('./lib/fixtures')
+
+const root = path.resolve(__dirname, '..')
+const renderer = path.join(root, 'src', 'renderer')
+const FILES = {
+  sections: 'src/renderer/utilities/sections.js',
+  store: 'src/renderer/store/sections.js',
+  pageSection: 'src/renderer/components/page/PageSection.vue',
+  grid: 'src/renderer/components/page/SectionGrid.vue',
+  drawer: 'src/renderer/components/page/SectionsDrawer.vue',
+  nav: 'src/renderer/components/page/SectionNav.vue',
+  log: 'src/renderer/pages/log.vue',
+  finances: 'src/renderer/pages/finances.vue',
+}
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
+const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
+const args = process.argv.slice(2)
+const option = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || '').split('=')[1] || null
+
+// The module and the store, loaded from the texts given.
+const modulesOf = async (texts) => {
+  const loaded = await loadModules(['utilities/sections', 'store/sections'], { sources: { 'utilities/sections': texts.sections, 'store/sections': texts.store } })
+
+  return { sections: loaded['utilities/sections'], store: loaded['store/sections'] }
+}
+
+// A settings store as electron-store answers: whole values under a key.
+const memoryConfig = (values = {}) => {
+  const data = JSON.parse(JSON.stringify(values))
+
+  return { data, get: (key) => (data[key] === undefined ? undefined : JSON.parse(JSON.stringify(data[key]))), set: (key, value) => { data[key] = JSON.parse(JSON.stringify(value)) } }
+}
+
+// A Vuex store of the one namespaced module, enough to run its actions: getters as functions of the state, commit and dispatch by name.
+const storeOf = (module, config) => {
+  const state = module.state()
+  const getters = {}
+
+  Object.keys(module.getters).forEach((name) => Object.defineProperty(getters, name, { get: () => module.getters[name](state) }))
+
+  const commit = (name, payload) => module.mutations[name](state, payload)
+  const dispatch = (name, payload) => module.actions[name]({ state, getters, commit, dispatch, rootGetters: { config } }, payload)
+
+  return { state, getters, commit, dispatch }
+}
+
+const UNIT = [
+  {
+    id: 'order-new-key',
+    name: 'order-new-key: a key the stored order lacks goes right after its nearest stored neighbour',
+    run: async ({ sections }) => {
+      // Default finances order: cycles, sources, treasury, reconciliation, payouts, shipping-runway.
+      assert.deepEqual(sections.ordered('finances', ['finances.payouts', 'finances.cycles', 'finances.treasury', 'finances.shipping-runway']), ['finances.payouts', 'finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.shipping-runway'], 'two keys missing from the stored order')
+      assert.deepEqual(sections.ordered('finances', ['finances.treasury', 'finances.shipping-runway']), ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway'], 'keys with no stored neighbour before them go first')
+      assert.deepEqual(sections.ordered('finances', null), ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway'], 'no stored order')
+    },
+  },
+  {
+    id: 'unknown-keys',
+    name: 'unknown-keys: a stored key the registry lacks is ignored and dropped on the next write',
+    run: async ({ sections }) => {
+      const config = memoryConfig({ sectionChoices: { version: 1, pages: { finances: { order: ['finances.payouts', 'finances.gone', 'finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.shipping-runway'], hidden: ['finances.gone', 'finances.treasury'], startsFolded: ['finances.gone'] }, log: { hidden: ['log.timeline'] } } } })
+      const choices = sections.choicesIn(sections.storedRecord(config), 'finances')
+
+      assert.deepEqual(choices, { order: ['finances.payouts', 'finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.shipping-runway'], hidden: ['finances.treasury'], startsFolded: [] }, 'the choices read')
+      sections.saveChoices(config, 'finances', { ...choices, startsFolded: ['finances.cycles'] })
+      assert.deepEqual(config.data.sectionChoices, { version: 1, pages: { finances: { order: ['finances.payouts', 'finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.shipping-runway'], hidden: ['finances.treasury'], startsFolded: ['finances.cycles'] }, log: { hidden: ['log.timeline'] } } }, 'the record written')
+      assert.deepEqual(sections.choicesIn(sections.storedRecord(memoryConfig({ sectionChoices: { version: 2, pages: { finances: { hidden: ['finances.treasury'] } } } })), 'finances').hidden, [], 'a record of another version')
+    },
+  },
+  {
+    id: 'fold-state',
+    name: 'fold-state: a fold by hand wins for the session and is never stored; "starts folded" is stored',
+    run: async ({ sections, store }) => {
+      const config = memoryConfig()
+      const first = storeOf(store, config)
+
+      first.dispatch('load')
+      first.dispatch('fold', { key: 'finances.sources', folded: true })
+      first.dispatch('choose', { page: 'finances', choices: { order: null, hidden: [], startsFolded: ['finances.payouts'] } })
+      first.dispatch('fold', { key: 'finances.payouts', folded: false })
+
+      const now = ['finances.sources', 'finances.payouts', 'finances.cycles'].map((key) => first.getters.isFolded(key))
+      const restarted = storeOf(store, config)
+
+      restarted.dispatch('load')
+
+      const later = ['finances.sources', 'finances.payouts', 'finances.cycles'].map((key) => restarted.getters.isFolded(key))
+
+      assert.deepEqual(now, [true, false, false], 'this session')
+      assert.deepEqual(later, [false, true, false], 'after a restart')
+      assert.deepEqual([restarted.getters.startHand('log.checklist'), sections.foldedOf('finances.payouts', config.data.sectionChoices, {})], [null, true], 'an own fold with nothing chosen, and the stored choice')
+    },
+  },
+  {
+    id: 'reset-record',
+    name: 'reset-record: a reset leaves the page no entry and no fold by hand, and keeps the other pages',
+    run: async ({ store }) => {
+      const config = memoryConfig({ sectionChoices: { version: 1, pages: { log: { hidden: ['log.timeline'] } } } })
+      const one = storeOf(store, config)
+
+      one.dispatch('load')
+      one.dispatch('choose', { page: 'finances', choices: { order: ['finances.payouts'], hidden: ['finances.treasury'], startsFolded: ['finances.cycles'] } })
+      one.dispatch('fold', { key: 'finances.sources', folded: true })
+      one.dispatch('reset', 'finances')
+      assert.deepEqual(config.data.sectionChoices, { version: 1, pages: { log: { hidden: ['log.timeline'] } } }, 'the record after the reset')
+      assert.deepEqual(['finances.sources', 'finances.cycles'].map((key) => one.getters.isFolded(key)), [false, false], 'folds after the reset')
+    },
+  },
+]
+
+// The templates: each top-level panel in document order, with its key (a literal, or the expression of a bound one), and the components each template mounts.
+const isPanel = (node) => node.type === 1 && (/(^|\s)panel(\s|$)/.test(JSON.parse(node.staticClass || '""')) || /'panel'/.test(node.classBinding || ''))
+const kebab = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+// Panels that are no section: the map's canvas and the all-clear card have no title, the capability notice belongs to the layout, the recovery ledger is drawn in a dialog, and the Tech Tree's views draw no section.
+const NOT_SECTIONS = ['pages/map.vue', 'components/page/CapabilityState.vue', 'components/map/RecoveryLedger.vue', 'components/research/']
+const NO_TITLE = ['pages/warnings.vue']
+
+const templateOf = (text, file) => {
+  const parsed = sfc.parseComponent(text)
+
+  if (!parsed.template) return null
+
+  const { ast } = sfc.compileTemplate({ source: parsed.template.content, filename: file })
+  const items = []
+  const kids = (node) => [...(node.children || []), ...((node.ifConditions || []).map((one) => one.block).filter((block) => block !== node)), ...Object.values(node.scopedSlots || {})]
+  // A section is written `<v-card is="page-section" section="…">`.
+  const isSection = (node) => node.attrsMap.is === 'page-section'
+  const visit = (node, inPanel) => {
+    if (!node || node.type !== 1) return
+
+    if (isSection(node) && (node.attrsMap.section || node.attrsMap[':section'])) {
+      items.push({ kind: 'section', key: node.attrsMap.section || null, bound: node.attrsMap[':section'] || null })
+    } else if (isPanel(node) && !inPanel) {
+      const head = (node.children || []).some((child) => child.type === 1 && /panel-head/.test(JSON.parse(child.staticClass || '""')))
+
+      items.push({ kind: 'panel', tag: node.tag, head })
+    } else if (/^[a-z]+(-[a-z]+)+$/.test(node.tag) && !node.tag.startsWith('v-')) {
+      items.push({ kind: 'component', tag: node.tag, embedded: 'embedded' in node.attrsMap })
+    }
+
+    kids(node).forEach((child) => visit(child, inPanel || isPanel(node) || isSection(node)))
+  }
+
+  visit(ast, false)
+
+  return items
+}
+
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : entry.name.endsWith('.vue') ? [path.join(dir, entry.name)] : []))
+
+const STATIC = [
+  {
+    id: 'registry',
+    name: 'registry: every section a page or its components draw is a page-section with a registry key, in the registry order, and every registry key is drawn',
+    run: async ({ sections }, texts) => {
+      const templates = {}
+
+      walk(renderer).forEach((file) => {
+        const rel = path.relative(renderer, file).replace(/\\/g, '/')
+        const text = rel === 'pages/log.vue' ? texts.log : rel === 'pages/finances.vue' ? texts.finances : fs.readFileSync(file, 'utf8')
+
+        templates[rel] = templateOf(text, rel) || []
+      })
+
+      const components = Object.fromEntries(Object.keys(templates).filter((rel) => rel.startsWith('components/')).map((rel) => [kebab(path.basename(rel, '.vue')), rel]))
+      const bare = Object.entries(templates).filter(([rel]) => !NOT_SECTIONS.some((skip) => rel.startsWith(skip))).flatMap(([rel, items]) => items.filter((item) => item.kind === 'panel' && (item.head || !NO_TITLE.includes(rel))).map(() => rel))
+
+      assert.deepEqual(bare, [], 'top-level panels that are no page-section')
+
+      // A page's keys in the order its template draws them, a component's keys at the place the page mounts it (not where it is mounted `embedded`, without its panel); a bound key stands for its family.
+      const keysOf = (rel, seen = new Set()) => (templates[rel] || []).flatMap((item) => {
+        if (item.kind === 'section') return [item.key || `bound:${item.bound}`]
+        if (item.kind === 'component' && !item.embedded && components[item.tag] && !seen.has(item.tag)) return keysOf(components[item.tag], new Set([...seen, item.tag]))
+
+        return []
+      })
+      const familyOf = (bound) => {
+        const match = /`([\w-]+\.[\w-]+)\.\$\{/.exec(bound)
+
+        return match ? match[1] : /'([\w.-]+)'/.exec(bound)[1]
+      }
+      const drawn = {}
+      const wrong = []
+
+      Object.keys(sections.SECTION_PAGES).forEach((name) => {
+        const file = name === 'empires' ? 'pages/index.vue' : `pages/${name}.vue`
+        const keys = keysOf(file).map((key) => (key.startsWith('bound:') ? familyOf(key.slice(6)) : key))
+        const registry = sections.SECTION_PAGES[name].sections.map((one) => one.key)
+
+        drawn[name] = keys
+        if (keys.join(' ') !== registry.join(' ')) wrong.push({ page: name, drawn: keys, registry })
+      })
+
+      assert.deepEqual(wrong, [], 'pages whose drawn keys differ from their registry entry')
+    },
+  },
+]
+
+// The browser part: one page server over a copy of the fixture save, one Chromium.
+let ENV = null
+const IDS = { game: FIXTURE.gameName, race: FIXTURE.raceName, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
+const OTHER_RACE = { RaceID: 789, NPR: 1, SpecialNPRID: 0 }
+
+// A copy of the fixture save whose log holds one watched event (a boarding combat) for the race in the last day before its newest increment ends, so the Short-interval checklist's own rule opens it.
+const plantedSave = async () => {
+  const sqlite3 = require('sqlite3')
+  const folder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ae-section-curation-'))
+  const file = path.join(folder, 'save.db')
+
+  fs.copyFileSync(path.join(root, FIXTURE.file), file)
+
+  const raw = await new Promise((resolve, reject) => { const db = new sqlite3.Database(file, sqlite3.OPEN_READWRITE, (error) => (error ? reject(error) : resolve(db))) })
+  const all = (sql, params = []) => new Promise((resolve, reject) => raw.all(sql, params, (error, rows) => (error ? reject(error) : resolve(rows))))
+  const run = (sql, params = []) => new Promise((resolve, reject) => raw.run(sql, params, (error) => (error ? reject(error) : resolve())))
+
+  try {
+    const [tip] = await all('select IncrementID as id, GameTime as time, Length as length from FCT_Increments where GameID = ? order by IncrementID desc limit 1', [FIXTURE.gameId])
+
+    await run('delete from FCT_HideEvents where GameID = ? and RaceID = ? and EventID = 220', [FIXTURE.gameId, FIXTURE.raceId])
+    await run('insert into FCT_GameLog (IncrementID, GameID, RaceID, SMOnly, Time, EventType, MessageText, SystemID, Xcor, Ycor, IDType, PopulationID) values (?, ?, ?, 0, ?, 220, ?, 0, 0, 0, 0, 0)', [tip.id, FIXTURE.gameId, FIXTURE.raceId, tip.time + tip.length - 40000, 'Boarding Combat: the parties fight.'])
+  } finally {
+    await new Promise((resolve) => raw.close(resolve))
+  }
+
+  return { folder, file }
+}
+
+const setUp = async () => {
+  const { startPageServer } = require('./lib/page-server')
+  const save = await plantedSave()
+  const server = await startPageServer({ save: save.file })
+  const chrome = await require('playwright').chromium.launch()
+
+  await server.warm(chrome, { routes: [...require('./smoke-pages'), '/finances', '/log'] })
+  ENV = { server, chrome, save }
+}
+
+const tearDown = async () => {
+  if (!ENV) return
+  await ENV.chrome.close().catch(() => {})
+  await ENV.server.stop().catch(() => {})
+  fs.rmSync(ENV.save.folder, { recursive: true, force: true })
+}
+
+// In the page: the section navigation's ticks, as keys, after a fresh scan.
+const TICKS = () => {
+  const nav = document.querySelector('.section-nav-root').__vue__
+
+  nav.scan()
+
+  return nav.sections.map((one) => one.key)
+}
+
+// In the page: what one section shows: whether drawn, folded, its head shown, a part after its head shown.
+const SECTION = (key) => {
+  const panel = document.querySelector(`.v-main [data-section="${key}"]`)
+
+  if (!panel) return { drawn: false }
+
+  const head = [...panel.children].find((child) => child.classList.contains('panel-head'))
+  const rest = [...panel.children].filter((child) => child !== head && getComputedStyle(child).display !== 'none' && child.getClientRects().length)
+
+  return { drawn: true, folded: panel.hasAttribute('data-folded'), head: Boolean(head && head.getClientRects().length), body: rest.length > 0 }
+}
+
+const RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('sectionChoices') || null))
+
+const quiet = (page) => page.waitForTimeout(400)
+
+// Clicks a control of the drawer and says whether it could: a disabled control is not clicked (the oracles then read what it left undone), so a fault that disables one never ends the run on a click's timeout.
+const drawerClick = async (page, key, control) => {
+  if (!(await page.locator('[data-sections-drawer].v-navigation-drawer--open').count())) {
+    await page.click('[data-sections-button]')
+    await page.waitForSelector('[data-sections-drawer].v-navigation-drawer--open')
+  }
+
+  const target = page.locator(key ? `[data-section-row="${key}"] [${control}]` : `[${control}]`)
+
+  await target.waitFor()
+  if (await target.isDisabled()) return false
+
+  await target.click()
+  await quiet(page)
+
+  return true
+}
+
+const closeDrawer = async (page) => {
+  await page.click('[data-sections-close]')
+  await page.waitForFunction(() => !document.querySelector('[data-sections-drawer].v-navigation-drawer--open') && !document.querySelector('.v-overlay--active'))
+  await quiet(page)
+}
+
+// One observation of the curation flows with the files of `texts` served; `parts` picks the flows.
+const observe = async (texts, parts) => {
+  const { openRoute } = require('./lib/app-page')
+  const replaced = Object.keys(FILES).filter((name) => texts[name] !== ORIGINALS[name])
+
+  replaced.forEach((name) => ENV.server.replace(FILES[name], texts[name]))
+
+  const context = await ENV.chrome.newContext({ viewport: { width: 1920, height: 1080 } })
+  const seen = { errors: [] }
+
+  try {
+    const open = async (route) => {
+      const { page } = await openRoute(context, ENV.server.url, { ...IDS, route })
+
+      page.on('pageerror', (error) => seen.errors.push(error.message))
+      await quiet(page)
+
+      return page
+    }
+
+    if (parts.includes('drawn')) {
+      const page = await open('/production')
+
+      seen.drawn = {}
+
+      for (const route of require('./smoke-pages')) {
+        await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
+        await page.waitForFunction((target) => window.$app.$route.path === target, route)
+        await page.waitForTimeout(1500)
+        seen.drawn[route] = await page.evaluate(TICKS)
+      }
+
+      await page.close()
+    }
+
+    if (parts.includes('finances')) {
+      let page = await open('/finances')
+      const pick = async () => ({ ticks: await page.evaluate(TICKS), sources: await page.evaluate(SECTION, 'finances.sources'), payouts: await page.evaluate(SECTION, 'finances.payouts'), treasury: await page.evaluate(SECTION, 'finances.treasury'), record: await page.evaluate(RECORD) })
+
+      seen.initial = await pick()
+      await drawerClick(page, 'finances.treasury', 'data-section-shown')
+      seen.hidden = await pick()
+      seen.badge = await page.evaluate(() => document.querySelector('[data-sections-button]').getAttribute('aria-label'))
+      await drawerClick(page, 'finances.treasury', 'data-section-shown')
+      seen.shown = await pick()
+      await closeDrawer(page)
+      await page.click('[data-section="finances.sources"] [data-section-fold]')
+      await quiet(page)
+      seen.folded = await pick()
+      await drawerClick(page, 'finances.payouts', 'data-section-starts-folded')
+      await drawerClick(page, 'finances.payouts', 'data-section-up')
+      await closeDrawer(page)
+      seen.moved = await pick()
+      await page.close()
+
+      page = await open('/finances')
+      seen.reloaded = await pick()
+      await page.evaluate((race) => window.$app.$store.commit('setRace', race), OTHER_RACE)
+      await page.waitForTimeout(3000)
+      seen.otherRace = await pick()
+      await page.evaluate((race) => window.$app.$store.commit('setRace', race), { RaceID: IDS.RaceID, NPR: 0, SpecialNPRID: 0 })
+      await page.waitForTimeout(3000)
+      const resetEnabled = await drawerClick(page, null, 'data-sections-reset')
+
+      await closeDrawer(page)
+      seen.reset = { ...(await pick()), resetEnabled }
+      await page.close()
+    }
+
+    if (parts.includes('log')) {
+      // The checklist once its diagnosis is read (the panel's `pending` is false).
+      const ready = () => page.waitForFunction(() => {
+        let vm = (document.querySelector('[data-section="log.checklist"]') || {}).__vue__
+
+        while (vm && !(vm.$options.props && vm.$options.props.pending)) vm = vm.$parent
+
+        return Boolean(vm) && vm.pending === false
+      }, null, { timeout: 120000 })
+      const checklist = () => page.evaluate(() => {
+        const toggle = document.querySelector('[data-section="log.checklist"] [data-diagnostic-toggle]')
+
+        return toggle ? toggle.getAttribute('aria-expanded') : null
+      })
+      let page = await open('/log')
+
+      await ready()
+      seen.checklistBefore = await checklist()
+      await drawerClick(page, 'log.checklist', 'data-section-starts-folded')
+      await page.close()
+      page = await open('/log')
+      await ready()
+      seen.checklistAfter = await checklist()
+      await page.close()
+    }
+  } finally {
+    await context.close().catch(() => {})
+    replaced.forEach((name) => ENV.server.replace(FILES[name], null))
+  }
+
+  return seen
+}
+
+const DEFAULT_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway']
+const MOVED_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.payouts', 'finances.reconciliation', 'finances.shipping-runway']
+
+const PAGE = [
+  {
+    id: 'drawn',
+    part: 'drawn',
+    name: 'drawn: on every smoke route the ticks are the page\'s keys, in the registry order',
+    run: async ({ sections }, seen) => {
+      const wrong = Object.entries(seen.drawn).filter(([route, ticks]) => {
+        const name = sections.pageOfRoute(route)
+        const order = sections.sectionsOf(name).map((one) => one.key)
+        const places = ticks.map((key) => order.indexOf(key))
+
+        return places.some((place, index) => place < 0 || (index && place < places[index - 1]))
+      })
+
+      assert.deepEqual(wrong, [], 'routes whose ticks are not registry keys in order')
+      assert.ok(Object.values(seen.drawn).flat().length >= 100, `the smoke routes draw sections (${Object.values(seen.drawn).flat().length})`)
+    },
+  },
+  {
+    id: 'hide',
+    part: 'finances',
+    name: 'hide: a hidden section leaves the page and its tick, and comes back in its place',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.initial.ticks, DEFAULT_FINANCES, 'the ticks at first')
+      assert.deepEqual([seen.hidden.treasury.drawn, seen.hidden.ticks], [false, DEFAULT_FINANCES.filter((key) => key !== 'finances.treasury')], 'hidden')
+      assert.deepEqual([seen.shown.treasury.drawn, seen.shown.ticks], [true, DEFAULT_FINANCES], 'shown again')
+      assert.equal(seen.badge, 'Sections, 1 hidden', 'the button while one section is hidden')
+    },
+  },
+  {
+    id: 'fold',
+    part: 'finances',
+    name: 'fold: a fold keeps the head and the tick and hides the rest',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.initial.sources, { drawn: true, folded: false, head: true, body: true }, 'before')
+      assert.deepEqual(seen.folded.sources, { drawn: true, folded: true, head: true, body: false }, 'folded')
+      assert.deepEqual(seen.folded.ticks, DEFAULT_FINANCES, 'the ticks while folded')
+    },
+  },
+  {
+    id: 'reload',
+    part: 'finances',
+    name: 'reload: the order and "starts folded" are kept across a reload',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.moved.ticks, MOVED_FINANCES, 'moved')
+      assert.deepEqual([seen.reloaded.ticks, seen.reloaded.payouts.folded], [MOVED_FINANCES, true], 'after a reload')
+    },
+  },
+  {
+    id: 'hand-fold-restart',
+    part: 'finances',
+    name: 'hand-fold-restart: a section folded by hand opens unfolded after a reload',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.moved.sources.folded, seen.reloaded.sources.folded, seen.reloaded.record.pages.finances.startsFolded], [true, false, ['finances.payouts']], 'folded by hand, then reloaded')
+    },
+  },
+  {
+    id: 'race-switch',
+    part: 'finances',
+    name: 'race-switch: a chosen order is kept across a race switch',
+    run: async (_modules, seen) => {
+      const drawn = seen.otherRace.ticks
+      const places = drawn.map((key) => MOVED_FINANCES.indexOf(key))
+
+      assert.ok(drawn.includes('finances.payouts') && drawn.includes('finances.reconciliation'), `the other race draws the moved sections (${drawn.join(', ')})`)
+      assert.ok(places.every((place, index) => place >= 0 && (!index || place > places[index - 1])), `the other race's ticks in the chosen order (${drawn.join(', ')})`)
+    },
+  },
+  {
+    id: 'reset',
+    part: 'finances',
+    name: 'reset: the designed order, every section shown and none folded',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.reset.resetEnabled, seen.reset.ticks, seen.reset.payouts.folded, seen.reset.record.pages.finances], [true, DEFAULT_FINANCES, false, undefined], 'the reset offered, and the page after it')
+    },
+  },
+  {
+    id: 'checklist-override',
+    part: 'log',
+    name: 'checklist-override: a stored "starts folded" folds the checklist that its own rule opens',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.checklistBefore, seen.checklistAfter], ['true', 'false'], 'open by its rule, then folded by the stored choice')
+    },
+  },
+]
+
+const MUTANTS = [
+  { name: 'a new key goes last', target: 'sections', from: 'result.splice(before === undefined ? 0 : result.indexOf(before) + 1, 0, key)', to: 'result.push(key)', fails: ['order-new-key'] },
+  { name: 'unknown keys are kept', target: 'sections', from: "const keysIn = (list, known) => (Array.isArray(list) ? [...new Set(list.filter((key) => typeof key === 'string' && known.has(key)))] : [])", to: "const keysIn = (list, known) => (Array.isArray(list) ? [...new Set(list.filter((key) => typeof key === 'string' && (known.has(key) || key.includes('.'))))] : [])", fails: ['unknown-keys'] },
+  { name: 'a fold by hand is ignored', target: 'sections', from: 'if (session && Object.prototype.hasOwnProperty.call(session, key)) return session[key]', to: 'if (session && false) return session[key]', fails: ['fold-state'] },
+  { name: 'a fold by hand is stored', target: 'store', from: "  fold ({ commit }, { key, folded }) {\n    commit('setFold', { key, folded })", to: "  fold ({ commit, state, rootGetters }, { key, folded }) {\n    commit('setFold', { key, folded })\n    const choices = choicesIn(state.record, key.split('.')[0])\n    commit('setRecord', saveChoices(rootGetters.config, key.split('.')[0], { ...choices, startsFolded: folded ? [...choices.startsFolded, key] : choices.startsFolded.filter((one) => one !== key) }))", fails: ['fold-state', 'hand-fold-restart'] },
+  { name: 'a reset keeps the folds by hand', target: 'store', from: "    Object.keys(state.session).filter((key) => key.split('.')[0] === page).forEach((key) => commit('clearFold', key))\n", to: '', fails: ['reset-record'] },
+  { name: 'a page key that is not in the registry', target: 'finances', from: 'section="finances.payouts"', to: 'section="finances.payout"', fails: ['registry'] },
+  { name: 'a hidden section is drawn', target: 'pageSection', from: 'if (this.hidden || this.inGrid) return h()', to: 'if (this.inGrid) return h()', fails: ['hide'] },
+  { name: 'a folded section keeps its body', target: 'pageSection', from: "if (this.folded) attrs['data-folded'] = ''", to: 'void this.folded', fails: ['fold'] },
+  { name: 'a choice is not stored', target: 'store', from: "commit('setRecord', saveChoices(rootGetters.config, page, choices))", to: "commit('setRecord', withChoices(state.record, page, choices))", fromImport: true, fails: ['reload'] },
+  { name: 'the grid never draws a chosen order', target: 'grid', from: 'active () { return Boolean(this.page) && Boolean(SECTION_PAGES[this.page]) && !isDefaultOrder(this.page, this.order) },', to: 'active () { return false },', fails: ['reload'] },
+  { name: 'the arrows move the wrong way', target: 'drawer', from: 'order.splice(index + step, 0, key)', to: 'order.splice(index - step, 0, key)', fails: ['reload'] },
+  { name: 'a reset keeps the order', target: 'drawer', from: "this.$store.dispatch('sections/reset', this.page)", to: "this.$store.dispatch('sections/choose', { page: this.page, choices: { order: this.choices.order, hidden: [], startsFolded: [] } })", fails: ['reset'] },
+  { name: 'the checklist ignores its stored fold', target: 'log', from: "diagnosticHand: this.$store.getters['sections/startHand']('log.checklist'),", to: 'diagnosticHand: null,', fails: ['checklist-override'] },
+  { name: 'the ticks are keyed by place and title', target: 'nav', from: 'key: panel.dataset.section || ', to: 'key: ', fails: ['drawn'] },
+]
+
+// A rewrite that says the same thing: the stored order completed by walking the default order once.
+const REWRITES = [
+  { name: 'the order completed in one walk', target: 'sections', from: '  const result = order.filter((key) => defaults.includes(key))\n\n  defaults.forEach((key, index) => {\n    if (result.includes(key)) return\n\n    const before = defaults.slice(0, index).reverse().find((one) => result.includes(one))\n\n    result.splice(before === undefined ? 0 : result.indexOf(before) + 1, 0, key)\n  })\n\n  return result', to: '  const result = []\n  const stored = order.filter((key) => defaults.includes(key))\n  const missing = defaults.filter((key) => !stored.includes(key))\n  const after = (key) => missing.filter((one) => defaults.indexOf(one) > defaults.indexOf(key) && !stored.some((other) => defaults.indexOf(other) > defaults.indexOf(key) && defaults.indexOf(other) < defaults.indexOf(one)))\n\n  missing.filter((one) => !stored.some((key) => defaults.indexOf(key) < defaults.indexOf(one))).forEach((one) => result.push(one))\n  stored.forEach((key) => result.push(key, ...after(key)))\n\n  return result', checks: ['order-new-key', 'unknown-keys'] },
+]
+
+const ALL = [...UNIT.map((one) => ({ ...one, kind: 'unit' })), ...STATIC.map((one) => ({ ...one, kind: 'static' })), ...PAGE.map((one) => ({ ...one, kind: 'page' }))]
+
+// Runs the checks of `ids` over the texts; the browser part observes once for the flows those checks need.
+const run = async (texts, ids) => {
+  const chosen = ALL.filter((one) => ids.includes(one.id))
+  const modules = await modulesOf(texts)
+  const parts = [...new Set(chosen.filter((one) => one.kind === 'page').map((one) => one.part))]
+  let seen = null
+  const failed = []
+
+  if (parts.length) {
+    if (!ENV) await setUp()
+    seen = await observe(texts, parts)
+  }
+
+  for (const one of chosen) {
+    try {
+      await one.run(modules, one.kind === 'page' ? seen : texts)
+    } catch (error) {
+      failed.push({ id: one.id, name: one.name, message: error.message, value: kindOf(error) === 'assertion' && !isSubjectThrow(error) })
+    }
+  }
+
+  return { failed, errors: seen ? seen.errors : [] }
+}
+
+const main = async () => {
+  const only = option('only')
+  const faultOnly = option('fault')
+  const ids = ALL.map((one) => one.id).filter((id) => !only || only.split(',').some((prefix) => id.startsWith(prefix)))
+  let passed = 0
+  let total = 0
+
+  try {
+    if (!faultOnly) {
+      const { failed, errors } = await run(ORIGINALS, ids)
+
+      total += ids.length
+      passed += ids.length - failed.length
+      failed.forEach(({ name, message }) => console.log(`FAIL ${name}\n     ${message.split('\n').join('\n     ')}`))
+      ids.filter((id) => !failed.some((one) => one.id === id)).forEach((id) => console.log(`ok   ${ALL.find((one) => one.id === id).name}`))
+      errors.forEach((error) => console.log(`NOTE page error: ${error}`))
+    }
+
+    if (mutating() || faultOnly) {
+      for (const mutant of MUTANTS.filter((one) => !faultOnly || one.name.startsWith(faultOnly))) {
+        total++
+
+        const texts = { ...ORIGINALS, [mutant.target]: patched(path.join(root, FILES[mutant.target]), ORIGINALS[mutant.target], mutant.from, mutant.to) }
+
+        if (mutant.fromImport) texts[mutant.target] = texts[mutant.target].replace("import { choicesIn, foldedOf, ordered, saveChoices, storedRecord } from '../utilities/sections'", "import { choicesIn, foldedOf, ordered, saveChoices, storedRecord, withChoices } from '../utilities/sections'")
+
+        const { failed } = await run(texts, mutant.fails)
+
+        if (failed.length && failed.every((one) => one.value)) {
+          passed++
+          console.log(`ok   fault: ${mutant.name} (caught by ${failed.map((one) => one.id).join(', ')})`)
+        } else {
+          console.log(`FAIL fault: ${mutant.name}${failed.length ? ` (failed without a wrong value: ${failed.map((one) => one.message.split('\n')[0]).join('; ')})` : ' (not caught)'}`)
+        }
+      }
+
+      for (const rewrite of REWRITES.filter((one) => !faultOnly || one.name.startsWith(faultOnly))) {
+        total++
+
+        const texts = { ...ORIGINALS, [rewrite.target]: patched(path.join(root, FILES[rewrite.target]), ORIGINALS[rewrite.target], rewrite.from, rewrite.to) }
+        const { failed } = await run(texts, rewrite.checks)
+
+        if (failed.length) {
+          console.log(`FAIL rewrite: ${rewrite.name} (failed ${failed.map((one) => `${one.id}: ${one.message.split('\n')[0]}`).join('; ')})`)
+        } else {
+          passed++
+          console.log(`ok   rewrite: ${rewrite.name}`)
+        }
+      }
+    }
+  } finally {
+    await tearDown()
+  }
+
+  console.log(`${passed} of ${total} checks passed`)
+  process.exitCode = passed === total ? 0 : 1
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

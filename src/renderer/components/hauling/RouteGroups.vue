@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel route-groups" data-summary="Compare repeating routes grouped by saved orders, with the fleets assigned to each." elevation="1" data-route-groups>
+  <v-card is="page-section" section="hauling.route-coverage" class="panel route-groups" data-summary="Compare repeating routes grouped by saved orders, with the fleets assigned to each." elevation="1" data-route-groups>
     <div class="panel-head">
       <span>Route coverage<provenance-mark rule="hauling.routeGroup" label /></span>
       <span v-if="ready" class="d-flex align-center flex-wrap">
@@ -100,6 +100,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
 import { ACTIVITY, CAPACITY_NOTES, CONDITION_STATUSES, GROUP_STATUSES, MATCHES, NAME_SOURCES, PROBLEMS, RELATIONS, SHAPES, STATES, capacityResult, flagsOf } from '../../utilities/route-signatures'
@@ -109,7 +110,7 @@ const PAGE_SIZES = [10, 25, -1]
 // The routes the saved orders make, with the fleets on each (utilities/route-audit.js): `audit` is what the page's `routeAudit` gives, `state` the read's own `{ loading, failed, error }`, and the page's own words for places and links come in as functions.
 export default {
   name: 'RouteGroups',
-  components: { LoadState, PageLink, ProvenanceMark, SectionGuide },
+  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       flaggedOnly: { key: 'haulingRouteFlagged', default: false },

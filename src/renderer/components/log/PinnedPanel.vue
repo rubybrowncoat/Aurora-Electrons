@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel pinned" data-summary="Review copies of events pinned on this branch." elevation="1">
+  <v-card is="page-section" section="log.pinned" class="panel pinned" data-summary="Review copies of events pinned on this branch." elevation="1">
     <div class="panel-head">
       <div class="subtitle-2">Pinned <span v-if="!unavailable" class="caption text--secondary">{{ count(entries.length) }} on this branch</span></div>
     </div>
@@ -30,11 +30,12 @@
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 
 // The Pinned panel of the Game Log. `entries` are the branch's pins as the page worked them out ({ pin, state, stateText, row, date, type, message, places }, `row` the event in the open save to read in full, if any); `unavailable` is why the pins cannot be read, or ''; `message` the last refusal.
 export default {
-  components: { SectionGuide },
+  components: { PageSection, SectionGuide },
   mixins: [countFormat],
   props: {
     entries: { type: Array, required: true },

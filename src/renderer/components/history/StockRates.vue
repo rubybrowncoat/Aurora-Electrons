@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel history-rates" data-summary="Compare how fast a stock of the race or of a followed colony changed between recorded snapshots." elevation="1">
+  <v-card is="page-section" section="history.stock-rates" class="panel history-rates" data-summary="Compare how fast a stock of the race or of a followed colony changed between recorded snapshots." elevation="1">
     <div class="panel-head">
       <span>Stock rates<provenance-mark v-for="rule in rules" :key="rule" :rule="rule" /></span>
       <span class="caption text--secondary" data-rates-caption>{{ caption }}</span>
@@ -82,6 +82,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 
 const COMPACT = (value) => {
   if (!isKnownNumber(value)) {
@@ -98,7 +99,7 @@ const KIND_ALERT = { declining: 'warning', spike: 'info', volatile: 'info', nond
 // The panel of the History page that gives the observed rate of one stock of the race or of a followed colony over a window of the recorded snapshots, with the observations behind it and a cautious depletion estimate where they support one. `empireRecord` is the race's history record (its snapshots), `colonyRecord` the shown branch's colony file as the page reads it ({ file, error }), `colonies` the colonies the Colony series panel follows (the settings' entries), `chartOptions` the page's chart options and `year` and `date` its time axis and dates. Everything calculated is in utilities/stock-rates.js; this only chooses, draws and saves.
 export default {
   name: 'StockRates',
-  components: { ChartCanvas, HelpTooltip, ProvenanceMark, SectionGuide, SeriesKey, UiProse },
+  components: { ChartCanvas, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, SeriesKey, UiProse },
   mixins: [
     persistedView({
       rateScope: { key: 'historyRateScope', default: SCOPES.EMPIRE, valid: oneOf(Object.values(SCOPES)) },

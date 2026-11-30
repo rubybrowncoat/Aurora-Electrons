@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel replenishment-sources" data-summary="Rank the known sources a chosen fleet can reach and take fuel or maintenance supplies from, with the nearer sources that cannot serve it." elevation="1" data-replenish-panel>
+  <v-card is="page-section" section="logistics.replenishment" class="panel replenishment-sources" data-summary="Rank the known sources a chosen fleet can reach and take fuel or maintenance supplies from, with the nearer sources that cannot serve it." elevation="1" data-replenish-panel>
     <div class="panel-head">
       <span>Replenishment sources<provenance-mark rule="replenish.elapsed" label /></span>
       <v-chip v-if="ranking && ranking.status === 'ok'" small data-replenish-chip><span data-replenish-count="ranked">{{ ranking.ranked.length }}</span>&nbsp;can serve · <span data-replenish-count="rejected">{{ ranking.rejected.length }}</span>&nbsp;cannot</v-chip>
@@ -96,6 +96,7 @@ import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import SectionGuide from '../guide/SectionGuide.vue'
+import PageSection from '../page/PageSection.vue'
 import avoidRoutes from '../../mixins/avoid-routes'
 import countFormat from '../../mixins/count-format'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
@@ -128,7 +129,7 @@ const RANK_INPUTS = Object.keys(LABELS)
 
 export default {
   name: 'ReplenishmentSources',
-  components: { AvoidOptions, FuelReserveReader, LoadState, PageLink, ProvenanceMark, SectionGuide },
+  components: { AvoidOptions, FuelReserveReader, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     avoidRoutes,
     countFormat,

@@ -607,7 +607,8 @@ const nodesOf = (node, test, found = []) => {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  // A section's panel (`<v-card is="page-section">`) holds its content as the component's slot.
+  ;[...(node.children || []), ...((node.componentOptions && node.componentOptions.tag === 'page-section' && node.componentOptions.children) || [])].forEach((child) => nodesOf(child, test, found))
 
   return found
 }

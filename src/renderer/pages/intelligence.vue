@@ -23,7 +23,7 @@
 
           <stat-tiles :tiles="tiles" />
 
-          <v-card class="panel" data-summary="Review known alien races, their status, communication and diplomatic standing." elevation="1">
+          <v-card is="page-section" section="intelligence.races" class="panel" data-summary="Review known alien races, their status, communication and diplomatic standing." elevation="1">
             <div class="panel-head">
               <span>Known races<provenance-mark v-for="rule in RACE_RULES" :key="rule" :rule="rule" /></span>
             </div>
@@ -57,7 +57,7 @@
           </v-card>
 
           <template v-if="selected">
-            <v-card class="panel" data-summary="Review the selected alien race's status and the information gathered about it." elevation="1">
+            <v-card is="page-section" section="intelligence.race" class="panel" data-summary="Review the selected alien race's status and the information gathered about it." elevation="1">
               <div class="panel-head">
                 <span>
                   {{ selected.AlienRaceName }}
@@ -78,7 +78,7 @@
               </div>
             </v-card>
 
-            <v-card v-if="attempt" class="panel" data-summary="Review how communication with the selected alien race stands: the prisoners processed, the contact rating and what an attempt does at each roll." elevation="1">
+            <v-card is="page-section" v-if="attempt" section="intelligence.communication" class="panel" data-summary="Review how communication with the selected alien race stands: the prisoners processed, the contact rating and what an attempt does at each roll." elevation="1">
               <div class="panel-head">
                 <span>Communication attempt<provenance-mark v-for="rule in COMMUNICATION_RULES" :key="rule" :rule="rule" /><v-chip small outlined class="ml-1">{{ attempt.active ? 'Attempts running' : 'No attempt running' }}</v-chip></span>
               </div>
@@ -128,7 +128,7 @@
 
             <v-row>
               <v-col v-for="chart in charts" :key="chart.key" cols="12" lg="4">
-                <v-card class="panel chart-panel" :data-summary="chart.summary" elevation="1">
+                <v-card is="page-section" :section="`intelligence.chart.${chart.key}`" class="panel chart-panel" :data-summary="chart.summary" elevation="1">
                   <div class="panel-head">
                     <span>{{ chart.title }}<provenance-mark v-for="(result, index) in chart.results" :key="index" :result="result" /></span>
                     <span class="legend">
@@ -144,7 +144,7 @@
               </v-col>
             </v-row>
 
-            <v-card class="panel" data-summary="Review observed ship classes, colonies, sensors, ground units, systems and species of the selected alien race." elevation="1">
+            <v-card is="page-section" section="intelligence.observed" class="panel" data-summary="Review observed ship classes, colonies, sensors, ground units, systems and species of the selected alien race." elevation="1">
               <div class="panel-head">
                 <span>Observed<provenance-mark v-for="rule in DETAIL_RULES[detailView]" :key="rule" :rule="rule" /></span>
                 <v-btn-toggle v-model="detailView" v-guide-anchor="'intelligence.observed.views'" mandatory dense class="flex-wrap">
@@ -276,6 +276,7 @@ import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -361,7 +362,7 @@ const compact = (value) => {
 
 export default {
   name: 'IntelligencePage',
-  components: { ChartCanvas, HelpTooltip, LoadState, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,

@@ -1,0 +1,59 @@
+import { choicesIn, foldedOf, ordered, saveChoices, storedRecord } from '../utilities/sections'
+
+// The section choices of every page (utilities/sections.js), as the settings hold them, and the folds made by hand in this session, which are never stored: a fold lasts past a restart only as a page's "starts folded" choice. Pages, the section navigation, the Sections drawer and Settings all read this one copy.
+export const state = () => ({
+  record: { version: 1, pages: {} },
+  // Key → folded, for each section folded or unfolded by hand since the app started.
+  session: {},
+})
+
+export const getters = {
+  choicesOf: (state) => (name) => choicesIn(state.record, name),
+  orderOf: (state) => (name) => ordered(name, choicesIn(state.record, name).order),
+  isHidden: (state) => (key) => choicesIn(state.record, key.split('.')[0]).hidden.includes(key),
+  isFolded: (state) => (key) => foldedOf(key, state.record, state.session),
+  hiddenCount: (state) => (name) => choicesIn(state.record, name).hidden.length,
+  // For a section that folds itself: the fold it opens with, as its own `hand` choice: the fold by hand of this session, else folded when it is stored as starting folded, else null (its own rule decides).
+  startHand: (state) => (key) => {
+    if (Object.prototype.hasOwnProperty.call(state.session, key)) return state.session[key]
+
+    return choicesIn(state.record, key.split('.')[0]).startsFolded.includes(key) ? true : null
+  },
+}
+
+export const mutations = {
+  setRecord (state, record) {
+    state.record = record
+  },
+  setFold (state, { key, folded }) {
+    state.session = { ...state.session, [key]: folded }
+  },
+  clearFold (state, key) {
+    state.session = Object.fromEntries(Object.entries(state.session).filter(([one]) => one !== key))
+  },
+}
+
+export const actions = {
+  // Reads the stored choices again: when the app starts and whenever the settings store is replaced.
+  load ({ commit, rootGetters }) {
+    commit('setRecord', storedRecord(rootGetters.config))
+  },
+  // Stores a page's choices, `{ order, hidden, startsFolded }`. A section whose "starts folded" choice changes drops its fold by hand, so it shows the choice at once.
+  choose ({ commit, state, rootGetters }, { page, choices }) {
+    const before = choicesIn(state.record, page).startsFolded
+
+    commit('setRecord', saveChoices(rootGetters.config, page, choices))
+    choices.startsFolded.filter((key) => !before.includes(key)).concat(before.filter((key) => !choices.startsFolded.includes(key))).forEach((key) => commit('clearFold', key))
+  },
+  // The designed order, every section shown and none folded, neither at the start nor by hand.
+  reset ({ commit, dispatch, state }, page) {
+    dispatch('choose', { page, choices: { order: null, hidden: [], startsFolded: [] } })
+    Object.keys(state.session).filter((key) => key.split('.')[0] === page).forEach((key) => commit('clearFold', key))
+  },
+  fold ({ commit }, { key, folded }) {
+    commit('setFold', { key, folded })
+  },
+  unfold ({ commit }, key) {
+    commit('clearFold', key)
+  },
+}
