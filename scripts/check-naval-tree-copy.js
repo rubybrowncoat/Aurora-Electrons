@@ -392,7 +392,8 @@ const checks = (truth) => [
       const listed = Number(await page.locator('[role=treegrid]').getAttribute('aria-rowcount')) - 1
       const atTop = await drawnRows(page)
 
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      // The bottom of the tree, its last row just above the bottom of the window: panels may follow the tree on the page.
+      await page.evaluate(() => window.scrollTo(0, window.scrollY + document.querySelector('[data-structure-tree] [role=treegrid]').getBoundingClientRect().bottom - window.innerHeight + 8))
       await page.waitForFunction((last) => [...document.querySelectorAll('[data-structure-row]')].some((row) => row.getAttribute('aria-rowindex') === String(last)), truth.naval.total + 1, { timeout: 5000 }).catch(() => {})
 
       const atBottom = await drawnRows(page)

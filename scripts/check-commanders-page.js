@@ -8,6 +8,7 @@
   - the command structure panel is visible, its tree (scrolled into view, as only the rows in the window are drawn) draws rows each with a name and a holder cell naming commanders of the save, and its CSV download holds one record for each entry with every record as wide as its header;
   - the Shipping lines switch adds the shipping lines' fleets and ships to the tree and to the download, marked in a column of their own, and taking it off removes them: the rows drawn again are set against the first ones by the key of each row (the hook of its name) and draw the same name and holder, their order checked on its own;
   - while the structure is read again (the answer held back) the tree shows no row of the earlier model and both downloads are off, and the rows of the new read come when it is answered;
+  - the naval command review panel draws one Vacant command row for each command of the save with no serving admin commander and one Empty command row for each command with no fleet and no command under it (compared with SQL written here), its summary carries the number of commands and the depth of the tree in levels the save gives, and the name of a command in a finding opens the structure tree at that command's row and focuses it;
   - a save without the species or the ranks the age and rank filters rest on, with a bound of each stored, still lists the roster of the save as it is, with the age controls off, the note on screen read back through the module's own words (utilities/commanders.js `AGE_NOTES`) as the note that the ages cannot be worked out, and the rank control not on screen (the same page server serves a copy of the save with FCT_Species and FCT_Ranks dropped, `useSave`, until the reset after the variant).
   Every planted fault is served in place of the page's file, or of the structure tree's (src/renderer/components/commanders/StructureTree.vue), and the page is read again: each must fail the checks it names (a hidden Post control, a Post control without choices, a Post control whose choices draw the words of another post, hidden age fields, a hidden Rank control, a roster line of one of two officers of one name that carries the other's identity, a Post control and the name and holder of each structure row drawn at opacity 0, a Holder cell that throws, a Holder column drawn without its cell, a structure panel that is not displayed, a structure shown from the model of an earlier read, a structure read without the shipping lines, the age filter applied and the age controls left on for a save that lacks its columns, a note on the ages that draws other words); one fault stands for each way the page can be wrong, each named check has one, and the rank filter applied to a save without ranks is planted in scripts/check-hierarchy-export.js (`page-rank-gate`). A fault is credited only when every check named for it fails by an assertion of its own, its verdict on what the page showed (scripts/lib/fault-credit.js); a page that could not be driven (an observation that failed in itself, a context that did not close included where a screen was kept), or a check that throws, stops the run (HarnessError, exit status 2) and credits nothing. Variants that say the same thing in another way (a control bound by an explicit value and event, the longhand of an event, a native click listener, a control registered under an alias of the page, the words of a choice drawn through a function, a control drawn at opacity 1, the note on the ages drawn through v-text) are served the same way and must pass every check, those of the save with all its tables with the screen they draw equal to the page's.
 
@@ -28,6 +29,7 @@ const { FIXTURE, fixtureRows } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const PAGE_FILE = 'src/renderer/pages/commanders.vue'
 const TREE_FILE = 'src/renderer/components/commanders/StructureTree.vue'
+const REVIEW_FILE = 'src/renderer/components/commanders/NavalReview.vue'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
@@ -59,6 +61,8 @@ const PLANTED = [
   // The fixture holds no shipping line (every fleet of the race is a naval one): the first four fleets of the race that hold a ship become shipping lines, so the Shipping lines switch has rows to add and take off.
   `update FCT_Fleet set ShippingLine = 1 where FleetID in (select f.FleetID from FCT_Fleet f where f.GameID = ${IDS.GameID} and f.RaceID = ${IDS.RaceID} and exists (select 1 from FCT_Ship s where s.FleetID = f.FleetID) order by f.FleetID limit 4)`,
 ]
+// The write that makes the app's query cache forget what it kept of the admin commands; it changes no row.
+const CACHE_DROP = 'update FCT_NavalAdminCommand set AdminCommandName = AdminCommandName where 1 = 0'
 // `--detail` prints what each check named for a fault said.
 const DETAIL = process.argv.includes('--detail')
 
@@ -107,8 +111,18 @@ const truthOf = async (file) => {
   try {
     const serving = await all(raw, `select c.CommanderID as id, c.Name as name, c.CommandType as post, s.GraduationAge + floor((g.GameTime - c.CareerStart) / ${YEAR}.0) as age from FCT_Commander c inner join FCT_Game g on g.GameID = c.GameID left join FCT_Species s on s.SpeciesID = c.SpeciesID where c.GameID = ${IDS.GameID} and c.RaceID = ${IDS.RaceID} and c.CommanderType = 0 and c.RetireStatus = 0 and c.Prisoner = 0`)
     const everyone = await all(raw, `select CommanderID as id, Name as name from FCT_Commander where GameID = ${IDS.GameID} and RaceID = ${IDS.RaceID}`)
+    const own = `GameID = ${IDS.GameID} and RaceID = ${IDS.RaceID}`
+    // The review's truth: the commands with no serving admin commander, those with no fleet and no command under them (the top command, the first with no parent among the race's, also holds the fleets whose command is none of the race's), and the depth of the tree in levels.
+    const commands = await all(raw, `select NavalAdminCommandID as id, ParentAdminCommandID as parent from FCT_NavalAdminCommand where ${own}`)
+    const vacant = await all(raw, `select n.NavalAdminCommandID as id from FCT_NavalAdminCommand n where n.GameID = ${IDS.GameID} and n.RaceID = ${IDS.RaceID} and not exists (select 1 from FCT_Commander c where c.CommandType = 12 and c.CommandID = n.NavalAdminCommandID and c.GameID = n.GameID and c.RaceID = n.RaceID and c.RetireStatus = 0 and c.Prisoner = 0)`)
+    const fleets = await all(raw, `select ParentCommandID as parent from FCT_Fleet where ${own} and (ShippingLine = 0 or ParentCommandID in (select NavalAdminCommandID from FCT_NavalAdminCommand where ${own}))`)
+    const ids = new Set(commands.map((row) => row.id))
+    const parentOf = new Map(commands.map((row) => [row.id, ids.has(row.parent) ? row.parent : null]))
+    const top = Math.min(...commands.filter((row) => parentOf.get(row.id) === null).map((row) => row.id))
+    const levels = (id) => (parentOf.get(id) === null ? 1 : 1 + levels(parentOf.get(id)))
+    const empty = commands.filter((row) => !commands.some((other) => other.parent === row.id) && !fleets.some((fleet) => fleet.parent === row.id || (row.id === top && !ids.has(fleet.parent)))).map((row) => row.id)
 
-    return { serving, names: new Map(everyone.map(({ id, name }) => [id, name])) }
+    return { serving, names: new Map(everyone.map(({ id, name }) => [id, name])), review: { vacant: vacant.map((row) => row.id).sort((a, b) => a - b), deepestVacant: vacant.map((row) => row.id).sort((a, b) => levels(b) - levels(a) || a - b)[0], empty: empty.sort((a, b) => a - b), commands: commands.length, depth: Math.max(...commands.map((row) => levels(row.id))) } }
   } finally {
     raw.close()
   }
@@ -187,6 +201,16 @@ const readScreen = () => {
     csv: button('[data-structure-csv]'),
     markdown: button('[data-structure-markdown]'),
     structure: rows,
+    review: {
+      panel: document.querySelector('[data-review]') ? visible(document.querySelector('[data-review]')) : false,
+      summary: [...document.querySelectorAll('[data-review-summary]')].filter(visible).map((element) => ({ commands: Number(element.getAttribute('data-review-commands')), depth: Number(element.getAttribute('data-review-depth')) })),
+      rows: [...document.querySelectorAll('[data-review-findings] tbody tr')].filter(visible).map((row) => {
+        const kind = row.querySelector('[data-review-finding]')
+        const command = row.querySelector('[data-review-command]')
+
+        return { kind: kind && visible(kind) ? kind.getAttribute('data-review-finding') : null, command: command && visible(command) ? Number(command.getAttribute('data-review-command')) : null }
+      }),
+    },
   }
 }
 
@@ -222,6 +246,9 @@ const prepare = async (page, url, seed, step) => {
       if (state.onHeld) {
         state.onHeld()
       }
+    } else if (route.request().postDataJSON()?.sql === CACHE_DROP) {
+      // The write that drops the cache's reads of the table is answered by a read of nothing, so a save opened read-only never refuses it: the cache forgets the table as the write is sent, whatever the answer.
+      await route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), sql: 'select 1 from FCT_NavalAdminCommand where 1 = 0' }) })
     } else {
       await route.continue()
     }
@@ -438,9 +465,9 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
   }
 
   if (first.switch.visible) {
-    // A write through the app's connection drops what the cache kept of the table. Vue's flush completes the switch event and starts its dependent getter: an advanced generation must reach the held query; an unchanged one (a fault removed the dependency) is judged after the page's reads complete, without an absence timer.
+    // A write through the app's connection drops what the cache kept of the table as it is sent (the request is answered by a read of nothing in `prepare`, so a save opened read-only never refuses it). Vue's flush completes the switch event and starts its dependent getter: an advanced generation must reach the held query; an unchanged one (a fault removed the dependency) is judged after the page's reads complete, without an absence timer.
     at('the shipping lines are turned on while the structure read is held')
-    await page.evaluate(() => window.$app.$store.state.database.query('update FCT_NavalAdminCommand set AdminCommandName = AdminCommandName where 1 = 0'))
+    await page.evaluate((sql) => window.$app.$store.state.database.query(sql), CACHE_DROP)
     await settled(page, { limit: TIMEOUT, loading: pageLoading })
     await page.evaluate(() => {
       const view = window.$app.$route.matched[0].instances.default
@@ -502,6 +529,24 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     await rendered(page)
     await readsDone(page)
     seen.linesOff = await atTree(page, () => read(page))
+  }
+
+  // The command of a finding clicked with the tree folded: its row must be drawn, every command above it opened, and focused.
+  const target = truth.review.deepestVacant
+
+  if (target !== undefined && first.review.panel) {
+    at('the tree is folded and the name of a command in a finding is clicked')
+    await page.locator('[data-structure-collapse]').click({ timeout: 30000 })
+    await rendered(page)
+
+    const link = page.locator(`[data-review-findings] [data-review-command="${target}"]`).first()
+
+    if (await link.count() && await link.isVisible()) {
+      await link.click({ timeout: 30000 })
+      await page.waitForFunction((id) => (document.activeElement?.getAttribute('data-structure-row') || '').split('/').at(-1) === `command:${id}`, target, { timeout: 10000 }).catch(() => {})
+    }
+
+    seen.reveal = { target, focused: await page.evaluate(() => document.activeElement?.getAttribute('data-structure-row') || null) }
   }
 
   return seen
@@ -593,6 +638,14 @@ const CHECKS = [
 
     return verdict(Boolean(reread) && reread.held > 0 && structureLines(reread.structure).length === 0 && reread.csv.disabled && reread.markdown.disabled && structureLines(o.linesOn.structure).length > 0 && !o.linesOn.csv.disabled, reread && { held: reread.held, rows: structureLines(reread.structure).length, csv: reread.csv, markdown: reread.markdown })
   }],
+  ['review-rows', 'the naval command review draws a Vacant command row for each command with no serving admin commander and an Empty command row for each command with nothing under it, and no other', (o, t) => {
+    const rows = o.initial.review.rows
+    const of = (kind) => rows.filter((row) => row.kind === kind).map((row) => row.command).sort((a, b) => a - b)
+
+    return verdict(o.initial.review.panel && JSON.stringify(of('vacant')) === JSON.stringify(t.review.vacant) && JSON.stringify(of('empty')) === JSON.stringify(t.review.empty), { panel: o.initial.review.panel, vacant: of('vacant'), empty: of('empty'), expected: { vacant: t.review.vacant, empty: t.review.empty } })
+  }],
+  ['review-summary', 'the summary of the naval command review carries the number of commands and the depth of the tree the save gives', (o, t) => verdict(o.initial.review.summary.length === 1 && o.initial.review.summary[0].commands === t.review.commands && o.initial.review.summary[0].depth === t.review.depth, { summary: o.initial.review.summary, expected: { commands: t.review.commands, depth: t.review.depth } })],
+  ['review-reveal', 'the name of a command in a finding, clicked with the tree folded, opens the tree down to that command and focuses its row', (o, t) => verdict(Boolean(o.reveal) && o.reveal.target === t.review.deepestVacant && typeof o.reveal.focused === 'string' && o.reveal.focused.split('/').at(-1) === `command:${t.review.deepestVacant}`, o.reveal)],
   ['no-errors', 'the page raises no error', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
 
@@ -652,6 +705,9 @@ const FAULTS = [
   { name: 'the Post control draws the words of the next post on each choice, its values left as they are', change: swap(':items="postItems" item-text="text"', ':items="postItems" :item-text="(item) => postItems[(postItems.indexOf(item) + 1) % postItems.length].text"'), fails: ['post-filter'] },
   { name: 'the Post control is drawn at opacity 0', change: swap('<v-select v-model="postFilter" ', '<v-select v-model="postFilter" style="opacity: 0" '), fails: ['post-control', 'post-filter'] },
   { name: 'the name and the holder of each structure row are drawn at opacity 0, the rows left as they are', file: TREE_FILE, change: (text) => swap('data-structure-holder :data-structure-holder-state="cell.state">', 'data-structure-holder :data-structure-holder-state="cell.state" style="opacity: 0">')(swap(':data-structure-name="items[at].key" v-on="on">', ':data-structure-name="items[at].key" v-on="on" style="opacity: 0">')(text)), fails: ['structure-rows'] },
+  { name: 'the naval command review panel is not displayed', change: swap('elevation="1" data-review>', 'elevation="1" data-review style="display: none">'), fails: ['review-rows', 'review-summary', 'review-reveal'] },
+  { name: 'a review finding opens the tree at the command after it', change: swap('reveal(`command:${commandId}`)', 'reveal(`command:${commandId + 1}`)'), fails: ['review-reveal'] },
+  { name: 'the review leaves the vacant commands out of its findings', file: REVIEW_FILE, change: swap('finding.kind === this.kind)', 'finding.kind === this.kind) && finding.kind !== \'vacant\''), fails: ['review-rows', 'review-reveal'] },
 ]
 
 const BENIGN = [
@@ -744,19 +800,19 @@ const told = (label, seen) => {
   return seen
 }
 
-// The page with `change` made to it, or to the structure tree when `file` names it (null for the page as it is), read as a player uses it.
+// The page with `change` made to it, or to the component that `file` names (null for the page as it is), read as a player uses it.
 const view = async (change, file = PAGE_FILE) => {
   if (change) {
     refusePlanting('a Commanders page fault or rewrite')
   }
 
-  const inTree = Boolean(change) && file === TREE_FILE
+  const inComponent = Boolean(change) && file !== PAGE_FILE
   // eslint-disable-next-line no-template-curly-in-string
   const taggedPosts = swap('return this.filterChoices.posts', 'return this.filterChoices.posts.map((item) => ({ ...item, text: `[post:${item.value}]` }))')
-  ENV.server.replace(PAGE_FILE, taggedPosts(change && !inTree ? change(ENV.original) : ENV.original))
+  ENV.server.replace(PAGE_FILE, taggedPosts(change && !inComponent ? change(ENV.original) : ENV.original))
 
-  if (inTree) {
-    ENV.server.replace(TREE_FILE, change(ENV.tree))
+  if (inComponent) {
+    ENV.server.replace(file, change(file === TREE_FILE ? ENV.tree : fs.readFileSync(path.join(root, file), 'utf8')))
   }
 
   try {
@@ -764,8 +820,8 @@ const view = async (change, file = PAGE_FILE) => {
   } finally {
     ENV.server.replace(PAGE_FILE, null)
 
-    if (inTree) {
-      ENV.server.replace(TREE_FILE, null)
+    if (inComponent) {
+      ENV.server.replace(file, null)
     }
   }
 }

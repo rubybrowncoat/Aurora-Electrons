@@ -66,8 +66,8 @@ const OPTIONAL = Object.freeze({
   // The formations read for the observation (`observationRead`) are an opt-in feature of Survey Progress and of the recorder behind History: a save without a column of that read leaves the observation unavailable (Survey Progress says so in place of the switch, and the recorder notes the failed read in the record), and nothing else of either page.
   '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'recoveryElements', 'observationRead'].includes(key),
   '/history': (key) => key === 'observationRead',
-  // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read.
-  '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'noResearch',
+  // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read. The naval command review (`navalReview`) checks its own columns the same way and names what the save lacks in its panel.
+  '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'navalReview' || key === 'noResearch',
   // The race's No Research Projects setting is read by a loader that names its column first (`loadNoResearchProjects`): a save without the column leaves the setting unknown, and the Research page and the Commanders suggestions say so and go on as for any race. The items of the Engineering, Ordnance and Ground Unit Projects of the Industry jobs (`developments`) are read the same way: a save without a table of them leaves the line under those jobs saying so, and the jobs stay.
   '/technologies': (key) => key === 'noResearch',
   '/production': (key) => key === 'developments',

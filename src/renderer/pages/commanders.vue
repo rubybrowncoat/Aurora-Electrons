@@ -305,6 +305,21 @@
           </template>
           <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
         </v-card>
+
+        <v-card class="panel" data-summary="Check naval admin commands and fleets against the game's rules for rank, reach and staffing, with the action that fixes each finding." elevation="1" data-review>
+          <div class="panel-head">
+            <span>Naval command review</span>
+            <span class="d-flex align-center flex-wrap controls">
+              <v-btn small text :disabled="!reviewReady" aria-label="Download the naval command review as CSV" data-review-csv @click="downloadReview('csv')"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
+              <v-btn small text :disabled="!reviewReady" aria-label="Download the naval command review as Markdown" data-review-markdown @click="downloadReview('markdown')"><v-icon small left>mdi-download</v-icon>Markdown</v-btn>
+            </span>
+          </div>
+          <section-guide topic="commanders.review" />
+          <load-state :failed="reviewState.failed" :error="reviewState.error" :loading="reviewState.loading" class="px-6" @retry="retryReview" />
+          <div v-if="reviewNotice" class="panel-body caption text--secondary" data-review-notice>{{ reviewNotice }}</div>
+          <naval-review v-if="reviewReady" :review="navalReview" :separator="separator" @reveal="revealCommand" />
+          <div class="panel-body caption text--secondary" data-guide-notice>The game marks a holder effective at its strategic update by the strict rule used here; the Naval Organization window may show a junior holder as effective until then. Promotions the game's auto-assign makes are not modelled.</div>
+        </v-card>
       </template>
     </v-container>
   </div>
@@ -313,6 +328,7 @@
 <script>
 import { mapGetters, mapState } from 'vuex'
 
+import NavalReview from '../components/commanders/NavalReview.vue'
 import StructureTree from '../components/commanders/StructureTree.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
@@ -334,7 +350,8 @@ import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyNotice, hie
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
-import { describeResultsRuns, isAvailable, valueOrNull } from '../utilities/provenance'
+import { loadNavalReview, reviewExport } from '../utilities/naval-review'
+import { describeResultsRuns, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
 import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 
 const INPUT_LABELS = {
@@ -351,11 +368,14 @@ const INPUT_LABELS = {
   unsettled: 'the commanders with no stored status',
   navalTree: 'the naval command structure',
   groundTree: 'the ground command structure',
+  navalReview: 'the naval command review',
   noResearch: 'the race\'s No Research Projects setting',
 }
 // The reads of the command structure panel alone: the roster and the rest of the page never wait for them, and a failure of one is shown on that panel.
 const OPTIONAL_INPUTS = ['navalTree', 'groundTree']
-const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
+// The read of the naval command review panel alone, shown and retried on that panel.
+const REVIEW_INPUTS = ['navalReview']
+const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !REVIEW_INPUTS.includes(key))
 // Chips shown per commander in the roster; the rest are in the tooltip-free count.
 const ROSTER_BONUSES = 6
 // Unavailable assignments named under a suggestion table; the rest are counted.
@@ -386,7 +406,7 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
+  components: { HelpTooltip, LoadState, NavalReview, PageLink, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
   mixins: [
     deepLink,
     guideTopics,
@@ -698,6 +718,23 @@ export default {
       const failed = OPTIONAL_INPUTS.filter((key) => this.loadErrors[key])
 
       return { loading: failed.length === 0 && !allLoaded(this.loadErrors, OPTIONAL_INPUTS), failed: joinLabels(failed.map((key) => INPUT_LABELS[key])), error: failed.length ? this.loadErrors[failed[0]] : '' }
+    },
+
+    // The naval command review panel's read: loading until it settles, else the words naming it with its message.
+    reviewState() {
+      const failed = REVIEW_INPUTS.filter((key) => this.loadErrors[key])
+
+      return { loading: failed.length === 0 && !allLoaded(this.loadErrors, REVIEW_INPUTS), failed: joinLabels(failed.map((key) => INPUT_LABELS[key])), error: failed.length ? this.loadErrors[failed[0]] : '' }
+    },
+
+    // Whether the review is in and can be shown: its latest read succeeded and the save holds what it reads.
+    reviewReady() {
+      return this.loadErrors.navalReview === null && Boolean(this.navalReview && this.navalReview.supported)
+    },
+
+    // What the review panel says in place of the review when the save lacks what it reads.
+    reviewNotice() {
+      return this.loadErrors.navalReview === null && this.navalReview && !this.navalReview.supported ? `The save lacks ${fieldList(this.navalReview.missing)}, so the naval command review cannot be made.` : null
     },
 
     // The model of the chosen structure, null until its read is in, while it is read again for changed inputs (the plugin keeps the earlier value until then) and after it failed.
@@ -1167,6 +1204,31 @@ export default {
     retryStructure() {
       OPTIONAL_INPUTS.filter((key) => this.loadErrors[key]).forEach((key) => this.$asyncComputed[key].update())
     },
+    retryReview() {
+      REVIEW_INPUTS.filter((key) => this.loadErrors[key]).forEach((key) => this.$asyncComputed[key].update())
+    },
+    // Opens the naval structure tree at a command of the review: the naval view is chosen, every command above it opened, and its row brought into view and focused.
+    revealCommand(commandId) {
+      this.structureView = 'naval'
+      this.$nextTick(() => {
+        if (this.$refs.structureTree) {
+          this.$refs.structureTree.reveal(`command:${commandId}`)
+        }
+      })
+    },
+    downloadReview(format) {
+      if (!this.reviewReady) {
+        return
+      }
+
+      const file = reviewExport(this.navalReview, format, this.empireName)
+      const link = document.createElement('a')
+
+      link.href = URL.createObjectURL(new Blob([file.text], { type: file.type }))
+      link.download = file.fileName
+      link.click()
+      URL.revokeObjectURL(link.href)
+    },
     // The text, file name and type of the chosen structure in a format ('csv' or 'markdown'), or of one of its branches as Markdown, or null while there is nothing to export.
     structureExport(format, branch = null) {
       return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch) : null
@@ -1377,6 +1439,19 @@ export default {
         }
 
         return Object.freeze(await loadGroundFormationPosts(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
+      }),
+      default: null,
+    },
+    // The race's naval administration reviewed against the game's rules (`loadNavalReview`), over its own read of the naval hierarchy without the shipping lines, so the Shipping lines switch of the structure panel does not read it again; { supported: false, missing } for a save without what it reads.
+    navalReview: {
+      get: tracked('navalReview', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        const ids = { GameID: this.GameID, RaceID: this.RaceID }
+
+        return Object.freeze(await loadNavalReview(this.database, ids, await loadNavalHierarchy(this.database, ids)))
       }),
       default: null,
     },
