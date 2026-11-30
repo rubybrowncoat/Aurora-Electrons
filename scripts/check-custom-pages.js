@@ -9,6 +9,8 @@
   - container-column, container-row (the fixture page with containers, at 1920 px): a stacked container draws its two sections one above the other inside its 1/3 cell to the right of the 2/3 Roster, and a side-by-side container draws its two halves next to each other inside its cell, by bounding boxes.
   - category-rail: the fixture's custom category is drawn in the rail after the app's categories with its own icon, and the page's own icon is drawn for it in the Ctrl+K palette.
   - container-edit (the editor): a container added, a section moved into it and out again, and the container removed keeping its sections are each stored.
+  - tile-mounts, strip-ops (the module): a strip's tiles mount their pages under the view their row is drawn in (utilities/tile-registry.js), sharing a mount with the sections of the same page and view, and a tile the registry no longer has mounts nothing; a strip is added, takes a tile once under its registry label, moves and drops a tile, and moves into a container as a section does.
+  - strip-figures, strip-removed, strip-container, strip-edit (the fixture page of tile strips): each picked tile shows the `data-tile` value its own page shows and links to the page under its view; a tile whose hook no longer exists shows its stored title as removed; a strip in a container draws there; and in the editor a tile moved, removed and picked (the picker empty again) and a strip added and moved into a container are stored.
   - create (Finances, through the Sections drawer as a player adds a section): the add button makes a new custom page holding the section, opens it, and lists it under its category.
   - same-figures, shared-mount, removed (the fixture custom pages of scripts/lib/custom-page-fixture.js over a copy of the fixture save, scripts/lib/page-server.js): each hosted section shows the same text as on its own page, Finances is mounted once for its three sections, and a key that no longer exists shows its stored title as removed.
   - source-lines: the line naming each section's page shows only while the page is edited, linking to the page with the entry's focus.
@@ -42,6 +44,7 @@ const FILES = {
   dialog: 'src/renderer/components/page/CustomPageDialog.vue',
   outlet: 'src/renderer/components/page/section-outlet.js',
   log: 'src/renderer/pages/log.vue',
+  statTiles: 'src/renderer/components/page/StatTiles.vue',
 }
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
@@ -51,6 +54,9 @@ const option = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || ''
 const ROWS = '/custom?page=smoke-rows'
 const COLUMNS = '/custom?page=smoke-columns'
 const BOXES = '/custom?page=smoke-boxes'
+const TILES = '/custom?page=smoke-tiles'
+// The tiles of the tiles fixture compared with their own pages: the route each is read on, as its link opens it.
+const TILE_SOURCES = { 'production.jobs': ['jobs', '/production'], 'logistics.fuelPerYear': ['fuelPerYear', '/logistics'], 'shipyards.free-slipways': ['free-slipways', '/shipyards?view=yards'], 'colony-outlook.population': ['population', '/colony-outlook'] }
 // The sections whose text does not depend on the width they are drawn at, compared with their own page's.
 const COMPARED = { 'finances.sources': '/finances', 'logistics.maintenance-locations': '/logistics?view=maintenance', 'colony-outlook.colonies': '/colony-outlook', 'minerals.by-mineral': '/minerals' }
 
@@ -143,6 +149,42 @@ const UNIT = [
       const added = sections.withNewContainer(page, 1000)
 
       assert.deepEqual(added.entries[3], { kind: 'container', id: `box-${(1000).toString(36)}`, width: 'full', layout: 'column', entries: [] }, 'a new container, empty, last')
+    },
+  },
+  {
+    id: 'tile-mounts',
+    name: 'tile-mounts: a strip\'s tiles mount their pages under their row\'s view, with the sections of the same page and view; a removed tile mounts nothing',
+    run: async ({ sections }) => {
+      const page = { id: 'p', name: 'P', category: 'economy', layout: 'flex', entries: [{ kind: 'tiles', id: 'strip-a', width: 'full', tiles: [{ key: 'production.jobs', title: 'Jobs' }, { key: 'shipyards.free-slipways', title: 'Free slipways' }, { key: 'production.gone', title: 'Gone' }] }, { kind: 'container', id: 'box', width: '1/2', layout: 'column', entries: [{ kind: 'tiles', id: 'strip-b', width: 'full', tiles: [{ key: 'colony-outlook.population', title: 'Population' }] }] }, { key: 'production.completions', width: '1/2' }, { key: 'shipyards.yards', width: 'full' }] }
+
+      assert.deepEqual(sections.mountsOf(page).map(({ route, pins, views, keys, tiles }) => ({ route, pins, views, keys, tiles })), [
+        { route: '/production', pins: {}, views: {}, keys: ['production.completions'], tiles: ['production.jobs'] },
+        { route: '/shipyards', pins: { view: 'yards' }, views: { view: 'yards' }, keys: ['shipyards.yards'], tiles: ['shipyards.free-slipways'] },
+        { route: '/colony-outlook', pins: {}, views: {}, keys: [], tiles: ['colony-outlook.population'] },
+      ], 'the mounts')
+
+      const cells = sections.cellsOf(page)
+      const strip = (cell) => [cell.kind, cell.key, cell.tiles.map((tile) => `${tile.key} ${tile.mount} ${JSON.stringify(tile.pins)}`)]
+
+      assert.deepEqual([strip(cells[0]), cells[1].cells.map(strip)], [['tiles', 'tiles:strip-a', ['production.jobs production?{} {}', 'shipyards.free-slipways shipyards?{"view":"yards"} {"view":"yards"}', 'production.gone null {}']], [['tiles', 'tiles:strip-b', ['colony-outlook.population colony-outlook?{} {}']]]], 'the cells of the strips, on the page and in the container')
+    },
+  },
+  {
+    id: 'strip-ops',
+    name: 'strip-ops: a strip is added, takes a tile once under its label, moves and drops a tile, and moves into a container',
+    run: async ({ sections }) => {
+      const base = { id: 'p', name: 'P', category: 'economy', icon: null, layout: 'flex', entries: [{ kind: 'container', id: 'box', width: '1/2', layout: 'column', entries: [] }] }
+      const added = sections.withNewStrip(base, 1000)
+      const id = `tiles-${(1000).toString(36)}`
+      const tiles = (one) => one.entries.flatMap((entry) => (entry.kind === 'container' ? entry.entries : [entry])).find((entry) => entry.id === id).tiles.map((tile) => `${tile.key} ${tile.title}`)
+      const filled = ['production.jobs', 'logistics.fuelPerYear', 'production.jobs', 'production.nowhere'].reduce((one, key) => sections.withTileAdded(one, id, key), added)
+      const moved = sections.withTileMoved(filled, id, 'logistics.fuelPerYear', -1)
+      const dropped = sections.withoutTile(moved, id, 'production.jobs')
+      const boxed = sections.withEntryInContainer(dropped, id, 'box')
+
+      assert.deepEqual(added.entries[1], { kind: 'tiles', id, width: 'full', tiles: [] }, 'a new strip, empty, last')
+      assert.deepEqual([tiles(filled), tiles(moved), tiles(dropped)], [['production.jobs Jobs', 'logistics.fuelPerYear Fuel per year'], ['logistics.fuelPerYear Fuel per year', 'production.jobs Jobs'], ['logistics.fuelPerYear Fuel per year']], 'the tiles after adding (one twice, one unknown), moving up and removing')
+      assert.deepEqual([boxed.entries.length, boxed.entries[0].entries.map((entry) => entry.id)], [1, [id]], 'the strip moved into the container')
     },
   },
   {
@@ -374,6 +416,54 @@ const observe = async (texts, parts) => {
         return { icon: icon ? [...icon.classList].find((name) => name.startsWith('mdi-') && name !== 'mdi') || null : null, category: row ? row.querySelector('.page-palette__section').textContent.trim() : null }
       })
       await page.keyboard.press('Escape')
+      await page.close()
+    }
+
+    if (parts.includes('tiles')) {
+      const page = await open('/finances')
+      const live = () => document.querySelectorAll('[data-custom-grid] [data-strip-tile]').length > 0 && !document.querySelector('[data-custom-grid] [data-strip-state="loading"]')
+
+      seen.tileOwn = {}
+
+      for (const [key, [hook, route]] of Object.entries(TILE_SOURCES)) {
+        await go(page, route)
+        seen.tileOwn[key] = await page.evaluate((one) => { const element = document.querySelector(`.v-main [data-tile="${one}"]`); return element ? element.textContent.trim() : null }, hook)
+      }
+
+      await plant(page)
+      await go(page, TILES)
+      await page.waitForFunction(live, null, { timeout: LIMIT }).catch(() => {})
+      seen.strips = await page.evaluate(() => [...document.querySelectorAll('[data-custom-grid] [data-strip-tile]')].map((tile) => {
+        const value = tile.querySelector('[data-tile]')
+        const link = tile.querySelector('[data-tile-link]')
+        const box = tile.closest('[data-custom-container]')
+
+        return { key: tile.dataset.stripTile, strip: tile.closest('[data-custom-strip]').dataset.customStrip, container: box ? box.dataset.customContainer : null, state: tile.dataset.stripState || null, label: tile.querySelector('.caption').textContent.trim(), value: value ? value.textContent.trim() : null, href: link ? decodeURIComponent(link.getAttribute('href')) : null }
+      }))
+      // The editor: the first strip's tiles opened, one moved left, one removed and one picked; then a new strip moved into the container.
+      const stored = () => page.evaluate(() => (window.$app.$store.getters.config.get('customPages').pages.find((one) => one.id === 'smoke-tiles') || null))
+
+      seen.stripClicks = [await press(page, '[data-custom-edit]'), await press(page, '[data-custom-strip-row="strip-top"] [data-custom-strip-open]'), await press(page, '[data-custom-tile-row="logistics.fuelPerYear"] [data-custom-tile-up]'), await press(page, '[data-custom-tile-row="shipyards.free-slipways"] [data-custom-tile-remove]')]
+      if (await page.locator('input[data-custom-add-tile]').count()) {
+        await page.click('input[data-custom-add-tile]')
+        await page.keyboard.type('Survey capacity')
+        await page.waitForSelector('.v-autocomplete__content .v-list-item', { timeout: 10000 }).catch(() => {})
+        await page.click('.v-autocomplete__content .v-list-item').catch(() => {})
+        await quiet(page)
+      }
+      const pickShown = () => page.evaluate(() => { const input = document.querySelector('input[data-custom-add-tile]'); return input ? input.value : null })
+
+      seen.tilePickLeft = await pickShown()
+      seen.stripEdited = await stored()
+      // The picked tile taken off again is offered again: a picker that kept its pick would show it as chosen.
+      seen.stripClicks.push(await press(page, '[data-custom-tile-row="survey-progress.capacity"] [data-custom-tile-remove]'))
+      seen.tilePickAfter = await pickShown()
+      seen.stripClicks.push(await press(page, '[data-custom-add-strip]'))
+
+      const made = (await stored()).entries.map((entry) => entry.id).filter((id) => id && id.startsWith('tiles-'))[0] || 'missing'
+
+      seen.stripClicks.push(await press(page, `[data-custom-strip-row="${made}"] [data-custom-row-into]`), await press(page, '[data-custom-into="box-tiles"]'))
+      seen.stripMoved = { made, page: await stored() }
       await page.close()
     }
 
@@ -648,6 +738,50 @@ const PAGE = [
     },
   },
   {
+    id: 'strip-figures',
+    part: 'tiles',
+    name: 'strip-figures: each picked tile shows the value its own page shows, and links to the page under its view',
+    run: async (_modules, seen) => {
+      const tile = (key) => seen.strips.find((one) => one.key === key) || {}
+      const keys = Object.keys(TILE_SOURCES)
+
+      assert.deepEqual(keys.map((key) => seen.tileOwn[key] !== null), keys.map(() => true), `the values read on the pages (${JSON.stringify(seen.tileOwn)})`)
+      assert.deepEqual(keys.map((key) => [tile(key).state, tile(key).value]), keys.map((key) => [null, seen.tileOwn[key]]), 'the tiles of the strips against their pages')
+      assert.deepEqual(keys.map((key) => tile(key).href), keys.map((key) => `#${TILE_SOURCES[key][1]}`), 'the links of the tiles')
+    },
+  },
+  {
+    id: 'strip-removed',
+    part: 'tiles',
+    name: 'strip-removed: a tile whose hook no longer exists shows its stored title as removed',
+    run: async (_modules, seen) => {
+      const tile = seen.strips.find((one) => one.key === 'production.retired-tile') || {}
+
+      assert.deepEqual([tile.state, tile.label, tile.href], ['removed', 'A tile since removed', null], 'the removed tile')
+    },
+  },
+  {
+    id: 'strip-container',
+    part: 'tiles',
+    name: 'strip-container: a strip in a container draws its tiles there',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.strips.map((one) => `${one.key} ${one.strip} ${one.container}`), ['production.jobs strip-top null', 'logistics.fuelPerYear strip-top null', 'shipyards.free-slipways strip-top null', 'colony-outlook.population strip-inner box-tiles', 'production.retired-tile strip-inner box-tiles'], 'each tile drawn, its strip and its container')
+    },
+  },
+  {
+    id: 'strip-edit',
+    part: 'tiles',
+    name: 'strip-edit: a tile moved, removed and picked, and a strip added and moved into a container, are stored; the picker is empty again',
+    run: async (_modules, seen) => {
+      const top = (seen.stripEdited.entries.find((entry) => entry.id === 'strip-top') || { tiles: [] }).tiles.map((tile) => tile.key)
+      const box = seen.stripMoved.page.entries.find((entry) => entry.id === 'box-tiles') || { entries: [] }
+
+      assert.deepEqual(seen.stripClicks, [true, true, true, true, true, true, true, true], 'the controls pressed')
+      assert.deepEqual([top, seen.tilePickLeft, seen.tilePickAfter], [['logistics.fuelPerYear', 'production.jobs', 'survey-progress.capacity'], '', ''], 'the first strip\'s tiles, and the picker after the pick and after the picked tile is taken off again')
+      assert.deepEqual(box.entries.map((entry) => entry.id), ['strip-inner', seen.stripMoved.made], 'the container after the new strip moved in')
+    },
+  },
+  {
     id: 'container-edit',
     part: 'create',
     name: 'container-edit: a container added, a section moved into it and out of it, and the container removed keeping its sections, are each stored',
@@ -777,6 +911,16 @@ const MUTANTS = [
   { name: 'a custom category draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_CATEGORY_ICON, custom: true', to: 'icon: DEFAULT_CATEGORY_ICON, custom: true', fails: ['categories', 'category-rail'] },
   { name: 'a custom page draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_PAGE_ICON,', to: 'icon: DEFAULT_PAGE_ICON,', fails: ['categories', 'category-rail'] },
   { name: 'a page no section needs is mounted', target: 'custom', from: 'liveMounts () { return this.mounts.filter((mount) => !this.unsupported(mount.route)) },', to: "liveMounts () { return [...this.mounts, { id: 'hauling?{}', page: 'hauling', route: '/hauling', pins: {}, views: {}, keys: [] }].filter((mount) => !this.unsupported(mount.route)) },", fails: ['reads'] },
+  { name: 'a strip tile draws its page\'s first tile', target: 'custom', from: 'const live = liveTileOf(this.tileRowsOf(host), tile.entry)', to: 'const live = (this.tileRowsOf(host)[0] || [])[0] || null', fails: ['strip-figures'] },
+  { name: 'a tile links without its view', target: 'custom', from: 'const to = { path: routeOfPage(tile.page), query: { ...tile.pins } }', to: 'const to = { path: routeOfPage(tile.page), query: {} }', fails: ['strip-figures'] },
+  { name: 'a tile is mounted without its view', target: 'sections', from: 'const tilePins = (entry) => (entry.view ? { [entry.view.field]: entry.view.value } : {})', to: 'const tilePins = () => ({})', fails: ['tile-mounts', 'strip-figures'] },
+  { name: 'each tile mounts its page apart', target: 'sections', from: 'mountOf(found.page, pinsIn(tilePins(found)), tilePins(found)).tiles.push(found.key)', to: 'mountOf(found.page, pinsIn({ ...tilePins(found), tile: found.key }), tilePins(found)).tiles.push(found.key)', fails: ['tile-mounts'] },
+  { name: 'a hosted row does not register', target: 'statTiles', from: '      this.sectionHost.registerTiles(this)\n', to: '', fails: ['strip-figures'] },
+  { name: 'a removed tile draws a blank tile', target: 'custom', from: "if (!tile.mount) return stand('removed', '—',", to: "if (!tile.mount) return { tileKey: tile.key, label: '', value: '' }\n      if (false) return stand('removed', '—',", fails: ['strip-removed'] },
+  { name: 'a strip in a container is dropped', target: 'sections', from: 'cells: entry.entries.map((child) => (child.kind === \'tiles\' ? stripCellOf(child) : sectionCellOf(child)))', to: 'cells: entry.entries.filter((child) => child.kind === undefined).map(sectionCellOf)', fails: ['strip-container'] },
+  { name: 'a picked tile is not added', target: 'custom', from: '      this.save(withTileAdded(this.customPage, this.openStripRow.id, key))\n', to: '', fails: ['strip-edit'] },
+  { name: 'the tile picker keeps its pick', target: 'custom', from: '      this.$refs.tilePick.resetPick()\n', to: '', fails: ['strip-edit'] },
+  { name: 'a tile moved up goes down', target: 'sections', from: '  tiles.splice(at + step, 0, tile)', to: '  tiles.splice(Math.min(at - step, tiles.length), 0, tile)', fails: ['strip-ops', 'strip-edit'] },
 ]
 
 const ALL = [...UNIT.map((one) => ({ ...one, kind: 'unit' })), ...PAGE.map((one) => ({ ...one, kind: 'page' }))]

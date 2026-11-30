@@ -14,6 +14,7 @@
   - wrong-format: a page file of another format or version, or larger than 1 MiB, and a bundle of another format or version, or with a sections record of another version, are refused by the field at fault.
   - bundle-categories, bundle-v1: a bundle carrying custom categories, a page in one of them and a page with a container comes back whole, merged over stored categories by id; a bundle whose custom pages record is of version 1 imports as version 2.
   - page-v2-round-trip, page-category-fallback, page-v1-import: a page with an icon, a container and a custom category, exported to its own file and imported where the category exists (by id, or by name under another id), keeps all of them; imported where it does not, it lands in the first category of the app and the import names the missing category; a hand-written file of version 1 still imports.
+  - strips-page-file, strips-bundle: a page with a tile strip of its own and one in a container, one tile of a hook no page has any longer, comes back whole from its own file and from a bundle.
   Expected values are hand-worked fixtures. Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -48,6 +49,8 @@ const CUSTOM = { version: 2, categories: [], pages: [ECONOMY, FLEET] }
 const DESK = { id: 'category-desk', name: 'Fleet desk', icon: 'mdi-rocket-launch-outline' }
 const BOXED = { id: 'page-d', name: 'Desk board', category: 'category-desk', icon: 'mdi-fuel', layout: 'flex', entries: [{ key: 'commanders.roster', width: '2/3', startsFolded: false, title: 'Roster' }, { kind: 'container', id: 'box-side', width: '1/3', layout: 'row', entries: [{ key: 'logistics.fuel-balance', width: '1/2', startsFolded: true, title: 'Fuel balance per year' }, { key: 'lagrange.stabilisation-ships', width: '1/2', startsFolded: false, title: 'Stabilisation ships' }] }] }
 const WITH_DESK = { version: 2, categories: [DESK], pages: [ECONOMY, BOXED] }
+// A page with a tile strip of its own and one in a container beside a section, a tile of a hook no page has any longer among them, written out by hand.
+const STRIPPED = { id: 'page-e', name: 'Tile board', category: 'economy', icon: null, layout: 'flex', entries: [{ kind: 'tiles', id: 'strip-a', width: '2/3', tiles: [{ key: 'production.jobs', title: 'Jobs' }, { key: 'shipyards.free-slipways', title: 'Free slipways' }] }, { kind: 'container', id: 'box-a', width: '1/3', layout: 'column', entries: [{ kind: 'tiles', id: 'strip-b', width: 'full', tiles: [{ key: 'colony-outlook.population', title: 'Population' }, { key: 'production.retired-tile', title: 'A tile since removed' }] }, { key: 'logistics.fuel-balance', width: 'full', startsFolded: false, title: 'Fuel balance per year' }] }] }
 const SOURCE_STORE = { sectionChoices: CHOICES, customPages: CUSTOM, spyNPR: true }
 
 // Settings that already hold other choices and custom pages: Finances as the file has it, Mineral Breakdown with a hidden section, Fleet watch under its old name and a page the file lacks.
@@ -283,6 +286,28 @@ const CHECKS = [
       assert.deepEqual(parsed.page, { name: 'Old board', category: 'logistics', icon: null, layout: 'masonry', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] }, 'the page as read')
     },
   },
+  {
+    id: 'strips-page-file',
+    name: 'strips-page-file: a page with tile strips, on the page and in a container, comes back whole from its own file',
+    run: ({ sections }) => {
+      const parsed = sections.parseCustomPageFile(pageFileText(sections, STRIPPED))
+      const record = { version: 2, categories: [], pages: [] }
+      const page = sections.withCustomPage(record, sections.importedCustomPage(record, parsed.page, NOW.getTime())).pages[0]
+
+      assert.deepEqual(parsed.dropped, [], 'nothing is left out')
+      assert.deepEqual({ ...page, id: null }, { ...STRIPPED, id: null }, 'the page as imported')
+    },
+  },
+  {
+    id: 'strips-bundle',
+    name: 'strips-bundle: a page with tile strips travels in a bundle and comes back whole',
+    run: (modules) => {
+      const record = { version: 2, categories: [], pages: [STRIPPED] }
+      const { store } = transfer(modules, { customPages: record }, ['sections'], {}, ['sections'])
+
+      assert.deepEqual(store.customPages, record, 'imported into empty settings')
+    },
+  },
 ]
 
 const MUTANTS = [
@@ -308,6 +333,8 @@ const MUTANTS = [
   { name: 'a custom category is not found by name', target: 'sections', from: ' || record.categories.find((one) => one.name.toLowerCase() === name) || null', to: ' || null', fails: ['page-v2-round-trip'] },
   { name: 'a missing category goes unnamed', target: 'sections', from: 'export const missingCategoryOf = (record, page) => (CATEGORIES.includes(page.category) || categoryFoundFor(record, page) ? null :', to: 'export const missingCategoryOf = (record, page) => (true ? null :', fails: ['page-category-fallback'] },
   { name: 'a container is dropped from a page file', target: 'sections', from: '  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)', to: '  const hosted = (entry) => entry.kind === undefined && isHostable(entry.key)', fails: ['page-v2-round-trip'] },
+  { name: 'a strip is dropped from a page file', target: 'sections', from: '  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)', to: "  const hosted = (entry) => entry.kind !== 'tiles' && (entry.kind !== undefined || isHostable(entry.key))", fails: ['strips-page-file'] },
+  { name: 'a strip\'s tiles lose their titles', target: 'sections', from: '.map((tile) => ({ key: tile.key, title: typeof tile.title === \'string\' && tile.title ? tile.title : tile.key }))', to: '.map((tile) => ({ key: tile.key, title: tile.key }))', fails: ['strips-bundle'] },
 ]
 
 const run = async (texts, ids) => {

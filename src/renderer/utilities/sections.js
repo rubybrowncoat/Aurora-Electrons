@@ -9,6 +9,7 @@
 import { fileSlug } from './file-slug'
 import { isIcon } from './icons'
 import { PAGES, SECTIONS } from './navigation'
+import { TILE_REGISTRY, tileOf } from './tile-registry'
 
 export const STORE_KEY = 'sectionChoices'
 export const VERSION = 1
@@ -645,31 +646,90 @@ export const entryViews = (entry) => {
 
 const mountIdOf = (name, pins) => `${name}?${JSON.stringify(pins)}`
 
-// The source pages a custom page mounts: one per distinct page and pins, in the order of their first section, a container's sections in their place. `{ id, page, route, pins, views, keys }`.
+// The pins a strip's tile mounts its page with: the view its row is drawn under (utilities/tile-registry.js), and no focus.
+const tilePins = (entry) => (entry.view ? { [entry.view.field]: entry.view.value } : {})
+
+// The source pages a custom page mounts: one per distinct page and pins, in the order of their first section or tile, a container's entries in their place. `{ id, page, route, pins, views, keys, tiles }`: the keys of the sections it draws and of the tiles.
 export const mountsOf = (one) => {
   const mounts = []
-
-  sectionEntriesOf(one).filter((entry) => isHostable(entry.key)).forEach((entry) => {
-    const name = pageOfKey(entry.key)
-    const pins = entryPins(entry)
+  const mountOf = (name, pins, views) => {
     const id = mountIdOf(name, pins)
-    const found = mounts.find((mount) => mount.id === id)
+    let found = mounts.find((mount) => mount.id === id)
 
-    if (found) {
-      found.keys.push(entry.key)
-    } else {
-      mounts.push({ id, page: name, route: routeOfPage(name), pins, views: entryViews(entry), keys: [entry.key] })
+    if (!found) {
+      found = { id, page: name, route: routeOfPage(name), pins, views, keys: [], tiles: [] }
+      mounts.push(found)
+    }
+
+    return found
+  }
+
+  ;((one && one.entries) || []).flatMap((entry) => (entry.kind === 'container' ? entry.entries : [entry])).forEach((entry) => {
+    if (entry.kind === 'tiles') {
+      entry.tiles.map((tile) => tileOf(tile.key)).filter(Boolean).forEach((found) => mountOf(found.page, pinsIn(tilePins(found)), tilePins(found)).tiles.push(found.key))
+    } else if (entry.kind === undefined && isHostable(entry.key)) {
+      mountOf(pageOfKey(entry.key), entryPins(entry), entryViews(entry)).keys.push(entry.key)
     }
   })
 
   return mounts
 }
 
+// A strip's tile as its cell draws it: `{ key, title, page, entry, pins, mount }`, `entry` its registry entry and `mount` the mount that draws it, both null for a tile the registry no longer has.
+const tileCellOf = (tile) => {
+  const entry = tileOf(tile.key)
+  const pins = entry ? pinsIn(tilePins(entry)) : {}
+
+  return { key: tile.key, title: tile.title, page: pageOfKey(tile.key), entry, pins, mount: entry ? mountIdOf(entry.page, pins) : null }
+}
+
+// A strip's cell: `{ kind, id, key: 'tiles:<id>', width, tiles }`.
+const stripCellOf = (strip) => ({ kind: 'tiles', id: strip.id, key: `tiles:${strip.id}`, width: strip.width, tiles: strip.tiles.map(tileCellOf) })
+
+// Every tile a custom page can draw in a strip, page by page in registry order: `{ key, label, page, pageTitle }`.
+export const hostableTiles = () => TILE_REGISTRY.filter((entry) => SECTION_PAGES[entry.page].hostable).map((entry) => ({ key: entry.key, label: entry.label, page: entry.page, pageTitle: pageTitleOf(entry.page) }))
+
+// The page with a new empty strip last.
+export const withNewStrip = (one, now = Date.now()) => ({ ...one, entries: [...one.entries, { kind: 'tiles', id: freshId('tiles', new Set(one.entries.flatMap((entry) => (entry.kind === 'container' ? [entry.id, ...entry.entries.map(entryIdOf)] : [entryIdOf(entry)]))), now), width: 'full', tiles: [] }] })
+
+// A strip's tiles in the page.
+const stripOf = (one, id) => one.entries.flatMap((entry) => (entry.kind === 'container' ? entry.entries : [entry])).find((entry) => entry.kind === 'tiles' && entry.id === id) || null
+
+// The page with a tile added last to a strip, under its registry label; a tile the strip holds already is not added again.
+export const withTileAdded = (one, id, key) => {
+  const strip = stripOf(one, id)
+  const entry = tileOf(key)
+
+  return strip && entry && !strip.tiles.some((tile) => tile.key === key) ? withEntryChanged(one, id, { tiles: [...strip.tiles, { key, title: entry.label }] }) : one
+}
+
+// The page with a tile taken out of a strip.
+export const withoutTile = (one, id, key) => {
+  const strip = stripOf(one, id)
+
+  return strip ? withEntryChanged(one, id, { tiles: strip.tiles.filter((tile) => tile.key !== key) }) : one
+}
+
+// The page with a tile of a strip moved by `step` places.
+export const withTileMoved = (one, id, key, step) => {
+  const strip = stripOf(one, id)
+  const at = strip ? strip.tiles.findIndex((tile) => tile.key === key) : -1
+
+  if (at < 0 || at + step < 0 || at + step >= strip.tiles.length) return one
+
+  const tiles = strip.tiles.slice()
+  const [tile] = tiles.splice(at, 1)
+
+  tiles.splice(at + step, 0, tile)
+
+  return withEntryChanged(one, id, { tiles })
+}
+
 // A section's cell: its entry with the mount that draws it, or `mount: null` when its key is gone from the registry or its page can no longer be hosted.
 const sectionCellOf = (entry) => ({ ...entry, page: pageOfKey(entry.key), mount: isHostable(entry.key) ? mountIdOf(pageOfKey(entry.key), entryPins(entry)) : null })
 
-// The cells of a custom page in its order: a section's cell, or a container's, `{ kind, id, key: 'container:<id>', width, layout, cells }` with the cells of its sections. A tile strip is not drawn yet.
-export const cellsOf = (one) => ((one && one.entries) || []).filter((entry) => entry.kind !== 'tiles').map((entry) => (entry.kind === 'container' ? { kind: 'container', id: entry.id, key: `container:${entry.id}`, width: entry.width, layout: entry.layout, cells: entry.entries.filter((child) => child.kind === undefined).map(sectionCellOf) } : sectionCellOf(entry)))
+// The cells of a custom page in its order: a section's cell, a strip's (`stripCellOf`), or a container's, `{ kind, id, key: 'container:<id>', width, layout, cells }` with the cells of its sections and strips.
+export const cellsOf = (one) => ((one && one.entries) || []).map((entry) => (entry.kind === 'container' ? { kind: 'container', id: entry.id, key: `container:${entry.id}`, width: entry.width, layout: entry.layout, cells: entry.entries.map((child) => (child.kind === 'tiles' ? stripCellOf(child) : sectionCellOf(child))) } : entry.kind === 'tiles' ? stripCellOf(entry) : sectionCellOf(entry)))
 
 // The routes of the pages a custom page draws from, in order.
 export const customRoutes = (one) => [...new Set(mountsOf(one).map((mount) => mount.route))]
