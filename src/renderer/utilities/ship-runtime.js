@@ -192,10 +192,10 @@ const clockModeOf = (ship, hangared, yardTask, context) => {
   const supply = flag(ship.SupplyShip)
   const carrierCommercial = flag(ship.CarrierCommercialHangar)
 
-  if (context.noOverhauls === null || context.npr === null) {
+  if (context.noOverhauls === true) {
+    return { mode: 'reset', reason: 'the game has overhauls switched off: each production cycle sets every ship\'s last overhaul to now and its state to operational, and the maintenance pass that ages ships, draws upkeep and tests for failures does not run' }
+  } else if (context.noOverhauls === null || context.npr === null) {
     return { mode: 'unknown', reason: context.noOverhauls === null ? 'whether overhauls are switched off in this game is not in the save' : 'whether the race is played is not in the save' }
-  } else if (context.noOverhauls === true) {
-    return { mode: 'unknown', reason: 'the game has overhauls switched off, which the maintenance rules do not state for ships' }
   } else if (yardTask === null) {
     return { mode: 'unknown', reason: 'whether the ship is in a shipyard task that is not paused is not in the save, and the game takes such a ship out of maintenance before any other case' }
   } else if (yardTask === 'active') {
@@ -269,7 +269,7 @@ const supportOf = (ship, context) => {
     conditions.push({ code: 'tow-maintenance', text: 'how a ship under tow is maintained is not checked' })
   }
 
-  return { case: supportCase, text: CASE_TEXT[supportCase], reason, hangared, towed, mothershipId: idOf(ship.MothershipID), carrierCommercialHangar: hangared === true ? flag(ship.CarrierCommercialHangar) : null, carrierFleetId: hangared === true ? idOf(ship.CarrierFleetID) : null, tractorParentShipId: idOf(ship.TractorParentShipID), tractorTargetShipId: idOf(ship.TractorTargetShipID), yardTask, clock: supportCase === 'towed' ? { mode: 'unknown', reason: 'how a ship under tow is maintained is not checked' } : clockModeOf(ship, hangared === true, yardTask, context), conditions }
+  return { case: supportCase, text: CASE_TEXT[supportCase], reason, hangared, towed, mothershipId: idOf(ship.MothershipID), carrierCommercialHangar: hangared === true ? flag(ship.CarrierCommercialHangar) : null, carrierFleetId: hangared === true ? idOf(ship.CarrierFleetID) : null, tractorParentShipId: idOf(ship.TractorParentShipID), tractorTargetShipId: idOf(ship.TractorTargetShipID), yardTask, clock: supportCase === 'towed' && context.noOverhauls !== true ? { mode: 'unknown', reason: 'how a ship under tow is maintained is not checked' } : clockModeOf(ship, hangared === true, yardTask, context), conditions }
 }
 
 // ---- The ship's figures --------------------------------------------------------------------------------------------------

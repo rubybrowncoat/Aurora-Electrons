@@ -423,6 +423,8 @@ const plan = async (raw) => {
   const ordinary = ['Size = 2', 'Cost = 4000', 'SupplyShip = 0', 'MinimumSupplies = 0', 'MaintModules = 0', 'MaintPriority = 5']
   const statements = [
     `update FCT_Race set EconomicProdModifier = 1 where RaceID = ${IDS.RaceID}`,
+    // The fixture's game has overhauls switched off, under which the game draws no upkeep at all: the draws worked out here are those of a game that runs the maintenance pass.
+    `update FCT_Game set NoOverhauls = 0 where GameID = ${IDS.GameID}`,
     ...cloneClass(bonk, classes.W, 'Planted ordinary', [...ordinary, 'Commercial = 0', 'CommercialHangar = 1'], true),
     ...cloneClass(bonk, classes.K, 'Planted carrier', [...ordinary, 'Commercial = 0', 'CommercialHangar = 0'], true),
     ...cloneClass(bonk, classes.C, 'Planted commercial', [...ordinary, 'Commercial = 1', 'CommercialHangar = 1'], true),

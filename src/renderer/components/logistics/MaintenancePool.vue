@@ -76,7 +76,8 @@
 
       <div class="pool-block" data-pool-section="ships">
         <div class="pool-title">Ships maintained here</div>
-        <div v-if="!sim.available" class="caption warning--text" data-pool-line="unavailable">Not worked out: the save lacks {{ sim.missing.join('; ') }}.</div>
+        <div v-if="location.noOverhauls" class="caption" data-pool-line="no-overhauls">Overhauls are switched off in this game, so the ships here draw no upkeep; damage repairs still draw MSP.</div>
+        <div v-else-if="!sim.available" class="caption warning--text" data-pool-line="unavailable">Not worked out: the save lacks {{ sim.missing.join('; ') }}.</div>
         <div v-else class="pool-lines caption">
           <div data-pool-line="mix">{{ mix.ordinary.ships }} in {{ words.states.ordinary.toLowerCase() }} ({{ msp(mix.ordinary.annual) }} MSP a year), {{ mix.overhaul.ships }} in {{ words.states.overhaul.toLowerCase() }} ({{ msp(mix.overhaul.annual) }} MSP a year)</div>
           <div data-pool-line="drawn">Drawn in {{ period }}: colonies <span class="text-no-wrap" data-pool-value="drawnColonies">{{ msp(sim.totals.fromColonies) }}</span>, supply ships <span class="text-no-wrap" data-pool-value="drawnSupply">{{ msp(sim.totals.fromSupply) }}</span>, the ships' own stock <span class="text-no-wrap" data-pool-value="drawnOwn">{{ msp(sim.totals.fromOwn) }}</span>; <span class="text-no-wrap" data-pool-value="short">{{ sim.totals.short }}</span> of <span data-pool-value="shipCount">{{ sim.ships.length }}</span> ships fall short of their request</div>
@@ -160,7 +161,7 @@ export default {
     },
 
     sim() {
-      return this.location.pool ? simulatePool(this.location.pool, { days: this.days, coverage: this.location.rate }) : null
+      return this.location.pool && !this.location.noOverhauls ? simulatePool(this.location.pool, { days: this.days, coverage: this.location.rate }) : null
     },
 
     simShips() {

@@ -260,7 +260,7 @@ const STOCK_RULE = 'logistics.maintenanceStock'
 const FLEET_RULE = 'logistics.maintainedFleet'
 
 // Maintenance locations as the game groups them (`maintenanceClusters`, maintenance-pools.js): the pools of colonies with maintenance facilities and ships with undamaged maintenance modules, with the ships they maintain and the supply ships they draw on, and the places with no maintenance at all (colonies without facilities, ships with no pool). Ships use MSP where their pool is: its colonies by stock, then its supply ships, then their own. Commercial classes and craft in military hangars need none. Over capacity, every ship there is maintained at the coverage (capacity x the economic modifier / tons) and uses that share of its MSP. `ships`: the rows of `loadMaintenanceShips`; `modifierOf(PopulationID)`: the colony's overall production modifier, null where it is not in the save. A colony with no production figure stays out of the location's production, potential and blocked sums and is counted in `uncounted`; a location whose colonies all lack one has null for them (and for `net`) and unavailable `productionResult`, `potentialResult` and `netResult`. A ship whose class, cost, size or stock the save does not describe (`shipFigures`) leaves its figure out and is counted unknown. The tonnage, upkeep and capacity are whole figures or null: `capacity`, `tons`, `ships`, `required`, `rate`, `upkeep`, `net` and `runway` are null while an input is missing, each with a result (`capacityResult`, `tonsResult`, `upkeepResult`, `netResult`, `runwayResult`) that names it; `stock` and `supply` (the whole stock of the supply ships, which the maintenance step draws) are the sum of the rows that have a figure (null when none does) with `stockUnknown` and `supplyUnknown` counting the rest and a result saying so, and `supplyAbove` is the part of it above the class minimums. A colony that supports several pools is in each of them, so the rows' stock and production are summed over distinct colonies by the caller.
-export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceCapacity, economicModifier }) => {
+export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceCapacity, economicModifier, noOverhauls = false }) => {
   const { clusters, places } = maintenanceClusters({ colonies, ships, capacityOf: facilityCapacity, racialCapacity: maintenanceCapacity })
   const groups = [
     ...clusters.map((cluster) => ({ key: cluster.key, pool: cluster, colonies: cluster.colonies, located: cluster.located, ships: cluster.ships, sources: cluster.sources })),
@@ -285,7 +285,7 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const rate = tons === null ? null : tons > 0 ? (capacity === null || !modifierKnown ? null : Math.min(1, Math.max(0, capacity * economicModifier / tons))) : 1
     const rateGaps = tons === null ? [tonsTotal.gap] : tons > 0 && capacity === null ? capacityGaps : tons > 0 && !modifierKnown ? ['the race\'s economic modifier'] : []
     const upkeepGaps = [...(requiredTotal.gap ? [requiredTotal.gap] : []), ...rateGaps]
-    const upkeepResult = required === 0 ? ofRule({ rule: LOCATION_RULE, value: 0, inputs: { present: ['the ships there need no maintenance supplies'] } }) : upkeepGaps.length ? unavailable({ rule: LOCATION_RULE, missing: upkeepGaps }) : ofRule({ rule: LOCATION_RULE, value: required * rate, inputs: { present: ['the maintenance cost of the ships', 'the tonnage and the capacity there'] } })
+    const upkeepResult = noOverhauls === true ? ofRule({ rule: LOCATION_RULE, value: 0, inputs: { present: ['the game\'s No Overhauls option: the maintenance pass that draws upkeep does not run'] } }) : required === 0 ? ofRule({ rule: LOCATION_RULE, value: 0, inputs: { present: ['the ships there need no maintenance supplies'] } }) : upkeepGaps.length ? unavailable({ rule: LOCATION_RULE, missing: upkeepGaps }) : ofRule({ rule: LOCATION_RULE, value: required * rate, inputs: { present: ['the maintenance cost of the ships', 'the tonnage and the capacity there'] } })
     const upkeep = valueOrNull(upkeepResult)
     const outputs = location.colonies.map((colony) => mspOutput(colony, modifierOf(colony.PopulationID)))
     const potentials = location.colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID)))
@@ -308,6 +308,7 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
 
     return {
       ...location,
+      noOverhauls: noOverhauls === true,
       surfaceCapacity,
       capacity,
       economicModifier: modifierKnown ? economicModifier : null,

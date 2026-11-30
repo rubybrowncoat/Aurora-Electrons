@@ -227,6 +227,7 @@
               <v-switch v-model="showIdleLocations" v-guide-anchor="'logistics.maintenance.idle'" label="Show colonies without ships" dense hide-details class="mt-0" />
             </div>
             <section-guide topic="logistics.maintenance" />
+            <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
             <v-data-table v-guide-anchor="'logistics.maintenance.table'" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
@@ -267,7 +268,7 @@
                 <span v-else class="text--secondary">—</span>
               </template>
               <template #[`item.upkeep`]="{ item }">
-                <help-tooltip v-if="item.unmaintained" prose="No maintenance facilities or modules here: the ships' maintenance clocks are running" dedicated><template #activator="{ on, attrs }"><span class="error--text text-no-wrap" data-location-unmaintained v-bind="attrs" v-on="on">{{ locationWords.unmaintained }}</span></template></help-tooltip>
+                <help-tooltip v-if="item.unmaintained && !item.noOverhauls" prose="No maintenance facilities or modules here: the ships' maintenance clocks are running" dedicated><template #activator="{ on, attrs }"><span class="error--text text-no-wrap" data-location-unmaintained v-bind="attrs" v-on="on">{{ locationWords.unmaintained }}</span></template></help-tooltip>
                 <span v-else-if="item.upkeep === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.upkeepResult" /></span>
                 <span v-else-if="item.upkeep > 0" class="text-no-wrap">{{ count(item.upkeep) }}<span v-if="item.rate !== null && item.rate < 1" class="caption warning--text"> at {{ percent(item.rate) }}</span></span>
                 <span v-else class="text--secondary">—</span>
@@ -357,6 +358,7 @@ import { populationName, systemBodyName } from '../utilities/aurora'
 import { linkTo, place as placeKey } from '../utilities/deep-links'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
+import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
 import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, gateHarvesterRows, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
@@ -374,6 +376,7 @@ import { capacitySum, capacityTerms } from '../utilities/mining-data'
 const INPUT_LABELS = {
   colonies: 'the colonies',
   maintenanceShips: 'the ships and their maintenance',
+  noOverhauls: 'the game\'s No Overhauls option',
   harvesters: 'harvesters',
   burn: 'fuel burn by class',
   shipFuel: 'fuel on ships',
@@ -693,7 +696,7 @@ export default {
       const economicModifier = this.colonies.length ? this.colonies[0].EconomicProdModifier : 1
       const maintenanceCapacity = this.colonies.length ? this.colonies[0].MaintenanceCapacity : 0
 
-      return maintenanceLocations({ colonies: this.colonies, ships: this.maintenanceShips, modifierOf: this.modifierOf, maintenanceCapacity, economicModifier }).map((location) => {
+      return maintenanceLocations({ colonies: this.colonies, ships: this.maintenanceShips, modifierOf: this.modifierOf, maintenanceCapacity, economicModifier, noOverhauls: this.noOverhauls }).map((location) => {
         const pool = location.pool
         // A pool is named and placed from its anchor: the anchor colony, or for a module ship the most populous colony in the anchor's system. Sources of other systems within the grouping distance are sources and nothing more.
         const here = pool ? location.located.filter((colony) => colony.SystemID === pool.SystemID) : location.located
@@ -1024,6 +1027,17 @@ export default {
         return await loadMspPopulation(this.database, { GameID: this.GameID, RaceID: this.RaceID, colonies: facilities })
       }),
       default: [],
+    },
+    // The game's No Overhauls option (utilities/game-options.js): true, false, or null where the save does not hold it.
+    noOverhauls: {
+      get: tracked('noOverhauls', async function () {
+        if (!this.database || !this.GameID) {
+          return null
+        }
+
+        return await loadGameOption(this.database, { GameID: this.GameID }, NO_OVERHAULS)
+      }),
+      default: null,
     },
     // Every ship of the race with what its maintenance step reads (utilities/maintenance-pools.js): the fleet's place and assigned colony, the class's size, cost and designations, the ship's state and own stock, and the undamaged maintenance modules and cargo shuttle bays.
     maintenanceShips: {
