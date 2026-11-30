@@ -651,7 +651,7 @@ export default {
         ...row,
         stanceText: contactStatus(row.stance).label,
         presenceSort: row.presence.value,
-        presenceText: `${row.presence.atLeast ? 'At least ' : ''}${this.count(row.presence.value)} t`,
+        presenceText: `${this.count(row.presence.value)} t`,
       }))
     },
 

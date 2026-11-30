@@ -7,7 +7,7 @@
   - coverage: every charted jump point of the race has the count of its own salvos of a speed-0 design in its system within 1,000 km on each axis, and a salvo 999 km off on both axes covers a planted point while one 1,000 km off does not;
   - risk-list: the buoys listed are those of the race in a system the race's own survey names as controlled by another race, each under the race's own name for it with the race's own stance toward it; a buoy in the race's own systems, in a system nobody controls or of a moving design is not listed;
   - risk-stance: each status of the race toward the controlling race is the stance of its buoys, unknown where the record is lacking, and nothing the controlling race holds of the race (its own view, fixed flag, valuation) changes a row or is read;
-  - risk-weight: the salvos' presence is the sum of size times missiles times 2.5 raised to 1,000, a least figure where a missile count is not saved;
+  - risk-weight: the salvos' presence is the sum of size times missiles times 2.5 raised to 1,000, the missiles being the rows the game saves for each salvo;
   - aether-coverage: each known system is covered, uncovered or without a colony as the stations of the race's colonies say, and the station's cost is its installation row;
   - aether-techs: the two techs are researched, partial with the points put in, or none, from the race's saved research.
 
@@ -93,7 +93,7 @@ from FCT_JumpPoint p inner join FCT_RaceJumpPointSurvey s on s.GameID = p.GameID
 where p.GameID = ${G} and s.Charted = 1 and p.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${G} and RaceID = ${R})`)
 
 // The buoys the race has in systems another race controls, under the race's own name for that race and with the race's own recorded stance toward it; nothing of the controlling race's own view is read.
-const riskOracle = (raw) => all(raw, `select m.MissileSalvoID as id, m.SystemID as system, c.ControlRaceID as controller, own.AlienRaceName as controlName, own.ContactStatus as stance, m.MissileNum as missiles, t.Size as size
+const riskOracle = (raw) => all(raw, `select m.MissileSalvoID as id, m.SystemID as system, c.ControlRaceID as controller, own.AlienRaceName as controlName, own.ContactStatus as stance, t.Size as size
 from FCT_MissileSalvo m
 inner join FCT_MissileType t on t.GameID = m.GameID and t.MissileID = m.MissileID and t.Speed = 0
 inner join FCT_RaceSysSurvey c on c.GameID = m.GameID and c.RaceID = m.RaceID and c.SystemID = m.SystemID and c.ControlRaceID > 0 and c.ControlRaceID <> m.RaceID
@@ -228,26 +228,33 @@ check('risk-stance', async (modules) => {
 
 check('risk-weight', async (modules) => {
   const real = await open(SAVE)
-  const sized = await planted([...setting({ status: 1 }), 'update FCT_MissileType set Size = 500 where Speed = 0', 'update FCT_MissileSalvo set MissileNum = 4 where RaceID = ' + R + ' and SystemID = 27762', 'update FCT_MissileSalvo set MissileNum = 1 where RaceID = ' + R + ' and SystemID = 27954'])
+  const sized = await planted([...setting({ status: 1 }), 'update FCT_MissileType set Size = 500 where Speed = 0', `insert into FCT_Missile (GameID, SalvoID, MissileNumber, RemainingDecoys) select s.GameID, s.MissileSalvoID, n.n, 0 from FCT_MissileSalvo s cross join (select 2 as n union select 3 union select 4) n where s.GameID = ${G} and s.RaceID = ${R} and s.SystemID = 27762`])
 
   try {
     const bare = await moduleRows(modules, real)
     const full = await moduleRows(modules, sized)
-    const presenceIn = async (raw, system) => (await all(raw, `select max(1000, sum(t.Size * m.MissileNum * 2.5)) as presence, count(m.MissileNum) = count(*) as counted from FCT_MissileSalvo m inner join FCT_MissileType t on t.MissileID = m.MissileID and t.GameID = m.GameID where m.GameID = ${G} and m.RaceID = ${R} and t.Speed = 0 and m.SystemID = ${system}`))[0]
+    const presenceIn = async (raw, system) => (await all(raw, `select max(1000, sum(t.Size * (select count(*) from FCT_Missile k where k.GameID = m.GameID and k.SalvoID = m.MissileSalvoID) * 2.5)) as presence from FCT_MissileSalvo m inner join FCT_MissileType t on t.MissileID = m.MissileID and t.GameID = m.GameID where m.GameID = ${G} and m.RaceID = ${R} and t.Speed = 0 and m.SystemID = ${system}`))[0]
     const wrong = []
 
     for (const system of [27762, 27954]) {
       const truth = await presenceIn(sized, system)
       const rows = full.filter((row) => row.SystemID === system)
 
-      if (!rows.length || rows.some((row) => row.presence.value !== truth.presence || row.presence.atLeast !== !truth.counted)) {
+      if (!rows.length || rows.some((row) => row.presence.value !== truth.presence)) {
         wrong.push([system, rows.map((row) => row.presence), truth])
       }
     }
 
     assert.deepEqual(wrong, [], 'the presence is the size times missiles times 2.5 summed in the system and raised to 1,000')
-    assert.ok(bare.length > 0 && bare.every((row) => row.presence.value === 1000 && row.presence.atLeast === true), 'a salvo with no saved missile count leaves a least figure at the floor')
-    assert.equal(full.find((row) => row.SystemID === 27762).presence.value, 10000, 'two salvos of four missiles of size 500 weigh 10,000 t, over the floor')
+    const bareTruth = new Map()
+
+    for (const system of new Set(bare.map((row) => row.SystemID))) {
+      bareTruth.set(system, (await presenceIn(real, system)).presence)
+    }
+
+    assert.ok(bare.length > 0 && bare.every((row) => row.presence.value === bareTruth.get(row.SystemID)), 'the unplanted save weighs each system by the missile rows the game saved for its salvos, as SQL counts them')
+    assert.equal(full.find((row) => row.SystemID === 27762).presence.value, 10000, 'two salvos of four saved missiles of size 500 weigh 10,000 t, over the floor')
+    assert.equal(full.find((row) => row.SystemID === 27954).presence.value, 1250, 'and one salvo of one saved missile 1,250 t, where a count read from the salvo row would be unknown')
   } finally {
     real.close()
   }
@@ -339,7 +346,8 @@ const FAULTS = [
   ['a stance is the other way round', 'buoy-risk', 'stance: record && isNumber', 'stance: !record && isNumber', ['risk-stance', 'risk-list']],
   ['the race\'s own systems are listed', 'buoy-risk', 'and FCT_RaceSysSurvey.ControlRaceID <> ${RaceID}`)', '`)', ['risk-list']],
   ['the presence has no floor', 'buoy-risk', 'value: Math.max(sum, PRESENCE_FLOOR)', 'value: sum', ['risk-weight']],
-  ['the presence ignores the missile count', 'buoy-risk', 'salvo.TypeSize * salvo.MissileNum * PRESENCE_PER_SIZE', 'salvo.TypeSize * PRESENCE_PER_SIZE', ['risk-weight']],
+  ['the presence ignores the missile count', 'buoy-risk', 'salvo.TypeSize * salvo.MissileCount * PRESENCE_PER_SIZE', 'salvo.TypeSize * PRESENCE_PER_SIZE', ['risk-weight']],
+  ['the missiles are read from the salvo row, which the game never writes', 'buoy-risk', '(select count(*) from FCT_Missile where FCT_Missile.SalvoID = FCT_MissileSalvo.MissileSalvoID and FCT_Missile.GameID = FCT_MissileSalvo.GameID) as MissileCount', 'FCT_MissileSalvo.MissileNum as MissileCount', ['risk-weight']],
   ['a station covers by its installation count only', 'aether-monitoring', 'kept.monitoring += colony.Monitoring || 0', 'kept.monitoring += 1', ['aether-coverage']],
   ['a colony with no station is covered', 'aether-monitoring', 'held.monitoring >= 1 ? COVERAGE.COVERED : held.colonies > 0 ? COVERAGE.UNCOVERED', 'held.colonies > 0 ? COVERAGE.COVERED : held.colonies > 0 ? COVERAGE.UNCOVERED', ['aether-coverage']],
   ['the gates of an uncovered system are shown', 'aether-monitoring', 'gates: coverage === COVERAGE.COVERED ? gates.get(system.SystemID) || 0 : null', 'gates: gates.get(system.SystemID) || 0', ['aether-coverage']],
