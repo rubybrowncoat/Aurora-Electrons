@@ -6,6 +6,7 @@
   - record, mounts (the module, against hand-worked records): a stored record is made whole (a page without an id or a name, a repeated id or key, a width or layout that does not exist), a removed key is kept for its placeholder; each distinct source page and focus is mounted once, the view a section is drawn under wins over the entry's focus, and a removed key or a page that cannot be hosted mounts nothing.
   - create (Finances, through the Sections drawer as a player adds a section): the add button makes a new custom page holding the section, opens it, and lists it under its category.
   - same-figures, shared-mount, removed (the fixture custom pages of scripts/lib/custom-page-fixture.js over a copy of the fixture save, scripts/lib/page-server.js): each hosted section shows the same text as on its own page, Finances is mounted once for its three sections, and a key that no longer exists shows its stored title as removed.
+  - source-lines: the line naming each section's page shows only while the page is edited, linking to the page with the entry's focus.
   - route-filing, deep-link-isolation, pinned-view: the hosted pages' reads are filed under their own routes and none under /custom, the custom page's route keeps its page id while Colony Outlook and Mineral Breakdown (pages with a focus in their route) are hosted, and the pinned maintenance view of Fuel & Maintenance is shown without changing the page's stored view.
   - widths, layout, narrow: at 1920 px a cell takes its width's share of the row and the columns page packs its halves into two columns; at 1000 px every cell takes the whole row.
   - edit (the editor of the custom page, controls checked for their enabled state before a click): moving the first section down and setting a width are stored.
@@ -200,6 +201,10 @@ const observe = async (texts, parts) => {
 
       await page.waitForTimeout(2000)
       seen.rowsLater = await page.evaluate(() => window.$app.$route.fullPath)
+      // The source lines: none while the page is viewed, one per drawn section while it is edited.
+      seen.sourcesViewed = await page.evaluate(() => [...document.querySelectorAll('[data-custom-grid] [data-custom-source]')].map((link) => ({ page: link.dataset.customSource, href: decodeURIComponent(link.getAttribute('href') || '') })))
+      seen.editOpened = await press(page, '[data-custom-edit]')
+      seen.sourcesEdited = await page.evaluate(() => [...document.querySelectorAll('[data-custom-grid] [data-custom-source]')].map((link) => ({ page: link.dataset.customSource, href: decodeURIComponent(link.getAttribute('href') || '') })))
       await go(page, COLUMNS)
       seen.columns = await page.evaluate(CUSTOM_STATE)
       seen.hostedText['minerals.by-mineral'] = squash(await page.evaluate(SECTION_TEXT, 'minerals.by-mineral'))
@@ -326,6 +331,15 @@ const PAGE = [
     },
   },
   {
+    id: 'source-lines',
+    part: 'hosted',
+    name: 'source-lines: the line naming each section\'s page is drawn only while the page is edited, and opens the page with the entry\'s focus',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.sourcesViewed, seen.editOpened], [[], true], 'the lines while viewed, and the edit control')
+      assert.deepEqual(seen.sourcesEdited, [{ page: 'finances', href: '#/finances' }, { page: 'finances', href: '#/finances' }, { page: 'logistics', href: '#/logistics?view=maintenance' }, { page: 'colony-outlook', href: '#/colony-outlook' }], 'the lines while edited')
+    },
+  },
+  {
     id: 'route-filing',
     part: 'hosted',
     name: 'route-filing: the hosted pages\' reads are filed under their own routes, none under /custom',
@@ -443,6 +457,7 @@ const MUTANTS = [
   { name: 'reads are filed under the custom page', target: 'loadState', from: 'inputsPage: this.sectionHost ? this.sectionHost.route : this.$route ? this.$route.path : null,', to: 'inputsPage: this.$route ? this.$route.path : null,', fails: ['route-filing'] },
   { name: 'a hosted page follows its focus onto the route', target: 'deepLink', from: 'return !this.sectionHost && this.$route.path === this.linkPath', to: 'return this.$route.path === this.linkPath', fails: ['deep-link-isolation'] },
   { name: 'a pinned view is stored', target: 'persisted', from: '        this.$_persistedView[name] = serialised(value)\n\n        return [name, value]', to: '        this.$_persistedView[name] = serialised(value)\n        this.$store.getters.config.set(this.persistedViewKey(name, prefix), value)\n\n        return [name, value]', fails: ['pinned-view'] },
+  { name: 'the source lines show while viewed', target: 'custom', from: 'const source = this.editing ? [', to: 'const source = true ? [', fails: ['source-lines'] },
   { name: 'the widths are ignored', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: this.wide ? 1 / 2 : 1,', fails: ['widths'] },
   { name: 'the layout is ignored', target: 'custom', from: ':layout="customPage.layout"', to: 'layout="flex"', fails: ['layout'] },
   { name: 'narrow windows keep the widths', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: SHARE[cell.width],', fails: ['narrow'] },

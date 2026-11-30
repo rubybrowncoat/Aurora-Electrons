@@ -197,18 +197,19 @@ export default {
     drawCell (h, cell, host) {
       const pageTitle = pageTitleOf(cell.page)
       const mount = this.mounts.find((one) => one.id === cell.mount)
-      const source = h('router-link', { staticClass: 'custom-page__source caption', props: { to: { path: routeOfPage(cell.page), query: mount ? { ...mount.pins } : {} } }, attrs: { 'data-custom-source': cell.page } }, `From ${pageTitle}`)
+      // While the page is edited, a line above each section names its page and opens it with the entry's focus; otherwise the section stands alone.
+      const source = this.editing ? [h('router-link', { staticClass: 'custom-page__source caption', props: { to: { path: routeOfPage(cell.page), query: mount ? { ...mount.pins } : {} } }, attrs: { 'data-custom-source': cell.page } }, `From ${pageTitle}`)] : []
       const section = host && host.state.sections[cell.key]
 
-      if (section) return [source, h(SectionOutlet, { props: { section } })]
+      if (section) return [...source, h(SectionOutlet, { props: { section } })]
 
       const note = (state, text) => h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-cell-state': state } }, [h('div', { staticClass: 'custom-page__note-title' }, cell.title), h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text } })])])
 
       if (!cell.mount) return [note('removed', `${cell.title} is no longer a section of [[ui:${pageTitle}]]. Remove it under [[ui:Edit the page]].`)]
-      if (!host) return [source, note('unsupported', `[[ui:${pageTitle}]] cannot read this save, so the section is not drawn.`)]
-      if (this.hostLoading(host)) return [source, note('loading', 'Reading…')]
+      if (!host) return [...source, note('unsupported', `[[ui:${pageTitle}]] cannot read this save, so the section is not drawn.`)]
+      if (this.hostLoading(host)) return [...source, note('loading', 'Reading…')]
 
-      return [source, note('absent', `[[ui:${pageTitle}]] does not draw this section for the race and save open.`)]
+      return [...source, note('absent', `[[ui:${pageTitle}]] does not draw this section for the race and save open.`)]
     },
     save (page) {
       return this.$store.dispatch('sections/putCustomPage', page)

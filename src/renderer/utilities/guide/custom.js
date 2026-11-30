@@ -21,7 +21,7 @@ export const CUSTOM_TOPICS = admitTopics('custom', [
       {
         title: 'Shared view options',
         body: 'A section shows the same figures as on its own page, and shares that page\'s remembered view options: a sort, a filter or the rows per page changed here change on the page as well, and back.',
-        detail: 'The view or mode a section is drawn under (such as the maintenance view of [[ui:Fuel & Maintenance]]) is held for the custom page alone and never changes the page\'s own. The line above each section names its page and opens it.',
+        detail: 'The view or mode a section is drawn under (such as the maintenance view of [[ui:Fuel & Maintenance]]) is held for the custom page alone and never changes the page\'s own. While the page is edited, a line above each section names its page and opens it on the focus the section keeps.',
       },
     ],
     terms: [],
