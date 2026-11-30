@@ -353,6 +353,7 @@ import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
 import { loadNavalReview, reviewExport } from '../utilities/naval-review'
 import { describeResultsRuns, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
 import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
+import { placeRows } from '../utilities/structure-tree'
 
 const INPUT_LABELS = {
   commanders: 'the commanders',
@@ -762,16 +763,18 @@ export default {
       return this.structureExportable && this.structureModel.shippingLines ? STRUCTURE_HEADERS.flatMap((header) => (header.value === 'Kind' ? [header, SHIPPING_LINE_HEADER] : [header])) : STRUCTURE_HEADERS
     },
 
-    // The rows of the structure, one per entry in tree order, each keyed by its path from the top and carrying the state of its post, which the tree counts per branch.
+    // The rows of the structure, one per entry in tree order, each keyed by its path from the top and carrying the state of its post, which the tree counts per branch. The ground formations at the top are grouped under the system and the colony, or the fleet and the ship, that hold them (`placeRows`); the exports list the entries alone.
     structureRows() {
       if (!this.structureExportable) {
         return []
       }
 
       const model = this.structureModel
-      const postOf = (row) => (this.structureView === 'naval' ? model.byKey.get(`${row.Kind}:${row.ID}`) : model.byId.get(row.ID)).post.state
+      const naval = this.structureView === 'naval'
+      const postOf = (row) => (naval ? model.byKey.get(`${row.Kind}:${row.ID}`) : model.byId.get(row.ID)).post.state
+      const rows = hierarchyRows(model, this.structureView).map((row) => ({ ...row, key: row['Path IDs'], state: postOf(row) }))
 
-      return hierarchyRows(model, this.structureView).map((row) => ({ ...row, key: row['Path IDs'], state: postOf(row) }))
+      return naval ? rows : placeRows(rows, (row) => model.byId.get(row.ID).location)
     },
 
     // The race the open heads and the search of the structure belong to.

@@ -56,7 +56,7 @@ const ROW_HEIGHT = 32
 // The width of each column of the grid; a column the table does not name is as wide as its text needs.
 const COLUMN_WIDTHS = { Name: ['minmax(300px, 4fr)', 300], Kind: ['80px', 80], 'Shipping line': ['96px', 96], Holder: ['minmax(170px, 2fr)', 170], Below: ['minmax(280px, 3.5fr)', 280], Note: ['minmax(80px, 0.8fr)', 80] }
 
-const NOUNS = { command: ['command', 'commands'], fleet: ['fleet', 'fleets'], ship: ['ship', 'ships'], formation: ['formation', 'formations'] }
+const NOUNS = { command: ['command', 'commands'], colony: ['colony', 'colonies'], fleet: ['fleet', 'fleets'], ship: ['ship', 'ships'], formation: ['formation', 'formations'] }
 
 // The command structure as a tree grid that folds: one row per entry of `items` (the rows of `hierarchyRows` with their `key` and post `state`), each head with a chevron and the counts of its branch, a search that shows each match with every entry above it, and keyboard focus that moves through the rows (arrows, Home, End, Enter) with Ctrl-C copying the focused row's stored name. Only the rows in or near the window are drawn, so a branch of thousands of entries costs no more than one screen. The open heads and the search are the page's (`open`, `search`, each with an update event), so they outlive a read of the structure.
 export default {

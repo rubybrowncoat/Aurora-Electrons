@@ -11,8 +11,10 @@
   - ancestors: the entries above a ship deep in the tree are its parents in the save, from the top;
   - below-figures: the tree's Below cell (src/renderer/components/commanders/StructureTree.vue) over hand-worked rows draws for each head the number of entries below it of each kind, the vacant posts when every post below is known, at least the vacant posts with the number unknown when some are not settled or not read or are in a state the tree does not know, no vacant figure at all (never a 0) when none is known vacant and some are unknown, and neither when no holder is read;
   - odd-state: a post below a head in a state other than held, several holders, vacant, not settled and not read (a state the rows do not name, or none) is counted unknown, never dropped, and a fleet, which is not a post, is not counted;
+  - place-groups: the ground rows grouped by place (`placeRows`, as the page gives them to the tree) hold every formation once, each top-level formation under the colony or the ship the save stores it at, that colony under its system, that ship under its fleet and that fleet under its system (each by SQL written here), every other formation under its parent, and the tree as first shown lists only the groups at the top, folded;
+  - place-counts: each group counts the formations below it as the save holds them at that place, its colonies, fleets and ships, and their posts by state;
   - holder-cell: the tree's Holder cell, which holds what the Holder and Vacancy columns held, keeps every state apart over hand-worked rows: a held post draws its holder's name and no mark, several holders their names and a mark, a vacant post a mark in the warning colour and no name, a post not settled, not read or in a state the rows do not name a mark (never empty and never a dash, the last read as not settled), a holder whose name is not stored a mark, and a fleet nothing; the marks of vacant, several holders, not settled, not read and a name not stored are five different marks.
-  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a post of another state dropped from the counts, a vacant figure of 0 drawn beside unknown posts, an unknown count that leaves out the posts not read, a vacant post that shows no mark, and a post not settled that reads as a dash.
+  Planted faults are made in the module and the component and must each fail the check they name by a value: a folded head that hides one row too few, counts that leave out the branches below a child, a search that drops the entries above a match, a vacant post left out of the counts, a parent that is the row before, a post of another state dropped from the counts, a vacant figure of 0 drawn beside unknown posts, an unknown count that leaves out the posts not read, a vacant post that shows no mark, a post not settled that reads as a dash, a formation grouped without the rows below it, a ship grouped under its system with its fleet left out, and the formations' depth left as it was under their group.
 
   Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2.
 */
@@ -134,6 +136,14 @@ const rowsOf = (mods, models) => Object.fromEntries(['naval', 'ground'].map((tre
   return [tree, mods['hierarchy-export'].hierarchyRows(model, tree).map((row) => ({ ...row, key: row['Path IDs'], state: postOf(row) }))]
 }))
 
+// The place of each formation of the race at the top of its tree as the save stores it, by SQL written here: { [formation key]: ['system:S', 'colony:P'] or ['system:S', 'fleet:F', 'ship:H'] }, the system of a colony being its population's and that of a ship its fleet's (or its mothership's fleet's); the formations stored at neither are under ['place:0'].
+const placesOf = async (database) => {
+  const own = `f.GameID = ${IDS.GameID} and f.RaceID = ${IDS.RaceID}`
+  const rows = await database.all(`select f.FormationID as id, f.PopulationID as pop, p.SystemID as popSystem, f.ShipID as ship, coalesce(sf.FleetID, mf.FleetID) as fleet, coalesce(sf.SystemID, mf.SystemID) as shipSystem from FCT_GroundUnitFormation f left join FCT_Population p on p.PopulationID = f.PopulationID left join FCT_Ship s on s.ShipID = f.ShipID left join FCT_Fleet sf on sf.FleetID = s.FleetID left join FCT_Ship m on m.ShipID = s.MothershipID left join FCT_Fleet mf on mf.FleetID = m.FleetID where ${own}`)
+
+  return new Map(rows.map((row) => [`formation:${row.id}`, row.pop > 0 ? [`system:${row.popSystem > 0 ? row.popSystem : 0}`, `colony:${row.pop}`] : row.ship > 0 ? [`system:${row.shipSystem > 0 ? row.shipSystem : 0}`, ...(row.fleet > 0 ? [`fleet:${row.fleet}`] : []), `ship:${row.ship}`] : ['place:0']]))
+}
+
 const entryOf = (row) => `${row.Kind}:${row.ID}`
 const sameSet = (a, b) => a.size === b.size && [...a].every((item) => b.has(item))
 
@@ -161,7 +171,7 @@ const figureOf = (text) => {
 }
 
 // The checks of a tree module (`subject`, the module behind adapters) and of the tree's component options (`component`) over the rows and the save's answer.
-const checksOf = (subject, rows, oracle, component) => {
+const checksOf = (subject, rows, oracle, component, places = null, models = null) => {
   const indexOf = (tree) => subject.treeIndex(rows[tree])
   const openSets = (tree, index) => {
     const heads = subject.headKeys(index)
@@ -239,6 +249,81 @@ const checksOf = (subject, rows, oracle, component) => {
 
         assert.ok(sameSet(shownOf('naval'), naval), 'the naval tree as first shown')
         assert.ok(sameSet(shownOf('ground'), ground), 'the ground tree as first shown')
+      },
+    },
+    {
+      id: 'place-groups',
+      name: 'the ground rows grouped by place hold every formation once, each top-level formation under its colony or ship and that under its fleet and system as the save stores them, and the tree as first shown lists only the groups at the top',
+      run: () => {
+        const placed = subject.placeRows(rows.ground, (row) => models.ground.byId.get(row.ID).location)
+        const index = subject.treeIndex(placed)
+        const formations = placed.filter((row) => !row.place)
+        const problems = []
+
+        if (formations.length !== rows.ground.length || new Set(formations.map(entryOf)).size !== oracle.ground.size) {
+          problems.push(`${formations.length} formation rows for ${oracle.ground.size} formations`)
+        }
+
+        placed.forEach((row, at) => {
+          if (row.place) {
+            return
+          }
+
+          const entry = oracle.ground.get(entryOf(row))
+          const above = subject.ancestorsOf(index, at).map((up) => placed[up])
+          const groups = above.filter((up) => up.place).map(entryOf)
+          const parent = above.filter((up) => !up.place).pop()
+          const top = entry.above.length ? entry.above[0] : entry.key
+          const expected = places.get(top)
+
+          if (JSON.stringify(groups) !== JSON.stringify(expected)) {
+            problems.push(`${entry.key} is under ${groups.join(' > ')}, the save places ${top} at ${(expected || []).join(' > ')}`)
+          } else if ((parent ? entryOf(parent) : null) !== entry.parent) {
+            problems.push(`${entry.key} is under ${parent ? entryOf(parent) : 'no formation'}, its parent is ${entry.parent}`)
+          }
+        })
+
+        const shown = subject.visibleRows(index, new Set(subject.defaultOpen(index, 'ground'))).map((at) => placed[at])
+        const groupsAtTop = new Set(placed.filter((row) => row.Depth === 0).map(entryOf))
+
+        if (!shown.every((row) => row.place && groupsAtTop.has(entryOf(row))) || shown.length !== groupsAtTop.size || shown.length >= oracle.ground.size) {
+          problems.push(`the tree as first shown lists ${shown.length} rows, ${shown.filter((row) => !row.place).length} of them formations`)
+        }
+
+        assert.deepEqual(problems.slice(0, 3), [])
+      },
+    },
+    {
+      id: 'place-counts',
+      name: 'each place group counts the formations below it as the save holds them at that place, with its colonies, fleets and ships and their posts by state',
+      run: () => {
+        const placed = subject.placeRows(rows.ground, (row) => models.ground.byId.get(row.ID).location)
+        const index = subject.treeIndex(placed)
+        const problems = []
+
+        placed.forEach((row, at) => {
+          if (!row.place) {
+            return
+          }
+
+          const group = entryOf(row)
+          const path = subject.ancestorsOf(index, at).map((up) => entryOf(placed[up]))
+          const tops = [...places.entries()].filter(([key, steps]) => oracle.ground.get(key).parent === null && JSON.stringify(steps.slice(0, path.length + 1)) === JSON.stringify([...path, group])).map(([key]) => key)
+          const inside = tops.flatMap((key) => [key, ...oracle.ground.get(key).below]).map((key) => oracle.ground.get(key))
+          const steps = new Set(tops.flatMap((key) => places.get(key).slice(path.length + 1)))
+          const kindsOf = (kind) => [...steps].filter((step) => step.startsWith(`${kind}:`)).length
+          const counted = (state) => inside.filter((item) => item.state === state).length
+          const expected = { formation: inside.length, colony: kindsOf('colony'), fleet: kindsOf('fleet'), ship: kindsOf('ship'), held: counted('held'), shared: counted('shared'), vacant: counted('vacant'), unknown: counted('unknown') }
+          const sum = index.below[at]
+          const got = sum ? { formation: sum.kinds.formation || 0, colony: sum.kinds.colony || 0, fleet: sum.kinds.fleet || 0, ship: sum.kinds.ship || 0, held: sum.posts.held, shared: sum.posts.shared, vacant: sum.posts.vacant, unknown: sum.posts.unknown } : null
+
+          if (JSON.stringify(got) !== JSON.stringify(expected)) {
+            problems.push(`${[...path, group].join(' > ')}: ${JSON.stringify(got)} against ${JSON.stringify(expected)}`)
+          }
+        })
+
+        assert.deepEqual(problems.slice(0, 3), [])
+        assert.ok(placed.some((row) => row.place && row.Kind === 'colony') && placed.some((row) => row.place && row.Kind === 'ship'), 'the fixture groups formations at colonies and aboard ships')
       },
     },
     {
@@ -367,6 +452,9 @@ const FAULTS = [
   { name: 'a vacant post is left out of the counts', from: 'if (row.state !== \'none\') {', to: 'if (row.state !== \'none\' && row.state !== \'vacant\') {', fails: ['counts-sql'] },
   { name: 'a post of another state is dropped from the counts', from: 'if (row.state !== \'none\') {', to: 'if (row.state !== \'none\' && Object.prototype.hasOwnProperty.call(sum.posts, row.state)) {', fails: ['odd-state'] },
   { name: 'the parent of a row is the row before it', from: 'parent[at] = open.length ? open[open.length - 1] : -1', to: 'parent[at] = at - 1', fails: ['counts-sql', 'ancestors'] },
+  { name: 'a formation is grouped without the rows below it', from: '    group.branches.push(rows.slice(at, end))', to: '    group.branches.push(rows.slice(at, at + 1))', fails: ['place-groups'] },
+  { name: 'a ship is grouped under its system with its fleet left out', from: 'const fleet = location.fleet ? [{', to: 'const fleet = false ? [{', fails: ['place-groups', 'place-counts'] },
+  { name: 'the formations keep their depth under their group', from: 'Depth: row.Depth + depth,', to: 'Depth: row.Depth,', fails: ['place-groups'] },
 ]
 
 // Faults of the component, made in its script.
@@ -404,10 +492,11 @@ const run = async () => {
 
     const rows = rowsOf(mods, models)
     const oracle = await oracleOf(database)
+    const places = await placesOf(database)
 
     check(`the fixture holds the trees the checks read: ${rows.naval.length} naval entries and ${rows.ground.length} formations, as many as the save`, rows.naval.length === oracle.naval.size && rows.ground.length === oracle.ground.size && rows.naval.length > 100 && rows.ground.length > 100, `${oracle.naval.size} and ${oracle.ground.size} in the save`)
 
-    const baseline = await runChecks(checksOf(subjectModule(mods['structure-tree']), rows, oracle, component), {})
+    const baseline = await runChecks(checksOf(subjectModule(mods['structure-tree']), rows, oracle, component, places, models), {})
 
     judged(baseline, 'the baseline')
     baseline.forEach((result) => check(`${result.id}: ${result.name}`, result.ok, result.ok ? '' : result.detail.split('\n')[0].slice(0, 400)))
@@ -419,14 +508,14 @@ const run = async () => {
 
       for (const fault of FAULTS) {
         const planted = await loadUtilities(['structure-tree'], { sources: { 'structure-tree': patched('structure-tree.js', text, fault.from, fault.to) } })
-        const results = await runChecks(checksOf(subjectModule(planted['structure-tree']), rows, oracle, component), {})
+        const results = await runChecks(checksOf(subjectModule(planted['structure-tree']), rows, oracle, component, places, models), {})
 
         check(`fault caught: ${fault.name}`, caughtBy(judged(results, fault.name), fault.fails, fault), `fails ${fault.fails.join(', ')}`)
       }
 
       for (const fault of COMPONENT_FAULTS) {
         const planted = await loadPage('components/commanders/StructureTree', { stubs: STUBS, mutate: replacing(fault.from, fault.to) })
-        const results = await runChecks(checksOf(subjectModule(mods['structure-tree']), rows, oracle, planted), {})
+        const results = await runChecks(checksOf(subjectModule(mods['structure-tree']), rows, oracle, planted, places, models), {})
 
         check(`fault caught: ${fault.name}`, caughtBy(judged(results, fault.name), fault.fails, fault), `fails ${fault.fails.join(', ')}`)
       }
