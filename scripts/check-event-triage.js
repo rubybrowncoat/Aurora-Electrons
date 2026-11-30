@@ -507,7 +507,7 @@ const run = async () => {
   const triageFile = path.join(rendererDirectory, 'utilities', 'event-triage.js')
   const triageSource = fs.readFileSync(triageFile, 'utf8')
   const SWEPT_FAULTS = [
-    { name: 'a combat-only type is filed under research again', find: '258, 287, 294, 297, 299, 300', replace: '258, 287, 294, 297, 300', fails: true },
+    { name: 'a combat-only type is dropped from Combat and falls into Other', find: '258, 287, 294, 297, 299, 300', replace: '258, 287, 294, 297, 300', fails: true },
     { name: 'control: the combat list in another order', find: '258, 287, 294', replace: '287, 258, 294', fails: false },
   ]
 
