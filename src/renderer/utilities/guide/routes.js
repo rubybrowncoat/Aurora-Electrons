@@ -76,7 +76,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Fuel of each ship and the stops that serve',
         body: 'Each ship\'s litres on leaving each stop and on reaching the next, what a colony or a stationary tanker fleet among the stops gives, and why a stop cannot serve.',
-        detail: 'A colony with a spaceport or refuelling station serves from its stock above the local reserve, at the race\'s refuelling rate for each ship. A stationary tanker fleet serves from the fuel above its class minimum and the local reserve. Systems, jump points and the fleet\'s own place are not refuelling stops. The hours of refuelling are shown beside the travel time and are not added to it.',
+        detail: 'The fleet starts at the first stop with the fuel it has aboard now; with [[ui:Return to start]] on, the closing visit at the first stop fills the ships again from what the opening visit left. A colony with a spaceport or refuelling station serves from its stock above the local reserve, at the race\'s refuelling rate for each ship. A stationary tanker fleet serves from the fuel above its class minimum and the local reserve. Systems, jump points and the fleet\'s own place are not refuelling stops. A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails, worked out in steps of at most an hour, and the cell of a ship says what it took or gave on the way. The hours of refuelling are shown beside the travel time and are not added to it. The assumptions of the figures are listed in the mark beside the title.',
         anchor: 'routes.fuel.ledger',
       },
       {

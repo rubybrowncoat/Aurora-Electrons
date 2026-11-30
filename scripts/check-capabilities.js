@@ -1031,7 +1031,7 @@ const alteredChecks = async (capabilities, source) => {
 
     if (mutating()) {
       for (const route of ROUTE_PAGES) {
-        const entry = route === '/routes' ? "'/routes': (key) => key === 'positionFacts' || key === 'orbitFacts'," : route === '/information' ? "key === 'positionFacts' || key === 'orbitFacts',\n  '/hauling'" : "key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',\n  '/map'"
+        const entry = route === '/routes' ? "'/routes': (key) => key === 'positionFacts' || key === 'orbitFacts' || key === 'fuelSites' || key === 'FuelReserveReader'," : route === '/information' ? "key === 'positionFacts' || key === 'orbitFacts',\n  '/hauling'" : "key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',\n  '/map'"
         const plain = entry.replace(" || key === 'orbitFacts'", '')
         const directory = mutatedCopy('utilities/capabilities.js', entry, plain)
 

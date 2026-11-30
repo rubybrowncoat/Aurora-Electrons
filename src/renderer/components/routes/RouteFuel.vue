@@ -64,7 +64,7 @@
           </tbody>
         </v-simple-table>
       </div>
-      <div v-for="text in view.foot" :key="text" class="caption text--secondary mt-1" data-fuel-foot>{{ text }}</div>
+      <div v-for="text in view.notices" :key="text" class="caption text--secondary mt-1" data-fuel-notice>{{ text }}</div>
     </div>
   </v-card>
 </template>

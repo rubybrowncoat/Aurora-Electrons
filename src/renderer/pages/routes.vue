@@ -258,8 +258,6 @@ const FUEL_STATUS = {
   unknown: { label: 'Not known', icon: 'mdi-help-circle-outline', color: 'warning' },
 }
 
-const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
-
 // A stop of the route as a stop of the fuel ledger: a colony is a refuelling stop, a fleet other than the route's own is one when it is a tanker fleet (or while the sites that tell are not read), and any other place is passed through.
 const fuelStopOf = (place, sites, ownFleetId) => {
   const colony = place.kind === 'colony' && place.colony ? place.colony.PopulationID : null
@@ -665,7 +663,7 @@ export default {
         stops: ledger.stops.filter((stop) => stop.serving).map((stop) => ({ key: `stop-${stop.index}`, index: stop.index, title: `Refuelling at ${stop.stop.name}`, permission: stop.permission, verdict: stop.service ? '' : SERVICE_REASONS['sites-unread'], parts: stop.service ? stop.service.services.map((part) => partOf(part, stop.index)) : [] })),
         limiting: limiting ? `Limiting ship: ${limiting.name}, ${limiting.dry ? `runs dry on the way to ${limiting.stop}, short by ${litres(limiting.shortfall)}` : `arrives at ${limiting.stop} with ${this.count(limiting.share * 100)}%`}` : '',
         sites: found ? { before: found.leg.to.name, caption: found.sites.length ? `On the way from ${found.leg.from.name} to ${found.leg.to.name} the fuel aboard reaches ${this.distance(found.reach)}; these sites in the systems of that leg can serve the fleet.` : `No colony or tanker fleet in the systems of the leg from ${found.leg.from.name} to ${found.leg.to.name} can serve the fleet within the ${this.distance(found.reach)} the fuel aboard reaches.`, rows: found.sites.map((site) => ({ key: `${site.kind}:${site.id}`, name: site.name, kind: SERVICE_KINDS[site.kind], km: this.distance(site.km), litres: litres(site.litres), candidate: site })) } : null,
-        foot: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`), ...ledger.assumptions.map(capitalised)],
+        notices: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`)],
       }
     },
 
