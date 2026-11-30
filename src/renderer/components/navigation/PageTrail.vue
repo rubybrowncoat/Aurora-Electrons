@@ -2,16 +2,16 @@
   <div ref="root" class="trail">
     <div ref="scroller" class="trail__scroller" :class="{ 'trail__scroller--clipped': clipped }">
       <div ref="chips" class="trail__chips">
-        <template v-for="(step, position) in steps">
-          <v-icon v-if="position" :key="`separator-${step.key}`" x-small class="trail__separator">mdi-chevron-right</v-icon>
-          <help-tooltip :key="step.key" :text="step.label ? `${step.page.title} · ${step.label}` : null" :disabled="!step.label" placement="bottom">
+        <span v-for="(step, position) in steps" :key="step.key" class="trail__item">
+          <v-icon v-if="position" x-small class="trail__separator">mdi-chevron-right</v-icon>
+          <help-tooltip :text="step.label ? `${step.page.title} · ${step.label}` : null" :disabled="!step.label" placement="bottom">
             <template #activator="{ on, attrs }">
               <span class="trail__step" :class="{ 'trail__step--now': step.now, 'trail__step--ahead': step.ahead, 'trail__step--disabled': step.disabled }" :style="step.style" role="link" :tabindex="step.disabled ? -1 : 0" v-bind="attrs" v-on="on" @click="jump(step.index)" @keydown.enter="jump(step.index)">
                 <span class="trail__dot" /><span class="trail__text">{{ step.page.tab }}{{ step.label ? ` · ${step.label}` : '' }}</span>
               </span>
             </template>
           </help-tooltip>
-        </template>
+        </span>
       </div>
     </div>
   </div>
@@ -107,6 +107,14 @@ export default {
   gap: 2px;
   width: max-content;
   padding-inline: 0 2px;
+}
+
+// One step with the separator before it: the tooltip's activator is moved beside its root, so both stay in one element that the list moves whole.
+.trail__item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
 }
 
 .trail__separator {
