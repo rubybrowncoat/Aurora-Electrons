@@ -61,7 +61,7 @@
             </div>
           </template>
         </v-data-table>
-        <div v-if="ranking.nearby.length" v-guide-anchor="'logistics.replenishment.rejected'" class="px-4 pt-3 pb-1 subtitle-2">{{ ranking.best ? 'Nearer sources that cannot serve' : 'Nearest sources that cannot serve' }}</div>
+        <div v-if="ranking.nearby.length" v-guide-anchor="'logistics.replenishment.rejected'" class="px-4 pt-3 pb-1 subtitle-2">{{ ranking.best ? 'Nearer sources, or at an unknown distance, that cannot serve' : 'Nearest sources that cannot serve' }}</div>
         <v-simple-table v-if="ranking.nearby.length" dense data-replenish-rejected-table>
           <thead>
             <tr>

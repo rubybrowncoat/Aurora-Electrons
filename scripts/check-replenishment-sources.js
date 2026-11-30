@@ -243,7 +243,51 @@ const routeChecks = {
   },
 }
 
-const PURE_CHECKS = [closerRejectedChecks, slowerCloserChecks, eligibilityChecks, reserveChecks, conditionalChecks, upkeepChecks, routeChecks]
+const amountChecks = {
+  id: 'amount',
+  name: 'an amount below what the ships lack is spread over them in proportion to what each lacks, and an amount above the fleet\'s room fills every ship and no more, the rest short',
+  run: (ctx) => {
+    const world = worldOf([colony(2, 2 * KM)])
+    const below = rankOf(ctx, { world, ships: [ship(1), ship(2, { Fuel: 80 })], amount: 20 })
+    const [row] = below.ranked
+
+    // Ship 1 arrives with 30 L and ship 2 with 60 L: they lack 70 L and 40 L. The need is the 20 L asked for and the 40 L burned, 60 L of the 110 L they lack.
+    near(row.requested, 60, 'the 20 L asked for and 20 L burned by each ship')
+    near(row.received, 60, 'the ships take the need and no more')
+    near(row.perShip.get(1), 60 * 70 / 110, 'ship 1 takes its share of the need: what it lacks over what both lack')
+    near(row.perShip.get(2), 60 * 40 / 110, 'ship 2 takes its share')
+    near(row.residual, 940, 'the colony keeps 1,000 L less 60 L')
+    assert.equal(row.fulfilment, 'full', 'the need is met')
+
+    const above = rankOf(ctx, { world, amount: 500 })
+    const [over] = above.ranked
+
+    near(over.requested, 520, 'the 500 L asked for and the 20 L burned')
+    near(over.received, 70, 'the ship takes what its tank lacks on arrival and no more')
+    near(over.transferHours, 0.7, '70 L at 100 L an hour')
+    assert.equal(over.fulfilment, 'partial', 'the tank holds less than the need')
+    near(over.shortfall, 450, '520 L less the 70 L taken')
+  },
+}
+
+const unknownDistanceChecks = {
+  id: 'unknown-distance',
+  name: 'a source no explored route reaches is kept among the rejected sources shown beside the ranked ones, its distance not known, and with the position facts not read every source\'s motion is not known',
+  run: (ctx) => {
+    const world = worldOf([colony(1, KM), colony(2, 10 * KM), colony(3, KM, { SystemID: 3 })])
+    const ranking = rankOf(ctx, { world, jumpPoints: JUMPS })
+
+    assert.deepEqual(keysOf(ranking.ranked), ['colony:1'], 'the near colony serves')
+    assert.deepEqual(ranking.nearby.map((row) => [row.key, row.reason, row.km]), [['colony:3', 'no-route', null]], 'the unreached colony is shown with its reason; the one beyond the fuel aboard, farther than the served one, is not')
+
+    const unread = rankOf(ctx, { world: worldOf([colony(1, KM)], [tankerFleet(900, 2 * KM, [{ ShipID: 501 }])]), facts: null })
+
+    assert.deepEqual(unread.ranked.map((row) => [row.key, row.conditions]), [['colony:1', ['source-motion-unknown']], ['fleet:900', ['source-motion-unknown']]], 'neither the colony nor the fleet is firm')
+    assert.equal(unread.firstFirm, null, 'no source is firm')
+  },
+}
+
+const PURE_CHECKS = [closerRejectedChecks, slowerCloserChecks, eligibilityChecks, reserveChecks, conditionalChecks, upkeepChecks, routeChecks, amountChecks, unknownDistanceChecks]
 
 const PURE_FAULTS = [
   { name: 'a source that gives only part ranks by its time alone', change: swap("ranked.sort((a, b) => (a.fulfilment === b.fulfilment ? 0 : a.fulfilment === 'full' ? -1 : 1) || ", 'ranked.sort((a, b) => '), fails: ['closer-rejected'] },
@@ -251,11 +295,14 @@ const PURE_FAULTS = [
   { name: 'the transfer time left out of the ranking', change: swap('const elapsedSeconds = travelSeconds + transferHours * SECONDS_PER_HOUR', 'const elapsedSeconds = travelSeconds'), fails: ['slower-closer'] },
   { name: 'a colony serves supplies to every ship whatever its support', change: swap('MSP_RATE_PER_HOUR * (shuttleMultiplier(recipient.ship, supported) || 0)', 'MSP_RATE_PER_HOUR * (shuttleMultiplier(recipient.ship, true) || 0)'), fails: ['eligibility-apart'] },
   { name: 'the reserve kept back for each ship', change: swap('      left -= give\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves', '      left -= give + reserve\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves'), fails: ['reserve-once'] },
-  { name: 'a source whose motion is not known is firm', change: swap("record.moves === null || record.unknown ? ['source-motion-unknown'] : []", '[]'), fails: ['conditional'] },
+  { name: 'a source whose motion is not known is firm', change: swap("record.moves === null || record.unknown ? ['source-motion-unknown'] : []", '[]'), fails: ['conditional', 'unknown-distance'] },
   { name: 'the supply rate stated as validated', change: swap("...(service === 'msp' ? ['unvalidated-rate'] : []), ", ''), fails: ['conditional', 'no-overhauls'] },
   { name: 'upkeep drawn where the clock is reset', change: swap("if (clockMode === 'reset') {", "if (clockMode === 'never') {"), fails: ['no-overhauls'] },
   { name: 'the avoid settings left out of the routes', change: swap("order: 'jumps', transit, avoid })", "order: 'jumps', transit, avoid: null })"), fails: ['route-gates'] },
   { name: 'a source beyond the fuel aboard ranked', change: swap("if (ledger.status === 'range') {", "if (ledger.status === 'never') {"), fails: ['route-gates'] },
+  { name: 'every tank filled whatever the amount', change: swap('serviceOf(service, candidate, spreadNeed(demand.recipients, requested), ', 'serviceOf(service, candidate, demand.recipients, '), fails: ['amount'] },
+  { name: 'a ship asked to take more than it holds', change: swap('Math.min(1, needed / total)', 'needed / total'), fails: ['amount'] },
+  { name: 'a source at an unknown distance left out of those shown', change: swap('(row) => !isNumber(row.km) || row.km <= best.km', '(row) => isNumber(row.km) && row.km <= best.km'), fails: ['unknown-distance'] },
 ]
 
 // ---------- the panel over a planted copy ----------

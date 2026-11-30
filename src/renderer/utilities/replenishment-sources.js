@@ -253,8 +253,16 @@ export const candidatesOf = (service, { sites, sources, fleetId }) => {
   ]
 }
 
-// The conditions of a source's position (`record` of utilities/route-position.js): a source that moves, or whose motion or position is not known.
+// The conditions of a source's position (`record` of utilities/route-position.js): a source that moves, or whose motion or position is not known, which is every source while the position facts are not read.
 const positionConditions = (record) => (record.moves === true ? ['source-moves'] : record.moves === null || record.unknown ? ['source-motion-unknown'] : [])
+
+// What each ship is to take when the fleet needs less than every ship lacks: each ship's want cut in the same proportion, `needed` over the sum of the wants, so the ships end with the same share of what they lack filled. A need of the sum or more leaves every want whole: no ship takes beyond its room.
+export const spreadNeed = (recipients, needed) => {
+  const total = sum(recipients.map((recipient) => recipient.want))
+  const share = total > 0 ? Math.min(1, needed / total) : 0
+
+  return share === 1 ? recipients : recipients.map((recipient) => ({ ...recipient, want: recipient.want * share }))
+}
 
 const serviceOf = (service, candidate, recipients, { sites, reserves, version }) => {
   if (service === 'fuel') {
@@ -271,9 +279,9 @@ const serviceOf = (service, candidate, recipients, { sites, reserves, version })
   return candidate.kind === 'colony' ? colonyResupply(candidate.site, recipients, { reserve: reserves ? reserves.supplies(candidate.id) ?? 0 : null }) : supplyShipService(candidate.site, recipients, { gameTime: sites.gameTime })
 }
 
-// The ranking of the sources of `service` ('fuel' or 'msp') for one fleet. `fleet`: { FleetID, FleetName, SystemID, Xcor, Ycor }; `ships`: its ships as `loadFleetShips` (utilities/fleet-profile.js) gives them, each with its `ResupplyPriority` and `ClassResupplyPriority` (`loadResupplyPriorities`); `runtime`: Map of ShipID to the ship's runtime record (utilities/ship-runtime.js); `amount`: the amount the fleet needs (null: what it wants at the source, every tank or store full); `sites`: `loadFuelSites`; `sources`: `loadReplenishmentSources`; `jumpPoints`, `avoid` (`avoidRules`, or null), `restricted` (a Set of military restricted SystemIDs), `facts` (`loadPositionFacts`, null while not read), `reserves` (the reserve reader: { colony, ship, supplies }, null while the records are not read) and `version`.
-// Returns { status ('ok'; 'nothing-wanted' when the fleet asks for nothing; the profile's status when the fleet cannot be planned), profile, reasons, asked (what the fleet asks for now: the amount set, else what every ship lacks of a full tank or store), ranked, rejected, nearby, best, firstFirm, upkeepRuled }. A ranked row can serve: { …candidate, km, jumps, detour, travelSeconds, transferHours, bound, elapsedSeconds, result, received, requested (what the fleet needs at the source: what it asks for and what the trip burns or draws), fulfilment ('full' or 'partial'), shortfall, stock, reserve, available, residual, conditions, position, rank }, full fulfilment before partial, then by elapsed time, distance and key. A rejected row has `permission` ('blocked' or 'unknown'), `reason` and the figures known of it. `nearby`: the rejected sources no farther than the best ranked one (all of them up to ten, nearest first, when none ranks). `best` the first ranked row and `firstFirm` the first that is not conditional.
-export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount = null, sites, sources, jumpPoints, avoid = null, restricted = new Set(), facts = null, reserves = null, version = null }) => {
+// The ranking of the sources of `service` ('fuel' or 'msp') for one fleet. `fleet`: { FleetID, FleetName, SystemID, Xcor, Ycor }; `ships`: its ships as `loadFleetShips` (utilities/fleet-profile.js) gives them, each with its `ResupplyPriority` and `ClassResupplyPriority` (`loadResupplyPriorities`); `runtime`: Map of ShipID to the ship's runtime record (utilities/ship-runtime.js); `amount`: the amount the fleet asks for (null: what every ship lacks of a full tank or store); `sites`: `loadFuelSites`; `sources`: `loadReplenishmentSources`; `jumpPoints`, `avoid` (`avoidRules`, or null), `facts` (`loadPositionFacts`, null while not read), `reserves` (the reserve reader: { colony, ship, supplies }, null while the records are not read) and `version`. The fleet is the race's own, never a shipping line's, so the systems the race restricts to military ships do not bar its routes.
+// Returns { status ('ok'; 'nothing-wanted' when the fleet asks for nothing; the profile's status when the fleet cannot be planned), profile, reasons, asked (what the fleet asks for now: the amount set, else what every ship lacks of a full tank or store), ranked, rejected, nearby, best, firstFirm, upkeepRuled }. A ranked row can serve: { …candidate, km, jumps, detour, travelSeconds, transferHours, bound, elapsedSeconds, result, received, perShip (Map of ShipID to what the ship takes), requested (what the fleet needs at the source: what it asks for and what the trip burns or draws; each ship takes its share of it, `spreadNeed`, at most its room), fulfilment ('full' or 'partial'), shortfall, stock, reserve, available, residual, conditions, position, rank }, full fulfilment before partial, then by elapsed time, distance and key. A rejected row has `permission` ('blocked' or 'unknown'), `reason` and the figures known of it. `nearby`: the rejected sources no farther than the best ranked one and those whose distance is not known (all of them up to ten, nearest first, when none ranks). `best` the first ranked row and `firstFirm` the first that is not conditional.
+export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount = null, sites, sources, jumpPoints, avoid = null, facts = null, reserves = null, version = null }) => {
   const profile = fleetProfile(ships, { FleetID: fleet.FleetID, FleetName: fleet.FleetName }, { basis: 'maximum' })
 
   const now = demandOf(service, ships, { runtime, seconds: 0 })
@@ -289,7 +297,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
   const origin = { SystemID: fleet.SystemID, Xcor: fleet.Xcor, Ycor: fleet.Ycor }
   const own = { family: 'fleet', key: place.fleet(fleet.FleetID), id: fleet.FleetID, name: fleet.FleetName, ...origin }
   const jumpPointById = Object.fromEntries(jumpPoints.map((jumpPoint) => [jumpPoint.WarpPointID, jumpPoint]))
-  const transit = transitRule({ gates: !fleetCanTransit(ships), civilian: false }, jumpPointById, restricted)
+  const transit = transitRule({ gates: !fleetCanTransit(ships), civilian: false }, jumpPointById, new Set())
   const ranked = []
   const rejected = []
   const { upkeepRuled } = now
@@ -330,7 +338,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     const demand = demandOf(service, ships, { arrival, runtime, seconds: travelSeconds })
     // What the fleet needs at the source: what it asks for now and what the trip burns or draws on the way.
     const requested = asked + Math.max(0, demand.requested - now.requested)
-    const part = serviceOf(service, candidate, demand.recipients, { sites, reserves, version })
+    const part = serviceOf(service, candidate, spreadNeed(demand.recipients, requested), { sites, reserves, version })
     const positions = routePositions([own, candidate.endpoint], { facts })
     const record = positions.records.find((one) => one.identity.key === candidate.key)
     const conditions = [...positionConditions(record), ...(service === 'msp' ? ['unvalidated-rate'] : []), ...(demand.upkeepUnknown.length ? ['upkeep-unknown'] : [])]
@@ -347,9 +355,9 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     const transferHours = part.hours
     const elapsedSeconds = travelSeconds + transferHours * SECONDS_PER_HOUR
     const result = withPositions(ofRule({ rule: 'replenish.elapsed', value: elapsedSeconds, inputs: { present: ['the route', 'the fleet\'s speed', 'the transfer rate'] }, assumptions: part.bound === 'at-least' ? ['the transfer hours are a lower bound'] : [] }), positions)
-    const full = part.received >= requested - 1e-9
+    const full = part.received >= requested * (1 - 1e-9) - 1e-9
 
-    ranked.push({ ...candidate, ...figures, ...stocks, travelSeconds, transferHours, bound: part.bound, elapsedSeconds, result, received: part.received, requested, fulfilment: full ? 'full' : 'partial', shortfall: full ? 0 : requested - part.received, conditions, position: record })
+    ranked.push({ ...candidate, ...figures, ...stocks, travelSeconds, transferHours, bound: part.bound, elapsedSeconds, result, received: part.received, perShip: part.perShip, requested, fulfilment: full ? 'full' : 'partial', shortfall: full ? 0 : requested - part.received, conditions, position: record })
   })
 
   ranked.sort((a, b) => (a.fulfilment === b.fulfilment ? 0 : a.fulfilment === 'full' ? -1 : 1) || a.elapsedSeconds - b.elapsedSeconds || a.km - b.km || a.key.localeCompare(b.key))
@@ -359,7 +367,8 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
 
   const best = ranked[0] || null
   const byDistance = [...rejected].sort((a, b) => rank(a.km) - rank(b.km) || a.key.localeCompare(b.key))
-  const nearby = best ? byDistance.filter((row) => isNumber(row.km) && row.km <= best.km) : byDistance.slice(0, NEARBY)
+  // With a source that serves, the rejected ones no farther than it, and those whose distance is not known, which may be nearer.
+  const nearby = best ? byDistance.filter((row) => !isNumber(row.km) || row.km <= best.km) : byDistance.slice(0, NEARBY)
 
   return { status: 'ok', profile, reasons: [], asked, ranked, rejected: byDistance, nearby, best, firstFirm: ranked.find((row) => !row.conditions.length) || null, upkeepRuled }
 }

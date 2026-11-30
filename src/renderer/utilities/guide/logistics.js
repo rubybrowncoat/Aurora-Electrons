@@ -233,7 +233,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Ranked sources',
         body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service.',
-        detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. [[ui:Conditional]] marks a source that moves, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
+        detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way. An amount below what the ships lack is spread over them in proportion to what each lacks, and no ship takes more than it can hold, so an amount above the fleet\'s room reads as partial. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. [[ui:Conditional]] marks a source that moves, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
         anchor: 'logistics.replenishment.ranked',
       },
       {
