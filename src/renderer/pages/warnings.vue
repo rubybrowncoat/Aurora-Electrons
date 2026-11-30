@@ -500,6 +500,7 @@ export default {
         return {
           key: severity.key,
           label: severity.label,
+          hook: severity.key,
           value: this.count(rows),
           rule: 'warnings.summary',
           icon: severity.icon,
@@ -519,6 +520,7 @@ export default {
         tile(SEVERITIES[2], 'Nothing to note'),
         {
           label: 'Muted',
+          hook: 'muted',
           value: this.count(mutedRows),
           rule: 'warnings.summary',
           icon: 'mdi-bell-off-outline',
@@ -526,6 +528,7 @@ export default {
         },
         {
           label: 'Snoozed',
+          hook: 'snoozed',
           value: this.count(snoozedRows),
           rule: 'warnings.summary',
           icon: 'mdi-bell-sleep-outline',

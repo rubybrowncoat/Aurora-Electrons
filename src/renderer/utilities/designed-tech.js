@@ -914,7 +914,7 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
     return known.length ? envelope({ status: STATUS.ESTIMATED, value, rule, inputs: { present: [`${known.length} designs`], missing: [`${what} of ${total - known.length} designs`] } }) : unavailable({ rule, missing: [`${what} of ${total} designs`] })
   }
 
-  const designsTile = { label: 'Designs', result: designs, note: `All in the category; ${f.count(shown)} listed with the filters` }
+  const designsTile = { label: 'Designs', hook: 'designs', result: designs, note: `All in the category; ${f.count(shown)} listed with the filters` }
   const obsoleteKnown = rows.filter((row) => row.ObsoleteKnown)
   const obsolete = counted('designedTech.obsolete', obsoleteKnown, obsoleteKnown.filter((row) => row.Obsolete).length, 'the obsolete flag')
   const obsoleteNote = `Filters ignored · marked obsolete by the race${obsoleteKnown.length < total ? `; ${f.count(total - obsoleteKnown.length)} without a flag` : ''}`
@@ -922,7 +922,7 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
   if (!mountable) {
     const never = (rule) => unavailable({ rule })
 
-    return [designsTile, { label: 'In use', result: never('designedTech.inUse'), note: 'Not mounted on a class' }, { label: 'Unused', result: never('designedTech.unused'), note: 'Not mounted on a class' }, { label: 'Obsolete', result: obsolete, note: obsoleteNote }]
+    return [designsTile, { label: 'In use', hook: 'in-use', result: never('designedTech.inUse'), note: 'Not mounted on a class' }, { label: 'Unused', hook: 'unused', result: never('designedTech.unused'), note: 'Not mounted on a class' }, { label: 'Obsolete', hook: 'obsolete', result: obsolete, note: obsoleteNote }]
   }
 
   const known = rows.filter((row) => row.classCount !== null)
@@ -949,9 +949,9 @@ export const designTiles = ({ rows, shown, mountable, f }) => {
 
   return [
     designsTile,
-    { label: 'In use', result: inUse, note: `Filters ignored · on ${f.count(shipsByClass.size)} classes, ${shipsText} ships${shipGaps.length ? ` (${shipGaps.join(', ')} unknown)` : ''}` },
-    { label: 'Unused', result: unusedResult, note: `Filters ignored · ${f.count(unused.filter((row) => !row.Obsolete).length)} not obsolete` },
-    { label: 'Obsolete', result: obsolete, note: `${obsoleteNote} · ${f.count(stillOn)} still on a class` },
+    { label: 'In use', hook: 'in-use', result: inUse, note: `Filters ignored · on ${f.count(shipsByClass.size)} classes, ${shipsText} ships${shipGaps.length ? ` (${shipGaps.join(', ')} unknown)` : ''}` },
+    { label: 'Unused', hook: 'unused', result: unusedResult, note: `Filters ignored · ${f.count(unused.filter((row) => !row.Obsolete).length)} not obsolete` },
+    { label: 'Obsolete', hook: 'obsolete', result: obsolete, note: `${obsoleteNote} · ${f.count(stillOn)} still on a class` },
   ]
 }
 

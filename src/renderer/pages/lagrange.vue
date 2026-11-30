@@ -517,24 +517,28 @@ export default {
       return [
         {
           label: 'Stable Lagrange points',
+          hook: 'stable-points',
           value: this.count(stable.length),
           titleProse: countsProse,
           note: `In ${systems} ${systems === 1 ? 'system' : 'systems'}; ${jumpSystems} with two or more, where ships can jump between them`,
         },
         {
           label: 'Planets and moons to stabilise',
+          hook: 'to-stabilise',
           value: this.count(candidates.length),
           titleProse: countsProse,
           note: `${this.count(candidates.filter((body) => body.Colonies > 0).length)} in systems with colonies`,
         },
         {
           label: 'Quickest to stabilise',
+          hook: 'quickest',
           value: quickest ? this.duration(quickest.days) : '—',
           titleProse: quickest ? describeResultRuns(quickest.daysResult) : candidates.length ? describeResultRuns(candidates[0].daysResult) : describeRuleRuns('lagrange.stabilisationDays'),
           note: quickest ? `${quickest.name}, ${this.mass(quickest.Mass)} Earth masses${untimed ? `; ${untimed} with no time given` : ''}` : candidates.length ? `No time is given: needs ${needs}` : 'Nothing left to stabilise',
         },
         {
           label: 'Stabilisation ships',
+          hook: 'stabilisation-ships',
           value: this.withheld.length ? '—' : usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
           titleProse: describeResultRuns(this.best.result),
           note: this.withheld.length ? `Not given: ${this.withheld.join('; ')}` : this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',

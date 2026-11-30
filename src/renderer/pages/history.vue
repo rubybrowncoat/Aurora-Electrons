@@ -1397,7 +1397,7 @@ export default {
 
         return result.value === null ? { note: `Change since ${since} unavailable: no ${result.inputs.missing.join(' or ')}`, result } : { note: `${result.value >= 0 ? '+' : '−'}${format(Math.abs(result.value))} since ${since}`, result }
       }
-      const tile = (label, result, text, note, moved = null) => ({ label, value: text, note, titleProse: describeResultsRuns([result, moved]) })
+      const tile = (hook, label, result, text, note, moved = null) => ({ label, hook, value: text, note, titleProse: describeResultsRuns([result, moved]) })
       const population = snapshotResult(last, 'population')
       const treasury = snapshotResult(last, 'wealth')
       const research = snapshotResult(last, 'research')
@@ -1407,10 +1407,10 @@ export default {
       const researchChange = change('research', (value) => withUnit(compact(value), 'RP'))
 
       return [
-        tile('Population', population, people(population.value), populationChange.note, populationChange.result),
-        tile('Treasury', treasury, compact(treasury.value), treasuryChange.note, treasuryChange.result),
-        tile('Fleet tonnage', fleet, withUnit(compact(fleet.value), 't'), `${withUnit(compact(valueOrNull(snapshotResult(last, 'militaryTons'))), 't')} military, ${withUnit(compact(valueOrNull(snapshotResult(last, 'commercialTons'))), 't')} commercial`),
-        tile('Research', research, withUnit(compact(research.value), 'RP'), researchChange.note, researchChange.result),
+        tile('population', 'Population', population, people(population.value), populationChange.note, populationChange.result),
+        tile('treasury', 'Treasury', treasury, compact(treasury.value), treasuryChange.note, treasuryChange.result),
+        tile('fleet-tonnage', 'Fleet tonnage', fleet, withUnit(compact(fleet.value), 't'), `${withUnit(compact(valueOrNull(snapshotResult(last, 'militaryTons'))), 't')} military, ${withUnit(compact(valueOrNull(snapshotResult(last, 'commercialTons'))), 't')} commercial`),
+        tile('research', 'Research', research, withUnit(compact(research.value), 'RP'), researchChange.note, researchChange.result),
       ]
     },
 

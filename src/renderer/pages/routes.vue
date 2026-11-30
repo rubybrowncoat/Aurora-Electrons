@@ -1032,6 +1032,7 @@ export default {
         },
         {
           label: 'Distance',
+          hook: 'distance',
           value: km && km.value !== null ? this.distance(km.value) : '—',
           titleProse: km ? describeResultRuns(km) : describeRuleRuns('route.distanceKm'),
           note: km && km.value !== null ? `${this.count(km.value / KM_PER_AU, 1)} AU${warn ? ', without the legs that have no route' : ''}${plan.static ? `; ${this.distance(plan.static.km)} on the saved positions` : ''}` : '',
@@ -1045,6 +1046,7 @@ export default {
         },
         {
           label: 'Reachable systems',
+          hook: 'reachable',
           value: this.origin ? `${this.count(reachable)} of ${this.count(this.distanceRows.length)}` : '—',
           titleProse: describeRuleRuns('route.reachableCount'),
           note: this.origin ? `From ${this.origin.name}: ${avoided} avoided, ${blocked ? `${blocked} cut off by the options, ` : ''}${out} out of reach` : 'From the first stop',

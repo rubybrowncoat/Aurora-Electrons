@@ -725,6 +725,7 @@ export default {
       return [
         {
           label: 'Shortest runway',
+          hook: 'shortest-runway',
           titleProse: shortest ? describeResultRuns(shortest.results.runway) : unknown.length ? describeResultRuns(unknown[0].results.runway) : describeRuleRuns('mineral.runway'),
           value: runwayValue,
           note: runwayNote,
@@ -733,12 +734,14 @@ export default {
         },
         {
           label: 'Minerals running down',
+          hook: 'running-down',
           titleProse: describeRuleRuns('mineral.runway'),
           value: `${declining.length} of ${rows.length - unknown.length}`,
           note: [declining.length ? declining.map((row) => row.name).join(', ') : 'None', unknownNote].filter(Boolean).join(' · '),
         },
         {
           label: `Deposits emptying within ${this.horizon} y`,
+          hook: 'deposits-emptying',
           titleProse: describeRuleRuns('mineral.depositForecast'),
           value: !active.length && !idle.length && noForecast.length ? '—' : `${emptying.length}`,
           note: depositNote,
@@ -747,6 +750,7 @@ export default {
         },
         {
           label: 'Mined per year',
+          hook: 'mined-per-year',
           titleProse: describeResultRuns(mined),
           value: this.tons(valueOrNull(mined)),
           note: !this.hasLedger ? 'From mines, all minerals' : Object.keys(this.unloggedResults).length ? 'Ledger plus unlogged mining, all minerals' : 'From the ledger, all minerals',

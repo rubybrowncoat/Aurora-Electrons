@@ -885,24 +885,28 @@ export default {
       return [
         {
           label: 'Freight a year',
+          hook: 'freight',
           value: working.length ? `${this.count(tonsYear)} t` : '—',
           result: yearOf(working, 'transport.freightPerYear', tonsYear, 't/yr'),
           note: working.length ? [cargo ? `${this.count(cargo)} t a trip in ${this.count(sum(working, 'ships'))} ships` : 'No fleet that can run has a cargo hold', idleNote].filter(Boolean).join('; ') : none,
         },
         {
           label: 'Colonists a year',
+          hook: 'colonists',
           value: working.length ? this.count(colonistsYear) : '—',
           result: yearOf(working, 'transport.freightPerYear', colonistsYear, 'colonists/yr'),
           note: !working.length ? none : colonists ? `${this.count(colonists)} a trip` : 'No fleet that can run has colony bays',
         },
         {
           label: 'Trips a year',
+          hook: 'trips',
           value: working.length ? this.count(trips, 1) : '—',
           result: yearOf(working, 'transport.tripsPerYear', trips, 'trips/yr'),
           note: !working.length ? none : shortest === longest ? `${first.jumps} ${first.jumps === 1 ? 'jump' : 'jumps'}, ${this.distance(first.km)} one way` : `${this.distanceRange(shortest, longest)} one way`,
         },
         {
           label: 'Civilian freight a year',
+          hook: 'civilian-freight',
           value: this.CivilianShippingLinesActive === false ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
           result: this.CivilianShippingLinesActive !== false ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
           note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',

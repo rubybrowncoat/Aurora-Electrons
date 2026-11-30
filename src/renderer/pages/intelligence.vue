@@ -524,10 +524,10 @@ export default {
       const ever = isAvailable(alive) && isAvailable(lost) ? alive.value + lost.value : null
 
       return [
-        { label: 'Known races', value: this.count(this.rows.length), note: Object.entries(byStatus).map(([label, number]) => `${number} ${label.toLowerCase()}`).join(', ') },
-        { label: 'Ships tracked', titleProse: describeResultsRuns([alive, tonnage]), value: this.count(valueOrNull(alive)), note: `${this.tons(valueOrNull(tonnage))} still in service, of ${this.count(ever)} ever tracked${unknownNote}` },
-        { label: 'Ships destroyed', titleProse: describeResultRuns(lost), value: this.count(valueOrNull(lost)), note: !isAvailable(lost) ? `${unknownRaces} of ${this.rows.length} races unknown` : lost.value ? `${this.count(this.classes.length)} classes observed` : 'None known' },
-        { label: 'Colonies observed', titleProse: describeResultsRuns(sizedFlagged ? [colonies, sized] : [colonies]), value: this.count(colonies.value), note: !colonies.value ? 'None known' : isAvailable(sized) ? `${sized.value} with their population known${sized.status === 'estimated' ? ' (estimate: thresholds not checked for this save)' : ''}` : 'Peak intelligence unknown for some' },
+        { label: 'Known races', hook: 'known-races', value: this.count(this.rows.length), note: Object.entries(byStatus).map(([label, number]) => `${number} ${label.toLowerCase()}`).join(', ') },
+        { label: 'Ships tracked', hook: 'ships-tracked', titleProse: describeResultsRuns([alive, tonnage]), value: this.count(valueOrNull(alive)), note: `${this.tons(valueOrNull(tonnage))} still in service, of ${this.count(ever)} ever tracked${unknownNote}` },
+        { label: 'Ships destroyed', hook: 'ships-destroyed', titleProse: describeResultRuns(lost), value: this.count(valueOrNull(lost)), note: !isAvailable(lost) ? `${unknownRaces} of ${this.rows.length} races unknown` : lost.value ? `${this.count(this.classes.length)} classes observed` : 'None known' },
+        { label: 'Colonies observed', hook: 'colonies-observed', titleProse: describeResultsRuns(sizedFlagged ? [colonies, sized] : [colonies]), value: this.count(colonies.value), note: !colonies.value ? 'None known' : isAvailable(sized) ? `${sized.value} with their population known${sized.status === 'estimated' ? ' (estimate: thresholds not checked for this save)' : ''}` : 'Peak intelligence unknown for some' },
       ]
     },
 

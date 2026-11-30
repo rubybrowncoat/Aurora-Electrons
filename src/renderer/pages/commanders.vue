@@ -606,16 +606,18 @@ export default {
       const suggestionNote = `${this.counted(this.governorRows.length, 'governor improvement', 'governor improvements')}, ${this.counted(this.shipRows.length, 'specialist ship', 'specialist ships')}, ${this.counted(this.lightRows.length, 'light naval ship', 'light naval ships')}, ${this.counted(this.researchRows.length, 'research project', 'research projects')}${suggestions.unknown ? `, ${this.counted(suggestions.unknown, 'assignment', 'assignments')} cannot be rated` : ''}`
 
       return [
-        tile(this.count(counts.total), [counts.totalResult], { label: 'Commanders', note: typeNote }),
-        tile(this.count(counts.idle), [counts.idleResult], { label: 'Unassigned', note: idleNote }),
+        tile(this.count(counts.total), [counts.totalResult], { label: 'Commanders', hook: 'commanders', note: typeNote }),
+        tile(this.count(counts.idle), [counts.idleResult], { label: 'Unassigned', hook: 'unassigned', note: idleNote }),
         tile(this.count(stats.vacant), [stats.results.vacant, captainless.result], {
           label: 'Colonies without a governor',
+          hook: 'no-governor',
           note: vacantNotes,
           icon: stats.vacant || captainless.value ? 'mdi-account-alert' : null,
           iconColor: 'warning',
         }),
         tile(this.count(suggestions.value), [suggestions.result], {
           label: 'Better assignments',
+          hook: 'better-assignments',
           note: suggestionNote,
           icon: suggestions.value ? 'mdi-swap-horizontal' : suggestions.unknown ? null : 'mdi-check-circle',
           iconColor: suggestions.value ? 'primary' : 'success',

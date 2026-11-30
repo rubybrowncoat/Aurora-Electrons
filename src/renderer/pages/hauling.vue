@@ -729,6 +729,7 @@ export default {
       return [
         {
           label: 'To haul',
+          hook: 'to-haul',
           value: this.avoidPending ? '—' : this.tons(planned),
           ...(this.avoidPending ? { result: unreadResult() } : {}),
           note: [this.plan.hauls.length ? `${this.count(this.plan.hauls.length)} ${this.plan.hauls.length === 1 ? 'haul' : 'hauls'} to ${this.count(destinations)} ${destinations === 1 ? 'colony' : 'colonies'}` : null, missing >= 1 ? `${this.tons(missing)} with no source` : null].filter(Boolean).join(', ') || this.planEmptyText,
@@ -737,11 +738,13 @@ export default {
         },
         {
           label: 'Freighters and colony ships',
+          hook: 'freighters',
           value: this.count(ships),
           note: `${this.tons(cargo)} of cargo space, ${this.count(colonists)} colonist berths`,
         },
         {
           label: 'Repeating routes',
+          hook: 'repeating-routes',
           value: `${this.routeRows.length}`,
           note: `${counted.length === this.routeRows.length ? 'All traced' : `${counted.length} counted: ${[untraced ? `${untraced} can't be traced` : null, blocked ? `${blocked} can't load` : null, unknown ? `${unknown} not known to load` : null, idle ? `${idle} not moving` : null].filter(Boolean).join(', ')}`}; ${counted.length ? `${this.litres(sum('fuel'))} of fuel a year at the set speed` : 'no fuel figure'}`,
           icon: counted.length === this.routeRows.length ? null : 'mdi-alert',
@@ -749,6 +752,7 @@ export default {
         },
         {
           label: 'Moved per year',
+          hook: 'moved-per-year',
           value: counted.length || !this.routeRows.length ? this.tons(sum('minerals') + sum('installations')) : '—',
           note: counted.length ? `${this.tons(sum('minerals'))} minerals, ${this.tons(sum('installations'))} installations, ${this.count(sum('colonists'))} colonists` : this.routeRows.length ? 'No route could be timed' : 'No fleet repeats its orders',
         },

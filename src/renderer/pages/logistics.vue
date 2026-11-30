@@ -821,6 +821,7 @@ export default {
         },
         {
           label: 'Maintenance supplies',
+          hook: 'mspStock',
           value: mspStock === null ? UNKNOWN_TEXT : `${this.count(mspStock)} MSP`,
           note: `${msp.unmaintainedShips ? `${this.count(msp.unmaintainedShips)} ships (${this.tons(msp.unmaintainedTons)}) are away from any maintenance` : `${this.count(msp.supply)} on supply ships; every ship is at a maintenance location`}${msp.stockUnknown ? `; ${msp.stockUnknown} stocks not counted` : ''}`,
           titleProse: describeResultRuns(msp.stockResult),
@@ -829,6 +830,7 @@ export default {
         },
         {
           label: 'Supplies per year',
+          hook: 'mspPerYear',
           value: this.signed(mspNet),
           note: `Made ${this.count(msp.production)}${msp.uncounted ? ` (${msp.uncounted} ${msp.uncounted === 1 ? 'colony' : 'colonies'} not counted)` : ''}${msp.potential > msp.production ? ` (${this.count(msp.potential)} with all on and supplied)` : ''}, used ${msp.upkeepUnknown ? `${this.count(msp.upkeep)} at the ${this.locations.length - msp.upkeepUnknown} locations that have a figure (${msp.upkeepUnknown} unknown)` : this.count(msp.upkeep)}${msp.short ? `; ${msp.short} running low` : ''}`,
           titleProse: [...describeResultRuns(msp.productionResult), ...(msp.upkeepUnknown ? [{ text: `. The upkeep of ${msp.upkeepUnknown} locations is not known, so the net is not given.` }] : [])],

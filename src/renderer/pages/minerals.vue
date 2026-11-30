@@ -1124,23 +1124,27 @@ export default {
       return [
         {
           label: `${this.focus ? this.focus.name : 'Minerals'} in the ground`,
+          hook: 'in-ground',
           value: compact(sum(rows, 'amount')),
           title: `${this.count(sum(rows, 'amount'))} t`,
           note: `${this.counted(sum(rows, 'deposits'), 'deposit', 'deposits')} on ${this.counted(bodyIds.size, 'body', 'bodies')} in ${this.counted(systemIds.size, 'system', 'systems')}${unreadable ? ` · ${this.counted(unreadable, 'deposit', 'deposits')} left out for want of an amount or accessibility` : ''}`,
         },
         {
           label: 'Best untapped site',
+          hook: 'best-site',
           value: site ? site.name : '—',
           titleProse: bestResult ? describeResultRuns(bestResult) : undefined,
           note: site ? bestNote : bestMissing,
         },
         {
           label: 'Deposits mined',
+          hook: 'deposits-mined',
           value: this.count(worked),
           note: worked ? minedNote : 'No colony or orbital miner mines here',
         },
         {
           label: 'Free to move',
+          hook: 'free-to-move',
           value: isAvailable(free) ? compact(free.value) : '—',
           titleProse: isAvailable(free) ? [{ text: `${this.count(free.value)} t above the colonies' reserves` }] : describeResultRuns(free),
           note: `${this.counted(below, 'colony', 'colonies')} below reserve · ${this.count(short)} short for their queue${unknownStates ? ` · ${this.counted(unknownStates, 'colony', 'colonies')} unknown` : ''}${isAvailable(free) ? '' : ' · a stock or reserve is not recorded'}`,

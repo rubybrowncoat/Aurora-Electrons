@@ -513,10 +513,10 @@ export default {
       const typeName = type ? this.listEvents.find((event) => event.EventType === type[0]).TypeName : '—'
 
       return [
-        { label: 'Events in range', value: this.count(this.filteredEvents.length), note: `of ${this.count(this.listEvents.length)} in this ${this.archiveListed ? 'archive' : "race's log"}` },
-        { label: 'Busiest type', value: typeName, note: type ? `${this.count(type[1])} events in this view` : 'No events in this view' },
-        { label: 'Busiest month', value: month ? month[0] : '—', note: month ? `${this.count(month[1])} events in this view` : 'No events in this view' },
-        { label: 'New since last look', value: this.lastSeen === null ? '—' : this.count(this.newCount), note: this.lastSeen === null ? 'This visit starts the record' : 'Events in this view after the previous visit to this branch' },
+        { label: 'Events in range', hook: 'events', value: this.count(this.filteredEvents.length), note: `of ${this.count(this.listEvents.length)} in this ${this.archiveListed ? 'archive' : "race's log"}` },
+        { label: 'Busiest type', hook: 'busiest-type', value: typeName, note: type ? `${this.count(type[1])} events in this view` : 'No events in this view' },
+        { label: 'Busiest month', hook: 'busiest-month', value: month ? month[0] : '—', note: month ? `${this.count(month[1])} events in this view` : 'No events in this view' },
+        { label: 'New since last look', hook: 'new-since', value: this.lastSeen === null ? '—' : this.count(this.newCount), note: this.lastSeen === null ? 'This visit starts the record' : 'Events in this view after the previous visit to this branch' },
       ]
     },
 

@@ -484,7 +484,7 @@ export default {
     },
 
     tiles() {
-      const tile = ({ label, result, note }) => ({ label, value: isAvailable(result) ? this.count(result.value) : '—', note, result })
+      const tile = ({ label, hook, result, note }) => ({ label, hook, value: isAvailable(result) ? this.count(result.value) : '—', note, result })
 
       return designTiles({ rows: this.categoryRows, shown: this.rows.length, mountable: this.mountable, f: this.fmt }).map(tile)
     },

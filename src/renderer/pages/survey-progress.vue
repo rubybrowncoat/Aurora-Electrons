@@ -1011,6 +1011,7 @@ export default {
       return [
         {
           label: 'Systems fully surveyed',
+          hook: 'systems-surveyed',
           value: `${done} of ${systems.length}`,
           note: systems.length - done ? `${systems.length - done} with work left` : 'Every known system is done',
           icon: systems.length - done ? null : 'mdi-check-circle',
@@ -1018,16 +1019,19 @@ export default {
         },
         {
           label: 'Gravitational survey left',
+          hook: 'grav-left',
           value: locations ? `${this.count(locations)} locations` : 'None',
           note: locations ? `${this.count(grav.reduce((sum, system) => sum + system.gravPoints, 0))} points in ${grav.length} ${grav.length === 1 ? 'system' : 'systems'}` : 'Every jump point in known systems found',
         },
         {
           label: 'Geological survey left',
+          hook: 'geo-left',
           value: bodies ? `${this.count(bodies)} bodies` : 'None',
           note: bodies ? `${this.count(geo.reduce((sum, system) => sum + system.geoPoints, 0))} points in ${geo.length} ${geo.length === 1 ? 'system' : 'systems'}` : 'Every body has been surveyed',
         },
         {
           label: 'Survey capacity',
+          hook: 'capacity',
           value: `${this.fleetRows.length} ${this.fleetRows.length === 1 ? 'fleet' : 'fleets'}`,
           note: `${geoRate === null ? 'Unknown' : this.count(geoRate)} geological and ${gravRate === null ? 'unknown' : this.count(gravRate)} gravitational points a day${idle ? `; ${idle} idle` : ''}`,
           icon: idle ? 'mdi-sleep' : null,

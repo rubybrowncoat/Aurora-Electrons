@@ -1271,9 +1271,9 @@ export default {
       const none = { value: '—', note: this.noSetNote }
       const partial = result && result.run.incomplete ? ' · best so far' : ''
       const describe = (set) => `${this.count(set.count)} × ${this.setName(set)}${partial}`
-      const tile = (label, set, figure) => ({ label, ...(set ? { value: figure(set), note: describe(set) } : none) })
+      const tile = (hook, label, set, figure) => ({ label, hook, ...(set ? { value: figure(set), note: describe(set) } : none) })
       const tech = this.designTech
-      const cheapest = tile('Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
+      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
 
       if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
@@ -1282,10 +1282,10 @@ export default {
       }
 
       return [
-        tile('Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
-        tile('Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
+        tile('fastest', 'Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
+        tile('lightest', 'Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
         cheapest,
-        { label: 'Engine and fuel tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
+        { label: 'Engine and fuel tech', hook: 'engine-tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
       ]
     },
 

@@ -856,12 +856,14 @@ export default {
       return [
         {
           label: 'Jobs',
+          hook: 'jobs',
           value: this.count(active.length),
           note: jobNotes.length ? jobNotes.join(', ') : active.length ? 'All running' : 'Nothing under way',
           titleProse: describeRuleRuns('production.jobCount'),
         },
         {
           label: 'Construction free',
+          hook: 'construction-free',
           value: isAvailable(construction.free.result) ? `${this.bp(construction.free.result.value)} BP/yr` : UNKNOWN_TEXT,
           note: note('construction', construction, 'Every colony is building', 'No construction capacity'),
           titleProse: describeResultRuns(construction.free.result),
@@ -881,6 +883,7 @@ export default {
         },
         {
           label: 'Slipways idle',
+          hook: 'slipways-idle',
           value: isAvailable(slipways.free.result) && isAvailable(slipways.total.result) ? `${this.count(slipways.free.result.value)} of ${this.count(slipways.total.result.value)}` : UNKNOWN_TEXT,
           note: note('slipways', slipways, 'All building', 'No shipyards'),
           titleProse: describeResultRuns(slipways.free.result),
