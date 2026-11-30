@@ -121,7 +121,7 @@ const instantiate = (options, { $store, database = null, GameID = null, RaceID =
   const held = new Map()
   let depth = 0
   const getters = new Proxy({}, { get: (_target, key) => boundary.harness(() => (key in $store.getters ? $store.getters[key] : ({ database, GameID, RaceID, config: { get: (_name, fallback) => fallback } })[key])), has: (_target, key) => boundary.harness(() => key in $store.getters) })
-  const store = { getters, state: $store.state || {}, dispatch: (...args) => boundary.harness(() => $store.dispatch(...args)) }
+  const store = { getters, state: $store.state || {}, dispatch: (...args) => boundary.harness(() => $store.dispatch(...args)), ...($store.commit ? { commit: (...args) => boundary.harness(() => $store.commit(...args)) } : {}) }
   const own = {
     $store: store,
     $set: (target, key, value) => { target[key] = value; held.clear() },
