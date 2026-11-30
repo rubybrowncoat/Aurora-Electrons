@@ -17,7 +17,8 @@ const { assert, runChecks, judged, caughtBy } = require('./lib/fault-credit')
 const { patched } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { openRoute } = require('./lib/app-page')
-const { HarnessError } = require('./lib/browser-observe')
+const { HarnessError, settled } = require('./lib/browser-observe')
+const pageLoading = require('./page-loading')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -25,6 +26,8 @@ const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
 const VIEWPORTS = [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]
 const TOLERANCE = 24
 const LIMIT = 120000
+// A menu that Escape closes does so at once; one that stays open (a planted fault) is closed with a click after this.
+const CLOSE = 3000
 const OPEN = '.v-menu__content.menuable__content__active'
 
 const CASES = [
@@ -44,16 +47,24 @@ const FAULTS = [
 const box = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
 const meets = (menu, control) => menu.left <= control.right + TOLERANCE && menu.right >= control.left - TOLERANCE && menu.top <= control.bottom + TOLERANCE && menu.bottom >= control.top - TOLERANCE
 
-// Opens the menu of each case on its page and returns the boxes of the control and the open menu, for every viewport.
+// Opens the menu of each case on its page and returns the boxes of the control and the open menu, for every viewport. The app loads once; each viewport resizes its window and each route is a router step inside the app, the way a player moves between pages.
 const measure = async (chrome, url) => {
   const seen = {}
+  const routes = [...new Set(CASES.map((one) => one.route))]
+  const context = await chrome.newContext({ viewport: VIEWPORTS[0] })
 
-  for (const viewport of VIEWPORTS) {
-    for (const route of [...new Set(CASES.map((one) => one.route))]) {
-      const context = await chrome.newContext({ viewport })
+  try {
+    const { page } = await openRoute(context, url, { game: FIXTURE.gameName, race: FIXTURE.raceName, ...IDS, route: routes[0] })
 
-      try {
-        const { page } = await openRoute(context, url, { game: FIXTURE.gameName, race: FIXTURE.raceName, ...IDS, route })
+    for (const viewport of VIEWPORTS) {
+      await page.setViewportSize(viewport)
+
+      for (const route of routes) {
+        if (!(await page.evaluate((target) => window.$app.$route.path === target, route))) {
+          await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
+          await page.waitForFunction(pageLoading.arrived, route, { timeout: LIMIT })
+          await settled(page, { limit: LIMIT, loading: pageLoading })
+        }
 
         for (const one of CASES.filter((item) => item.route === route)) {
           const control = page.locator(one.activator).first()
@@ -76,12 +87,12 @@ const measure = async (chrome, url) => {
 
           seen[`${one.id}@${viewport.width}`] = { menu: box(boxes.menu), control: box(boxes.control) }
           await page.keyboard.press('Escape')
-          await page.locator(OPEN).waitFor({ state: 'detached', timeout: LIMIT }).catch(() => page.mouse.click(2, 2))
+          await page.locator(OPEN).waitFor({ state: 'detached', timeout: CLOSE }).catch(() => page.mouse.click(2, 2))
         }
-      } finally {
-        await context.close()
       }
     }
+  } finally {
+    await context.close()
   }
 
   return seen
