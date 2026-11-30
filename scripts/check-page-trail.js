@@ -295,7 +295,13 @@ const PAGE = [
 
 // The template of the trail with each step a direct child of the list, as the separator and the tooltip were keyed before.
 const unwrapped = () => {
-  const from = ORIGINALS.trail.match(/ {8}<span v-for="\(step, position\) in steps" :key="step.key" class="trail__item">\n[\s\S]*?\n {8}<\/span>\n/)[0]
+  const found = ORIGINALS.trail.match(/ {8}<span v-for="\(step, position\) in steps" :key="step.key" class="trail__item">\n[\s\S]*?\n {8}<\/span>\n/)
+
+  if (!found) {
+    throw new Error('the wrapped step of the trail template is not found')
+  }
+
+  const from = found[0]
   const to = from.replace(/ {8}<span v-for="\(step, position\) in steps" :key="step.key" class="trail__item">/, '        <template v-for="(step, position) in steps">').replace('<v-icon v-if="position" x-small', '<v-icon v-if="position" :key="`separator-$' + '{step.key}`" x-small').replace('<help-tooltip :text', '<help-tooltip :key="step.key" :text').replace(/\n {8}<\/span>\n$/, '\n        </template>\n')
 
   return { from, to }
@@ -307,7 +313,7 @@ const MUTANTS = [
   { name: 'a page it is gone from has no name', target: 'navigation', from: 'return page ? page.name : state.labels[path] || null', to: 'return page ? page.name : null', fails: ['names'] },
   { name: 'a hosted page follows its focus onto the route', target: 'deepLink', from: 'return !this.sectionHost && this.$route.path === this.linkPath', to: 'return this.$route.path === this.linkPath', fails: ['hosted-visits'] },
   { name: 'the trail draws the page\'s tab alone', target: 'trail', from: '{{ step.page.tab }}{{ step.label ? ` · ' + '$' + '{step.label}` : \'\' }}', to: '{{ step.page.tab }}', fails: ['trail-chips'] },
-  { name: 'the steps are not wrapped', target: 'trail', ...unwrapped(), fails: ['trail-slides'] },
+  { name: 'the steps are not wrapped', target: 'trail', plant: unwrapped, fails: ['trail-slides'] },
   { name: 'the back button opens a page', target: 'layout', from: 'if (event.button === 3) {\n        event.preventDefault()\n        this.back()', to: "if (event.button === 3) {\n        event.preventDefault()\n        this.$router.push('/finances')", fails: ['mouse-back'] },
 ]
 
@@ -357,7 +363,18 @@ const main = async () => {
       for (const mutant of MUTANTS.filter((one) => !faultOnly || one.name.startsWith(faultOnly))) {
         total++
 
-        const texts = { ...ORIGINALS, [mutant.target]: patched(path.join(root, FILES[mutant.target]), ORIGINALS[mutant.target], mutant.from, mutant.to) }
+        let texts = null
+
+        try {
+          const { from, to } = mutant.plant ? mutant.plant() : mutant
+
+          texts = { ...ORIGINALS, [mutant.target]: patched(path.join(root, FILES[mutant.target]), ORIGINALS[mutant.target], from, to) }
+        } catch (error) {
+          console.log(`FAIL fault: ${mutant.name} (not planted: ${error.message})`)
+
+          continue
+        }
+
         const { failed } = await run(texts, mutant.fails)
 
         if (failed.length && failed.every((one) => one.value)) {

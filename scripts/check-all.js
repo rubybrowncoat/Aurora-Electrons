@@ -9,35 +9,19 @@
 
   A script whose source contains BASE_URL reads a running web server (`bun run web`; BASE_URL says where when it is not http://127.0.0.1:9080); the run fetches it once before starting and stops with exit 1 when it does not answer. --jobs=N is the budget of workers for the whole run (default: CHECK_JOBS from the environment when it is a positive whole number, else the physical cores, half the logical processors, scripts/lib/check-pool.js); --scripts=N runs N scripts side by side (default 3 in the full gate and the browser tier, the whole budget in the quick tier, never more than the budget) and gives each an equal share of the budget through CHECK_JOBS, which its mutant pool reads, so the run never starts more workers than the budget. --limit-min=N (default 15) ends a script that runs longer, with everything it started, and reports it FAIL. Numbers take a positive whole number.
 
-  A script is SKIP when it ran zero checks ("0 of 0 checks"), which is not a pass: the run exits 1. A passing script whose output has lines starting with SKIP or UNSUPPORTED is shown with the number of those lines, and the last line counts the scripts that passed, failed and skipped and those with skipped cases. A script that cannot be started is FAIL. Exit 2 is a crash of this script.
+  A script reports its result as the protocol says: its summary is a line `<passed> of <total> ... checks passed` (or `<passed>/<total> ...`), which this run parses; a script that exits 0 without such a line is FAIL, one whose total is 0 is SKIP ("0 of 0 checks", not a pass: the run exits 1), and one that exits 0 with fewer passed than total is FAIL. A passing script whose output has lines starting with SKIP or UNSUPPORTED is shown with the number of those lines, and the last line counts the scripts that passed, failed and skipped, the checks passed across them, and the scripts with skipped cases. After the run, with --quick or --browser alone, a line `over budget:` names each script above the tier's per-script budget and the tier when its wall time is above its total (BUDGETS in scripts/lib/check-tiers.js); the budgets are advisory and never change the exit code. A script that cannot be started is FAIL. Exit 2 is a crash of this script.
 
   Left out: check-engines.js (the install hook that refuses a package manager other than bun). check-design-rules.js runs its --fixtures mode, which needs no save, and check-harvesters.js runs its three played-save reports (A, B, and the pair B to C1) from the pair list below, since its saves are given on its command line. check-save-switching.js and check-peeks.js run after the others, alone and with the whole budget (the cases of the first wait on watchers and timers within fixed limits, the second times its reads against a budget in wall time).
 */
 const fs = require('fs')
 const path = require('path')
 const { jobs: poolJobs, inParallel, runChild } = require('./lib/check-pool')
+const { SKIPPED, ALONE, SWEEP_EXCLUDED, GROUPS_SCRIPTS, FIRST, ARGS, PAIRS, BUDGETS, drivesBrowser, needsServer, RESULT_LINE, parseResult } = require('./lib/check-tiers')
 
-const SKIPPED = new Set(['check-engines.js'])
-// Scripts whose cases wait on watchers and timers within fixed limits, or time their work against a budget in wall time, and the scripts that write and read the system clipboard: they run after the others, one at a time with the whole budget, because a machine saturated by the other scripts' mutants can starve those waits past their limits and stretch those timings several times over (check-peeks: 36 ms where it measures 4.6 ms alone), and two clipboard scripts side by side overwrite each other's copy between its write and its read-back.
-const ALONE = new Set(['check-save-switching.js', 'check-peeks.js', 'check-naval-tree-copy.js', 'check-class-summary.js', 'check-designed-tech-map.js'])
-// The suites that test the harness itself (scripts/lib) and cost more than the quick and browser tiers carry: they run in the full gate, where they localise a harness fault to one file, and by name with --only. A harness fault that matters fails the suites that use it. The cheap harness self-tests stay in the tiers.
-const SWEEP_EXCLUDED = new Set(['check-suite-runner.js', 'check-browser-observe.js'])
-// The scripts that run their declared groups in the full gate, and so read the flag in their own code.
-const GROUPS_SCRIPTS = new Set(['check-elapsed-time-pages.js', 'check-log-diagnostics.js', 'check-refuel-legs.js', 'check-resource-ledger.js'])
+const PROTOCOL_DOC = 'docs/TESTING.md'
 const DEFAULT_BASE_URL = 'http://127.0.0.1:9080'
 const sourceOf = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8')
-// Read from the source: a script that starts the page server or launches Chromium drives a browser, and one that names BASE_URL reads the running web server. The rule matches text, so a fixture string or a comment holding `startPageServer(` or `chromium.launch(` moves a script into the browser tier (the deleted selector self-test was the one such case): keep those strings out of non-browser scripts, and read `--list` after adding a script.
-const drivesBrowser = (name) => /startPageServer\(|chromium\.launch\(/.test(sourceOf(name))
-const needsServer = (name) => sourceOf(name).includes('BASE_URL')
 const supportsGroups = (name) => GROUPS_SCRIPTS.has(name)
-// The slowest scripts of each tier start first (docs/plans/backlog/evidence/AE-HEALTH-06/baseline-quick.log), so the longest one does not begin last and run on alone.
-const FIRST = ['check-custom-pages.js', 'check-section-curation.js', 'check-cmc-longevity.js', 'check-hauling-naval.js', 'check-ground-formations.js', 'check-page-trail.js', 'check-settings-sections.js', 'check-sensor-sizing.js', 'check-icon-search.js', 'check-mine-bootstrap.js', 'check-harvesters.js', 'check-hierarchy-export.js', 'check-lagrange-buoys.js', 'check-tile-registry.js', 'check-orbit-two-saves.js', 'check-menu-position.js', 'check-mineral-supply.js', 'check-page-server.js', 'check-history-backup.js', 'check-map-find.js']
-const ARGS = { 'check-design-rules.js': ['--fixtures'] }
-// The scripts whose gate is several invocations of the same script, one per entry, each printed on its own line and each able to fail the gate: the two-save witness reads one ancestral pair per run and resolves its forced-update count from fixture calibration, and check-harvesters.js reads the played saves A and B and the pair B to C1, whose end tanks reproduce the rule exactly (docs/plans/backlog/evidence/AE-301-08.md § 5), each run about 0.5 s, then its --planted run (the drain of a harvester into its fleet, FU-154), the only one that plants faults. A-B carries the three original mutants; the other four orbit pairs are head-only even in the full gate. Quick mode is head-only for all five orbit pairs and for the planted harvester run.
-const PAIRS = {
-  'check-orbit-two-saves.js': [['--from=A', '--to=B'], ['--from=B', '--to=C1', '--no-mutations'], ['--from=A', '--to=C1', '--no-mutations'], ['--from=B', '--to=C2', '--no-mutations'], ['--from=A', '--to=C2', '--no-mutations']],
-  'check-harvesters.js': [['A'], ['B'], ['C1', '--since', 'B'], ['--planted']],
-}
 
 const option = (name) => {
   const found = process.argv.find((argument) => argument.startsWith(`--${name}=`))
@@ -84,7 +68,7 @@ const main = async () => {
     process.exit(1)
   }
 
-  const scripts = available.filter((name) => (only ? only.has(name) : !(quick || browserMode) || (!SWEEP_EXCLUDED.has(name) && drivesBrowser(name) === browserMode))).sort((a, b) => (FIRST.includes(a) ? FIRST.indexOf(a) : FIRST.length) - (FIRST.includes(b) ? FIRST.indexOf(b) : FIRST.length) || a.localeCompare(b))
+  const scripts = available.filter((name) => (only ? only.has(name) : !(quick || browserMode) || (!SWEEP_EXCLUDED.has(name) && drivesBrowser(sourceOf(name)) === browserMode))).sort((a, b) => (FIRST.includes(a) ? FIRST.indexOf(a) : FIRST.length) - (FIRST.includes(b) ? FIRST.indexOf(b) : FIRST.length) || a.localeCompare(b))
 
   if (!scripts.length) {
     console.error('no check script selected')
@@ -92,7 +76,7 @@ const main = async () => {
   }
 
   if (list) {
-    const browserScripts = scripts.filter(drivesBrowser)
+    const browserScripts = scripts.filter((name) => drivesBrowser(sourceOf(name)))
     const plain = scripts.filter((name) => !browserScripts.includes(name))
 
     console.log(`non-browser (${plain.length}):\n${plain.map((name) => `  ${name}`).join('\n')}`)
@@ -100,7 +84,7 @@ const main = async () => {
     process.exit(0)
   }
 
-  const served = scripts.filter(needsServer)
+  const served = scripts.filter((name) => needsServer(sourceOf(name)))
   const baseUrl = process.env.BASE_URL || DEFAULT_BASE_URL
 
   if (served.length) {
@@ -123,6 +107,8 @@ const main = async () => {
     let summary = ''
     let lines = []
     let skippedCases = 0
+    let passed = 0
+    let total = 0
 
     try {
       const source = sourceOf(name)
@@ -133,17 +119,23 @@ const main = async () => {
       const args = [...(ARGS[name] || []), ...extra, ...(groups ? ['--groups'] : heads && source.includes('--no-mutations') ? ['--no-mutations'] : [])]
       const { code, stdout, stderr, timedOut } = await runChild(path.join(__dirname, name), args, { limit: limitMin * 60000, env: { CHECK_JOBS: cap, ...(heads && !groups ? { CHECK_NO_MUTATIONS: '1' } : {}), ...(name === 'check-glossary.js' && hasHelpCoverage && !quick ? { CHECK_SKIP_COVERAGE_MUTATIONS: '1' } : {}) } })
       lines = `${stdout}\n${stderr}`.trim().split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-      const empty = lines.find((line) => /\b0 of 0 checks\b/.test(line))
-      summary = lines.filter((line) => /\bchecks?\b.*\b(passed|ok|failed)\b|\bpassed\b/i.test(line)).pop() || lines[lines.length - 1] || ''
+      const result = parseResult(lines)
+      const resultLine = lines.filter((line) => RESULT_LINE.test(line)).pop()
+      summary = resultLine || lines[lines.length - 1] || ''
 
       if (timedOut) {
         summary = `timed out after ${limitMin} min`
-      } else if (code === 0 && empty) {
+      } else if (code === 0 && !result) {
+        summary = `no result line (the result-line protocol: ${PROTOCOL_DOC})`
+      } else if (code === 0 && result.total === 0) {
         status = 'SKIP'
-        summary = empty
+      } else if (code === 0 && result.passed < result.total) {
+        summary = `exit 0 but ${result.passed} of ${result.total} passed`
       } else if (code === 0) {
         status = 'ok'
         skippedCases = lines.filter((line) => /^(SKIP|UNSUPPORTED)/.test(line)).length
+        passed = result.passed
+        total = result.total
       }
     } catch (error) {
       summary = `could not run: ${error.message}`
@@ -158,7 +150,7 @@ const main = async () => {
       console.log(lines.filter((line) => /^FAIL|^\s*FAIL|Error/.test(line)).slice(0, 10).map((line) => `        ${line.slice(0, 200)}`).join('\n'))
     }
 
-    return { name, begun, ended, seconds, status, summary, skippedCases }
+    return { name, begun, ended, seconds, status, summary, skippedCases, passed, total }
   }
 
   // One result for a script: FAIL when any of its runs failed, else SKIP when any ran no check, else ok.
@@ -166,7 +158,7 @@ const main = async () => {
     const picked = entries.find((entry) => entry.status === 'FAIL') || entries.find((entry) => entry.status === 'SKIP') || entries[entries.length - 1]
     const seconds = (Math.max(...entries.map((entry) => entry.ended)) - Math.min(...entries.map((entry) => entry.begun))) / 1000
 
-    return { name, seconds, status: picked.status, summary: picked.summary, skippedCases: entries.reduce((total, entry) => total + entry.skippedCases, 0) }
+    return { name, seconds, status: picked.status, summary: picked.summary, skippedCases: entries.reduce((total, entry) => total + entry.skippedCases, 0), passed: entries.reduce((total, entry) => total + entry.passed, 0), total: entries.reduce((total, entry) => total + entry.total, 0) }
   }
 
   const pooledNames = scripts.filter((name) => !ALONE.has(name))
@@ -174,7 +166,7 @@ const main = async () => {
   const rawResults = await inParallel(pooledTasks, (task) => runOne(task, jobs), side)
   const byName = new Map(pooledNames.map((name) => [name, []]))
 
-  rawResults.forEach((result, index) => byName.get(pooledTasks[index].name).push(result instanceof Error ? { name: pooledTasks[index].name, begun: started, ended: Date.now(), status: 'FAIL', summary: result.message, skippedCases: 0 } : result))
+  rawResults.forEach((result, index) => byName.get(pooledTasks[index].name).push(result instanceof Error ? { name: pooledTasks[index].name, begun: started, ended: Date.now(), status: 'FAIL', summary: result.message, skippedCases: 0, passed: 0, total: 0 } : result))
 
   const results = pooledNames.map((name) => combine(name, byName.get(name)))
 
@@ -192,10 +184,28 @@ const main = async () => {
   const skipped = results.filter((result) => result.status === 'SKIP')
   const passed = results.filter((result) => result.status === 'ok')
   const withSkips = passed.filter((result) => result.skippedCases)
+  const checksPassed = results.reduce((total, result) => total + result.passed, 0)
+  const checksTotal = results.reduce((total, result) => total + result.total, 0)
+  const wall = (Date.now() - started) / 1000
 
-  console.log(`\n${passed.length} passed, ${failed.length} failed, ${skipped.length} skipped of ${scripts.length} scripts; ${withSkips.length} scripts with skipped cases, in ${((Date.now() - started) / 1000).toFixed(1)} s (${side} side by side, ${jobs} jobs each, budget ${budget}, ${process.release.name === 'node' && !process.versions.bun ? `node ${process.versions.node}` : `bun ${process.versions.bun}`})`)
+  console.log(`\n${passed.length} passed, ${failed.length} failed, ${skipped.length} skipped of ${scripts.length} scripts; ${checksPassed} of ${checksTotal} checks passed; ${withSkips.length} scripts with skipped cases, in ${wall.toFixed(1)} s (${side} side by side, ${jobs} jobs each, budget ${budget}, ${process.release.name === 'node' && !process.versions.bun ? `node ${process.versions.node}` : `bun ${process.versions.bun}`})`)
   console.log('slowest:')
   results.sort((a, b) => b.seconds - a.seconds).slice(0, 10).forEach((result) => console.log(`  ${result.seconds.toFixed(1).padStart(7)} s  ${result.name}`))
+
+  // Advisory: the budgets of the tier are printed when exceeded and never change the exit code.
+  const tier = only ? null : quick ? 'quick' : browserMode ? 'browser' : null
+
+  if (tier) {
+    const scriptBudget = BUDGETS[`${tier}ScriptS`]
+    const totalBudget = BUDGETS[`${tier}TotalS`]
+
+    results.filter((result) => result.seconds > scriptBudget).forEach((result) => console.log(`over budget: ${result.name} took ${result.seconds.toFixed(1)} s, the ${tier} tier allows ${scriptBudget} s per script`))
+
+    if (wall > totalBudget) {
+      console.log(`over budget: the ${tier} tier took ${wall.toFixed(1)} s, it allows ${totalBudget} s`)
+    }
+  }
+
   process.exit(passed.length === scripts.length ? 0 : 1)
 }
 

@@ -583,7 +583,7 @@ const run = async () => {
 
   ;[modded, stock].forEach((saved) => saved && saved.database.close())
 
-  console.log(`\n${checks} checks, ${failures} failed`)
+  console.log(`\n${checks - failures} of ${checks} checks passed (${failures} failed)`)
   process.exit(failures ? 1 : 0)
 }
 

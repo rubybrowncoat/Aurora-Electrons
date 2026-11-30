@@ -21,7 +21,7 @@ const root = path.resolve(__dirname, '..')
 const WORK = path.join(root, '.check-runs')
 // Whether this run plants: the controls that plant outside a quick run (and the probes that do) run only when it does, so that a quick run of this script plants nothing either.
 const FULL = mutating()
-const MIRRORED = ['check-all.js', 'lib/check-pool.js', 'lib/no-mutations.js', 'lib/mutant-source.js']
+const MIRRORED = ['check-all.js', 'lib/check-pool.js', 'lib/check-tiers.js', 'lib/no-mutations.js', 'lib/mutant-source.js']
 
 // `#{` stands for a template expression in the text of a probe and of a fault, which a plain string cannot hold.
 const dollars = (text) => text.replaceAll('#{', '$' + '{')
@@ -60,6 +60,7 @@ const PROBES = {
   'check-probe-none.js': source("console.log('0 of 0 checks passed')"),
   'check-probe-failing.js': source("console.log('0 of 1 checks passed')", 'process.exitCode = 1'),
   'check-probe-skipping.js': source("console.log('SKIP something')", "console.log('2 of 2 checks passed')"),
+  'check-probe-noline.js': source("console.log('all good')"),
 }
 
 // A folder of its own under .check-runs (where `acorn`, which `patched` needs, resolves from the repository) holding the files of the guard and the probe scripts, with each fault of `faults` ([file, find, replace]) planted in its file.
@@ -215,11 +216,17 @@ const allChecks = (directory) => [
     assert.match(outputOf(result), /nosuch/)
     assert.equal(outputOf(result).includes('probe ran'), false, outputOf(result))
   }],
-  ['script that ran no check is SKIP and fails', async () => {
+  ['script that ran no check (total 0) is SKIP and fails', async () => {
     const result = await checkAll(directory, ['--quick', '--only=probe-none'])
 
     assert.equal(result.code, 1, outputOf(result))
-    assert.match(outputOf(result), /^SKIP\s.*check-probe-none\.js/m)
+    assert.match(outputOf(result), /^SKIP\s.*check-probe-none\.js\s+0 of 0 checks passed/m)
+  }],
+  ['script that exits 0 without a result line is FAIL and fails the run', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-noline'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^FAIL\s.*check-probe-noline\.js\s+no result line \(the result-line protocol: docs\/TESTING\.md\)/m)
   }],
   ['failing script fails the run', async () => {
     const result = await checkAll(directory, ['--quick', '--only=probe-failing'])

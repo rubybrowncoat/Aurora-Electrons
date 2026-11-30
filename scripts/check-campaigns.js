@@ -2348,7 +2348,7 @@ const main = async () => {
 
   const failed = results.filter((entry) => entry.error).length
 
-  console.log(`\n${results.length} checks: ${results.length - failed} ok, ${failed} failed`)
+  console.log(`\n${results.length - failed} of ${results.length} checks passed (${failed} failed)`)
   process.exit(failed ? 1 : 0)
 }
 

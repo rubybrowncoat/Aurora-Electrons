@@ -2576,7 +2576,10 @@ addRefresh('desire-refreshed', 'while the saved orders are read again the desire
 const groupEdit = (file, pattern, transform) => {
   const matches = [...read(FILES[file]).matchAll(new RegExp(pattern.source, 'g'))]
 
-  assert.equal(matches.length, 1, `the route edit must match once: ${pattern}`)
+  if (matches.length !== 1) {
+    return { find: `<unmatched route edit: ${pattern}>`, to: '' }
+  }
+
   const find = matches[0][0]
 
   return { find, to: transform(find) }

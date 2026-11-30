@@ -489,6 +489,7 @@ const main = async () => {
   const apps = await load()
   const cases = CASES.filter((item) => !selected || item.id === selected)
   let failures = 0
+  let checked = cases.length
 
   for (const item of cases) {
     try { await item.run(apps); console.log(`PASS ${item.id}`) } catch (error) { failures++; console.error(`FAIL ${item.id}: ${error.message}`) }
@@ -501,12 +502,13 @@ const main = async () => {
       const mutant = await load(sources)
       let caught = false
       try { await CASES.find((item) => item.id === fault.fails).run(mutant, sources) } catch (error) { caught = error instanceof assert.AssertionError }
+      checked++
       if (!caught) failures++
       console.log(`${caught ? 'PASS' : 'FAIL'} mutant: ${fault.name}`)
     }
   }
 
-  console.log(`${cases.length} source cases; ${failures} failures`)
+  console.log(`${checked - failures} of ${checked} source checks passed (${cases.length} cases, ${checked - cases.length} planted faults caught)`)
   process.exitCode = failures ? 1 : 0
 }
 main().catch((error) => { console.error(error); process.exitCode = 1 })

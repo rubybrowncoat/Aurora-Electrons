@@ -13,6 +13,13 @@ const { requireExports } = require('./lib/exports')
 
 requireExports()
 
+// Every PASS line and every caught planted fault is one check of the result line.
+let passes = 0
+const pass = (text) => {
+  passes++
+  console.log(text)
+}
+
 // Plant the exported headers themselves, not a second hand-maintained schema. Reject misspelled fixture cells rather than silently dropping them.
 const TABLES = ['FCT_Population', 'FCT_SystemBody', 'FCT_Fleet', 'FCT_Ship', 'FCT_ShipClass', 'FCT_ClassComponent', 'FCT_ShipDesignComponents', 'FCT_DamagedComponent', 'FCT_ShipCargo', 'FCT_MoveOrders', 'FCT_Species']
 const SCHEMA = Object.fromEntries(TABLES.map((table) => [table, strictRecords(fs.readFileSync(path.resolve(__dirname, '..', '.github', 'exports', `${table}.csv`), 'utf8').split(/\r?\n/, 1)[0])[0]]))
@@ -327,7 +334,7 @@ const unavailableControls = async (census) => {
   count.FCT_ClassComponent[0].NumComponent = 2147483647.9
   count.FCT_ShipCargo[0].Amount = 2147483647
   assert.deepEqual((await planted(census, count)).get(1).orbitalPeople.lo, { m: 2147483647n, s: 0 }, 'fractional count below the truncation overflow boundary is supported')
-  console.log('PASS unsupported states, optional read failures and literal decimal conversions')
+  pass('PASS unsupported states, optional read failures and literal decimal conversions')
 }
 
 // AE-311-H1-AMEND1: analytic coupled controls, not numeric production searches or billions of oracle completions.
@@ -389,7 +396,7 @@ const amendmentControls = async (census) => {
   // The first ship's known damage forces the shared count >=1, so the undamaged second ship supplies at least one person. The all-zero profile is not admissible.
   assert.deepEqual(minimum.orbitalPeople.lo, { m: 1n, s: 0 }, 'AMEND1 shared known damage imposes a compatible nonzero minimum')
   assert.equal(minimum.hasPopulation.value, true)
-  console.log('PASS AMEND1 reported resource, shared-count zero, cross-colony joint trade-off, and infeasible-minimum controls; retained known-damage lower profile')
+  pass('PASS AMEND1 reported resource, shared-count zero, cross-colony joint trade-off, and infeasible-minimum controls; retained known-damage lower profile')
 }
 
 // Reviewer regressions use the same public raw-SQLite seam as the retained completion matrix.
@@ -404,7 +411,7 @@ const schemaControls = async (census) => {
   const separate = (await planted(census, rows)).get(1)
   assert.deepEqual(separate.orbitalPeople.lo, { m: 1n, s: 0 }, 'Sol schema: another class using the same definition does not donate its components')
   assert.deepEqual(separate.orbitalPeople.hi, { m: 1n, s: 0 })
-  console.log('PASS Sol real-schema counted class and separate class with shared definition')
+  pass('PASS Sol real-schema counted class and separate class with shared definition')
 }
 
 const exactOne = (entry, name) => {
@@ -422,7 +429,7 @@ const duplicateAlternative = async (census) => {
   exactOne((await planted(census, rows)).get(1), 'Sol completed unique reference')
   rows.FCT_ClassComponent[1].ComponentID = 1
   assert.equal((await planted(census, rows)).get(1).orbitalPeople, null, 'Sol all duplicate alternatives infeasible remains unsupported')
-  console.log('PASS Sol infeasible duplicate alternative, supported unique completion and all-infeasible control')
+  pass('PASS Sol infeasible duplicate alternative, supported unique completion and all-infeasible control')
 }
 const categoryAlternative = async (census) => {
   const rows = world()
@@ -430,7 +437,7 @@ const categoryAlternative = async (census) => {
   exactOne((await planted(census, rows)).get(1), 'Sol infeasible colonist selector')
   rows.FCT_ShipCargo[1].CargoTypeID = 1
   assert.equal((await planted(census, rows)).get(1).totalPopulation, null, 'Sol all selector alternatives infeasible remains unsupported')
-  console.log('PASS Sol infeasible cargo-category alternative and all-infeasible control')
+  pass('PASS Sol infeasible cargo-category alternative and all-infeasible control')
 }
 
 const zeroSharedCount = async (census) => {
@@ -450,7 +457,7 @@ const zeroSharedCount = async (census) => {
   unknown.FCT_ShipDesignComponents[0].ComponentValue = null
   unknown.FCT_DamagedComponent.push({ GameID: 1, ShipID: 1, ComponentID: 1, Number: null })
   assert.deepEqual((await planted(census, unknown)).get(1).orbitalPeople, { lo: { m: 0n, s: 0 }, hi: { m: 0n, s: 0 }, missing: [] }, 'Sol unknown capacity with zero cargo stays decisive zero')
-  console.log('PASS Sol zero-cargo shared-count minimum, completed counts and decisive unknown-capacity zero')
+  pass('PASS Sol zero-cargo shared-count minimum, completed counts and decisive unknown-capacity zero')
 }
 const zeroInvalid = (kind) => async (census) => {
   const rows = world()
@@ -463,7 +470,7 @@ const zeroInvalid = (kind) => async (census) => {
   assert.equal(result.totalPopulation, null)
   assert.equal(result.hasPopulation.value, null)
   assert.equal(result.millionEligible.value, null)
-  console.log(`PASS Sol zero-cargo invalid ${kind}`)
+  pass(`PASS Sol zero-cargo invalid ${kind}`)
 }
 
 const remoteColony = (rows) => {
@@ -491,7 +498,7 @@ const unrelatedInvalid = async (census) => {
   const result = await planted(census, rows)
   localUnknown(result.get(1), 'Terra unrelated invalid cargo')
   assert.equal(result.get(2).orbitalPeople, null, 'Terra invalid remote colony remains unsupported itself')
-  console.log('PASS Terra unrelated known-invalid colony cannot erase a local census')
+  pass('PASS Terra unrelated known-invalid colony cannot erase a local census')
 }
 const unrelatedBlocker = async (census) => {
   const rows = world()
@@ -502,7 +509,7 @@ const unrelatedBlocker = async (census) => {
   rows.FCT_ShipClass[1].ArkShip = 1
   rows.FCT_ShipCargo[1].Amount = null
   localUnknown((await planted(census, rows)).get(1), 'Terra unrelated unknown cargo')
-  console.log('PASS Terra unrelated categorical and numeric cells never enter local blockers')
+  pass('PASS Terra unrelated categorical and numeric cells never enter local blockers')
 }
 
 const sharedLocality = async (census) => {
@@ -527,7 +534,7 @@ const sharedLocality = async (census) => {
     assert.deepEqual(completed.orbitalPeople.lo, { m: lower, s: 0 }, 'Locality: membership alternatives carry their own shared constraints')
     assert.deepEqual(completed.orbitalPeople.hi, { m: 1n, s: 0 })
   }
-  console.log('PASS shared-cell reachability isolates fleets within a remote colony and respects nullable membership')
+  pass('PASS shared-cell reachability isolates fleets within a remote colony and respects nullable membership')
 }
 
 const influenceLocality = async (census) => {
@@ -565,7 +572,7 @@ const influenceLocality = async (census) => {
   assert.deepEqual(influential.orbitalPeople.lo, { m: 0n, s: 0 })
   assert.deepEqual(influential.orbitalPeople.hi, { m: 2n, s: 0 })
   for (const missing of [influential.orbitalPeople.missing, influential.totalPopulation.missing, influential.millionEligible.inputs.missing]) assert.equal(missing.length, 2, 'Sol R4: genuinely influential external membership retains its blocker')
-  console.log('PASS Sol R4 disconnected and reachable non-influential races excluded; influential external membership retained')
+  pass('PASS Sol R4 disconnected and reachable non-influential races excluded; influential external membership retained')
 }
 
 const transitiveLocality = async (census) => {
@@ -601,7 +608,7 @@ const transitiveLocality = async (census) => {
   rows.FCT_Population.push({ ...rows.FCT_Population[0], PopulationID: 4, SystemBodyID: 4, RaceID: null })
   rows.FCT_SystemBody.push({ ...rows.FCT_SystemBody[0], SystemBodyID: 4, Xcor: 40 })
   assert.deepEqual((await planted(census, rows)).get(1), expected, 'Sol transitive locality: a disconnected nullable race changes neither result nor missing inputs')
-  console.log('PASS Sol transitive shared-cell constraints, nullable fleet membership, independent invalid fleet and disconnected colony locality')
+  pass('PASS Sol transitive shared-cell constraints, nullable fleet membership, independent invalid fleet and disconnected colony locality')
 }
 
 const playedSmoke = async (census) => {
@@ -618,7 +625,7 @@ const playedSmoke = async (census) => {
           assert.ok(compare(decimalRational(interval.lo), decimalRational(interval.hi)) <= 0, `${name}: ${field} endpoints ordered`)
         }
       }
-      console.log(`PASS played-save ${name}: loader and supported ordered intervals (no census figure oracle)`)
+      pass(`PASS played-save ${name}: loader and supported ordered intervals (no census figure oracle)`)
     } finally { raw.close() }
   }
 }
@@ -647,7 +654,7 @@ const run = async () => {
   if (!fault) await playedSmoke(census)
   let worlds = 0
   const started = performance.now()
-  for (const test of cases) { worlds += await checkCase(census, test); console.log(`PASS ${test.name}`) }
+  for (const test of cases) { worlds += await checkCase(census, test); pass(`PASS ${test.name}`) }
   await unavailableControls(census)
   await amendmentControls(census)
   console.log(`ORACLE ${cases.length} cases, ${worlds} completed raw worlds, ${Math.round(performance.now() - started)} ms; fixed seed 0x31115; rational partition premise in each case.`)
@@ -655,8 +662,10 @@ const run = async () => {
     for (let index = 0; index < FAULTS.length; index++) {
       const child = await runChild(__filename, [`--fault=${index}`], { limit: 60000 })
       assert.ok(!child.timedOut && child.code !== 0 && /AssertionError/.test(child.stderr), `valid mutant caught: ${FAULTS[index].name}: ${child.stderr.slice(-1000)}`)
+      passes++
       console.log(`CAUGHT ${FAULTS[index].name}`)
     }
   }
+  if (!fault) console.log(`${passes} of ${passes} checks passed`)
 }
 run().catch((error) => { console.error(error); process.exitCode = 1 })
