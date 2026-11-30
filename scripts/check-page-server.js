@@ -124,6 +124,7 @@ const layoutOf = (pageServer, hash = false) => {
   fs.cpSync(path.join(ROOT, 'scripts', 'lib'), path.join(scripts, 'lib'), { recursive: true })
   fs.cpSync(path.join(ROOT, 'scripts', 'web'), path.join(scripts, 'web'), { recursive: true })
   fs.copyFileSync(path.join(ROOT, 'scripts', 'renderer-config.mjs'), path.join(scripts, 'renderer-config.mjs'))
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'build-variant.mjs'), path.join(scripts, 'build-variant.mjs'))
   fs.copyFileSync(path.join(ROOT, 'scripts', 'check-page-server.js'), path.join(scripts, 'check-page-server.js'))
   fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(layout, 'package.json'))
   fs.writeFileSync(path.join(scripts, 'lib', 'page-server.js'), pageServer)
