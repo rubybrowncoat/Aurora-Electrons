@@ -20,14 +20,14 @@
       <div v-if="recordEntry && !recordEntry.applied" class="px-4 pt-2 caption warning--text" data-checklist-not-applied>{{ recordEntry.ahead ? 'The checklist was kept at a later game time than this save.' : 'The body of this checklist is not shown to be the one it was kept for.' }}</div>
 
       <div class="px-4 pt-3 base-checklist__title">Roster</div>
-      <div v-for="(line, index) in draft.roster" :key="index" class="px-4 pt-2 base-checklist__form" :data-checklist-line="index">
+      <div v-for="(line, index) in draft.roster" :key="line.id" class="px-4 pt-2 base-checklist__form" :data-checklist-line="index">
         <v-autocomplete v-model="line.classId" :items="classChoices" item-text="text" item-value="value" label="Ship class" dense outlined hide-details class="base-checklist__wide" />
         <v-text-field v-model.number="line.count" type="number" min="1" label="Ships" dense outlined hide-details class="base-checklist__narrow" />
         <v-btn x-small text color="error" @click="draft.roster.splice(index, 1)">Remove</v-btn>
       </div>
       <div v-for="line in droppedLines" :key="`dropped-${line.class.id}`" class="px-4 pt-1 caption warning--text" data-checklist-dropped>{{ line.count }} × {{ line.class.name }}: the class is not shown to be the one kept, so the line counts as not known; pick the class again to keep it.</div>
       <div class="px-4 pt-1">
-        <v-btn x-small text color="primary" :disabled="draft.roster.length >= rosterLimit" data-checklist-add-line @click="draft.roster.push({ classId: null, count: 1 })">Add a class</v-btn>
+        <v-btn x-small text color="primary" :disabled="draft.roster.length >= rosterLimit" data-checklist-add-line @click="draft.roster.push(lineOf(null, 1))">Add a class</v-btn>
       </div>
 
       <div class="px-4 pt-2 base-checklist__form" data-checklist-thresholds>
@@ -81,7 +81,7 @@
             <tr v-for="mineral in checklist.minerals" :key="mineral.name" :data-checklist-mineral="mineral.name" :data-state="mineral.surveyed ? 'surveyed' : 'unsurveyed'">
               <td>{{ mineral.name }}</td>
               <td class="text-right" data-checklist-cell="deposit">{{ mineral.surveyed ? count(mineral.amount) : 'Not surveyed' }}</td>
-              <td class="text-right">{{ mineral.surveyed ? count(mineral.accessibility, 1) : unknownText }}</td>
+              <td class="text-right">{{ mineral.surveyed ? share(mineral.accessibility) : unknownText }}</td>
               <td class="text-right">{{ checklist.located.length ? count(mineral.stock) : 'No colony' }}</td>
             </tr>
           </tbody>
@@ -156,6 +156,13 @@ const DEPENDENCY_WORDS = {
 }
 
 const blankDraft = () => ({ roster: [], coveragePercent: THRESHOLD_DEFAULTS.coverage * 100, runwayYears: THRESHOLD_DEFAULTS.runwayYears, fuel: null, planned: [], note: '' })
+
+// A roster line of the form, with an id of its own that stays with it while lines before it are removed.
+let lastLine = 0
+const lineOf = (classId, count) => ({ id: ++lastLine, classId, count })
+
+// A threshold field as a number, null when it is left blank: a blank field sets no threshold, never one of 0.
+const fieldValue = (value) => (value === null || value === undefined || String(value).trim() === '' ? null : Number(value))
 
 const messageOf = (error) => (error && error.message ? error.message : String(error))
 
@@ -299,9 +306,9 @@ export default {
     },
 
     thresholds() {
-      const fuel = this.draft.fuel === null || String(this.draft.fuel).trim() === '' ? null : Number(this.draft.fuel)
+      const coverage = fieldValue(this.draft.coveragePercent)
 
-      return { coverage: Number(this.draft.coveragePercent) / 100, runwayYears: Number(this.draft.runwayYears), fuel }
+      return { coverage: coverage === null ? null : coverage / 100, runwayYears: fieldValue(this.draft.runwayYears), fuel: fieldValue(this.draft.fuel) }
     },
 
     canSave() {
@@ -356,7 +363,7 @@ export default {
 
       this.systemId = entry.base.systemId
       this.bodyId = entry.base.id
-      this.draft = { roster: entry.roster.filter((line) => line.class.row).map((line) => ({ classId: line.class.id, count: line.count })), coveragePercent: entry.thresholds.coverage * 100, runwayYears: entry.thresholds.runwayYears, fuel: entry.thresholds.fuel, planned: [...entry.planned], note: entry.note }
+      this.draft = { roster: entry.roster.filter((line) => line.class.row).map((line) => lineOf(line.class.id, line.count)), coveragePercent: entry.thresholds.coverage === null ? null : entry.thresholds.coverage * 100, runwayYears: entry.thresholds.runwayYears, fuel: entry.thresholds.fuel, planned: [...entry.planned], note: entry.note }
     },
 
     systemId(value, old) {
@@ -404,6 +411,15 @@ export default {
 
     litres(value) {
       return isKnownNumber(value) ? `${compact(value)} L` : UNKNOWN_TEXT
+    },
+
+    // A share from 0 to 1 as a whole percent.
+    share(value) {
+      return isKnownNumber(value) ? `${Math.round(value * 100)}%` : UNKNOWN_TEXT
+    },
+
+    lineOf(classId, count) {
+      return lineOf(classId, count)
     },
 
     yearsText(value) {

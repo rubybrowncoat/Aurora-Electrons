@@ -137,6 +137,10 @@ check('prospective', 'a planned or queued service is prospective and never prese
   assert.equal(m.baseChecklist(input({ colonies: [colony(1, { Population: 0.05 })], roster: [line(cls(1, 4), 1)] })).recreation.state, 'present', 'a colony of 0.05 million is a shore leave location')
   assert.equal(m.baseChecklist(input({ colonies: [colony(1, { Population: 0.049 })], roster: [line(cls(1, 4), 1)], site: { ...SITE, recreation: [{ FleetID: 3, SystemID: 9, Xcor: 1000.5, Ycor: 2000.5, modules: 1 }] } })).recreation.state, 'present', 'and so is a fleet with a recreational module within one unit')
   assert.equal(m.baseChecklist(input({ colonies: [colony(1, { Population: 0.049 })], roster: [line(cls(1, 4), 1)], site: { ...SITE, recreation: [{ FleetID: 3, SystemID: 9, Xcor: 1001, Ycor: 2000, modules: 1 }] } })).recreation.state, 'missing', 'but not one a unit away')
+
+  const unknownNeed = m.baseChecklist(input({ colonies: [colony(1, { Population: 0.049 })], roster: [line(cls(1, 4, { deployment: null }), 1)] }))
+
+  assert.deepEqual([unknownNeed.recreation.state, unknownNeed.shortfalls.recreation], ['unknown', null], 'with the need for shore leave not known, a location that is not there is unknown, not missing')
 })
 
 check('protection', 'unknown protection stays unknown and the roster\'s is prospective', async ({ checklist: m }) => {
@@ -185,6 +189,18 @@ check('supplies', 'the runway above the reserves with the roster\'s upkeep', asy
   near(incoming.runway, 1000 / 300, 'and the stock lasts 1,000 over 300 years')
   assert.deepEqual(m.baseChecklist(input({ roster, reserves: null })).supplies.runway, null, 'reserves not read leave the runway unknown')
   assert.equal(m.baseChecklist(input({ roster: [line(cls(1, 4), 3)] })).supplies.upkeep, 1000 * (1000 / 1200) * 1, 'over capacity the upkeep is drawn at the coverage')
+
+  const nowhere = m.baseChecklist(input({ roster, locations: [] })).supplies
+
+  assert.deepEqual([nowhere.runway, nowhere.state], [null, 'unknown'], 'with no maintenance location at the base the runway is unknown, never endless')
+})
+
+check('thresholds', 'a blank threshold is no threshold, never one of 0', async ({ checklist: m }) => {
+  const blank = m.baseChecklist(input({ roster: [line(cls(1, 4), 3)], thresholds: { coverage: null, runwayYears: null, fuel: null } }))
+
+  assert.deepEqual([blank.maintenance.state, blank.supplies.state, blank.fuel.state], ['not-set', 'not-set', 'not-set'], 'no coverage, runway or fuel asked sets none')
+  near(blank.maintenance.coverage, 1000 / 1200, 'and the coverage is still drawn')
+  assert.deepEqual(m.problemsOf({ base: { type: 'body', id: 1, name: 'A', systemId: 1, systemName: 'S', origin: { campaignId: 'c1', branchId: 'b1' }, confirmed: { fingerprint: 'f', name: 'A', classes: null, gameTime: 0 } }, roster: [], thresholds: { coverage: null, runwayYears: null, fuel: null }, planned: [], note: '' }), [], 'a record may keep no threshold')
 })
 
 check('no-overhauls', 'overhauls off: capacity and supplies are not needed for upkeep', async ({ checklist: m }) => {
@@ -310,7 +326,10 @@ const FAULTS = [
   ['an unsurveyed deposit counts as none', 'const local = minerals.map((mineral) => (mineral.amount === null ? null : mineral.amount > 0))', 'const local = minerals.map((mineral) => mineral.amount > 0)', ['separate']],
   ['a capacity shortfall is also a supply shortfall', "supply: shortOf([supplies.state === 'not-needed'", "supply: shortOf([maintenance.state, supplies.state === 'not-needed'", ['separate']],
   ['the reserves are not held back from the supplies', 'const usable = stock === null || kept === null ? null : Math.max(0, stock - kept)\n  const net', 'const usable = stock === null || kept === null ? null : stock\n  const net', ['supplies']],
-  ['overhauls off still asks capacity', "const state = noOverhauls === true ? 'not-needed' : coverage === null", "const state = false ? 'not-needed' : coverage === null", ['no-overhauls']],
+  ['overhauls off still asks capacity', "const state = noOverhauls === true ? 'not-needed' : threshold === null ? 'not-set' : coverage === null", "const state = false ? 'not-needed' : threshold === null ? 'not-set' : coverage === null", ['no-overhauls']],
+  ['a blank coverage reads as met', "threshold === null ? 'not-set' : coverage === null ? 'unknown'", "coverage === null ? 'unknown'", ['thresholds']],
+  ['a base with no maintenance location has an endless runway', 'const runway = !pool || net === null', 'const runway = net === null', ['supplies']],
+  ['shore leave of a roster whose need is not known reads as missing', "state: needs === null && state === 'missing' ? 'unknown' : state,", 'state,', ['prospective']],
   ['a line whose class is not known weighs nothing', '    if (!line.cls) {\n      unknown += 1\n', '    if (!line.cls) {\n', ['roster-capacity', 'record']],
   ['an unsurveyed body gives a deposit of 0', 'amount: surveyed ? (row ? row.Amount : 0) : null', 'amount: surveyed ? (row ? row.Amount : 0) : 0', ['site']],
 ]

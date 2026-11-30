@@ -90,6 +90,7 @@ const body = { type: 'body', id: 1, name: 'A', systemId: 1, systemName: 'S', ori
 
 // A kind with no entry here fails the check of the fixtures, so the restore always holds a record of each kind the list registers.
 const FIXTURES = {
+  'base.checklist': { policy: 'branch', payload: { base: { ...body, confirmed: { fingerprint: 'body|1|1|0|1|2|50', name: 'A', classes: null, gameTime: 0 } }, roster: [], thresholds: { coverage: 1, runwayYears: 1, fuel: null }, planned: [], note: '' } },
   'economy.note': { payload: { title: 'a', status: 'idea', next: '', target: { ...body } } },
   'fleet.station': { policy: 'branch', payload: { fleet: { type: 'fleet', id: 30, name: 'N', systemId: 1, systemName: 'Sol', origin: ORIGIN, confirmed: { fingerprint: 'fleet|1', name: 'N', classes: [5], gameTime: 10 } }, station: null, base: null, note: '' } },
   'history.milestone': { payload: { t: 0, type: 'other', text: 'a' } },

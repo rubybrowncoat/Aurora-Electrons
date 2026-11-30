@@ -186,9 +186,9 @@ const maintenanceItem = ({ pool, nearby, roster, threshold, noOverhauls, economi
   const total = existing === null || roster.tons === null ? null : existing + roster.tons
   const modifier = numberOrNull(economicModifier)
   const coverage = total === null ? null : total === 0 ? 1 : capacity === null || modifier === null ? null : Math.min(1, Math.max(0, capacity * modifier / total))
-  const needed = total === null || modifier === null || modifier <= 0 ? null : total * threshold / modifier
+  const needed = total === null || modifier === null || modifier <= 0 || threshold === null ? null : total * threshold / modifier
   const short = needed === null || capacity === null ? null : Math.max(0, needed - capacity)
-  const state = noOverhauls === true ? 'not-needed' : coverage === null ? 'unknown' : coverage + 1e-9 >= threshold ? 'met' : 'short'
+  const state = noOverhauls === true ? 'not-needed' : threshold === null ? 'not-set' : coverage === null ? 'unknown' : coverage + 1e-9 >= threshold ? 'met' : 'short'
 
   return { key: 'maintenance', state, capacity, existing, roster: roster.tons, total, coverage, threshold, short: state === 'short' ? short : 0, noOverhauls: noOverhauls === true }
 }
@@ -207,8 +207,9 @@ const supplyItem = ({ pool, located, roster, coverage, threshold, noOverhauls, s
   const stock = !pool ? 0 : pool.stock === null || pool.stockUnknown > 0 || pool.supply === null ? null : pool.stock + pool.supply
   const usable = stock === null || kept === null ? null : Math.max(0, stock - kept)
   const net = production === null || upkeep === null ? null : production - upkeep
-  const runway = net === null || usable === null ? null : net >= 0 ? Infinity : usable / -net
-  const state = noOverhauls === true ? 'not-needed' : runway === null ? 'unknown' : runway >= threshold ? 'met' : 'short'
+  // With no maintenance location at the base, the ships there draw from no colony and no pool: the save cannot settle how long their supplies last.
+  const runway = !pool || net === null || usable === null ? null : net >= 0 ? Infinity : usable / -net
+  const state = noOverhauls === true ? 'not-needed' : threshold === null ? 'not-set' : runway === null ? 'unknown' : runway >= threshold ? 'met' : 'short'
 
   return { key: 'supplies', state, basis, stock, kept, usable, production, upkeep, net, runway, threshold, located: located.length }
 }
@@ -250,8 +251,10 @@ const recreationItem = ({ body, located, fleets, roster, planned }) => {
   const modules = near.some((fleet) => fleet.modules > 0) ? true : near.some((fleet) => fleet.modules === null) ? null : false
   const present = populated.length > 0 || modules === true ? true : modules === null ? null : false
   const needs = roster.some((line) => line.cls && line.cls.deployment > 0) ? true : roster.some((line) => !line.cls || line.cls.deployment === null) ? null : false
+  const state = serviceState({ present, queued: false, planned: planned.includes('recreation') })
 
-  return { key: 'recreation', state: serviceState({ present, queued: false, planned: planned.includes('recreation') }), needed: needs, colonies: populated.map((colony) => colony.PopulationID), fleets: near.filter((fleet) => fleet.modules > 0).map((fleet) => fleet.FleetID) }
+  // Whether the roster needs shore leave at all is not known while a class of it, or its planned deployment, is not: a location that is not there is then not known to be missing.
+  return { key: 'recreation', state: needs === null && state === 'missing' ? 'unknown' : state, needed: needs, colonies: populated.map((colony) => colony.PopulationID), fleets: near.filter((fleet) => fleet.modules > 0).map((fleet) => fleet.FleetID) }
 }
 
 // The protection of the race's ships in the system now against its danger rating, as the Route Finder's danger test reads it; the roster's protection is prospective, shown beside and never counted. No danger known is not safety: it says only that the race knows of none.
@@ -408,12 +411,12 @@ export const problemsOf = (payload) => {
   if (!isObject(limits) || Object.keys(limits).some((key) => !hasOwn(THRESHOLD_DEFAULTS, key)) || Object.keys(THRESHOLD_DEFAULTS).some((key) => !hasOwn(limits, key))) {
     problems.push('the thresholds are coverage, runway and fuel')
   } else {
-    if (!isNumber(limits.coverage) || limits.coverage <= 0 || limits.coverage > 1) {
-      problems.push('the coverage is above 0 and at most 100%')
+    if (limits.coverage !== null && (!isNumber(limits.coverage) || limits.coverage <= 0 || limits.coverage > 1)) {
+      problems.push('the coverage is none or above 0 and at most 100%')
     }
 
-    if (!isNumber(limits.runwayYears) || limits.runwayYears < 0 || limits.runwayYears > MAX_RUNWAY_YEARS) {
-      problems.push(`the runway is from 0 to ${MAX_RUNWAY_YEARS} years`)
+    if (limits.runwayYears !== null && (!isNumber(limits.runwayYears) || limits.runwayYears < 0 || limits.runwayYears > MAX_RUNWAY_YEARS)) {
+      problems.push(`the runway is none or from 0 to ${MAX_RUNWAY_YEARS} years`)
     }
 
     if (limits.fuel !== null && (!isNumber(limits.fuel) || limits.fuel < 0)) {
