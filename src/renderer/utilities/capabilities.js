@@ -167,15 +167,12 @@ const FUEL_DONOR_READS = [
   'FCT_ShipDesignComponents(ComponentTypeID SDComponentID)',
 ].join(' ')
 
-// What the drain of the harvesters reads through `loadHarvesterFleets` (utilities/fuel-donors.js), whose ship, class, order and game columns are built by name: every ship of the fleets that hold a harvester with its refuel status, subfleet and fuel, the class's designation, minimum, rate, size and tanks, its Transfer - Fuel, harvester and fuel storage components, the damage rows, the fleet's queued, standing and conditional orders and the construction cycle.
+// What the drain of the harvesters reads through `loadHarvesterFleets` (utilities/fuel-donors.js), whose ship, class and game columns are built by name: every ship of the fleets that hold a harvester with its refuel status, subfleet and fuel, the class's designation, minimum, rate, size and tanks, its Transfer - Fuel, harvester and fuel storage components, the damage rows and the construction cycle.
 const HARVESTER_FLEET_READS = [
   'FCT_ClassComponent(ClassID ComponentID NumComponent)',
   'FCT_DamagedComponent(ComponentID GameID Number ShipID)',
   'FCT_Fleet(FleetID FleetName)',
   'FCT_Game(GameID MinConstructionPeriod)',
-  'FCT_FleetConditionalOrder(FleetID)',
-  'FCT_FleetStandingOrder(FleetID)',
-  'FCT_MoveOrders(FleetID GameID)',
   'FCT_Ship(Fuel FleetID GameID RaceID RefuelStatus ShipClassID ShipID ShipName ShippingLineID SubFleetID)',
   'FCT_ShipClass(FuelCapacity FuelTanker Harvesters MinimumFuel RefuellingRate ShipClassID Size)',
   'FCT_ShipDesignComponents(ComponentTypeID ComponentValue SDComponentID)',

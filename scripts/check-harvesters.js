@@ -12,7 +12,9 @@
 
   --years sets the horizon of the obtainable-output column (default 1). --list prints one line per ship. Read-only: the save is opened read-only and nothing is written.
 
-  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued order, a standing order and a conditional order (the drain not known, the Made total a minimum), a save without the standing orders table (not known, counted on the Fuel per year tile), a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, a deposit the save does not give (no figure, drained or not), the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked). One case reads a played save, saves/AuroraDB-331-watem-harvestbalance.db, where it is (UNSUPPORTED where it is not, the faults only it catches counted on the last line as not run): the save's harvester of the Fleet Tankers status at exactly 20,000 LPH, found by SQL, drained into the other tankers of its fleet, one over 20 HS, its year and the balance against the same oracle. Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
+  --planted checks the drain of a harvester into its fleet and the two harvester lines of the fuel balance, on in-memory copies of the fixture (scripts/lib/fixtures.js) in which a harvester fleet is planted by SQL at a surveyed gas giant that no fleet of the race holds: a harvester of one module whose class is a tanker with a Transfer - Fuel system and 250,000 L of tanks, and a store of 30,000,000 L whose class is not a tanker; every other ship of the race has the refuel status None. The page (pages/logistics.vue, its reads and its computed figures, utilities/logistics.js and utilities/fuel-donors.js as loaded by scripts/lib/page-loader.js) is compared with an oracle written here: the rule's step of each other harvester (`harvestStep`), the planted harvester's figure worked from the rows by hand (its rate held to the deposit, to its own room plus the smaller of the store's free room and its class rate over the year, and to its tanks emptied to the class minimum once per construction cycle), each body's total held to its deposit. Cases: the player's case (drained, its full rate and not its 250,000 L), the refuel status None, a queued, a standing and a conditional order (each still drained, since the transfer runs at rest and after each move step alike), a full store, the Fleet Tankers-only fleet, a subfleet status against another and the same subfleet, a rate under 20,000 LPH against a store over 20 HS, a transfer rate and a per-cycle tank cap that bind, a deposit that binds, a deposit the save does not give (no figure, drained or not), the full-rate line, and a save without FCT_Ship.RefuelStatus (every drain unknown, the figure held to the ship's own tanks, the drain marked, the Made total a minimum and the harvesters of unknown drain counted on the Fuel per year tile). One case reads a played save, saves/AuroraDB-331-watem-harvestbalance.db, where it is (UNSUPPORTED where it is not, the faults only it catches counted on the last line as not run): the save's harvester of the Fleet Tankers status at exactly 20,000 LPH, found by SQL, drained into the other tankers of its fleet, one over 20 HS, its year and the balance against the same oracle. Each planted fault must fail a check it names by a wrong value; --no-mutations runs the checks alone.
+
+  --planted also checks the sizing of a harvester fleet (utilities/logistics.js `harvesterSizing` and components/logistics/HarvesterSizing.vue): hand-worked cases on the module (a one-module design, a fill under a year, a harvester that makes nothing, a demand at or above the output, full storage, a gas giant the race has not surveyed, the transfer cadence, a shared deposit, what the race already makes), the panel's reads and figures on the planted copy against SQL, and what the page hands the panel.
 */
 const fs = require('fs')
 const path = require('path')
@@ -753,8 +755,8 @@ const PLANT = { game: FIXTURE.gameId, race: FIXTURE.raceId, harvesterClass: 9900
 const TRANSFER_TYPE = 61
 const HOURS_PER_YEAR = 8760
 const RENDERER = path.resolve(__dirname, '..', 'src', 'renderer')
-const PLANT_FILES = { util: path.join(RENDERER, 'utilities', 'logistics.js'), donors: path.join(RENDERER, 'utilities', 'fuel-donors.js'), page: path.join(RENDERER, 'pages', 'logistics.vue') }
-const PLANT_KEYS = { util: 'utilities/logistics', donors: 'utilities/fuel-donors', page: 'pages/logistics' }
+const PLANT_FILES = { util: path.join(RENDERER, 'utilities', 'logistics.js'), donors: path.join(RENDERER, 'utilities', 'fuel-donors.js'), page: path.join(RENDERER, 'pages', 'logistics.vue'), sizing: path.join(RENDERER, 'components', 'logistics', 'HarvesterSizing.vue') }
+const PLANT_KEYS = { util: 'utilities/logistics', donors: 'utilities/fuel-donors', page: 'pages/logistics', sizing: 'components/logistics/HarvesterSizing' }
 const PLANT_STUBS = {
   'electron-store': 'export default class Config { get store() { return {} } set store(value) {} update(change) { this.store = change(this.store) } }',
   dayjs: 'const dayjs = () => ({}); dayjs.extend = () => {}; export default dayjs',
@@ -766,7 +768,7 @@ const PLANT_THEME = 'export const chartTheme = () => ({ categorical: [], ink: ""
 const PLANT_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null, 'capabilities/result': {}, config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
 // The page's reads the harvester figures and the fuel balance rest on, and the inputs that are in.
 const PLANT_READS = ['formulaVersion', 'colonies', 'populationProductionModifiers', 'navalAdmins', 'harvesters', 'harvesterFleets']
-const PLANT_LOADED = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'formulaVersion', 'harvesterFleets']
+const PLANT_LOADED = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'formulaVersion', 'harvesterFleets', 'noOverhauls']
 
 let fixtureBytes = null
 
@@ -782,9 +784,9 @@ const fixtureCopy = () => {
 // The copy as the sqlite3 handle the rule's readers above take (`all(database, sql, parameters, callback)`).
 const sqlite3Like = (database) => ({ all: (sql, parameters, callback) => { try { callback(null, database.query(sql).all(...(Array.isArray(parameters) ? parameters : [parameters]))) } catch (error) { callback(error) } } })
 
-// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued order; a Sorium amount of the body in tonnes; a column of FCT_Ship dropped.
+// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued, a standing and a conditional order; a Sorium amount of the body in tonnes; a column of FCT_Ship dropped.
 const plantDrain = (database, changes = {}) => {
-  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, drop: null, dropTable: null, ...changes }
+  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, drop: null, ...changes }
   const one = (sql) => {
     const row = database.query(sql).get()
 
@@ -840,10 +842,6 @@ const plantDrain = (database, changes = {}) => {
     run('drop table VIR_Conditional')
   }
 
-  if (plan.dropTable) {
-    run(`drop table ${plan.dropTable}`)
-  }
-
   if (plan.sorium !== null) {
     run(`update FCT_MineralDeposit set Amount = ${plan.sorium} where SystemBodyID = ${body.SystemBodyID} and MaterialID = ${SORIUM}`)
   }
@@ -852,7 +850,10 @@ const plantDrain = (database, changes = {}) => {
     run(`alter table FCT_Ship drop column ${plan.drop}`)
   }
 
-  return { plan, body, cycle: one(`select MinConstructionPeriod from FCT_Game where GameID = ${game}`).MinConstructionPeriod, storeSize: one(`select Size from FCT_ShipClass where ShipClassID = ${PLANT.storeClass}`).Size }
+  // The planted fleet's queued, standing and conditional orders as the copy holds them.
+  const ordersIn = (table) => one(`select count(*) as n from ${table} where FleetID = ${PLANT.fleet}`).n
+
+  return { plan, body, cycle: one(`select MinConstructionPeriod from FCT_Game where GameID = ${game}`).MinConstructionPeriod, storeSize: one(`select Size from FCT_ShipClass where ShipClassID = ${PLANT.storeClass}`).Size, orders: { queued: ordersIn('FCT_MoveOrders'), standing: ordersIn('FCT_FleetStandingOrder'), conditional: ordersIn('FCT_FleetConditionalOrder') } }
 }
 
 // The texts of the page and its two modules, with `edits` ({ target, from, to }) made: a planted fault, or none.
@@ -977,6 +978,59 @@ const plantedCase = async (texts, app, changes = {}) => {
   }
 }
 
+// The sizing panel's options loaded once for each set of texts.
+const loadedPanels = new WeakMap()
+
+// The totals the sizing panel is handed in its own cases: what the race already makes (1,000 L of refineries and 2,000 L of harvesters a year, all known) and a lifetime-average burn of 123,456 L, the demand a blank field takes.
+const SIZING_TOTALS = { refineries: 1000, refineriesUnknown: 0, harvestersKnown: 2000, harvestersUnknown: 0, productionAtLeast: false, lifetime: 123456 }
+
+// The sizing panel on a planted copy, the planted harvester class and its gas giant picked with `fields` typed in, its three reads run, and `extra` rows beside the page's harvesters; beside it the page on the copy and, by SQL, the class's modules, tanks, rate and minimum, the race's rate, the construction cycle and the body's Sorium.
+const sizingCase = async (texts, app, fields = {}, extra = []) => {
+  const { loadPage, instantiate } = require('./lib/page-loader')
+  const database = fixtureCopy()
+
+  try {
+    const planted = plantDrain(database)
+    const oracle = await plantedOracle(database, planted, app)
+    const vm = await plantedPage(texts, database)
+
+    if (!loadedPanels.has(texts)) {
+      loadedPanels.set(texts, loadPage('components/logistics/HarvesterSizing', { stubs: PLANT_STUBS, modules: { 'components/charts/theme': PLANT_THEME, 'mixins/load-state': null }, sources: Object.fromEntries(Object.entries(PLANT_KEYS).map(([key, name]) => [name, texts[key]])) }))
+    }
+
+    const loader = { query: async (sql) => [database.query(sql).all()] }
+    const panel = instantiate(await loadedPanels.get(texts), { $store: PLANT_STORE, database: loader, GameID: PLANT.game, RaceID: PLANT.race, data: { loadErrors: {}, harvesters: [...vm.harvesterYear.rows, ...extra], totals: SIZING_TOTALS, horizon: 1, classId: PLANT.harvesterClass, bodyId: planted.body.SystemBodyID, ...fields } })
+
+    for (const key of ['sizingClasses', 'sizingBodies', 'sizingRates']) {
+      await panel.runAsync(key)
+    }
+
+    const parts = database.query(`select sum(case when VIR_Type.ComponentTypeID = ${HARVESTER_TYPE} then VIR_Part.NumComponent else 0 end) as Modules, sum(case when VIR_Type.ComponentTypeID = ${FUEL_STORAGE_TYPE} then VIR_Part.NumComponent * VIR_Type.ComponentValue else 0 end) as Tanks from FCT_ClassComponent as VIR_Part inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Part.ComponentID where VIR_Part.ClassID = ${PLANT.harvesterClass}`).get()
+    const cls = database.query(`select RefuellingRate, MinimumFuel from FCT_ShipClass where ShipClassID = ${PLANT.harvesterClass}`).get()
+    const race = database.query(`select FCT_Race.FuelProduction, FCT_Game.MinConstructionPeriod from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.RaceID = ${PLANT.race}`).get()
+    const deposit = database.query(`select Amount, Accessibility from FCT_MineralDeposit where SystemBodyID = ${planted.body.SystemBodyID} and MaterialID = ${SORIUM}`).get()
+    const existing = oracle.read.filter((state) => state.body && state.body.SystemBodyID === planted.body.SystemBodyID && state.status === 'works').reduce((sum, state) => sum + state.perYear, 0)
+
+    return { planted, oracle, vm, panel, sql: { ...parts, ...cls, ...race, deposit, existing } }
+  } finally {
+    database.close()
+  }
+}
+
+// A hand-worked class of one harvester module: 50,000 L of tanks, a tanker with one Transfer - Fuel system at 30,000 LPH. With 40,000 L per module per year and an accessibility of 0.5, one harvester makes 20,000 L a year; a cycle of 315,360 s is 100 cycles a year, so the tanks hold 5,000,000 L a year and the rate 262,800,000 L.
+const ONE_MODULE = { Modules: 1, Tanks: 50000, MinimumFuel: 0, FuelTanker: 1, TransferSystems: 1, RefuellingRate: 30000 }
+const SIZING_BASE = { cls: ONE_MODULE, racialRate: 40000, bonus: 1, deposit: { litres: 1e9, accessibility: 0.5 }, demand: 45000, made: { litres: 0, unknown: false }, storage: 6000, existing: 0, cycleSeconds: 315360, horizon: 1, count: null }
+
+// The sizing of the hand-worked base with `changes`, by the module in `texts`.
+const sizeBy = async (texts, changes = {}) => {
+  const { logistics } = await loadUtilities(['logistics'], { sources: { logistics: texts.util } })
+
+  return logistics.harvesterSizing({ ...SIZING_BASE, ...changes })
+}
+
+// Whether every figure of a sizing is a finite number or null: no infinity is shown as a time.
+const finiteSizing = (sizing) => [sizing.perShipHeld, sizing.net, sizing.required, sizing.count, sizing.gross, sizing.surplus, sizing.fill.years, sizing.fill.shortfall, sizing.obtainable.litres, sizing.runway].every((value) => value === null || value === undefined || Number.isFinite(value))
+
 // The rule's step of the planted harvester held to its own tanks: what it shows when it is not drained.
 const ownTanksYear = (oracle) => harvestStep(oracle.harvester.step, 1).litres
 
@@ -1038,13 +1092,14 @@ const PLANTED_CHECKS = [
     assert.equal(seen.row.limit, 'tanks', 'the tanks hold it')
     assertBalance(assert, seen, ownTanksYear(seen.oracle), 'no-status')
   }],
-  ['orders', 'a queued order of the fleet leaves the harvester held to its own tanks', async ({ texts, app, assert }) => {
+  ['orders', 'a queued order of the fleet does not stop the drain: the harvester is drained at its full rate', async ({ texts, app, assert }) => {
     const seen = await plantedCase(texts, app, { order: true })
+    const [litres] = drainedYear(seen.oracle, seen.planted)
 
-    assert.equal(seen.row.drain && seen.row.drain.state, 'not', 'not drained')
-    assert.equal(seen.row.drain.reason, 'orders', 'stopped at the orders')
-    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
-    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'orders')
+    assert.equal(seen.planted.orders.queued, 1, 'the case: the fleet has a queued order')
+    assert.equal(seen.row.drain && seen.row.drain.state, 'drained', 'drained')
+    assert.ok(close(seen.row.obtainableLitres, litres), `the year's fuel is ${seen.row.obtainableLitres}, expected ${litres}`)
+    assertBalance(assert, seen, litres, 'orders')
   }],
   ['full-recipient', 'a full store leaves a drained harvester held to its own room', async ({ texts, app, assert }) => {
     const seen = await plantedCase(texts, app, { storeFuel: 30000000 })
@@ -1117,50 +1172,43 @@ const PLANTED_CHECKS = [
     assert.ok(expected.full > expected.made, 'the oracle: the full rate is more than the fuel that fits')
     assert.ok(seen.totals.production !== null && close(seen.totals.production, seen.totals.refineries + expected.made), `the Made total is ${seen.totals.production}, expected the refineries ${seen.totals.refineries} and the fuel that fits ${expected.made}`)
   }],
-  ['missing-column', 'a save without FCT_Ship.RefuelStatus leaves every drain unknown, the harvester held to its own tanks and its drain marked', async ({ texts, app, assert }) => {
+  ['missing-column', 'a save without FCT_Ship.RefuelStatus leaves every drain unknown, the harvester held to its own tanks, its drain marked, the Made total a minimum and the harvesters of unknown drain counted on the Fuel per year tile', async ({ texts, app, assert }) => {
     const seen = await plantedCase(texts, app, { drop: 'RefuelStatus' })
     const known = seen.rows.filter((row) => row.obtainableLitres !== null)
+    const tile = seen.vm.tiles.find((entry) => entry.hook === 'fuelPerYear')
+    const numbers = (String(tile && tile.note).match(/\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((token) => Number(token.replace(/['’,]/g, '')))
 
     assert.ok(seen.rows.every((row) => row.drain && row.drain.state === 'unknown'), 'every drain is unknown')
     assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
     assert.equal(seen.totals.harvestersDrainUnknown, known.length, 'the balance counts every harvester with a figure as of unknown drain')
     assertBalance(assert, seen, ownTanksYear(seen.oracle), 'missing-column')
+    assert.equal(seen.totals.productionAtLeast, true, 'the fuel made is a minimum')
+    assert.equal(seen.balance[0].atLeast, true, 'the Made total is marked a minimum')
+    assert.ok(known.length > 1 && numbers.includes(known.length), `the tile's Made text gives the ${known.length} harvesters of unknown drain: ${numbers.join(' ')}`)
 
     const cell = drainCell(texts, seen)
 
     assert.equal(cell.state, 'unknown', 'the drain cell draws the unknown state')
     assert.ok(cell.marks.some((result) => result && result.status === 'unavailable' && result.rule && result.rule.id === 'fuelService.harvesterDrain'), 'the drain cell carries the mark of an unknown drain')
   }],
-  ['standing-orders', 'a standing order of the fleet leaves the drain unknown with its reason, the harvester held to its own tanks and the Made total a minimum', async ({ texts, app, assert }) => {
+  ['standing-orders', 'a standing order of the fleet does not stop the drain: the harvester is drained at its full rate and the Made total is not a minimum', async ({ texts, app, assert }) => {
     const seen = await plantedCase(texts, app, { standing: true })
+    const [litres] = drainedYear(seen.oracle, seen.planted)
 
-    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the drain is unknown')
-    assert.equal(seen.row.drain.reason, 'standing-orders', 'for the standing orders')
-    assert.ok(seen.vm.drainText(seen.row.drain).reason !== null, 'the cell gives the reason')
-    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
-    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'standing-orders')
-    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'one drain unknown')
-    assert.equal(seen.totals.productionAtLeast, true, 'the fuel made is a minimum')
-    assert.equal(seen.balance[0].atLeast, true, 'the Made total is marked a minimum')
+    assert.equal(seen.planted.orders.standing, 1, 'the case: the fleet has a standing order')
+    assert.equal(seen.row.drain && seen.row.drain.state, 'drained', 'drained')
+    assert.ok(close(seen.row.obtainableLitres, litres), `the year's fuel is ${seen.row.obtainableLitres}, expected ${litres}`)
+    assertBalance(assert, seen, litres, 'standing-orders')
+    assert.equal(seen.totals.harvestersDrainUnknown, 0, 'no drain unknown')
+    assert.equal(seen.balance[0].atLeast, false, 'the Made total is not a minimum')
   }],
-  ['conditional-orders', 'a conditional order of the fleet leaves the drain unknown', async ({ texts, app, assert }) => {
+  ['conditional-orders', 'a conditional order of the fleet does not stop the drain', async ({ texts, app, assert }) => {
     const seen = await plantedCase(texts, app, { conditional: true })
+    const [litres] = drainedYear(seen.oracle, seen.planted)
 
-    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the drain is unknown')
-    assert.equal(seen.row.drain.reason, 'standing-orders', 'for the conditional orders')
-    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), 'held to its own tanks')
-  }],
-  ['missing-order-table', 'a save without the standing orders table leaves the drain of a harvester no other gate stops unknown, and the Fuel per year tile counts it', async ({ texts, app, assert }) => {
-    const seen = await plantedCase(texts, app, { dropTable: 'FCT_FleetStandingOrder' })
-    const tile = seen.vm.tiles.find((entry) => entry.hook === 'fuelPerYear')
-    const numbers = (String(tile && tile.note).match(/\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((token) => Number(token.replace(/['’,]/g, '')))
-
-    assert.equal(seen.row.drain && seen.row.drain.state, 'unknown', 'the planted harvester\'s drain is unknown')
-    assert.equal(seen.row.drain.reason, 'standing-unknown', 'for the missing table')
-    assert.ok(seen.rows.filter((row) => row.ShipID !== PLANT.harvester).every((row) => row.drain && row.drain.state === 'not' && row.drain.reason === 'no-status'), 'a failing gate still stops the others')
-    assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), 'held to its own tanks')
-    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'one drain unknown')
-    assert.ok(numbers.includes(1), `the tile's Made text gives the one harvester of unknown drain: ${numbers.join(' ')}`)
+    assert.equal(seen.planted.orders.conditional, 1, 'the case: the fleet has a conditional order')
+    assert.equal(seen.row.drain && seen.row.drain.state, 'drained', 'drained')
+    assert.ok(close(seen.row.obtainableLitres, litres), `the year's fuel is ${seen.row.obtainableLitres}, expected ${litres}`)
   }],
   ['null-deposit', 'a harvester whose deposit the save does not give has no figure, drained or not, never 0', async ({ texts, assert }) => {
     const { logistics } = await loadUtilities(['logistics'], { sources: { logistics: texts.util } })
@@ -1179,6 +1227,131 @@ const PLANTED_CHECKS = [
     assert.equal(drained.result.status, 'unavailable', 'drained: unavailable')
     assert.equal(undrained.litres, null, 'not drained: no figure')
     assert.equal(undrained.result.status, 'unavailable', 'not drained: unavailable')
+  }],
+  ['sizing-one-module', 'a one-module design: 20,000 L a year each against a net demand of 45,000 L needs 3 harvesters, 60,000 L a year, filling 6,000 L of storage in 0.4 of a year, and the year is held to the storage room and the demand drawn', async ({ texts, assert }) => {
+    const sizing = await sizeBy(texts)
+
+    assert.equal(sizing.status, 'sized', 'sized')
+    assert.ok(close(sizing.perShipHeld, 20000) && sizing.heldBy === 'rate', `one harvester makes ${sizing.perShipHeld} (${sizing.heldBy}), expected 20,000 at its rate`)
+    assert.equal(sizing.required, 3, 'three harvesters needed: 45,000 over 20,000, rounded up')
+    assert.ok(close(sizing.gross, 60000) && close(sizing.surplus, 15000), `output ${sizing.gross} and surplus ${sizing.surplus}, expected 60,000 and 15,000`)
+    assert.equal(sizing.fill.state, 'fills', 'the storage fills')
+    assert.ok(close(sizing.fill.years, 0.4), `the storage fills in ${sizing.fill.years} y, expected 0.4`)
+    assert.ok(close(sizing.obtainable.litres, 51000) && sizing.obtainable.limit === 'storage', `the year gives ${sizing.obtainable.litres} (${sizing.obtainable.limit}), expected 51,000 held by the storage`)
+    assert.deepEqual(sizing.conditions, [], 'nothing conditional')
+  }],
+  ['sizing-sub-year', 'a fill shorter than a year keeps its fraction: 1,000 L of storage at a surplus of 35,000 L a year fills in 1/35 of a year', async ({ texts, assert }) => {
+    const sizing = await sizeBy(texts, { storage: 1000, count: 4 })
+
+    assert.ok(close(sizing.fill.years, 1000 / 35000), `fills in ${sizing.fill.years} y, expected ${1000 / 35000}`)
+  }],
+  ['sizing-zero-output', 'a harvester that makes nothing (no accessibility, no racial rate, or tanks all kept as the minimum) reads infeasible, with no count, no fill and no infinite figure', async ({ texts, assert }) => {
+    for (const [changes, reason] of [[{ deposit: { litres: 1e9, accessibility: 0 } }, 'no-accessibility'], [{ racialRate: 0 }, 'no-rate-production'], [{ cls: { ...ONE_MODULE, MinimumFuel: 50000 } }, 'no-tank-room']]) {
+      const sizing = await sizeBy(texts, changes)
+
+      assert.equal(sizing.status, 'infeasible', `${reason}: infeasible`)
+      assert.ok(sizing.reasons.includes(reason), `${reason}: the reason is given`)
+      assert.equal(sizing.required, null, `${reason}: no count`)
+      assert.equal(sizing.fill.state, 'no-fill', `${reason}: no fill`)
+      assert.ok(close(sizing.fill.shortfall, 45000), `${reason}: the whole net demand is short`)
+      assert.ok(finiteSizing(sizing), `${reason}: every figure finite`)
+    }
+  }],
+  ['sizing-demand-at-output', 'a demand at or above the fleet\'s output never fills the storage: no fill and the shortfall, never an infinite time', async ({ texts, assert }) => {
+    const short = await sizeBy(texts, { count: 2 })
+    const even = await sizeBy(texts, { count: 2, demand: 40000 })
+
+    assert.equal(short.fill.state, 'no-fill', 'below the demand: no fill')
+    assert.ok(close(short.fill.shortfall, 5000), `below the demand: short by ${short.fill.shortfall}, expected 5,000`)
+    assert.equal(even.fill.state, 'no-fill', 'at the demand: no fill')
+    assert.ok(close(even.fill.shortfall, 0), 'at the demand: short by 0')
+    assert.ok(finiteSizing(short) && finiteSizing(even), 'every figure finite')
+  }],
+  ['sizing-full-storage', 'full storage halts the output until fuel is drawn: with no room the year gives the demand drawn, not the fleet\'s output', async ({ texts, assert }) => {
+    const year = await sizeBy(texts, { storage: 0, count: 3 })
+    const half = await sizeBy(texts, { storage: 0, count: 3, horizon: 0.5 })
+
+    assert.ok(close(year.fill.years, 0), 'the storage is full now')
+    assert.ok(close(year.obtainable.litres, 45000) && year.obtainable.limit === 'storage', `the year gives ${year.obtainable.litres} (${year.obtainable.limit}), expected 45,000 held by the storage`)
+    assert.ok(close(half.obtainable.litres, 22500) && half.obtainable.limit === 'storage', `half a year gives ${half.obtainable.litres}, expected 22,500`)
+  }],
+  ['sizing-unknown-deposit', 'a gas giant the race has not surveyed marks the sizing conditional, sizes on the accessibility entered and gives no runway', async ({ texts, assert }) => {
+    const sizing = await sizeBy(texts, { deposit: { litres: null, accessibility: null }, accessibility: 0.25 })
+
+    assert.ok(sizing.conditions.includes('deposit-hidden'), 'conditional on the hidden deposit')
+    assert.ok(close(sizing.perShipHeld, 10000), `one harvester makes ${sizing.perShipHeld}, expected 10,000 at the accessibility entered`)
+    assert.equal(sizing.required, 5, 'five harvesters')
+    assert.equal(sizing.runway, null, 'no runway')
+    assert.ok(sizing.obtainable.limit !== 'deposit', 'not held to a deposit')
+  }],
+  ['sizing-cadence', 'the transfer cadence: a class that is not a tanker is conditional and held to its tanks once per cycle; a rate under 20,000 LPH is conditional and held to its rate; the class minimum is kept each cycle', async ({ texts, assert }) => {
+    const loose = await sizeBy(texts, { cls: { ...ONE_MODULE, FuelTanker: 0, Modules: 10, Tanks: 1000 } })
+    const slow = await sizeBy(texts, { cls: { ...ONE_MODULE, Modules: 10, Tanks: 1000000, RefuellingRate: 10 } })
+    const kept = await sizeBy(texts, { cls: { ...ONE_MODULE, Tanks: 150, MinimumFuel: 50 } })
+
+    assert.ok(loose.conditions.includes('not-tanker'), 'not a tanker: conditional')
+    assert.ok(close(loose.perShipHeld, 100000) && loose.heldBy === 'tanks', `not a tanker: ${loose.perShipHeld} (${loose.heldBy}), expected 100,000 by its tanks`)
+    assert.ok(slow.conditions.includes('low-rate'), 'a low rate: conditional')
+    assert.ok(close(slow.perShipHeld, 87600) && slow.heldBy === 'transfer rate', `a low rate: ${slow.perShipHeld} (${slow.heldBy}), expected 87,600 by its rate`)
+    assert.ok(close(kept.perShipHeld, 10000) && kept.heldBy === 'tanks', `the minimum kept: ${kept.perShipHeld}, expected 10,000`)
+  }],
+  ['sizing-deposit', 'the deposit is shared with the harvesters already at the body: over two years the output is held to what they leave, and the runway counts both', async ({ texts, assert }) => {
+    const sizing = await sizeBy(texts, { deposit: { litres: 100000, accessibility: 0.5 }, existing: 20000, count: 3, horizon: 2, storage: 1e9 })
+
+    assert.ok(close(sizing.obtainable.litres, 60000) && sizing.obtainable.limit === 'deposit', `two years give ${sizing.obtainable.litres} (${sizing.obtainable.limit}), expected 60,000 by the deposit`)
+    assert.ok(close(sizing.runway, 1.25), `the deposit lasts ${sizing.runway} y, expected 1.25`)
+  }],
+  ['sizing-made', 'what the race already makes comes off the demand, and a part not known marks the sizing conditional', async ({ texts, assert }) => {
+    const sizing = await sizeBy(texts, { made: { litres: 30000, unknown: true } })
+
+    assert.ok(close(sizing.net, 15000), `net demand ${sizing.net}, expected 15,000`)
+    assert.equal(sizing.required, 1, 'one harvester')
+    assert.ok(sizing.conditions.includes('made-unknown'), 'conditional')
+  }],
+  ['sizing-loaders', 'the panel reads the planted one-module class with its tanks and transfer system, its gas giant with the deposit, and the race\'s rate and cycle, as the save holds them', async ({ texts, app, assert }) => {
+    const seen = await sizingCase(texts, app)
+    const cls = seen.panel.sizingClasses.find((row) => row.ShipClassID === PLANT.harvesterClass)
+    const body = seen.panel.sizingBodies.find((row) => row.SystemBodyID === seen.planted.body.SystemBodyID)
+
+    assert.ok(cls, 'the planted class is offered')
+    assert.equal(cls.Modules, seen.sql.Modules, 'its modules')
+    assert.equal(cls.Modules, 1, 'a one-module design')
+    assert.ok(close(cls.Tanks, seen.sql.Tanks), `its tanks ${cls.Tanks}, expected ${seen.sql.Tanks}`)
+    assert.ok(cls.TransferSystems >= 1 && cls.FuelTanker === 1, 'a tanker with a Transfer - Fuel system')
+    assert.ok(body && body.Surveyed === 1, 'the planted gas giant is offered, surveyed')
+    assert.ok(close(body.SoriumAmount, seen.sql.deposit.Amount) && close(body.SoriumAccessibility, seen.sql.deposit.Accessibility), 'its deposit')
+    assert.equal(seen.panel.sizingRates.FuelProduction, seen.sql.FuelProduction, 'the racial rate')
+    assert.equal(seen.panel.sizingRates.CycleSeconds, seen.sql.MinConstructionPeriod, 'the cycle')
+  }],
+  ['sizing-panel', 'the panel sizes the planted class at its gas giant from what it reads: a blank demand is the lifetime burn, less what the race makes, the deposit shared with the harvesters there', async ({ texts, app, assert }) => {
+    // A working harvester at another body, whose rate the panel must not take from this deposit.
+    const seen = await sizingCase(texts, app, { storageText: '1000000' }, [{ ShipID: -1, SystemBodyID: -1, idle: null, perYear: 777777 }])
+    const { sql } = seen
+    const perShip = sql.Modules * sql.FuelProduction * sql.deposit.Accessibility
+    const held = Math.min(perShip, (31536000 / sql.MinConstructionPeriod) * (sql.Tanks - sql.MinimumFuel), sql.RefuellingRate * HOURS_PER_YEAR)
+    const net = SIZING_TOTALS.lifetime - SIZING_TOTALS.refineries - SIZING_TOTALS.harvestersKnown
+    const required = Math.ceil(net / held)
+    const sizing = seen.panel.sizing
+
+    assert.ok(sizing && close(sizing.perShipHeld, held), `one harvester ${sizing && sizing.perShipHeld}, expected ${held}`)
+    assert.ok(close(sizing.net, net), `net demand ${sizing.net}, expected ${net}`)
+    assert.equal(sizing.required, required, 'the harvesters needed')
+    assert.ok(close(seen.panel.existing, sql.existing), `the harvesters already there take ${seen.panel.existing}, expected ${sql.existing}`)
+    assert.ok(close(sizing.fill.years, 1000000 / (required * held - net)), `the storage fills in ${sizing.fill.years}`)
+  }],
+  ['sizing-page', 'the page hands the panel its harvesters, its fuel totals and its horizon', async ({ texts, app, assert }) => {
+    const { renderTree, treeOf, attrsOf } = require('./lib/vue-render')
+    const seen = await plantedCase(texts, app)
+
+    seen.vm.harvesterHorizon = 2
+
+    const node = treeOf(renderTree(texts.page, seen.vm, { view: 'fuel' }).tree).find((entry) => entry.tag === 'harvester-sizing')
+    const attrs = attrsOf(node)
+
+    assert.ok(node, 'the panel is on the Fuel view')
+    assert.equal(attrs.horizon, 2, 'the horizon')
+    assert.equal(attrs.totals && attrs.totals.lifetime, seen.vm.fuelTotals.lifetime, 'the fuel totals')
+    assert.equal(attrs.harvesters && attrs.harvesters.length, seen.vm.harvesterYear.rows.length, 'the harvesters')
   }],
   ['played-drain', 'a played save: a harvester of the Fleet Tankers status at exactly 20,000 LPH (not a low rate) is drained into the other tankers of its fleet, one over 20 HS, and its year and the balance equal the rule\'s', async ({ texts, app, assert }) => {
     const { Database } = require('bun:sqlite')
@@ -1216,7 +1389,9 @@ const PLANTED_CHECKS = [
 // The planted faults, each a change to one file that one of the checks it names must catch by a wrong value.
 const PLANTED_FAULTS = [
   { name: 'the refuel status is not read: every tanker harvester gives', target: 'donors', from: "status === REFUEL_STATUS.none ? fail('status', 'no-status')", to: "status === REFUEL_STATUS.none ? pass('status')", fails: ['no-status'] },
-  { name: 'a queued order does not stop the transfer', target: 'donors', from: "ship.Orders > 0 ? fail('orders', 'orders')", to: "ship.Orders > 1 ? fail('orders', 'orders')", fails: ['orders'] },
+  { name: 'a fleet with a queued order is read as not drained', target: 'donors', from: 'and VIR_Harvester.ShippingLineID = 0)', to: 'and VIR_Harvester.ShippingLineID = 0 and not exists (select 1 from FCT_MoveOrders where FCT_MoveOrders.FleetID = VIR_Harvester.FleetID))', fails: ['orders'] },
+  { name: 'a fleet with a standing order is read as not drained', target: 'donors', from: 'and VIR_Harvester.ShippingLineID = 0)', to: 'and VIR_Harvester.ShippingLineID = 0 and not exists (select 1 from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = VIR_Harvester.FleetID))', fails: ['standing-orders'] },
+  { name: 'a fleet with a conditional order is read as not drained', target: 'donors', from: 'and VIR_Harvester.ShippingLineID = 0)', to: 'and VIR_Harvester.ShippingLineID = 0 and not exists (select 1 from FCT_FleetConditionalOrder where FCT_FleetConditionalOrder.FleetID = VIR_Harvester.FleetID))', fails: ['conditional-orders'] },
   { name: 'a fleet of tankers with a status transfers too', target: 'donors', from: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : fail('fleet', 'only-tankers')", to: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : pass('fleet')", fails: ['only-tankers'] },
   { name: 'the Subfleet status serves every ship of the fleet', target: 'donors', from: 'allOf([!tanker, sameSubfleet])', to: 'allOf([!tanker])', fails: ['subfleet'] },
   { name: 'a low rate serves recipients of any size', target: 'donors', from: 'isNumber(ship.Size) ? ship.Size <= LOW_RATE_RECIPIENT_HS : null', to: 'true', fails: ['low-rate'] },
@@ -1234,17 +1409,30 @@ const PLANTED_FAULTS = [
   { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })', to: 'horizon: 1, version: this.formulaVersion, drains: null })', fails: ['drained'] },
   { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['missing-column'] },
   { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['missing-column'] },
-  { name: 'standing and conditional orders do not settle the drain', target: 'donors', from: "? unknown('standing', 'standing-orders') : pass('standing')", to: "? pass('standing') : pass('standing')", fails: ['standing-orders', 'conditional-orders'] },
-  { name: 'conditional orders are not read', target: 'donors', from: 'ship.StandingOrders + ship.ConditionalOrders > 0', to: 'ship.StandingOrders > 0', fails: ['conditional-orders'] },
-  { name: 'standing orders stop the drain instead of leaving it unknown', target: 'donors', from: "? unknown('standing', 'standing-orders') : pass('standing')", to: "? fail('standing', 'standing-orders') : pass('standing')", fails: ['standing-orders'] },
-  { name: 'a missing standing orders table is read as none', target: 'donors', from: "standingColumns.has('FleetID') ? '(select count(*) from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Ship.FleetID)' : 'null'", to: "standingColumns.has('FleetID') ? '(select count(*) from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Ship.FleetID)' : '0'", fails: ['missing-order-table'] },
-  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['standing-orders'] },
-  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['standing-orders'] },
-  { name: 'the tile does not count the harvesters of unknown drain', target: 'page', from: "${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}", to: '', fails: ['missing-order-table'] },
+  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['missing-column'] },
+  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['missing-column'] },
+  { name: 'the tile does not count the harvesters of unknown drain', target: 'page', from: "${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}", to: '', fails: ['missing-column'] },
   { name: 'a working harvester with no deposit is held to 0', target: 'util', from: '  if (basis.depositLitres === null) {\n    return noDeposit()\n  }\n\n  const litres', to: '  const litres', fails: ['null-deposit'] },
   { name: 'a drained harvester with no deposit is held to 0', target: 'util', from: '    if (basis.depositLitres === null || basis.perYear === null) {\n      return noDeposit()\n    }\n\n    const transfer', to: '    const transfer', fails: ['null-deposit'] },
   { name: 'a rate of exactly 20,000 LPH is a low rate', target: 'donors', from: 'isNumber(rate) && rate > 0 && rate < LOW_RATE_LPH', to: 'isNumber(rate) && rate > 0 && rate <= LOW_RATE_LPH', fails: ['played-drain'] },
   { name: 'Fleet Tankers serves the ships that are not tankers', target: 'donors', from: 'const kind = status === REFUEL_STATUS.tankers ? tanker :', to: 'const kind = status === REFUEL_STATUS.tankers ? (tanker === null ? null : !tanker) :', fails: ['played-drain'] },
+  { name: 'the harvesters needed are rounded, not up', target: 'util', from: 'const required = Math.ceil(net / perShipHeld)', to: 'const required = Math.round(net / perShipHeld)', fails: ['sizing-one-module'] },
+  { name: 'the fill is rounded up to whole years', target: 'util', from: 'years: storage / surplus }', to: 'years: Math.ceil(storage / surplus) }', fails: ['sizing-one-module', 'sizing-sub-year'] },
+  { name: 'an output equal to the demand fills the storage', target: 'util', from: 'surplus > 0 ? { state', to: 'surplus >= 0 ? { state', fails: ['sizing-demand-at-output'] },
+  { name: 'a harvester that makes nothing is given a count of 0', target: 'util', from: 'required: null, count: null, gross: 0', to: 'required: 0, count: 0, gross: 0', fails: ['sizing-zero-output'] },
+  { name: 'a harvester that makes nothing fills the storage at once', target: 'util', from: "fill: { state: 'no-fill', shortfall: net }, obtainable: { litres: 0", to: "fill: { state: 'fills', years: 0 }, obtainable: { litres: 0", fails: ['sizing-zero-output'] },
+  { name: 'full storage does not halt the output', target: 'util', from: "['storage', storage + Math.min(net, gross) * horizon], ", to: '', fails: ['sizing-full-storage', 'sizing-one-module'] },
+  { name: 'a hidden deposit is not conditional', target: 'util', from: "...(hidden ? ['deposit-hidden'] : [])", to: '...[]', fails: ['sizing-unknown-deposit'] },
+  { name: 'a low rate is not conditional', target: 'util', from: "cls.RefuellingRate < SIZING_LOW_RATE ? ['low-rate'] : []", to: "false ? ['low-rate'] : []", fails: ['sizing-cadence'] },
+  { name: 'the class rate does not hold the output', target: 'util', from: ': cls.RefuellingRate * HOURS_PER_YEAR', to: ': Infinity', fails: ['sizing-cadence'] },
+  { name: 'the class minimum is not kept each cycle', target: 'util', from: 'Math.max(0, cls.Tanks - (cls.MinimumFuel || 0))', to: 'cls.Tanks', fails: ['sizing-cadence'] },
+  { name: 'the harvesters already at the body are not counted', target: 'util', from: 'deposit.litres - existing * horizon', to: 'deposit.litres', fails: ['sizing-deposit'] },
+  { name: 'what the race makes is not taken off', target: 'util', from: 'Math.max(0, demand - made.litres)', to: 'Math.max(0, demand)', fails: ['sizing-made'] },
+  { name: 'the class tanks are counted as components, not litres', target: 'util', from: 'coalesce(${CLASS_PARTS(3, PART_LITRES)}, 0) as Tanks', to: 'coalesce(${CLASS_PARTS(3, PART_COUNT)}, 0) as Tanks', fails: ['sizing-loaders'] },
+  { name: 'a blank demand is 0', target: 'sizing', from: 'this.totals.lifetime : 0', to: '0 : 0', fails: ['sizing-panel'] },
+  { name: 'every harvester of the race draws on the body', target: 'sizing', from: 'row.SystemBodyID === this.bodyId && ', to: '', fails: ['sizing-panel'] },
+  { name: 'the harvesters the race has are not taken off', target: 'sizing', from: '+ (totals.harvestersKnown || 0)', to: '+ 0', fails: ['sizing-panel'] },
+  { name: 'the page hands the panel a horizon of one year', target: 'page', from: ':horizon="harvesterHorizon"', to: ':horizon="1"', fails: ['sizing-page'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

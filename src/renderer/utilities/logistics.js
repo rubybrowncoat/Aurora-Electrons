@@ -617,6 +617,87 @@ export const harvesterReport = (ships, { admins, horizon, version = null, drains
   }
 }
 
+// The sum of `amount` over the class's components of one type: their count, or their count times each one's value (litres for fuel tanks).
+const CLASS_PARTS = (type, amount) => `(select sum(${amount}) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${type})`
+const PART_COUNT = 'FCT_ClassComponent.NumComponent'
+const PART_LITRES = 'FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue'
+
+// What the sizing of a harvester fleet reads of a saved harvester class: the race's classes with at least one harvester module, each with its modules, its fuel tanks in litres, its Transfer - Fuel systems, and its designation, refuelling rate and minimum fuel. The figures are the class's own: no ship's damage is applied.
+export const loadSizingClasses = async (database, { GameID, RaceID }) => {
+  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, FCT_ShipClass.FuelTanker, FCT_ShipClass.RefuellingRate, FCT_ShipClass.MinimumFuel, ${CLASS_PARTS(32, PART_COUNT)} as Modules, coalesce(${CLASS_PARTS(3, PART_LITRES)}, 0) as Tanks, coalesce(${CLASS_PARTS(61, PART_COUNT)}, 0) as TransferSystems from FCT_ShipClass where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${CLASS_PARTS(32, PART_COUNT)} > 0 order by FCT_ShipClass.ClassName`)
+
+  return Object.freeze(rows)
+}
+
+// The gas giants and super-Jovians of the systems the race knows, where a harvester can work, with the race's name for each and its Sorium: `Surveyed` 1 when the race has surveyed the body, and then `SoriumAmount` (t) and `SoriumAccessibility` (0 where the body holds none); a body the race has not surveyed keeps its deposit hidden (null), as the game hides it from the race.
+export const loadSizingBodies = async (database, { GameID, RaceID }) => {
+  const [rows] = await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.BodyTypeID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBodyName.Name as SystemBodyName, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as Surveyed, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Amount, 0) end as SoriumAmount, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Accessibility, 0) end as SoriumAccessibility from FCT_SystemBody inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID} and FCT_SystemBodySurveys.GameID = ${GameID} left join FCT_MineralDeposit on FCT_MineralDeposit.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_MineralDeposit.MaterialID = 8 and FCT_MineralDeposit.GameID = ${GameID} where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.BodyTypeID in (4, 5) order by FCT_RaceSysSurvey.Name, FCT_SystemBody.SystemBodyID`)
+
+  return Object.freeze(rows)
+}
+
+// The race's Fuel Production rate (litres per harvester module per year) and the game's construction cycle in seconds, which a sizing rests on.
+export const loadSizingRates = async (database, { GameID, RaceID }) => {
+  const [rows] = await database.query(`select FCT_Race.FuelProduction, FCT_Game.MinConstructionPeriod as CycleSeconds from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
+
+  return rows.length ? Object.freeze(rows[0]) : null
+}
+
+// A class rate under this many litres per hour serves recipients of 20 HS or less only, so storage ships larger than that take nothing from it.
+const SIZING_LOW_RATE = 20000
+
+// What keeps a harvester class from being emptied by the game into storage ships of its fleet that are not tankers (the Fleet refuel status), as condition codes: the class is not a tanker, has no Transfer - Fuel system, has no refuelling rate, or a rate under 20,000 LPH. Empty when the drain is automatic.
+const cadenceGaps = (cls) => [...(Number(cls.FuelTanker) === 1 ? [] : ['not-tanker']), ...(cls.TransferSystems > 0 ? [] : ['no-transfer']), ...(cls.RefuellingRate > 0 ? [] : ['no-rate']), ...(cls.RefuellingRate > 0 && cls.RefuellingRate < SIZING_LOW_RATE ? ['low-rate'] : [])]
+
+// The words of each condition and each reason a sizing gives.
+export const SIZING_WORDS = Object.freeze({
+  'deposit-hidden': 'The race has not surveyed the body: its deposit is not known, so the accessibility is the one entered and the deposit is not held against the output',
+  'not-tanker': 'The class is not a tanker, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
+  'no-transfer': 'The class has no Transfer - Fuel system, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
+  'no-rate': 'The class refuelling rate is 0, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
+  'low-rate': 'A class rate under 20,000 LPH serves storage ships of 20 HS or less only',
+  'made-unknown': 'Some production is not known, so the net demand is the most it can be',
+  'no-modules': 'The class has no harvester module',
+  'no-accessibility': 'The body holds no Sorium the harvesters can reach',
+  'no-rate-production': 'The race\'s fuel production rate is 0',
+  'no-tank-room': 'The class keeps its whole tank as its minimum fuel, so nothing is harvested once per cycle',
+})
+
+// The size of a harvester fleet against a fuel demand, with a storage fleet to hold its surplus.
+// `cls`: a row of `loadSizingClasses`. `racialRate`: FCT_Race.FuelProduction (L per module per year). `bonus`: the commander's and naval admin Mining bonuses multiplied. `deposit`: { litres, accessibility }, both null where the race has not surveyed the body, when `accessibility` (the one entered) stands in. `demand`: the fuel used per year; `made`: { litres, unknown } of what the race already makes (refineries and harvesters), taken off it. `storage`: the free room of the storage ships in litres. `existing`: the litres per year other harvesters already take from the body. `cycleSeconds`: the construction cycle. `horizon`: years. `count`: the harvesters, null for the number the net demand needs.
+// The result: `status` ('infeasible' when a harvester makes nothing, else 'sized'), `reasons` (why infeasible), `conditions` (what the figures rest on, as codes of SIZING_WORDS), `perShip` (the class's rate at the body) and `perShipHeld` with `heldBy` ('rate', 'tanks' or 'transfer rate'), `net` (the net demand per year), `required`, `count`, `gross` (the fleet's output per year), `surplus` (gross less net; negative is a shortfall), `fill` ({ state: 'fills', years } or { state: 'no-fill', shortfall }), `obtainable` ({ litres, limit } over the horizon: the fleet's output, held to the deposit left and, once the storage is full, to the net demand drawn from it) and `runway` (years the deposit lasts at this fleet's and the other harvesters' rate, null when not known or nothing draws). Fractions of a year are kept.
+export const harvesterSizing = ({ cls, racialRate, bonus = 1, deposit, accessibility = null, demand, made = { litres: 0, unknown: false }, storage = 0, existing = 0, cycleSeconds, horizon = 1, count = null }) => {
+  const hidden = deposit.accessibility === null
+  const reach = hidden ? accessibility : deposit.accessibility
+  const cadence = cadenceGaps(cls)
+  const conditions = [...(hidden ? ['deposit-hidden'] : []), ...cadence, ...(made.unknown ? ['made-unknown'] : [])]
+  const cycles = SECONDS_PER_YEAR / cycleSeconds
+  const perShip = cls.Modules * racialRate * bonus * reach
+  const tanks = cycles * Math.max(0, cls.Tanks - (cls.MinimumFuel || 0))
+  const transfer = cadence.some((code) => code !== 'low-rate') ? Infinity : cls.RefuellingRate * HOURS_PER_YEAR
+  const caps = [['rate', perShip], ['tanks', tanks], ['transfer rate', transfer]]
+  const perShipHeld = Math.min(...caps.map(([, value]) => value))
+  const heldBy = caps.find(([, value]) => value === perShipHeld)[0]
+  const net = Math.max(0, demand - made.litres)
+  const reasons = [...(cls.Modules > 0 ? [] : ['no-modules']), ...(reach > 0 ? [] : ['no-accessibility']), ...(racialRate > 0 ? [] : ['no-rate-production']), ...(tanks > 0 ? [] : ['no-tank-room'])]
+
+  if (reasons.length) {
+    return { status: 'infeasible', reasons, conditions, perShip, perShipHeld: 0, heldBy, net, required: null, count: null, gross: 0, surplus: -net, fill: { state: 'no-fill', shortfall: net }, obtainable: { litres: 0, limit: null }, runway: null }
+  }
+
+  const required = Math.ceil(net / perShipHeld)
+  const ships = count === null ? required : count
+  const gross = ships * perShipHeld
+  const surplus = gross - net
+  const fill = surplus > 0 ? { state: 'fills', years: storage / surplus } : { state: 'no-fill', shortfall: -surplus }
+  const left = deposit.litres === null ? null : Math.max(0, deposit.litres - existing * horizon)
+  const bounds = [['rate', gross * horizon], ['storage', storage + Math.min(net, gross) * horizon], ...(left === null ? [] : [['deposit', left]])]
+  const litres = Math.min(...bounds.map(([, value]) => value))
+  const draw = gross + existing
+
+  return { status: 'sized', reasons: [], conditions, perShip, perShipHeld, heldBy, net, required, count: ships, gross, surplus, fill, obtainable: { litres, limit: bounds.find(([, value]) => value === litres)[0] }, runway: deposit.litres === null || draw <= 0 ? null : deposit.litres / draw }
+}
+
 // Litres or items at a readable precision, the number and its magnitude suffix apart for a range (`unit` is written beside it, its spacing included): { number: '5.3', magnitude: 'M', unit: ' L' }, so that `rangeText` writes the unit once.
 export const compactFigure = (value, unit = '') => {
   const size = Math.abs(value)
@@ -768,4 +849,14 @@ registerRule({
   structure: ['logistics.harvesterOutput', 'FCT_Ship.Fuel and the undamaged FuelStorage components (FCT_ClassComponent, FCT_DamagedComponent)', 'FCT_MineralDeposit.Amount', 'fuelService.harvesterDrain'],
   note: 'Caps unconstrained harvester output over the chosen horizon by the Sorium left in the deposit (2,000 litres per tonne) and the free room in undamaged fuel tanks. Harvesting lands once per construction cycle into the room the ship has then, so a harvester the game drains into its fleet is capped instead by its own room plus the free room of the ships it feeds (counted once per fleet), by its class refuelling rate over the horizon, and by its tanks emptied to the class minimum once per cycle.',
   assumptions: ['The deposit\'s accessibility holds over the horizon: it falls once less than half of the original amount is left, and that is not applied', 'Ships over one deposit take it in turn, so a body\'s total is held to the deposit and each ship\'s own figure is taken against all of it', 'The ship stays where it is, with its modules, crew and commanders, over the horizon', 'Drained harvesters of one fleet share the free room of the ships they feed, so the fleet\'s total is held to it and each ship\'s own figure is taken against all of it'],
+})
+
+registerRule({
+  id: 'logistics.harvesterSizing',
+  versions: HARVESTER_VERSIONS,
+  units: 'L',
+  verification: 'estimated',
+  structure: ['logistics.harvesterOutput', 'logistics.harvesterObtainable', 'fuelService.harvesterDrain', 'FCT_ClassComponent and FCT_ShipDesignComponents (the class\'s harvester modules, fuel tanks and Transfer - Fuel systems)', 'FCT_ShipClass.FuelTanker, RefuellingRate, MinimumFuel', 'FCT_Race.FuelProduction', 'FCT_SystemBodySurveys and FCT_MineralDeposit (the body\'s Sorium)', 'FCT_Game.MinConstructionPeriod'],
+  note: 'Sizes a harvester fleet of one saved class at one body against a fuel demand. Each harvester makes its modules times the racial Fuel Production rate, the Mining bonuses entered and the deposit\'s accessibility, held to its tanks emptied to the class minimum once per construction cycle and, where the game empties them into the fleet, to its class refuelling rate. The net demand is the demand less what the race already makes; the harvesters needed are the net demand over one harvester\'s output, rounded up. The surplus fills the storage in its free room over the surplus per year, in fractions of a year; with no surplus the storage never fills. Over the horizon the output is held to the deposit left after the other harvesters there and, once the storage is full, to the demand drawn from it.',
+  assumptions: ['The harvesters are fully crewed and undamaged, with the Mining bonuses entered', 'The harvesters hold the Fleet refuel status beside storage ships that are not tankers, larger than 20 HS, in the same fleet at the body', 'The deposit\'s accessibility holds over the horizon: its fall once less than half of the original amount is left is not applied', 'The demand is drawn from the storage at an even rate'],
 })

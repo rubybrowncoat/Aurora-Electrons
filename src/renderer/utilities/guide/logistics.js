@@ -80,8 +80,28 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Harvester output and deposit table',
         body: 'Compare working rate, fuel that fits over the chosen horizon, whether the fleet drains the harvester, free tank room, fill time, deposit Sorium, and fuel donor role per harvester.',
-        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied. Harvesting lands once per construction cycle, into the room the ship has at that moment. The game drains a harvester by itself when its class is a tanker with an undamaged Transfer - Fuel system and a refuelling rate, the ship has a refuel status other than None, its fleet has no queued orders and holds a ship that is not a tanker with a refuel status, and the fleet holds a ship its status serves: Fleet serves ships of classes that are not tankers, Subfleet those in its own subfleet, Fleet Tankers other tanker ships, each with undamaged tanks and, for a rate under 20,000 litres per hour, of 20 hull spaces or less. [[ui:Drained into fleet]] names those ships; a drained harvester\'s fuel is then held to its own room plus their free room, to its refuelling rate over the horizon and to its tanks emptied to the class minimum once per cycle. A fleet with standing or conditional orders can queue moves at any time, and queued moves stop the transfer, so its drain reads as not known. Fuel moved by orders is not counted, and a drain the save cannot settle reads as not known with its reason, the figure held to the harvester\'s own tanks.',
+        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied. Harvesting lands once per construction cycle, into the room the ship has at that moment. The game drains a harvester by itself when its class is a tanker with an undamaged Transfer - Fuel system and a refuelling rate, the ship has a refuel status other than None, its fleet holds a ship that is not a tanker with a refuel status, and the fleet holds a ship its status serves: Fleet serves ships of classes that are not tankers, Subfleet those in its own subfleet, Fleet Tankers other tanker ships, each with undamaged tanks and, for a rate under 20,000 litres per hour, of 20 hull spaces or less. The transfer runs whether or not the fleet has orders; orders that move the harvester off its body stop the harvesting, and the figures follow the position in the save. [[ui:Drained into fleet]] names those ships; a drained harvester\'s fuel is then held to its own room plus their free room, to its refuelling rate over the horizon and to its tanks emptied to the class minimum once per cycle. Fuel moved by orders is not counted, and a drain the save cannot settle reads as not known with its reason, the figure held to the harvester\'s own tanks.',
         anchor: 'logistics.harvesters.table',
+      },
+    ],
+    terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.sizing',
+    title: 'Harvester fleet sizing',
+    subtitle: 'Size a fleet of one saved harvester class at one gas giant against a yearly fuel demand, with storage for its surplus.',
+    cards: [
+      {
+        title: 'Class, body and demand',
+        body: 'Pick the harvester class in [[ui:Harvester class]] and the gas giant in [[ui:Gas giant]], then set [[ui:Demand (L/yr)]], the free room of the storage ships in [[ui:Storage room (L)]] and the Mining bonuses the harvesters will have in [[ui:Mining bonus]]. Leave [[ui:Harvesters]] blank to size the fleet, or set a number to test it.',
+        detail: 'A blank demand takes the lifetime-average burn of the fuel balance. The net demand is the demand less what the race already makes, the refineries and the harvesters it has. Where the race has not surveyed the gas giant its deposit is hidden: set the accessibility to assume in [[ui:Accessibility]], and the sizing is marked conditional.',
+        anchor: 'logistics.sizing.inputs',
+      },
+      {
+        title: 'Sized fleet',
+        body: 'Read one harvester\'s output and what holds it, the net demand, the harvesters needed, the fleet\'s output, the surplus or shortfall, how long the storage takes to fill, the fuel over the chosen horizon and how long the deposit lasts.',
+        detail: 'One harvester makes its modules times the racial fuel production rate, the Mining bonuses and the deposit\'s accessibility, held to its tanks emptied to the class minimum once per construction cycle and, when the game empties them into the fleet, to the class refuelling rate. The game empties them by itself only for a tanker class with a Transfer - Fuel system and a rate of 20,000 litres per hour or more beside larger storage ships; otherwise the sizing is conditional on emptying them by orders. A harvester that makes nothing, or a fleet whose output does not exceed the net demand, never fills the storage, and the panel says so instead of giving a time. Once the storage is full, the harvesters stop until fuel is drawn from it, so the fuel over the horizon is held to the free room plus the demand drawn. The deposit is shared with the harvesters already at the body.',
+        anchor: 'logistics.sizing.results',
       },
     ],
     terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
@@ -203,6 +223,8 @@ export const LOGISTICS_ANCHORS = freezeContent({
   'logistics.tankers.reserves': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab once tanker data loads.' },
   'logistics.harvesters.horizon': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
   'logistics.harvesters.table': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
+  'logistics.sizing.inputs': { component: 'components/logistics/HarvesterSizing.vue', reason: 'Shown on the Fuel tab.' },
+  'logistics.sizing.results': { component: 'components/logistics/HarvesterSizing.vue', reason: 'Shown on the Fuel tab once a class and a gas giant are picked.' },
   'logistics.maintenance.idle': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
   'logistics.maintenance.table': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
   'logistics.msp-supply.horizon': { component: 'components/logistics/MspSupply.vue', reason: 'Shown on the Maintenance supplies tab.' },

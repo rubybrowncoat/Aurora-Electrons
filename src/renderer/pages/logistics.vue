@@ -218,6 +218,8 @@
             </v-data-table>
             <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.<template v-if="versionNote"> {{ versionNote }}</template></div>
           </v-card>
+
+          <harvester-sizing :key="`${GameID}-${RaceID}`" class="mt-3" :harvesters="harvesterYear.rows" :totals="fuelTotals" :horizon="harvesterHorizon" />
         </template>
 
         <template v-else-if="view === 'maintenance'">
@@ -339,6 +341,7 @@ import FleetStations from '../components/fleets/FleetStations.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import FuelFigures from '../components/logistics/FuelFigures.vue'
 import FuelReserves from '../components/logistics/FuelReserves.vue'
+import HarvesterSizing from '../components/logistics/HarvesterSizing.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
@@ -1106,7 +1109,7 @@ export default {
       }),
       default: null,
     },
-    // Every ship of the fleets that hold a harvester, with its refuel status, class designation, rate, minimum and size, transfer systems and undamaged tanks, and the fleet's queued orders: read for whether each harvester is drained into its fleet alone.
+    // Every ship of the fleets that hold a harvester, with its refuel status, class designation, rate, minimum and size, transfer systems and undamaged tanks: read for whether each harvester is drained into its fleet alone.
     harvesterFleets: {
       get: tracked('harvesterFleets', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
