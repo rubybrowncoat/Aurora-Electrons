@@ -722,8 +722,8 @@ const alteredChecks = async (capabilities, source) => {
     return file
   }
   const unrelated = (result, ...routes) => Object.values(result.reports).filter((report) => !routes.includes(report.route)).every((report) => report.status === 'supported')
-  // The reports other than `route` that are not supported, each only degraded and by an input that names `field` (a report that reads the field for another purpose, such as the naval commands' captains' ranks).
-  const alsoReading = (result, route, field) => Object.values(result.reports).filter((report) => report.route !== route && !NAVAL_ADMIN_ROUTES.includes(report.route) && report.status !== 'supported').every((report) => report.status === 'unsupported' && report.missing.every((entry) => entry.fields.includes(field)))
+  // The reports other than `route` that are not supported, each only by an input that names `field` (a report that reads the field for another purpose, such as the naval commands' captains' ranks): unsupported by that read, or, on /warnings, degraded by the optional check that reads it (the junior naval administration check reads the holders' ranks).
+  const alsoReading = (result, route, field) => Object.values(result.reports).filter((report) => report.route !== route && !NAVAL_ADMIN_ROUTES.includes(report.route) && report.status !== 'supported').every((report) => (report.status === 'unsupported' && report.missing.every((entry) => entry.fields.includes(field))) || (report.route === '/warnings' && report.status === 'degraded' && report.missing.length === 0 && report.degraded.every((entry) => entry.fields.includes(field))))
   const NAVAL_ADMIN_ROUTES = ['/production', '/mineral-outlook', '/minerals', '/habitability', '/logistics', '/survey-progress', '/hauling', '/information']
   const SEPARATE = ['/finances', '/routes', '/log', '/propulsion', '/map', '/lagrange', '/technologies', '/designed-tech', '/history', '/intelligence']
 

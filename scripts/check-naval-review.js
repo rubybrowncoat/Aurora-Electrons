@@ -35,7 +35,7 @@ const { strictRecords } = require('./lib/csv-records')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
-const UTILITIES = ['naval-hierarchy', 'naval-review', 'minerals', 'naval-admins']
+const UTILITIES = ['naval-hierarchy', 'naval-review', 'minerals', 'naval-admins', 'warnings/administration']
 
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
 
@@ -476,6 +476,24 @@ const checksOf = (mods, saves) => {
       },
     },
     {
+      id: 'warning',
+      name: 'the Warnings page lists a naval administration whose commander is junior to the required rank, with the rank, and the fleets that lose the chain there',
+      run: async () => {
+        // The race of root-fleets: Top's R2 holder is junior to R1; the fleet with no command (12) and Mid's fleet (2), whose chain passes the effective Mid, both stop at Top.
+        const change = { commands: [[1, 'Top', 0, 1, 0, TYPE.general, 6, 1], [2, 'Mid', 1, 2, 0, TYPE.naval, 6, 1]], fleets: [[12, 0, 1, 2, false], [2, 2, 3, 6, false]], officers: [[1, 2, 12, 1], [2, 5, 12, 2]] }
+        const result = await review(change)
+        const database = await plantedDatabase(change)
+        const warning = mods['warnings/administration'].checks.find((item) => item.key === 'junior-naval-administrations')
+        const rows = await warning.read({ GameID: G, RaceID: R, database, count: String, unknown: (names) => ({ names }) }).finally(() => database.close())
+        const names = new Map(result.fleets.map((fleet) => [fleet.id, fleet.name]))
+
+        assert.deepEqual(rows.map((row) => row.id), ['admin:1'], 'only Top is listed')
+        assert.equal(rows[0].cells.required, result.rankName(1), 'the required rank is the top rank')
+        assert.ok(rows[0].cells.fleets.startsWith('2: ') && [12, 2].every((id) => rows[0].cells.fleets.includes(names.get(id))), `both fleets lose the chain at Top: ${rows[0].cells.fleets}`)
+        assert.equal(rows[0].unevaluated, undefined, 'the row is a warning, not a row not evaluated')
+      },
+    },
+    {
       id: 'export',
       name: 'the CSV and the Markdown hold one row for each finding and each row not evaluated, in order, with its command and fleet',
       run: async () => {
@@ -538,6 +556,8 @@ const FAULTS = [
   ['the covering capacity is doubled', 'naval-review', '  return 2 ** (base - 1)\n', '  return 2 ** base\n', ['reach', 'link-range']],
   ['the share is left out of the factor', 'naval-review', ': product * (1 + (value - 1) * share)', ': product * value', ['chain']],
   ['a fleet with no command is left out of the root in the shared loader', 'naval-admins', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : rootId', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : undefined', ['root-fleets']],
+  ['the warning lists the vacant commands instead of the junior ones', 'warnings/administration', ".filter((finding) => finding.kind === 'junior')", ".filter((finding) => finding.kind === 'vacant')", ['warning']],
+  ['the warning names no fleet that loses the chain', 'warnings/administration', 'fleets: fleetsCell(finding.data.lostFleets)', 'fleets: fleetsCell([])', ['warning']],
 ]
 
 let checks = 0
