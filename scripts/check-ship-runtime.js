@@ -604,8 +604,13 @@ check('clock-modes', 'a clock is reset for a commercial class and an unplayed ra
 
   const none = byId(await read(w, await newDatabase('update FCT_Game set NoOverhauls = 1;')))
 
-  assert.ok(Object.values(none).every((ship) => ship.maintenance.clockMode === 'unknown'), 'a game with overhauls off')
-  assert.ok(Object.values(none).every((ship) => ship.maintenance.ageRate.status === 'unavailable'))
+  assert.ok(Object.values(none).every((ship) => ship.maintenance.clockMode === 'reset'), 'a game with overhauls off: every clock set to now by the game, before the shipyard, supply and hangar cases')
+  assert.ok(Object.values(none).every((ship) => ship.maintenance.incrementChance.status === 'unavailable'), 'and no ship is tested for failure')
+  assert.ok(Object.values(none).filter((ship) => ship.support.case === 'normal').every((ship) => ship.maintenance.ageRate.value === 0), 'and no supported ship ages')
+
+  const noneUnplayed = byId(await read(w, await newDatabase('update FCT_Game set NoOverhauls = 1; update FCT_Race set NPR = null;')))
+
+  assert.equal(noneUnplayed[1].maintenance.clockMode, 'reset', 'overhauls off resets the clock whether or not the race is known to be played')
 
   const unsaid = byId(await read(w, await newDatabase('update FCT_Game set NoOverhauls = null;')))
 
@@ -850,7 +855,7 @@ const FAULTS = [
   ['a military hangar moves the age the wrong way', 'runtime', 'value: 1 - HANGAR_CLOCK_MULTIPLIER', 'value: 1 + HANGAR_CLOCK_MULTIPLIER', ['clock-modes']],
   ['a commercial hangar advances the clock too', 'runtime', '} else if (hangared && !carrierCommercial) {', '} else if (hangared) {', ['clock-modes']],
   ['an unplayed race keeps its clock', 'runtime', '} else if (context.npr === true) {', '} else if (false) {', ['clock-modes']],
-  ['a game with overhauls off is run', 'runtime', '} else if (context.noOverhauls === true) {', '} else if (false) {', ['clock-modes']],
+  ['a game with overhauls off is run', 'runtime', 'if (context.noOverhauls === true) {\n    return { mode: \'reset\'', 'if (false) {\n    return { mode: \'reset\'', ['clock-modes']],
   ['a supply ship is taken as an ordinary ship', 'runtime', '} else if (supply) {', '} else if (false) {', ['clock-modes']],
   ['a docked ship recovers at the independent rate', 'runtime', '+ (support.hangared === true ? 1 : 0)', '+ 0', ['recovery']],
   ['the recovery has the sign of the age change', 'runtime', 'value: gain - 1,', 'value: 1 - gain,', ['recovery']],

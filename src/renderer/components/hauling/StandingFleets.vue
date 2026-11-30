@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel standing-fleets" data-summary="Review the fleets that hold standing orders and filter those on the Civilian Contract, with the fuel and payment of that order." elevation="1" data-standing-fleets>
+  <v-card is="page-section" section="hauling.standing-fleets" class="panel standing-fleets" data-summary="Review the fleets that hold standing orders and filter those on the Civilian Contract, with the fuel and payment of that order." elevation="1" data-standing-fleets>
     <div class="panel-head">
       <span>Standing-order fleets</span>
       <span v-if="ready" class="d-flex align-center flex-wrap">
@@ -48,6 +48,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
 import { standingRows } from '../../utilities/civilian-contract'
@@ -65,7 +66,7 @@ const HEADERS = [
 // The race's fleets with standing orders (utilities/civilian-contract.js): `read` is what `loadStandingFleets` gives, `state` the read's own `{ loading, failed, error }`.
 export default {
   name: 'StandingFleets',
-  components: { LoadState, PageLink, ProvenanceMark, SectionGuide },
+  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       contractOnly: { key: 'haulingStandingContractOnly', default: false, valid: (value) => typeof value === 'boolean' },

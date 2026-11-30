@@ -10,6 +10,9 @@ const { loadPage, instantiate } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { runChild } = require('./lib/check-pool')
 const { mutating } = require('./lib/no-mutations')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 
 const root = path.resolve(__dirname, '..')
 const exportsPath = path.join(root, '.github', 'exports')
@@ -596,6 +599,29 @@ const define = (m, pageOf) => {
       }
     }
   })
+  test('surveyed: a colony on a surveyed body with no deposits is a known idle colony, a colony on an unsurveyed body with deposits stays unknown, and no capacity is idle', async () => {
+    const empty = world()
+    empty.FCT_MineralDeposit = []
+    await withWorld(empty, async ({ raw, database }) => {
+      assert.deepEqual(raw.query('select (select count(*) from FCT_SystemBodySurveys where SystemBodyID = 11 and RaceID = 7) as surveys, (select count(*) from FCT_MineralDeposit where SystemBodyID = 11) as deposits').get(), { surveys: 1, deposits: 0 })
+      const report = policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
+      assert.deepEqual([report.rows.length, report.idle], [0, 1])
+    })
+    const unsurveyed = world()
+    unsurveyed.FCT_SystemBodySurveys = unsurveyed.FCT_SystemBodySurveys.filter((row) => row.SystemBodyID !== 11)
+    await withWorld(unsurveyed, async ({ raw, database }) => {
+      assert.deepEqual(raw.query('select (select count(*) from FCT_SystemBodySurveys where SystemBodyID = 11 and RaceID = 7) as surveys, (select count(*) from FCT_MineralDeposit where SystemBodyID = 11) as deposits').get(), { surveys: 0, deposits: 1 })
+      const report = policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
+      assert.equal(report.rows.length, 1)
+      assert.equal(report.rows[0].output.status, 'unavailable')
+    })
+    const none = world()
+    none.FCT_PopulationInstallations[0].Amount = 0.5
+    await withWorld(none, async ({ database }) => {
+      const report = policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
+      assert.deepEqual([report.rows.length, report.idle], [0, 1])
+    })
+  })
   test('labels: the eight repaired rules and the summary support the line', () => {
     for (const id of ['cmcPolicy.throughput', 'logistics.refineryOutput', 'minerals.massDriverRate', 'warnings.massDriverOrphans', 'warnings.miningRedeployment', 'warnings.strandedMiners', 'warnings.undermannedShips', 'warnings.wastedMiningCapacity']) assert.deepEqual(m.provenance.getRule(id).versions, ['3.3.x'], id)
     assert.deepEqual(m.provenance.getRule('warnings.summary').versions, ['3.3.x'])
@@ -605,6 +631,7 @@ const define = (m, pageOf) => {
 // Literal faults target changed decisions only. Invalid anchors, parse errors and thrown non-assertion failures never count as a caught arithmetic fault.
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
+  { name: 'a surveyed body with no deposits reads unknown', file: 'cmc-policy', from: 'const depositsKnown = row.Deposits > 0 || !(row.DepositGaps > 0)', to: 'const depositsKnown = row.Deposits > 0', group: 'surveyed:' },
   { name: 'fractional driver capacity', file: 'minerals', from: 'value: count * MASS_DRIVER_TONS', to: 'value: drivers * MASS_DRIVER_TONS', group: 'rates:' },
   { name: 'fractional refinery capacity', file: 'logistics', from: 'value: refineries * colony.FuelProduction', to: 'value: colony.Refineries * colony.FuelProduction', group: 'rates:' },
   { name: 'sub-tonne stock discarded', file: 'logistics', from: 'colony.Sorium > 0 ? output', to: 'colony.Sorium >= 1 ? output', group: 'rates:' },

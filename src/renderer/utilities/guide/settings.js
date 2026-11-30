@@ -62,6 +62,45 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         body: '[[ui:Empire History]], [[ui:Warnings]] mutes and exclusions, last-visit markers, local scenarios and save paths are never exported or imported.',
         detail: 'Each import keeps one undo snapshot in a separate file beside settings; running another import replaces the previous undo.',
       },
+      {
+        title: 'Sections and custom pages',
+        body: '[[ui:Sections and custom pages]] carries every page\'s section choices, the custom pages and the custom categories. The preview names the pages whose choices change, the custom pages added or replaced and the custom categories added or changed.',
+        detail: 'An import replaces the section choices with the file\'s; a custom page of the file is added, or replaces the page it was exported from, and every other custom page stays. A file without the category leaves both untouched. Under [[ui:One custom page]], [[ui:Export page]] saves a single custom page to a file, and [[ui:Import page]] adds a file\'s page as a new one: a name already in use gets a number, such as "Name (2)", and a section this version lacks is listed and left out. A page in a custom category this app does not have, by id or by name, is placed under [[ui:Command]] instead, and the import says so.',
+      },
+    ],
+  },
+  {
+    id: 'settings.sections',
+    title: 'Sections',
+    subtitle: 'Choose, page by page, which sections show, which start folded and their order.',
+    cards: [
+      {
+        title: 'Every page in one list',
+        anchor: 'settings.sections.pages',
+        body: 'Pages are listed by their sidebar category. A page\'s row counts its sections and the hidden and folded ones; its arrow lists the sections with the controls of the page\'s [[ui:Sections]] drawer: the eye shows or hides a section, the arrows move it, and the fold mark makes it open folded every time the page opens.',
+        detail: 'Settings and each page\'s drawer hold the same choices, so a change in one shows in the other at once. The choices are app-wide, the same for every empire.',
+      },
+      {
+        title: 'Folding and moving on the page',
+        body: 'A double-click on a section\'s title bar folds or unfolds it, as the arrow in its title does; a double-click on a control in the bar does neither. In a page\'s [[ui:Sections]] drawer a row can also be dragged: the other rows make room as it moves, and it lands in the gap shown.',
+        detail: 'A fold made on the page lasts until the app closes; the fold mark is the choice that is kept.',
+      },
+      {
+        title: 'Custom categories',
+        anchor: 'settings.sections.categories',
+        body: '[[ui:New category]] with an [[ui:Icon]] and [[ui:Add]] makes a sidebar category for custom pages, drawn after the app\'s own in the sidebar while a page is in it. Each category\'s [[ui:Name]] and [[ui:Icon]] change in place.',
+        detail: 'A category that holds a page cannot be deleted: move its pages to another category first. Custom categories are drawn in the neutral colour, apart from the accents of the app\'s categories.',
+      },
+      {
+        title: 'Custom pages',
+        body: 'Custom pages follow the built-in pages of their category, with their icons. Each row opens its page, deletes it, and its arrow sets its [[ui:Name]], [[ui:Category]] and [[ui:Icon]], which change it in the sidebar at once.',
+        detail: 'Sections are added to a custom page from the [[ui:Sections]] drawer of their own page, and arranged on the custom page itself.',
+      },
+      {
+        title: 'Reset, delete and undo',
+        body: '[[ui:Reset the page]] brings back a page\'s designed order with every section shown and none folded; [[ui:Reset all]] does it for every page.',
+        detail: 'A reset or the deletion of a custom page keeps one undo, what it replaced, until the next reset or deletion from here. [[ui:Undo]] puts the choices back over anything chosen for the same pages since, and a deleted custom page back after the custom pages there are now. A reset from a page\'s drawer, or a deletion from the custom page itself, keeps no undo.',
+      },
     ],
   },
 ])

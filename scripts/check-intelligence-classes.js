@@ -334,7 +334,7 @@ const flat = (node) => (Array.isArray(node) ? node.map(flat).join('') : typeof n
 
 // The tree of the Communication attempt card of the page's own template, drawn for a page instance.
 const cardTree = (text, page) => {
-  const opener = '<v-card v-if="attempt"'
+  const opener = '<v-card is="page-section" v-if="attempt"'
   const from = text.indexOf(opener)
 
   assert.ok(from >= 0, `the Intelligence page's template has the card ${opener}`)

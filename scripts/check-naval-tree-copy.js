@@ -235,6 +235,8 @@ const prepared = async (context, server) => {
   const { page } = await openRoute(context, server.url, { game: FIXTURE.gameName, race: FIXTURE.raceName, ...IDS, route: '/commanders' })
 
   await page.locator('[data-structure-tree]').waitFor({ state: 'attached', timeout: 60000 })
+  // The naval command review below the tree is read after it; its panel drawn, the page's layout is final and no click lands on a row the panel moves.
+  await page.locator('[data-naval-review]').waitFor({ state: 'attached', timeout: 60000 })
   await page.evaluate(() => document.querySelector('[data-structure-tree]').scrollIntoView())
   await page.locator('[data-structure-row]').first().waitFor({ state: 'attached', timeout: 60000 })
 
@@ -392,7 +394,8 @@ const checks = (truth) => [
       const listed = Number(await page.locator('[role=treegrid]').getAttribute('aria-rowcount')) - 1
       const atTop = await drawnRows(page)
 
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      // The bottom of the tree, its last row just above the bottom of the window: panels may follow the tree on the page.
+      await page.evaluate(() => window.scrollTo(0, window.scrollY + document.querySelector('[data-structure-tree] [role=treegrid]').getBoundingClientRect().bottom - window.innerHeight + 8))
       await page.waitForFunction((last) => [...document.querySelectorAll('[data-structure-row]')].some((row) => row.getAttribute('aria-rowindex') === String(last)), truth.naval.total + 1, { timeout: 5000 }).catch(() => {})
 
       const atBottom = await drawnRows(page)

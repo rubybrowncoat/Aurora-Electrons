@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel msp-supply" data-summary="Compare maintenance supply output by colony with incoming minerals included." elevation="1">
+  <v-card is="page-section" section="logistics.msp-supply" class="panel msp-supply" data-summary="Compare maintenance supply output by colony with incoming minerals included." elevation="1">
     <div class="panel-head">
       <span class="text-no-wrap">Maintenance supplies with incoming minerals<provenance-mark rule="mspSupply.supplied" label /></span>
       <v-btn-toggle v-guide-anchor="'logistics.msp-supply.horizon'" :value="years" mandatory dense class="msp-horizon" @change="$emit('years', $event)">
@@ -82,6 +82,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { UNKNOWN_TEXT, rangeFigure, rangeText } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
@@ -89,7 +90,7 @@ import { valueOrNull } from '../../utilities/provenance'
 
 export default {
   name: 'MspSupply',
-  components: { LoadState, ProvenanceMark, SectionGuide },
+  components: { LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     // The rows of `mspSupplyRows` (utilities/msp-supply.js), each with the page's `place` and `name`; null while the read is not in.

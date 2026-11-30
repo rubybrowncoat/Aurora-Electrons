@@ -9,6 +9,8 @@
 //
 // Fields are restored as the page is created, and race-scoped ones again whenever the campaign or race changes. Before a race is picked, or while no campaign is settled (before the recorder has settled the open save, or while a new copy of it is read: `racePrefix` is null then), they hold what they show and nothing is saved: a change made meanwhile waits and is written once the same campaign settles again, and is dropped if another one does. Every change is saved, on the next tick, unless it equals what was last restored or saved. A link's focus that isn't a preference goes through `setUnsaved`, which shows it for this visit and leaves the stored value alone.
 //
+// A page a custom page hosts (pages/custom.vue) restores and saves its fields under the same keys, so the page and its hosted sections share them, except the view fields the custom page pins (`sectionHost.views`, such as a view or mode a section is drawn under): those hold the pinned value as `setUnsaved` would set it, from the start, and are never written, nor restored again on a race switch.
+//
 // Page index, expanded rows and open dialogs are not view parameters: they stay plain data. A pick a page is built around, such as the designs Designed Tech compares, is a field like any other.
 
 const copy = (value) => (value !== null && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value)
@@ -69,7 +71,7 @@ export default function persistedView (fields) {
       this.$_persistedViewHeld = null
       this.$_persistedViewWaiting = {}
 
-      raceNames.forEach((name) => {
+      raceNames.filter((name) => !this.pinnedView(name)).forEach((name) => {
         if (prefix === held && waiting[name] !== undefined) {
           this.$_persistedView[name] = waiting[name]
           this.$store.getters.config.set(this.persistedViewKey(name, prefix), JSON.parse(waiting[name]))
@@ -90,6 +92,7 @@ export default function persistedView (fields) {
   })
 
   return {
+    inject: { sectionHost: { default: null } },
     beforeCreate () {
       this.$_persistedView = {}
       this.$_persistedViewWaiting = {}
@@ -98,7 +101,15 @@ export default function persistedView (fields) {
     data () {
       const prefix = racePrefix(this.$store.getters)
 
-      return Object.fromEntries(names.map((name) => [name, this.restoredView(name, prefix)]))
+      return Object.fromEntries(names.map((name) => {
+        if (!this.pinnedView(name)) return [name, this.restoredView(name, prefix)]
+
+        const value = copy(this.sectionHost.views[name])
+
+        this.$_persistedView[name] = serialised(value)
+
+        return [name, value]
+      }))
     },
     computed: {
       persistedViewPrefix () {
@@ -107,6 +118,10 @@ export default function persistedView (fields) {
     },
     watch,
     methods: {
+      // A field the custom page pins: one of the hosted page's own (the page is the child of the custom page's mount), never a component's field of the same name.
+      pinnedView (name) {
+        return Boolean(this.sectionHost) && Boolean(this.$parent) && this.$parent.host === this.sectionHost && Object.prototype.hasOwnProperty.call(this.sectionHost.views, name)
+      },
       persistedViewKey (name, prefix) {
         const { key, scope } = fields[name]
 
@@ -131,6 +146,9 @@ export default function persistedView (fields) {
         return value
       },
       saveView (name, value) {
+        // A pinned field is shown for the custom page alone, whatever a control in its section sets it to.
+        if (this.pinnedView(name)) return
+
         const key = this.persistedViewKey(name, this.persistedViewPrefix)
         const text = serialised(value)
 

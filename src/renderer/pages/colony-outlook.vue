@@ -32,7 +32,7 @@
       <template v-if="ready">
         <stat-tiles :tiles="tiles" class="mt-2" />
 
-        <v-card class="panel" data-summary="Compare colony population, growth and worker projections with body capacity and infrastructure." elevation="1">
+        <v-card is="page-section" section="colony-outlook.colonies" class="panel" data-summary="Compare colony population, growth and worker projections with body capacity and infrastructure." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Colonies<provenance-mark rule="colonies.populationProjection" label /></span>
@@ -180,7 +180,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card v-if="ark.ships.length" class="panel" data-summary="Review the population and species aboard Ark ships at colonies, along with their empty berths." elevation="1">
+        <v-card is="page-section" v-if="ark.ships.length" section="colony-outlook.ark" class="panel" data-summary="Review the population and species aboard Ark ships at colonies, along with their empty berths." elevation="1">
           <div class="panel-head">
             <span>Ark population<provenance-mark rule="arks.occupied" label /></span>
             <span class="caption text--secondary">{{ arkHeadline }}<provenance-mark :result="ark.totals.occupied" /></span>
@@ -252,7 +252,7 @@
 
         <colonist-floor :key="`${GameID}-${RaceID}`" :colonies="rows" :sources="colonistSources" :committed-view="committedView" :loading="colonistState.loading" :failed="colonistState.failed" :error="colonistState.error" @retry="retryColonistSources" />
 
-        <v-card class="panel mine-bootstrap" data-summary="Compare the three ways to add mining capacity at a colony." elevation="1">
+        <v-card is="page-section" section="colony-outlook.mine-bootstrap" class="panel mine-bootstrap" data-summary="Compare the three ways to add mining capacity at a colony." elevation="1">
           <div class="panel-head">
             <span>Mine bootstrap<provenance-mark rule="mineBootstrap.localBuild" label /></span>
           </div>
@@ -325,6 +325,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -395,7 +396,7 @@ const COLONY_PAGE_SIZES = [25, 50, -1]
 
 export default {
   name: 'ColonyOutlookPage',
-  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     deepLink,
     guideTopics,
@@ -688,7 +689,7 @@ export default {
       const total = rows.length
 
       if (!total) {
-        return ['Population', 'Colonies short of workers', `Infrastructure support reached within ${horizon} y`, `Infrastructure for ${horizon} years of growth`].map((label) => ({ label, value: '—', note: 'No colonies with a population' }))
+        return [['population', 'Population'], ['short-of-workers', 'Colonies short of workers'], ['infrastructure-support', `Infrastructure support reached within ${horizon} y`], ['infrastructure-needed', `Infrastructure for ${horizon} years of growth`]].map(([hook, label]) => ({ label, hook, value: '—', note: 'No colonies with a population' }))
       }
 
       const results = (name) => rows.map((row) => row.r[name])
@@ -738,22 +739,26 @@ export default {
       return [
         tile(`${this.people(now)} → ${this.people(laterValue)}`, [later.result], {
           label: 'Population',
+          hook: 'population',
           note: later.unknown ? `${later.unknown} of ${total} colonies have no projection` : `In ${horizon} years, about ${percent(annual, 2)} a year`,
         }),
         tile(shortNowValue === null && shortLaterValue === null ? '—' : `${shortNowValue === null ? '—' : shortNowValue} now, ${shortLaterValue === null ? '—' : shortLaterValue} in ${horizon} y`, [shortNow.result, shortLater.result, ...(during && (recovered || possible) ? [during.result] : [])], {
           label: 'Colonies short of workers',
+          hook: 'short-of-workers',
           note: `${recovered ? `${recovered} short on the way, back by ${horizon} y${atBest ? ` (${atBest} of them only at best)` : ''} · ` : ''}${possible ? `${possible} more may be short at worst · ` : ''}${freeValue === null ? 'Free workers elsewhere unavailable' : `${this.millions(freeValue)} M free workers elsewhere`}${leftOut(unknownWorkers, total)}${this.committedView ? ' · queue and yard upgrades counted' : ''}`,
           icon: shortNowValue > 0 || shortLaterValue > 0 || recovered > 0 || possible > 0 ? 'mdi-account-alert' : shortNowValue === 0 && !unknownWorkers ? 'mdi-check-circle' : null,
           iconColor: shortNowValue > 0 || shortLaterValue > 0 || recovered > 0 || possible > 0 ? 'warning' : 'success',
         }),
         tile(cappedValue === null ? '—' : `${cappedValue}`, [capped.result, crowded.result], {
           label: `Infrastructure support reached within ${horizon} y`,
+          hook: 'infrastructure-support',
           note: `${cappedValue > 0 ? 'At the maximum colony cost. ' : ''}${crowdedValue === null ? 'Crowding unavailable' : `${crowdedValue} past a third of their body's capacity`}${leftOut(unknownGrowth, total)}`,
           icon: cappedValue > 0 ? 'mdi-alert' : null,
           iconColor: 'warning',
         }),
         tile(neededText, [needed.result, cost.result], {
           label: `Infrastructure for ${horizon} years of growth`,
+          hook: 'infrastructure-needed',
           note: `${neededNote}${leftOut(unknownInfrastructure, total)}`,
         }),
       ]

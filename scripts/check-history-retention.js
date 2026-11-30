@@ -1062,14 +1062,17 @@ const flush = async () => {
   await Vue.nextTick()
 }
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+// A node's children, and a section's panel (`<v-card is="page-section">`), the content it holds as the component's slot.
+const childrenOf = (node) => [...(node.children || []), ...((node.componentOptions && node.componentOptions.tag === 'page-section' && node.componentOptions.children) || [])]
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : childrenOf(node).map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  childrenOf(node).forEach((child) => nodesOf(child, test, found))
 
   return found
 }
@@ -1119,8 +1122,8 @@ const tableOf = (text) => {
 }
 
 // The Retention panel as the app ships it: the page's script (as loaded by the page loader, with `mutate` applied) and the panel's template, compiled and rendered by Vue without a document, so the Vuetify elements stay plain nodes and what is read is their text and attributes. `change(text)` rewrites the panel's template first (a mutant).
-const PANEL_START = '<v-card class="panel history-retention"'
-const PANEL_END = '</v-card>\n\n      <v-card class="panel history-backup"'
+const PANEL_START = '<v-card is="page-section" section="history.retention" class="panel history-retention"'
+const PANEL_END = '</v-card>\n\n      <v-card is="page-section" section="history.backup" class="panel history-backup"'
 
 // Mark existing output fragments on the loaded source, after planting any variant.
 const mark = (role, text) => `\uE000${role}\uE001${text}\uE002${role}\uE003`

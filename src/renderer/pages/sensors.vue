@@ -104,7 +104,7 @@
         <v-alert v-if="mode === 'passive' && !classes.length" type="info" outlined dense class="mt-3" data-sensors="no-classes">The race has no ship classes.</v-alert>
         <v-alert v-if="handoffProblemText" type="warning" outlined dense dismissible class="mt-3" data-planner-link="unreadable" @input="dismissHandoffProblems">{{ handoffProblemText }}</v-alert>
         <v-alert v-if="focusNotice" type="warning" outlined dense dismissible class="mt-3" data-planner-link="design" @input="dismissFocusNotice">{{ focusNotice }}</v-alert>
-        <v-card v-if="handoffResolution" class="panel" data-summary="Review the missile imported from [[ui:Missile Designer]], including the scenario and tech used to evaluate it." elevation="1" data-planner-link="handoff">
+        <v-card is="page-section" v-if="handoffResolution" section="sensors.missile-handoff" class="panel" data-summary="Review the missile imported from [[ui:Missile Designer]], including the scenario and tech used to evaluate it." elevation="1" data-planner-link="handoff">
           <div class="panel-head">
             <span>Missile from the Missile Designer<v-chip x-small outlined class="ml-2" data-planner-link="source">{{ handoffSourceText }}</v-chip><v-chip v-if="handoffResolution.applies" x-small outlined class="ml-2" :color="handoffHeld ? undefined : 'warning'" data-planner-link="state">{{ handoffHeld ? 'In the sizing' : 'Edited since' }}</v-chip></span>
           </div>
@@ -138,7 +138,7 @@
         </v-card>
 
         <template v-if="mode === 'passive'">
-          <v-card class="panel" data-summary="Compare class thermal and EM signatures and cloaked cross-sections with the detection ranges of entered enemy sensors." elevation="1">
+          <v-card is="page-section" section="sensors.signatures" class="panel" data-summary="Compare class thermal and EM signatures and cloaked cross-sections with the detection ranges of entered enemy sensors." elevation="1">
             <div class="panel-head">
               <span>Signatures</span>
               <span class="d-flex align-center flex-wrap">
@@ -193,7 +193,7 @@
             <div class="panel-body pt-2 caption text--secondary" data-guide-notice>A blank enemy figure is unknown, never 0. EM assumes full shields and thermal assumes undamaged engines without towing; a hypothetical cloak is not sized here.</div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare the selected class's thermal signature and enemy detection range from rest to full speed." elevation="1">
+          <v-card is="page-section" section="sensors.speed-detection" class="panel" data-summary="Compare the selected class's thermal signature and enemy detection range from rest to full speed." elevation="1">
             <div class="panel-head">
               <span>Speed and detection<v-chip v-if="selectedClass" x-small outlined class="ml-2">{{ selectedClass.name }}</v-chip></span>
               <v-btn-toggle v-model="speedView" v-guide-anchor="'sensors.speed.view'" mandatory dense>
@@ -232,7 +232,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare passive thermal and EM detection ranges for the entered target signatures." elevation="1">
+          <v-card is="page-section" section="sensors.passive-range" class="panel" data-summary="Compare passive thermal and EM detection ranges for the entered target signatures." elevation="1">
             <div class="panel-head">
               <span>Passive range</span>
               <v-btn-toggle v-model="passiveView" mandatory dense>
@@ -278,7 +278,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare engine cost and thermal signature when the selected class is redesigned at each researched thermal reduction level." elevation="1">
+          <v-card is="page-section" section="sensors.thermal-reduction" class="panel" data-summary="Compare engine cost and thermal signature when the selected class is redesigned at each researched thermal reduction level." elevation="1">
             <div class="panel-head">
               <span>Thermal reduction<v-chip v-if="selectedClass" x-small outlined class="ml-2">{{ selectedClass.name }}</v-chip></span>
             </div>
@@ -317,7 +317,7 @@
         <template v-else-if="mode === 'active'">
           <stat-tiles :tiles="activeTiles" class="mt-3" data-sensors="active-tiles" />
 
-          <v-card class="panel" data-summary="Find the smallest search sensor and missile fire control that reach the target at the required range, at each legal resolution." elevation="1">
+          <v-card is="page-section" section="sensors.sizing" class="panel" data-summary="Find the smallest search sensor and missile fire control that reach the target at the required range, at each legal resolution." elevation="1">
             <div class="panel-head">
               <span>Sizing<v-chip x-small outlined class="ml-2">{{ target.label }}</v-chip></span>
             </div>
@@ -328,7 +328,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare the proposed pair's and saved sensors' detection ranges against targets of different sizes." elevation="1">
+          <v-card is="page-section" section="sensors.range-curve" class="panel" data-summary="Compare the proposed pair's and saved sensors' detection ranges against targets of different sizes." elevation="1">
             <div class="panel-head">
               <span>Range curve</span>
               <v-btn-toggle v-model="curveView" mandatory dense>
@@ -369,7 +369,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Check a saved search sensor and missile fire control against the target, with the best pair to design instead." elevation="1">
+          <v-card is="page-section" section="sensors.saved-pair" class="panel" data-summary="Check a saved search sensor and missile fire control against the target, with the best pair to design instead." elevation="1">
             <div class="panel-head">
               <span>Saved pair</span>
             </div>
@@ -417,7 +417,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare the proposed pair's cost and ability to reach the target range against the jammer at each hardening and ECCM level." elevation="1">
+          <v-card is="page-section" section="sensors.hardening" class="panel" data-summary="Compare the proposed pair's cost and ability to reach the target range against the jammer at each hardening and ECCM level." elevation="1">
             <div class="panel-head">
               <span>Hardening and ECCM</span>
             </div>
@@ -452,7 +452,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Review researched active sensors and missile fire controls, with their stored figures and detection ranges." elevation="1">
+          <v-card is="page-section" section="sensors.existing-designs" class="panel" data-summary="Review researched active sensors and missile fire controls, with their stored figures and detection ranges." elevation="1">
             <div class="panel-head">
               <span>Existing designs</span>
               <v-chip small outlined>{{ existingItems.length }} designs</v-chip>
@@ -476,7 +476,7 @@
             </v-data-table>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare the proposed pair's detection range against each class with its cloak working and damaged." elevation="1">
+          <v-card is="page-section" section="sensors.classes-against-pair" class="panel" data-summary="Compare the proposed pair's detection range against each class with its cloak working and damaged." elevation="1">
             <div class="panel-head">
               <span>Classes against the proposed pair</span>
               <v-chip small outlined>{{ visibleClasses.length }} of {{ classes.length }} classes</v-chip>
@@ -511,7 +511,7 @@
         <template v-else>
           <stat-tiles :tiles="beamTileList" class="mt-3" data-sensors="beam-tiles" />
 
-          <v-card class="panel" data-summary="Find the multipliers a beam fire control needs for the required range and tracking speed, calculated independently." elevation="1">
+          <v-card is="page-section" section="sensors.beam-requirement" class="panel" data-summary="Find the multipliers a beam fire control needs for the required range and tracking speed, calculated independently." elevation="1">
             <div class="panel-head">
               <span>Requirement<v-chip x-small outlined class="ml-2" data-sensors="beam-restriction">{{ beam.restriction.label }}</v-chip></span>
             </div>
@@ -541,7 +541,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare beam fire controls at each combination of range and tracking multipliers." elevation="1">
+          <v-card is="page-section" section="sensors.beam-multipliers" class="panel" data-summary="Compare beam fire controls at each combination of range and tracking multipliers." elevation="1">
             <div class="panel-head">
               <span>Multipliers</span>
               <v-chip small outlined>{{ beamMultiplierRows.length }} designs</v-chip>
@@ -579,7 +579,7 @@
             </div>
           </v-card>
 
-          <v-card class="panel" data-summary="Compare researched beam fire controls' stored range and tracking speed with the requirements." elevation="1">
+          <v-card is="page-section" section="sensors.beam-fire-controls" class="panel" data-summary="Compare researched beam fire controls' stored range and tracking speed with the requirements." elevation="1">
             <div class="panel-head">
               <span>Existing beam fire controls</span>
               <v-chip small outlined>{{ existingBeamItems.length }} designs</v-chip>
@@ -623,6 +623,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import SensorTechLevels from '../components/sensors/SensorTechLevels.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -725,7 +726,7 @@ const storedFigure = (value, name, rule, units) => (Number.isFinite(value) ? ofR
 // A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels.
 export default {
   name: 'SensorsPage',
-  components: { ActiveSizingPanel, ChartCanvas, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
+  components: { ActiveSizingPanel, ChartCanvas, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,

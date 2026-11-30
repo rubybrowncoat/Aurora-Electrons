@@ -20,7 +20,7 @@ const OPEN_EXISTING = 0x2
 
 const MUTATIONS = [
   ['an unknown chain reads as a multiplier of 1', 'utilities/minerals.js', 'return { bonus: null, unknown: current.Unknown }', 'return { bonus: 1, unknown: null }', ['the chain of an in-range command with unknown ranks']],
-  ['a command without ranks is not marked unknown', 'utilities/naval-admins.js', 'Unknown: withheld || (ranks ? null : RANKS_UNKNOWN),', 'Unknown: withheld,', ['without the ranks, loadNavalAdmins']],
+  ['a command without ranks is not marked unknown', 'utilities/naval-admins.js', 'Unknown: withheld || (!ranks ? RANKS_UNKNOWN : null),', 'Unknown: withheld,', ['without the ranks, loadNavalAdmins']],
   ['a blocked Mining bonus leaves the surface rows alone', 'utilities/mining-data.js', 'blocked.has(MINING_BONUS)', 'false', ['a blocked Mining bonus nulls']],
   ['a blocked Mining bonus leaves the harvester rows alone', 'utilities/logistics.js', 'blocked.has(MINING_BONUS) ? rows.map', 'false ? rows.map', ['the harvester rows under a blocked Mining bonus']],
   ['the survey rate ignores an unknown chain', 'utilities/survey.js', 'if (adminGap || !Number.isFinite(admin)) {', 'if (false) {', ['a fleet\'s survey rate under unknown ranks']],

@@ -42,6 +42,7 @@ const PAGES = Object.freeze([
   { route: '/shipyards', section: 'design', tab: 'Shipyards', title: 'Shipyard Planner', wip: true, icon: 'mdi-hammer-wrench', blurb: 'Refit costs and times between classes, the yards that can take them, and retooling costs.', keywords: 'refit retool shipyard slipways class yard tooling' },
   { route: '/', section: null, tab: 'Empires', title: 'Empires', noRace: true, icon: 'mdi-flag-variant-outline', blurb: 'Games and empires in the open save; select one for the rest of the app.', keywords: 'games races pick select switch' },
   { route: '/settings', section: null, tab: 'Settings', title: 'Settings', noRace: true, icon: 'mdi-wrench', blurb: 'Appearance, number format, computer-run empires and the views the pages remember.', keywords: 'preferences options thousands separator dark theme npr spy reset views filters' },
+  { route: '/custom', section: null, tab: 'Custom', title: 'Custom page', hidden: true, icon: 'mdi-view-dashboard-edit-outline', blurb: 'A custom page: sections chosen from other pages, each showing the same figures as on its own page, with a line above it naming that page.', keywords: 'custom page sections' },
   { route: '/about', section: null, tab: 'About', title: 'About', noRace: true, icon: 'mdi-information-outline', blurb: 'Version, license, links, how to contribute and where the data lives.', keywords: 'version license github discussions forum feedback suggestions credits contribute help data folder settings file' },
 ])
 PAGES.forEach(Object.freeze)
@@ -52,6 +53,9 @@ const FORUMS_NOTE_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons/blob/
 const sectionById = Object.fromEntries(SECTIONS.map((section) => [section.id, section]))
 const pageByRoute = Object.fromEntries(PAGES.map((page) => [page.route, page]))
 
+// The title of the category a navigation entry is under: a sidebar category of the app's, or the custom category a custom page names (`categoryTitle`, utilities/sections.js `customNavEntries`); '' for none.
+const categoryTitleOf = (page) => page.categoryTitle || (page.section && sectionById[page.section] ? sectionById[page.section].title : '')
+
 // Whether a path (a route with or without a query) shows a race's data, so it waits until a game and race are picked.
 const needsRace = (path) => {
   const page = pageByRoute[path.split('?')[0]]
@@ -59,4 +63,4 @@ const needsRace = (path) => {
   return !(page && page.noRace)
 }
 
-export { SECTIONS, PAGES, FORUMS_NOTE_URL, sectionById, pageByRoute, needsRace }
+export { SECTIONS, PAGES, FORUMS_NOTE_URL, sectionById, pageByRoute, categoryTitleOf, needsRace }

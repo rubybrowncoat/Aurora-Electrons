@@ -1709,7 +1709,11 @@ check('rearming', 'the app reads no rearming figure: no source names a stored mi
   // The class summary text reproduces the game's own summary, which lists the class's ordnance template as the class design shows it: that one table, read by that module (and listed among the reads the capability scan generates), is a display of the stored loadout and no rearming figure.
   const SUMMARY_READ = 'FCT_ClassOrdnanceTemplate'
   const summaryFiles = [path.join('src', 'renderer', 'utilities', 'class-summary.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
-  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !(name === SUMMARY_READ && summaryFiles.includes(where))).map((name) => `${where}: ${name}`))
+  // The buoy risk weighs a stationary salvo by its missiles, and the game saves one missile row for each: that one table, read by that module (and listed among the generated reads), is the count of a salvo's missiles and no stored load or rearming figure.
+  const BUOY_READ = 'FCT_Missile'
+  const buoyFiles = [path.join('src', 'renderer', 'utilities', 'buoy-risk.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
+  const exempt = (name, where) => (name === SUMMARY_READ && summaryFiles.includes(where)) || (name === BUOY_READ && buoyFiles.includes(where))
+  const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
 
@@ -1863,7 +1867,7 @@ const BENIGN = [
   { label: 'a reason reworded', target: 'profile', at: new RegExp(`(code: 'no-independent', text: )${STRING}`), to: (m) => `${m[1]}'no ship of the fleet moves on its own power'` },
   { label: 'a hold label reworded', target: 'component', at: new RegExp(`(counted: )${STRING}`), to: (m) => `${m[1]}'Loads'` },
   { label: 'a speed source reworded', target: 'component', at: new RegExp(`(saved: )${STRING}`), to: (m) => `${m[1]}'the speed set for the fleet'` },
-  { label: 'the attributes of the fleets panel reordered', target: 'transportPage', at: /<v-card class="panel"([^>]*?) data-fleet-panel (elevation="1")>/, to: (m) => `<v-card class="panel" ${m[2]} data-fleet-panel${m[1]}>` },
+  { label: 'the attributes of the fleets panel reordered', target: 'transportPage', at: /<v-card (is="page-section" section="[^"]*") class="panel"([^>]*?) data-fleet-panel (elevation="1")>/, to: (m) => `<v-card ${m[1]} class="panel" ${m[3]} data-fleet-panel${m[2]}>` },
   { label: 'the attributes of the participants rows reordered', target: 'component', at: /<tr v-for="row in participants" :key="row.key" (:data-participant="row.key") (:data-role="row.role") (:data-limiting="[^"]*")>/, to: (m) => `<tr ${m[3]} ${m[2]} ${m[1]} v-for="row in participants" :key="row.key">` },
   { label: 'the label of the fleets input reworded', target: 'transportPage', at: /^( {2}fleetShips: )'[^']*'/m, to: (m) => `${m[1]}'the membership of the fleets'` },
   { label: 'the optional inputs listed in the opposite order', target: 'transportPage', at: /(const OPTIONAL_INPUTS = )\[((?:'[^']*'|\.\.\.\w+)(?:, (?:'[^']*'|\.\.\.\w+))*)\]/, to: (m) => `${m[1]}[${m[2].split(', ').reverse().join(', ')}]` },

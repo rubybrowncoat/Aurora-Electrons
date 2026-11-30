@@ -6,7 +6,7 @@
       <template v-if="ready">
         <change-digest :config="config" :campaign="resolved" :race-id="RaceID" :game-time="GameTime" :notes="digestNotes" :names="installationNames" :start-year="StartYear" :separator="separator" :history-revision="historyRevision" :recording="recording" />
 
-        <v-card class="panel notebook-form" data-summary="Create or edit a note for a body, colony, fleet or technology, with a status and next action." elevation="1">
+        <v-card is="page-section" section="notebook.editor" class="panel notebook-form" data-summary="Create or edit a note for a body, colony, fleet or technology, with a status and next action." elevation="1">
           <div class="panel-head">
             <span>{{ draft.uuid ? 'Edit note' : 'New note' }}</span>
             <span class="caption text--secondary" data-note-count>{{ caption }}</span>
@@ -45,7 +45,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel notebook-list" data-summary="Review project notes filtered by system." elevation="1">
+        <v-card is="page-section" section="notebook.notes" class="panel notebook-list" data-summary="Review project notes filtered by system." elevation="1">
           <div class="panel-head">
             <span>Project notes</span>
             <v-autocomplete v-model="filterSystem" :items="systemFilter" :item-text="countedText" item-value="value" label="System" dense outlined hide-details class="notebook__filter" data-note-filter />
@@ -85,7 +85,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel notebook-tags" data-summary="Review personal tags on bodies in known systems, shared with the [[ui:Galaxy Map]]." elevation="1">
+        <v-card is="page-section" section="notebook.body-tags" class="panel notebook-tags" data-summary="Review personal tags on bodies in known systems, shared with the [[ui:Galaxy Map]]." elevation="1">
           <div class="panel-head">
             <span>Body tags</span>
             <v-autocomplete :value="tagFilterValue" :items="tagOptions" :item-text="countedText" item-value="value" label="Tag" dense outlined hide-details class="notebook__filter" data-tag-filter @change="tagFilter = $event" />
@@ -110,6 +110,7 @@ import ChangeDigest from '../components/notebook/ChangeDigest.vue'
 import WorldTags from '../components/notebook/WorldTags.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
+import PageSection from '../components/page/PageSection.vue'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
@@ -141,7 +142,7 @@ const linkView = (link) => ({ ...link, color: link.status === 'linked' ? undefin
 
 export default {
   name: 'NotebookPage',
-  components: { ChangeDigest, HelpTooltip, LoadState, PageLink, SectionGuide, UiProse, WorldTags },
+  components: { ChangeDigest, HelpTooltip, LoadState, PageLink, PageSection, SectionGuide, UiProse, WorldTags },
   mixins: [guideTopics, loadState(INPUT_LABELS), persistedView({ tagFilter: tagFilterView('notebookTagFilter') }), worldTags],
   data() {
     return {

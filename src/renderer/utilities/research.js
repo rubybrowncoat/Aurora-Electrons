@@ -1,6 +1,6 @@
 // The research domain: the tech catalogue as a graph, and what each tech is to one race.
 //
-// The game lists a project as researchable when its field matches, it is not ruin-only, it belongs to nobody or to the race (or the race made it eligible), its prerequisites are researched, and it is not researched, running or queued. A prerequisite id that has no tech row can never be researched, so a tech that needs one is out of reach for good. `evaluateResearch` computes that once for every tech, with the path to it, so the page only reads.
+// The game lists a project as researchable when its field matches, it is not ruin-only, it belongs to nobody or to the race (or the race made it eligible), its prerequisites are researched, and it is not researched, running or queued. A prerequisite id that has no tech row can never be researched, so a tech that needs one is out of reach for good. With shield technology off for the game, the game leaves every tech of the three shield types out of the list, so those techs, and the techs that need one of them, are out of reach too. `evaluateResearch` computes that once for every tech, with the path to it, so the page only reads.
 
 import { toBoolean } from './aurora'
 import * as decimal from './decimal'
@@ -14,6 +14,9 @@ export const QUEUED = 'queued'
 export const AVAILABLE = 'available'
 export const LOCKED = 'locked'
 export const BLOCKED = 'blocked'
+
+// The tech types the game leaves out of the research list while shield technology is off for the game: Shield Regeneration Rate (14), Shield Type (16) and Maximum Shield Generator Size (215).
+export const SHIELD_TECH_TYPES = Object.freeze([14, 16, 215])
 
 const RESEARCH_VERSIONS = ['3.3.x']
 // Saved points and continuous carry into the queued technologies.
@@ -139,6 +142,7 @@ export const BLOCK_REASONS = {
   foreign: "Another empire's technology",
   'no-prerequisite': 'Needs a technology the game does not provide',
   prerequisite: 'Needs a technology that cannot be researched',
+  'no-shield': 'Unavailable in this game: shield technology is off',
 }
 
 // Why a tech with saved points that the game lists cannot be started (`notResearchable` of `evaluateResearch`).
@@ -191,14 +195,15 @@ export const buildTechGraph = (rows, categories = []) => {
   return { techs }
 }
 
-// Everything the race's rows say about its research, as the sets and maps `evaluateResearch` takes: `researched` and `eligible` are sets of tech ids, `projects` maps a running tech to its RP left, `queued` is a set of queued tech ids, `paused` maps a tech to the RP already banked.
-export const researchState = ({ raceId, researched, eligible = [], projects = [], queued = [], paused = [] }) => ({
+// Everything the race's rows say about its research, as the sets and maps `evaluateResearch` takes: `researched` and `eligible` are sets of tech ids, `projects` maps a running tech to its RP left, `queued` is a set of queued tech ids, `paused` maps a tech to the RP already banked. `noShieldTechnology` is whether shield technology is off for the game (true only when the game says so).
+export const researchState = ({ raceId, researched, eligible = [], projects = [], queued = [], paused = [], noShieldTechnology = false }) => ({
   raceId,
   researched: new Set(researched),
   eligible: new Set(eligible),
   projects: new Map(projects.map((project) => [project.TechID, project.ResearchPointsRequired])),
   queued: new Set(queued),
   paused: new Map(paused.map((row) => [row.TechSystemID, row.PointsAccumulated])),
+  noShieldTechnology: noShieldTechnology === true,
 })
 
 // Per tech: { status, reason, remaining, missing, pathRp, unlocks, gaps, hasSaved, saved, inList, notResearchable }.
@@ -209,11 +214,11 @@ export const researchState = ({ raceId, researched, eligible = [], projects = []
 //   gaps       { remaining, pathRp }: the stored values each of those two lacks, by name, for `remainingResult` and `pathRpResult`
 //   hasSaved   whether the race has a row of points saved from cancelled research for it
 //   saved      the points saved, as stored (a decimal as it is), null when there is no row or the points are not stored
-//   inList     whether the game lists it: not researched, running or queued, belonging to nobody, to the race or to a race that made it eligible, and either with a saved row (whatever else stops it being started) or startable (not ruin-only, every prerequisite researched)
+//   inList     whether the game lists it: not researched, running or queued, belonging to nobody, to the race or to a race that made it eligible, not of a shield type while shield technology is off, and either with a saved row (whatever else stops it being started) or startable (not ruin-only, every prerequisite researched)
 //   notResearchable  why a listed tech with saved points cannot be started: 'ruin' (found only in ruins) and 'prerequisite' (a prerequisite is not researched), both when both hold, empty when it can be started
 export const evaluateResearch = (graph, state) => {
   const { techs } = graph
-  const { raceId, researched, eligible, projects, queued, paused } = state
+  const { raceId, researched, eligible, projects, queued, paused, noShieldTechnology } = state
   const info = new Map()
   const visiting = new Set()
 
@@ -240,7 +245,9 @@ export const evaluateResearch = (graph, state) => {
   }
 
   const blockReason = (tech) => {
-    if (tech.ruinOnly) {
+    if (noShieldTechnology && SHIELD_TECH_TYPES.includes(tech.typeId)) {
+      return 'no-shield'
+    } else if (tech.ruinOnly) {
       return 'ruin'
     } else if (tech.raceId !== 0 && tech.raceId !== raceId && !eligible.has(tech.id)) {
       return 'foreign'
@@ -303,10 +310,10 @@ export const evaluateResearch = (graph, state) => {
       entry.status = entry.reason ? BLOCKED : open.length ? LOCKED : AVAILABLE
     }
 
-    // A saved ruin-only tech or one with an unresearched prerequisite stays listed as not researchable, while another empire's tech does not. With no saved row, only a startable tech is listed.
+    // A saved ruin-only tech or one with an unresearched prerequisite stays listed as not researchable, while another empire's tech and a shield tech with shield technology off do not. With no saved row, only a startable tech is listed.
     entry.hasSaved = paused.has(tech.id)
     entry.saved = entry.hasSaved && isKnownNumber(paused.get(tech.id)) ? paused.get(tech.id) : null
-    entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, ACTIVE, QUEUED].includes(entry.status) && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))
+    entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, ACTIVE, QUEUED].includes(entry.status) && entry.reason !== 'no-shield' && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))
     entry.notResearchable = entry.inList ? [...(tech.ruinOnly ? ['ruin'] : []), ...(tech.prerequisites.some((id) => !researched.has(id)) ? ['prerequisite'] : [])] : []
 
     entry.unlocks = tech.dependents.filter((id) => !researched.has(id)).length

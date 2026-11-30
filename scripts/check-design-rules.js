@@ -12,6 +12,7 @@
   A pinned row (an engine of scripts/lib/pinned-engines.js, a missile design or a sensor or fire control of the tables in this script) belongs to a pinned save of scripts/lib/pinned-saves.js, which a save is told by its game number, name, start year and game time and not by its file name; on any other save no pin applies and every difference is a mismatch. A pin explains a difference only while the stored and computed figures of its row are the audited ones, and a pin that no comparison used is itself a mismatch that names the reason: the stored figure now agrees with the computed one, a figure changed, the figure is unknown now, or the row is gone (judged from the rows read in a run of --all-game, and from the rows the game holds in a run of one race, whose pins of another race's rows are counted as not read and not judged). The `pins:` note of a check says how many pins the save has, how many a comparison used and how many are stale.
 
   node scripts/check-design-rules.js --fixtures [--no-mutations]  runs the missile and sensor reports on the fixtures in scripts/lib/missile-fixtures.json and scripts/lib/sensor-fixtures.json, the checks of the rules and of the candidate evaluator (utilities/design-rules.js `evaluateMissile`) on them, the cases of the pins on those fixtures and on synthetic rows, and every planted fault of the rules, the loaders and the reconciliations (each must fail the checks it names); the fixtures read no save, but the files that witness the pinned saves are opened read-only for the identity the registry gives them, and the planted cases of the pins alter copies of the default fixture save in the temp folder and run the save mode on each in a process of its own (a file or a save that is absent is skipped with its reason); --no-mutations leaves out the planted faults and those copies
+  The --fixtures run also checks the maintenance clock rule (utilities/design-rules.js `maintenanceClock`) on synthetic cases worked by hand: full ordinary support holds the age, none adds the elapsed time, a partial share adds the uncovered part, a full overhaul takes four elapsed units off a unit until the age is 0 and ends there, an overhaul at a fifth of its need holds the age, no case goes below 0, a set-to-now clock is 0, a ship in a shipyard task keeps its age, and a carried ship or a clock not known gives no figure.
   node scripts/check-design-rules.js [<save.db> --race <RaceID>] [--all-game] --export-missile-fixture <file.json> --label <name> [--note <text>]   writes the designs of the scope into the fixtures file
   node scripts/check-design-rules.js [<save.db> --race <RaceID>] [--all-game] --export-sensor-fixture <file.json> --label <name> [--note <text>]    writes the sensors and fire controls of the scope into the fixtures file
   node scripts/check-design-rules.js --run-mutant <name>        one planted fault of the rules in this process, its result printed as JSON: what --fixtures starts for each fault, so no fault shares module state with another or with the checks
@@ -2508,6 +2509,95 @@ const sensorChecks = (library, data) => {
   ]
 }
 
+const CLOCK_CHECK_NAMES = {
+  ordinary: 'the maintenance clock in ordinary upkeep: full support holds the age, none adds the elapsed time, a share of 0.75 adds a quarter of it (the clock rule for the first two, the recovery rule for the share)',
+  overhaul: 'the maintenance clock under overhaul: full support takes 4 elapsed units off a unit and the ship stays under overhaul until the age is 0, a fifth of its need holds the age, a tenth lets it grow by half the elapsed time, half its need takes 1.5 off (the recovery rule)',
+  floor: 'the maintenance clock never goes below 0: an overhaul that would pass 0 stops at 0 and ends, and no share of support in ordinary upkeep or overhaul gives a negative age',
+  modes: 'the maintenance clock by its mode: a set-to-now clock (a commercial class) is 0, a ship in a shipyard task keeps its age, and a ship carried in a military hangar, a clock not known, a share above 1 or a negative age gives no figure, never 0',
+}
+
+const C = CLOCK_CHECK_NAMES
+
+// The checks of the maintenance clock rule on cases worked by hand, run on `library`: the real one, or a mutated copy that must fail the checks its mutant names. Each is [name, test], the test returning true or the reason it failed.
+const clockChecks = (library) => {
+  const clock = (mode, overhaul, ageYears, elapsedYears, support) => library.maintenanceClock({ mode, overhaul, ageYears, elapsedYears, support })
+  const ageOf = (result) => (result.status === 'unavailable' ? null : result.value.ageYears)
+  // One maintenance pass of 430,000 s at a share of 0.75 adds 107,500 s of age.
+  const pass = 430000 / 31536000
+
+  return [
+    [C.ordinary, () => {
+      const full = clock('support', false, 2, 1, 1)
+      const none = clock('supply', false, 2, 0.5, 0)
+      const part = clock('support', false, 0, pass, 0.75)
+
+      return firstFailure(
+        expectThat(`full ordinary support moves the age from 2 to ${ageOf(full)}, expected 2 exactly`, ageOf(full) === 2),
+        expectThat(`full ordinary support is worked out by ${full.rule.id}, expected design.maintenanceClock`, full.rule.id === 'design.maintenanceClock' && full.status === 'estimated'),
+        expectNear('no support over half a year from an age of 2', ageOf(none), 2.5),
+        expectNear('a share of 0.75 over one pass of 430,000 s, in seconds of age', ageOf(part) * 31536000, 107500),
+        expectThat(`a share of 0.75 is worked out by ${part.rule.id}, expected design.maintenanceClockRecovery`, part.rule.id === 'design.maintenanceClockRecovery'),
+        expectThat('ordinary upkeep never ends an overhaul', full.value.overhaul === false && full.value.completed === false)
+      )
+    }],
+    [C.overhaul, () => {
+      const full = clock('support', true, 2, 0.25, 1)
+      const fifth = clock('support', true, 1, 1, 0.2)
+      const tenth = clock('support', true, 1, 1, 0.1)
+      const half = clock('support', true, 3, 1, 0.5)
+
+      return firstFailure(
+        expectNear('a full overhaul over a quarter of a year from an age of 2', ageOf(full), 1),
+        expectThat('an overhaul with age left stays an overhaul', full.value.overhaul === true && full.value.completed === false),
+        expectThat(`a full overhaul is worked out by ${full.rule.id}, expected design.maintenanceClockRecovery`, full.rule.id === 'design.maintenanceClockRecovery'),
+        expectNear('an overhaul at a fifth of its need over a year from an age of 1', ageOf(fifth), 1),
+        expectNear('an overhaul at a tenth of its need over a year from an age of 1', ageOf(tenth), 1.5),
+        expectNear('an overhaul at half its need over a year from an age of 3', ageOf(half), 1.5),
+        expectThat(`the overhaul progress is ${library.OVERHAUL_CLOCK_PROGRESS} times time, expected 5`, library.OVERHAUL_CLOCK_PROGRESS === 5)
+      )
+    }],
+    [C.floor, () => {
+      const past = clock('support', true, 0.5, 0.25, 1)
+      const shares = [0, 0.1, 0.2, 0.5, 0.75, 1]
+      const negative = shares.flatMap((share) => [true, false].map((overhaul) => [overhaul, share, ageOf(clock('support', overhaul, 0, 1, share))])).filter(([, , age]) => !(age >= 0))
+
+      return firstFailure(
+        expectThat(`a full overhaul of a quarter of a year from an age of 0.5 gives ${ageOf(past)}, expected 0`, ageOf(past) === 0),
+        expectThat('and the overhaul ends', past.value.completed === true && past.value.overhaul === false),
+        expectThat(`ages below 0 from an age of 0: ${JSON.stringify(negative)}`, negative.length === 0)
+      )
+    }],
+    [C.modes, () => {
+      const reset = clock('reset', false, 3, 1, null)
+      const yard = clock('yard', false, 3, 1, null)
+      const carried = clock('advanced', false, 3, 1, 1)
+      const unknown = clock('unknown', false, 3, 1, 1)
+      const over = clock('support', false, 3, 1, 1.5)
+      const negativeAge = clock('support', false, -1, 1, 1)
+
+      return firstFailure(
+        expectThat(`a set-to-now clock of age 3 gives ${ageOf(reset)}, expected 0`, ageOf(reset) === 0),
+        expectThat(`a ship in a shipyard task of age 3 gives ${ageOf(yard)}, expected 3`, ageOf(yard) === 3),
+        expectThat(`a ship carried in a military hangar is ${carried.status}, expected unavailable`, carried.status === 'unavailable' && carried.value === null),
+        expectThat(`a clock not known is ${unknown.status}, expected unavailable`, unknown.status === 'unavailable' && unknown.value === null),
+        expectThat(`a share of 1.5 is ${over.status}, expected unavailable`, over.status === 'unavailable'),
+        expectThat(`an age of -1 is ${negativeAge.status}, expected unavailable`, negativeAge.status === 'unavailable')
+      )
+    }],
+  ]
+}
+
+// A planted fault of the maintenance clock rule: `find` is found once in utilities/design-rules.js and every check named in `fails` must then fail.
+const CLOCK_MUTANTS = [
+  { name: 'the overhaul clock moves four times as fast as time', find: 'export const OVERHAUL_CLOCK_PROGRESS = 5', replace: 'export const OVERHAUL_CLOCK_PROGRESS = 4', fails: [C.overhaul] },
+  { name: 'the clock goes below 0', find: 'Math.max(0, ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))', replace: '(ageYears + elapsedYears * (1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1)))', fails: [C.floor] },
+  { name: 'ordinary upkeep recovers the age as an overhaul does', find: '(1 - support * (overhaul ? OVERHAUL_CLOCK_PROGRESS : 1))', replace: '(1 - support * OVERHAUL_CLOCK_PROGRESS)', fails: [C.ordinary] },
+  { name: 'the support share left out of the clock', find: '(1 - support * (overhaul ?', replace: '(1 - 1 * (overhaul ?', fails: [C.ordinary, C.overhaul] },
+  { name: 'a set-to-now clock keeps its age', find: "  if (mode === 'reset') {\n    return { ageYears: 0, overhaul: false, completed: false }", replace: "  if (mode === 'reset') {\n    return { ageYears, overhaul: false, completed: false }", fails: [C.modes] },
+  { name: 'a ship carried in a military hangar worked out as a supported one', find: "if ((mode !== 'support' && mode !== 'supply') ||", replace: "if ((mode !== 'support' && mode !== 'supply' && mode !== 'advanced') ||", fails: [C.modes] },
+  { name: 'an ordinary share between 0 and 1 worked out by the clock rule', find: "(overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery'", replace: "(overhaul === true || overhaul === 1 ? 'design.maintenanceClockRecovery'", fails: [C.ordinary] },
+]
+
 const PIN_CHECK_NAMES = {
   sensors: 'a pin of a sensor or beam fire control is judged on the saved state it names and on both its figures: a row whose stored figure now agrees with the computed one, whose stored or computed figure changed, whose tech or whole row is gone is a stale pin and a mismatch (a vanished row only where the scope is every row of the game), and the pins of another save, of another game or of none explain nothing',
   missiles: 'a pin of a missile design is judged the same way: a design whose stored figure now agrees, whose figure changed or that is gone is a stale pin and a mismatch, and the pins of another save or of none explain nothing',
@@ -2771,11 +2861,11 @@ const PIN_MUTANTS = [
   { name: 'a row this run reads but cannot rebuild left to the pins of rows it does not read (the observation after the skip)', find: 'read: (row) => {', replace: 'read: (row) => { return', fails: [P.engines] },
 ]
 
-const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS]
+const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS, ...CLOCK_MUTANTS]
 
 // What a planted fault can change: the rules and the loaders of the utilities and the reconciliation of scripts/lib. `UTILITY_CLOSURE` is every utility the first two load, copied with them so the mutant loads on its own.
 const PLANTABLE = [{ name: 'design-rules', directory: UTILITIES }, { name: 'design-data', directory: UTILITIES }, { name: 'missile-reconcile', directory: MISSILE_LIBRARY }, { name: 'sensor-reconcile', directory: MISSILE_LIBRARY }]
-const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'capability-reads', 'decimal']
+const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'capability-reads', 'decimal']
 
 // Copies the utilities and the reconciliation into a temporary folder with `replace` in place of `find`, which must be found once in one of the files that can be planted. Returns the folder and the two folders to load from.
 const plantedFault = (find, replace) => {
@@ -2817,7 +2907,7 @@ const tryMutant = async ({ find, replace, fails }, data, sensorData) => {
     planted = plantedFault(find, replace)
 
     const library = await loadMissileLibrary(planted)
-    const named = [...missileChecks(library, data), ...sensorChecks(library, sensorData), ...pinChecks(library, data, sensorData)].filter(([checkName]) => fails.includes(checkName))
+    const named = [...missileChecks(library, data), ...sensorChecks(library, sensorData), ...pinChecks(library, data, sensorData), ...clockChecks(library)].filter(([checkName]) => fails.includes(checkName))
     const absent = fails.filter((start) => !named.some(([checkName]) => checkName === start))
     const passing = named.filter(([, test]) => test() === true).map(([checkName]) => checkName)
 
@@ -2998,7 +3088,7 @@ const runFixtures = async () => {
   }
 
   let failedChecks = 0
-  const checks = [...missileChecks(library, data), ...sensorChecks(library, sensorData), ...pinChecks(library, data, sensorData)]
+  const checks = [...missileChecks(library, data), ...sensorChecks(library, sensorData), ...pinChecks(library, data, sensorData), ...clockChecks(library)]
 
   for (const [name, test] of checks) {
     const result = outcome(test)

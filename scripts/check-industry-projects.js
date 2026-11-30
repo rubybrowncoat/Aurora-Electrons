@@ -1,7 +1,7 @@
 /*
   Checks the three development projects of the 3.2 line (Engineering, Ordnance and Ground Unit Projects, production types 5, 6 and 7) wherever the app reads them, and the race that starts no research projects (FCT_Race.NoResearchProjects): the capacity a project draws on (utilities/production-types.js, used by utilities/production.js `categoryOf`, utilities/minerals.js, utilities/legacy-consumption.js and utilities/warnings/industry.js), the Industry jobs of the Production page with the item, cost and minerals of each project (pages/production.vue, utilities/development-projects.js), the procurement manifest's count of them (utilities/procurement-data.js, utilities/procurement-manifest.js, components/production/ProcurementManifest.vue), and the Research page, the research warnings and the Commanders research suggestions for a race that starts no research projects (pages/technologies.vue, utilities/warnings/research.js, utilities/research-data.js, utilities/commanders.js, pages/commanders.vue).
 
-  Run: bun scripts/check-industry-projects.js [--no-mutations]
+  Run: bun scripts/check-industry-projects.js [--no-mutations] [--fault <part of a fault's name>]
 
   The rules are the game's, written here from the game's rules, never read from the modules, and every figure is worked from them: no save played under 3.1 holds a development project (the owner's decision Q7 of AE-31: none will be supplied), so each case plants rows into in-memory copies of the migrated fixture (scripts/lib/fixtures.js, game 141, race 784), as scripts/check-treasury-categories.js does. A planted project row is game-shaped: every column the game's loader reads is set as the game's saver writes it and its project creation makes it, on a design of the race that the game offers for a development project and the race has not researched, and the loader skips a row whose race, colony, species or wealth use the game does not hold, so the readers of the three kinds leave such a row out:
   - the game takes the build points of a cycle from the construction capacity for Engineering, Ground Unit, Component, Construction and Space Station projects and from the ordnance capacity for Ordnance and Ordnance Projects; Light Naval has its own (the game sets the category of a project from its type);
@@ -37,6 +37,7 @@ const { patched, plantedPatch } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { inParallel } = require('./lib/check-pool')
 const { FIXTURE } = require('./lib/fixtures')
+const { SPECIMENS, specimenStatements } = require('./lib/option-specimens')
 
 const root = path.resolve(__dirname, '..')
 const SAVE = FIXTURE.file
@@ -57,17 +58,19 @@ const FILES = {
   procData: renderer('utilities', 'procurement-data.js'),
   manifest: renderer('utilities', 'procurement-manifest.js'),
   researchData: renderer('utilities', 'research-data.js'),
+  gameOptions: renderer('utilities', 'game-options.js'),
   commandersUtil: renderer('utilities', 'commanders.js'),
   capabilities: renderer('utilities', 'capabilities.js'),
   productionPage: renderer('pages', 'production.vue'),
   technologiesPage: renderer('pages', 'technologies.vue'),
   commandersPage: renderer('pages', 'commanders.vue'),
   manifestView: renderer('components', 'production', 'ProcurementManifest.vue'),
+  research: renderer('utilities', 'research.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The utilities each text stands for, by the name `loadUtilities` loads them under, and the pages with the utilities they import, by the name `loadPage` loads them under.
-const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', commandersUtil: 'commanders', capabilities: 'capabilities' }
+const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', gameOptions: 'game-options', commandersUtil: 'commanders', capabilities: 'capabilities', research: 'research' }
 const PAGE_SOURCES = { productionPage: 'pages/production', technologiesPage: 'pages/technologies', commandersPage: 'pages/commanders', manifestView: 'components/production/ProcurementManifest' }
 
 // The packages the utilities and pages import, as the least the checks need of them: no date or numeral is formatted here. The store of a page is the one of its tests (the namespaced getters of the capability store included).
@@ -122,7 +125,7 @@ const worldOf = (texts = { ...ORIGINALS }) => {
 
   return {
     texts,
-    modules: memo(() => loadUtilities([...Object.values(UTILITY_NAMES), 'warnings/common', 'provenance', 'research'], { stubs: STUBS, sources: utilitySources })),
+    modules: memo(() => loadUtilities([...Object.values(UTILITY_NAMES), 'warnings/common', 'provenance'], { stubs: STUBS, sources: utilitySources })),
     production: page('pages/production'),
     technologies: page('pages/technologies'),
     commanders: page('pages/commanders'),
@@ -267,6 +270,28 @@ const LAB_COLONY = 48977
 const plantLabs = (database, amount = 5) => database.run(`insert into FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID, Amount) values (${GAME}, ${LAB_COLONY}, 8, ${amount})`)
 const plantDeadProject = (database) => database.run(`insert into FCT_ResearchProject (ProjectID, GameID, TechID, RaceID, PopulationID, Facilities, ResSpecID, ResearchPointsRequired, Pause, AssignNew) values (9101, ${GAME}, 750, ${RACE}, ${NO_LABS}, 3, 3, 2000, 0, 0)`)
 const setFlag = (database, value) => database.run(`update FCT_Race set NoResearchProjects = ${value} where GameID = ${GAME} and RaceID = ${RACE}`)
+// A project of the race at the lab colony with no lab and no automatic assignment (the stalled-project inventory lists it), and two components of the race marked for research (Prototype 3, a tech the race holds, as the game's prototype command leaves it) of which the second has an Engineering Project: the game offers a marked component to an Engineering Project of any race, and completing that project researches it and clears the mark.
+const UNASSIGNED_PROJECT = 9102
+const plantUnassignedProject = (database) => database.run(`insert into FCT_ResearchProject (ProjectID, GameID, TechID, RaceID, PopulationID, Facilities, ResSpecID, ResearchPointsRequired, Pause, AssignNew) values (${UNASSIGNED_PROJECT}, ${GAME}, 751, ${RACE}, ${LAB_COLONY}, 0, 3, 2000, 0, 0)`)
+const plantPrototypes = (database) => {
+  const [forgotten, developed] = ['Forgotten', 'Developed'].map((suffix) => {
+    const techId = nextTechId(database)
+    const name = `Prototype ${suffix}`
+
+    cloneRow(database, 'FCT_TechSystem', 'TechSystemID', 500250, { TechSystemID: techId, Name: name, RaceID: RACE, GameID: GAME })
+    cloneRow(database, 'FCT_ShipDesignComponents', 'SDComponentID', 500250, { SDComponentID: techId, Name: name, GameID: GAME, Prototype: 3 })
+    database.run(`insert into FCT_RaceTech (GameID, TechID, RaceID, Obsolete) values (${GAME}, ${techId}, ${RACE}, 0)`)
+
+    return techId
+  })
+
+  plantProject(database, { id: 9103, population: LAB_COLONY, type: 5, percentage: 10 }, { item: developed })
+
+  return { forgotten, developed }
+}
+const plantRuleCase = (database) => { plantLabs(database); plantUnassignedProject(database); return plantPrototypes(database) }
+// The race's shield techs taken back (the fixture's race has researched most of them), so that the shield types hold techs the race could research with the switch off.
+const forgetShields = (database) => database.run(`delete from FCT_RaceTech where GameID = ${GAME} and RaceID = ${RACE} and TechID in (select TechSystemID from FCT_TechSystem where TechTypeID in (14, 16, 215))`)
 
 const PLANTS = {
   intact: () => ({}),
@@ -307,11 +332,15 @@ const PLANTS = {
     return { planted, skipped: plantSkipped(database, planted) }
   },
   idleLabs: (database) => { plantLabs(database) },
-  setting: (database) => { plantLabs(database); plantDeadProject(database); setFlag(database, 1) },
+  setting: (database) => { plantLabs(database); plantDeadProject(database); specimenStatements('no-research').forEach((statement) => database.run(statement)) },
   settingOff: (database) => { plantLabs(database); plantDeadProject(database) },
   settingNull: (database) => { plantLabs(database); plantDeadProject(database); setFlag(database, 'null') },
   settingText: (database) => { plantLabs(database); plantDeadProject(database); setFlag(database, '\'maybe\'') },
   settingAbsent: (database) => { plantLabs(database); plantDeadProject(database); database.run('alter table FCT_Race drop column NoResearchProjects') },
+  noShield: (database) => { forgetShields(database); specimenStatements('no-shield-technology').forEach((statement) => database.run(statement)) },
+  shieldOff: (database) => { forgetShields(database) },
+  ruleOn: (database) => { const facts = plantRuleCase(database); specimenStatements('no-research').forEach((statement) => database.run(statement)); return facts },
+  ruleOff: (database) => plantRuleCase(database),
 }
 let BYTES = null
 const COPIES = new Map()
@@ -760,7 +789,7 @@ check('no-research', 'the idle research labs and dead research projects checks g
   const { 'research-data': data } = await w.modules()
   const rowsOf = (copy, key) => readWarning(w, 'research', key, copyOf(copy).database)
 
-  const expected = { settingOff: { read: true, value: false }, setting: { read: true, value: true }, settingNull: { read: true, value: null }, settingText: { read: true, value: null }, settingAbsent: { read: false, value: null } }
+  const expected = { settingOff: { read: true, value: false }, setting: { read: true, value: true }, settingNull: { read: false, value: null }, settingText: { read: false, value: null }, settingAbsent: { read: false, value: null } }
 
   for (const [copy, value] of Object.entries(expected)) {
     assert.deepEqual(await data.loadNoResearchProjects(adapterOf(copyOf(copy).database), { GameID: GAME, RaceID: RACE }), value, `the setting of ${copy}`)
@@ -768,7 +797,10 @@ check('no-research', 'the idle research labs and dead research projects checks g
 
   assert.deepEqual(await data.loadNoResearchProjects(adapterOf(copyOf('intact').database), { GameID: GAME, RaceID: RACE }), { read: true, value: false }, 'the fixture\'s races start research projects')
   assert.deepEqual(await data.loadNoResearchProjects(adapterOf(copyOf('intact').database), { GameID: GAME, RaceID: 0 }), { read: false, value: null }, 'no race, no setting')
-  assert.deepEqual([data.flagOfStored(1), data.flagOfStored(0), data.flagOfStored(true), data.flagOfStored('1'), data.flagOfStored('false'), data.flagOfStored(null), data.flagOfStored(2), data.flagOfStored('maybe')], [true, false, true, true, false, null, null, null], 'a stored flag is read as a flag or as not known')
+
+  const { flagOfStored } = (await w.modules())['game-options']
+
+  assert.deepEqual([flagOfStored(1), flagOfStored(0), flagOfStored(true), flagOfStored('1'), flagOfStored('false'), flagOfStored(null), flagOfStored(2), flagOfStored('maybe')], [true, false, true, true, false, null, null, null], 'a stored flag is read as a flag or as not known')
 
   const labs = await rowsOf('settingOff', 'idle-research-labs')
 
@@ -826,6 +858,7 @@ check('no-research-pages', 'the Research page gates the idle-lab count and alert
 
     assert.ok(idle ? idleFigures.includes(2) : idleFigures.length === 0, `${copy}: the research output gates the displayed idle count by the setting`)
     assert.equal(tile.icon === 'mdi-alert', idle, `${copy}: the alert icon is ${idle ? 'on' : 'off'}`)
+    assert.equal(vm.tiles.find((one) => one.result?.rule?.id === 'research.available')?.hook, value === true ? 'research-off' : 'available', `${copy}: the available tile states research off only for a race with the setting on`)
   }
 
   const scientist = (id, bonuses, extra = {}) => ({ CommanderID: id, Name: `Scientist ${id}`, CommanderType: 3, CommandType: 0, ResSpecID: 1, bonuses, ...extra })
@@ -861,6 +894,110 @@ check('no-research-pages', 'the Research page gates the idle-lab count and alert
     assert.equal(other.assessment.rows.length, 1, `${copy}: the page still suggests the scientist`)
     assert.equal(other.assessment.skipped, null, `${copy}: and gives no reason`)
   }
+})
+
+check('no-research-production', 'on the planted no-research specimen the Production page counts the labs a colony holds and the labs its projects hold as the save stores them, as it does for a race that starts research projects', async (w) => {
+  assert.deepEqual([SPECIMENS['no-research'].file, SPECIMENS['no-research'].gameId, SPECIMENS['no-research'].raceId], [SAVE, GAME, RACE], 'the specimen is planted in this check\'s save, game and race')
+
+  for (const copy of ['setting', 'settingOff']) {
+    const { database } = copyOf(copy)
+    const vm = await productionOn(w, database)
+
+    await vm.runAsync('colonyFacilities')
+
+    const row = vm.colonyCapacity.find((one) => one.PopulationID === LAB_COLONY)
+    const labs = database.query(`select coalesce(sum(installed.Amount * installation.ResearchValue), 0) as Labs from FCT_PopulationInstallations as installed inner join DIM_PlanetaryInstallation as installation on installation.PlanetaryInstallationID = installed.PlanetaryInstallationID where installed.PopID = ${LAB_COLONY} and installation.ResearchValue > 0`).get().Labs
+    const held = database.query(`select coalesce(sum(Facilities), 0) as Held from FCT_ResearchProject where PopulationID = ${LAB_COLONY} and RaceID = ${RACE}`).get().Held
+
+    assert.ok(labs > 0, `${copy}: the planted colony holds labs`)
+    assert.ok(row, `${copy}: the page lists the colony with labs`)
+    assert.equal(row.results.research.total.value, labs, `${copy}: the labs the colony holds`)
+    assert.equal(row.results.research.free.value, Math.max(0, labs - held), `${copy}: the labs no project holds`)
+  }
+})
+
+check('no-research-rules', 'on the planted no-research specimen the Production page gives the research labs tile and the status of a project without labs as the game\'s rule, and does not for a race that starts research projects; the stalled-project and research-prototype warnings are not waived for such a race: they list the same rows with the setting on and off, and a marked component with an Engineering Project is under development, not forgotten', async (w) => {
+  for (const [copy, on] of [['ruleOn', true], ['ruleOff', false]]) {
+    const { database, facts } = copyOf(copy)
+    const vm = await productionOn(w, database)
+
+    for (const name of ['colonyFacilities', 'researches', 'noResearch']) {
+      await vm.runAsync(name)
+    }
+
+    assert.equal(vm.noResearch.value, on, `${copy}: the page's setting`)
+
+    const hooks = vm.tiles.map((tile) => tile.hook).filter(Boolean)
+
+    assert.ok(hooks.includes(on ? 'research-off' : 'research-idle') && !hooks.includes(on ? 'research-idle' : 'research-off'), `${copy}: the research labs tile is ${on ? 'the rule' : 'the idle count'}`)
+
+    const job = vm.researchJobs.find((one) => one.key === `research-${UNASSIGNED_PROJECT}`)
+
+    assert.ok(job, `${copy}: the project without labs is a job`)
+    assert.equal(job.status.id, 'stalled', `${copy}: the project without labs makes no progress`)
+    assert.equal(job.status.ruled === true, on, `${copy}: its status is ${on ? '' : 'not '}the game's rule`)
+
+    const expected = database.query(`select ProjectID from FCT_ResearchProject where GameID = ${GAME} and RaceID = ${RACE} and (Pause = 1 or Facilities = 0) order by ProjectID`).all().map((row) => `project:${row.ProjectID}`)
+    const stalled = await readWarning(w, 'research', 'stalled-research-projects', database)
+
+    assert.ok(expected.includes(`project:${UNASSIGNED_PROJECT}`), `${copy}: the planted project is paused or without labs`)
+    assert.deepEqual(stalled.map((row) => row.id).sort(), expected.sort(), `${copy}: the stalled projects are listed for the race`)
+
+    const prototypes = await readWarning(w, 'research', 'forgotten-prototypes', database)
+
+    assert.deepEqual(prototypes.map((row) => row.id), [`component:${facts.forgotten}`], `${copy}: only the marked component with no project of either kind is forgotten`)
+  }
+})
+
+check('no-shield-technologies', 'on the planted no-shield-technology specimen the switch reads on, the techs of the three shield types the game leaves out of the colony research list (14, 16 and 215) that the race has not researched, and the techs that need one of them, are out of reach and not listed, the available and reachable counts leave them out, and every other tech has the status it has with the switch off', async (w) => {
+  const { 'game-options': options, research } = await w.modules()
+  const page = await w.technologies()
+  const researchOn = async (copy) => {
+    const vm = instantiate(page, { ...STORE, database: adapterOf(copyOf(copy).database), GameID: GAME, RaceID: RACE, data: { ready: true } })
+
+    for (const name of ['catalogue', 'researched', 'projects', 'queue', 'paused', 'labs', 'scientists', 'constructs', 'game', 'race', 'noResearch', 'noShield']) {
+      await vm.runAsync(name)
+    }
+
+    return vm.research
+  }
+  const save = copyOf('shieldOff').database
+  const rows = save.query('select TechSystemID, TechTypeID, Prerequisite1, Prerequisite2 from FCT_TechSystem').all()
+  const researched = new Set(save.query(`select TechID from FCT_RaceTech where GameID = ${GAME} and RaceID = ${RACE}`).all().map((row) => row.TechID))
+  const shields = new Set(rows.filter((row) => [14, 16, 215].includes(row.TechTypeID) && !researched.has(row.TechSystemID)).map((row) => row.TechSystemID))
+  const gated = new Set(shields)
+
+  for (let grew = true; grew;) {
+    grew = false
+    rows.filter((row) => !researched.has(row.TechSystemID) && !gated.has(row.TechSystemID) && [row.Prerequisite1, row.Prerequisite2].some((id) => gated.has(id))).forEach((row) => {
+      gated.add(row.TechSystemID)
+      grew = true
+    })
+  }
+
+  assert.equal(await options.loadGameOption(adapterOf(copyOf('noShield').database), { GameID: GAME }, options.NO_SHIELD_TECHNOLOGY), true, 'the switch on the specimen')
+  assert.equal(await options.loadGameOption(adapterOf(copyOf('shieldOff').database), { GameID: GAME }, options.NO_SHIELD_TECHNOLOGY), false, 'the switch the save stores')
+
+  const on = await researchOn('noShield')
+  const off = await researchOn('shieldOff')
+  const listed = [...on.info.keys()].filter((id) => gated.has(id))
+
+  assert.ok(listed.some((id) => shields.has(id)), 'the catalogue holds unresearched shield techs')
+  listed.forEach((id) => {
+    assert.equal(on.info.get(id).status, research.BLOCKED, `tech ${id} is out of reach`)
+    assert.equal(on.info.get(id).inList, false, `tech ${id} is not in the research list`)
+  })
+  listed.filter((id) => shields.has(id)).forEach((id) => assert.equal(on.info.get(id).reason, 'no-shield', `shield tech ${id} is unavailable in this game`))
+
+  const outside = (result) => [...result.info].filter(([id]) => !gated.has(id)).map(([id, entry]) => [id, entry.status, entry.inList])
+
+  assert.deepEqual(outside(on), outside(off), 'every other tech keeps its status')
+
+  const visibleGated = (status) => listed.filter((id) => on.shown.has(on.graph.techs.get(id).fieldId) && off.info.get(id).status === status).length
+  const reachable = (counts) => research.researchedResults(counts).reachable.value
+
+  assert.equal(on.counts[research.AVAILABLE], off.counts[research.AVAILABLE] - visibleGated(research.AVAILABLE), 'the available count leaves the gated techs out')
+  assert.equal(reachable(on.counts), reachable(off.counts) - [research.AVAILABLE, research.LOCKED].reduce((sum, status) => sum + visibleGated(status), 0), 'the reachable count leaves the gated techs out')
 })
 
 check('registry', 'the capability registry no longer declares the No Research column as unread, the reads of the setting (Research page, Commanders) and of the development items (Production) are optional inputs that name their columns, and the required reads stay required', async (w) => {
@@ -935,9 +1072,9 @@ const FAULTS = [
   { name: 'the CSV leaves the note out', target: 'manifest', from: 'lines.push(record({ Record: \'context\', Note: development, Rule: RULE }))', to: 'void development', fails: ['manifest'] },
   { name: 'the text leaves the note out', target: 'manifest', from: 'lines.push(development)', to: 'void development', fails: ['manifest'] },
   { name: 'the manifest draws the note in an element not marked', target: 'manifestView', from: MANIFEST_ELEMENT, to: '<div v-if="developmentText" class="caption text--secondary">', fails: ['manifest-view'] },
-  { name: 'the setting is read from the wrong end', target: 'researchData', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 0', fails: ['no-research', 'no-research-pages'] },
-  { name: 'a stored NULL is read as the setting off', target: 'researchData', from: 'value: flagOfStored(rows[0].NoResearchProjects)', to: 'value: Boolean(rows[0].NoResearchProjects)', fails: ['no-research', 'no-research-pages'] },
-  { name: 'a save without the column is read as the setting off', target: 'researchData', from: 'names.has(name))) {\n    return NO_RESEARCH_UNREAD', to: 'names.has(name))) {\n    return { read: true, value: false }', fails: ['no-research', 'no-research-pages'] },
+  { name: 'the setting is read from the wrong end', target: 'gameOptions', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 0', fails: ['no-research', 'no-research-pages'] },
+  { name: 'a stored NULL is read as the setting off', target: 'gameOptions', from: 'values[`${table}.${column}`] = row ? flagOfStored(row[column]) : null', to: 'values[`${table}.${column}`] = row ? Boolean(row[column]) : null', fails: ['no-research', 'no-research-pages'] },
+  { name: 'a save without the column is read as the setting off', target: 'gameOptions', from: 'const values = Object.fromEntries(fields.map((field) => [field, null]))', to: 'const values = Object.fromEntries(fields.map((field) => [field, false]))', fails: ['no-research', 'no-research-pages'] },
   { name: 'the idle labs of a race with the setting on are reported', target: 'researchWarn', from: IDLE_EXEMPT, to: 'const exempt = await noResearchOf(ctx)\n\n      const { GameID, RaceID } = ctx', fails: ['no-research'] },
   { name: 'the dead projects of a race with the setting on are reported', target: 'researchWarn', from: DEAD_EXEMPT, to: 'const exempt = await noResearchOf(ctx)\n\n      const projects = await researchProjects(ctx, DEAD)', fails: ['no-research'] },
   { name: 'an unknown setting leaves the idle labs evaluated', target: 'researchWarn', from: 'verdict: (population) => allOf(population.RaceMatches, population.Verdict, exempt === null ? null : 1),', to: 'verdict: (population) => allOf(population.RaceMatches, population.Verdict),', fails: ['no-research'] },
@@ -946,7 +1083,17 @@ const FAULTS = [
   { name: 'the Commanders page passes no setting', target: 'commandersPage', from: '{ noResearch: this.noResearch.value === true }', to: '{ noResearch: false }', fails: ['no-research-pages'] },
   { name: 'the Research page keeps the idle count for a race that starts no research projects', target: 'technologiesPage', from: 'const exempt = this.noResearch.value === true', to: 'const exempt = false', fails: ['no-research-pages'] },
   { name: 'the Research page reads the setting of no race', target: 'technologiesPage', from: 'return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: this.RaceID })', to: 'return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['no-research-pages'] },
-  { name: 'the Commanders read is not an optional input', target: 'capabilities', from: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\',', fails: ['registry'] },
+  { name: 'the Production page counts no lab of a colony', target: 'productionPage', from: '${installed(\'ResearchValue\')} as ResearchFacilities', to: '0 as ResearchFacilities', fails: ['no-research-production'] },
+  { name: 'the No Shield Technology switch read from another column', target: 'gameOptions', from: 'export const NO_SHIELD_TECHNOLOGY = \'FCT_Game.NoShieldTechnology\'', to: 'export const NO_SHIELD_TECHNOLOGY = \'FCT_Game.LostColonies\'', fails: ['no-shield-technologies'] },
+  { name: 'the stalled projects of a race with the setting on are waived', target: 'researchWarn', from: 'const projects = await researchProjects(ctx, STALLED)', to: 'const projects = (await noResearchOf(ctx)) === true ? [] : await researchProjects(ctx, STALLED)', fails: ['no-research-rules'] },
+  { name: 'the research prototypes of a race with the setting on are waived', target: 'researchWarn', from: 'const components = await rowsOf(ctx, `select FCT_ShipDesignComponents.SDComponentID', to: 'const components = (await noResearchOf(ctx)) === true ? [] : await rowsOf(ctx, `select FCT_ShipDesignComponents.SDComponentID', fails: ['no-research-rules'] },
+  { name: 'an Engineering Project is not counted as the project of a marked component', target: 'researchWarn', from: 'FCT_IndustrialProjects.ProductionID = FCT_RaceTech.TechID', to: 'FCT_IndustrialProjects.ProductionID = -1', fails: ['no-research-rules'] },
+  { name: 'the Production page gives a project without labs of a race with the setting on as idle', target: 'productionPage', from: 'stalled: this.noResearch.value === true ? { label: \'Research off\'', to: 'stalled: false ? { label: \'Research off\'', fails: ['no-research-rules'] },
+  { name: 'the Production page counts idle labs for a race with the setting on', target: 'productionPage', from: 'this.noResearch.value === true ? {\n          label: \'Research labs\',', to: 'false ? {\n          label: \'Research labs\',', fails: ['no-research-rules'] },
+  { name: 'the Research page offers free scientists to a race with the setting on', target: 'technologiesPage', from: 'exempt ? tile({ label: \'Available now\', value: \'Research off\'', to: 'false ? tile({ label: \'Available now\', value: \'Research off\'', fails: ['no-research-pages'] },
+  { name: 'the shield tech types are researchable with shield technology off', target: 'research', from: 'if (noShieldTechnology && SHIELD_TECH_TYPES.includes(tech.typeId)) {', to: 'if (false) {', fails: ['no-shield-technologies'] },
+  { name: 'the Research page passes no shield switch', target: 'technologiesPage', from: 'noShieldTechnology: this.noShield === true,', to: 'noShieldTechnology: false,', fails: ['no-shield-technologies'] },
+  { name: 'the Commanders read is not an optional input', target: 'capabilities', from: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'navalReview\' || key === \'noResearch\',', to: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'navalReview\',', fails: ['registry'] },
   { name: 'the column is declared unread again', target: 'capabilities', from: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', to: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-09\', table: \'FCT_Race\', columns: Object.freeze([\'NoResearchProjects\']) }),\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', fails: ['registry'] },
   { name: 'the development items are a required read of the Production page', target: 'capabilities', from: '\'/production\': (key) => key === \'developments\',', to: '\'/production\': (key) => key === \'none\',', fails: ['registry'] },
   { name: 'the Industry read keeps the rows the game\'s loader skips', target: 'productionPage', from: ' and ${loadedProject()}`)', to: '`)', fails: ['loader'] },
@@ -963,7 +1110,7 @@ const FAULTS = [
 const BENIGN = [
   { name: 'the ordnance types in the other order', target: 'types', from: ORDNANCE_TYPES, to: 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE_PROJECTS, PRODUCTION_TYPE.ORDNANCE])' },
   { name: 'the minerals of a line filtered as non-zero and presented in reverse order', target: 'development', from: 'const needed = stored.filter((mineral) => project[mineral.name] > 0)', to: 'const needed = stored.filter((mineral) => !(project[mineral.name] <= 0)).reverse()' },
-  { name: 'the setting read through a loose test', target: 'researchData', from: 'return rows.length ? { read: true, value: flagOfStored(rows[0].NoResearchProjects) } : NO_RESEARCH_UNREAD', to: 'return rows.length > 0 ? { read: true, value: flagOfStored(rows[0].NoResearchProjects) } : NO_RESEARCH_UNREAD' },
+  { name: 'the setting read through a loose test', target: 'researchData', from: 'return value === null ? NO_RESEARCH_UNREAD : { read: true, value }', to: 'return value !== true && value !== false ? NO_RESEARCH_UNREAD : { read: true, value }' },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -1014,7 +1161,8 @@ const main = async () => {
       passed += 1
     }
 
-    const attempts = FAULTS.flatMap((fault) => [[fault, []], [fault, BENIGN]])
+    const focus = process.argv.includes('--fault') ? process.argv[process.argv.indexOf('--fault') + 1] : null
+    const attempts = FAULTS.filter((fault) => !focus || fault.name.includes(focus)).flatMap((fault) => [[fault, []], [fault, BENIGN]])
     const outcomes = await inParallel(attempts, async ([fault, benign]) => {
       const texts = textWith()
 

@@ -57,8 +57,8 @@ const OPTIONAL = Object.freeze({
   '/colony-outlook': (key) => key === 'bootstrapSources' || key === 'colonistSources',
   '/mineral-outlook': (key) => key === 'siteDeposits' || key === 'deploymentSources',
   '/finances': (key) => key === 'shippingTax',
-  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets',
-  '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts',
+  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets' || key === 'noOverhauls' || key === 'ReplenishmentSources' || key === 'BaseChecklist',
+  '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts' || key === 'fuelSites' || key === 'FuelReserveReader',
   '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
   '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
@@ -66,14 +66,14 @@ const OPTIONAL = Object.freeze({
   // The formations read for the observation (`observationRead`) are an opt-in feature of Survey Progress and of the recorder behind History: a save without a column of that read leaves the observation unavailable (Survey Progress says so in place of the switch, and the recorder notes the failed read in the record), and nothing else of either page.
   '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'recoveryElements', 'observationRead'].includes(key),
   '/history': (key) => key === 'observationRead',
-  // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read.
-  '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'noResearch',
+  // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read. The naval command review (`navalReview`) checks its own columns the same way and names what the save lacks in its panel.
+  '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'navalReview' || key === 'noResearch',
   // The race's No Research Projects setting is read by a loader that names its column first (`loadNoResearchProjects`): a save without the column leaves the setting unknown, and the Research page and the Commanders suggestions say so and go on as for any race. The items of the Engineering, Ordnance and Ground Unit Projects of the Industry jobs (`developments`) are read the same way: a save without a table of them leaves the line under those jobs saying so, and the jobs stay.
   '/technologies': (key) => key === 'noResearch',
   '/production': (key) => key === 'developments',
   // The class summary of the Designed Tech page's class view (`ClassSummary`) reads the class, its templates, the race's rates and ranks and its fire control speed itself: a save without a table or column of them leaves the summary saying in place that the class could not be read, and the rest of the page stays.
   '/designed-tech': (key) => key === 'ClassSummary',
-  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by a loader that names its column first (`loadLostColoniesOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
+  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by the game options reader, which names its column first (utilities/game-options.js `loadGameOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
   '/intelligence': (key) => key === 'lostColonies',
 })
 
@@ -167,15 +167,12 @@ const FUEL_DONOR_READS = [
   'FCT_ShipDesignComponents(ComponentTypeID SDComponentID)',
 ].join(' ')
 
-// What the drain of the harvesters reads through `loadHarvesterFleets` (utilities/fuel-donors.js), whose ship, class, order and game columns are built by name: every ship of the fleets that hold a harvester with its refuel status, subfleet and fuel, the class's designation, minimum, rate, size and tanks, its Transfer - Fuel, harvester and fuel storage components, the damage rows, the fleet's queued, standing and conditional orders and the construction cycle.
+// What the drain of the harvesters reads through `loadHarvesterFleets` (utilities/fuel-donors.js), whose ship, class and game columns are built by name: every ship of the fleets that hold a harvester with its refuel status, subfleet and fuel, the class's designation, minimum, rate, size and tanks, its Transfer - Fuel, harvester and fuel storage components, the damage rows and the construction cycle.
 const HARVESTER_FLEET_READS = [
   'FCT_ClassComponent(ClassID ComponentID NumComponent)',
   'FCT_DamagedComponent(ComponentID GameID Number ShipID)',
   'FCT_Fleet(FleetID FleetName)',
   'FCT_Game(GameID MinConstructionPeriod)',
-  'FCT_FleetConditionalOrder(FleetID)',
-  'FCT_FleetStandingOrder(FleetID)',
-  'FCT_MoveOrders(FleetID GameID)',
   'FCT_Ship(Fuel FleetID GameID RaceID RefuelStatus ShipClassID ShipID ShipName ShippingLineID SubFleetID)',
   'FCT_ShipClass(FuelCapacity FuelTanker Harvesters MinimumFuel RefuellingRate ShipClassID Size)',
   'FCT_ShipDesignComponents(ComponentTypeID ComponentValue SDComponentID)',
@@ -241,10 +238,10 @@ const EXTRA_READS = Object.freeze({
     BodyDetail: FLEET_COMMAND_READS,
     navalAdmins: INSTALLATION_AMOUNT_READS,
   }),
-  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, harvesterFleets: HARVESTER_FLEET_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
+  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, harvesterFleets: HARVESTER_FLEET_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS, ReplenishmentSources: 'FCT_ShipyardTask(GameID ShipID Paused)' }),
   '/minerals': Object.freeze({ page: 'FCT_IndustrialProjects(* Amount GameID PopulationID RaceID) FCT_MassDriverPackets(* DestID GameID RaceID) FCT_Population(* Reserve* GameID PopulationID RaceID) FCT_ShipyardTask(* CompletedBP GameID PopulationID RaceID TaskTypeID TotalBP)' }),
   '/colony-outlook': Object.freeze({ bootstrapSources: BUILDABILITY_READS, page: START_DELAY_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
-  '/routes': Object.freeze({ page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS }),
+  '/routes': Object.freeze({ page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, fuelSites: FUEL_SITE_READS }),
   '/mineral-outlook': Object.freeze({ DeficitSites: 'DIM_PlanetaryInstallation(MiningProductionValue Workers) FCT_MineralDeposit(Accessibility Amount) FCT_SystemBody(Xcor)', deploymentSources: BUILDABILITY_READS, page: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/hauling': Object.freeze({ ResourceReserves: RESERVE_PANEL_READS, page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
   '/information': Object.freeze({ page: START_DELAY_READS, shipments: 'FCT_MoveOrders(FleetID DestinationItemID DestinationItemType PopulationID GameID MoveActionID)', fuelSites: FUEL_SITE_READS, shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)', positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
@@ -385,7 +382,7 @@ export const DECLARED = Object.freeze([
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Fleet', columns: Object.freeze(['AutoLP']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game reads a fleet\'s Lagrange mode from LagrangeStatus and this column from nothing, so the app reads it nowhere' }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-05', table: 'FCT_SystemBody', columns: Object.freeze(['FixedBodyLagrangePointID']) }),
   Object.freeze({ item: 'AE-308-06', readBy: 'AE-302-04', table: 'FCT_Game', columns: Object.freeze(['OrbitalMotionAst']), retained: true, note: 'kept in the 3.1 header although its behaviour is replaced, and in the header before it; the game gates no body by it, so the app reads it nowhere' }),
-  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['GenerateNonOxygenRaces', 'NoShieldTechnology']) }),
+  Object.freeze({ item: 'AE-308-07', readBy: 'AE-301-06', table: 'FCT_Game', columns: Object.freeze(['GenerateNonOxygenRaces']) }),
   Object.freeze({ item: 'AE-308-07', readBy: 'AE-302-01', table: 'FCT_Race', columns: Object.freeze(['chkShowBodyColours', 'chkCCIncludeLowG', 'chkGasGiantColour']) }),
 
 ])

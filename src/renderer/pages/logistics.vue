@@ -9,6 +9,7 @@
             <v-btn value="reserves" small><v-icon small left>mdi-shield-lock-outline</v-icon>Reserves</v-btn>
             <v-btn value="summary" small><v-icon small left>mdi-table-large</v-icon>Empire summary</v-btn>
             <v-btn value="stations" small><v-icon small left>mdi-flag-variant</v-icon>Fleet stations</v-btn>
+            <v-btn value="replenish" small><v-icon small left>mdi-map-marker-path</v-icon>Replenishment</v-btn>
           </v-btn-toggle>
         </v-col>
       </v-row>
@@ -21,7 +22,7 @@
         <template v-if="view === 'fuel'">
           <v-row>
             <v-col cols="12" lg="5">
-              <v-card class="panel" data-summary="Compare yearly fuel production from refineries and harvesters with ship fuel use." elevation="1">
+              <v-card is="page-section" section="logistics.fuel-balance" class="panel" data-summary="Compare yearly fuel production from refineries and harvesters with ship fuel use." elevation="1">
                 <div class="panel-head"><span>Fuel balance per year</span></div>
                 <section-guide topic="logistics.fuel-balance" />
                 <div class="panel-body">
@@ -43,7 +44,7 @@
               </v-card>
             </v-col>
             <v-col cols="12" lg="7">
-              <v-card class="panel" data-summary="Compare estimated yearly fuel burn by class using lifetime averages and full-power burn for ships moving now." elevation="1">
+              <v-card is="page-section" section="logistics.burn-by-class" class="panel" data-summary="Compare estimated yearly fuel burn by class using lifetime averages and full-power burn for ships moving now." elevation="1">
                 <div class="panel-head">
                   <span>Burn by class<provenance-mark rule="logistics.fullPowerBurn" label /></span>
                   <span v-guide-anchor="'logistics.burn.legend'" class="legend">
@@ -60,7 +61,7 @@
             </v-col>
           </v-row>
 
-          <v-card class="panel" data-summary="Review each colony's fuel stock, refineries and Sorium stock." elevation="1">
+          <v-card is="page-section" section="logistics.colony-fuel" class="panel" data-summary="Review each colony's fuel stock, refineries and Sorium stock." elevation="1">
             <div class="panel-head">
               <span>Colony fuel and refineries<provenance-mark rule="logistics.refineryOutput" label /></span>
               <v-chip small>{{ refineryRows.filter((row) => row.output > 0).length }} refining<template v-if="refineryTotals.unknown"> · {{ refineryTotals.unknown }} not known</template></v-chip>
@@ -99,7 +100,7 @@
             <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>The annualised rate applies while Sorium remains, including stocks below one tonne; a colony makes less in an increment when its Sorium runs out during it.</div>
           </v-card>
 
-          <v-card class="panel" data-summary="Review each tanker's stored fuel, transferable surplus and any reason it cannot serve." elevation="1" data-donor-panel>
+          <v-card is="page-section" section="logistics.tankers" class="panel" data-summary="Review each tanker's stored fuel, transferable surplus and any reason it cannot serve." elevation="1" data-donor-panel>
             <div class="panel-head">
               <span>Tankers and fuel service<provenance-mark rule="fuelService.eligibleSurplus" label /></span>
               <v-chip v-if="donorReport" small data-donor-chip><span data-donor-value="ships">{{ donorReport.totals.ships }}</span> {{ donorReport.totals.ships === 1 ? 'tanker' : 'tankers' }} · <span data-donor-value="chip">{{ litres(donorReport.totals.stored.value) }}</span> stored</v-chip>
@@ -150,7 +151,7 @@
             </template>
           </v-card>
 
-          <v-card v-if="harvesterRows.length" class="panel" data-summary="Compare harvester output, free tank capacity and deposits, including when tanks fill or Sorium runs out." elevation="1">
+          <v-card is="page-section" v-if="harvesterRows.length" section="logistics.harvesters" class="panel" data-summary="Compare harvester output, free tank capacity and deposits, including when tanks fill or Sorium runs out." elevation="1">
             <div class="panel-head">
               <span>Sorium harvesters<provenance-mark rule="logistics.harvesterOutput" label /><provenance-mark rule="logistics.harvesterObtainable" /></span>
               <span class="d-flex align-center">
@@ -218,15 +219,18 @@
             </v-data-table>
             <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.<template v-if="versionNote"> {{ versionNote }}</template></div>
           </v-card>
+
+          <harvester-sizing :key="`${GameID}-${RaceID}`" class="mt-3" :harvesters="harvesterYear.rows" :totals="fuelTotals" :horizon="harvesterHorizon" />
         </template>
 
         <template v-else-if="view === 'maintenance'">
-          <v-card class="panel" data-summary="Review colonies and ships that provide maintenance, with their supply stocks, production and upkeep." elevation="1">
+          <v-card is="page-section" section="logistics.maintenance-locations" class="panel" data-summary="Review colonies and ships that provide maintenance, with their supply stocks, production and upkeep." elevation="1">
             <div class="panel-head">
               <span>Maintenance locations<provenance-mark rule="logistics.maintenanceLocation" label /></span>
               <v-switch v-model="showIdleLocations" v-guide-anchor="'logistics.maintenance.idle'" label="Show colonies without ships" dense hide-details class="mt-0" />
             </div>
             <section-guide topic="logistics.maintenance" />
+            <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
             <v-data-table v-guide-anchor="'logistics.maintenance.table'" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
@@ -267,7 +271,7 @@
                 <span v-else class="text--secondary">—</span>
               </template>
               <template #[`item.upkeep`]="{ item }">
-                <help-tooltip v-if="item.unmaintained" prose="No maintenance facilities or modules here: the ships' maintenance clocks are running" dedicated><template #activator="{ on, attrs }"><span class="error--text text-no-wrap" data-location-unmaintained v-bind="attrs" v-on="on">{{ locationWords.unmaintained }}</span></template></help-tooltip>
+                <help-tooltip v-if="item.unmaintained && !item.noOverhauls" prose="No maintenance facilities or modules here: the ships' maintenance clocks are running" dedicated><template #activator="{ on, attrs }"><span class="error--text text-no-wrap" data-location-unmaintained v-bind="attrs" v-on="on">{{ locationWords.unmaintained }}</span></template></help-tooltip>
                 <span v-else-if="item.upkeep === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.upkeepResult" /></span>
                 <span v-else-if="item.upkeep > 0" class="text-no-wrap">{{ count(item.upkeep) }}<span v-if="item.rate !== null && item.rate < 1" class="caption warning--text"> at {{ percent(item.rate) }}</span></span>
                 <span v-else class="text--secondary">—</span>
@@ -294,7 +298,9 @@
 
           <msp-supply :key="`${GameID}-${RaceID}`" :rows="mspSupplyTable" :state="mspSupplyState" :problems="mspSupply ? mspSupply.problems : []" :years="mspHorizon" :horizons="mspHorizonOptions" @years="mspHorizon = $event" @retry="retryMspSupply" />
 
-          <v-card v-if="supplyFleets.length" class="panel" data-summary="Review the fleets with supply ships and the supplies they have above their class minimums." elevation="1">
+          <base-checklist :key="`checklist-${GameID}-${RaceID}`" class="mt-3" :colonies="colonies" :locations="locations" :ships="maintenanceShips" :no-overhauls="noOverhauls" :supplied="mspSupplyTable" :years="mspHorizon" />
+
+          <v-card is="page-section" v-if="supplyFleets.length" section="logistics.supply-ships" class="panel" data-summary="Review the fleets with supply ships and the supplies they have above their class minimums." elevation="1">
             <div class="panel-head">
               <span>Supply ships</span>
               <v-chip small>{{ count(supplyTotal.value) }} MSP above their minimums<template v-if="supplyTotal.unknown"> · {{ supplyTotal.unknown }} not known<provenance-mark :result="supplyTotal.result" /></template></v-chip>
@@ -317,6 +323,10 @@
           <empire-summary :key="`${GameID}-${RaceID}`" :rows="summaryTable" :state="summaryState" :order="summaryOrder" @order="summaryOrder = $event" @retry="retrySummary" />
         </template>
 
+        <template v-else-if="view === 'replenish'">
+          <replenishment-sources :key="`${GameID}-${RaceID}`" />
+        </template>
+
         <template v-else>
           <fleet-stations :key="`${GameID}-${RaceID}`" :state="stationState" :view="stationView" :repository="stationRepository" :repository-error="stationRepositoryError" :scope="stationScope" :context="stationContext" :database="database" :game-id="GameID" :race-id="RaceID" @retry="retryStations" @changed="stationsChanged" />
         </template>
@@ -331,6 +341,7 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
+import BaseChecklist from '../components/logistics/BaseChecklist.vue'
 import MaintenancePool from '../components/logistics/MaintenancePool.vue'
 import EmpireSummary from '../components/logistics/EmpireSummary.vue'
 import MspSupply from '../components/logistics/MspSupply.vue'
@@ -338,6 +349,8 @@ import FleetStations from '../components/fleets/FleetStations.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import FuelFigures from '../components/logistics/FuelFigures.vue'
 import FuelReserves from '../components/logistics/FuelReserves.vue'
+import HarvesterSizing from '../components/logistics/HarvesterSizing.vue'
+import ReplenishmentSources from '../components/logistics/ReplenishmentSources.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
@@ -345,6 +358,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -357,6 +371,7 @@ import { populationName, systemBodyName } from '../utilities/aurora'
 import { linkTo, place as placeKey } from '../utilities/deep-links'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
+import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
 import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, gateHarvesterRows, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
@@ -374,6 +389,7 @@ import { capacitySum, capacityTerms } from '../utilities/mining-data'
 const INPUT_LABELS = {
   colonies: 'the colonies',
   maintenanceShips: 'the ships and their maintenance',
+  noOverhauls: 'the game\'s No Overhauls option',
   harvesters: 'harvesters',
   burn: 'fuel burn by class',
   shipFuel: 'fuel on ships',
@@ -397,7 +413,7 @@ const DRAIN_INPUTS = ['harvesterFleets']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !DRAIN_INPUTS.includes(key) && !STATION_INPUTS.includes(key))
 // Classes shown in the burn chart; the rest are folded into "Other classes".
 const BURN_CLASSES = 12
-const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations' }
+const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations', replenish: 'Replenishment' }
 const PAGE_SIZES = [15, 30, -1]
 // How far ahead the harvesters' obtainable fuel looks, in years.
 const HARVESTER_HORIZONS = [
@@ -412,7 +428,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, ProvenanceMark, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -693,7 +709,7 @@ export default {
       const economicModifier = this.colonies.length ? this.colonies[0].EconomicProdModifier : 1
       const maintenanceCapacity = this.colonies.length ? this.colonies[0].MaintenanceCapacity : 0
 
-      return maintenanceLocations({ colonies: this.colonies, ships: this.maintenanceShips, modifierOf: this.modifierOf, maintenanceCapacity, economicModifier }).map((location) => {
+      return maintenanceLocations({ colonies: this.colonies, ships: this.maintenanceShips, modifierOf: this.modifierOf, maintenanceCapacity, economicModifier, noOverhauls: this.noOverhauls }).map((location) => {
         const pool = location.pool
         // A pool is named and placed from its anchor: the anchor colony, or for a module ship the most populous colony in the anchor's system. Sources of other systems within the grouping distance are sources and nothing more.
         const here = pool ? location.located.filter((colony) => colony.SystemID === pool.SystemID) : location.located
@@ -805,6 +821,7 @@ export default {
         },
         {
           label: 'Maintenance supplies',
+          hook: 'mspStock',
           value: mspStock === null ? UNKNOWN_TEXT : `${this.count(mspStock)} MSP`,
           note: `${msp.unmaintainedShips ? `${this.count(msp.unmaintainedShips)} ships (${this.tons(msp.unmaintainedTons)}) are away from any maintenance` : `${this.count(msp.supply)} on supply ships; every ship is at a maintenance location`}${msp.stockUnknown ? `; ${msp.stockUnknown} stocks not counted` : ''}`,
           titleProse: describeResultRuns(msp.stockResult),
@@ -813,6 +830,7 @@ export default {
         },
         {
           label: 'Supplies per year',
+          hook: 'mspPerYear',
           value: this.signed(mspNet),
           note: `Made ${this.count(msp.production)}${msp.uncounted ? ` (${msp.uncounted} ${msp.uncounted === 1 ? 'colony' : 'colonies'} not counted)` : ''}${msp.potential > msp.production ? ` (${this.count(msp.potential)} with all on and supplied)` : ''}, used ${msp.upkeepUnknown ? `${this.count(msp.upkeep)} at the ${this.locations.length - msp.upkeepUnknown} locations that have a figure (${msp.upkeepUnknown} unknown)` : this.count(msp.upkeep)}${msp.short ? `; ${msp.short} running low` : ''}`,
           titleProse: [...describeResultRuns(msp.productionResult), ...(msp.upkeepUnknown ? [{ text: `. The upkeep of ${msp.upkeepUnknown} locations is not known, so the net is not given.` }] : [])],
@@ -1025,6 +1043,17 @@ export default {
       }),
       default: [],
     },
+    // The game's No Overhauls option (utilities/game-options.js): true, false, or null where the save does not hold it.
+    noOverhauls: {
+      get: tracked('noOverhauls', async function () {
+        if (!this.database || !this.GameID) {
+          return null
+        }
+
+        return await loadGameOption(this.database, { GameID: this.GameID }, NO_OVERHAULS)
+      }),
+      default: null,
+    },
     // Every ship of the race with what its maintenance step reads (utilities/maintenance-pools.js): the fleet's place and assigned colony, the class's size, cost and designations, the ship's state and own stock, and the undamaged maintenance modules and cargo shuttle bays.
     maintenanceShips: {
       get: tracked('maintenanceShips', async function () {
@@ -1092,7 +1121,7 @@ export default {
       }),
       default: null,
     },
-    // Every ship of the fleets that hold a harvester, with its refuel status, class designation, rate, minimum and size, transfer systems and undamaged tanks, and the fleet's queued orders: read for whether each harvester is drained into its fleet alone.
+    // Every ship of the fleets that hold a harvester, with its refuel status, class designation, rate, minimum and size, transfer systems and undamaged tanks: read for whether each harvester is drained into its fleet alone.
     harvesterFleets: {
       get: tracked('harvesterFleets', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

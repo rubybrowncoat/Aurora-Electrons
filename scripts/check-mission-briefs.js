@@ -1196,14 +1196,17 @@ const loadPanel = async (change) => {
   }
 }
 
-const textOf = (node) => (typeof node.text === 'string' ? node.text : (node.children || []).map(textOf).join(''))
+// A node's children, and a section's panel (`<v-card is="page-section">`), the content it holds as the component's slot.
+const childrenOf = (node) => [...(node.children || []), ...((node.componentOptions && node.componentOptions.tag === 'page-section' && node.componentOptions.children) || [])]
+
+const textOf = (node) => (typeof node.text === 'string' ? node.text : childrenOf(node).map(textOf).join(''))
 
 const nodesOf = (node, test, found = []) => {
   if (test(node)) {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  childrenOf(node).forEach((child) => nodesOf(child, test, found))
 
   return found
 }

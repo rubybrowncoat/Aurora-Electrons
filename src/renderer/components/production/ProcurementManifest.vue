@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel procurement-manifest" data-summary="Find component shortages for a batch of hulls after available stock and queued production are allocated." elevation="1">
+  <v-card is="page-section" section="production.procurement-manifest" class="panel procurement-manifest" data-summary="Find component shortages for a batch of hulls after available stock and queued production are allocated." elevation="1">
     <div class="panel-head">
       <span>Procurement manifest<provenance-mark rule="production.procurementManifest" /></span>
       <span>
@@ -98,6 +98,7 @@ import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { TASK_TYPE, defaultTarget, developmentNote, manifestCsv, manifestText, reconcile } from '../../utilities/procurement-manifest'
 import { NO_SHIPPING_LINE_DESIGNS, withoutShippingLines } from '../../utilities/shipping-lines'
@@ -153,7 +154,7 @@ let serial = 0
 
 export default {
   name: 'ProcurementManifest',
-  components: { HelpTooltip, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [countFormat],
   props: {
     // What the page read for the Component calculator: { classes, parts, stock, minerals } as `sourcesOf` shapes them.

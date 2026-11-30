@@ -6,14 +6,14 @@
         <div class="rail__label">Empires</div>
       </div>
 
-      <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
-        <div class="rail__pill">
-          <v-icon>{{ section.icon }}</v-icon>
+      <div class="rail__categories" data-rail-categories>
+        <div v-for="section in railSections" :key="section.id" class="rail__item" :class="{ 'rail__item--active': RaceID && currentSection === section, 'rail__item--peek': flyoutId === section.id, 'rail__item--disabled': !RaceID }" :style="section.style" role="link" :tabindex="RaceID ? 0 : -1" @click="goSection(section)" @keydown.enter="goSection(section)" @mouseenter="RaceID && peekSection(section.id)" @mouseleave="leaveRail">
+          <div class="rail__pill">
+            <v-icon>{{ section.icon }}</v-icon>
+          </div>
+          <div class="rail__label">{{ section.title }}</div>
         </div>
-        <div class="rail__label">{{ section.title }}</div>
       </div>
-
-      <div class="rail__spacer" />
 
       <div class="rail__item" :class="{ 'rail__item--active': page.route === '/settings' }" :style="neutralStyle" role="link" tabindex="0" @click="go('/settings')" @keydown.enter="go('/settings')">
         <div class="rail__pill">
@@ -30,7 +30,7 @@
       </div>
     </v-navigation-drawer>
 
-    <section-flyout v-if="flyoutSection" :style="flyoutSection.style" :section="flyoutSection" :pages="flyoutSection.pages" :active-route="page.route" :shortcut="railSections.indexOf(flyoutSection) + 1" :peeks="peekLines" @go="go" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail" />
+    <section-flyout v-if="flyoutSection" :style="flyoutSection.style" :section="flyoutSection" :pages="flyoutSection.pages" :active-route="page.route" :shortcut="railSections.indexOf(flyoutSection) < 9 ? railSections.indexOf(flyoutSection) + 1 : null" :peeks="peekLines" @go="go" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail" />
 
     <flyout-panel v-if="flyoutId === EMPIRES_ID && !onEmpiresPage && !refused" class="empire-flyout" :style="neutralStyle" title="Empires" :meta="`${raceCount} ${raceCount === 1 ? 'empire' : 'empires'}`" :width="380" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail">
       <empire-list :games="games" @pick="flyoutId = null" />
@@ -83,7 +83,8 @@
         <template v-else>
           <capability-state v-if="capabilityReport && capabilityReport.status === 'degraded'" :report="capabilityReport" :title="page.title" :checking="capabilityChecking" @retry="recheckCapabilities" />
           <wip-notice v-if="page.wip" :title="page.title" />
-          <router-view :key="$route.path" />
+          <router-view :key="routeKey" />
+          <section-grid :key="`grid-${routeKey}`" :page="sectionPage" />
         </template>
         <section-nav :style="pageStyle" />
       </v-container>
@@ -115,13 +116,15 @@ import { sectionStyle } from '../components/navigation/section-style'
 import CapabilityState from '../components/page/CapabilityState.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import SectionGrid from '../components/page/SectionGrid.vue'
 import SectionNav from '../components/page/SectionNav.vue'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
 import { SYSTEM_QUERY, activeAppearance, appearanceStyle, applyPolicy, followSystem, loadAppearance, nativeThemeSource, quickSwitch, requestNativeTheme } from '../utilities/appearance'
 import { REPORT_ROUTES } from '../utilities/capabilities'
-import { PAGES, SECTIONS, needsRace, pageByRoute } from '../utilities/navigation'
+import { PAGES, needsRace, pageByRoute } from '../utilities/navigation'
 import { peeks } from '../utilities/peeks'
+import { customNavEntries, navCategoriesOf, pageOfRoute, routeKeyOf } from '../utilities/sections'
 
 // The flyout id of the rail's Empires entry; the others are section ids.
 const EMPIRES_ID = 'empires'
@@ -141,6 +144,7 @@ export default {
     PageTrail,
     SaveStatus,
     SectionFlyout,
+    SectionGrid,
     SectionNav,
     UiProse,
     UnsupportedSave,
@@ -217,16 +221,29 @@ export default {
     hasMoved () {
       return this.entries.length > 1
     },
+    // The open page's entry: a custom page's own (`customEntries`), or the registry's; a custom page that no longer exists keeps the registry's `/custom`.
     page () {
-      return pageByRoute[this.$route.path]
+      return (this.$route.path === '/custom' && this.customEntries.find(({ id }) => id === this.$route.query.page)) || pageByRoute[this.$route.path]
+    },
+    // The router view is keyed by the page shown: each custom page is made anew.
+    routeKey () {
+      return routeKeyOf(this.$route)
+    },
+    // The custom pages (store/sections.js) as entries of the navigation, each under its chosen category after the built-in pages, with its icon.
+    customEntries () {
+      return customNavEntries(this.$store.state.sections.custom)
+    },
+    // The open page in the section registry, whose sections the section grid draws in a chosen order.
+    sectionPage () {
+      return pageOfRoute(this.$route.path)
     },
     // What the capability check found of the open page (store/capabilities.js): null until it has answered, or if it failed, so the page then reads as before. A refused save has no report shown: the notice stands for every page (`refusedHere`) and on the Empires page the page draws it.
     capabilityReport () {
       return this.refused ? null : this.reportOf(this.$route.path)
     },
-    // Whether the open page is a report that the refusal of the save replaces with its notice: every report but the Empires page, which draws the notice itself and keeps the Save panel under it. Settings, About and the rest that read nothing of the save draw as always.
+    // Whether the open page is a report that the refusal of the save replaces with its notice: every report (custom pages included) but the Empires page, which draws the notice itself and keeps the Save panel under it. Settings, About and the rest that read nothing of the save draw as always.
     refusedHere () {
-      return this.refused && this.$route.path !== '/' && REPORT_ROUTES.includes(this.$route.path)
+      return this.refused && this.$route.path !== '/' && (REPORT_ROUTES.includes(this.$route.path) || this.$route.path === '/custom')
     },
     capabilityChecking () {
       return this.capabilityStatus === 'checking'
@@ -256,7 +273,7 @@ export default {
 
     // Every page that appears in the navigation, flagged `disabled` when it shows a race's data and none is picked yet or it needs Empire History the race doesn't have, `planned` when it has no page yet, and `peekable` when the flyout shows a live line under it.
     pages () {
-      return PAGES.filter(({ hidden }) => !hidden).map((page) => {
+      return [...PAGES.filter(({ hidden }) => !hidden), ...this.customEntries].map((page) => {
         const disabled = (!this.RaceID && needsRace(page.route)) || Boolean(page.requiresHistory && !this.historyRecorded)
 
         return { ...page, disabled, peekable: !disabled && !page.planned && Boolean(peeks[page.route]) }
@@ -265,12 +282,13 @@ export default {
     openPages () {
       return this.pages.filter(({ disabled, planned }) => !disabled && !planned)
     },
+    // The app's sidebar categories, then the custom ones (store/sections.js) that hold a page, drawn in the neutral colour: a custom category has no accent.
     railSections () {
-      return SECTIONS.map((section) => ({
+      return navCategoriesOf(this.$store.state.sections.custom).map((section) => ({
         ...section,
         pages: this.pages.filter(({ section: id }) => id === section.id),
-        style: sectionStyle(this.appearance, section),
-      }))
+        style: sectionStyle(this.appearance, section.custom ? undefined : section),
+      })).filter((section) => !section.custom || section.pages.length)
     },
     flyoutSection () {
       return this.railSections.find(({ id }) => id === this.flyoutId)
@@ -294,10 +312,12 @@ export default {
     },
   },
   watch: {
+    // The section choices and the custom pages (store/sections.js) are read here, before the page is created, so a page opened first already draws them, and again whenever the settings store is replaced.
     config: {
       immediate: true,
       handler (config) {
         this.spyNPR = config.get('spyNPR', false)
+        this.$store.dispatch('sections/load')
       },
     },
     nativeSource: {
@@ -582,8 +602,21 @@ export default {
   }
 }
 
-.rail__spacer {
-  flex: 1;
+// The categories take the height Empires, Settings and About leave, and scroll there, with no scrollbar drawn, once custom categories make them taller; a category reached by keyboard focus is scrolled into view by the browser.
+.rail__categories {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .rail__item {

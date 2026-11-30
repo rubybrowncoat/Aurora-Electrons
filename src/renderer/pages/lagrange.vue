@@ -6,7 +6,7 @@
       <template v-if="ready">
         <stat-tiles :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Explore known systems shaded by their number of stable Lagrange points." elevation="1">
+        <v-card is="page-section" section="lagrange.map" class="panel" data-summary="Explore known systems shaded by their number of stable Lagrange points." elevation="1">
           <div class="panel-head">
             <span>Lagrange map<provenance-mark rule="lagrange.pointCounts" /><provenance-mark rule="lagrange.mapScale" /></span>
             <span v-guide-anchor="'lagrange.map.legend'" class="legend">
@@ -20,7 +20,7 @@
           </div>
         </v-card>
 
-        <v-card ref="bodiesPanel" class="panel" data-summary="Compare planets and moons with existing or potential stable Lagrange points and the time to stabilise each." elevation="1">
+        <v-card is="page-section" ref="bodiesPanel" section="lagrange.bodies" class="panel" data-summary="Compare planets and moons with existing or potential stable Lagrange points and the time to stabilise each." elevation="1">
           <div class="panel-head">
             <span>Planets and moons<provenance-mark rule="lagrange.stabilisationDays" label /></span>
             <span v-guide-anchor="'lagrange.bodies.controls'" class="d-flex align-center flex-wrap controls">
@@ -71,7 +71,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ timesNote }}<provenance-mark :result="best.result" /></div>
         </v-card>
 
-        <v-card v-if="shipRows.length" class="panel" data-summary="Review ships with jump point stabilisation modules, their captains, crews and current activity." elevation="1">
+        <v-card is="page-section" v-if="shipRows.length" section="lagrange.stabilisation-ships" class="panel" data-summary="Review ships with jump point stabilisation modules, their captains, crews and current activity." elevation="1">
           <div class="panel-head">
             <span>Stabilisation ships<provenance-mark rule="lagrange.stabilisationMultiplier" label /></span>
           </div>
@@ -102,7 +102,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card v-if="infrastructureRows.length" class="panel" data-jump-infrastructure data-summary="Review charted jump points, their gate status, stabilisation orders, mines, buoys and detected objects." elevation="1">
+        <v-card is="page-section" v-if="infrastructureRows.length" section="lagrange.jump-point-infrastructure" class="panel" data-jump-infrastructure data-summary="Review charted jump points, their gate status, stabilisation orders, mines, buoys and detected objects." elevation="1">
           <div class="panel-head">
             <span>Jump point infrastructure<provenance-mark rule="jumpInfrastructure.stabilisation" label /></span>
             <span class="d-flex align-center flex-wrap controls">
@@ -143,7 +143,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>None detected is not none there. {{ unknownText }} is never 0.</div>
         </v-card>
 
-        <v-card v-if="riskRows.length" class="panel" data-buoy-risk data-summary="List the race's buoys in systems another race controls and what that race can do to them." elevation="1">
+        <v-card is="page-section" v-if="riskRows.length" section="lagrange.foreign-buoys" class="panel" data-buoy-risk data-summary="List the race's buoys in systems another race controls and what that race can do to them." elevation="1">
           <div class="panel-head">
             <span>Buoys in other races' territory<provenance-mark rule="buoyRisk.relations" label /><provenance-mark rule="buoyRisk.fire" /></span>
           </div>
@@ -163,7 +163,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ unknownText }} is never none. Treaties are not read.</div>
         </v-card>
 
-        <v-card v-if="aetherRows.length" class="panel" data-aether data-summary="Show which known systems an Aether Gate monitoring station covers, what a station costs and how far the two ruin-only techs are." elevation="1">
+        <v-card is="page-section" v-if="aetherRows.length" section="lagrange.aether-gates" class="panel" data-aether data-summary="Show which known systems an Aether Gate monitoring station covers, what a station costs and how far the two ruin-only techs are." elevation="1">
           <div class="panel-head">
             <span>Aether Gate monitoring<provenance-mark rule="aetherMonitoring.coverage" label /></span>
           </div>
@@ -216,6 +216,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -270,7 +271,7 @@ const BODY_PAGE_SIZES = [15, 30, -1]
 
 export default {
   name: 'LagrangePage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     countFormat,
     deepLink,
@@ -516,24 +517,28 @@ export default {
       return [
         {
           label: 'Stable Lagrange points',
+          hook: 'stable-points',
           value: this.count(stable.length),
           titleProse: countsProse,
           note: `In ${systems} ${systems === 1 ? 'system' : 'systems'}; ${jumpSystems} with two or more, where ships can jump between them`,
         },
         {
           label: 'Planets and moons to stabilise',
+          hook: 'to-stabilise',
           value: this.count(candidates.length),
           titleProse: countsProse,
           note: `${this.count(candidates.filter((body) => body.Colonies > 0).length)} in systems with colonies`,
         },
         {
           label: 'Quickest to stabilise',
+          hook: 'quickest',
           value: quickest ? this.duration(quickest.days) : '—',
           titleProse: quickest ? describeResultRuns(quickest.daysResult) : candidates.length ? describeResultRuns(candidates[0].daysResult) : describeRuleRuns('lagrange.stabilisationDays'),
           note: quickest ? `${quickest.name}, ${this.mass(quickest.Mass)} Earth masses${untimed ? `; ${untimed} with no time given` : ''}` : candidates.length ? `No time is given: needs ${needs}` : 'Nothing left to stabilise',
         },
         {
           label: 'Stabilisation ships',
+          hook: 'stabilisation-ships',
           value: this.withheld.length ? '—' : usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
           titleProse: describeResultRuns(this.best.result),
           note: this.withheld.length ? `Not given: ${this.withheld.join('; ')}` : this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
@@ -651,7 +656,7 @@ export default {
         ...row,
         stanceText: contactStatus(row.stance).label,
         presenceSort: row.presence.value,
-        presenceText: `${row.presence.atLeast ? 'At least ' : ''}${this.count(row.presence.value)} t`,
+        presenceText: `${this.count(row.presence.value)} t`,
       }))
     },
 
@@ -715,10 +720,11 @@ export default {
       this.selectedSystemId = systemId
       this.search = ''
       this.$nextTick(() => {
-        const panel = this.$refs.bodiesPanel
+        // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+        const element = this.$refs.bodiesPanel ? this.$refs.bodiesPanel.element() : null
 
-        if (panel && panel.$el) {
-          panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'start' })
         }
       })
     },

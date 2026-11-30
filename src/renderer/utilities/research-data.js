@@ -1,29 +1,19 @@
-// The race's No Research Projects setting (`FCT_Race.NoResearchProjects`): a race the game never lets start a research project, which develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects instead (the game hides and refuses the project buttons of such a race, leaves out its idle research facilities event and keeps the research installations out of its construction choices). The read names its columns first, so a save without the column gives `read: false` and `value: null` (the setting is not known), never `false`; a value that is neither a flag nor a 0 or 1 is not known either.
+// The race's No Research Projects setting (`FCT_Race.NoResearchProjects`): a race the game never lets start a research project, which develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects instead (the game hides and refuses the project buttons of such a race, leaves out its idle research facilities event and keeps the research installations out of its construction choices). The switch is read by the game options reader (utilities/game-options.js), so a save without the column, without the race's row or with a value that is no flag gives `read: false` and `value: null` (the setting is not known), never `false`.
 
-// What the pages say of a race that starts no research projects: the game hides the project buttons of such a race and leaves its idle research facilities out of its events, and the race develops components, missiles and ground unit classes with Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.
-export const NO_RESEARCH_WORDS = 'The race starts no research projects, so labs and projects are not warned about for it. It develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.'
+import { NO_RESEARCH, loadGameOption } from './game-options'
 
-const FLAG_WORDS = new Map([['1', true], ['TRUE', true], ['YES', true], ['0', false], ['FALSE', false], ['NO', false]])
-
-// The stored flag as true or false, null when it is not stored or not a flag.
-export const flagOfStored = (raw) => (typeof raw === 'boolean' ? raw : typeof raw === 'number' && (raw === 0 || raw === 1) ? raw === 1 : typeof raw === 'string' && FLAG_WORDS.has(raw.trim().toUpperCase()) ? FLAG_WORDS.get(raw.trim().toUpperCase()) : null)
+// What the pages say of a race that starts no research projects: the game hides and refuses the project buttons of such a race and labs added to a project by hand, leaves its idle research facilities out of its events, and the race develops components, missiles and ground unit classes with Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.
+export const NO_RESEARCH_WORDS = 'Research is off for the race by its No Research Projects setting: the game starts no research project for it and adds no lab to one by hand, so its idle labs are not warned about. It develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.'
 
 export const NO_RESEARCH_UNREAD = Object.freeze({ read: false, value: null })
 
-// `{ read, value }`: `value` is true when the race starts no research projects, false when it does, null when the save does not say.
+// `{ read, value }`: `value` is true when the race starts no research projects, false when it does, null when the save does not say; `read` is whether it says.
 export const loadNoResearchProjects = async (database, { GameID, RaceID }) => {
   if (!database || !GameID || !RaceID) {
     return NO_RESEARCH_UNREAD
   }
 
-  const [columns] = await database.query('select name from pragma_table_info(\'FCT_Race\')')
-  const names = new Set(columns.map((column) => column.name))
+  const value = await loadGameOption(database, { GameID, RaceID }, NO_RESEARCH)
 
-  if (!['GameID', 'RaceID', 'NoResearchProjects'].every((name) => names.has(name))) {
-    return NO_RESEARCH_UNREAD
-  }
-
-  const [rows] = await database.query(`select FCT_Race.NoResearchProjects from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
-
-  return rows.length ? { read: true, value: flagOfStored(rows[0].NoResearchProjects) } : NO_RESEARCH_UNREAD
+  return value === null ? NO_RESEARCH_UNREAD : { read: true, value }
 }

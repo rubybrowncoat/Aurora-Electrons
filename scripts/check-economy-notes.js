@@ -1525,7 +1525,7 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
   check('the notebook has three panels with a heading each', () => {
     const text = pageSource()
-    const starts = [...text.matchAll(/<v-card class="panel[^"]*"/g)].map((match) => match.index)
+    const starts = [...text.matchAll(/<v-card\b[^>]*? class="panel[^"]*"/g)].map((match) => match.index)
 
     assert.equal(starts.length, 3)
     starts.forEach((start) => assert.match(text.slice(start, start + 800), /<div class="panel-head">\s*<span>/))

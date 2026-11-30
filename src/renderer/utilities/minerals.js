@@ -671,43 +671,54 @@ export const navalAdminRadius = ({ ShipID, HeadquartersLevel, Radius }) => {
   return (1 + Math.floor(Math.log2(HeadquartersLevel))) * (Radius || 1)
 }
 
-// The rank each admin command's commander needs, as an `FCT_Ranks.Priority` (1 is the
-// highest): one rank above the best captain in its directly attached fleets, above each
-// direct subordinate's required rank and commander, and at least its set minimum.
-// `admins`: { [NavalAdminCommandID]: { ParentCommandID, RankPriority, MinimumRankPriority } }
-// `captainRanks`: { [NavalAdminCommandID]: best captain's Priority }
-export const navalAdminRequiredRanks = (admins, captainRanks) => {
-  const children = {}
+// The rank each admin command's commander needs, as an `FCT_Ranks.Priority` of the race's naval ladder (a lower number is more senior), as the game prepares its naval commands. A command starts one rank above the most senior captain of its directly attached fleets, or one rank above the ladder's lowest rank when they have none; a set minimum more senior than that replaces it when the ladder holds a rank of that priority; then each parent is raised, until nothing changes, to one rank above the most senior of its children's required ranks and their commanders' ranks whenever that is not already junior to it. One rank above the top of the ladder is the top itself, so a loop of parents ends at the top.
+// `admins`: { [NavalAdminCommandID]: { NavalAdminCommandID, ParentCommandID, RankPriority (the commander's, null when vacant or not stored), MinimumRankPriority } }
+// `captainRanks`: { [NavalAdminCommandID]: the most senior captain's Priority }
+// `ladder`: the Priority of every naval rank of the race. Without one, nothing can be derived and every command's rank is null.
+export const navalAdminRequiredRanks = (admins, captainRanks, ladder) => {
+  const list = Object.values(admins)
+  const priorities = new Set(ladder)
   const required = {}
 
-  Object.values(admins).forEach((admin) => {
+  if (!priorities.size) {
+    list.forEach((admin) => {
+      required[admin.NavalAdminCommandID] = null
+    })
+
+    return required
+  }
+
+  const lowest = Math.max(...priorities)
+  const higher = (priority) => (priorities.has(priority - 1) ? priority - 1 : priority)
+  const children = {}
+
+  list.forEach((admin) => {
+    const captain = captainRanks[admin.NavalAdminCommandID]
+    const own = higher(Number.isFinite(captain) ? captain : lowest)
+
+    required[admin.NavalAdminCommandID] = own > admin.MinimumRankPriority && priorities.has(admin.MinimumRankPriority) ? admin.MinimumRankPriority : own
     ;(children[admin.ParentCommandID] = children[admin.ParentCommandID] || []).push(admin)
   })
 
-  const visit = (admin, path) => {
-    const id = admin.NavalAdminCommandID
+  for (let changed = true; changed;) {
+    changed = false
 
-    if (id in required) {
-      return required[id]
-    } else if (path.has(id)) {
-      return Infinity
-    }
+    list.forEach((admin) => {
+      const below = children[admin.NavalAdminCommandID]
 
-    path.add(id)
+      if (!below) {
+        return
+      }
 
-    const candidates = [admin.MinimumRankPriority > 0 ? admin.MinimumRankPriority : Infinity, (captainRanks[id] || Infinity) - 1]
+      const senior = Math.min(...below.map((child) => required[child.NavalAdminCommandID]), ...below.map((child) => child.RankPriority).filter(Number.isFinite))
+      const next = higher(senior)
 
-    ;(children[id] || []).forEach((child) => {
-      candidates.push(visit(child, path) - 1, (child.RankPriority || Infinity) - 1)
+      if (senior <= required[admin.NavalAdminCommandID] && next !== required[admin.NavalAdminCommandID]) {
+        required[admin.NavalAdminCommandID] = next
+        changed = true
+      }
     })
-
-    path.delete(id)
-    required[id] = Math.max(1, Math.min(...candidates))
-
-    return required[id]
   }
-
-  Object.values(admins).forEach((admin) => visit(admin, new Set()))
 
   return required
 }

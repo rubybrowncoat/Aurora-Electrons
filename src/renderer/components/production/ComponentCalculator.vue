@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel component-calculator" data-summary="Estimate the construction capacity share needed to build a ship class's manufactured components at a colony by a deadline." elevation="1">
+  <v-card is="page-section" section="production.component-calculator" class="panel component-calculator" data-summary="Estimate the construction capacity share needed to build a ship class's manufactured components at a colony by a deadline." elevation="1">
     <div class="panel-head">
       <span>Component calculator<provenance-mark rule="production.componentPlan" /></span>
       <span class="d-flex align-center">
@@ -72,6 +72,7 @@ import HelpTooltip from '../help/HelpTooltip.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import WipNotice from '../page/WipNotice.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { gameTime } from '../../utilities/aurora'
 import { planRun, requirements, stockWith } from '../../utilities/component-calc'
@@ -111,7 +112,7 @@ const wholeNumber = (text) => {
 
 export default {
   name: 'ComponentCalculator',
-  components: { HelpTooltip, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
+  components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
   mixins: [countFormat],
   props: {
     // What the page read: { classes, parts, stock, minerals } as `sourcesOf` shapes them.

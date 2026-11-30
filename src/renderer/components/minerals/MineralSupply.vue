@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel mineral-supply" data-summary="Trace the selected mineral from extraction sites to its destinations." elevation="1">
+  <v-card is="page-section" section="mineral-outlook.supply" class="panel mineral-supply" data-summary="Trace the selected mineral from extraction sites to its destinations." elevation="1">
     <div class="panel-head">
       <span>Extraction, export and delivered supply<provenance-mark rule="mineralSupply.supply" label /></span>
       <v-chip small>{{ mineralName }}</v-chip>
@@ -67,6 +67,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { ROUTE_STATES, noRouteReason } from '../../utilities/mineral-supply'
@@ -118,7 +119,7 @@ const figure = (row, column) => ({ [column]: numberOf(row[column]), [`${column}R
 
 export default {
   name: 'MineralSupply',
-  components: { ProvenanceMark, SectionGuide, StatTiles },
+  components: { PageSection, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     persistedView({

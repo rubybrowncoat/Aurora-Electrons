@@ -2,7 +2,7 @@
 //
 // A bundle is `{ format, version, exportedAt, source: { gameId, raceId, gameName, raceName }, categories }`. `categories` holds only the categories chosen, each as `{ app?: { <key>: value }, race?: { <key>: value } }`. An `app` key is stored as it is; a `race` key is stored under `campaign.<campaign id>.race.<RaceID>.` of the empire it was exported from (the campaign is the app's own record of a campaign, see `utilities/campaign.js`), and travels without that prefix, so an import joins it to the prefix of the empire it is imported into. The source ids and names are there to tell the person which empire the file came from; they never decide where a key goes, and the campaign id never leaves the installation.
 //
-// The allowlist is the settings the app itself writes as preferences: the persisted-view fields (`mixins/persisted-view.js`, which keeps the registry of what every page and component declares, with the `normalise` and `valid` it restores them with), the theme policy and the named colour preset, the typeface and text size, and the two settings of the Number format and Computer-run empires panel. Nothing outside it is exported, and a key outside it is rejected on import. Not supported, and so never exported or imported: see EXCLUDED.
+// The allowlist is the settings the app itself writes as preferences: the persisted-view fields (`mixins/persisted-view.js`, which keeps the registry of what every page and component declares, with the `normalise` and `valid` it restores them with), the theme policy and the named colour preset, the typeface and text size, the two settings of the Number format and Computer-run empires panel, and the section choices and custom pages (`utilities/sections.js`). Nothing outside it is exported, and a key outside it is rejected on import. Not supported, and so never exported or imported: see EXCLUDED.
 
 import { raceKeyPrefix } from './campaign'
 import { fileSlug } from './file-slug'
@@ -19,6 +19,7 @@ export const CATEGORIES = [
   { id: 'display', title: 'Number format and Computer-run empires', note: 'The thousands separator and whether Computer-run empires are listed. App-wide.' },
   { id: 'views', title: 'Remembered views', note: "Each page's options, filters, searches, views and each table's sort and rows per page: app-wide, or for the one empire where a value is about its own things." },
   { id: 'mapGroups', title: 'Galaxy Map pins and clusters', note: "The Galaxy Map's pinned systems and clusters of the empire. They name the systems of one campaign." },
+  { id: 'sections', title: 'Sections and custom pages', note: "Each page's shown, folded and ordered sections, and the custom pages with their custom categories. A page's choices are replaced by the file's; a custom page is added, or replaces the one it was exported from. App-wide." },
 ]
 
 // What is left out, and why. None of it can be selected: each is either kept elsewhere, kept per campaign row, or not stored by the app yet.
@@ -159,7 +160,8 @@ const checkDeclared = (declarations) => (value) => {
 //   accents (optional): `{ key, values }`, the settings key of how the section accents are drawn and the modes this version has; without it the setting is not part of the allowlist.
 //   font: `{ key, read }`, the settings key of the typeface and text size and `readFont` of utilities/appearance-font.js, which says whether a value names a typeface and a text size this version offers.
 //   separators: the thousands separators the Number format and Computer-run empires panel offers.
-export const buildSchema = ({ declarations, appearance, policy, accents = null, font, separators }) => {
+//   sections (optional): `{ choices: { key, read }, custom: { key, read, merge } }`, the settings keys of the section choices and of the custom pages, each with `read`, which gives the record as it is kept or null for a value that is not one (`choicesRecordOf` and `customRecordOf` of utilities/sections.js), and for the custom pages `merge(stored, imported)`, the record an import writes over the stored one (`mergeCustomPages`); without it neither is part of the allowlist.
+export const buildSchema = ({ declarations, appearance, policy, accents = null, font, separators, sections = null }) => {
   const fields = new Map()
   const add = (category, scope, key, check) => fields.set(`${category}:${scope}:${key}`, { category, scope, key, check })
 
@@ -179,6 +181,21 @@ export const buildSchema = ({ declarations, appearance, policy, accents = null, 
   })
   add('display', 'app', 'spyNPR', (value) => (typeof value === 'boolean' ? { ok: true, value } : { ok: false, reason: 'must be true or false' }))
   add('display', 'app', 'selectedSeparator', (value) => (separators.includes(value) ? { ok: true, value } : { ok: false, reason: `must be one of ${separators.join(', ')}` }))
+
+  if (sections) {
+    add('sections', 'app', sections.choices.key, (value) => {
+      const record = sections.choices.read(value)
+
+      return record ? { ok: true, value: record } : { ok: false, reason: 'is not a record of section choices this version reads' }
+    })
+    add('sections', 'app', sections.custom.key, (value) => {
+      const record = sections.custom.read(value)
+
+      return record ? { ok: true, value: record } : { ok: false, reason: 'is not a record of custom pages this version reads' }
+    })
+    // What an import writes, from the stored value and the file's.
+    fields.get(`sections:app:${sections.custom.key}`).merge = sections.custom.merge
+  }
 
   const byKey = new Map()
 
@@ -366,7 +383,7 @@ export const parseBundle = (text, schema) => {
           if (result.ok) {
             const older = field.legacy ? field.legacy(result.value) : null
 
-            entries.push({ category, scope, key, value: older ? older.value : result.value })
+            entries.push({ category, scope, key, value: older ? older.value : result.value, ...(field.merge ? { merge: field.merge } : {}) })
 
             if (older) {
               Object.entries(older.also).forEach(([otherKey, otherValue]) => implied.push({ category, scope, key: otherKey, value: otherValue }))
@@ -422,7 +439,7 @@ const assessIdentity = (source, target) => {
 }
 
 // The preview of an import of the parsed `entries` for the chosen `categories`, into the empire `target` ({ gameId, raceId, gameName, raceName }; ids null without one), over the stored settings `store`:
-// - `changes`: each key that would be written, `{ category, scope, key, fullKey, old, value }` (`old` undefined for none). The commit writes these and nothing else.
+// - `changes`: each key that would be written, `{ category, scope, key, fullKey, old, value }` (`old` undefined for none; `value` the file's value, or for a field with `merge` the stored value merged with it). The commit writes these and nothing else.
 // - `unchanged`: selected values the settings already hold.
 // - `excluded`: EXCLUDED, then the categories in the file that are not selected.
 // - `problems`: why nothing can be imported yet (race values without an empire, a stored value in the way).
@@ -434,7 +451,7 @@ export const planImport = ({ store, entries, source, target, categories }) => {
   const changes = []
   let unchanged = 0
 
-  selected.forEach(({ category, scope, key, value }) => {
+  selected.forEach(({ category, scope, key, value: given, merge }) => {
     if (scope === 'race' && !withEmpire) {
       return
     }
@@ -443,6 +460,7 @@ export const planImport = ({ store, entries, source, target, categories }) => {
     const parents = fullKey.split('.').slice(0, -1)
     const blocking = parents.map((_, index) => parents.slice(0, index + 1).join('.')).find((path) => getPath(store, path) !== undefined && !isObject(getPath(store, path)))
     const old = getPath(store, fullKey)
+    const value = merge ? merge(old, given) : given
 
     if (blocking) {
       problems.push(`${fullKey}: the settings hold something other than a group at "${blocking}"`)

@@ -1006,12 +1006,22 @@ const mountPageFixture = (cut) => {
 // The fixtures above read like a page: what readPage finds on them, and that it found all six.
 const pageFixture = async (page) => {
   await page.evaluate(mountPageFixture, CUT)
+  // The page beneath is hidden so that readPage reads the fixture's controls only, never a control of the page that the fixed holder happens to cover.
+  await page.evaluate(() => document.querySelector('.v-main').style.setProperty('visibility', 'hidden'))
   await page.waitForTimeout(300)
 
-  const result = await readPage(page, 'page fixture', 'roboto', 1)
-  const upper = await page.evaluate(() => getComputedStyle(document.getElementById('pf-vuetify')).textTransform)
+  let result
+  let upper
 
-  await page.evaluate(() => document.getElementById('ae-fixture').remove())
+  try {
+    result = await readPage(page, 'page fixture', 'roboto', 1)
+    upper = await page.evaluate(() => getComputedStyle(document.getElementById('pf-vuetify')).textTransform)
+  } finally {
+    await page.evaluate(() => {
+      document.querySelector('.v-main').style.removeProperty('visibility')
+      document.getElementById('ae-fixture').remove()
+    })
+  }
 
   if (upper !== 'uppercase') {
     result.found.push(['fixture', `the Vuetify button of the page fixture is drawn with text-transform ${upper}, not uppercase: it would not exercise a name in another case`])

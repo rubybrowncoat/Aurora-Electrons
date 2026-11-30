@@ -87,7 +87,7 @@
         <v-alert v-if="!destination" type="info" dense outlined class="mt-4 mb-0">Pick a destination to see what the fleets could move there.</v-alert>
         <v-alert v-for="problem in problems" :key="problem.key" type="warning" dense outlined class="mt-4 mb-0"><ui-prose :text="problem.runs" /></v-alert>
 
-        <v-card class="panel" data-summary="Compare the ship classes of each fleet by travel time and carrying capacity on the selected run." elevation="1">
+        <v-card is="page-section" section="information.fleets-on-run" class="panel" data-summary="Compare the ship classes of each fleet by travel time and carrying capacity on the selected run." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Fleets on this run<provenance-mark rule="transport.roundTrip" label /></span>
@@ -150,7 +150,7 @@
           <div v-if="payoutNote" v-guide-anchor="'information.classes.payout'" class="panel-body caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare fleet travel times on the selected run, with each fleet moving at its slowest ship's speed." data-fleet-panel elevation="1">
+        <v-card is="page-section" section="information.fleets-together" class="panel" data-summary="Compare fleet travel times on the selected run, with each fleet moving at its slowest ship's speed." data-fleet-panel elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Fleets sailing together<provenance-mark rule="transport.fleetTrip" label /></span>
@@ -209,6 +209,7 @@
                   <span>{{ STATUS[item.status].label }}</span><provenance-mark v-if="item.ledger" :result="item.ledger.results.ledger" />
                 </div>
                 <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary" data-fleet-note-text>{{ item.note }}</div>
+                <div v-if="item.status === 'range' && item.ledger" class="caption text--secondary" data-fleet-refuel-link>Fuel sites on the way in Route Finder<page-link class="ml-1" :to="refuelLink(item)" :name="`fuel sites for ${item.FleetName}`" /></div>
               </div>
             </template>
             <template #expanded-item="{ headers, item }">
@@ -265,23 +266,23 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} The fleet's own tankers are not counted.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
+        <v-card is="page-section" section="information.work-orders" class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Civilian work orders<provenance-mark rule="transport.shipments" label /></span>
-              <template v-if="CivilianShippingLinesActive">
+              <template v-if="CivilianShippingLinesActive !== false">
                 <v-chip small class="ml-3">Supply {{ amount(workTotals.supply) }}</v-chip>
                 <v-chip small class="ml-2">Demand {{ amount(workTotals.demand) }}</v-chip>
                 <v-chip small class="ml-2">En route {{ amount(workTotals.out) }}</v-chip>
               </template>
             </span>
-            <v-text-field v-if="CivilianShippingLinesActive" v-model="ordersSearch" v-guide-anchor="'information.orders.search'" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
+            <v-text-field v-if="CivilianShippingLinesActive !== false" v-model="ordersSearch" v-guide-anchor="'information.orders.search'" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="information.orders" />
-          <div v-if="!CivilianShippingLinesActive" class="panel-body">Civilian shipping lines are off in this game, so no colony requests installations and no shipping line ships carry them.</div>
+          <rule-notice v-if="CivilianShippingLinesActive === false" text="Civilian shipping lines are off in this game, so no colony requests installations and no shipping line ships carry them." panel data-lines-off-notice />
           <v-data-table v-else v-guide-anchor="'information.orders.table'" :headers="orderHeaders" :items="workVisible" item-key="key" group-by="InstallationName" :search="ordersSearch" :custom-filter="filterOrder" :sort-by.sync="ordersTable.sortBy" :sort-desc.sync="ordersTable.sortDesc" :mobile-breakpoint="0" disable-pagination hide-default-footer :no-data-text="workRows.length ? 'No work orders match the filters.' : 'No colony has asked for or offered an installation.'">
             <template #group="{ group, items, headers }">
               <tr :key="`${group}:head`" class="v-row-group__header" :data-order-group="group">
@@ -305,7 +306,7 @@
               </template>
             </template>
           </v-data-table>
-          <div v-if="CivilianShippingLinesActive && idleNote" class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose :text="idleNote" /></div>
+          <div v-if="CivilianShippingLinesActive !== false && idleNote" class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose :text="idleNote" /></div>
         </v-card>
       </template>
     </v-container>
@@ -326,7 +327,9 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
+import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import avoidRoutes from '../mixins/avoid-routes'
 import countFormat from '../mixins/count-format'
@@ -428,7 +431,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, UiProse },
+  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,
@@ -663,7 +666,7 @@ export default {
       }
 
       this.groups.forEach((group) => {
-        if (group.civilian ? !this.CivilianShippingLinesActive : chosen.size && !chosen.has(group.FleetID)) {
+        if (group.civilian ? this.CivilianShippingLinesActive === false : chosen.size && !chosen.has(group.FleetID)) {
           return
         }
 
@@ -789,7 +792,7 @@ export default {
     payoutNote() {
       const { destination, formulaVersion: version, shippingTaxState } = this
 
-      if (!destination || !this.CivilianShippingLinesActive) {
+      if (!destination || this.CivilianShippingLinesActive === false) {
         return null
       }
 
@@ -882,27 +885,31 @@ export default {
       return [
         {
           label: 'Freight a year',
+          hook: 'freight',
           value: working.length ? `${this.count(tonsYear)} t` : '—',
           result: yearOf(working, 'transport.freightPerYear', tonsYear, 't/yr'),
           note: working.length ? [cargo ? `${this.count(cargo)} t a trip in ${this.count(sum(working, 'ships'))} ships` : 'No fleet that can run has a cargo hold', idleNote].filter(Boolean).join('; ') : none,
         },
         {
           label: 'Colonists a year',
+          hook: 'colonists',
           value: working.length ? this.count(colonistsYear) : '—',
           result: yearOf(working, 'transport.freightPerYear', colonistsYear, 'colonists/yr'),
           note: !working.length ? none : colonists ? `${this.count(colonists)} a trip` : 'No fleet that can run has colony bays',
         },
         {
           label: 'Trips a year',
+          hook: 'trips',
           value: working.length ? this.count(trips, 1) : '—',
           result: yearOf(working, 'transport.tripsPerYear', trips, 'trips/yr'),
           note: !working.length ? none : shortest === longest ? `${first.jumps} ${first.jumps === 1 ? 'jump' : 'jumps'}, ${this.distance(first.km)} one way` : `${this.distanceRange(shortest, longest)} one way`,
         },
         {
           label: 'Civilian freight a year',
-          value: !this.CivilianShippingLinesActive ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
-          result: this.CivilianShippingLinesActive ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
-          note: !this.CivilianShippingLinesActive ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
+          hook: 'civilian-freight',
+          value: this.CivilianShippingLinesActive === false ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
+          result: this.CivilianShippingLinesActive !== false ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
+          note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
         },
       ]
     },
@@ -1148,6 +1155,11 @@ export default {
       this.$asyncComputed.fleetShips.update()
     },
 
+    // Route Finder with the fleet as its first stop, then the run's origin and destination and back, where the fuel sites on a leg that runs dry are listed to insert.
+    refuelLink(item) {
+      return linkTo.routes({ stops: [`fleet:${item.FleetID}`, this.origin.key, this.destination.key], cycle: true })
+    },
+
     retryFuelSites() {
       this.$asyncComputed.fuelSites.update()
     },
@@ -1333,7 +1345,7 @@ export default {
         ships,
         stops,
         limiting: limiting ? `Limiting ship: ${limiting.name}, ${limiting.dry ? `runs dry on the way to ${limiting.stop}, short by ${litres(limiting.shortfall)}` : `arrives at ${limiting.stop} with ${this.count(limiting.share * 100)}%`}` : '',
-        notes: [...conditional, 'The fleet\'s own tankers are not counted', ...ledger.assumptions.map(capitalised)],
+        notes: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`), ...ledger.assumptions.map(capitalised)],
       }
     },
 
@@ -1566,7 +1578,7 @@ export default {
     // What colonies supply and demand of each installation, while shipping lines run.
     requests: {
       get: tracked('requests', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || !this.CivilianShippingLinesActive) {
+        if (!this.database || !this.GameID || !this.RaceID || this.CivilianShippingLinesActive === false) {
           return []
         }
 
@@ -1577,7 +1589,7 @@ export default {
     // Installations in the holds of shipping line ships, by where they were loaded and where their fleet's unload order sends them (none when the order is not there).
     shipments: {
       get: tracked('shipments', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || !this.CivilianShippingLinesActive) {
+        if (!this.database || !this.GameID || !this.RaceID || this.CivilianShippingLinesActive === false) {
           return []
         }
 

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel archive" data-summary="Review how many events the archive has kept on this branch and which spans of game time it observed." elevation="1">
+  <v-card is="page-section" section="log.archive" class="panel archive" data-summary="Review how many events the archive has kept on this branch and which spans of game time it observed." elevation="1">
     <div class="panel-head">
       <div class="subtitle-2">Event archive</div>
       <div v-guide-anchor="'log.archive.source'" class="list-source">
@@ -67,6 +67,7 @@
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { eventEstimate, gapsOf, recordDepth, recordEvents } from '../../utilities/event-archive'
 import { bytesText } from '../../utilities/history'
@@ -85,7 +86,7 @@ const SHOWN = 20
 
 // The Event archive panel of the Game Log (utilities/event-archive.js): what the branch's archive holds for the race. `status` is 'ok' or 'unavailable' (with `reason`), `record` the race's record or null, `cap` the events kept at most, `source` which list the page shows ('save' or 'archive').
 export default {
-  components: { SectionGuide },
+  components: { PageSection, SectionGuide },
   mixins: [countFormat],
   props: {
     status: { type: String, required: true },

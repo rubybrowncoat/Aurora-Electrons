@@ -575,6 +575,16 @@ const pure = (ctx) => {
 
     return location.production === 200 && location.net === -100 && location.runway === 1 && totals.production === 200 && totals.potential === 200 && location.runwayResult?.assumptions.includes(gateWitness) ? true : short([location.production, location.net, location.runway, totals.production, location.runwayResult && location.runwayResult.assumptions])
   })
+  add('location: with overhauls off the game draws no upkeep, so the location that draws 300 a year otherwise draws none and its net is its whole 200 output', () => {
+    const MspPopulated = ctx.m.provenance.ofRule({ rule: 'logistics.mspPopulation', value: true })
+    const colony = { ...row(1, { MaintenanceFacilities: 1.5, MspPopulated }), SystemID: 1, Xcor: 0, Ycor: 0, MaintenanceStockpile: 100, Efficiency: 1, CapacityModifier: 1, MaintenanceCapacity: 1000 }
+    const ship = { ShipID: 1, ShipName: 'Ship', FleetID: 1, FleetName: 'Fleet', SystemID: 1, OrbitBodyID: 1, Xcor: 0, Ycor: 0, AssignedPopulationID: 0, Size: 1, Cost: 1200, Commercial: 0, SupplyShip: 0, MinimumSupplies: 0, CurrentMaintSupplies: 0, MaintenanceState: 0, MothershipID: 0, CarrierCommercialHangar: null, Modules: 0, Bays: 0 }
+    const at = (noOverhauls) => lg.maintenanceLocations({ colonies: [colony], ships: [ship], modifierOf: () => 1, maintenanceCapacity: 1000, economicModifier: 1, noOverhauls })[0]
+    const on = at(false)
+    const off = at(true)
+
+    return on.upkeep === 300 && on.noOverhauls === false && off.upkeep === 0 && off.net === 200 && off.runway === null && off.noOverhauls === true ? true : short([on.upkeep, off.upkeep, off.net, off.runway, off.noOverhauls])
+  })
   add('local: a colony with mines on a deposit has a finite stock-only output: the stock of its scarcest mineral over what an MSP takes, never the full production', () => {
     const c = row(1, { ...mined, Duranium: tonnes('Duranium', 0.25 * production(row(1))) })
     const out = lg.mspOutput(c, 1)
@@ -1443,6 +1453,7 @@ const saveStatements = async (ctx, save) => {
 /* eslint-disable no-template-curly-in-string */
 const MUTATIONS = [
   { name: 'NPR actual output uses local stock', file: L, find: 'const stockGaps = mspStockGaps(colony)', replace: 'const stockGaps = []', fails: ['npr'] },
+  { name: 'overhauls off still draws upkeep', file: L, find: 'const upkeepResult = noOverhauls === true ? ofRule(', replace: 'const upkeepResult = false ? ofRule(', fails: ['location'] },
   { name: 'NPR forecast uses local stock', file: U, find: '...(active.value === 0 ? [] : mspStockGaps(colony))', replace: '...[]', fails: ['npr'] },
   { name: 'the consumer discards the shared population decision', file: L, find: 'parts: { population: entry.hasPopulation, attribution }', replace: 'parts: { population: ofRule({ rule, value: true }), attribution }', fails: ['population-read'] },
   { name: 'the consumer treats an undecided census as empty', file: L, find: 'parts: { population: entry.hasPopulation, attribution }', replace: 'parts: { population: isAvailable(entry.hasPopulation) ? entry.hasPopulation : ofRule({ rule, value: false }), attribution }', fails: ['population-read'] },

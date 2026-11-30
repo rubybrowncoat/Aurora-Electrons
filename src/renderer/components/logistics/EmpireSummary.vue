@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel empire-summary" data-summary="Review each colony's maintenance capacity, supplies, fuel and services as the game's empire logistics list gives them." elevation="1">
+  <v-card is="page-section" section="logistics.empire-summary" class="panel empire-summary" data-summary="Review each colony's maintenance capacity, supplies, fuel and services as the game's empire logistics list gives them." elevation="1">
     <div class="panel-head">
       <span class="text-no-wrap">Empire summary<provenance-mark rule="logistics.empireSummary" label /></span>
       <v-select v-guide-anchor="'logistics.empire-summary.order'" :value="order" :items="orders" item-text="text" item-value="key" label="Order by" dense outlined hide-details class="summary-order" data-summary-order @change="$emit('order', $event)" />
@@ -44,6 +44,7 @@ import HelpMarker from '../help/HelpMarker.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import { FUEL_UNIT, SUMMARY_COLUMNS, SUMMARY_SERVICES, roundedFigure } from '../../utilities/empire-logistics'
 import { UNKNOWN_TEXT } from '../../utilities/math'
@@ -53,7 +54,7 @@ const FUEL_KEYS = ['fuel', 'fuelProduction']
 
 export default {
   name: 'EmpireSummary',
-  components: { HelpMarker, HelpTooltip, LoadState, ProvenanceMark, SectionGuide },
+  components: { HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
   props: {
     // The rows of `summaryRows` (utilities/empire-logistics.js), each with the page's `name` and `place`; null while the read is not in.

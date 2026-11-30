@@ -1332,10 +1332,13 @@ const pageSuite = async (variant, mods, into) => {
     return sameSet(narrowed, [4]) && sameSet(rosterIds(vm), [2])
   })
 
-  const structureTable = (vm) => nodesOf(tree(vm), (node) => node.tag === 'structure-tree' && Array.isArray(attr(node, 'items')) && attr(node, 'items').length > 0 && 'Path IDs' in attr(node, 'items')[0])[0] || null
-  const structureItems = (vm) => { const table = structureTable(vm); return table ? attr(table, 'items') : null }
+  // The structure tree and the entries it is given: the ground view's rows that group formations by place (`place`) are not entries, so they are left out, and the entries are read inside them.
+  const structureTable = (vm) => nodesOf(tree(vm), (node) => node.tag === 'structure-tree' && Array.isArray(attr(node, 'items')) && attr(node, 'items').some((item) => 'Path IDs' in item))[0] || null
+  const structureItems = (vm) => { const table = structureTable(vm); return table ? attr(table, 'items').filter((item) => !item.place) : null }
   const rowsOf = (model, view) => hierarchyRows(model, view)
   const sameRows = (items, expected) => items !== null && items.length === expected.length && items.every((item, index) => item['Path IDs'] === expected[index]['Path IDs'] && item.Vacancy === expected[index].Vacancy && item['Holder ID'] === expected[index]['Holder ID'] && item.Name === expected[index].Name && item.Tree === expected[index].Tree)
+  // The ground entries in the order of their path, since the place groups put the top-level formations in the order of their places.
+  const byPath = (list) => (list === null ? null : [...list].sort((a, b) => String(a['Path IDs']).localeCompare(String(b['Path IDs']))))
   const buttons = (vm) => nodesOf(tree(vm), (node) => node.tag === 'v-btn' && node.data && node.data.on && node.data.on.click)
   const clickAll = async (vm, { disabled = true } = {}) => downloadsOf(async () => buttons(vm).filter((node) => disabled || !attr(node, 'disabled')).forEach((node) => [].concat(node.data.on.click).forEach((handler) => handler({}))))
 
@@ -1377,7 +1380,7 @@ const pageSuite = async (variant, mods, into) => {
 
     const moved = drive(vm, toggle, 'ground')
 
-    return sameRows(structureItems(vm), rowsOf(ground, 'ground')) && moved.persisted.length === 1 && moved.other.length === 0 && fields[moved.persisted[0]].default === 'naval' && fields[moved.persisted[0]].valid('ground') === true && fields[moved.persisted[0]].valid('naval') === true && fields[moved.persisted[0]].valid('air') === false
+    return sameRows(byPath(structureItems(vm)), byPath(rowsOf(ground, 'ground'))) && moved.persisted.length === 1 && moved.other.length === 0 && fields[moved.persisted[0]].default === 'naval' && fields[moved.persisted[0]].valid('ground') === true && fields[moved.persisted[0]].valid('naval') === true && fields[moved.persisted[0]].valid('air') === false
   })
   await add('page-download', 'the two download buttons save the naval structure as a CSV and as a Markdown file, exactly the exports, the Markdown titled and named with the selected race\'s empire from the empire list', async () => {
     const vm = withPeople({ navalTree: naval, groundTree: ground })
@@ -1472,7 +1475,7 @@ const pageSuite = async (variant, mods, into) => {
     return vm.ready === true && sameSet(rosterIds(vm), everyone) && core.ready === false && rosterIds(core) === null && errorsShown(vm, 'no ground') === 1 && errorsShown(core, 'no commanders') >= 1
   })
   await add('page-summaries', 'the roster and structure retain their page panels', () => {
-    const panels = nodesOf(tree(withPeople({ navalTree: naval, groundTree: ground })), (node) => node.tag === 'v-card' && /(^|\s)panel(\s|$)/.test(node.data && node.data.staticClass ? node.data.staticClass : ''))
+    const panels = nodesOf(tree(withPeople({ navalTree: naval, groundTree: ground })), (node) => ['v-card', 'page-section'].includes(node.tag) && /(^|\s)panel(\s|$)/.test(node.data && node.data.staticClass ? node.data.staticClass : ''))
 
     return panels.length >= 4
   })

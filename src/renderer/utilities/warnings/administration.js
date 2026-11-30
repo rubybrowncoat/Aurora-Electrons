@@ -1,4 +1,6 @@
 import { linkTo } from '../deep-links'
+import { loadNavalHierarchy } from '../naval-hierarchy'
+import { FLEETS_NAMED, loadNavalReview } from '../naval-review'
 import { amount, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, lacking, rowsOf, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'administration', title: 'Administration', summary: 'Review colonies, naval administrations and sectors missing a required governor or commander.' }
@@ -68,6 +70,55 @@ export const checks = checksOf([
         },
         link: linkTo.commanders(),
       }))
+    },
+  },
+  {
+    key: 'junior-naval-administrations',
+    group: group.key,
+    severity: 'attention',
+    title: (count) => amount(count, 'naval administration') + ' with a junior commander',
+    rule: 'A naval administration\'s commander is junior to the rank the game requires, so the command passes no bonus.',
+    evidence: {
+      verification: 'confirmed',
+      structure: ['FCT_NavalAdminCommand', 'FCT_Commander.RankID', 'FCT_Ranks.Priority', 'FCT_NavalAdminCommand.MinimumRankPriority', 'FCT_Fleet.ParentCommandID'],
+      note: 'The rank a command requires is the one the naval command review on the Commanders page derives: one above the most senior captain of its own fleets (fleets under no command count at the root), or one above the lowest naval rank when it has none, raised to its stored minimum, and raised again until it is senior to every command under it and to their commanders, at most the top of the race\'s naval ladder. A command whose commander is of a lower rank is not effective under the strict rule and passes no bonus to the fleets whose chain reaches it; they are listed. A command whose holder rank or requirement the save cannot settle is listed apart, as not evaluated.',
+    },
+    columns: [
+      { key: 'administration', text: 'Administration' },
+      { key: 'holder', text: 'Commander' },
+      { key: 'required', text: 'Required rank' },
+      { key: 'reason', text: 'Because' },
+      { key: 'fleets', text: 'Fleets losing the chain' },
+    ],
+    async read(ctx) {
+      const { GameID, RaceID } = ctx
+      const model = await loadNavalHierarchy(ctx.database, { GameID, RaceID })
+      const review = await loadNavalReview(ctx.database, { GameID, RaceID }, model)
+      const fleetNames = new Map(review.fleets.map((fleet) => [fleet.id, fleet.name]))
+      const fleetsCell = (ids) => (ids.length ? `${ctx.count(ids.length)}: ${ids.slice(0, FLEETS_NAMED).map((id) => fleetNames.get(id)).join(', ')}${ids.length > FLEETS_NAMED ? ` and ${ctx.count(ids.length - FLEETS_NAMED)} more` : ''}` : ctx.count(0))
+      const link = (command) => (command.holder.id === null || command.holder.id === undefined ? linkTo.commanders() : linkTo.commanders({ commander: command.holder.id }))
+      const holderText = (command) => `${command.holder.name || `commander ${command.holder.id}`} (${review.rankName(command.holder.priority)})`
+      const junior = review.findings.filter((finding) => finding.kind === 'junior').map((finding) => {
+        const command = review.commands.get(finding.commandId)
+
+        return {
+          id: `admin:${command.id}`,
+          cells: { administration: command.name, holder: holderText(command), required: review.rankName(command.required.priority), reason: command.required.reason.text, fleets: fleetsCell(finding.data.lostFleets) },
+          link: link(command),
+        }
+      })
+      const unsettled = review.notEvaluated.filter((item) => item.subject === 'command' && review.commands.get(item.id).standing === 'unknown').map((item) => {
+        const command = review.commands.get(item.id)
+
+        return {
+          id: `admin:${command.id}`,
+          cells: { administration: command.name, holder: command.holder.missing ? unknownCell(ctx, [command.holder.missing]) : holderText(command), required: unknownCell(ctx, [item.missing]), reason: '', fleets: '' },
+          link: link(command),
+          unevaluated: ctx.unknown([item.missing]),
+        }
+      })
+
+      return [...junior, ...unsettled.filter((row, at) => unsettled.findIndex((other) => other.id === row.id) === at)]
     },
   },
   {

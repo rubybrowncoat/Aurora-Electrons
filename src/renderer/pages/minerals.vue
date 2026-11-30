@@ -65,7 +65,7 @@
 
         <v-row>
           <v-col cols="12" xl="7">
-            <v-card class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
+            <v-card is="page-section" section="minerals.by-mineral" class="panel" data-summary="Compare minerals by deposits, mining, stock and colony shortages." elevation="1">
               <div class="panel-head">
                 <span>By mineral<provenance-mark rule="minerals.colonyStock" /></span>
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
@@ -129,7 +129,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="5">
-            <v-card class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
+            <v-card is="page-section" section="minerals.deposits-by-system" class="panel" data-summary="Explore the known-system map, with systems sized by their deposits of the selected mineral." elevation="1">
               <div class="panel-head">
                 <span>Deposits by system</span>
                 <span class="legend">
@@ -147,7 +147,7 @@
           </v-col>
         </v-row>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
+        <v-card is="page-section" section="minerals.bodies" class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
             <span>{{ depositTitle }}<provenance-mark rule="minerals.potential" /></span>
             <span v-guide-anchor="'minerals.deposits.filters'" class="head-tools">
@@ -291,7 +291,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-candidates" class="panel" data-summary="Compare surveyed bodies that could host civilian mining complexes by deposit reserves and accessibility." elevation="1">
           <div class="panel-head">
             <span>Civilian mining candidates<provenance-mark rule="minerals.cmcCandidate" /></span>
             <span class="head-tools body-2">
@@ -386,7 +386,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each system's civilian mining potential and the income and expenditure of its complexes." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-by-system" class="panel" data-summary="Compare each system's civilian mining potential and the income and expenditure of its complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining by system<provenance-mark rule="cmcSummary.system" /></span>
             <span class="head-tools body-2">
@@ -394,7 +394,8 @@
             </span>
           </div>
           <section-guide topic="minerals.cmc-systems" />
-          <div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
+          <rule-notice v-if="raceRules.AllowCMC === false" text="Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates." panel data-cmc-off />
+          <rule-notice v-else-if="race && raceRules.AllowCMC === null" unknown text="Whether civilian mining complexes are switched on for the game is not stored in the save, so the figures below show the potential the race's bodies hold and no body is ranked as a candidate." panel data-cmc-unknown />
           <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
@@ -423,7 +424,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
+        <v-card is="page-section" section="minerals.colonies" class="panel" data-summary="Compare each colony's mineral stocks, reserves and requirements." elevation="1">
           <div class="panel-head">
             <span>{{ focus ? `${focus.name} in the colonies` : 'Minerals in the colonies' }}<provenance-mark rule="minerals.colonyStock" /></span>
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
@@ -489,7 +490,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
+        <v-card is="page-section" section="minerals.civilian-policy" class="panel" data-summary="Review purchase or tax policy at each colony with producing civilian mining complexes." elevation="1">
           <div class="panel-head">
             <span>Civilian mining policy<provenance-mark rule="cmcPolicy.choice" /></span>
             <span class="head-tools body-2">
@@ -581,7 +582,9 @@ import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
@@ -596,7 +599,8 @@ import { parseLabelRefs } from '../utilities/label-ref'
 import { CMC_PURCHASE_COST, CMC_TAX_INCOME, NO_CMC_POLICY, POLICY_STATES, TARGET_STATES, cmcPolicyRows, loadCmcPolicy } from '../utilities/cmc-policy'
 import { cmcSummary } from '../utilities/cmc-summary'
 import { cmcBodyInReach } from '../utilities/colonization'
-import { SUPPLY_BASE_MILLIONS, cmcAllowedOf, loadCmcBlocks, loadCmcReach, loadRoutes } from '../utilities/colonization-data'
+import { SUPPLY_BASE_MILLIONS, loadCmcBlocks, loadCmcReach, loadRoutes } from '../utilities/colonization-data'
+import { CIVILIAN_MINING, loadGameOption } from '../utilities/game-options'
 import { linkTo, queryBodies, queryId, queryIds } from '../utilities/deep-links'
 import { PRESSING, STOCK_COLUMNS, STOCK_STATES, colonyMineralResults, loadPacketsInFlight, loadQueueNeeds, stockExporting, worstState } from '../utilities/colony-minerals'
 import { KM_PER_AU, buildDistanceMap, jumpLinks, searchRoutes } from '../utilities/jump-graph'
@@ -667,7 +671,7 @@ const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.Populat
 
 export default {
   name: 'MineralsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
   mixins: [
     capabilityGates,
     countFormat,
@@ -695,6 +699,8 @@ export default {
   ],
   data() {
     return {
+      // A link followed before the campaign settled, still to be applied over the race's restored settings.
+      linkPending: false,
       // Systems the map or a click on this page's map picked, or bodies the Colonization Planner sent.
       selectedSystemIds: [],
       selectedBodies: [],
@@ -749,7 +755,7 @@ export default {
     },
 
     raceRules() {
-      return this.race || { MineProduction: null, MaximumOrbitalMiningDiameter: null, AllowCMC: false }
+      return this.race || { MineProduction: null, MaximumOrbitalMiningDiameter: null, AllowCMC: null }
     },
 
     // The race's orbital mining reach and mine output as the options and the foot of the deposits read them, or what the save lacks.
@@ -872,7 +878,18 @@ export default {
       return null
     },
 
+    // Whether the recorder has ended its pass on the open copy of the save: a campaign it has not settled by then, it does not settle, and a link held for it is released.
+    recorderEnded() {
+      const { ended } = this.$store.state.history
+
+      return Boolean(ended) && ended.generation === this.$store.state.freshness.generation
+    },
+
     linkQuery() {
+      if (this.linkPending) {
+        return null
+      }
+
       const { selectedBodies, selectedSystemIds } = this
 
       return linkTo.minerals({ mineral: this.focusId || null, systems: selectedBodies.length ? null : selectedSystemIds, bodies: selectedBodies }).query
@@ -1107,23 +1124,27 @@ export default {
       return [
         {
           label: `${this.focus ? this.focus.name : 'Minerals'} in the ground`,
+          hook: 'in-ground',
           value: compact(sum(rows, 'amount')),
           title: `${this.count(sum(rows, 'amount'))} t`,
           note: `${this.counted(sum(rows, 'deposits'), 'deposit', 'deposits')} on ${this.counted(bodyIds.size, 'body', 'bodies')} in ${this.counted(systemIds.size, 'system', 'systems')}${unreadable ? ` · ${this.counted(unreadable, 'deposit', 'deposits')} left out for want of an amount or accessibility` : ''}`,
         },
         {
           label: 'Best untapped site',
+          hook: 'best-site',
           value: site ? site.name : '—',
           titleProse: bestResult ? describeResultRuns(bestResult) : undefined,
           note: site ? bestNote : bestMissing,
         },
         {
           label: 'Deposits mined',
+          hook: 'deposits-mined',
           value: this.count(worked),
           note: worked ? minedNote : 'No colony or orbital miner mines here',
         },
         {
           label: 'Free to move',
+          hook: 'free-to-move',
           value: isAvailable(free) ? compact(free.value) : '—',
           titleProse: isAvailable(free) ? [{ text: `${this.count(free.value)} t above the colonies' reserves` }] : describeResultRuns(free),
           note: `${this.counted(below, 'colony', 'colonies')} below reserve · ${this.count(short)} short for their queue${unknownStates ? ` · ${this.counted(unknownStates, 'colony', 'colonies')} unknown` : ''}${isAvailable(free) ? '' : ' · a stock or reserve is not recorded'}`,
@@ -1422,7 +1443,7 @@ export default {
     },
 
     candidateEmptyText() {
-      return this.raceRules.AllowCMC ? 'No surveyed body in reach, without a complex, holds more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better.' : 'Civilian mining complexes are switched off for the game.'
+      return this.raceRules.AllowCMC ? 'No surveyed body in reach, without a complex, holds more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better.' : this.raceRules.AllowCMC === false ? 'Civilian mining complexes are switched off for the game.' : 'Whether civilian mining complexes are switched on for the game is not stored in the save.'
     },
 
     policyRows() {
@@ -1555,6 +1576,19 @@ export default {
         this.clearSelection()
       }
     },
+
+    // A link followed before the campaign settled holds the route as it is; the race's settings are restored when the campaign settles, and the link is applied over them.
+    persistedViewPrefix(prefix, previous) {
+      if (prefix && !previous && this.linkPending) {
+        this.applyLink(this.linkedQuery())
+      }
+    },
+
+    recorderEnded(ended) {
+      if (ended) {
+        this.linkPending = false
+      }
+    },
   },
   methods: {
     cmcCandidateProse(mineral) {
@@ -1569,6 +1603,7 @@ export default {
       const mineral = queryId(query.mineral)
       const bodies = queryBodies(query.bodies)
 
+      this.linkPending = !this.$store.getters.racePrefix && !this.recorderEnded && Object.keys(query).length > 0
       this.setUnsaved('focusId', MINERALS.some((item) => item.id === mineral) ? mineral : 0)
       this.selectedBodies = bodies
       this.selectedSystemIds = bodies.length ? [] : queryIds(query.systems)
@@ -1868,9 +1903,9 @@ export default {
           return null
         }
 
-        const [[race]] = await this.database.query(`select FCT_Race.MineProduction, FCT_Race.MaximumOrbitalMiningDiameter, (select max(DIM_PlanetaryInstallation.MiningProductionValue) from DIM_PlanetaryInstallation where DIM_PlanetaryInstallation.CivilianInstallation = 1) as ComplexMining, FCT_Game.AllowCMC from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${this.GameID} and FCT_Race.RaceID = ${this.RaceID}`)
+        const [[[race]], AllowCMC] = await Promise.all([this.database.query(`select FCT_Race.MineProduction, FCT_Race.MaximumOrbitalMiningDiameter, (select max(DIM_PlanetaryInstallation.MiningProductionValue) from DIM_PlanetaryInstallation where DIM_PlanetaryInstallation.CivilianInstallation = 1) as ComplexMining from FCT_Race where FCT_Race.GameID = ${this.GameID} and FCT_Race.RaceID = ${this.RaceID}`), loadGameOption(this.database, { GameID: this.GameID }, CIVILIAN_MINING)])
 
-        return race ? { MineProduction: race.MineProduction, MaximumOrbitalMiningDiameter: race.MaximumOrbitalMiningDiameter, ComplexMining: race.ComplexMining, AllowCMC: cmcAllowedOf(race) } : null
+        return race ? { MineProduction: race.MineProduction, MaximumOrbitalMiningDiameter: race.MaximumOrbitalMiningDiameter, ComplexMining: race.ComplexMining, AllowCMC } : null
       }),
       default: null,
     },

@@ -7,9 +7,11 @@ export default (labels) => {
   const keys = Object.keys(labels)
 
   return {
+    // A page a custom page hosts (pages/custom.vue) records its reads under its own route, never the custom page's.
+    inject: { sectionHost: { default: null } },
     data() {
       return {
-        inputsPage: this.$route ? this.$route.path : null,
+        inputsPage: this.sectionHost ? this.sectionHost.route : this.$route ? this.$route.path : null,
         loadErrors: {},
       }
     },
@@ -40,8 +42,14 @@ export default (labels) => {
         return this.failedInputs.filter((key) => this.inputReads[key] && this.inputReads[key].readAt !== null)
       },
     },
+    created() {
+      if (this.sectionHost) this.sectionHost.retain()
+    },
+    // A page hosted by a custom page closes its route's inputs only when it is the last reader of that route there: another mount of the same page (other pins) still shows them.
     beforeDestroy() {
-      this.$store.commit('freshness/pageClosed', { page: this.inputsPage })
+      if (!this.sectionHost || this.sectionHost.release()) {
+        this.$store.commit('freshness/pageClosed', { page: this.inputsPage })
+      }
     },
     methods: {
       retryFailedInputs() {

@@ -6,7 +6,7 @@
       <template v-if="ready">
         <stat-tiles :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Explore known systems shaded by their remaining survey work." elevation="1">
+        <v-card is="page-section" section="survey-progress.map" class="panel" data-summary="Explore known systems shaded by their remaining survey work." elevation="1">
           <div class="panel-head">
             <span>Survey map</span>
             <span v-guide-anchor="'survey-progress.map.legend'" class="legend">
@@ -20,7 +20,7 @@
           </div>
         </v-card>
 
-        <v-card ref="systemsPanel" class="panel" data-summary="Compare gravitational and geological survey progress by system, with points left and time needed by the ships there." elevation="1">
+        <v-card is="page-section" ref="systemsPanel" section="survey-progress.systems" class="panel" data-summary="Compare gravitational and geological survey progress by system, with points left and time needed by the ships there." elevation="1">
           <div class="panel-head">
             <span>Systems<provenance-mark rule="survey.bodyPoints" /></span>
             <span v-guide-anchor="'survey-progress.systems.controls'" class="d-flex align-center">
@@ -79,7 +79,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare survey fleets by location, current activity and survey rate." elevation="1">
+        <v-card is="page-section" section="survey-progress.fleets" class="panel" data-summary="Compare survey fleets by location, current activity and survey rate." elevation="1">
           <div class="panel-head">
             <span>Survey fleets</span>
             <span class="d-flex align-center">
@@ -115,7 +115,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card v-if="groundRows.length" class="panel" data-summary="Compare bodies with ground-survey mineral potential, their survey progress and time left." elevation="1">
+        <v-card is="page-section" v-if="groundRows.length" section="survey-progress.ground-surveys" class="panel" data-summary="Compare bodies with ground-survey mineral potential, their survey progress and time left." elevation="1">
           <div class="panel-head">
             <span>Ground surveys</span>
             <v-chip small>{{ groundRows.length }} {{ groundRows.length === 1 ? 'body' : 'bodies' }} with potential</v-chip>
@@ -144,7 +144,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card v-if="deployment" class="panel" data-deploy="panel" data-summary="Review geological survey and xenoarchaeology formations, their activity and known deployment targets." elevation="1">
+        <v-card is="page-section" v-if="deployment" section="survey-progress.deployments" class="panel" data-deploy="panel" data-summary="Review geological survey and xenoarchaeology formations, their activity and known deployment targets." elevation="1">
           <div class="panel-head">
             <span>Specialist deployments</span>
             <v-chip small>{{ count(deployTotals.formations) }} {{ deployTotals.formations === 1 ? 'formation' : 'formations' }}</v-chip>
@@ -209,7 +209,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ count(deployTotals.others) }} {{ deployTotals.others === 1 ? 'formation of the race is' : 'formations of the race are' }} no geological or xenoarchaeology specialist, or {{ deployTotals.others === 1 ? 'has' : 'have' }} a rating the save leaves unknown.</div>
         </v-card>
 
-        <v-card v-if="deployment" class="panel" data-targets="panel" data-summary="Find known bodies with work for geological survey or xenoarchaeology formations." elevation="1">
+        <v-card is="page-section" v-if="deployment" section="survey-progress.targets" class="panel" data-targets="panel" data-summary="Find known bodies with work for geological survey or xenoarchaeology formations." elevation="1">
           <div class="panel-head">
             <span>Survey targets</span>
             <span class="d-flex align-center">
@@ -230,7 +230,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ ruinSummary }}</div>
         </v-card>
 
-        <v-card v-if="forecast" class="panel" data-forecast="panel" data-summary="Estimate the odds of identifying each known ruin and activating each ancient construct on a colony body, and the installations a year a dig recovers." elevation="1">
+        <v-card is="page-section" v-if="forecast" section="survey-progress.ruins" class="panel" data-forecast="panel" data-summary="Estimate the odds of identifying each known ruin and activating each ancient construct on a colony body, and the installations a year a dig recovers." elevation="1">
           <div class="panel-head">
             <span>Ruins and ancient constructs</span>
             <v-chip small>{{ count(forecast.length) }} {{ forecast.length === 1 ? 'site' : 'sites' }}</v-chip>
@@ -261,7 +261,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Every figure is an estimate at the formations, morale and commanders the save holds now. The game keeps no progress between its rolls, so a mean wait is no deadline.</div>
         </v-card>
 
-        <v-card v-if="xenoColonies" class="panel" data-xeno="panel" data-summary="Review the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from ancient constructs." elevation="1">
+        <v-card is="page-section" v-if="xenoColonies" section="survey-progress.xenoarchaeology" class="panel" data-xeno="panel" data-summary="Review the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from ancient constructs." elevation="1">
           <div class="panel-head">
             <span>Xenoarchaeology research</span>
             <v-chip v-if="xenoRows" small>{{ count(xenoRows.length) }} {{ xenoRows.length === 1 ? 'colony' : 'colonies' }}</v-chip>
@@ -305,7 +305,7 @@
           </v-data-table>
         </v-card>
 
-        <v-card v-if="formations" ref="formationsPanel" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
+        <v-card is="page-section" v-if="formations" ref="formationsPanel" section="survey-progress.formations" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
           <div class="panel-head">
             <span>Ground formations</span>
             <span v-if="formationModel" class="d-flex align-center">
@@ -433,6 +433,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
@@ -501,7 +502,7 @@ const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['I
 
 export default {
   name: 'SurveyProgressPage',
-  components: { LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     capabilityGates,
     countFormat,
@@ -1010,6 +1011,7 @@ export default {
       return [
         {
           label: 'Systems fully surveyed',
+          hook: 'systems-surveyed',
           value: `${done} of ${systems.length}`,
           note: systems.length - done ? `${systems.length - done} with work left` : 'Every known system is done',
           icon: systems.length - done ? null : 'mdi-check-circle',
@@ -1017,16 +1019,19 @@ export default {
         },
         {
           label: 'Gravitational survey left',
+          hook: 'grav-left',
           value: locations ? `${this.count(locations)} locations` : 'None',
           note: locations ? `${this.count(grav.reduce((sum, system) => sum + system.gravPoints, 0))} points in ${grav.length} ${grav.length === 1 ? 'system' : 'systems'}` : 'Every jump point in known systems found',
         },
         {
           label: 'Geological survey left',
+          hook: 'geo-left',
           value: bodies ? `${this.count(bodies)} bodies` : 'None',
           note: bodies ? `${this.count(geo.reduce((sum, system) => sum + system.geoPoints, 0))} points in ${geo.length} ${geo.length === 1 ? 'system' : 'systems'}` : 'Every body has been surveyed',
         },
         {
           label: 'Survey capacity',
+          hook: 'capacity',
           value: `${this.fleetRows.length} ${this.fleetRows.length === 1 ? 'fleet' : 'fleets'}`,
           note: `${geoRate === null ? 'Unknown' : this.count(geoRate)} geological and ${gravRate === null ? 'unknown' : this.count(gravRate)} gravitational points a day${idle ? `; ${idle} idle` : ''}`,
           icon: idle ? 'mdi-sleep' : null,
@@ -1126,11 +1131,12 @@ export default {
     revealFormations() {
       if (this.formationsPending && this.formationAll.length && this.ready) {
         this.$nextTick(() => {
-          const panel = this.$refs.formationsPanel
+          // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+          const element = this.$refs.formationsPanel ? this.$refs.formationsPanel.element() : null
 
-          if (this.formationsPending && panel && panel.$el) {
+          if (this.formationsPending && element) {
             this.formationsPending = false
-            this.$vuetify.goTo(panel.$el)
+            this.$vuetify.goTo(element)
           }
         })
       }
@@ -1350,10 +1356,10 @@ export default {
 
       if (this.revealSystem(systemId)) {
         this.$nextTick(() => {
-          const panel = this.$refs.systemsPanel
+          const element = this.$refs.systemsPanel ? this.$refs.systemsPanel.element() : null
 
-          if (panel && panel.$el) {
-            panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }
         })
       }

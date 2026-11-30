@@ -319,7 +319,7 @@ const PURE_FAULTS = [
   { name: 'a supply ship serves a ship whatever the bays', file: POOLS_FILE, module: 'maintenance-pools', change: swap('if (bayless(ship) && bayless(donor.ship)) {', 'if (false) {'), fails: ['draw'] },
   { name: 'a supply ship serves a ship only when both have a bay', file: POOLS_FILE, module: 'maintenance-pools', change: swap('if (bayless(ship) && bayless(donor.ship)) {', 'if (bayless(ship) || bayless(donor.ship)) {'), fails: ['draw'] },
   { name: 'a ship never draws its own stock', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const source = owner.own', 'const source = { stock: 0, used: 0, start: 0, depletedDay: null }'), fails: ['draw'] },
-  { name: 'a ship in overhaul asks a quarter of its cost', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const dailyNeed = (ship) => (ship.MaintenanceState === OVERHAUL_STATE ? ship.Cost : ship.Cost * ORDINARY_SHARE) / DAYS_PER_YEAR', 'const dailyNeed = (ship) => (ship.Cost * ORDINARY_SHARE) / DAYS_PER_YEAR'), fails: ['draw'] },
+  { name: 'a ship in overhaul asks a quarter of its cost', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const dailyNeed = (cost, state) => (state === OVERHAUL_STATE ? cost : cost * ORDINARY_SHARE) / DAYS_PER_YEAR', 'const dailyNeed = (cost, state) => (cost * ORDINARY_SHARE) / DAYS_PER_YEAR'), fails: ['draw'] },
   { name: 'the coverage is left out of the request', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const request = full * coverage', 'const request = full'), fails: ['draw'] },
   { name: 'ships are served in the order of their ids', file: POOLS_FILE, module: 'maintenance-pools', change: swap('return last(a.MaintPriority) - last(b.MaintPriority) ||', 'return'), fails: ['draw'] },
   { name: 'the oldest clock is served last', file: POOLS_FILE, module: 'maintenance-pools', change: swap('last(a.LastOverhaul) - last(b.LastOverhaul)', 'last(b.LastOverhaul) - last(a.LastOverhaul)'), fails: ['draw'] },
@@ -423,6 +423,8 @@ const plan = async (raw) => {
   const ordinary = ['Size = 2', 'Cost = 4000', 'SupplyShip = 0', 'MinimumSupplies = 0', 'MaintModules = 0', 'MaintPriority = 5']
   const statements = [
     `update FCT_Race set EconomicProdModifier = 1 where RaceID = ${IDS.RaceID}`,
+    // The fixture's game has overhauls switched off, under which the game draws no upkeep at all: the draws worked out here are those of a game that runs the maintenance pass.
+    `update FCT_Game set NoOverhauls = 0 where GameID = ${IDS.GameID}`,
     ...cloneClass(bonk, classes.W, 'Planted ordinary', [...ordinary, 'Commercial = 0', 'CommercialHangar = 1'], true),
     ...cloneClass(bonk, classes.K, 'Planted carrier', [...ordinary, 'Commercial = 0', 'CommercialHangar = 0'], true),
     ...cloneClass(bonk, classes.C, 'Planted commercial', [...ordinary, 'Commercial = 1', 'CommercialHangar = 1'], true),

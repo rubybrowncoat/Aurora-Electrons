@@ -8,7 +8,7 @@ const VERSIONS = ['3.3.x']
 const PRESENCE_PER_SIZE = 2.5
 export const PRESENCE_FLOOR = 1000
 
-const STRUCTURE = ['FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.SystemID', 'FCT_MissileSalvo.MissileNum', 'FCT_MissileType.Speed', 'FCT_MissileType.Size', 'FCT_RaceSysSurvey.ControlRaceID', 'FCT_AlienRace.ContactStatus']
+const STRUCTURE = ['FCT_MissileSalvo.RaceID', 'FCT_MissileSalvo.SystemID', 'FCT_Missile.SalvoID', 'FCT_MissileType.Speed', 'FCT_MissileType.Size', 'FCT_RaceSysSurvey.ControlRaceID', 'FCT_AlienRace.ContactStatus']
 
 registerRule({
   id: 'buoyRisk.relations',
@@ -32,7 +32,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 // The race's own stationary salvos of a speed-0 missile type, the systems it knows another race controls under its own name for that race, and its own recorded stance toward each race, read once: { salvos, systems, records }. Rows stay as the save has them. Nothing of the controlling race's own view is read.
 export const loadBuoyRisk = async (database, { GameID, RaceID }) => {
   const [[salvos], [systems], [records]] = await Promise.all([
-    database.query(`select FCT_MissileSalvo.MissileSalvoID, FCT_MissileSalvo.SystemID, FCT_MissileSalvo.MissileNum, FCT_MissileType.Name as TypeName, FCT_MissileType.Size as TypeSize
+    database.query(`select FCT_MissileSalvo.MissileSalvoID, FCT_MissileSalvo.SystemID, (select count(*) from FCT_Missile where FCT_Missile.SalvoID = FCT_MissileSalvo.MissileSalvoID and FCT_Missile.GameID = FCT_MissileSalvo.GameID) as MissileCount, FCT_MissileType.Name as TypeName, FCT_MissileType.Size as TypeSize
 from FCT_MissileSalvo
 left join FCT_MissileType on FCT_MissileType.MissileID = FCT_MissileSalvo.MissileID and FCT_MissileType.GameID = FCT_MissileSalvo.GameID
 where FCT_MissileSalvo.GameID = ${GameID} and FCT_MissileSalvo.RaceID = ${RaceID} and FCT_MissileType.Speed = 0`),
@@ -48,15 +48,14 @@ where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID}`
   return Object.freeze({ salvos: Object.freeze(salvos), systems: Object.freeze(systems), records: Object.freeze(records) })
 }
 
-// The part of a system's presence the race's salvos make: { value, atLeast }. A salvo whose missile count is not saved adds an unknown share, so the figure is then a least one; the floor holds either way.
+// The part of a system's presence the race's salvos make. The game saves one missile row for each missile of a salvo, so a salvo's missiles are those rows; the total is raised to the floor.
 const presenceOf = (salvos) => {
-  const counted = salvos.filter((salvo) => isNumber(salvo.TypeSize) && isNumber(salvo.MissileNum))
-  const sum = counted.reduce((total, salvo) => total + salvo.TypeSize * salvo.MissileNum * PRESENCE_PER_SIZE, 0)
+  const sum = salvos.reduce((total, salvo) => total + salvo.TypeSize * salvo.MissileCount * PRESENCE_PER_SIZE, 0)
 
-  return { value: Math.max(sum, PRESENCE_FLOOR), atLeast: counted.length < salvos.length }
+  return { value: Math.max(sum, PRESENCE_FLOOR) }
 }
 
-// One row for each buoy of the race in a system another race controls: { MissileSalvoID, name, SystemID, systemName, controlRaceID, controlName, stance, presence, result }, in system then salvo order. `stance` is the race's own recorded status toward the controlling race, or null when it has no record. Whether that race acts against the buoy turns on its own view, which the race does not know, so no verdict is given; `presence` is the race's salvos' share of the territorial presence in the system, the same on every row of it.
+// One row for each buoy of the race in a system another race controls: { MissileSalvoID, name, SystemID, systemName, controlRaceID, controlName, stance, presence, result }, in system then salvo order. `stance` is the race's own recorded status toward the controlling race, or null when it has no record. Whether that race acts against the buoy turns on its own view, which the race does not know, so no verdict is given; `presence` ({ value }) is the race's salvos' share of the territorial presence in the system, the same on every row of it.
 export const buoyRiskRows = (facts) => {
   if (!facts) {
     return []

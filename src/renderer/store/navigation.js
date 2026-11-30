@@ -21,10 +21,16 @@ export const state = () => {
 
 const basePath = (path) => path.split('?')[0]
 
+// The custom page a path opens: its route's `page` query is its id (pages/custom.vue).
+const customIdOf = (path) => (basePath(path) === '/custom' ? new URLSearchParams(path.split('?')[1] || '').get('page') : null)
+
+// What one stop of the trail is: a page, and for a custom page the id as well, as two custom pages are two stops.
+const stopOf = (path) => (basePath(path) === '/custom' ? `/custom?page=${customIdOf(path) || ''}` : basePath(path))
+
 const step = (state, index, getters) => {
   const { path } = state.entries[index]
 
-  return { index, path, label: state.labels[path] || null, disabled: !getters.reachable(path) }
+  return { index, path, label: getters.labelOf(path), disabled: !getters.reachable(path) }
 }
 
 const walk = (state, direction, getters) => {
@@ -42,6 +48,15 @@ export const getters = {
   reachable (_state, _getters, _rootState, rootGetters) {
     return (path) => Boolean(rootGetters.RaceID) || !needsRace(path)
   },
+  // What a path shows, for the history menus and trail: the focus a page named (such as a system), and for a custom page its name now, so a renamed page is named alike in every entry; a page since removed keeps the name it had.
+  labelOf (state, _getters, _rootState, rootGetters) {
+    return (path) => {
+      const id = customIdOf(path)
+      const page = id ? rootGetters['sections/customPage'](id) : null
+
+      return page ? page.name : state.labels[path] || null
+    }
+  },
   canBack (state) {
     return state.index > 0
   },
@@ -55,14 +70,14 @@ export const getters = {
   forwardEntries (state, getters) {
     return walk(state, 1, getters)
   },
-  // The pages around the current one, as the trail shows them. A run of entries on one page is one stop, which opens the entry last shown in it: the page as it was when it was left, or as it is now for the current one. [{ key, index, path, label, disabled, now, ahead }]
+  // The pages around the current one, as the trail shows them. A run of entries on one page (a custom page is told by its id) is one stop, which opens the entry last shown in it: the page as it was when it was left, or as it is now for the current one. [{ key, index, path, label, disabled, now, ahead }]
   trail (state, getters) {
     const runs = []
 
     state.entries.forEach(({ path, seen }, index) => {
       const run = runs[runs.length - 1]
 
-      if (run && basePath(state.entries[run.last].path) === basePath(path)) {
+      if (run && stopOf(state.entries[run.last].path) === stopOf(path)) {
         run.last = index
         run.shown = seen > state.entries[run.shown].seen ? index : run.shown
       } else {
@@ -152,11 +167,11 @@ export const mutations = {
     if (state.replacing) {
       state.replacing = false
       replace(state, path)
-    } else if (state.pending === null) {
-      visit(state, path)
-    } else {
+    } else if (state.pending !== null) {
       state.index = state.pending
       state.pending = null
+    } else {
+      visit(state, path)
     }
 
     see(state)

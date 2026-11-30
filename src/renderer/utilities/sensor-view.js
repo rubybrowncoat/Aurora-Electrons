@@ -111,10 +111,10 @@ export const sizingTiles = (sizing, format) => {
   const text = (result, decimals, unit) => (isAvailable(result) ? `${format(result.value, decimals)} ${unit}` : UNKNOWN)
 
   return [
-    { label: 'Range reached', value: million(rangeReached, format, 2), note: blank || 'The shorter of the search and fire control ranges against the target at the chosen resolution', result: rangeReached },
-    { label: 'Size needed', value: text(sizeNeeded, 2, 'HS'), note: 'The search sensor and the fire control together', result: sizeNeeded },
-    { label: 'Best resolution', value: text(bestResolution, 0, 'HS'), note: sizing.bestBasis === 'size' ? 'The smallest pair, as none of them has a cost' : 'The pair with the lowest cost', result: bestResolution },
-    { label: 'Cost', value: text(cost, 1, 'BP'), note: 'The pair at the chosen resolution, with the hardening and ECCM levels in use', result: cost },
+    { label: 'Range reached', hook: 'range-reached', value: million(rangeReached, format, 2), note: blank || 'The shorter of the search and fire control ranges against the target at the chosen resolution', result: rangeReached },
+    { label: 'Size needed', hook: 'size-needed', value: text(sizeNeeded, 2, 'HS'), note: 'The search sensor and the fire control together', result: sizeNeeded },
+    { label: 'Best resolution', hook: 'best-resolution', value: text(bestResolution, 0, 'HS'), note: sizing.bestBasis === 'size' ? 'The smallest pair, as none of them has a cost' : 'The pair with the lowest cost', result: bestResolution },
+    { label: 'Cost', hook: 'pair-cost', value: text(cost, 1, 'BP'), note: 'The pair at the chosen resolution, with the hardening and ECCM levels in use', result: cost },
   ]
 }
 
@@ -176,9 +176,9 @@ export const beamTiles = (beam, format) => {
   const text = (result, decimals, unit) => (isAvailable(result) ? `${format(result.value, decimals)} ${unit}` : UNKNOWN)
 
   return [
-    { label: 'Range', value: text(range, 0, 'km'), note: 'Never above the cap of 1,400,000 km', result: range },
-    { label: 'Tracking speed', value: text(tracking, 0, 'km/s'), note: 'The tracking multiplier times the speed rating', result: tracking },
-    { label: 'Size', value: text(size, 2, 'HS'), note: beam.restriction.label, result: size },
-    { label: 'Cost', value: text(cost, 1, 'BP'), note: 'With the hardening and ECCM levels in use', result: cost },
+    { label: 'Range', hook: 'beam-range', value: text(range, 0, 'km'), note: 'Never above the cap of 1,400,000 km', result: range },
+    { label: 'Tracking speed', hook: 'beam-tracking', value: text(tracking, 0, 'km/s'), note: 'The tracking multiplier times the speed rating', result: tracking },
+    { label: 'Size', hook: 'beam-size', value: text(size, 2, 'HS'), note: beam.restriction.label, result: size },
+    { label: 'Cost', hook: 'beam-cost', value: text(cost, 1, 'BP'), note: 'With the hardening and ECCM levels in use', result: cost },
   ]
 }

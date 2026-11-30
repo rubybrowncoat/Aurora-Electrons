@@ -11,7 +11,7 @@
         <v-alert v-if="scenarioNotice" type="info" outlined dense class="mt-1" data-tech="scenario-notice">{{ scenarioNotice }}</v-alert>
         <v-alert v-if="linkNotice" type="warning" outlined dense dismissible class="mt-1" data-link="notice" @input="dismissLink">{{ linkNotice }}</v-alert>
 
-        <v-card class="panel" data-summary="Set the saved missile baseline and the scenario used to compare every design." elevation="1">
+        <v-card is="page-section" section="missile-designer.scenario" class="panel" data-summary="Set the saved missile baseline and the scenario used to compare every design." elevation="1">
           <div class="panel-head">
             <span>Baseline and scenario</span>
           </div>
@@ -60,7 +60,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Set the tech levels used to design missiles." elevation="1">
+        <v-card is="page-section" section="missile-designer.tech-levels" class="panel" data-summary="Set the tech levels used to design missiles." elevation="1">
           <div class="panel-head">
             <span>Tech levels<v-chip v-if="techChoiceCount" x-small outlined class="ml-2">{{ techChoiceCount }} changed</v-chip></span>
           </div>
@@ -80,7 +80,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare the baseline missile with its alternatives side by side." data-designer="comparison" elevation="1">
+        <v-card is="page-section" section="missile-designer.comparison" class="panel" data-summary="Compare the baseline missile with its alternatives side by side." data-designer="comparison" elevation="1">
           <div class="panel-head">
             <span>Comparison<v-chip v-if="comparison.columns.length" x-small outlined class="ml-2">{{ comparison.columns.length }} {{ comparison.columns.length === 1 ? 'column' : 'columns' }}</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -96,7 +96,7 @@
           </template>
         </v-card>
 
-        <v-card class="panel" data-summary="Edit each alternative missile's components, options and tech levels." data-designer="alternatives" elevation="1">
+        <v-card is="page-section" section="missile-designer.alternatives" class="panel" data-summary="Edit each alternative missile's components, options and tech levels." data-designer="alternatives" elevation="1">
           <div class="panel-head">
             <span>Alternatives<v-chip x-small outlined class="ml-2">{{ alternatives.length }} of {{ maxAlternatives }}</v-chip></span>
           </div>
@@ -109,7 +109,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Run a bounded search of engine, fuel and warhead sizes and options for one goal." data-designer="optimiser" elevation="1">
+        <v-card is="page-section" section="missile-designer.optimiser" class="panel" data-summary="Run a bounded search of engine, fuel and warhead sizes and options for one goal." data-designer="optimiser" elevation="1">
           <div class="panel-head">
             <span>Missile optimiser<v-chip v-if="optimiserIncomplete" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="optimiserHypothetical" x-small color="warning" outlined class="ml-2" data-tech="optimiser-hypothetical">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -148,7 +148,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare the launching ship's missile fire control and search sensor with the missile's own sensor and range." data-designer="launcher-coverage" elevation="1">
+        <v-card is="page-section" section="missile-designer.launcher-coverage" class="panel" data-summary="Compare the launching ship's missile fire control and search sensor with the missile's own sensor and range." data-designer="launcher-coverage" elevation="1">
           <div class="panel-head">
             <span>Launcher coverage</span>
           </div>
@@ -159,7 +159,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Find the smallest search sensor and missile fire control that detect the scenario's target at the missile's range." data-designer="sensor-sizing" elevation="1">
+        <v-card is="page-section" section="missile-designer.sensor-sizing" class="panel" data-summary="Find the smallest search sensor and missile fire control that detect the scenario's target at the missile's range." data-designer="sensor-sizing" elevation="1">
           <div class="panel-head">
             <span>Sensor sizing for the target<page-link :to="linkTo.sensors({ mode: 'active' })" name="Active mode" class="ml-1" /></span>
           </div>
@@ -188,7 +188,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Save and reopen missile comparisons for this campaign branch." data-designer="records" elevation="1">
+        <v-card is="page-section" section="missile-designer.saved" class="panel" data-summary="Save and reopen missile comparisons for this campaign branch." data-designer="records" elevation="1">
           <div class="panel-head">
             <span>Saved comparisons<v-chip v-if="recordsRead.entries.length" x-small outlined class="ml-2">{{ recordsRead.entries.length }}</v-chip></span>
           </div>
@@ -244,6 +244,7 @@ import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ActiveSizingPanel from '../components/sensors/ActiveSizingPanel.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -301,7 +302,7 @@ const validAlternatives = (value) => Array.isArray(value) && problemsOf({ name: 
 // A page for the missile designer: the researched missiles of the race and the missiles it could design, side by side under one scenario (utilities/missile-designer.js).
 export default {
   name: 'MissileDesignerPage',
-  components: { ActiveSizingPanel, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, SectionGuide, UiProse },
+  components: { ActiveSizingPanel, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, PageSection, SectionGuide, UiProse },
   mixins: [
     countFormat,
     deepLink,

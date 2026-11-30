@@ -50,7 +50,7 @@
 
         <stat-tiles class="mt-1" :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Review known component designs in the selected category and their figures." elevation="1">
+        <v-card is="page-section" section="designed-tech.category" class="panel" data-summary="Review known component designs in the selected category and their figures." elevation="1">
           <div class="panel-head">
             <span>{{ categoryName }}<provenance-mark rule="designedTech.stored" /></span>
             <span class="text--secondary body-2">{{ count(rows.length) }} of {{ count(categoryRows.length) }} shown<provenance-mark rule="designedTech.count" /></span>
@@ -131,7 +131,7 @@
           <div v-if="categoryNoteText" class="px-4 py-2 caption text--secondary" data-guide-notice><ui-prose :text="categoryNoteText" /></div>
         </v-card>
 
-        <v-card v-if="selected.length > 1" class="panel" data-summary="Compare selected designs side by side, with differences tinted and the best and worst values marked." elevation="1">
+        <v-card is="page-section" v-if="selected.length > 1" section="designed-tech.compare" class="panel" data-summary="Compare selected designs side by side, with differences tinted and the best and worst values marked." elevation="1">
           <div class="panel-head">
             <span>Compare {{ selected.length }} designs</span>
             <span v-guide-anchor="'designed-tech.compare.legend'" class="head-tools">
@@ -181,7 +181,7 @@
           </v-simple-table>
         </v-card>
 
-        <v-card ref="classPanel" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them, and its ships in service." elevation="1" data-class-panel>
+        <v-card is="page-section" ref="classPanel" section="designed-tech.class" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them, and its ships in service." elevation="1" data-class-panel>
           <div class="panel-head">
             <span>{{ activeClass ? activeClass.label : 'Class' }}<provenance-mark rule="designedTech.classMarks" /></span>
             <span v-if="activeClass" class="text--secondary body-2">{{ count(activeClass.Ships) }} ships in service<provenance-mark rule="designedTech.shipCount" /></span>
@@ -231,6 +231,7 @@ import MissileHitScenarios from '../components/missiles/MissileHitScenarios.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -291,7 +292,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 
 export default {
   name: 'DesignedTechPage',
-  components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -483,7 +484,7 @@ export default {
     },
 
     tiles() {
-      const tile = ({ label, result, note }) => ({ label, value: isAvailable(result) ? this.count(result.value) : '—', note, result })
+      const tile = ({ label, hook, result, note }) => ({ label, hook, value: isAvailable(result) ? this.count(result.value) : '—', note, result })
 
       return designTiles({ rows: this.categoryRows, shown: this.rows.length, mountable: this.mountable, f: this.fmt }).map(tile)
     },
@@ -760,8 +761,13 @@ export default {
 
       const panel = this.$refs && this.$refs.classPanel
 
-      if (panel && panel.$el) {
-        this.$nextTick(() => panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      if (panel) {
+        this.$nextTick(() => {
+          // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+          const element = panel.element()
+
+          if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
       }
     },
 

@@ -109,7 +109,7 @@ const SCHEMA = {
   FCT_Ship: ['ShipID', 'FleetID', 'GameID', 'RaceID'],
   FCT_Fleet: ['FleetID', 'SystemID', 'GameID', 'RaceID', 'ParentCommandID'],
   DIM_NavalAdminCommandType: ['CommandTypeID', 'Radius', 'Logistics'],
-  FCT_Ranks: ['RankID', 'Priority'],
+  FCT_Ranks: ['RankID', 'Priority', 'RaceID', 'RankType'],
   FCT_JumpPoint: ['GameID', 'SystemID', 'WarpPointID', 'WPLink'],
   FCT_RaceJumpPointSurvey: ['WarpPointID', 'RaceID', 'Charted', 'Explored'],
 }
@@ -162,7 +162,7 @@ const ROWS = () => ({
   FCT_Ship: [{ ShipID: 1, FleetID: 1, GameID: 1, RaceID: 2 }],
   FCT_Fleet: [{ FleetID: 1, SystemID: 3, GameID: 1, RaceID: 2, ParentCommandID: 10 }],
   DIM_NavalAdminCommandType: [{ CommandTypeID: 1, Radius: 1, Logistics: 0.25 }],
-  FCT_Ranks: [{ RankID: 1, Priority: 5 }, { RankID: 2, Priority: 1 }],
+  FCT_Ranks: [{ RankID: 1, Priority: 5, RaceID: 2, RankType: 0 }, { RankID: 2, Priority: 1, RaceID: 2, RankType: 0 }, { RankID: 11, Priority: 2, RaceID: 2, RankType: 0 }, { RankID: 12, Priority: 3, RaceID: 2, RankType: 0 }, { RankID: 13, Priority: 4, RaceID: 2, RankType: 0 }],
   FCT_JumpPoint: [{ GameID: 1, SystemID: 3, WarpPointID: 100, WPLink: 101 }, { GameID: 1, SystemID: 4, WarpPointID: 101, WPLink: 100 }],
   FCT_RaceJumpPointSurvey: [{ WarpPointID: 100, RaceID: 2, Charted: 1, Explored: 1 }, { WarpPointID: 101, RaceID: 2, Charted: 1, Explored: 1 }],
 })
@@ -677,7 +677,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
     ['no rank on the commander', commanders((list) => list.map((row) => (row.CommanderID === 5 ? { ...row, RankID: null } : row))), 'unknown'],
     ['no row for the rank', ranks((list) => list.filter((row) => row.RankID !== 2)), 'unknown'],
     ['a vacant command', commanders((list) => list.filter((row) => row.CommanderID !== 5)), 'none'],
-    ['a known junior rank', (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 1 })), FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 2 ? { ...row, Priority: 3 } : row)) }), 'none'],
+    ['a known junior rank', (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 2 })), FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 2 ? { ...row, Priority: 3 } : row)) }), 'none'],
   ]
 
   for (const [label, rows, state] of cases) {

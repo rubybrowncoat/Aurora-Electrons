@@ -3,7 +3,7 @@
     <v-container fluid class="about-page">
       <v-row class="my-0">
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Review the app's purpose, version, supported Aurora saves and author." elevation="1">
+          <v-card is="page-section" section="about.app" class="panel flex-grow-1" data-summary="Review the app's purpose, version, supported Aurora saves and author." elevation="1">
             <div class="panel-head">
               <span class="d-flex align-center flex-wrap">
                 <span>Aurora Electrons</span>
@@ -41,7 +41,7 @@
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Open links to report bugs, follow updates and discuss the app." elevation="1">
+          <v-card is="page-section" section="about.links" class="panel flex-grow-1" data-summary="Open links to report bugs, follow updates and discuss the app." elevation="1">
             <div class="panel-head"><span>Links</span></div>
             <section-guide topic="about.links" />
             <v-list dense>
@@ -81,7 +81,7 @@
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Locate the current save, [[ui:Settings]] and [[ui:Empire History]] files." elevation="1">
+          <v-card is="page-section" section="about.data" class="panel flex-grow-1" data-summary="Locate the current save, [[ui:Settings]] and [[ui:Empire History]] files." elevation="1">
             <div class="panel-head">
               <span>Data</span>
               <v-btn v-if="dataFolder" small outlined @click="openDataFolder"><v-icon small left>mdi-folder-open-outline</v-icon>Open folder</v-btn>
@@ -104,7 +104,7 @@
         </v-col>
 
         <v-col cols="12" md="6" class="d-flex flex-column py-0">
-          <v-card class="panel flex-grow-1" data-summary="Review the libraries and tools used to build the app." elevation="1">
+          <v-card is="page-section" section="about.built-with" class="panel flex-grow-1" data-summary="Review the libraries and tools used to build the app." elevation="1">
             <div class="panel-head"><span>Built with</span></div>
             <div class="panel-body">
               <external-link v-for="item in stack" :key="item.name" :href="item.href" class="stack-link mr-2 mb-2">
@@ -115,7 +115,7 @@
         </v-col>
 
         <v-col cols="12" class="py-0">
-          <v-card class="panel" data-summary="Review the fonts, icons and community themes used by the app, with their authors and licenses." elevation="1" data-credits>
+          <v-card is="page-section" section="about.credits" class="panel" data-summary="Review the fonts, icons and community themes used by the app, with their authors and licenses." elevation="1" data-credits>
             <div class="panel-head"><span><v-btn icon x-small class="mr-1" :aria-label="creditsOpen ? 'Hide the credits' : 'Show the credits'" :aria-expanded="String(creditsOpen)" aria-controls="about-credits" data-about-toggle="credits" @click="creditsOpen = !creditsOpen"><v-icon small>{{ creditsOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>Credits</span></div>
             <section-guide topic="about.credits" />
             <div v-show="creditsOpen" id="about-credits">
@@ -156,7 +156,7 @@
         </v-col>
 
         <v-col cols="12" class="py-0">
-          <v-card class="panel" data-summary="Follow the steps for contributing pull requests and issues." elevation="1">
+          <v-card is="page-section" section="about.contribute" class="panel" data-summary="Follow the steps for contributing pull requests and issues." elevation="1">
             <div class="panel-head"><span><v-btn icon x-small class="mr-1" :aria-label="contributeOpen ? 'Hide the steps' : 'Show the steps'" :aria-expanded="String(contributeOpen)" aria-controls="about-contribute" data-about-toggle="contribute" @click="contributeOpen = !contributeOpen"><v-icon small>{{ contributeOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>Contribute</span></div>
             <div v-show="contributeOpen" id="about-contribute">
               <div class="panel-body body-2 pb-0">Pull requests and issues are welcome. The short version:</div>
@@ -200,6 +200,7 @@ import { mapActions, mapGetters } from 'vuex'
 
 import ExternalLink from '../components/ExternalLink.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import PageSection from '../components/page/PageSection.vue'
 import guideTopics from '../mixins/guide-topics'
 import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
@@ -222,6 +223,7 @@ export default {
   name: 'AboutPage',
   components: {
     ExternalLink,
+    PageSection,
     SectionGuide,
   },
   mixins: [guideTopics],
@@ -257,9 +259,9 @@ export default {
       notice: null,
       noticeOpen: false,
 
-      // The Credits and Contribute panels start folded on every visit: their bodies are long, and each heading says what the panel holds.
-      creditsOpen: false,
-      contributeOpen: false,
+      // The Credits and Contribute panels start folded: their bodies are long, and each heading says what the panel holds. One unfolded by hand stays open for the session (store/sections.js).
+      creditsOpen: this.$store.getters['sections/startHand']('about.credits') === false,
+      contributeOpen: this.$store.getters['sections/startHand']('about.contribute') === false,
 
       // Each step is a list of text and `{ code }` parts.
       steps: [
@@ -298,6 +300,9 @@ export default {
       return registryStore().path || ''
     },
     // The folder the history files live in: the registry file locates it, else it sits beside the settings.
+    // The fold each of Credits and Contribute opens with (store/sections.js `startHand`).
+    creditsHand () { return this.$store.getters['sections/startHand']('about.credits') },
+    contributeHand () { return this.$store.getters['sections/startHand']('about.contribute') },
     historyPath() {
       if (this.historyFile) {
         return folderOf(this.historyFile)
@@ -305,6 +310,13 @@ export default {
 
       return this.dataFolder ? `${this.dataFolder}/history` : ''
     },
+  },
+  watch: {
+    // A fold by hand is stored for the session; a change of the stored fold (the Sections drawer, a reset) reaches the open panel.
+    creditsOpen (open) { if (open !== (this.creditsHand === false)) this.$store.dispatch('sections/fold', { key: 'about.credits', folded: !open }) },
+    contributeOpen (open) { if (open !== (this.contributeHand === false)) this.$store.dispatch('sections/fold', { key: 'about.contribute', folded: !open }) },
+    creditsHand (hand) { this.creditsOpen = hand === false },
+    contributeHand (hand) { this.contributeOpen = hand === false },
   },
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),

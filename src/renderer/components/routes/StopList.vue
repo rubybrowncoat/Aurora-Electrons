@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel stop-list" data-summary="Review the route's stops in order and the leg from each stop to the next." elevation="1">
+  <v-card is="page-section" section="routes.stops" class="panel stop-list" data-summary="Review the route's stops in order and the leg from each stop to the next." elevation="1">
     <div class="panel-head">
       <span>Stops<provenance-mark rule="route.travelTime" label /></span>
       <span v-guide-anchor="'routes.stops.tools'" class="stop-list__tools">
@@ -57,13 +57,14 @@
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import PageSection from '../page/PageSection.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PlacePicker from './PlacePicker.vue'
 
 // The stops of a route, in order, to add to, change, remove and reorder, with the figures of the leg to the next stop under each. `rows` are { index, key, status ('ok', 'loading' or 'missing'), place, leg } where `leg` is { closing, toName, summary, note, result } or null, `result` being the provenance result of the leg's travel time (or of its missing route). Emits `insert` (index, place), `replace` (index, place), `remove` (index), `move` (from, to), `need` (a place group the picker has to have read) and `update:cycle`. A row drags by its handle with the mouse; the arrow buttons move it from the keyboard.
 export default {
   name: 'StopList',
-  components: { HelpTooltip, PlacePicker, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, PageSection, PlacePicker, ProvenanceMark, SectionGuide },
   props: {
     rows: { type: Array, required: true },
     cycle: { type: Boolean, default: false },

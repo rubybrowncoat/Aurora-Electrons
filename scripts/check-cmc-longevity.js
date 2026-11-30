@@ -607,7 +607,8 @@ const nodesOf = (node, test, found = []) => {
     found.push(node)
   }
 
-  ;(node.children || []).forEach((child) => nodesOf(child, test, found))
+  // A section's panel (`<v-card is="page-section">`) holds its content as the component's slot.
+  ;[...(node.children || []), ...((node.componentOptions && node.componentOptions.tag === 'page-section' && node.componentOptions.children) || [])].forEach((child) => nodesOf(child, test, found))
 
   return found
 }
@@ -966,7 +967,7 @@ const page = (ctx) => {
   }))
   add('read: the race read gives the mining production, the largest orbital mining diameter, the mining value of the best civilian complex and the game switch', () => over([], {}, async (vm) => same([await vm.runAsync('race'), vm.loadErrors.race], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: 10, AllowCMC: true }, null])))
   add('read: no civilian installation leaves the mining value of a complex unknown and not 0', () => over([], { DIM_PlanetaryInstallation: [{ PlanetaryInstallationID: 3, CivilianInstallation: 0, MiningProductionValue: 25 }] }, async (vm) => same([await vm.runAsync('race')], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: null, AllowCMC: true }])))
-  add('read: a game without the AllowCMC column fails the read naming it, so the preflight leaves the page unsupported and a missing switch is never taken as on or off', () => over(['FCT_Game.AllowCMC'], {}, async (vm) => /AllowCMC/.test(await attempt(vm, 'race')) ? true : 'no error naming the column'))
+  add('read: a game without the AllowCMC column reads the switch as not known, never as on or off, and the race\'s figures stay', () => over(['FCT_Game.AllowCMC'], {}, async (vm) => same([await vm.runAsync('race'), vm.loadErrors.race, vm.raceRules.AllowCMC], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: 10, AllowCMC: null }, null, null])))
   add('read: a column or a table the save lacks fails that read with a message and leaves its figure at the default, and the other read is unaffected', async () => {
     const noRadiation = await over(['FCT_SystemBody.RadiationLevel'], {}, async (vm) => [await attempt(vm, 'deposits'), await attempt(vm, 'race'), vm.deposits, vm.loadErrors.race, vm.race.ComplexMining])
     const noSurveys = await over(['FCT_SystemBodySurveys'], {}, async (vm) => [await attempt(vm, 'deposits'), vm.deposits])

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel platform-paths" data-summary="Compare shipyard construction with industrial station projects for a mining platform class." elevation="1">
+  <v-card is="page-section" section="shipyards.platform-paths" class="panel platform-paths" data-summary="Compare shipyard construction with industrial station projects for a mining platform class." elevation="1">
     <div class="panel-head">
       <span>Platform production paths<provenance-mark rule="platformPaths.yard" label /></span>
       <span v-guide-anchor="'shipyards.platform-paths.controls'" class="d-flex align-center flex-wrap controls">
@@ -70,6 +70,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
+import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { MINERALS } from '../../utilities/minerals'
@@ -135,7 +136,7 @@ const wholeNumber = (text) => {
 
 export default {
   name: 'PlatformPaths',
-  components: { ProvenanceMark, SectionGuide, StatTiles },
+  components: { PageSection, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     persistedView({

@@ -644,14 +644,15 @@ pageAdd('page-survey-reveal', 'a link to a system\'s formations scrolls to the p
   vm.loadErrors = loaded
   assert.equal(vm.ready, true)
 
-  const panel = { $el: { panel: true } }
+  const drawn = { panel: true }
+  const panel = { element: () => drawn }
 
   vm.$refs.formationsPanel = panel
   changed('ready')
   changed('ready')
   changed('formationAll')
   assert.equal(scrolled.length, 1, 'the formations panel is revealed once')
-  assert.deepEqual(scrolled, [panel.$el])
+  assert.deepEqual(scrolled, [drawn])
   assert.equal(vm.formationsPending, false)
 })
 

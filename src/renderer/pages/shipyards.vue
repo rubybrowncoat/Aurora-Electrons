@@ -15,7 +15,7 @@
 
         <stat-tiles :tiles="tiles" />
 
-        <v-card v-if="view === 'yards'" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
+        <v-card is="page-section" v-if="view === 'yards'" section="shipyards.yards" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
           <div class="panel-head">
             <span>Shipyards<provenance-mark rule="production.shipyardUpgradeFinish" label /><provenance-mark rule="shipyardGrowth.slipwayPrice" /></span>
             <span v-guide-anchor="'shipyards.yards.controls'" class="d-flex align-center flex-wrap controls">
@@ -134,7 +134,7 @@
           <div class="panel-body pt-2 caption text--secondary" data-guide-notice>Continual upgrade times (~) are approximate; a retool holds no slipway.</div>
         </v-card>
 
-        <v-card v-if="view === 'growth'" class="panel" data-summary="Compare build-point costs and time to add a slipway or capacity to a shipyard." elevation="1">
+        <v-card is="page-section" v-if="view === 'growth'" section="shipyards.growth" class="panel" data-summary="Compare build-point costs and time to add a slipway or capacity to a shipyard." elevation="1">
           <div class="panel-head">
             <span>Yard growth<provenance-mark rule="shipyardGrowth.capacityStep" label /><provenance-mark rule="shipyardGrowth.operations" /></span>
             <span v-guide-anchor="'shipyards.growth.controls'" class="d-flex align-center flex-wrap controls">
@@ -181,7 +181,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits'" class="panel" data-summary="Compare refits between ship classes in each direction." elevation="1">
+        <v-card is="page-section" v-if="view === 'refits'" section="shipyards.refit-matrix" class="panel" data-summary="Compare refits between ship classes in each direction." elevation="1">
           <div class="panel-head">
             <span>Refit matrix<provenance-mark rule="refit.cost" label /></span>
             <span v-guide-anchor="'shipyards.refit-matrix.controls'" class="d-flex align-center flex-wrap controls">
@@ -246,7 +246,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits'" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
+        <v-card is="page-section" v-if="view === 'refits'" section="shipyards.selected-refit" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
           <div class="panel-head">
             <span>Selected refit<provenance-mark rule="refit.minerals" label /><provenance-mark rule="refit.cost" /></span>
             <span v-guide-anchor="'shipyards.selected-refit.pickers'" class="d-flex align-center flex-wrap controls">
@@ -349,7 +349,7 @@
           </div>
         </v-card>
 
-        <v-card v-if="view === 'refits' || view === 'classes'" class="panel" :data-summary="yardsSummary" elevation="1">
+        <v-card is="page-section" v-if="view === 'refits' || view === 'classes'" section="shipyards.class-yards" class="panel" :data-summary="yardsSummary" elevation="1">
           <div class="panel-head">
             <span>{{ yardsTitle }}<provenance-mark rule="refit.yardEligibility" label /></span>
             <span v-if="view === 'classes'" v-guide-anchor="'shipyards.class-yards.controls'" class="d-flex align-center flex-wrap controls">
@@ -413,7 +413,7 @@
 
         <platform-paths v-if="view === 'classes'" :classes="classes" :extras="platformSources.extras" :components="components" :yards="yards" :colonies="platformColonies" :context="eligibilityContext" :version="formulaVersion" :researched="platformSources.researched" />
 
-        <v-card v-if="(view === 'refits' || view === 'classes') && runningRows.length" class="panel" data-summary="Compare stored and rule-calculated costs for refits and retools currently under way." elevation="1">
+        <v-card is="page-section" v-if="(view === 'refits' || view === 'classes') && runningRows.length" section="shipyards.running" class="panel" data-summary="Compare stored and rule-calculated costs for refits and retools currently under way." elevation="1">
           <div class="panel-head">
             <span>Running refits and retools<provenance-mark rule="production.shipFinish" label /><provenance-mark rule="refit.retool" /></span>
           </div>
@@ -473,6 +473,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -549,7 +550,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -1091,10 +1092,10 @@ export default {
       const operationsValue = valueOrNull(operations)
 
       return [
-        { label: 'Shipyards', value: this.count(yards.length), title: 'The number of the race\'s shipyards in the save. The note splits them by their stored type.', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
-        { label: 'Free slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipways or tasks are not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
-        { label: 'Work running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, title: 'The number of tasks at the race\'s shipyards. The note counts the yards with an upgrade or a retool under way.', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
-        { label: 'Shipyard operations', value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2), rule: 'shipyardGrowth.operations', result: operations, note: 'Multiplier on the price of every upgrade and retool' },
+        { label: 'Shipyards', hook: 'shipyards', value: this.count(yards.length), title: 'The number of the race\'s shipyards in the save. The note splits them by their stored type.', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
+        { label: 'Free slipways', hook: 'free-slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipways or tasks are not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
+        { label: 'Work running', hook: 'work-running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, title: 'The number of tasks at the race\'s shipyards. The note counts the yards with an upgrade or a retool under way.', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
+        { label: 'Shipyard operations', hook: 'operations', value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2), rule: 'shipyardGrowth.operations', result: operations, note: 'Multiplier on the price of every upgrade and retool' },
       ]
     },
 
@@ -1132,10 +1133,10 @@ export default {
       const lead = light.length ? `Naval and commercial yards, and ${this.count(light.length)} light ${light.length === 1 ? 'yard' : 'yards'} that need no retool` : 'Naval and commercial yards'
 
       return [
-        { label: 'Refits priced', value: matrix.tooLarge ? UNKNOWN_TEXT : this.count(matrix.priced), rule: 'refit.cost', noteProse: matrix.tooLarge ? this.narrowHint : '', note: matrix.tooLarge ? '' : `${this.count(matrix.rows.length)} source classes into ${this.count(matrix.columns.length)} target classes${matrix.unpriced ? `; ${this.count(matrix.unpriced)} with no price, a figure missing` : ''}` },
-        { label: 'Yards that refit and retool', value: this.count(covered.length + light.length), rule: 'refit.yardEligibility', note: notCovered ? `${lead}; ${notCovered}` : lead },
-        { label: 'Refits running', value: this.count(refits.length), rule: 'refit.cost', result: refitBalance.result, note: refitBalance.note },
-        { label: 'Retools running', value: this.count(retools.length), rule: 'refit.retool', result: retoolBalance.result, note: retoolBalance.note },
+        { label: 'Refits priced', hook: 'refits-priced', value: matrix.tooLarge ? UNKNOWN_TEXT : this.count(matrix.priced), rule: 'refit.cost', noteProse: matrix.tooLarge ? this.narrowHint : '', note: matrix.tooLarge ? '' : `${this.count(matrix.rows.length)} source classes into ${this.count(matrix.columns.length)} target classes${matrix.unpriced ? `; ${this.count(matrix.unpriced)} with no price, a figure missing` : ''}` },
+        { label: 'Yards that refit and retool', hook: 'refit-yards', value: this.count(covered.length + light.length), rule: 'refit.yardEligibility', note: notCovered ? `${lead}; ${notCovered}` : lead },
+        { label: 'Refits running', hook: 'refits-running', value: this.count(refits.length), rule: 'refit.cost', result: refitBalance.result, note: refitBalance.note },
+        { label: 'Retools running', hook: 'retools-running', value: this.count(retools.length), rule: 'refit.retool', result: retoolBalance.result, note: retoolBalance.note },
       ]
     },
 
@@ -1145,7 +1146,7 @@ export default {
       const rule = 'refit.yardEligibility'
 
       if (!yardScope) {
-        return ['Can take it now', 'Busy', 'After a retool', 'Cannot take it'].map((label) => ({ label, value: UNKNOWN_TEXT, rule, note: 'Pick a class' }))
+        return [['can-take', 'Can take it now'], ['busy', 'Busy'], ['after-retool', 'After a retool'], ['cannot-take', 'Cannot take it']].map(([hook, label]) => ({ label, hook, value: UNKNOWN_TEXT, rule, note: 'Pick a class' }))
       }
 
       const tally = (...states) => yardRows.filter((row) => states.includes(row.state)).length
@@ -1153,10 +1154,10 @@ export default {
       const unsupported = tally('unsupported')
 
       return [
-        { label: 'Can take it now', value: this.count(tally('capable')), rule, note: `Of ${this.count(yardRows.length)} yards${unknown ? `; ${this.count(unknown)} not known, not counted` : ''}` },
-        { label: 'Busy', value: this.count(tally('busy')), rule, note: 'Compatible, every slipway working' },
-        { label: 'After a retool', value: this.count(tally('retool')), rule, note: yardScope.operation === 'repair' ? 'A repair needs no tooling' : 'A retool, or a class assigned to a yard with none' },
-        { label: 'Cannot take it', value: this.count(tally('ineligible', 'unsupported')), rule, note: unsupported ? `${this.count(unsupported)} of a type the rules do not cover` : 'By capacity, type or the class\'s flags' },
+        { label: 'Can take it now', hook: 'can-take', value: this.count(tally('capable')), rule, note: `Of ${this.count(yardRows.length)} yards${unknown ? `; ${this.count(unknown)} not known, not counted` : ''}` },
+        { label: 'Busy', hook: 'busy', value: this.count(tally('busy')), rule, note: 'Compatible, every slipway working' },
+        { label: 'After a retool', hook: 'after-retool', value: this.count(tally('retool')), rule, note: yardScope.operation === 'repair' ? 'A repair needs no tooling' : 'A retool, or a class assigned to a yard with none' },
+        { label: 'Cannot take it', hook: 'cannot-take', value: this.count(tally('ineligible', 'unsupported')), rule, note: unsupported ? `${this.count(unsupported)} of a type the rules do not cover` : 'By capacity, type or the class\'s flags' },
       ]
     },
 

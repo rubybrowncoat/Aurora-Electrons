@@ -80,8 +80,28 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Harvester output and deposit table',
         body: 'Compare working rate, fuel that fits over the chosen horizon, whether the fleet drains the harvester, free tank room, fill time, deposit Sorium, and fuel donor role per harvester.',
-        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied. Harvesting lands once per construction cycle, into the room the ship has at that moment. The game drains a harvester by itself when its class is a tanker with an undamaged Transfer - Fuel system and a refuelling rate, the ship has a refuel status other than None, its fleet has no queued orders and holds a ship that is not a tanker with a refuel status, and the fleet holds a ship its status serves: Fleet serves ships of classes that are not tankers, Subfleet those in its own subfleet, Fleet Tankers other tanker ships, each with undamaged tanks and, for a rate under 20,000 litres per hour, of 20 hull spaces or less. [[ui:Drained into fleet]] names those ships; a drained harvester\'s fuel is then held to its own room plus their free room, to its refuelling rate over the horizon and to its tanks emptied to the class minimum once per cycle. A fleet with standing or conditional orders can queue moves at any time, and queued moves stop the transfer, so its drain reads as not known. Fuel moved by orders is not counted, and a drain the save cannot settle reads as not known with its reason, the figure held to the harvester\'s own tanks.',
+        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied. Harvesting lands once per construction cycle, into the room the ship has at that moment. The game drains a harvester by itself when its class is a tanker with an undamaged Transfer - Fuel system and a refuelling rate, the ship has a refuel status other than None, its fleet holds a ship that is not a tanker with a refuel status, and the fleet holds a ship its status serves: Fleet serves ships of classes that are not tankers, Subfleet those in its own subfleet, Fleet Tankers other tanker ships, each with undamaged tanks and, for a rate under 20,000 litres per hour, of 20 hull spaces or less. The transfer runs whether or not the fleet has orders; orders that move the harvester off its body stop the harvesting, and the figures follow the position in the save. [[ui:Drained into fleet]] names those ships; a drained harvester\'s fuel is then held to its own room plus their free room, to its refuelling rate over the horizon and to its tanks emptied to the class minimum once per cycle. Fuel moved by orders is not counted, and a drain the save cannot settle reads as not known with its reason, the figure held to the harvester\'s own tanks.',
         anchor: 'logistics.harvesters.table',
+      },
+    ],
+    terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
+  },
+  {
+    id: 'logistics.sizing',
+    title: 'Harvester fleet sizing',
+    subtitle: 'Size a fleet of one saved harvester class at one gas giant against a yearly fuel demand, with storage for its surplus.',
+    cards: [
+      {
+        title: 'Class, body and demand',
+        body: 'Pick the harvester class in [[ui:Harvester class]] and the gas giant in [[ui:Gas giant]], then set [[ui:Demand (L/yr)]], the free room of the storage ships in [[ui:Storage room (L)]] and the Mining bonuses the harvesters will have in [[ui:Mining bonus]]. Leave [[ui:Harvesters]] blank to size the fleet, or set a number to test it.',
+        detail: 'A blank demand takes the lifetime-average burn of the fuel balance. The net demand is the demand less what the race already makes, the refineries and the harvesters it has. Where the race has not surveyed the gas giant its deposit is hidden: set the accessibility to assume in [[ui:Accessibility]], and the sizing is marked conditional.',
+        anchor: 'logistics.sizing.inputs',
+      },
+      {
+        title: 'Sized fleet',
+        body: 'Read one harvester\'s output and what holds it, the net demand, the harvesters needed, the fleet\'s output, the surplus or shortfall, how long the storage takes to fill, the fuel over the chosen horizon and how long the deposit lasts.',
+        detail: 'One harvester makes its modules times the racial fuel production rate, the Mining bonuses and the deposit\'s accessibility, held to its tanks emptied to the class minimum once per construction cycle and, when the game empties them into the fleet, to the class refuelling rate. The game empties them by itself only for a tanker class with a Transfer - Fuel system and a rate of 20,000 litres per hour or more beside larger storage ships; otherwise the sizing is conditional on emptying them by orders. A harvester that makes nothing, or a fleet whose output does not exceed the net demand, never fills the storage, and the panel says so instead of giving a time. Once the storage is full, the harvesters stop until fuel is drawn from it, so the fuel over the horizon is held to the free room plus the demand drawn. The deposit is shared with the harvesters already at the body.',
+        anchor: 'logistics.sizing.results',
       },
     ],
     terms: ['fuel-litres', 'sorium', 'runway', 'estimated-output'],
@@ -101,6 +121,12 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
         body: 'Inspect stocks, stock-only production, maintained tonnage against capacity, annual upkeep, net rate, and runway; click any row to inspect capacity sources, draw order, and ship demand.',
         detail: 'Maintained ships draw one quarter of class cost per year, or full cost during overhaul. Commercial classes need no maintenance, and craft in a military hangar need none either, unless they are non-commercial supply ships. Ships draw at their location from the fullest colony stock first, then fullest supply ship with an undamaged cargo shuttle bay on either ship, then own stock. Where the tonnage is over capacity, every ship is still maintained, at a share equal to the capacity times the economic modifier over the maintained tonnage. Production uses whole facility units times four times racial maintenance rate times colony modifier; for supply gains including incoming minerals, see [[ui:Maintenance supplies with incoming minerals]].',
         anchor: 'logistics.maintenance.table',
+      },
+      {
+        title: 'Ordinary upkeep against overhaul',
+        body: 'In an open row, compare keeping every ship of the location in ordinary upkeep with putting every ship into overhaul now, over the period chosen in [[ui:Maintenance supplies with incoming minerals]]: the clock age after it, the MSP drawn at each rate, the ships short of stock, the failure allowance at the end clock and the failure chance of one maintenance pass.',
+        detail: 'Each run draws the stock day by day as the game does, and each ship\'s clock moves by the share of its need it drew: full ordinary upkeep holds the age, a full overhaul takes four years of age off a year and ends when the age is 0, and less stock or capacity slows that or lets the age grow. The allowance is the MSP a year failures would draw at the end clock if the ship then left maintenance; it is a separate figure, never added to the MSP drawn. A ship that draws its whole need is not tested for failures. The overhaul stops being ahead on the first day its clock is no longer below the ordinary one, which happens when the faster overhaul draw empties the stock; the day each overhaul ends is shown apart. A ship in a shipyard task, or one whose clock is not known, is named with the reason and not compared; craft in a military hangar are not in any location.',
+        anchor: 'logistics.maintenance.clock',
       },
     ],
     terms: ['maintenance-supply', 'maintenance-capacity', 'maintenance-life', 'deployment-time', 'runway', 'estimated-output'],
@@ -193,6 +219,54 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     ],
     terms: ['deployment-time'],
   },
+  {
+    id: 'logistics.replenishment',
+    title: 'Replenishment sources',
+    subtitle: 'Rank the sources a chosen fleet can reach and take fuel or maintenance supplies from.',
+    cards: [
+      {
+        title: 'Fleet, service and amount',
+        body: 'Pick the fleet in [[ui:Fleet]], then [[ui:Fuel]] or [[ui:Maintenance supplies]]. Leave [[ui:Amount]] blank to ask for what every ship lacks of a full tank or store, or set the amount the fleet needs; [[ui:Avoid]] keeps the routes out of the systems the danger preferences bar.',
+        detail: 'Fuel and maintenance supplies have their own rules. A colony serves fuel only with a spaceport or refuelling station, and a tanker fleet only when it stands still, did not move in the last pulse and holds a tanker that passes the donor gates. A colony serves supplies to a ship of 10 hull spaces or less, a ship with an undamaged cargo shuttle bay, or any ship where the colony has a cargo shuttle station, spaceport, maintenance facility or assigned maintenance modules; a fleet serves supplies from its supply ships with an undamaged cargo shuttle bay. Where overhauls are switched off, no ship draws upkeep on the way.',
+        anchor: 'logistics.replenishment.controls',
+      },
+      {
+        title: 'Ranked sources',
+        body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service.',
+        detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way, held to what the ships lack there. An amount below what the ships lack is spread over them in proportion to what each lacks. The part of an amount beyond what the ships can hold is named once above the table and counts in no source\'s need. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. [[ui:Conditional]] marks a source that moves, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
+        anchor: 'logistics.replenishment.ranked',
+      },
+      {
+        title: 'Sources that cannot serve',
+        body: 'Read the sources nearer than the fastest one that cannot serve the fleet, each with the reason: no route, cut off by the avoid settings, out of the fleet\'s fuel range, or a gate of the source.',
+        anchor: 'logistics.replenishment.rejected',
+      },
+    ],
+    terms: ['fuel-litres', 'maintenance-supply', 'jump-point', 'estimated-output'],
+  },
+  {
+    id: 'logistics.base-checklist',
+    title: 'Frontier base checklist',
+    subtitle: 'Check what a prospective base gives a planned roster of ships and what it lacks.',
+    cards: [
+      {
+        title: 'Base, roster and thresholds',
+        body: 'Pick the [[ui:System]] and the [[ui:Body]] of the base, add each [[ui:Ship class]] of the roster with its number of [[ui:Ships]], and set the coverage, the years of supplies and the fuel asked for. Mark the services the base is meant to gain in [[ui:Planned services]], then keep the checklist with [[ui:Keep checklist]]; [[ui:Kept checklist]] opens one again.',
+        detail: 'The roster sits at the body\'s coordinates. A ship class that is renamed or rebuilt under the same ID is not taken for the one kept: its line counts as not known until the class is picked again. The checklist is the player\'s own and gives no order to the game.',
+      },
+      {
+        title: 'Items, each on its own',
+        body: 'Read each item apart: the maintenance capacity against the ships already there and the whole roster, the repair yards against the largest ship of the roster, the supplies and the fuel above the reserves kept against the thresholds, shore leave, and the known protection.',
+        detail: 'Capacity covers the tonnage of every ship at the location together, at the race\'s economic modifier, while a repair yard must take the largest ship by itself. Supplies count the firm output of the location\'s colonies with incoming minerals once that panel has read them, and the output of stocked minerals until then. Shore leave needs a colony of the race of at least 0.05 million people, or a fleet of the race with an undamaged recreational module, within one unit in the same system; only classes with a planned deployment need it, and ships under a Training command never take it. With overhauls switched off, no ship draws upkeep, so capacity and supplies are not needed for it.',
+      },
+      {
+        title: 'Present, prospective and not known',
+        body: 'A service counts only when the save shows it at the base now. A service queued in a colony\'s construction or marked as planned is prospective and never fills a shortfall; the roster\'s own protection value is shown beside the danger as prospective too.',
+        detail: 'A danger rating of 0 says only that the race knows of no danger there. A protection the save cannot settle, a deposit the race has not surveyed and a class that is not known stay not known, never 0. The four shortfalls at the top, maintenance, shore leave, protection and supply, are kept apart: one never makes up for another.',
+      },
+    ],
+    terms: ['maintenance-supply', 'fuel-litres', 'estimated-output'],
+  },
 ])
 
 export const LOGISTICS_ANCHORS = freezeContent({
@@ -203,8 +277,11 @@ export const LOGISTICS_ANCHORS = freezeContent({
   'logistics.tankers.reserves': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab once tanker data loads.' },
   'logistics.harvesters.horizon': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
   'logistics.harvesters.table': { component: 'pages/logistics.vue', reason: 'Shown on the Fuel tab when the race has Sorium harvesters.' },
+  'logistics.sizing.inputs': { component: 'components/logistics/HarvesterSizing.vue', reason: 'Shown on the Fuel tab.' },
+  'logistics.sizing.results': { component: 'components/logistics/HarvesterSizing.vue', reason: 'Shown on the Fuel tab once a class and a gas giant are picked.' },
   'logistics.maintenance.idle': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
   'logistics.maintenance.table': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab.' },
+  'logistics.maintenance.clock': { component: 'components/logistics/MaintenanceClock.vue', reason: 'Shown on the Maintenance supplies tab in an open location row with a pool.' },
   'logistics.msp-supply.horizon': { component: 'components/logistics/MspSupply.vue', reason: 'Shown on the Maintenance supplies tab.' },
   'logistics.msp-supply.table': { component: 'components/logistics/MspSupply.vue', reason: 'Shown on the Maintenance supplies tab once incoming minerals load.' },
   'logistics.supply-ships.table': { component: 'pages/logistics.vue', reason: 'Shown on the Maintenance supplies tab when supply fleets exist.' },
@@ -213,4 +290,7 @@ export const LOGISTICS_ANCHORS = freezeContent({
   'logistics.fleet-stations.new': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
   'logistics.fleet-stations.show-all': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
   'logistics.fleet-stations.table': { component: 'components/fleets/FleetStations.vue', reason: 'Shown on the Fleet stations tab once notes load.' },
+  'logistics.replenishment.controls': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab.' },
+  'logistics.replenishment.ranked': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab once a fleet is picked and its sources are ranked.' },
+  'logistics.replenishment.rejected': { component: 'components/logistics/ReplenishmentSources.vue', reason: 'Shown on the Replenishment tab when a nearer source cannot serve the fleet.' },
 })

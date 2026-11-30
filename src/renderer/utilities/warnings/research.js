@@ -2,6 +2,7 @@ import { linkTo } from '../deep-links'
 import * as decimal from '../decimal'
 import { isKnownNumber } from '../math'
 import { loadOrbitalCensus } from '../orbital-census'
+import { PRODUCTION_TYPE, loadedProject } from '../production-types'
 import { getRule } from '../provenance'
 import { loadNoResearchProjects } from '../research-data'
 import { QUARTER, allOf, anyOf, amount, bandOf, bandWords, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, lacking, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
@@ -261,7 +262,7 @@ export const checks = checksOf([
     material: 'the project going from paused to unassigned, or back',
     captured: [tokenWords({ paused: 'paused', unassigned: 'unassigned' })],
     title: (count) => amount(count, 'paused or unassigned research project'),
-    rule: 'The stored snapshot has a paused research project, or a project with no labs assigned at a colony with whole lab capacity. This is an assignment inventory, not a claim that player action is required: the game can assign free labs automatically before research advances. A nonpaused project with zero whole capacity is a dead project instead.',
+    rule: 'The stored snapshot has a paused research project, or a project with no labs assigned at a colony with whole lab capacity. This is an assignment inventory, not a claim that player action is required: the game can assign free labs automatically before research advances. A nonpaused project with zero whole capacity is a dead project instead. A race that starts no research projects is checked too: the game still runs a project such a race holds.',
     evidence: {
       verification: 'confirmed',
       versions: ['3.3.x'],
@@ -291,11 +292,11 @@ export const checks = checksOf([
     group: group.key,
     severity: 'info',
     title: (count) => amount(count, 'research prototype') + ' with no project',
-    rule: 'A component is marked for research but no lab is researching it and no colony has it queued.',
+    rule: 'A component is marked for research but no lab is researching it, no colony has it queued and no Engineering Project develops it. A race that starts no research projects is checked too: it develops a marked component by an Engineering Project.',
     evidence: {
       verification: 'confirmed',
-      structure: ['FCT_ShipDesignComponents.Prototype', 'FCT_ResearchProject', 'FCT_ResearchQueue'],
-      note: 'A presence check on stored rows: a component marked for research with no project and no queue entry. A component whose research mark is not stored is listed apart, as not evaluated.',
+      structure: ['FCT_ShipDesignComponents.Prototype', 'FCT_ResearchProject', 'FCT_ResearchQueue', 'FCT_IndustrialProjects.ProductionType, ProductionID'],
+      note: 'A presence check on stored rows: a component marked for research with no research project, no queue entry and no Engineering Project of the race. The game offers a component marked for research to an Engineering Project of any race, and completing that project researches the component and clears the mark, so such a project develops it as a research project would. A component whose research mark is not stored is listed apart, as not evaluated.',
     },
     columns: [
       { key: 'component', text: 'Component' },
@@ -304,7 +305,7 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
 
-      const components = await rowsOf(ctx, `select FCT_ShipDesignComponents.SDComponentID, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.Prototype, (FCT_ShipDesignComponents.Prototype = 3) as Verdict, DIM_ComponentType.TypeDescription from FCT_RaceTech inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_RaceTech.TechID left join DIM_ComponentType on DIM_ComponentType.ComponentTypeID = FCT_ShipDesignComponents.ComponentTypeID where FCT_RaceTech.GameID = ${GameID} and FCT_RaceTech.RaceID = ${RaceID} and (FCT_ShipDesignComponents.Prototype = 3) is not 0 and not exists (select 1 from FCT_ResearchProject where FCT_ResearchProject.TechID = FCT_RaceTech.TechID and FCT_ResearchProject.RaceID = FCT_RaceTech.RaceID and FCT_ResearchProject.GameID = FCT_RaceTech.GameID) and not exists (select 1 from FCT_ResearchQueue inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchQueue.PopulationID where FCT_ResearchQueue.TechSystemID = FCT_RaceTech.TechID and FCT_ResearchQueue.GameID = FCT_RaceTech.GameID and FCT_Population.RaceID = FCT_RaceTech.RaceID) order by FCT_ShipDesignComponents.Name`)
+      const components = await rowsOf(ctx, `select FCT_ShipDesignComponents.SDComponentID, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.Prototype, (FCT_ShipDesignComponents.Prototype = 3) as Verdict, DIM_ComponentType.TypeDescription from FCT_RaceTech inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_RaceTech.TechID left join DIM_ComponentType on DIM_ComponentType.ComponentTypeID = FCT_ShipDesignComponents.ComponentTypeID where FCT_RaceTech.GameID = ${GameID} and FCT_RaceTech.RaceID = ${RaceID} and (FCT_ShipDesignComponents.Prototype = 3) is not 0 and not exists (select 1 from FCT_ResearchProject where FCT_ResearchProject.TechID = FCT_RaceTech.TechID and FCT_ResearchProject.RaceID = FCT_RaceTech.RaceID and FCT_ResearchProject.GameID = FCT_RaceTech.GameID) and not exists (select 1 from FCT_ResearchQueue inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchQueue.PopulationID where FCT_ResearchQueue.TechSystemID = FCT_RaceTech.TechID and FCT_ResearchQueue.GameID = FCT_RaceTech.GameID and FCT_Population.RaceID = FCT_RaceTech.RaceID) and not exists (select 1 from FCT_IndustrialProjects where FCT_IndustrialProjects.ProductionType = ${PRODUCTION_TYPE.ENGINEERING_PROJECTS} and FCT_IndustrialProjects.ProductionID = FCT_RaceTech.TechID and FCT_IndustrialProjects.GameID = FCT_RaceTech.GameID and FCT_IndustrialProjects.RaceID = FCT_RaceTech.RaceID and ${loadedProject()}) order by FCT_ShipDesignComponents.Name`)
 
       return verdictRows(ctx, components, {
         missing: (component) => lacking(component, { Prototype: 'whether the component is marked for research' }),

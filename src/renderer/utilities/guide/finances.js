@@ -6,6 +6,7 @@ export const FINANCE_NOTICES = freezeContent({
   cap: 'Off-log transactions and the treasury cap are excluded.',
   spread: 'Range across offered windows only; not a probability.',
   cost: 'Government ships are not free; leave blank if running cost is unknown.',
+  linesOff: 'Civilian shipping lines are off in this game: the game founds no shipping line and builds or repairs no shipping-line ship, so shipping-line income and payouts come only from lines and ships already in the game, and only those can take up the new contracts of the scenarios.',
 })
 
 export const FINANCE_TOPICS = admitTopics('finances', [

@@ -55,7 +55,7 @@
 
         <stat-tiles class="mt-1" :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Review colony construction, research, training and terraforming jobs, with their status and finish time." elevation="1">
+        <v-card is="page-section" section="production.work-in-progress" class="panel" data-summary="Review colony construction, research, training and terraforming jobs, with their status and finish time." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Work in progress<provenance-mark rule="production.jobCount" /></span>
@@ -133,7 +133,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Enter assumed stock arrivals at a colony." elevation="1">
+        <v-card is="page-section" section="production.assumed-arrivals" class="panel" data-summary="Enter assumed stock arrivals at a colony." elevation="1">
           <div class="panel-head">
             <span>Assumed arrivals</span>
             <v-btn small text :disabled="!arrivals.length" @click="arrivals = []">Remove all</v-btn>
@@ -157,7 +157,7 @@
 
         <v-row>
           <v-col cols="12" xl="5">
-            <v-card class="panel" data-summary="Track the number of jobs finishing in each upcoming period, by kind." elevation="1">
+            <v-card is="page-section" section="production.completions" class="panel" data-summary="Track the number of jobs finishing in each upcoming period, by kind." elevation="1">
               <div class="panel-head">
                 <span>Completions<provenance-mark rule="production.timeline" /></span>
                 <v-btn-toggle v-model="horizon" v-guide-anchor="'production.completions.horizon'" mandatory dense>
@@ -178,7 +178,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="7">
-            <v-card class="panel" data-summary="Find unused construction, ordnance, light naval, training, research and slipway capacity at each colony." elevation="1">
+            <v-card is="page-section" section="production.idle-capacity" class="panel" data-summary="Find unused construction, ordnance, light naval, training, research and slipway capacity at each colony." elevation="1">
               <div class="panel-head">
                 <span class="d-flex align-center">
                   <span>Idle capacity by colony<provenance-mark rule="production.capacityFree" /></span>
@@ -238,6 +238,7 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import ComponentCalculator from '../components/production/ComponentCalculator.vue'
 import ProcurementManifest from '../components/production/ProcurementManifest.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -262,6 +263,7 @@ import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmen
 import { describeResultRuns, describeRuleRuns, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES } from '../utilities/refits'
 import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
+import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 import { SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES } from '../utilities/shipyard-growth'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, loadTerraformSources, terraformBreakdown } from '../utilities/terraform-capacity'
 import { NO_PROCUREMENT_SOURCES, loadProcurementSources } from '../utilities/procurement-data'
@@ -282,6 +284,7 @@ const INPUT_LABELS = {
   procurementSources: 'the shipyard tasks, the queued component projects and the colonies',
   shippingLines: 'the classes and engines of shipping lines',
   developments: 'the items of the Engineering, Ordnance and Ground Unit Projects',
+  noResearch: 'the race\'s No Research Projects setting',
 }
 
 const SECONDS_PER_DAY = 86400
@@ -351,7 +354,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'ProductionPage',
-  components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, PageSection, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -484,7 +487,7 @@ export default {
           finish,
           rateText: this.rateText(rate, this.count, 'RP/yr'),
           rateNote: labs,
-          status: jobStatus({ paused, rate, stalled: { label: 'No labs', note: 'No research facilities are assigned' } }),
+          status: jobStatus({ paused, rate, stalled: this.noResearch.value === true ? { label: 'Research off', note: 'The race starts no research projects, so the game adds no lab to a project by hand; only labs it assigns itself move the project', ruled: true } : { label: 'No labs', note: 'No research facilities are assigned' } }),
         })]
 
         queues.filter((queue) => queue.CurrentProjectID === project.ID).sort((a, b) => a.ResearchOrder - b.ResearchOrder).forEach((queue, index) => {
@@ -853,24 +856,34 @@ export default {
       return [
         {
           label: 'Jobs',
+          hook: 'jobs',
           value: this.count(active.length),
           note: jobNotes.length ? jobNotes.join(', ') : active.length ? 'All running' : 'Nothing under way',
           titleProse: describeRuleRuns('production.jobCount'),
         },
         {
           label: 'Construction free',
+          hook: 'construction-free',
           value: isAvailable(construction.free.result) ? `${this.bp(construction.free.result.value)} BP/yr` : UNKNOWN_TEXT,
           note: note('construction', construction, 'Every colony is building', 'No construction capacity'),
           titleProse: describeResultRuns(construction.free.result),
         },
-        {
+        this.noResearch.value === true ? {
+          label: 'Research labs',
+          hook: 'research-off',
+          value: 'Research off',
+          note: isAvailable(research.total.result) ? `${this.count(research.total.result.value)} held; the race starts no research projects, so free labs are not idle by fault` : 'The race starts no research projects',
+          titleProse: describeResultRuns(research.total.result),
+        } : {
           label: 'Research labs idle',
+          hook: 'research-idle',
           value: isAvailable(research.free.result) && isAvailable(research.total.result) ? `${this.count(research.free.result.value)} of ${this.count(research.total.result.value)}` : UNKNOWN_TEXT,
           note: note('research', research, 'All researching', 'No research facilities'),
           titleProse: describeResultRuns(research.free.result),
         },
         {
           label: 'Slipways idle',
+          hook: 'slipways-idle',
           value: isAvailable(slipways.free.result) && isAvailable(slipways.total.result) ? `${this.count(slipways.free.result.value)} of ${this.count(slipways.total.result.value)}` : UNKNOWN_TEXT,
           note: note('slipways', slipways, 'All building', 'No shipyards'),
           titleProse: describeResultRuns(slipways.free.result),
@@ -1322,6 +1335,17 @@ export default {
         return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_DEVELOPMENT_ITEMS,
+    },
+    // Whether the race starts no research projects (`FCT_Race.NoResearchProjects`): its labs left free and its projects without labs are the game's rule for such a race, not idle capacity.
+    noResearch: {
+      get: tracked('noResearch', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return NO_RESEARCH_UNREAD
+        }
+
+        return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: NO_RESEARCH_UNREAD,
     },
   },
 }

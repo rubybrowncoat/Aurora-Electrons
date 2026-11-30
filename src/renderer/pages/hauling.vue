@@ -6,7 +6,7 @@
       <template v-if="ready">
         <stat-tiles :tiles="tiles" />
 
-        <v-card class="panel" data-summary="Plan hauls to cover colony mineral shortages and compare the freighters that could carry them." elevation="1" data-hauling-plan>
+        <v-card is="page-section" section="hauling.plan" class="panel" data-summary="Plan hauls to cover colony mineral shortages and compare the freighters that could carry them." elevation="1" data-hauling-plan>
           <div class="panel-head">
             <span>Hauling plan<provenance-mark rule="hauling.planTonnes" label /></span>
             <span v-guide-anchor="'hauling.plan.controls'" class="d-flex align-center flex-wrap plan-tools">
@@ -87,7 +87,7 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-propagation-basis>A stop where it is not known whether a ship can load gets no time.<template v-if="versionNote"> {{ versionNote }}</template> Moving-body arrivals fall back to saved positions when a target lacks a survey, fails the orbit check, or matches or outpaces the freighter.</div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
+        <v-card is="page-section" section="hauling.repeating-routes" class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
           <div class="panel-head">
             <span>Repeating routes<provenance-mark rule="hauling.cycleTime" label /></span>
           </div>
@@ -185,7 +185,7 @@
 
         <v-row>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Compare yearly cargo deliveries to each colony from repeating routes." elevation="1">
+            <v-card is="page-section" section="hauling.deliveries" class="panel" data-summary="Compare yearly cargo deliveries to each colony from repeating routes." elevation="1">
               <div class="panel-head"><span>Deliveries by destination<provenance-mark rule="hauling.deliveries" label /></span></div>
               <section-guide topic="hauling.deliveries" />
               <v-data-table :headers="deliveryHeaders" :items="deliveryRows" item-key="key" :sort-by.sync="deliveriesTable.sortBy" :sort-desc.sync="deliveriesTable.sortDesc" :items-per-page.sync="deliveriesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
@@ -197,7 +197,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Compare freighter classes by capacity, speed, yearly distance and fuel use." elevation="1">
+            <v-card is="page-section" section="hauling.freighter-classes" class="panel" data-summary="Compare freighter classes by capacity, speed, yearly distance and fuel use." elevation="1">
               <div class="panel-head"><span>Freighter classes<provenance-mark rule="hauling.classYear" label /></span></div>
               <section-guide topic="hauling.classes" />
               <v-data-table :headers="classHeaders" :items="classRows" item-key="ShipClassID" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
@@ -238,6 +238,7 @@ import RouteDesires from '../components/hauling/RouteDesires.vue'
 import RouteGroups from '../components/hauling/RouteGroups.vue'
 import StandingFleets from '../components/hauling/StandingFleets.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import PageSection from '../components/page/PageSection.vue'
 import avoidRoutes from '../mixins/avoid-routes'
 import capabilityGates from '../mixins/capability-gates'
 import guideTopics from '../mixins/guide-topics'
@@ -339,7 +340,7 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, StandingFleets, SectionGuide, StatTiles, UiProse },
+  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
   mixins: [
     avoidRoutes,
     capabilityGates,
@@ -728,6 +729,7 @@ export default {
       return [
         {
           label: 'To haul',
+          hook: 'to-haul',
           value: this.avoidPending ? '—' : this.tons(planned),
           ...(this.avoidPending ? { result: unreadResult() } : {}),
           note: [this.plan.hauls.length ? `${this.count(this.plan.hauls.length)} ${this.plan.hauls.length === 1 ? 'haul' : 'hauls'} to ${this.count(destinations)} ${destinations === 1 ? 'colony' : 'colonies'}` : null, missing >= 1 ? `${this.tons(missing)} with no source` : null].filter(Boolean).join(', ') || this.planEmptyText,
@@ -736,11 +738,13 @@ export default {
         },
         {
           label: 'Freighters and colony ships',
+          hook: 'freighters',
           value: this.count(ships),
           note: `${this.tons(cargo)} of cargo space, ${this.count(colonists)} colonist berths`,
         },
         {
           label: 'Repeating routes',
+          hook: 'repeating-routes',
           value: `${this.routeRows.length}`,
           note: `${counted.length === this.routeRows.length ? 'All traced' : `${counted.length} counted: ${[untraced ? `${untraced} can't be traced` : null, blocked ? `${blocked} can't load` : null, unknown ? `${unknown} not known to load` : null, idle ? `${idle} not moving` : null].filter(Boolean).join(', ')}`}; ${counted.length ? `${this.litres(sum('fuel'))} of fuel a year at the set speed` : 'no fuel figure'}`,
           icon: counted.length === this.routeRows.length ? null : 'mdi-alert',
@@ -748,6 +752,7 @@ export default {
         },
         {
           label: 'Moved per year',
+          hook: 'moved-per-year',
           value: counted.length || !this.routeRows.length ? this.tons(sum('minerals') + sum('installations')) : '—',
           note: counted.length ? `${this.tons(sum('minerals'))} minerals, ${this.tons(sum('installations'))} installations, ${this.count(sum('colonists'))} colonists` : this.routeRows.length ? 'No route could be timed' : 'No fleet repeats its orders',
         },

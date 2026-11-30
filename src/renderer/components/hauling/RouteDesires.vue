@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel route-desires" data-summary="Compare desired routes between two colonies with the observed routes." elevation="1" data-route-desires>
+  <v-card is="page-section" section="hauling.desired-routes" class="panel route-desires" data-summary="Compare desired routes between two colonies with the observed routes." elevation="1" data-route-desires>
     <div class="panel-head">
       <span>Desired routes</span>
       <v-chip v-if="read && !read.error && !repositoryError && scope" small data-desire-count><span><span data-desire-count-number>{{ rows.length }}</span> {{ rows.length === 1 ? 'route' : 'routes' }}</span></v-chip>
@@ -94,6 +94,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { roundToDecimal, separatedNumber } from '../../utilities/math'
 import { CARGO_KINDS, CARGO_UNITS, COVERAGE, DESIRE_CARGO, DESIRE_DEMAND_NONE, DESIRE_NAME_LENGTH, DESIRE_NOTE_LENGTH } from '../../utilities/route-signatures'
@@ -107,7 +108,7 @@ const NO_COVER = Object.freeze({ state: 'unknown', reason: 'the saved orders are
 // The desired routes of the player as local records (utilities/route-desires.js), each set against the observed routes. `read` is what the host's `desireRead` gives, `covers` the host's desires with their coverage (`coverDesires`); the read behind them is the host's, with its own loading, failure and Retry.
 export default {
   name: 'RouteDesires',
-  components: { LoadState, SectionGuide, UiProse },
+  components: { LoadState, PageSection, SectionGuide, UiProse },
   mixins: [
     persistedView({
       desiresTable: tableView('haulingRouteDesiresTable', { itemsPerPage: 10, itemsPerPageOptions: PAGE_SIZES }),

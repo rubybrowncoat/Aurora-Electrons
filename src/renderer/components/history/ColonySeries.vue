@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel history-colonies" data-summary="Review which colonies the history follows." elevation="1">
+  <v-card is="page-section" section="history.colony-series" class="panel history-colonies" data-summary="Review which colonies the history follows." elevation="1">
     <div class="panel-head">
       <span>Colony series</span>
       <span class="caption text--secondary" data-colony-caption>{{ caption }}</span>
@@ -42,6 +42,7 @@
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import PageSection from '../page/PageSection.vue'
 import { COLONY_BYTES, ColonyLimit, MAX_COLONIES, colonyEstimate, saveEntries, withColony, withoutColony } from '../../utilities/colony-series'
 import { campaignStorage } from '../../utilities/history'
 import { UNKNOWN_TEXT, countText } from '../../utilities/math'
@@ -50,7 +51,7 @@ import { failureWords } from '../../utilities/provenance'
 // The panel of the History page that lets the player choose the colonies of the shown race to follow. `view` is { entries, followed, dropped, measured, snapshots, predicted, error } as the page reads it from the settings and the branch's colony file, or null while the campaign is not settled. A choice is written to the settings under the campaign and race, stamped with the game time of the open save, and the store is asked to read that save once more so the first reading is the save the colony was chosen in. `date` writes a game time as a date.
 export default {
   name: 'ColonySeries',
-  components: { SectionGuide },
+  components: { PageSection, SectionGuide },
   props: {
     database: {
       type: Object,

@@ -4,6 +4,7 @@ import path from 'path'
 import vue from '@vitejs/plugin-vue2'
 
 import { variantDefines } from './build-variant.mjs'
+import { iconSearch } from './icon-search.mjs'
 
 // Vite runs from the project root or, when its path contains '#', from a junction to it (scripts/run-vite.js). This file's own location can't tell which: electron-vite resolves the junction when it loads its config.
 export const PROJECT_ROOT = process.cwd()
@@ -35,7 +36,7 @@ const swapModules = ({ bare = {}, files = {} }) => ({
 
 export const rendererConfig = ({ modules, ...config }) => ({
   root: RENDERER_DIR,
-  plugins: [swapModules(modules), vue()],
+  plugins: [swapModules(modules), iconSearch(), vue()],
   // The build variant (scripts/build-variant.mjs), read from the environment when the config is made.
   define: variantDefines(),
   resolve: {

@@ -124,7 +124,7 @@
 
         <stat-tiles :tiles="tiles" class="mt-1" :class="{ 'is-searching': searching }" />
 
-        <v-card class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
+        <v-card is="page-section" section="propulsion.sets" class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
@@ -241,7 +241,7 @@
 
         <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
 
-        <v-card class="panel" data-summary="Compare efficient trade-offs between propulsion's share of the finished ship and speed or range." elevation="1">
+        <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare efficient trade-offs between propulsion's share of the finished ship and speed or range." elevation="1">
           <div class="panel-head">
             <span>Trade-off</span>
             <span v-guide-anchor="'propulsion.trade-off.controls'" class="d-flex align-center flex-wrap">
@@ -277,7 +277,7 @@
           </div>
         </v-card>
 
-        <v-card class="panel" data-summary="Compare propulsion sets that meet the targets and that no other set beats on every selected axis." data-pareto="panel" elevation="1">
+        <v-card is="page-section" section="propulsion.efficient-sets" class="panel" data-summary="Compare propulsion sets that meet the targets and that no other set beats on every selected axis." data-pareto="panel" elevation="1">
           <div class="panel-head">
             <span>Efficient sets<v-chip v-if="efficientProvisional && !searching" x-small color="warning" outlined class="ml-2" data-pareto="provisional-chip">Provisional</v-chip></span>
           </div>
@@ -326,7 +326,7 @@
 
         <v-row>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel." elevation="1">
+            <v-card is="page-section" section="propulsion.fuel-tanks" class="panel" data-summary="Review the stock fuel tanks that hold the selected set's fuel." elevation="1">
               <div class="panel-head">
                 <span>Fuel tanks</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
@@ -367,7 +367,7 @@
             </v-card>
           </v-col>
           <v-col cols="12" xl="6">
-            <v-card class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and [[ui:Cruise power]]." elevation="1">
+            <v-card is="page-section" section="propulsion.burn-endurance" class="panel" data-summary="Compare the selected set's fuel burn and endurance at full power, half power and [[ui:Cruise power]]." elevation="1">
               <div class="panel-head">
                 <span>Burn and endurance</span>
                 <v-chip v-if="selectedRow" small>{{ selectedSetLabel }}</v-chip>
@@ -398,7 +398,7 @@
           </v-col>
         </v-row>
 
-        <v-card class="panel" data-summary="Compare military and commercial jump drives the game would add to the finished hull." elevation="1">
+        <v-card is="page-section" section="propulsion.jump-drive" class="panel" data-summary="Compare military and commercial jump drives the game would add to the finished hull." elevation="1">
           <div class="panel-head">
             <span>Jump drive<provenance-mark rule="design.selfJumpDrive" /></span>
             <v-chip v-if="selectedRow" small>Hull with the propulsion: {{ count(jumpHullHS, 2) }} HS</v-chip>
@@ -460,6 +460,7 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
+import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -663,7 +664,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -1270,9 +1271,9 @@ export default {
       const none = { value: '—', note: this.noSetNote }
       const partial = result && result.run.incomplete ? ' · best so far' : ''
       const describe = (set) => `${this.count(set.count)} × ${this.setName(set)}${partial}`
-      const tile = (label, set, figure) => ({ label, ...(set ? { value: figure(set), note: describe(set) } : none) })
+      const tile = (hook, label, set, figure) => ({ label, hook, ...(set ? { value: figure(set), note: describe(set) } : none) })
       const tech = this.designTech
-      const cheapest = tile('Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
+      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
 
       if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
@@ -1281,10 +1282,10 @@ export default {
       }
 
       return [
-        tile('Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
-        tile('Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
+        tile('fastest', 'Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
+        tile('lightest', 'Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
         cheapest,
-        { label: 'Engine and fuel tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
+        { label: 'Engine and fuel tech', hook: 'engine-tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
       ]
     },
 

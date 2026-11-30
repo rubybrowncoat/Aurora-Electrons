@@ -89,8 +89,31 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       },
       {
         title: 'Hierarchy tree',
-        body: 'Each entry sits under its parent; entries with missing, foreign, or looping parents appear at the top level with a note. [[ui:Holder]] names the commanders serving in the post (an admin command\'s admin, a ship\'s captain, a formation\'s commander) or marks it vacant, not settled, or not read; a fleet is not a post and its cell stays empty. The name\'s tooltip adds the kind and ID. A chevron opens or folds a branch, and [[ui:Below]] counts what a branch holds and its vacant posts: "at least" and an unknown count when some holders are not settled or not read. Naval admin commands start open with their fleets folded; ground formations start folded. [[ui:Expand all]] and [[ui:Collapse all]] open or fold every branch. [[ui:Search]] lists each entry whose name or holder matches, with every entry above it. Arrow keys move through the rows (Right opens or steps in, Left folds or steps out, Enter toggles), and Ctrl-C copies the selected row\'s name as the save stores it.',
+        body: 'Each entry sits under its parent; entries with missing, foreign, or looping parents appear at the top level with a note. [[ui:Holder]] names the commanders serving in the post (an admin command\'s admin, a ship\'s captain, a formation\'s commander) or marks it vacant, not settled, or not read; a fleet is not a post and its cell stays empty. The name\'s tooltip adds the kind and ID. A chevron opens or folds a branch, and [[ui:Below]] counts what a branch holds and its vacant posts: "at least" and an unknown count when some holders are not settled or not read. Naval admin commands start open with their fleets folded. In [[ui:Ground]], the formations at the top are grouped under the system and then the colony, or the fleet and the ship, that holds them, all folded; these groups are places, not posts, and the exports list the formations alone. [[ui:Expand all]] and [[ui:Collapse all]] open or fold every branch. [[ui:Search]] lists each entry whose name or holder matches, with every entry above it. Arrow keys move through the rows (Right opens or steps in, Left folds or steps out, Enter toggles), and Ctrl-C copies the selected row\'s name as the save stores it.',
         anchor: 'commanders.structure.table',
+      },
+    ],
+    terms: ['commander-bonus'],
+  },
+  {
+    id: 'commanders.review',
+    title: 'Naval command review',
+    subtitle: 'Check every naval admin command and fleet against the game\'s rules for rank, range and staffing, with the game action that fixes each finding.',
+    cards: [
+      {
+        title: 'How the game decides',
+        body: 'A command requires one rank above the most senior captain in its own fleets (one above the lowest rank with none), at least its minimum rank, and one rank above the most senior required rank or holder of any command under it, up to the top of the ladder. A vacant command, a holder junior to that rank, or a system outside the command\'s reach gives a factor of 1 and stops the chain: every command above is lost for the fleets below. A population headquarters reaches 1 + floor(log2(capacity)) jumps times the type\'s radius; a flag bridge reaches only its own system. The parent is asked at the child\'s headquarters, so each link needs its own coverage. A fleet with no command answers to the top command.',
+        anchor: 'commanders.review.views',
+      },
+      {
+        title: 'Findings',
+        body: 'One row per finding: vacant commands (with Auto-Assign off noted, since the game\'s vacancy fill then passes them by), holders junior to the required rank (with what sets the requirement, the fleets whose chain stops there and the serving officers without a command who qualify), fleets and child headquarters out of reach (with the headquarters capacity that would cover them), commands with no headquarters, commands in a loop of parents, empty commands, and a type whose share gives a fleet\'s main work nothing, which is a suitability note and marked estimated. [[ui:Finding]] narrows the list to one kind. A command\'s name opens the tree at it. Rows the save cannot settle are listed apart under [[ui:Not evaluated]] with the input it lacks.',
+        anchor: 'commanders.review.findings',
+      },
+      {
+        title: 'Fleet chains and ranks',
+        body: '[[ui:Fleet chains]] lists each fleet with the commands its bonuses pass through, where the chain stops and why, and the bonus factors that reach it. [[ui:Ranks]] sets the commands requiring each rank against the serving officers of that rank and those without a command. [[ui:CSV]] and [[ui:Markdown]] export the findings and the rows not evaluated.',
+        anchor: 'commanders.review.views',
       },
     ],
     terms: ['commander-bonus'],
@@ -108,4 +131,6 @@ export const COMMANDER_ANCHORS = freezeContent({
   'commanders.structure.controls': { component: 'pages/commanders.vue', reason: 'Shown in the Command structure header once commander inputs finish loading.' },
   'commanders.structure.branch': { component: 'pages/commanders.vue', reason: 'Shown in Command structure when structure data loads and is exportable.' },
   'commanders.structure.table': { component: 'pages/commanders.vue', reason: 'Shown in Command structure when structure data loads and is exportable.' },
+  'commanders.review.views': { component: 'components/commanders/NavalReview.vue', reason: 'Shown in Naval command review once the review is read.' },
+  'commanders.review.findings': { component: 'components/commanders/NavalReview.vue', reason: 'Shown in Naval command review on the Findings view.' },
 })

@@ -1,5 +1,5 @@
 <template>
-  <v-card class="panel colonist-floor" data-summary="Compare how many colonists each colony can give up while keeping its installations staffed." elevation="1">
+  <v-card is="page-section" section="colony-outlook.colonist-floor" class="panel colonist-floor" data-summary="Compare how many colonists each colony can give up while keeping its installations staffed." elevation="1">
     <div class="panel-head">
       <span class="text-no-wrap">Colonist floor<provenance-mark rule="colonistFloor.removable" label /></span>
       <span v-if="!unread" class="caption text--secondary text-no-wrap">{{ headline }}<provenance-mark rule="colonistFloor.outcome" /></span>
@@ -156,6 +156,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { people } from '../../utilities/colonies'
 import { assessColony, NO_COLONIST_SOURCES, parseAmount, presentSupportResult } from '../../utilities/colonist-floor'
@@ -199,7 +200,7 @@ const floorsOf = (stored) => {
 
 export default {
   name: 'ColonistFloor',
-  components: { LoadState, ProvenanceMark, SectionGuide },
+  components: { LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     persistedView({
       batchText: { key: 'colonistFloorBatch', default: '', scope: 'race', normalise: textOnly },

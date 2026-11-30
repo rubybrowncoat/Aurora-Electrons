@@ -989,7 +989,7 @@ const pageStatements = async ({ utilities = {}, sensors = null, missile = null, 
       const mixin = fs.readFileSync(path.join(utilitiesDirectory, '..', 'mixins', 'deep-link.js'), 'utf8')
       const vm = designerPage({ baselineId: ORDINARY })
 
-      return when(/beforeMount \(\) \{\s*if \(Object\.keys\(this\.\$route\.query\)\.length\) \{\s*this\.applyLink/.test(mixin) && /'\$route\.query' \(query\) \{[^}]*this\.applyLink\(query\)/.test(mixin) && vm.baselineId === ORDINARY && short(vm.linkQuery) === `{"missile":"${ORDINARY}"}`, vm.linkQuery)
+      return when(/beforeMount \(\) \{\s*const query = this\.linkedQuery\(\)\s*if \(Object\.keys\(query\)\.length\) \{\s*this\.applyLink/.test(mixin) && /linkedQuery \(\) \{\s*return this\.sectionHost \? this\.sectionHost\.pins : this\.\$route\.query/.test(mixin) && /'\$route\.query' \(query\) \{[^}]*this\.applyLink\(query\)/.test(mixin) && vm.baselineId === ORDINARY && short(vm.linkQuery) === `{"missile":"${ORDINARY}"}`, vm.linkQuery)
     }],
     ['designer: a standing read that ends after the race, game or database changed, or the link was applied again, publishes nothing', async () => {
       const held = [[{ Name: 'Hawk', Size: 12.5, MaxRange: 4000000, OwnerID: STOCK.race, Held: 1 }]]
