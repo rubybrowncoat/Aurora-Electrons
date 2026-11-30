@@ -6,7 +6,7 @@
   - read: the option is on for a stored 1, off for a stored 0, and not stored for a save without the column, a game without a row and a value that is neither; every game of every 3.x save in saves/ stores 0 and reads off;
   - statement: a copy of the interim fixture (saves/AuroraDB-310-spookyerol-migrated.db, game 141) with the option set to 1 states it on the page, the fixture with 0 states nothing, and a copy without the column states that the option is not stored, never that it is on or off;
   - populations: the colonies the page reads of the alien races are the same rows with the option 1 as with 0, and the page's template and script bind no population field to the option, so no population is labelled as founded by it.
-  A planted copy is made in a temporary folder, never in saves/. Every planted fault (the stored value read as on for any number, a save without the column read as off, the statement drawn while the option is off) is credited only when the check named for it fails by a value.
+  A planted copy is made in a temporary folder, never in saves/; the option is planted on through the shared specimen `lost-colonies-on` of scripts/lib/option-specimens.js. Every planted fault (the stored value read as on for any number, a save without the column read as off, the statement drawn while the option is off) is credited only when the check named for it fails by a value.
   Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -19,6 +19,7 @@ const { loadPage, instantiate } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { FIXTURE } = require('./lib/fixtures')
+const { specimenStatements } = require('./lib/option-specimens')
 const { renderTree } = require('./lib/vue-render')
 
 const root = path.resolve(__dirname, '..')
@@ -89,7 +90,7 @@ const CHECKS = [
       const read = (database) => options.loadGameOption(loaderOf(database), { GameID: FIXTURE.gameId }, options.LOST_COLONIES)
 
       assert.equal(await read(copyOf('zero')), false, 'stored 0')
-      assert.equal(await read(copyOf('one', [`update FCT_Game set LostColonies = 1 where GameID = ${FIXTURE.gameId}`])), true, 'stored 1')
+      assert.equal(await read(copyOf('one', specimenStatements('lost-colonies-on'))), true, 'stored 1')
       assert.equal(await read(copyOf('two', [`update FCT_Game set LostColonies = 2 where GameID = ${FIXTURE.gameId}`])), null, 'stored 2')
       assert.equal(await read(copyOf('blank', [`update FCT_Game set LostColonies = null where GameID = ${FIXTURE.gameId}`])), null, 'stored null')
       assert.equal(await read(copyOf('nogame', [`update FCT_Game set GameID = 9999 where GameID = ${FIXTURE.gameId}`])), null, 'no row for the game')
@@ -126,7 +127,7 @@ const CHECKS = [
   {
     name: 'statement: option 1 states it, the fixture with 0 states nothing, a save without the column states it is not stored',
     run: async (world) => {
-      const on = statementOf(await pageOf(world, copyOf('stated', [`update FCT_Game set LostColonies = 1 where GameID = ${FIXTURE.gameId}`])))
+      const on = statementOf(await pageOf(world, copyOf('stated', specimenStatements('lost-colonies-on'))))
       const off = statementOf(await pageOf(world, copyOf('plain')))
       const unknown = statementOf(await pageOf(world, copyOf('dropped', ['alter table FCT_Game drop column LostColonies'])))
 
@@ -141,7 +142,7 @@ const CHECKS = [
     name: 'populations: the colonies the page reads are the same rows with the option on as off, and no template or script binds a population to it',
     run: async (world) => {
       const off = await pageOf(world, copyOf('same-off'))
-      const on = await pageOf(world, copyOf('same-on', [`update FCT_Game set LostColonies = 1 where GameID = ${FIXTURE.gameId}`]))
+      const on = await pageOf(world, copyOf('same-on', specimenStatements('lost-colonies-on')))
 
       assert.ok(off.populations.length > 0, 'the fixture holds observed colonies')
       assert.deepEqual(on.populations, off.populations, 'the colonies read')

@@ -384,7 +384,7 @@ export const POOL_WORDS = Object.freeze({
   sources: { colony: 'Colony', module: 'Module ship' },
   providers: { colony: 'Colony', supply: 'Supply ship', own: 'Ships\' own stock' },
   states: { ordinary: 'Ordinary upkeep', overhaul: 'Overhaul' },
-  support: { full: 'Stock covers its need', short: 'Short of stock', unknown: 'Not worked out' },
+  support: { full: 'Stock covers its need', short: 'Short of stock', unknown: 'Not worked out', ruled: 'No upkeep: overhauls are off' },
   bay: { yes: 'Yes', no: 'No', unknown: 'Not known' },
   where: { located: 'At the location', assigned: 'Assigned colony, elsewhere' },
   location: { supply: 'on supply ships', unmaintained: 'Not maintained' },

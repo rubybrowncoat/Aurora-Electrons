@@ -5,7 +5,7 @@
       <span v-else>No speed to sail at.</span>
       <span v-if="speeds.saved !== null"> Saved fleet speed {{ count(speeds.saved) }} km/s<provenance-mark rule="transport.fleetSpeed" />{{ speeds.useMaximum === true ? ', set to the maximum' : speeds.useMaximum === false ? ', set by hand' : '' }}.</span>
       <span v-if="speeds.effectiveMax !== null"> Effective maximum {{ count(speeds.effectiveMax) }} km/s<provenance-mark rule="transport.fleetSpeed" />{{ speeds.limiting ? `, held by ${speeds.limiting}` : '' }}.</span>
-      <span v-if="speeds.designMax !== null && speeds.effectiveMax !== null && speeds.designMax !== speeds.effectiveMax"> The slowest class design is rated {{ count(speeds.designMax) }} km/s<provenance-mark rule="transport.fleetSpeed" />; damage, overhaul or a tow lowers a ship from its class rating.</span>
+      <span v-if="speeds.designMax !== null && speeds.effectiveMax !== null && speeds.designMax !== speeds.effectiveMax"> The slowest class design is rated {{ count(speeds.designMax) }} km/s<provenance-mark rule="transport.fleetSpeed" />; damage, a tow or, in a game where overhauls run, an overhaul lowers a ship from its class rating.</span>
     </div>
     <v-simple-table dense class="fleet-profile__table" data-fleet-participants>
       <thead>

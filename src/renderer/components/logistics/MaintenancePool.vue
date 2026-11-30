@@ -213,7 +213,10 @@ export default {
       return { colonies, supply, pool: colonies === null || supply === null ? null : colonies + supply, minimums, above }
     },
 
+    // Each assigned ship in the order the pool serves it. With overhauls off the game draws no upkeep, so a ship's need and draws are a ruled 0 and its stock status says why.
     shipRows() {
+      const ruled = this.location.noOverhauls === true
+
       return serviceOrder(this.location.pool.assigned).map((ship, index) => {
         const run = this.simShips.get(ship.ShipID)
         const figures = shipFigures(ship)
@@ -228,12 +231,12 @@ export default {
           state: isNumber(ship.MaintenanceState) ? POOL_WORDS.states[state] : UNKNOWN_TEXT,
           priority: isNumber(ship.MaintPriority) ? ship.MaintPriority : null,
           tons: isNumber(ship.Size) ? ship.Size * 50 : null,
-          annual: figures.AnnualUnknown ? null : figures.AnnualMSP,
-          fromColonies: run ? run.fromColonies : null,
-          fromSupply: run ? run.fromSupply : null,
-          fromOwn: run ? run.fromOwn : null,
-          support: run ? run.support : null,
-          status: run ? (run.full ? POOL_WORDS.support.full : POOL_WORDS.support.short) : POOL_WORDS.support.unknown,
+          annual: ruled ? 0 : figures.AnnualUnknown ? null : figures.AnnualMSP,
+          fromColonies: ruled ? 0 : run ? run.fromColonies : null,
+          fromSupply: ruled ? 0 : run ? run.fromSupply : null,
+          fromOwn: ruled ? 0 : run ? run.fromOwn : null,
+          support: run && !ruled ? run.support : null,
+          status: ruled ? POOL_WORDS.support.ruled : run ? (run.full ? POOL_WORDS.support.full : POOL_WORDS.support.short) : POOL_WORDS.support.unknown,
         }
       })
     },
