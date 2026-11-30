@@ -4,13 +4,9 @@
       <v-alert v-if="!customPage" type="info" outlined dense class="mt-3" data-custom-missing><ui-prose text="This custom page was removed, or its link names no custom page. A custom page is made with the add button of a section in the [[ui:Sections]] drawer of its page." /></v-alert>
 
       <template v-else>
-        <v-row dense align="center" class="mb-1">
-          <v-col cols="auto">
-            <v-btn small outlined :input-value="editing" :aria-pressed="editing ? 'true' : 'false'" data-custom-edit @click="editing = !editing"><v-icon small left>mdi-pencil-outline</v-icon>Edit the page</v-btn>
-          </v-col>
-        </v-row>
+        <page-action icon="mdi-pencil-outline" label="Edit the page" :pressed="editing" data-custom-edit @click="editing = !editing" />
 
-        <v-card is="page-section" v-if="editing" section="custom.editor" class="panel mb-3" data-summary="Set the custom page's name, category and layout, and its sections with their widths and order." elevation="1">
+        <v-card is="page-section" v-if="editing" section="custom.editor" class="panel mb-3" data-summary="Set the custom page's name, category, icon and layout, and its sections and containers with their widths and order." elevation="1">
           <div class="panel-head">
             <span>Edit the page</span>
           </div>
@@ -18,22 +14,45 @@
           <div class="panel-body custom-editor">
             <div v-guide-anchor="'custom.editor.page'" class="custom-editor__page">
               <v-text-field :value="customPage.name" label="Name" dense outlined hide-details data-custom-name @change="rename" />
-              <v-select :value="customPage.category" :items="categories" label="Category" dense outlined hide-details data-custom-category @change="(category) => change({ category })" />
+              <v-select :value="customPage.category" :items="categories" label="Category" dense outlined hide-details data-custom-category @change="(category) => change({ category })">
+                <template #item="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+                <template #selection="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+              </v-select>
+              <icon-picker :value="customPage.icon" :fallback="DEFAULT_PAGE_ICON" data-custom-icon @change="(icon) => change({ icon })" />
               <v-select :value="customPage.layout" :items="LAYOUTS" label="Layout" dense outlined hide-details data-custom-layout @change="(layout) => change({ layout })" />
               <v-btn small text data-custom-export @click="exportPage"><v-icon small left>mdi-file-export-outline</v-icon>Export the page</v-btn>
               <v-btn small text color="error" data-custom-delete @click="confirmDelete = true">Delete the page</v-btn>
             </div>
             <ol v-guide-anchor="'custom.editor.sections'" class="custom-editor__list" aria-label="Sections of the custom page">
-              <li v-for="(row, index) in rows" :key="row.key" class="custom-editor__row" :data-custom-row="row.key">
-                <span class="custom-editor__name">{{ row.title }}<span class="text--secondary"> · {{ row.pageTitle }}</span></span>
-                <v-select :value="row.width" :items="WIDTHS" label="Width" dense outlined hide-details class="custom-editor__width" data-custom-row-width @change="(width) => changeEntry(index, { width })" />
-                <v-btn icon x-small :aria-label="`Move ${row.title} up`" :disabled="index === 0" data-custom-row-up @click="move(index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
-                <v-btn icon x-small :aria-label="`Move ${row.title} down`" :disabled="index === rows.length - 1" data-custom-row-down @click="move(index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
-                <v-btn icon x-small :aria-label="`Start ${row.title} folded`" :aria-pressed="row.startsFolded ? 'true' : 'false'" :color="row.startsFolded ? 'primary' : null" data-custom-row-folded @click="changeEntry(index, { startsFolded: !row.startsFolded })"><v-icon small>{{ row.startsFolded ? 'mdi-arrow-collapse-vertical' : 'mdi-arrow-expand-vertical' }}</v-icon></v-btn>
-                <v-btn icon x-small :aria-label="`Remove ${row.title}`" data-custom-row-remove @click="remove(index)"><v-icon small>mdi-close</v-icon></v-btn>
+              <li v-for="row in rows" :key="row.id" class="custom-editor__row" :class="{ 'custom-editor__row--inner': row.depth, 'custom-editor__row--container': row.kind === 'container' }" v-bind="row.kind === 'container' ? { 'data-custom-container-row': row.id } : { 'data-custom-row': row.id }">
+                <template v-if="row.kind === 'container'">
+                  <span class="custom-editor__name"><v-icon small class="mr-1">mdi-view-split-vertical</v-icon>{{ row.title }}<span class="text--secondary"> · {{ row.count }} {{ row.count === 1 ? 'section' : 'sections' }}</span></span>
+                  <v-select :value="row.layout" :items="CONTAINER_LAYOUTS" label="Layout" dense outlined hide-details class="custom-editor__width" data-custom-container-layout @change="(layout) => changeEntry(row.id, { layout })" />
+                  <v-select :value="row.width" :items="WIDTHS" label="Width" dense outlined hide-details class="custom-editor__width" data-custom-row-width @change="(width) => changeEntry(row.id, { width })" />
+                </template>
+                <template v-else>
+                  <span class="custom-editor__name">{{ row.title }}<span class="text--secondary"> · {{ row.pageTitle }}</span></span>
+                  <v-select v-if="!row.depth || row.layout === 'row'" :value="row.width" :items="WIDTHS" :label="row.depth ? 'Width in the container' : 'Width'" dense outlined hide-details class="custom-editor__width" data-custom-row-width @change="(width) => changeEntry(row.id, { width })" />
+                </template>
+                <v-btn icon x-small :aria-label="`Move ${row.title} up`" :disabled="row.first" data-custom-row-up @click="move(row.id, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
+                <v-btn icon x-small :aria-label="`Move ${row.title} down`" :disabled="row.last" data-custom-row-down @click="move(row.id, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
+                <template v-if="row.kind !== 'container'">
+                  <v-btn v-if="row.depth" icon x-small :aria-label="`Move ${row.title} out of the container`" data-custom-row-out @click="out(row.id)"><v-icon small>mdi-tray-arrow-up</v-icon></v-btn>
+                  <v-menu v-else-if="containers.length" offset-y>
+                    <template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Move ${row.title} into a container`" data-custom-row-into v-bind="attrs" v-on="on"><v-icon small>mdi-tray-arrow-down</v-icon></v-btn></template>
+                    <v-list dense>
+                      <v-list-item v-for="box in containers" :key="box.id" :data-custom-into="box.id" @click="into(row.id, box.id)"><v-list-item-title>Into {{ box.title }}</v-list-item-title></v-list-item>
+                    </v-list>
+                  </v-menu>
+                  <v-btn icon x-small :aria-label="`Start ${row.title} folded`" :aria-pressed="row.startsFolded ? 'true' : 'false'" :color="row.startsFolded ? 'primary' : null" data-custom-row-folded @click="changeEntry(row.id, { startsFolded: !row.startsFolded })"><v-icon small>{{ row.startsFolded ? 'mdi-arrow-collapse-vertical' : 'mdi-arrow-expand-vertical' }}</v-icon></v-btn>
+                </template>
+                <v-btn icon x-small :aria-label="`Remove ${row.title}`" data-custom-row-remove @click="remove(row)"><v-icon small>mdi-close</v-icon></v-btn>
               </li>
             </ol>
-            <v-autocomplete ref="addPick" :items="offered" item-value="key" :item-text="(item) => `${item.title} · ${item.pageTitle}`" label="Add a section" dense outlined hide-details clearable class="custom-editor__add" data-custom-add-section @change="add" />
+            <div class="custom-editor__add">
+              <v-autocomplete ref="addPick" :items="offered" item-value="key" :item-text="(item) => `${item.title} · ${item.pageTitle}`" label="Add a section" dense outlined hide-details clearable data-custom-add-section @change="add" />
+              <v-btn small outlined data-custom-add-container @click="addContainer"><v-icon small left>mdi-view-split-vertical</v-icon>Add a container</v-btn>
+            </div>
           </div>
         </v-card>
 
@@ -58,6 +77,19 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <v-dialog :value="containerToRemove !== null" max-width="420" @input="(open) => open || (containerToRemove = null)">
+      <v-card data-custom-container-dialog>
+        <v-card-title class="text-subtitle-1">Remove the container?</v-card-title>
+        <v-card-text>The sections it holds can stay on the page, in its place, or go with it.</v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn text @click="containerToRemove = null">Cancel</v-btn>
+          <v-btn text color="error" data-custom-container-drop @click="removeContainer(false)">Remove with its sections</v-btn>
+          <v-btn text color="primary" data-custom-container-keep @click="removeContainer(true)">Keep the sections</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -68,12 +100,13 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import SectionLayout from '../components/page/SectionLayout.vue'
 import { focusFirst } from '../components/page/focus-first'
+import PageAction from '../components/page/PageAction.vue'
 import PageSection from '../components/page/PageSection.vue'
 import { SectionOutlet, rootClassOf } from '../components/page/section-outlet'
 import guideTopics from '../mixins/guide-topics'
 import { CUSTOM_TOPICS } from '../utilities/guide/custom'
-import { SECTIONS } from '../utilities/navigation'
-import { CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, cellsOf, customEntry, customPageFile, customPageFileName, hostableSections, mountsOf, pageTitleOf, routeOfPage } from '../utilities/sections'
+import IconPicker from '../components/page/IconPicker.vue'
+import { CONTAINER_LAYOUT_CHOICES, CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, DEFAULT_PAGE_ICON, categoryChoicesOf, cellsOf, customEntry, customPageFile, customPageFileName, hostableSections, mountsOf, pageOfKey, pageTitleOf, routeOfPage, sectionEntriesOf, withEntryChanged, withEntryInContainer, withEntryMoved, withEntryOutOfContainer, withNewContainer, withoutContainer, withoutEntry } from '../utilities/sections'
 import { downloadText } from '../utilities/download'
 
 // The page files, loaded as the router loads them (app/router.js): each source page once, on its first mount.
@@ -113,36 +146,55 @@ const HostedPage = {
   },
 }
 
-// A custom page (`/custom?page=<id>`): the sections chosen from other pages (utilities/sections.js `customPages`, store/sections.js), drawn in its own grid at their widths, in rows or balanced columns. Each distinct source page and focus is mounted once, hidden, and draws its chosen sections here through an outlet, so they show the same figures as on their own page; the page reads under its own route (freshness, capability gates) and takes its focus from the entry, never from this route.
+// A custom page (`/custom?page=<id>`): the sections chosen from other pages (utilities/sections.js `customPages`, store/sections.js), drawn in its own grid at their widths, in rows or balanced columns; a container takes a width of the grid and draws its own sections inside it, stacked or side by side. Each distinct source page and focus is mounted once, hidden, and draws its chosen sections here through an outlet, so they show the same figures as on their own page; the page reads under its own route (freshness, capability gates) and takes its focus from the entry, never from this route.
 export default {
-  components: { HostedPage, PageSection, SectionGuide, SectionLayout, UiProse },
+  components: { HostedPage, IconPicker, PageAction, PageSection, SectionGuide, SectionLayout, UiProse },
   mixins: [guideTopics],
   data () {
     return {
       LAYOUTS: CUSTOM_LAYOUT_CHOICES,
       WIDTHS: CUSTOM_WIDTH_CHOICES,
+      CONTAINER_LAYOUTS: CONTAINER_LAYOUT_CHOICES,
+      DEFAULT_PAGE_ICON,
       editing: false,
       confirmDelete: false,
+      // The id of the container whose removal is being asked about, or null.
+      containerToRemove: null,
     }
   },
   computed: {
     guideTopics () { return CUSTOM_TOPICS },
     pageId () { return this.$route.query.page || null },
     customPage () { return this.$store.getters['sections/customPage'](this.pageId) },
-    categories () { return SECTIONS.map((one) => ({ value: one.id, text: one.title })) },
+    categories () { return categoryChoicesOf(this.$store.state.sections.custom) },
     mounts () { return mountsOf(this.customPage) },
     // The mounts whose page the save can be read for: a page the capability check finds unsupported is not mounted, and its sections say so.
     liveMounts () { return this.mounts.filter((mount) => !this.unsupported(mount.route)) },
     cells () { return cellsOf(this.customPage) },
-    rows () { return this.cells.map((cell) => ({ ...cell, pageTitle: pageTitleOf(cell.page) })) },
-    offered () { const taken = new Set(this.cells.map((cell) => cell.key)); return hostableSections().filter((one) => !taken.has(one.key)) },
-    wide () { return BREAKPOINTS.indexOf(this.$vuetify.breakpoint.name) >= BREAKPOINTS.indexOf(WIDE_FROM) },
-    layoutCells () {
-      return this.cells.map((cell) => {
-        const host = cell.mount ? this.hosts[cell.mount] || null : null
+    // The containers in their order, each named by its place among them.
+    containers () { return this.customPage.entries.filter((entry) => entry.kind === 'container').map((entry, index) => ({ id: entry.id, title: `Container ${index + 1}` })) },
+    // The editor's rows: each entry of the page, a container's sections right after it, indented (`depth` 1), with whether each is first or last in its list.
+    rows () {
+      const section = (entry, depth, first, last, layout) => ({ id: entry.key, kind: 'section', title: entry.title, pageTitle: pageTitleOf(pageOfKey(entry.key)), width: entry.width, startsFolded: entry.startsFolded, depth, first, last, layout })
+      const shown = this.customPage.entries.filter((entry) => entry.kind !== 'tiles')
 
-        return { key: cell.key, share: this.wide ? SHARE[cell.width] : 1, rootClass: host ? host.state.rootClass : '', draw: (h) => this.drawCell(h, cell, host) }
+      return shown.flatMap((entry, index) => {
+        const first = index === 0
+        const last = index === shown.length - 1
+
+        if (entry.kind !== 'container') return [section(entry, 0, first, last, null)]
+
+        const children = entry.entries.filter((child) => child.kind === undefined)
+        const title = this.containers.find((one) => one.id === entry.id).title
+
+        return [{ id: entry.id, kind: 'container', title, count: children.length, width: entry.width, layout: entry.layout, depth: 0, first, last }, ...children.map((child, inner) => section(child, 1, inner === 0, inner === children.length - 1, entry.layout))]
       })
+    },
+    offered () { const taken = new Set(sectionEntriesOf(this.customPage).map((entry) => entry.key)); return hostableSections().filter((one) => !taken.has(one.key)) },
+    wide () { return BREAKPOINTS.indexOf(this.$vuetify.breakpoint.name) >= BREAKPOINTS.indexOf(WIDE_FROM) },
+    // A section takes its width of the row from the large breakpoint up, as does a container; inside a container, a section takes its width of the container side by side, and the whole of it stacked.
+    layoutCells () {
+      return this.cells.map((cell) => (cell.kind === 'container' ? { key: cell.key, share: this.wide ? SHARE[cell.width] : 1, rootClass: '', draw: (h) => this.drawContainer(h, cell) } : this.layoutCellOf(cell, this.wide ? SHARE[cell.width] : 1)))
     },
     // The host of each live mount by its id: made once per mount, and kept while the mount stays.
     hosts () { return Object.fromEntries(this.liveMounts.map((mount) => [mount.id, this.hostOf(mount)])) },
@@ -184,7 +236,7 @@ export default {
           // For a section that folds itself (the Game Log checklist): the fold it opens with on this custom page, as `sections/startHand` answers on its own page: the fold by hand here, else folded when the entry starts folded, else null (its own rule decides).
           startHand (key) {
             const hand = owner.$store.getters['sections/handFold'](this.foldKey(key))
-            const entry = owner.customPage && owner.customPage.entries.find((one) => one.key === key)
+            const entry = owner.customPage && sectionEntriesOf(owner.customPage).find((one) => one.key === key)
 
             return hand !== null ? hand : entry && entry.startsFolded ? true : null
           },
@@ -210,6 +262,18 @@ export default {
     // Whether any page the custom page draws from is still being made or reading (scripts/page-loading.js asks it).
     hostsLoading () {
       return this.liveMounts.some((mount) => this.hostLoading(this.hosts[mount.id]))
+    },
+    layoutCellOf (cell, share) {
+      const host = cell.mount ? this.hosts[cell.mount] || null : null
+
+      return { key: cell.key, share, rootClass: host ? host.state.rootClass : '', draw: (h) => this.drawCell(h, cell, host) }
+    },
+    // A container: its sections in a grid of its own, the whole of its cell wide; while the page is edited, an empty container says so.
+    drawContainer (h, container) {
+      const cells = container.cells.map((cell) => this.layoutCellOf(cell, container.layout === 'row' && this.wide ? SHARE[cell.width] : 1))
+      const empty = !cells.length && this.editing ? [h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-cell-state': 'empty' } }, [h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text: 'The container holds no section yet. Move sections into it under [[ui:Edit the page]].' } })])])] : []
+
+      return [h(SectionLayout, { props: { cells, layout: 'flex', nested: true }, attrs: { 'data-custom-container': container.id, 'data-container-layout': container.layout } }), ...empty]
     },
     drawCell (h, cell, host) {
       const pageTitle = pageTitleOf(cell.page)
@@ -238,31 +302,57 @@ export default {
       if (String(name || '').trim()) this.change({ name: String(name).trim() })
     },
     // A change of "starts folded" drops the fold made by hand on this page, so the section shows the choice at once.
-    changeEntry (index, fields) {
-      const key = this.customPage.entries[index].key
+    changeEntry (id, fields) {
+      const key = id
 
-      this.change({ entries: this.customPage.entries.map((entry, place) => (place === index ? { ...entry, ...fields } : entry)) })
+      this.save(withEntryChanged(this.customPage, id, fields))
       if ('startsFolded' in fields) this.$store.dispatch('sections/unfold', this.foldKeyOf(key))
     },
-    move (index, step) {
-      const entries = this.customPage.entries.slice()
-      const [entry] = entries.splice(index, 1)
-
-      entries.splice(index + step, 0, entry)
-      this.change({ entries })
+    // Puts the focus back on a row's control after a change, the first of `controls` that is there and enabled, else the section picker.
+    refocus (id, controls) {
       this.$nextTick(() => {
-        const row = `[data-custom-row="${CSS.escape(entry.key)}"]`
+        const rows = [`[data-custom-row="${CSS.escape(id)}"]`, `[data-custom-container-row="${CSS.escape(id)}"]`]
 
-        focusFirst(this.$el, [`${row} [data-custom-row-${step < 0 ? 'up' : 'down'}]`, `${row} [data-custom-row-${step < 0 ? 'down' : 'up'}]`, `${row} [data-custom-row-remove]`])
+        focusFirst(this.$el, [...controls.map((control) => rows.map((row) => `${row} [data-custom-row-${control}]`).join(', ')), 'input[data-custom-add-section]'])
       })
     },
-    remove (index) {
-      const entries = this.customPage.entries
-      const next = entries[index + 1] || entries[index - 1]
+    move (id, step) {
+      this.save(withEntryMoved(this.customPage, id, step))
+      this.refocus(id, [step < 0 ? 'up' : 'down', step < 0 ? 'down' : 'up', 'remove'])
+    },
+    into (id, container) {
+      this.save(withEntryInContainer(this.customPage, id, container))
+      this.refocus(id, ['out', 'remove'])
+    },
+    out (id) {
+      this.save(withEntryOutOfContainer(this.customPage, id))
+      this.refocus(id, ['into', 'remove'])
+    },
+    // A section is removed at once, and its fold by hand with it; a container asks first whether its sections stay.
+    remove (row) {
+      if (row.kind === 'container') {
+        this.containerToRemove = row.id
 
-      this.change({ entries: entries.filter((_entry, place) => place !== index) })
-      this.$store.dispatch('sections/unfold', this.foldKeyOf(entries[index].key))
-      this.$nextTick(() => focusFirst(this.$el, [next ? `[data-custom-row="${CSS.escape(next.key)}"] [data-custom-row-remove]` : null, 'input[data-custom-add-section]'].filter(Boolean)))
+        return
+      }
+
+      const next = this.rows[this.rows.findIndex((one) => one.id === row.id) + 1] || this.rows[this.rows.findIndex((one) => one.id === row.id) - 1]
+
+      this.save(withoutEntry(this.customPage, row.id))
+      this.$store.dispatch('sections/unfold', this.foldKeyOf(row.id))
+      if (next) this.refocus(next.id, ['remove'])
+    },
+    removeContainer (keep) {
+      const container = this.customPage.entries.find((entry) => entry.kind === 'container' && entry.id === this.containerToRemove)
+
+      this.containerToRemove = null
+      if (!container) return
+
+      this.save(withoutContainer(this.customPage, container.id, keep))
+      if (!keep) container.entries.filter((entry) => entry.kind === undefined).forEach((entry) => this.$store.dispatch('sections/unfold', this.foldKeyOf(entry.key)))
+    },
+    addContainer () {
+      this.save(withNewContainer(this.customPage))
     },
     add (key) {
       if (!key) return
@@ -272,11 +362,11 @@ export default {
     },
     // Saves the page to a file of its own (utilities/sections.js `customPageFile`), which Settings imports as a new page.
     exportPage () {
-      downloadText(JSON.stringify(customPageFile(this.customPage), null, 2), customPageFileName(this.customPage))
+      downloadText(JSON.stringify(customPageFile(this.customPage, new Date(), this.$store.state.sections.custom.categories), null, 2), customPageFileName(this.customPage))
     },
     deletePage () {
       this.confirmDelete = false
-      this.customPage.entries.forEach((entry) => this.$store.dispatch('sections/unfold', this.foldKeyOf(entry.key)))
+      sectionEntriesOf(this.customPage).forEach((entry) => this.$store.dispatch('sections/unfold', this.foldKeyOf(entry.key)))
       this.$store.dispatch('sections/removeCustomPage', this.pageId)
     },
   },
@@ -288,9 +378,13 @@ export default {
   display: none;
 }
 
-// The grid follows the page's own controls rather than a page's last section, so it keeps the room the section grid of a page takes back.
+// The grid follows the page's own controls rather than a page's last section, so it keeps the room the section grid of a page takes back; a container's grid sits flush in its cell.
 .custom-page .section-grid {
   margin-top: 4px;
+}
+
+.custom-page .section-grid--nested {
+  margin-top: 0;
 }
 
 .custom-page__source {
@@ -322,7 +416,7 @@ export default {
 
 .custom-editor__page {
   display: grid;
-  grid-template-columns: minmax(160px, 2fr) minmax(140px, 1fr) minmax(120px, 1fr) auto auto;
+  grid-template-columns: minmax(160px, 2fr) minmax(140px, 1fr) minmax(160px, 1fr) minmax(120px, 1fr) auto auto;
   align-items: center;
   gap: 12px;
 }
@@ -354,7 +448,22 @@ export default {
   margin-right: 8px;
 }
 
+.custom-editor__row--container {
+  font-weight: 500;
+}
+
+.custom-editor__row--inner {
+  padding-left: 28px;
+}
+
 .custom-editor__add {
-  max-width: 520px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 720px;
+
+  .v-autocomplete {
+    flex: 1 1 auto;
+  }
 }
 </style>

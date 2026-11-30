@@ -53,6 +53,9 @@ const FORUMS_NOTE_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons/blob/
 const sectionById = Object.fromEntries(SECTIONS.map((section) => [section.id, section]))
 const pageByRoute = Object.fromEntries(PAGES.map((page) => [page.route, page]))
 
+// The title of the category a navigation entry is under: a sidebar category of the app's, or the custom category a custom page names (`categoryTitle`, utilities/sections.js `customNavEntries`); '' for none.
+const categoryTitleOf = (page) => page.categoryTitle || (page.section && sectionById[page.section] ? sectionById[page.section].title : '')
+
 // Whether a path (a route with or without a query) shows a race's data, so it waits until a game and race are picked.
 const needsRace = (path) => {
   const page = pageByRoute[path.split('?')[0]]
@@ -60,4 +63,4 @@ const needsRace = (path) => {
   return !(page && page.noRace)
 }
 
-export { SECTIONS, PAGES, FORUMS_NOTE_URL, sectionById, pageByRoute, needsRace }
+export { SECTIONS, PAGES, FORUMS_NOTE_URL, sectionById, pageByRoute, categoryTitleOf, needsRace }

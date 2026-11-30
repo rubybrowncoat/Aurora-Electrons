@@ -12,6 +12,8 @@
   - page-size-before-parse: a page file over the cap is refused as an oversize one is, though its text is not JSON.
   - record-guards: a page name only the prototype holds is no page, and a bundle's custom pages record with a page without an id is refused.
   - wrong-format: a page file of another format or version, or larger than 1 MiB, and a bundle of another format or version, or with a sections record of another version, are refused by the field at fault.
+  - bundle-categories, bundle-v1: a bundle carrying custom categories, a page in one of them and a page with a container comes back whole, merged over stored categories by id; a bundle whose custom pages record is of version 1 imports as version 2.
+  - page-v2-round-trip, page-category-fallback, page-v1-import: a page with an icon, a container and a custom category, exported to its own file and imported where the category exists (by id, or by name under another id), keeps all of them; imported where it does not, it lands in the first category of the app and the import names the missing category; a hand-written file of version 1 still imports.
   Expected values are hand-worked fixtures. Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -39,14 +41,19 @@ const modulesOf = async (texts) => {
 
 // The records as the settings hold them, written out by hand.
 const CHOICES = { version: 1, pages: { finances: { order: ['finances.sources', 'finances.cycles', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway'], hidden: ['finances.payouts'] }, logistics: { hidden: ['logistics.tankers'], startsFolded: ['logistics.fuel-balance'] } } }
-const ECONOMY = { id: 'page-a', name: 'Economy board', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/2', startsFolded: true, title: 'Income and spending by source' }, { key: 'logistics.tankers', width: 'full', startsFolded: false, title: 'Tankers and fuel service', pins: { system: '7' } }] }
-const FLEET = { id: 'page-b', name: 'Fleet watch', category: 'command', layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] }
-const CUSTOM = { version: 1, pages: [ECONOMY, FLEET] }
+const ECONOMY = { id: 'page-a', name: 'Economy board', category: 'economy', icon: null, layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/2', startsFolded: true, title: 'Income and spending by source' }, { key: 'logistics.tankers', width: 'full', startsFolded: false, title: 'Tankers and fuel service', pins: { system: '7' } }] }
+const FLEET = { id: 'page-b', name: 'Fleet watch', category: 'command', icon: null, layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] }
+const CUSTOM = { version: 2, categories: [], pages: [ECONOMY, FLEET] }
+// A custom category, a page in it with its own icon and a container that sets two sections side by side, written out by hand.
+const DESK = { id: 'category-desk', name: 'Fleet desk', icon: 'mdi-rocket-launch-outline' }
+const BOXED = { id: 'page-d', name: 'Desk board', category: 'category-desk', icon: 'mdi-fuel', layout: 'flex', entries: [{ key: 'commanders.roster', width: '2/3', startsFolded: false, title: 'Roster' }, { kind: 'container', id: 'box-side', width: '1/3', layout: 'row', entries: [{ key: 'logistics.fuel-balance', width: '1/2', startsFolded: true, title: 'Fuel balance per year' }, { key: 'lagrange.stabilisation-ships', width: '1/2', startsFolded: false, title: 'Stabilisation ships' }] }] }
+const WITH_DESK = { version: 2, categories: [DESK], pages: [ECONOMY, BOXED] }
 const SOURCE_STORE = { sectionChoices: CHOICES, customPages: CUSTOM, spyNPR: true }
 
 // Settings that already hold other choices and custom pages: Finances as the file has it, Mineral Breakdown with a hidden section, Fleet watch under its old name and a page the file lacks.
 const KEPT = { id: 'page-c', name: 'Kept', category: 'colonies', layout: 'flex', entries: [{ key: 'minerals.by-mineral', width: 'full', startsFolded: false, title: 'By mineral' }] }
-const TARGET_STORE = () => ({ sectionChoices: { version: 1, pages: { finances: CHOICES.pages.finances, minerals: { hidden: ['minerals.by-mineral'] } } }, customPages: { version: 1, pages: [{ ...FLEET, name: 'Fleet watch (old)' }, KEPT] }, spyNPR: false })
+const KEPT_V2 = { ...KEPT, icon: null }
+const TARGET_STORE = () => ({ sectionChoices: { version: 1, pages: { finances: CHOICES.pages.finances, minerals: { hidden: ['minerals.by-mineral'] } } }, customPages: { version: 2, categories: [], pages: [{ ...FLEET, name: 'Fleet watch (old)' }, KEPT_V2] }, spyNPR: false })
 
 const SOURCE = { gameId: 1, raceId: 2, campaignId: 'c-1', gameName: 'Campaign', raceName: 'Race' }
 const TARGET = { gameId: 1, raceId: 2, campaignId: 'c-1', gameName: 'Campaign', raceName: 'Race' }
@@ -70,7 +77,7 @@ const transfer = (modules, from, categories, into, chosen) => {
   return { bundle, parsed, plan, store }
 }
 
-const pageFileText = (sections, one) => JSON.stringify(sections.customPageFile(one, NOW), null, 2)
+const pageFileText = (sections, one, categories = []) => JSON.stringify(sections.customPageFile(one, NOW, categories), null, 2)
 
 const fieldsOf = (result) => (result.errors || []).map(({ field }) => field)
 
@@ -99,9 +106,9 @@ const CHECKS = [
 
       assert.deepEqual(plan.changes.map((change) => change.key).sort(), ['customPages', 'sectionChoices'], 'the keys the preview changes')
       assert.deepEqual([...sections.choicesChanged(choices.old, choices.value)].sort(), ['logistics', 'minerals'], 'the pages whose choices change')
-      assert.deepEqual(sections.customPagesChanged(custom.old, custom.value), { added: [{ id: 'page-a', name: 'Economy board' }], replaced: [{ id: 'page-b', name: 'Fleet watch' }] }, 'the custom pages added and replaced')
+      assert.deepEqual(sections.customPagesChanged(custom.old, custom.value), { added: [{ id: 'page-a', name: 'Economy board' }], replaced: [{ id: 'page-b', name: 'Fleet watch' }], categories: [] }, 'the custom pages added and replaced')
       assert.deepEqual(store.sectionChoices, CHOICES, 'the section choices are the file\'s')
-      assert.deepEqual(store.customPages, { version: 1, pages: [FLEET, KEPT, ECONOMY] }, 'the custom pages after the import')
+      assert.deepEqual(store.customPages, { version: 2, categories: [], pages: [FLEET, KEPT_V2, ECONOMY] }, 'the custom pages after the import')
     },
   },
   {
@@ -122,7 +129,7 @@ const CHECKS = [
     name: 'page-round-trip: one page exported and imported three times gives three new pages, the later two with a number',
     run: ({ sections }) => {
       const text = pageFileText(sections, ECONOMY)
-      let record = { version: 1, pages: [] }
+      let record = { version: 2, categories: [], pages: [] }
 
       for (let time = 0; time < 3; time++) {
         const parsed = sections.parseCustomPageFile(text)
@@ -180,8 +187,10 @@ const CHECKS = [
     run: ({ sections }) => {
       assert.equal(sections.isPage('constructor'), false, 'a name only the prototype holds is no page')
       assert.deepEqual(sections.choicesRecordOf({ version: 1, pages: { constructor: { hidden: ['finances.payouts'] }, finances: CHOICES.pages.finances } }), { version: 1, pages: { finances: CHOICES.pages.finances } }, 'the pages of the record')
-      assert.equal(sections.customRecordOf({ version: 1, pages: [ECONOMY, { ...FLEET, id: undefined }] }), null, 'a record with a page without an id')
+      assert.equal(sections.customRecordOf({ version: 2, categories: [], pages: [ECONOMY, { ...FLEET, id: undefined }] }), null, 'a record with a page without an id')
       assert.deepEqual(sections.customRecordOf(CUSTOM), CUSTOM, 'a whole record')
+      assert.equal(sections.customRecordOf({ ...WITH_DESK, categories: [DESK, { id: 'economy', name: 'Taken', icon: null }] }), null, 'a record with a custom category under an id of the app\'s')
+      assert.equal(sections.customRecordOf({ version: 2, pages: [] }), null, 'a record of version 2 without categories')
     },
   },
   {
@@ -194,12 +203,84 @@ const CHECKS = [
       const { bundle } = preferences.buildExport(schema, SOURCE_STORE, SOURCE, ['sections'], NOW)
 
       assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, format: 'aurora-electrons-preferences' }))), ['format'], 'a page file of another format')
-      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, version: 2 }))), ['version'], 'a page file of a later version')
+      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, version: 3 }))), ['version'], 'a page file of a later version')
       assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, version: '1' }))), ['version'], 'a page file whose version is text')
       assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, page: { ...file.page, padding: 'x'.repeat(1024 * 1024) } }))), ['file'], 'a page file larger than 1 MiB')
       assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify(file), schema)), ['format'], 'a page file read as a bundle')
       assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify({ ...bundle, version: 2 }), schema)), ['version'], 'a bundle of a later version')
-      assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify({ ...bundle, categories: { sections: { app: { ...bundle.categories.sections.app, customPages: { ...CUSTOM, version: 2 } } } } }), schema)), ['categories.sections.app.customPages'], 'a bundle with custom pages of a later version')
+      assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify({ ...bundle, categories: { sections: { app: { ...bundle.categories.sections.app, customPages: { ...CUSTOM, version: 3 } } } } }), schema)), ['categories.sections.app.customPages'], 'a bundle with custom pages of a later version')
+    },
+  },
+  {
+    id: 'bundle-categories',
+    name: 'bundle-categories: custom categories, a page in one and a page with a container travel in a bundle and merge by id',
+    run: (modules) => {
+      const { sections } = modules
+      const into = { customPages: { version: 2, categories: [{ ...DESK, name: 'Old desk' }, { id: 'category-kept', name: 'Kept', icon: null }], pages: [] } }
+      const empty = transfer(modules, { customPages: WITH_DESK }, ['sections'], {}, ['sections'])
+      const over = transfer(modules, { customPages: WITH_DESK }, ['sections'], into, ['sections'])
+      const custom = over.plan.changes.find((change) => change.key === 'customPages')
+
+      assert.deepEqual(empty.store.customPages, WITH_DESK, 'imported into empty settings')
+      assert.deepEqual(over.store.customPages, { version: 2, categories: [DESK, { id: 'category-kept', name: 'Kept', icon: null }], pages: [ECONOMY, BOXED] }, 'imported over stored categories')
+      assert.deepEqual(sections.customPagesChanged(custom.old, custom.value).categories, [{ id: DESK.id, name: DESK.name }], 'the categories the preview names')
+    },
+  },
+  {
+    id: 'bundle-v1',
+    name: 'bundle-v1: a bundle whose custom pages record is of version 1 imports as version 2',
+    run: (modules) => {
+      const { preferences } = modules
+      const schema = schemaOf(modules)
+      const { bundle } = preferences.buildExport(schema, SOURCE_STORE, SOURCE, ['sections'], NOW)
+      const v1 = { version: 1, pages: CUSTOM.pages.map((one) => Object.fromEntries(Object.entries(one).filter(([name]) => name !== 'icon'))) }
+      const parsed = preferences.parseBundle(JSON.stringify({ ...bundle, categories: { sections: { app: { ...bundle.categories.sections.app, customPages: v1 } } } }), schema)
+
+      assert.deepEqual(parsed.errors, undefined, 'the bundle reads')
+
+      const plan = preferences.planImport({ store: {}, entries: parsed.entries, source: parsed.bundle.source, target: TARGET, categories: ['sections'] })
+
+      assert.deepEqual(preferences.commitImport({}, plan, { target: TARGET, source: parsed.bundle.source, now: NOW }).store.customPages, CUSTOM, 'the custom pages after the import')
+    },
+  },
+  {
+    id: 'page-v2-round-trip',
+    name: 'page-v2-round-trip: a page with an icon, a container and a custom category comes back whole where the category exists, by id or by name',
+    run: ({ sections }) => {
+      const text = pageFileText(sections, BOXED, [DESK])
+      const parsed = sections.parseCustomPageFile(text)
+      const byId = { version: 2, categories: [DESK], pages: [] }
+      const byName = { version: 2, categories: [{ ...DESK, id: 'category-other', name: 'FLEET DESK' }], pages: [] }
+      const placed = (record) => sections.withCustomPage(record, sections.importedCustomPage(record, parsed.page, NOW.getTime())).pages[0]
+
+      assert.deepEqual(parsed.dropped, [], 'nothing is left out')
+      assert.deepEqual([JSON.parse(text).version, JSON.parse(text).page.customCategory], [2, { name: DESK.name, icon: DESK.icon }], 'the file\'s version and the category it describes')
+      assert.deepEqual([sections.missingCategoryOf(byId, parsed.page), sections.missingCategoryOf(byName, parsed.page)], [null, null], 'no category is missing')
+      assert.deepEqual({ ...placed(byId), id: null }, { ...BOXED, id: null }, 'imported where the category has its id')
+      assert.equal(placed(byName).category, 'category-other', 'imported where the category has another id and the same name')
+    },
+  },
+  {
+    id: 'page-category-fallback',
+    name: 'page-category-fallback: a page whose custom category the app lacks lands in the first category of the app, and the import names the category',
+    run: ({ sections }) => {
+      const parsed = sections.parseCustomPageFile(pageFileText(sections, BOXED, [DESK]))
+      const record = { version: 2, categories: [{ id: 'category-other', name: 'Other', icon: null }], pages: [] }
+      const page = sections.withCustomPage(record, sections.importedCustomPage(record, parsed.page, NOW.getTime())).pages[0]
+
+      assert.deepEqual(sections.missingCategoryOf(record, parsed.page), { name: 'Fleet desk', fallback: 'command', fallbackTitle: 'Command' }, 'the missing category the import names')
+      assert.deepEqual([page.category, page.icon, page.entries], ['command', BOXED.icon, BOXED.entries], 'the page as imported')
+    },
+  },
+  {
+    id: 'page-v1-import',
+    name: 'page-v1-import: a page file of version 1 still imports',
+    run: ({ sections }) => {
+      const text = JSON.stringify({ format: 'aurora-electrons-custom-page', version: 1, exportedAt: NOW.toISOString(), page: { name: 'Old board', category: 'logistics', layout: 'masonry', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] } })
+      const parsed = sections.parseCustomPageFile(text)
+
+      assert.deepEqual(parsed.errors, undefined, 'the file reads')
+      assert.deepEqual(parsed.page, { name: 'Old board', category: 'logistics', icon: null, layout: 'masonry', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] }, 'the page as read')
     },
   },
 ]
@@ -211,14 +292,22 @@ const MUTANTS = [
   { name: 'the export ignores the chosen categories', target: 'preferences', from: 'CATEGORIES.filter(({ id }) => categories.includes(id)).forEach(({ id }) => {', to: 'CATEGORIES.forEach(({ id }) => {', fails: ['bundle-without-category'] },
   { name: 'an imported page keeps a name in use', target: 'sections', from: 'if (!taken.has(name.toLowerCase())) return name', to: 'if (taken) return name', fails: ['page-round-trip'] },
   { name: 'an imported page keeps one id', target: 'sections', from: 'id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name)', to: "id: 'page-imported', name: freeCustomPageName(record, page.name)", fails: ['page-round-trip'] },
-  { name: 'an unknown key is kept', target: 'sections', from: 'entries: whole.entries.filter((entry) => isHostable(entry.key)) }, dropped', to: 'entries: whole.entries }, dropped', fails: ['page-dropped-entries'] },
-  { name: 'an entry of an unknown page is not listed', target: 'sections', from: 'page.entries.forEach((entry) => {', to: 'whole.entries.filter((entry) => !sectionOf(entry.key)).forEach((entry) => {', fails: ['page-dropped-entries'] },
-  { name: 'a page of a page file is kept though it cannot be hosted', target: 'sections', from: 'if (key !== null && isHostable(key)) return', to: 'if (key !== null && sectionOf(key)) return', fails: ['page-dropped-entries'] },
+  { name: 'an unknown key is kept', target: 'sections', from: '  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)', to: '  const hosted = () => true', fails: ['page-dropped-entries'] },
+  { name: 'an entry of an unknown page is not listed', target: 'sections', from: 'fileSections(page.entries).forEach((entry) => {', to: 'whole.entries.filter((entry) => !sectionOf(entry.key)).forEach((entry) => {', fails: ['page-dropped-entries'] },
+  { name: 'a page of a page file is kept though it cannot be hosted', target: 'sections', from: '  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)', to: '  const hosted = (entry) => entry.kind !== undefined || Boolean(sectionOf(entry.key))', fails: ['page-dropped-entries'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'the size cap is applied after the parse', target: 'sections', from: "if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }\n\n  let file\n\n  try {\n    file = JSON.parse(text)\n  } catch (error) {\n    return { errors: [{ field: 'file', message: 'is not JSON' }] }\n  }\n", to: "let file\n\n  try {\n    file = JSON.parse(text)\n  } catch (error) {\n    return { errors: [{ field: 'file', message: 'is not JSON' }] }\n  }\n\n  if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }\n", fails: ['page-size-before-parse'] },
   { name: 'a name that only the prototype holds counts as a page', target: 'sections', from: "typeof name === 'string' && Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)", to: "typeof name === 'string' && name in SECTION_PAGES", fails: ['record-guards'] },
-  { name: 'a custom page without an id is let through', target: 'sections', from: 'return record.pages.length === value.pages.length ? record : null', to: 'return record', fails: ['record-guards'] },
-  { name: 'a page file of any version is read', target: 'sections', from: 'if (file.version !== PAGE_VERSION) return', to: 'if (file.version > PAGE_VERSION) return', fails: ['wrong-format'] },
+  { name: 'a custom page without an id is let through', target: 'sections', from: 'record.pages.length === value.pages.length && record.categories', to: 'record.categories', fails: ['record-guards'] },
+  { name: 'a custom category the record would drop is let through', target: 'sections', from: ' && record.categories.length === (value.version === 1 ? 0 : value.categories.length) ? record : null', to: ' ? record : null', fails: ['record-guards'] },
+  { name: 'a page file of any version is read', target: 'sections', from: 'if (file.version !== 1 && file.version !== PAGE_VERSION) return', to: 'if (file.version > PAGE_VERSION) return', fails: ['wrong-format'] },
+  { name: 'a page file of version 1 is refused', target: 'sections', from: 'if (file.version !== 1 && file.version !== PAGE_VERSION) return', to: 'if (file.version !== PAGE_VERSION) return', fails: ['page-v1-import'] },
+  { name: 'a bundle\'s categories are not merged', target: 'sections', from: 'imported.categories.reduce((record, one) => withCustomCategory(record, one), customRecordIn(stored))', to: 'customRecordIn(stored)', fails: ['bundle-categories'] },
+  { name: 'a bundle\'s record of version 1 is refused', target: 'sections', from: '!(value.version === 1 || (value.version === CUSTOM_VERSION && Array.isArray(value.categories)))', to: '!(value.version === CUSTOM_VERSION && Array.isArray(value.categories))', fails: ['bundle-v1'] },
+  { name: 'a page file leaves its custom category out', target: 'sections', from: 'page: custom ? { ...page, customCategory: { name: custom.name, icon: custom.icon } } : page', to: 'page', fails: ['page-v2-round-trip'] },
+  { name: 'a custom category is not found by name', target: 'sections', from: ' || record.categories.find((one) => one.name.toLowerCase() === name) || null', to: ' || null', fails: ['page-v2-round-trip'] },
+  { name: 'a missing category goes unnamed', target: 'sections', from: 'export const missingCategoryOf = (record, page) => (CATEGORIES.includes(page.category) || categoryFoundFor(record, page) ? null :', to: 'export const missingCategoryOf = (record, page) => (true ? null :', fails: ['page-category-fallback'] },
+  { name: 'a container is dropped from a page file', target: 'sections', from: '  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)', to: '  const hosted = (entry) => entry.kind === undefined && isHostable(entry.key)', fails: ['page-v2-round-trip'] },
 ]
 
 const run = async (texts, ids) => {

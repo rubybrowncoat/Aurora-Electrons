@@ -35,14 +35,14 @@
 import { mapGetters } from 'vuex'
 
 import { activeAppearance } from '../../utilities/appearance'
-import { sectionById } from '../../utilities/navigation'
+import { categoryTitleOf, sectionById } from '../../utilities/navigation'
 import { sectionStyle } from './section-style'
 
 const RECENT_COUNT = 4
 
 // A substring hit in the title, tab, section or keywords ranks by how early it starts; failing that, the query's letters in order within the title.
 const score = (page, query) => {
-  const haystack = [page.title, page.tab, page.section ? sectionById[page.section].title : '', page.keywords || ''].join(' ').toLowerCase()
+  const haystack = [page.title, page.tab, categoryTitleOf(page), page.keywords || ''].join(' ').toLowerCase()
   const at = haystack.indexOf(query)
 
   if (at >= 0) {
@@ -99,7 +99,7 @@ export default {
     },
     // Display rows with group headings, each page row numbered for the keyboard selection.
     rows () {
-      const describe = (page, index) => ({ page, index, style: sectionStyle(activeAppearance(), sectionById[page.section]), section: page.section ? sectionById[page.section].title : '' })
+      const describe = (page, index) => ({ page, index, style: sectionStyle(activeAppearance(), sectionById[page.section]), section: categoryTitleOf(page) })
 
       if (this.matches) {
         return this.matches.map(describe)

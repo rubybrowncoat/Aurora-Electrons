@@ -12,6 +12,7 @@
   - reset-page, reset-page-undo: a page's reset leaves its record entry empty and every other page's as it was; undo brings back exactly the choices it replaced.
   - reset-all, reset-all-undo: Reset all leaves no page with a choice; the undo is still offered after a reload and brings back the whole record.
   - custom-listing, custom-rename, custom-category, custom-open, custom-delete, custom-delete-undo (two custom pages planted through the store): each custom page is listed under its category after the built-in pages; a name typed in its row and a category picked there are stored and move the row; open goes to that custom page; delete removes that page alone, and undo puts it back whole.
+  - category-create, category-rename, category-delete, page-icon (the custom categories of the panel, and a custom page's icon): a category named with an icon picked and added is stored and, once a page is moved into it, drawn in the rail after the app's categories with that icon; a name typed in its row is stored and drawn in the rail; its delete is disabled while a page is in it and the store refuses the deletion, and once the page is moved out it deletes the category; an icon picked for a custom page is stored and drawn in its row.
   - undo-file (undo files planted in the settings before the app starts): one whose `at` is no number, one without `pages`, and one naming only a page the registry lacks offer no undo and leave the panel drawn; a whole one of the earlier form (no `custom`) is offered.
   Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -25,6 +26,7 @@ const { FIXTURE } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const FILES = {
   panel: 'src/renderer/components/settings/SectionsSettings.vue',
+  sections: 'src/renderer/utilities/sections.js',
 }
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
@@ -80,7 +82,9 @@ const CUSTOM_LISTING = () => [...document.querySelectorAll('[data-curation-categ
 
   return { category: group.getAttribute('data-curation-category'), customLast: kinds.indexOf('custom') === kinds.length - kinds.filter((kind) => kind === 'custom').length && kinds.includes('page'), custom: [...group.querySelectorAll('[data-curation-custom]')].map((one) => one.getAttribute('data-curation-custom')) }
 })
-const CUSTOM_RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('customPages') || { version: 1, pages: [] }))
+const CUSTOM_RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('customPages') || { version: 2, categories: [], pages: [] }))
+// The rail's categories, in order, each with its label and icon.
+const RAIL = () => [...document.querySelectorAll('.rail .rail__item')].map((item) => ({ label: item.querySelector('.rail__label').textContent.trim(), icon: [...item.querySelector('.v-icon').classList].find((name) => name.startsWith('mdi-') && name !== 'mdi') || null }))
 const CUSTOM_NAME = (id) => (document.querySelector(`[data-curation-custom="${id}"] [data-curation-custom-name]`) || { textContent: '' }).textContent.trim()
 
 const quiet = (page) => page.waitForTimeout(300)
@@ -156,8 +160,8 @@ const PLANTED_RECORD = { version: 1, pages: { finances: PLANTED.finances, log: {
 
 // Two custom pages as the custom page's editor stores them.
 const CUSTOM = [
-  { id: 'page-a', name: 'Fuel watch', category: 'logistics', layout: 'flex', entries: [{ key: 'finances.treasury', width: 'full', startsFolded: false, title: 'Treasury' }] },
-  { id: 'page-b', name: 'Mines', category: 'economy', layout: 'masonry', entries: [] },
+  { id: 'page-a', name: 'Fuel watch', category: 'logistics', icon: null, layout: 'flex', entries: [{ key: 'finances.treasury', width: 'full', startsFolded: false, title: 'Treasury' }] },
+  { id: 'page-b', name: 'Mines', category: 'economy', icon: null, layout: 'masonry', entries: [] },
 ]
 
 // Undo files as a damaged or an earlier settings folder may hold them.
@@ -297,7 +301,7 @@ const observe = async (texts, parts) => {
 
         seen.renamed = { record: await page.evaluate(CUSTOM_RECORD), name: await page.evaluate(CUSTOM_NAME, 'page-a') }
 
-        const select = page.locator('[data-curation-custom="page-a"] .v-select')
+        const select = page.locator('[data-curation-custom="page-a"] .v-select').first()
 
         if (await select.count()) {
           await select.locator('.v-select__slot').click()
@@ -319,6 +323,72 @@ const observe = async (texts, parts) => {
         seen.afterDelete = await page.evaluate(CUSTOM_RECORD)
         seen.deleteUndoClick = await click(page, '[data-curation-undo-action]')
         seen.afterDeleteUndo = await page.evaluate(CUSTOM_RECORD)
+      } finally {
+        await context.close().catch(() => {})
+      }
+    }
+    if (parts.includes('categories')) {
+      const { context, page } = await fresh('/settings')
+      // Picks the first item an autocomplete offers for `text`.
+      const pick = async (field, text) => {
+        if (!(await page.locator(field).count())) return false
+
+        await page.locator(field).first().click()
+        await page.locator(field).first().fill(text)
+        await page.waitForSelector('.menuable__content__active .v-list-item', { timeout: 5000 }).catch(() => {})
+        await page.locator('.menuable__content__active .v-list-item').first().click({ timeout: 5000 }).catch(() => {})
+        await quiet(page)
+        // A menu a fault left open closes, so it never covers the next control.
+        if (await page.locator('.menuable__content__active').count()) await page.keyboard.press('Escape')
+
+        return true
+      }
+      const category = async (text) => {
+        await page.locator('[data-curation-custom="page-a"] .v-select').first().locator('.v-select__slot').click({ timeout: 5000 }).catch(() => {})
+        await page.locator('.menuable__content__active .v-list-item').filter({ hasText: text }).first().click({ timeout: 5000 }).catch(() => {})
+        await quiet(page)
+        if (await page.locator('.menuable__content__active').count()) await page.keyboard.press('Escape')
+      }
+
+      try {
+        await page.evaluate((pages) => pages.reduce((done, one) => done.then(() => window.$app.$store.dispatch('sections/putCustomPage', one)), Promise.resolve()), CUSTOM)
+        await quiet(page)
+
+        // A new category, named, with an icon.
+        await page.fill('input[data-curation-category-new-name]', 'Fleet desk')
+        seen.categoryIconPicked = await pick('input[data-curation-category-new-icon]', 'rocket launch outline')
+        seen.categoryAdd = await click(page, '[data-curation-category-add]')
+        seen.categoryMade = await page.evaluate(CUSTOM_RECORD)
+
+        const made = seen.categoryMade.categories[0] ? seen.categoryMade.categories[0].id : 'missing'
+
+        // A page moved into it: the category shows in the rail.
+        await click(page, '[data-curation-custom="page-a"] [data-curation-expand]')
+        await category('Fleet desk')
+        seen.categoryUsed = { record: await page.evaluate(CUSTOM_RECORD), rail: await page.evaluate(RAIL) }
+
+        // Renamed in its row.
+        const name = page.locator(`[data-curation-custom-category="${made}"] input[data-curation-category-name]`)
+
+        if (await name.count()) {
+          await name.fill('Fleet ops')
+          await name.press('Enter')
+          await quiet(page)
+        }
+
+        seen.categoryRenamed = { record: await page.evaluate(CUSTOM_RECORD), rail: await page.evaluate(RAIL) }
+
+        // Deleted: refused while the page is in it, by the panel and by the store, then done once the page is moved out.
+        seen.deleteWhileUsed = await click(page, `[data-curation-custom-category="${made}"] [data-curation-category-delete]`)
+        seen.storeRefused = await page.evaluate((id) => window.$app.$store.dispatch('sections/removeCustomCategory', id), made)
+        seen.categoryKept = await page.evaluate(CUSTOM_RECORD)
+        await category('Logistics')
+        seen.deleteWhenEmpty = await click(page, `[data-curation-custom-category="${made}"] [data-curation-category-delete]`)
+        seen.categoryDeleted = await page.evaluate(CUSTOM_RECORD)
+
+        // A custom page's icon.
+        seen.pageIconPicked = await pick('[data-curation-custom="page-a"] input[data-curation-custom-icon-pick]', 'gas station')
+        seen.pageIcon = { record: await page.evaluate(CUSTOM_RECORD), drawn: await page.evaluate(() => (document.querySelector('[data-curation-custom="page-a"] [data-curation-custom-icon]') || { dataset: {} }).dataset.curationCustomIcon || null) }
       } finally {
         await context.close().catch(() => {})
       }
@@ -443,7 +513,7 @@ const CHECKS = [
     part: 'custom',
     name: 'custom-listing: each custom page is listed under its category, after the built-in pages',
     run: async (_sections, seen) => {
-      assert.deepEqual(seen.customPlanted, { version: 1, pages: CUSTOM }, 'the planted custom pages')
+      assert.deepEqual(seen.customPlanted, { version: 2, categories: [], pages: CUSTOM }, 'the planted custom pages')
       assert.deepEqual(seen.customListing, [{ category: 'economy', customLast: true, custom: ['page-b'] }, { category: 'logistics', customLast: true, custom: ['page-a'] }], 'the categories holding custom pages')
     },
   },
@@ -489,6 +559,45 @@ const CHECKS = [
     },
   },
   {
+    id: 'category-create',
+    part: 'categories',
+    name: 'category-create: a category named with an icon and added is stored, and drawn in the rail after the app\'s with its icon once a page is in it',
+    run: async (_sections, seen) => {
+      const made = seen.categoryMade.categories.map(({ name, icon }) => ({ name, icon }))
+      const id = seen.categoryMade.categories[0] ? seen.categoryMade.categories[0].id : null
+      const rail = seen.categoryUsed.rail
+
+      assert.deepEqual([seen.categoryIconPicked, seen.categoryAdd, made], [true, true, [{ name: 'Fleet desk', icon: 'mdi-rocket-launch-outline' }]], 'the category stored')
+      assert.deepEqual(seen.categoryUsed.record.pages.map((one) => one.category), [id, 'economy'], 'the page moved into it')
+      assert.deepEqual([rail.findIndex((one) => one.label === 'Fleet desk') > rail.findIndex((one) => one.label === 'Design'), (rail.find((one) => one.label === 'Fleet desk') || {}).icon], [true, 'mdi-rocket-launch-outline'], `the rail (${rail.map((one) => one.label).join(', ')})`)
+    },
+  },
+  {
+    id: 'category-rename',
+    part: 'categories',
+    name: 'category-rename: a name typed in a category\'s row is stored and drawn in the rail',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.categoryRenamed.record.categories.map((one) => one.name), seen.categoryRenamed.rail.some((one) => one.label === 'Fleet ops')], [['Fleet ops'], true], 'after the rename')
+    },
+  },
+  {
+    id: 'category-delete',
+    part: 'categories',
+    name: 'category-delete: a category that holds a page is not deleted, by the panel or the store; an empty one is',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.deleteWhileUsed, seen.storeRefused, seen.categoryKept.categories.length], [false, false, 1], 'while the page is in it: the delete control, the store, the categories kept')
+      assert.deepEqual([seen.deleteWhenEmpty, seen.categoryDeleted.categories, seen.categoryDeleted.pages.map((one) => one.category)], [true, [], ['logistics', 'economy']], 'once the page is moved out')
+    },
+  },
+  {
+    id: 'page-icon',
+    part: 'categories',
+    name: 'page-icon: an icon picked for a custom page is stored and drawn in its row',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.pageIconPicked, seen.pageIcon.record.pages.map((one) => one.icon), seen.pageIcon.drawn], [true, ['mdi-gas-station', null], 'mdi-gas-station'], 'after the pick')
+    },
+  },
+  {
     id: 'undo-file',
     part: 'undo-file',
     name: 'undo-file: an undo file that is not whole offers no undo and leaves the panel drawn; a whole one of the earlier form is offered',
@@ -501,7 +610,7 @@ const CHECKS = [
 const MUTANTS = [
   { name: 'the panel stores a choice under the wrong page', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden,", to: "this.$store.dispatch('sections/choose', { page: 'settings', choices: { order: choices.order, hidden: choices.hidden,", fails: ['settings-to-page'] },
   { name: 'the panel keeps the choices it read when it opened', target: 'panel', from: "const choices = this.$store.getters['sections/choicesOf'](one.name)", to: 'const choices = choicesIn(this.opened, one.name)', also: ["    this.undoStore = new Config({ name: 'section-reset-undo' })", "    this.opened = this.$store.state.sections.record\n    this.undoStore = new Config({ name: 'section-reset-undo' })"], fails: ['live-both-ways'] },
-  { name: 'the panel writes the settings file past the store', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })", to: 'saveChoices(this.$store.getters.config, page, { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change })', also: ['pageOfRoute, sectionsOf }', 'pageOfRoute, saveChoices, sectionsOf }'], fails: ['settings-to-page', 'live-both-ways'] },
+  { name: 'the panel writes the settings file past the store', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })", to: 'saveChoices(this.$store.getters.config, page, { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change })', also: ['pagesInCategory, sectionsOf }', 'pagesInCategory, saveChoices, sectionsOf }'], fails: ['settings-to-page', 'live-both-ways'] },
   { name: 'the panel shows a starts-folded section as hidden', target: 'panel', from: 'hidden: choices.hidden.includes(key), startsFolded', to: 'hidden: choices.startsFolded.includes(key), startsFolded', fails: ['page-to-settings'] },
   { name: 'the arrows move the wrong way', target: 'panel', from: 'order.splice(index + step, 0, key)', to: 'order.splice(index - step, 0, key)', fails: ['settings-to-page'] },
   { name: 'the hidden count is the folded count', target: 'panel', from: 'rows, hidden: choices.hidden.length,', to: 'rows, hidden: choices.startsFolded.length,', fails: ['counts'] },
@@ -517,6 +626,12 @@ const MUTANTS = [
   { name: 'open loses the custom page', target: 'panel', from: 'query: { page: one.id } }', to: 'query: {} }', fails: ['custom-open'] },
   { name: 'delete removes the first custom page', target: 'panel', from: "this.$store.dispatch('sections/removeCustomPage', one.id)", to: "this.$store.dispatch('sections/removeCustomPage', this.customPages[0].id)", fails: ['custom-delete'] },
   { name: 'a deletion keeps no undo', target: 'panel', from: '      this.keepUndo({}, [one])\n', to: '', fails: ['custom-delete-undo'] },
+  { name: 'a new category is not stored', target: 'panel', from: '      this.putCategory({ id: newCategoryId(this.customRecord), name, icon: this.newCategory.icon })\n', to: '', fails: ['category-create'] },
+  { name: 'a new category drops its icon', target: 'panel', from: 'this.putCategory({ id: newCategoryId(this.customRecord), name, icon: this.newCategory.icon })', to: 'this.putCategory({ id: newCategoryId(this.customRecord), name, icon: null })', fails: ['category-create'] },
+  { name: 'a category rename is not stored', target: 'panel', from: 'this.putCategory({ ...one, name: String(name).trim() })', to: 'this.putCategory({ ...one })', fails: ['category-rename'] },
+  { name: 'the delete of a category in use is offered', target: 'panel', from: ':disabled="one.pages > 0"', to: ':disabled="false"', fails: ['category-delete'] },
+  { name: 'the store deletes a category in use', target: 'sections', from: 'export const withoutCustomCategory = (record, id) => (record.pages.some((one) => one.category === id) ? null :', to: 'export const withoutCustomCategory = (record, id) => (false ? null :', fails: ['category-delete'] },
+  { name: 'a picked page icon is not stored', target: 'panel', from: '@change="(icon) => putCustom({ ...one, icon })"', to: '@change="() => putCustom({ ...one })"', fails: ['page-icon'] },
   { name: 'the undo puts back no deleted page', target: 'panel', from: "      this.undo.custom.forEach((one) => this.$store.dispatch('sections/putCustomPage', one))\n", to: '', fails: ['custom-delete-undo'] },
 ]
 

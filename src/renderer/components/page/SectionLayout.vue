@@ -4,12 +4,14 @@ const GAP = 24
 // The flex basis of a share of the row, the gaps between shares taken off.
 const basis = (share) => (share === 1 ? '0 0 100%' : `0 0 calc(${(share * 100).toFixed(4)}% - ${(GAP * (1 - share)).toFixed(2)}px)`)
 
-// Sections laid out in a grid, as the section grid (components/page/SectionGrid.vue) draws a page in a chosen order and a custom page (pages/custom.vue) draws its sections: in rows (`flex`) or in balanced columns (`masonry`). Each cell `{ key, share, rootClass, draw }` takes `share` of the row (1 for the full width), carries the root class of the page its section comes from, from which that page's styles hang, and holds what `draw(h)` makes.
+// Sections laid out in a grid, as the section grid (components/page/SectionGrid.vue) draws a page in a chosen order and a custom page (pages/custom.vue) draws its sections: in rows (`flex`) or in balanced columns (`masonry`). A container of a custom page draws a grid of its own inside a cell (`nested`). Each cell `{ key, share, rootClass, draw }` takes `share` of the row (1 for the full width), carries the root class of the page its section comes from, from which that page's styles hang, and holds what `draw(h)` makes.
 export default {
   name: 'SectionLayout',
   props: {
     cells: { type: Array, required: true },
     layout: { type: String, default: 'flex' },
+    // A grid inside a cell of another (a container of a custom page): no gutter of its own.
+    nested: { type: Boolean, default: false },
   },
   data: () => ({ heights: {} }),
   mounted () {
@@ -81,7 +83,7 @@ export default {
   render (h) {
     const flex = this.layout !== 'masonry'
 
-    return h('div', { class: ['section-grid', 'px-3', `section-grid--${this.layout}`] }, flex ? this.cells.map((entry) => this.cell(h, entry, true)) : this.masonry(h))
+    return h('div', { class: ['section-grid', this.nested ? 'section-grid--nested' : 'px-3', `section-grid--${this.layout}`] }, flex ? this.cells.map((entry) => this.cell(h, entry, true)) : this.masonry(h))
   },
 }
 </script>

@@ -228,6 +228,7 @@
                   <ul v-if="sectionsPreview" class="transfer__list caption" data-transfer-sections>
                     <li v-if="sectionsPreview.pages.length" data-transfer-section-pages>Section choices change on {{ count(sectionsPreview.pages.length) }} {{ sectionsPreview.pages.length === 1 ? 'page' : 'pages' }}: {{ sectionsPreview.pages.join(', ') }}.</li>
                     <li v-if="sectionsPreview.added.length" data-transfer-custom-added>Custom {{ sectionsPreview.added.length === 1 ? 'page' : 'pages' }} added: {{ sectionsPreview.added.map(({ name }) => name).join(', ') }}.</li>
+                    <li v-if="sectionsPreview.categories.length" data-transfer-custom-categories>Custom {{ sectionsPreview.categories.length === 1 ? 'category' : 'categories' }} added or changed: {{ sectionsPreview.categories.map(({ name }) => name).join(', ') }}.</li>
                     <li v-if="sectionsPreview.replaced.length" data-transfer-custom-replaced>Custom {{ sectionsPreview.replaced.length === 1 ? 'page' : 'pages' }} replaced: {{ sectionsPreview.replaced.map(({ name }) => name).join(', ') }}.</li>
                   </ul>
                   <div class="caption text--secondary">{{ unchangedNote }}</div>
@@ -265,8 +266,9 @@
                   <div v-if="hiddenPageErrors" class="caption">and {{ count(hiddenPageErrors) }} more</div>
                 </v-alert>
 
-                <v-alert v-else-if="pageImport" :type="pageImport.dropped.length ? 'warning' : 'success'" text dense class="mb-0" data-custom-page-imported :data-custom-page-id="pageImport.id">
+                <v-alert v-else-if="pageImport" :type="pageImport.dropped.length || pageImport.missingCategory ? 'warning' : 'success'" text dense class="mb-0" data-custom-page-imported :data-custom-page-id="pageImport.id">
                   <div class="body-2">{{ pageImport.fileName }} is added as the custom page {{ pageImport.name }}.</div>
+                  <div v-if="pageImport.missingCategory" class="caption" data-custom-page-category-missing :data-fallback="pageImport.missingCategory.fallback">The custom category {{ pageImport.missingCategory.name }} does not exist here, so the page is placed under {{ pageImport.missingCategory.fallbackTitle }}.</div>
                   <template v-if="pageImport.dropped.length">
                     <div class="caption">Left out, because this version has no such section to draw:</div>
                     <ul class="transfer__list">
@@ -351,7 +353,7 @@ import { legacyCampaignOf } from '../utilities/campaign'
 import { campaignStorage } from '../utilities/history'
 import { appViews as appViewsOf, empireViews, withoutViews as withoutViewsOf } from '../utilities/remembered-views'
 import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImport, exportName, parseBundle, planImport, sameValue, shorten, undoImport } from '../utilities/preferences'
-import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
+import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, missingCategoryOf, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
 import { downloadText as download } from '../utilities/download'
 
 const SEPARATORS = ['Tick', 'Comma', 'Dash', 'Space', 'None']
@@ -681,7 +683,7 @@ export default {
         return null
       }
 
-      return { pages: choices ? choicesChanged(choices.old, choices.value).map(pageTitleOf) : [], ...(custom ? customPagesChanged(custom.old, custom.value) : { added: [], replaced: [] }) }
+      return { pages: choices ? choicesChanged(choices.old, choices.value).map(pageTitleOf) : [], ...(custom ? customPagesChanged(custom.old, custom.value) : { added: [], replaced: [], categories: [] }) }
     },
 
     customPageChoices() {
@@ -1033,7 +1035,7 @@ export default {
       const one = this.$store.getters['sections/customPage'](this.pageToExport)
 
       if (one) {
-        download(JSON.stringify(customPageFile(one), null, 2), customPageFileName(one))
+        download(JSON.stringify(customPageFile(one, new Date(), this.$store.state.sections.custom.categories), null, 2), customPageFileName(one))
       }
     },
 
@@ -1059,11 +1061,12 @@ export default {
         return
       }
 
+      const missing = missingCategoryOf(this.$store.state.sections.custom, result.page)
       const page = importedCustomPage(this.$store.state.sections.custom, result.page)
 
       await this.$store.dispatch('sections/putCustomPage', page)
-      this.pageImport = { fileName: file.name, id: page.id, name: page.name, dropped: result.dropped }
-      this.activateSnackbar({ text: `${page.name} is added to the custom pages`, color: result.dropped.length ? 'warning' : 'success' })
+      this.pageImport = { fileName: file.name, id: page.id, name: page.name, dropped: result.dropped, missingCategory: missing }
+      this.activateSnackbar({ text: `${page.name} is added to the custom pages`, color: result.dropped.length || missing ? 'warning' : 'success' })
     },
 
     openImportedPage() {

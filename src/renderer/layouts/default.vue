@@ -122,9 +122,9 @@ import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import WipNotice from '../components/page/WipNotice.vue'
 import { SYSTEM_QUERY, activeAppearance, appearanceStyle, applyPolicy, followSystem, loadAppearance, nativeThemeSource, quickSwitch, requestNativeTheme } from '../utilities/appearance'
 import { REPORT_ROUTES } from '../utilities/capabilities'
-import { PAGES, SECTIONS, needsRace, pageByRoute } from '../utilities/navigation'
+import { PAGES, needsRace, pageByRoute } from '../utilities/navigation'
 import { peeks } from '../utilities/peeks'
-import { pageOfRoute, routeKeyOf } from '../utilities/sections'
+import { customNavEntries, navCategoriesOf, pageOfRoute, routeKeyOf } from '../utilities/sections'
 
 // The flyout id of the rail's Empires entry; the others are section ids.
 const EMPIRES_ID = 'empires'
@@ -229,9 +229,9 @@ export default {
     routeKey () {
       return routeKeyOf(this.$route)
     },
-    // The custom pages (store/sections.js) as entries of the navigation, each under its chosen category after the built-in pages.
+    // The custom pages (store/sections.js) as entries of the navigation, each under its chosen category after the built-in pages, with its icon.
     customEntries () {
-      return this.$store.state.sections.custom.pages.map((one) => ({ id: one.id, route: `/custom?page=${one.id}`, section: one.category, tab: one.name, title: one.name, icon: pageByRoute['/custom'].icon, blurb: `Custom page of ${one.entries.length} ${one.entries.length === 1 ? 'section' : 'sections'}.`, keywords: `custom ${one.entries.map(({ title }) => title).join(' ')}` }))
+      return customNavEntries(this.$store.state.sections.custom)
     },
     // The open page in the section registry, whose sections the section grid draws in a chosen order.
     sectionPage () {
@@ -282,12 +282,13 @@ export default {
     openPages () {
       return this.pages.filter(({ disabled, planned }) => !disabled && !planned)
     },
+    // The app's sidebar categories, then the custom ones (store/sections.js) that hold a page, drawn in the neutral colour: a custom category has no accent.
     railSections () {
-      return SECTIONS.map((section) => ({
+      return navCategoriesOf(this.$store.state.sections.custom).map((section) => ({
         ...section,
         pages: this.pages.filter(({ section: id }) => id === section.id),
-        style: sectionStyle(this.appearance, section),
-      }))
+        style: sectionStyle(this.appearance, section.custom ? undefined : section),
+      })).filter((section) => !section.custom || section.pages.length)
     },
     flyoutSection () {
       return this.railSections.find(({ id }) => id === this.flyoutId)

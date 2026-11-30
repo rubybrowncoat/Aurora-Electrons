@@ -1,10 +1,10 @@
-import { choicesIn, customPageOf, foldedOf, ordered, saveChoices, saveCustomPages, storedCustomPages, storedRecord, withCustomPage, withoutCustomPage } from '../utilities/sections'
+import { CUSTOM_VERSION, choicesIn, customPageOf, foldedOf, ordered, saveChoices, saveCustomPages, storedCustomPages, storedRecord, withCustomCategory, withCustomPage, withoutCustomCategory, withoutCustomPage } from '../utilities/sections'
 
 // The section choices of every page and the custom pages (utilities/sections.js), as the settings hold them, and the folds made by hand in this session, which are never stored: a fold lasts past a restart only as a page's "starts folded" choice. Pages, the section navigation, the Sections drawer and Settings all read this one copy.
 export const state = () => ({
   record: { version: 1, pages: {} },
-  // The custom pages (pages/custom.vue), `customPages` as the settings hold it.
-  custom: { version: 1, pages: [] },
+  // The custom pages (pages/custom.vue) and their custom categories, `customPages` as the settings hold it.
+  custom: { version: CUSTOM_VERSION, categories: [], pages: [] },
   // Key → folded, for each section folded or unfolded by hand since the app started.
   session: {},
 })
@@ -53,6 +53,18 @@ export const actions = {
   },
   removeCustomPage ({ commit, state, rootGetters }, id) {
     commit('setCustom', saveCustomPages(rootGetters.config, withoutCustomPage(state.custom, id)))
+  },
+  // Stores a custom category, `{ id, name, icon }`, in place of the category of its id or as a new one.
+  putCustomCategory ({ commit, state, rootGetters }, category) {
+    commit('setCustom', saveCustomPages(rootGetters.config, withCustomCategory(state.custom, category)))
+  },
+  // Deletes a custom category that no page is in, and says whether it did: a category in use is kept.
+  removeCustomCategory ({ commit, state, rootGetters }, id) {
+    const record = withoutCustomCategory(state.custom, id)
+
+    if (record) commit('setCustom', saveCustomPages(rootGetters.config, record))
+
+    return Boolean(record)
   },
   // Stores a page's choices, `{ order, hidden, startsFolded }`. A section whose "starts folded" choice changes drops its fold by hand, so it shows the choice at once.
   choose ({ commit, state, rootGetters }, { page, choices }) {

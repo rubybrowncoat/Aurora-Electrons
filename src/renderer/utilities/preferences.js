@@ -19,7 +19,7 @@ export const CATEGORIES = [
   { id: 'display', title: 'Number format and Computer-run empires', note: 'The thousands separator and whether Computer-run empires are listed. App-wide.' },
   { id: 'views', title: 'Remembered views', note: "Each page's options, filters, searches, views and each table's sort and rows per page: app-wide, or for the one empire where a value is about its own things." },
   { id: 'mapGroups', title: 'Galaxy Map pins and clusters', note: "The Galaxy Map's pinned systems and clusters of the empire. They name the systems of one campaign." },
-  { id: 'sections', title: 'Sections and custom pages', note: "Each page's shown, folded and ordered sections, and the custom pages. A page's choices are replaced by the file's; a custom page is added, or replaces the one it was exported from. App-wide." },
+  { id: 'sections', title: 'Sections and custom pages', note: "Each page's shown, folded and ordered sections, and the custom pages with their custom categories. A page's choices are replaced by the file's; a custom page is added, or replaces the one it was exported from. App-wide." },
 ]
 
 // What is left out, and why. None of it can be selected: each is either kept elsewhere, kept per campaign row, or not stored by the app yet.

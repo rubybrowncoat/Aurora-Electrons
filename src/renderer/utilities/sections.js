@@ -4,9 +4,10 @@
 //
 // The choices are one app-wide settings value, `sectionChoices`: `{ version: 1, pages: { <page>: { order: [key], hidden: [key], startsFolded: [key] } } }`, read and written whole and only through this module, since keys hold dots, which a settings path would take for nesting. A page with nothing chosen has no entry, and `order` is left out while the default order stands.
 //
-// Custom pages (pages/custom.vue) are a second app-wide value, `customPages`: `{ version: 1, pages: [{ id, name, category, layout, entries: [{ key, width, startsFolded, title, pins }] }] }`, read and written whole as well. A custom page draws the chosen sections of other pages in its own grid, each at `width` (full, 1/2, 1/3 or 2/3), in rows (`flex`) or balanced columns (`masonry`); `title` is the section's title when it was chosen, shown for a key that no longer exists, and `pins` the focus of its source page it was chosen under (the page's link query), if any.
+// Custom pages (pages/custom.vue) are a second app-wide value, `customPages`: `{ version: 2, categories: [{ id, name, icon }], pages: [{ id, name, category, icon, layout, entries }] }`, read and written whole as well. A custom page draws the chosen sections of other pages in its own grid, in rows (`flex`) or balanced columns (`masonry`), and sits in the navigation under `category`, a sidebar category of the app or a custom one of `categories`, with `icon` (utilities/icons.js; null draws the default). An entry is a section, `{ key, width, startsFolded, title, pins }` at `width` (full, 1/2, 1/3 or 2/3); `title` is the section's title when it was chosen, shown for a key that no longer exists, and `pins` the focus of its source page it was chosen under (the page's link query), if any. An entry may instead be a container, `{ kind: 'container', id, width, layout, entries }`, which takes `width` of the page's row and holds sections (and tile strips) of its own, stacked (`column`) or side by side at their widths within it (`row`); a container holds no container. Or a tile strip, `{ kind: 'tiles', id, width, tiles: [{ key: '<page>.<hook>', title }] }`, single stat tiles of other pages in one row. A record of version 1 has no categories, icons, containers or strips, and reads as version 2 without them.
 
 import { fileSlug } from './file-slug'
+import { isIcon } from './icons'
 import { PAGES, SECTIONS } from './navigation'
 
 export const STORE_KEY = 'sectionChoices'
@@ -359,18 +360,27 @@ export const foldedOf = (key, record, session) => {
 // Custom pages.
 
 export const CUSTOM_KEY = 'customPages'
+export const CUSTOM_VERSION = 2
 export const CUSTOM_WIDTHS = Object.freeze(['full', '1/2', '1/3', '2/3'])
 export const CUSTOM_LAYOUTS = Object.freeze(['flex', 'masonry'])
+export const CONTAINER_LAYOUTS = Object.freeze(['column', 'row'])
+// The icons drawn for a custom page or a custom category without one of its own.
+export const DEFAULT_PAGE_ICON = 'mdi-view-dashboard-edit-outline'
+export const DEFAULT_CATEGORY_ICON = 'mdi-folder-star-outline'
 
 // The widths and layouts as the custom page's controls name them.
 export const CUSTOM_WIDTH_CHOICES = Object.freeze([{ value: 'full', text: 'Full' }, { value: '2/3', text: 'Two thirds' }, { value: '1/2', text: 'Half' }, { value: '1/3', text: 'One third' }])
 export const CUSTOM_LAYOUT_CHOICES = Object.freeze([{ value: 'flex', text: 'Rows' }, { value: 'masonry', text: 'Columns' }])
+export const CONTAINER_LAYOUT_CHOICES = Object.freeze([{ value: 'column', text: 'Stacked' }, { value: 'row', text: 'Side by side' }])
 
 // What the router view of a route is keyed by: its path, and for a custom page the page it shows, so each custom page is a page of its own.
 export const routeKeyOf = (route) => (route.path === '/custom' ? `/custom?page=${route.query.page || ''}` : route.path)
 
 const CATEGORIES = SECTIONS.map((one) => one.id)
 const ID = /^[a-z0-9][a-z0-9-]*$/
+const TILE_KEY = /^([a-z0-9][a-z0-9-]*)\.([A-Za-z0-9][A-Za-z0-9-]*)$/
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // The route of a registry page (`empires` → `/`) and its title in the navigation.
 export const routeOfPage = (name) => (name === 'empires' ? '/' : `/${name}`)
@@ -392,9 +402,9 @@ const pinsIn = (pins) => {
   return Object.fromEntries(kept.sort(([a], [b]) => a.localeCompare(b)))
 }
 
-// An entry whose key names no page of the registry is dropped; one whose page has lost the key is kept, shown as removed.
+// A section entry. One whose key names no page of the registry is dropped; one whose page has lost the key is kept, shown as removed.
 const entryIn = (entry) => {
-  if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null
+  if (!isObject(entry) || entry.kind !== undefined || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null
 
   const pins = pinsIn(entry.pins)
   const kept = { key: entry.key, width: CUSTOM_WIDTHS.includes(entry.width) ? entry.width : 'full', startsFolded: entry.startsFolded === true, title: typeof entry.title === 'string' && entry.title ? entry.title : entry.key }
@@ -404,28 +414,75 @@ const entryIn = (entry) => {
   return kept
 }
 
-const pageIn = (one) => {
-  if (!one || typeof one !== 'object' || typeof one.id !== 'string' || !ID.test(one.id) || typeof one.name !== 'string' || !one.name.trim()) return null
+// A tile strip: each tile names a hook of a page a custom page can host; a tile of another page, or named twice, is dropped.
+const tilesIn = (one) => {
+  if (!isObject(one) || one.kind !== 'tiles' || typeof one.id !== 'string' || !ID.test(one.id)) return null
 
   const seen = new Set()
-  const entries = (Array.isArray(one.entries) ? one.entries : []).map(entryIn).filter((entry) => entry && !seen.has(entry.key) && seen.add(entry.key))
+  const tiles = (Array.isArray(one.tiles) ? one.tiles : []).filter((tile) => isObject(tile) && typeof tile.key === 'string' && TILE_KEY.test(tile.key) && isPage(pageOfKey(tile.key)) && SECTION_PAGES[pageOfKey(tile.key)].hostable && !seen.has(tile.key) && seen.add(tile.key)).map((tile) => ({ key: tile.key, title: typeof tile.title === 'string' && tile.title ? tile.title : tile.key }))
 
-  return { id: one.id, name: one.name.trim(), category: CATEGORIES.includes(one.category) ? one.category : CATEGORIES[0], layout: CUSTOM_LAYOUTS.includes(one.layout) ? one.layout : 'flex', entries }
+  return { kind: 'tiles', id: one.id, width: CUSTOM_WIDTHS.includes(one.width) ? one.width : 'full', tiles }
 }
 
-// A record as stored, made whole: a page without an id or a name, or with an id taken before it, is dropped; an entry's key is kept even when the registry no longer has it, so the page can show it as removed.
-export const customRecordIn = (stored) => {
+// A page's entries made whole: a section's key and a container's or strip's id each once in the whole page, a container's own entries sections and strips alone.
+const entriesIn = (list) => {
+  const keys = new Set()
   const ids = new Set()
-  const pages = stored && typeof stored === 'object' && stored.version === VERSION && Array.isArray(stored.pages) ? stored.pages.map(pageIn).filter((one) => one && !ids.has(one.id) && ids.add(one.id)) : []
+  const inner = (entry) => {
+    if (isObject(entry) && entry.kind === 'tiles') {
+      const strip = tilesIn(entry)
 
-  return { version: VERSION, pages }
+      return strip && !ids.has(strip.id) && ids.add(strip.id) ? strip : null
+    }
+
+    const one = entryIn(entry)
+
+    return one && !keys.has(one.key) && keys.add(one.key) ? one : null
+  }
+  const outer = (entry) => {
+    if (!isObject(entry) || entry.kind !== 'container') return inner(entry)
+    if (typeof entry.id !== 'string' || !ID.test(entry.id) || ids.has(entry.id)) return null
+
+    ids.add(entry.id)
+
+    return { kind: 'container', id: entry.id, width: CUSTOM_WIDTHS.includes(entry.width) ? entry.width : 'full', layout: CONTAINER_LAYOUTS.includes(entry.layout) ? entry.layout : 'column', entries: (Array.isArray(entry.entries) ? entry.entries : []).map(inner).filter(Boolean) }
+  }
+
+  return (Array.isArray(list) ? list : []).map(outer).filter(Boolean)
+}
+
+// A page under a category of the app or one of `categories` (the ids of the record's custom categories); any other category reads as the first of the app's.
+const pageIn = (one, categories) => {
+  if (!isObject(one) || typeof one.id !== 'string' || !ID.test(one.id) || typeof one.name !== 'string' || !one.name.trim()) return null
+
+  const category = CATEGORIES.includes(one.category) || categories.has(one.category) ? one.category : CATEGORIES[0]
+
+  return { id: one.id, name: one.name.trim(), category, icon: isIcon(one.icon) ? one.icon : null, layout: CUSTOM_LAYOUTS.includes(one.layout) ? one.layout : 'flex', entries: entriesIn(one.entries) }
+}
+
+// A custom category: an id none of the app's categories has, a name, and an icon or null.
+const categoryIn = (one) => {
+  if (!isObject(one) || typeof one.id !== 'string' || !ID.test(one.id) || CATEGORIES.includes(one.id) || typeof one.name !== 'string' || !one.name.trim()) return null
+
+  return { id: one.id, name: one.name.trim(), icon: isIcon(one.icon) ? one.icon : null }
+}
+
+// A record as stored, made whole, a record of version 1 read as version 2: a category or page without an id or a name, or with an id taken before it, is dropped; an entry's key is kept even when the registry no longer has it, so the page can show it as removed.
+export const customRecordIn = (stored) => {
+  const known = isObject(stored) && (stored.version === 1 || stored.version === CUSTOM_VERSION) && Array.isArray(stored.pages)
+  const ids = new Set()
+  const categories = known && stored.version === CUSTOM_VERSION && Array.isArray(stored.categories) ? stored.categories.map(categoryIn).filter((one) => one && !ids.has(one.id) && ids.add(one.id)) : []
+  const pageIds = new Set()
+  const pages = known ? stored.pages.map((one) => pageIn(one, ids)).filter((one) => one && !pageIds.has(one.id) && pageIds.add(one.id)) : []
+
+  return { version: CUSTOM_VERSION, categories, pages }
 }
 
 export const storedCustomPages = (config) => customRecordIn(config.get(CUSTOM_KEY))
 
 // Writes the whole record and returns it as written.
 export const saveCustomPages = (config, record) => {
-  const whole = customRecordIn({ ...record, version: VERSION })
+  const whole = customRecordIn({ ...record, version: CUSTOM_VERSION })
 
   config.set(CUSTOM_KEY, whole)
 
@@ -438,23 +495,138 @@ export const customPageOf = (record, id) => (record && Array.isArray(record.page
 export const withCustomPage = (record, one) => {
   const pages = record.pages.some((page) => page.id === one.id) ? record.pages.map((page) => (page.id === one.id ? one : page)) : [...record.pages, one]
 
-  return customRecordIn({ version: VERSION, pages })
+  return customRecordIn({ ...record, version: CUSTOM_VERSION, pages })
 }
 
-export const withoutCustomPage = (record, id) => customRecordIn({ version: VERSION, pages: record.pages.filter((one) => one.id !== id) })
+export const withoutCustomPage = (record, id) => customRecordIn({ ...record, version: CUSTOM_VERSION, pages: record.pages.filter((one) => one.id !== id) })
+
+// The record with one custom category put in place of the category of its id, or added last.
+export const withCustomCategory = (record, one) => {
+  const categories = record.categories.some((category) => category.id === one.id) ? record.categories.map((category) => (category.id === one.id ? one : category)) : [...record.categories, one]
+
+  return customRecordIn({ ...record, version: CUSTOM_VERSION, categories })
+}
+
+// The record without a custom category, or null while a page is in it: a category in use is never deleted, its pages are moved to another category first.
+export const withoutCustomCategory = (record, id) => (record.pages.some((one) => one.category === id) ? null : customRecordIn({ ...record, version: CUSTOM_VERSION, categories: record.categories.filter((one) => one.id !== id) }))
+
+// The custom pages in a category.
+export const pagesInCategory = (record, id) => record.pages.filter((one) => one.category === id)
+
+// An id none of `taken` holds, from the time given.
+const freshId = (prefix, taken, now) => {
+  let step = 0
+
+  while (taken.has(`${prefix}-${(now + step).toString(36)}`)) step += 1
+
+  return `${prefix}-${(now + step).toString(36)}`
+}
 
 // An id no page of the record holds, from the time given.
-export const newCustomPageId = (record, now = Date.now()) => {
-  let step = 0
-  const taken = new Set(record.pages.map((one) => one.id))
+export const newCustomPageId = (record, now = Date.now()) => freshId('page', new Set(record.pages.map((one) => one.id)), now)
 
-  while (taken.has(`page-${(now + step).toString(36)}`)) step += 1
+// An id no category, of the app or of the record, holds.
+export const newCategoryId = (record, now = Date.now()) => freshId('category', new Set([...CATEGORIES, ...record.categories.map((one) => one.id)]), now)
 
-  return `page-${(now + step).toString(36)}`
-}
+// The categories of the navigation: the app's, then the record's custom ones, `{ id, title, icon, custom }`; a custom category has no accent, so it is drawn in the neutral colour.
+export const customCategoriesOf = (record) => ((record && record.categories) || []).map((one) => ({ id: one.id, title: one.name, icon: one.icon || DEFAULT_CATEGORY_ICON, custom: true }))
+export const navCategoriesOf = (record) => [...SECTIONS.map((one) => ({ ...one, custom: false })), ...customCategoriesOf(record)]
+
+// The categories a custom page can be placed in, as a select lists them, each with its icon.
+export const categoryChoicesOf = (record) => navCategoriesOf(record).map((one) => ({ value: one.id, text: one.title, icon: one.icon }))
+
+// The custom pages as entries of the navigation (utilities/navigation.js `PAGES`), each under its category, with its icon; `categoryTitle` names a custom category, which the app's registry does not know.
+export const customNavEntries = (record) => record.pages.map((one) => {
+  const custom = record.categories.find((category) => category.id === one.category)
+  const count = sectionEntriesOf(one).length
+
+  return { id: one.id, route: `/custom?page=${one.id}`, section: one.category, categoryTitle: custom ? custom.name : null, tab: one.name, title: one.name, icon: one.icon || DEFAULT_PAGE_ICON, blurb: `Custom page of ${count} ${count === 1 ? 'section' : 'sections'}.`, keywords: `custom ${sectionEntriesOf(one).map(({ title }) => title).join(' ')}` }
+})
 
 // A new entry for a section, under the focus of its page given as a link query.
 export const customEntry = (key, width = 'full', pins = {}) => entryIn({ key, width, startsFolded: false, title: (sectionOf(key) || { title: key }).title, pins })
+
+// The section entries of a page in order, those of a container in its place.
+export const sectionEntriesOf = (one) => ((one && one.entries) || []).flatMap((entry) => (entry.kind === 'container' ? entry.entries : [entry])).filter((entry) => entry.kind === undefined)
+
+// What names an entry in its page: a section's key, a container's or strip's id.
+export const entryIdOf = (entry) => (entry.kind === undefined ? entry.key : entry.id)
+
+// Where an entry of a page is: its index in the page's list and, inside a container, the container's index and its index there.
+const placeOf = (one, id) => {
+  for (const [index, entry] of one.entries.entries()) {
+    if (entryIdOf(entry) === id) return { index, inner: null }
+    if (entry.kind === 'container') {
+      const inner = entry.entries.findIndex((child) => entryIdOf(child) === id)
+
+      if (inner >= 0) return { index, inner }
+    }
+  }
+
+  return null
+}
+
+// The page with the list an entry is in changed by `change(list, at)`, which gives the new list.
+const inListOf = (one, id, change) => {
+  const place = placeOf(one, id)
+
+  if (!place) return one
+  if (place.inner === null) return { ...one, entries: change(one.entries, place.index) }
+
+  return { ...one, entries: one.entries.map((entry, index) => (index === place.index ? { ...entry, entries: change(entry.entries, place.inner) } : entry)) }
+}
+
+// The page with an entry's fields changed.
+export const withEntryChanged = (one, id, fields) => inListOf(one, id, (list, at) => list.map((entry, index) => (index === at ? { ...entry, ...fields } : entry)))
+
+// The page with an entry moved by `step` places within its list (the page's or its container's).
+export const withEntryMoved = (one, id, step) => inListOf(one, id, (list, at) => {
+  const target = at + step
+
+  if (target < 0 || target >= list.length) return list
+
+  const next = list.slice()
+  const [entry] = next.splice(at, 1)
+
+  next.splice(target, 0, entry)
+
+  return next
+})
+
+export const withoutEntry = (one, id) => inListOf(one, id, (list, at) => list.filter((_entry, index) => index !== at))
+
+// The page with a section or strip moved to the end of a container; a container is never put in one.
+export const withEntryInContainer = (one, id, container) => {
+  const place = placeOf(one, id)
+  const entry = place && (place.inner === null ? one.entries[place.index] : one.entries[place.index].entries[place.inner])
+
+  if (!entry || entry.kind === 'container' || !one.entries.some((other) => other.kind === 'container' && other.id === container)) return one
+
+  const without = withoutEntry(one, id)
+
+  return { ...without, entries: without.entries.map((other) => (other.kind === 'container' && other.id === container ? { ...other, entries: [...other.entries, entry] } : other)) }
+}
+
+// The page with an entry of a container moved out of it, right after the container.
+export const withEntryOutOfContainer = (one, id) => {
+  const place = placeOf(one, id)
+
+  if (!place || place.inner === null) return one
+
+  const container = one.entries[place.index]
+  const entry = container.entries[place.inner]
+  const entries = one.entries.slice()
+
+  entries.splice(place.index, 1, { ...container, entries: container.entries.filter((_child, index) => index !== place.inner) }, entry)
+
+  return { ...one, entries }
+}
+
+// The page with a new empty container last.
+export const withNewContainer = (one, now = Date.now()) => ({ ...one, entries: [...one.entries, { kind: 'container', id: freshId('box', new Set(one.entries.flatMap((entry) => (entry.kind === 'container' ? [entry.id, ...entry.entries.map(entryIdOf)] : [entryIdOf(entry)]))), now), width: 'full', layout: 'column', entries: [] }] })
+
+// The page without a container: its entries kept in its place (`keep`), or removed with it.
+export const withoutContainer = (one, id, keep) => ({ ...one, entries: one.entries.flatMap((entry) => (entry.kind === 'container' && entry.id === id ? (keep ? entry.entries : []) : [entry])) })
 
 // What a hosted section's page is mounted with: the entry's focus, and the view or mode the section is drawn under, which wins over a focus that names another.
 export const entryPins = (entry) => {
@@ -473,11 +645,11 @@ export const entryViews = (entry) => {
 
 const mountIdOf = (name, pins) => `${name}?${JSON.stringify(pins)}`
 
-// The source pages a custom page mounts: one per distinct page and pins, in the order of their first section. `{ id, page, route, pins, views, keys }`.
+// The source pages a custom page mounts: one per distinct page and pins, in the order of their first section, a container's sections in their place. `{ id, page, route, pins, views, keys }`.
 export const mountsOf = (one) => {
   const mounts = []
 
-  ;((one && one.entries) || []).filter((entry) => isHostable(entry.key)).forEach((entry) => {
+  sectionEntriesOf(one).filter((entry) => isHostable(entry.key)).forEach((entry) => {
     const name = pageOfKey(entry.key)
     const pins = entryPins(entry)
     const id = mountIdOf(name, pins)
@@ -493,15 +665,16 @@ export const mountsOf = (one) => {
   return mounts
 }
 
-// The cells of a custom page in its order: each entry with the mount that draws it, or `mount: null` when its key is gone from the registry or its page can no longer be hosted.
-export const cellsOf = (one) => ((one && one.entries) || []).map((entry) => (isHostable(entry.key) ? { ...entry, page: pageOfKey(entry.key), mount: mountIdOf(pageOfKey(entry.key), entryPins(entry)) } : { ...entry, page: pageOfKey(entry.key), mount: null }))
+// A section's cell: its entry with the mount that draws it, or `mount: null` when its key is gone from the registry or its page can no longer be hosted.
+const sectionCellOf = (entry) => ({ ...entry, page: pageOfKey(entry.key), mount: isHostable(entry.key) ? mountIdOf(pageOfKey(entry.key), entryPins(entry)) : null })
+
+// The cells of a custom page in its order: a section's cell, or a container's, `{ kind, id, key: 'container:<id>', width, layout, cells }` with the cells of its sections. A tile strip is not drawn yet.
+export const cellsOf = (one) => ((one && one.entries) || []).filter((entry) => entry.kind !== 'tiles').map((entry) => (entry.kind === 'container' ? { kind: 'container', id: entry.id, key: `container:${entry.id}`, width: entry.width, layout: entry.layout, cells: entry.entries.filter((child) => child.kind === undefined).map(sectionCellOf) } : sectionCellOf(entry)))
 
 // The routes of the pages a custom page draws from, in order.
 export const customRoutes = (one) => [...new Set(mountsOf(one).map((mount) => mount.route))]
 
 // Section choices and custom pages in the preferences bundle (utilities/preferences.js, category `sections`): each record travels whole, as the settings hold it.
-
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // A record of section choices as a bundle carries it, made as `withChoices` stores it: a page or key the registry lacks is dropped, a page with nothing chosen has no entry. Null for a value that is not a record of this version.
 export const choicesRecordOf = (value) => {
@@ -510,52 +683,66 @@ export const choicesRecordOf = (value) => {
   return Object.keys(value.pages).filter((name) => Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)).reduce((record, name) => withChoices(record, name, isObject(value.pages[name]) ? value.pages[name] : {}), { version: VERSION, pages: {} })
 }
 
-// A custom pages record as a bundle carries it, made whole by `customRecordIn`. Null for a value that is not a record of this version, or that holds a page `customRecordIn` would drop (no id or name, an id twice).
+// A custom pages record as a bundle carries it, made whole by `customRecordIn` (a record of version 1 read as version 2). Null for a value that is not a record of either version, or that holds a category or page `customRecordIn` would drop (no id or name, an id twice).
 export const customRecordOf = (value) => {
-  if (!isObject(value) || value.version !== VERSION || !Array.isArray(value.pages)) return null
+  if (!isObject(value) || !(value.version === 1 || (value.version === CUSTOM_VERSION && Array.isArray(value.categories))) || !Array.isArray(value.pages)) return null
 
   const record = customRecordIn(value)
 
-  return record.pages.length === value.pages.length ? record : null
+  return record.pages.length === value.pages.length && record.categories.length === (value.version === 1 ? 0 : value.categories.length) ? record : null
 }
 
-// The custom pages after an import of a bundle's record over the stored one: each page of the bundle is added, or put in place of the stored page of its id; a stored page the bundle lacks stays.
-export const mergeCustomPages = (stored, imported) => imported.pages.reduce((record, one) => withCustomPage(record, one), customRecordIn(stored))
+// The custom pages after an import of a bundle's record over the stored one: each category of the bundle is added, or put in place of the stored category of its id, then each page likewise; a stored category or page the bundle lacks stays.
+export const mergeCustomPages = (stored, imported) => imported.pages.reduce((record, one) => withCustomPage(record, one), imported.categories.reduce((record, one) => withCustomCategory(record, one), customRecordIn(stored)))
 
 // The registry pages whose choices differ between two records of section choices, in registry order.
 export const choicesChanged = (before, after) => Object.keys(SECTION_PAGES).filter((name) => JSON.stringify(choicesIn(before, name)) !== JSON.stringify(choicesIn(after, name)))
 
-// The custom pages of `after` that `before` lacks (`added`) or holds otherwise (`replaced`), as `{ id, name }`; pages held alike are in neither.
+// The custom pages of `after` that `before` lacks (`added`) or holds otherwise (`replaced`), as `{ id, name }`, and the custom categories `after` adds or changes (`categories`); those held alike are in neither.
 export const customPagesChanged = (before, after) => {
   const old = customRecordIn(before)
+  const next = customRecordIn(after)
   const added = []
   const replaced = []
 
-  customRecordIn(after).pages.forEach((one) => {
+  next.pages.forEach((one) => {
     const kept = customPageOf(old, one.id)
 
     if (!kept) added.push({ id: one.id, name: one.name })
     else if (JSON.stringify(kept) !== JSON.stringify(one)) replaced.push({ id: one.id, name: one.name })
   })
 
-  return { added, replaced }
+  const categories = next.categories.filter((one) => JSON.stringify(old.categories.find((kept) => kept.id === one.id) || null) !== JSON.stringify(one)).map(({ id, name }) => ({ id, name }))
+
+  return { added, replaced, categories }
 }
 
-// One custom page in a file of its own: `{ format, version, exportedAt, page: { name, category, layout, entries } }`. The page's id stays behind: an import always adds a new page.
+// One custom page in a file of its own: `{ format, version, exportedAt, page: { name, category, icon, layout, entries, customCategory } }`, where `customCategory` (`{ name, icon }`) describes a custom category the page is in, so an import elsewhere can find it or say it is missing. The page's id stays behind: an import always adds a new page. A file of version 1 has no icon, custom category, container or strip, and still reads.
 
 export const PAGE_FORMAT = 'aurora-electrons-custom-page'
-export const PAGE_VERSION = 1
+export const PAGE_VERSION = 2
 // The largest file an import reads. A page of every hostable section is a few tens of kilobytes.
 export const PAGE_MAX_BYTES = 1024 * 1024
 
 const PAGE_FILE_KEYS = ['format', 'version', 'exportedAt', 'page']
 
-export const customPageFile = (one, now = new Date()) => ({ format: PAGE_FORMAT, version: PAGE_VERSION, exportedAt: now.toISOString(), page: { name: one.name, category: one.category, layout: one.layout, entries: one.entries } })
+// The file of a page; `categories` are the record's custom categories, which name the page's own.
+export const customPageFile = (one, now = new Date(), categories = []) => {
+  const custom = categories.find((category) => category.id === one.category)
+  const page = { name: one.name, category: one.category, icon: one.icon, layout: one.layout, entries: one.entries }
+
+  return { format: PAGE_FORMAT, version: PAGE_VERSION, exportedAt: now.toISOString(), page: custom ? { ...page, customCategory: { name: custom.name, icon: custom.icon } } : page }
+}
 
 // A file name for a page's export: its name made a file name by `fileSlug` ('page' when nothing of it is left), then the date.
 export const customPageFileName = (one, now = new Date()) => `aurora-electrons-custom-page-${fileSlug(one.name) || 'page'}-${now.toISOString().slice(0, 10)}.json`
 
-// Checks a page file's text, changing nothing. `{ errors }` lists each fault by field name (`{ field, message }`), and an empty list means `{ page, dropped }`: the page as `customRecordIn` makes it whole, without an id, and every entry of the file left out of it because no hostable section of this version has its key (an unknown page, a section gone, a page that cannot be hosted, a key that is not text), as `{ key, title }`.
+const shortened = (text) => (text.length > 90 ? `${text.slice(0, 89)}…` : text)
+
+// Every section entry of a list as a file holds it, those of a container (at any depth) in their place.
+const fileSections = (list) => (Array.isArray(list) ? list : []).flatMap((entry) => (isObject(entry) && entry.kind === 'container' ? fileSections(entry.entries) : isObject(entry) && entry.kind === 'tiles' ? [] : [entry]))
+
+// Checks a page file's text, changing nothing. `{ errors }` lists each fault by field name (`{ field, message }`), and an empty list means `{ page, dropped }`: the page as `customRecordIn` makes it whole, without an id, its category kept as the file names it and `customCategory` (`{ name, icon }`) for a custom one (`importedCustomPage` places it), and every section entry of the file left out of it because no hostable section of this version has its key (an unknown page, a section gone, a page that cannot be hosted, a key that is not text, a container inside a container), as `{ key, title }`.
 export const parseCustomPageFile = (text) => {
   if (typeof text !== 'string' || !text.trim()) return { errors: [{ field: 'file', message: 'is empty' }] }
   if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }
@@ -570,9 +757,9 @@ export const parseCustomPageFile = (text) => {
 
   if (!isObject(file)) return { errors: [{ field: 'file', message: 'does not hold an object' }] }
   if (file.format !== PAGE_FORMAT) return { errors: [{ field: 'format', message: `must be "${PAGE_FORMAT}"` }] }
-  if (file.version !== PAGE_VERSION) return { errors: [{ field: 'version', message: typeof file.version === 'number' && file.version > PAGE_VERSION ? `${file.version} is newer than this version reads (${PAGE_VERSION})` : `must be ${PAGE_VERSION}` }] }
+  if (file.version !== 1 && file.version !== PAGE_VERSION) return { errors: [{ field: 'version', message: typeof file.version === 'number' && file.version > PAGE_VERSION ? `${file.version} is newer than this version reads (${PAGE_VERSION})` : `must be 1 or ${PAGE_VERSION}` }] }
 
-  const errors = Object.keys(file).filter((key) => !PAGE_FILE_KEYS.includes(key)).map((key) => ({ field: key.length > 90 ? `${key.slice(0, 89)}…` : key, message: 'is not a field of a page file' }))
+  const errors = Object.keys(file).filter((key) => !PAGE_FILE_KEYS.includes(key)).map((key) => ({ field: shortened(key), message: 'is not a field of a page file' }))
   const { page } = file
 
   if (!isObject(page)) {
@@ -584,26 +771,33 @@ export const parseCustomPageFile = (text) => {
 
   if (errors.length) return { errors }
 
-  const whole = pageIn({ ...page, id: 'imported' })
+  // A file of version 1 holds sections alone, under a category of the app.
+  const own = file.version === PAGE_VERSION && typeof page.category === 'string' && ID.test(page.category) && !CATEGORIES.includes(page.category) && isObject(page.customCategory) ? categoryIn({ ...page.customCategory, id: page.category }) : null
+  const whole = pageIn(file.version === 1 ? { name: page.name, category: page.category, layout: page.layout, entries: fileSections(page.entries), id: 'imported' } : { ...page, id: 'imported' }, new Set(own ? [own.id] : []))
+  const hosted = (entry) => entry.kind !== undefined || isHostable(entry.key)
+  const entries = whole.entries.filter(hosted).map((entry) => (entry.kind === 'container' ? { ...entry, entries: entry.entries.filter(hosted) } : entry))
+  const kept = new Set(sectionEntriesOf({ entries }).map((entry) => entry.key))
   const listed = new Set()
   const dropped = []
 
-  page.entries.forEach((entry) => {
+  fileSections(page.entries).forEach((entry) => {
     const key = isObject(entry) && typeof entry.key === 'string' ? entry.key : null
 
-    if (key !== null && isHostable(key)) return
+    if (key !== null && kept.has(key)) return
 
-    const name = key === null ? '(no key)' : key.length > 90 ? `${key.slice(0, 89)}…` : key
+    const name = key === null ? '(no key)' : shortened(key)
 
     if (key !== null && listed.has(key)) return
     if (key !== null) listed.add(key)
 
     const title = isObject(entry) && typeof entry.title === 'string' && entry.title ? entry.title : name
 
-    dropped.push({ key: name, title: title.length > 90 ? `${title.slice(0, 89)}…` : title })
+    dropped.push({ key: name, title: shortened(title) })
   })
 
-  return { page: { name: whole.name, category: whole.category, layout: whole.layout, entries: whole.entries.filter((entry) => isHostable(entry.key)) }, dropped }
+  const parsed = { name: whole.name, category: whole.category, icon: whole.icon, layout: whole.layout, entries }
+
+  return { page: own ? { ...parsed, customCategory: { name: own.name, icon: own.icon } } : parsed, dropped }
 }
 
 // A name no page of the record holds, compared without regard to case: the name itself, else the name with the first free number from 2 in brackets ("Name (2)"); a number the name already ends in is replaced.
@@ -620,5 +814,21 @@ export const freeCustomPageName = (record, name) => {
   return `${base} (${number})`
 }
 
-// A parsed page as a new page of the record: a fresh id, and a free name.
-export const importedCustomPage = (record, page, now = Date.now()) => ({ ...page, id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name) })
+// Where a parsed page's custom category is in the record: the category of its id, else of its name (without regard to case). Null when the record has neither, or the page is under a category of the app.
+const categoryFoundFor = (record, page) => {
+  if (CATEGORIES.includes(page.category)) return null
+
+  const name = page.customCategory ? page.customCategory.name.toLowerCase() : null
+
+  return record.categories.find((one) => one.id === page.category) || record.categories.find((one) => one.name.toLowerCase() === name) || null
+}
+
+// The custom category a parsed page names that the record lacks, `{ name, fallback, fallbackTitle }`, where `fallback` is the category of the app it lands in instead (the first) and `fallbackTitle` its title; null when its category is found or is the app's.
+export const missingCategoryOf = (record, page) => (CATEGORIES.includes(page.category) || categoryFoundFor(record, page) ? null : { name: page.customCategory ? page.customCategory.name : page.category, fallback: SECTIONS[0].id, fallbackTitle: SECTIONS[0].title })
+
+// A parsed page as a new page of the record: a fresh id, a free name, and its custom category found in the record, else the first category of the app.
+export const importedCustomPage = (record, page, now = Date.now()) => {
+  const found = categoryFoundFor(record, page)
+
+  return { icon: page.icon, layout: page.layout, entries: page.entries, category: CATEGORIES.includes(page.category) ? page.category : found ? found.id : CATEGORIES[0], id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name) }
+}

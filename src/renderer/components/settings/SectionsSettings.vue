@@ -16,9 +16,28 @@
       <v-btn outlined data-curation-undo-action @click="undoReset">Undo</v-btn>
     </div>
 
+    <div v-guide-anchor="'settings.sections.categories'" class="curation__categories" data-curation-categories>
+      <div class="curation__text">
+        <div class="body-2">Custom categories</div>
+        <div class="caption text--secondary">Categories of the sidebar for custom pages, drawn after the app's own. A category that holds a page cannot be deleted; move its pages to another category first.</div>
+      </div>
+      <div v-for="one in categoryRows" :key="one.id" class="curation__category-row" :data-curation-custom-category="one.id">
+        <v-text-field :value="one.name" label="Name" dense outlined hide-details data-curation-category-name @change="(name) => renameCategory(one, name)" />
+        <icon-picker :value="one.icon" :fallback="DEFAULT_CATEGORY_ICON" data-curation-category-icon @change="(icon) => putCategory({ ...one, icon })" />
+        <span class="caption text--secondary curation__category-count" :data-pages="one.pages">{{ one.pages ? `${count(one.pages)} ${one.pages === 1 ? 'page' : 'pages'}` : 'No page' }}</span>
+        <v-btn icon small :disabled="one.pages > 0" :aria-label="`Delete the category ${one.name}`" data-curation-category-delete @click="deleteCategory(one)"><v-icon small>mdi-delete-outline</v-icon></v-btn>
+      </div>
+      <div class="curation__category-row" data-curation-category-new>
+        <v-text-field v-model="newCategory.name" label="New category" dense outlined hide-details data-curation-category-new-name @keydown.enter="addCategory" />
+        <icon-picker :value="newCategory.icon" :fallback="DEFAULT_CATEGORY_ICON" data-curation-category-new-icon @change="(icon) => (newCategory.icon = icon)" />
+        <span />
+        <v-btn small outlined :disabled="!newCategory.name.trim()" data-curation-category-add @click="addCategory">Add</v-btn>
+      </div>
+    </div>
+
     <div v-guide-anchor="'settings.sections.pages'" class="curation__groups">
       <section v-for="group in groups" :key="group.id" class="curation__group" :aria-label="group.title" :data-curation-category="group.id">
-        <div class="curation__category">{{ group.title }}</div>
+        <div class="curation__category"><v-icon x-small class="mr-1">{{ group.icon }}</v-icon>{{ group.title }}</div>
         <div v-for="entry in group.pages" :key="entry.name" class="curation__page" :data-curation-page="entry.name">
           <div class="curation__page-head">
             <v-btn icon x-small :disabled="!entry.rows.length" :aria-expanded="String(expanded.includes(entry.name))" :aria-label="`Sections of ${entry.title}`" data-curation-expand @click="toggleExpanded(entry.name)"><v-icon small>{{ expanded.includes(entry.name) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
@@ -43,7 +62,8 @@
         </div>
         <div v-for="one in group.custom" :key="one.id" class="curation__page" :data-curation-custom="one.id">
           <div class="curation__page-head">
-            <v-btn icon x-small :aria-expanded="String(expanded.includes(`custom:${one.id}`))" :aria-label="`Name and category of ${one.name}`" data-curation-expand @click="toggleExpanded(`custom:${one.id}`)"><v-icon small>{{ expanded.includes(`custom:${one.id}`) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+            <v-btn icon x-small :aria-expanded="String(expanded.includes(`custom:${one.id}`))" :aria-label="`Name, category and icon of ${one.name}`" data-curation-expand @click="toggleExpanded(`custom:${one.id}`)"><v-icon small>{{ expanded.includes(`custom:${one.id}`) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+            <v-icon small :data-curation-custom-icon="one.icon || DEFAULT_PAGE_ICON">{{ one.icon || DEFAULT_PAGE_ICON }}</v-icon>
             <span class="curation__page-name" data-curation-custom-name>{{ one.name }}</span>
             <span class="curation__counts caption text--secondary" :data-sections="one.entries.length">Custom page · {{ count(one.entries.length) }} {{ one.entries.length === 1 ? 'section' : 'sections' }}</span>
             <v-btn icon x-small :aria-label="`Open ${one.name}`" data-curation-open @click="openCustom(one)"><v-icon small>mdi-open-in-app</v-icon></v-btn>
@@ -51,7 +71,11 @@
           </div>
           <div v-if="expanded.includes(`custom:${one.id}`)" class="curation__custom">
             <v-text-field :value="one.name" label="Name" dense outlined hide-details data-curation-rename @change="(name) => renameCustom(one, name)" />
-            <v-select :value="one.category" :items="categoryItems" label="Category" dense outlined hide-details data-curation-custom-category @change="(category) => putCustom({ ...one, category })" />
+            <v-select :value="one.category" :items="categoryItems" label="Category" dense outlined hide-details data-curation-custom-category @change="(category) => putCustom({ ...one, category })">
+              <template #item="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+              <template #selection="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+            </v-select>
+            <icon-picker :value="one.icon" :fallback="DEFAULT_PAGE_ICON" class="curation__custom-icon" data-curation-custom-icon-pick @change="(icon) => putCustom({ ...one, icon })" />
           </div>
         </div>
       </section>
@@ -63,40 +87,47 @@
 import Config from 'electron-store'
 
 import UiProse from '../help/UiProse.vue'
+import IconPicker from '../page/IconPicker.vue'
 import countFormat from '../../mixins/count-format'
 import { PAGES, SECTIONS } from '../../utilities/navigation'
-import { SECTION_PAGES, choicesIn, customRecordIn, pageOfRoute, sectionsOf } from '../../utilities/sections'
+import { CUSTOM_VERSION, DEFAULT_CATEGORY_ICON, DEFAULT_PAGE_ICON, SECTION_PAGES, categoryChoicesOf, choicesIn, customCategoriesOf, customRecordIn, newCategoryId, pageOfRoute, pagesInCategory, sectionsOf } from '../../utilities/sections'
 
-// The pages of the navigation that the registry knows, by their sidebar category in the rail's order, then the app's own pages (Empires, Settings, About), which have none.
-const CATEGORIES = [...SECTIONS.map(({ id, title }) => ({ id, title })), { id: 'app', title: 'App' }]
+// The pages of the navigation that the registry knows, by their sidebar category in the rail's order, then the custom categories (`groups`), then the app's own pages (Empires, Settings, About), which have none.
+const CATEGORIES = SECTIONS.map(({ id, title, icon }) => ({ id, title, icon }))
+const APP = { id: 'app', title: 'App', icon: 'mdi-application-outline' }
 const LISTED = PAGES.filter((one) => !one.hidden && !one.planned && pageOfRoute(one.route)).map((one) => ({ name: pageOfRoute(one.route), title: one.title, route: one.route, category: one.section || 'app' }))
 
 const plural = (number, one, many) => (number === 1 ? one : many)
 
 const untouched = (choices) => !choices.order && !choices.hidden.length && !choices.startsFolded.length
 
-// The undo as the file holds it, made whole: `{ at, pages: { <registry page>: choices }, custom: [custom page] }`, each page's choices and each custom page read as the store reads them (a key or a page they no longer know is dropped). Anything else, or an undo left with nothing to put back, is null.
+// The undo as the file holds it, made whole: `{ at, pages: { <registry page>: choices }, custom: [custom page], categories: [custom category] }`, each page's choices and each custom page read as the store reads them (a key or a page they no longer know is dropped), a page under the custom categories that stood when it was kept. Anything else, or an undo left with nothing to put back, is null.
 const backupIn = (stored) => {
   if (!stored || typeof stored !== 'object' || !Number.isFinite(stored.at) || !stored.pages || typeof stored.pages !== 'object' || Array.isArray(stored.pages)) return null
 
   const pages = Object.fromEntries(Object.keys(stored.pages).filter((name) => Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)).map((name) => [name, choicesIn({ pages: stored.pages }, name)]).filter(([, choices]) => !untouched(choices)))
-  const custom = customRecordIn({ version: 1, pages: Array.isArray(stored.custom) ? stored.custom : [] }).pages
+  const record = customRecordIn({ version: CUSTOM_VERSION, categories: Array.isArray(stored.categories) ? stored.categories : [], pages: Array.isArray(stored.custom) ? stored.custom : [] })
 
-  return Object.keys(pages).length || custom.length ? { at: stored.at, pages, custom } : null
+  return Object.keys(pages).length || record.pages.length ? { at: stored.at, pages, custom: record.pages, categories: record.categories } : null
 }
 
-// The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. The custom pages (pages/custom.vue) follow the built-in pages of their category, each with its name, category, open and delete. A reset of a page or of every page, and the deletion of a custom page, keep one undo, what they replaced, in a file of its own beside the settings, as the preferences import does; a later reset or deletion replaces it.
+// The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. The custom categories come first, each with its name, icon and delete (refused while a page is in it); the custom pages (pages/custom.vue) follow the built-in pages of their category, each with its icon, name, category, open and delete. A reset of a page or of every page, and the deletion of a custom page, keep one undo, what they replaced, in a file of its own beside the settings, as the preferences import does; a later reset or deletion replaces it.
 export default {
   name: 'SectionsSettings',
-  components: { UiProse },
+  components: { IconPicker, UiProse },
   mixins: [countFormat],
-  data: () => ({ expanded: [], undo: null }),
+  data: () => ({ DEFAULT_CATEGORY_ICON, DEFAULT_PAGE_ICON, expanded: [], undo: null, newCategory: { name: '', icon: null } }),
   computed: {
     record () { return this.$store.state.sections.record },
-    customPages () { return this.$store.state.sections.custom.pages },
-    categoryItems () { return SECTIONS.map(({ id, title }) => ({ value: id, text: title })) },
+    customRecord () { return this.$store.state.sections.custom },
+    customPages () { return this.customRecord.pages },
+    categoryItems () { return categoryChoicesOf(this.customRecord) },
+    // Each custom category with how many custom pages are in it.
+    categoryRows () { return this.customRecord.categories.map((one) => ({ ...one, pages: pagesInCategory(this.customRecord, one.id).length })) },
     groups () {
-      return CATEGORIES.map((category) => ({ ...category, pages: LISTED.filter((one) => one.category === category.id).map((one) => this.entryOf(one)), custom: this.customPages.filter((one) => one.category === category.id) })).filter((group) => group.pages.length || group.custom.length)
+      const custom = customCategoriesOf(this.customRecord).map(({ id, title, icon }) => ({ id, title, icon }))
+
+      return [...CATEGORIES, ...custom, APP].map((category) => ({ ...category, pages: LISTED.filter((one) => one.category === category.id).map((one) => this.entryOf(one)), custom: this.customPages.filter((one) => one.category === category.id) })).filter((group) => group.pages.length || group.custom.length)
     },
     // The registry pages with any choice stored.
     chosenPages () {
@@ -155,14 +186,32 @@ export default {
     renameCustom (one, name) {
       if (String(name || '').trim()) this.putCustom({ ...one, name: String(name).trim() })
     },
-    // Deletes a custom page, keeping it whole as the undo.
+    // Deletes a custom page, keeping it whole as the undo, with the custom categories that stand now.
     deleteCustom (one) {
       this.keepUndo({}, [one])
       this.$store.dispatch('sections/removeCustomPage', one.id)
     },
     keepUndo (pages, custom) {
-      this.undo = { at: Date.now(), pages, custom }
+      this.undo = { at: Date.now(), pages, custom, categories: custom.length ? this.customRecord.categories : [] }
       this.undoStore.set('backup', this.undo)
+    },
+    putCategory (one) {
+      this.$store.dispatch('sections/putCustomCategory', { id: one.id, name: one.name, icon: one.icon })
+    },
+    renameCategory (one, name) {
+      if (String(name || '').trim()) this.putCategory({ ...one, name: String(name).trim() })
+    },
+    // A category no page is in; the store refuses any other.
+    deleteCategory (one) {
+      this.$store.dispatch('sections/removeCustomCategory', one.id)
+    },
+    addCategory () {
+      const name = this.newCategory.name.trim()
+
+      if (!name) return
+
+      this.putCategory({ id: newCategoryId(this.customRecord), name, icon: this.newCategory.icon })
+      this.newCategory = { name: '', icon: null }
     },
     choose (page, change) {
       const choices = this.$store.getters['sections/choicesOf'](page)
@@ -204,9 +253,10 @@ export default {
 
       this.reset([...new Set([...this.chosenPages, ...folded])].filter((name) => SECTION_PAGES[name]))
     },
-    // Puts back the choices the last reset replaced, page by page, over whatever was chosen since, and a deleted custom page, after the custom pages there are now.
+    // Puts back the choices the last reset replaced, page by page, over whatever was chosen since, and a deleted custom page, after the custom pages there are now, with its custom category if that has been deleted since.
     undoReset () {
       Object.entries(this.undo.pages).forEach(([page, choices]) => this.$store.dispatch('sections/choose', { page, choices }))
+      this.undo.categories.filter((one) => this.undo.custom.some((page) => page.category === one.id) && !this.customRecord.categories.some((kept) => kept.id === one.id)).forEach((one) => this.$store.dispatch('sections/putCustomCategory', one))
       this.undo.custom.forEach((one) => this.$store.dispatch('sections/putCustomPage', one))
       this.undoStore.delete('backup')
       this.undo = null
@@ -304,10 +354,33 @@ export default {
   padding: 0 0 8px 20px;
 }
 
+.curation__categories {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.curation__category-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(200px, 1fr) 90px 64px;
+  align-items: center;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.curation__category-count {
+  white-space: nowrap;
+}
+
 .curation__custom {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   padding: 4px 0 8px 28px;
+}
+
+.curation__custom-icon {
+  grid-column: 1 / -1;
 }
 </style>

@@ -3,7 +3,12 @@
 
   bun scripts/check-custom-pages.js [--no-mutations] [--only=<check id prefixes, comma-separated>] [--fault=<fault name prefix>]
 
-  - record, mounts (the module, against hand-worked records): a stored record is made whole (a page without an id or a name, a repeated id or key, a width or layout that does not exist), a removed key is kept for its placeholder; each distinct source page and focus is mounted once, the view a section is drawn under wins over the entry's focus, and a removed key or a page that cannot be hosted mounts nothing.
+  - record, mounts (the module, against hand-worked records): a stored record is made whole (a page without an id or a name, a repeated id or key, a width or layout that does not exist), a removed key is kept for its placeholder; each distinct source page and focus is mounted once, a container's sections included, the view a section is drawn under wins over the entry's focus, and a removed key or a page that cannot be hosted mounts nothing.
+  - migrate, record-v2 (the module): a record of version 1 reads as version 2 with no category and no icon; a record of version 2 keeps its custom categories (an id of the app's categories, a repeated id, a name that is empty dropped; an icon not spelled as a class name of the icon font read as none), a page in a category that does not exist goes to the first of the app's, a container keeps sections and strips but no container, and a key or id is held once across the page.
+  - container-ops, categories (the module): a section moved into a container, up and down within it, and out of it lands where the editor says; a container removed keeps or drops its sections; a category in use is not deleted, an empty one is; the navigation lists custom categories after the app's with their icons, and a custom page with its own icon or the default.
+  - container-column, container-row (the fixture page with containers, at 1920 px): a stacked container draws its two sections one above the other inside its 1/3 cell to the right of the 2/3 Roster, and a side-by-side container draws its two halves next to each other inside its cell, by bounding boxes.
+  - category-rail: the fixture's custom category is drawn in the rail after the app's categories with its own icon, and the page's own icon is drawn for it in the Ctrl+K palette.
+  - container-edit (the editor): a container added, a section moved into it and out again, and the container removed keeping its sections are each stored.
   - create (Finances, through the Sections drawer as a player adds a section): the add button makes a new custom page holding the section, opens it, and lists it under its category.
   - same-figures, shared-mount, removed (the fixture custom pages of scripts/lib/custom-page-fixture.js over a copy of the fixture save, scripts/lib/page-server.js): each hosted section shows the same text as on its own page, Finances is mounted once for its three sections, and a key that no longer exists shows its stored title as removed.
   - source-lines: the line naming each section's page shows only while the page is edited, linking to the page with the entry's focus.
@@ -45,6 +50,7 @@ const option = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || ''
 
 const ROWS = '/custom?page=smoke-rows'
 const COLUMNS = '/custom?page=smoke-columns'
+const BOXES = '/custom?page=smoke-boxes'
 // The sections whose text does not depend on the width they are drawn at, compared with their own page's.
 const COMPARED = { 'finances.sources': '/finances', 'logistics.maintenance-locations': '/logistics?view=maintenance', 'colony-outlook.colonies': '/colony-outlook', 'minerals.by-mineral': '/minerals' }
 
@@ -59,9 +65,9 @@ const UNIT = [
     id: 'record',
     name: 'record: a stored record is made whole, and a removed key is kept for its placeholder',
     run: async ({ sections }) => {
-      const stored = { version: 1, pages: [{ id: 'one', name: ' Mine ', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { b: 2, a: 'x', c: null } }, { key: 'finances.sources', width: 'full' }, { key: 'finances.gone', width: '3/4' }, { key: 'constructor.x', width: 'full' }, { key: 'nowhere.y', width: 'full' }, { width: '1/2' }] }, { id: 'one', name: 'Again', category: 'economy', layout: 'flex', entries: [] }, { id: 'Bad Id', name: 'Bad', category: 'economy', layout: 'flex', entries: [] }, { id: 'two', name: '', category: 'economy', layout: 'flex', entries: [] }, { id: 'three', name: 'Three', category: 'nowhere', layout: 'grid' }] }
-      assert.deepEqual(sections.customRecordIn(stored), { version: 1, pages: [{ id: 'one', name: 'Mine', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { a: 'x', b: '2' } }, { key: 'finances.gone', width: 'full', startsFolded: false, title: 'finances.gone' }] }, { id: 'three', name: 'Three', category: 'command', layout: 'flex', entries: [] }] }, 'the record made whole')
-      assert.deepEqual(sections.customRecordIn({ version: 2, pages: [{ id: 'one', name: 'One', entries: [] }] }).pages, [], 'a record of another version')
+      const stored = { version: 2, categories: [], pages: [{ id: 'one', name: ' Mine ', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { b: 2, a: 'x', c: null } }, { key: 'finances.sources', width: 'full' }, { key: 'finances.gone', width: '3/4' }, { key: 'constructor.x', width: 'full' }, { key: 'nowhere.y', width: 'full' }, { width: '1/2' }] }, { id: 'one', name: 'Again', category: 'economy', layout: 'flex', entries: [] }, { id: 'Bad Id', name: 'Bad', category: 'economy', layout: 'flex', entries: [] }, { id: 'two', name: '', category: 'economy', layout: 'flex', entries: [] }, { id: 'three', name: 'Three', category: 'nowhere', layout: 'grid' }] }
+      assert.deepEqual(sections.customRecordIn(stored), { version: 2, categories: [], pages: [{ id: 'one', name: 'Mine', category: 'economy', icon: null, layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { a: 'x', b: '2' } }, { key: 'finances.gone', width: 'full', startsFolded: false, title: 'finances.gone' }] }, { id: 'three', name: 'Three', category: 'command', icon: null, layout: 'flex', entries: [] }] }, 'the record made whole')
+      assert.deepEqual(sections.customRecordIn({ version: 3, pages: [{ id: 'one', name: 'One', entries: [] }] }).pages, [], 'a record of another version')
     },
   },
   {
@@ -78,6 +84,83 @@ const UNIT = [
       ], 'the mounts')
       assert.deepEqual(sections.cellsOf(page).filter((cell) => !cell.mount).map((cell) => cell.key), ['settings.display', 'finances.gone'], 'the cells mounted by nothing')
       assert.deepEqual(sections.customRoutes(page), ['/finances', '/logistics', '/minerals'], 'the routes read')
+
+      const boxed = { ...page, entries: [{ key: 'finances.sources', width: '2/3' }, { kind: 'container', id: 'box', width: '1/3', layout: 'column', entries: [{ key: 'finances.treasury', width: 'full' }, { key: 'lagrange.stabilisation-ships', width: 'full' }] }] }
+
+      assert.deepEqual(sections.mountsOf(boxed).map(({ route, keys }) => ({ route, keys })), [{ route: '/finances', keys: ['finances.sources', 'finances.treasury'] }, { route: '/lagrange', keys: ['lagrange.stabilisation-ships'] }], 'the mounts of a page with a container: one per page, a container\'s sections in their place')
+    },
+  },
+  {
+    id: 'migrate',
+    name: 'migrate: a record of version 1 reads as version 2, with no category and no icon',
+    run: async ({ sections }) => {
+      const v1 = { version: 1, pages: [{ id: 'old', name: 'Old', category: 'logistics', layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/2', startsFolded: false, title: 'Fuel balance per year' }] }] }
+
+      assert.deepEqual(sections.customRecordIn(v1), { version: 2, categories: [], pages: [{ id: 'old', name: 'Old', category: 'logistics', icon: null, layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/2', startsFolded: false, title: 'Fuel balance per year' }] }] }, 'the record of version 1 as version 2')
+      assert.deepEqual(sections.customRecordIn({ ...v1, categories: [{ id: 'cat-a', name: 'A', icon: null }] }).categories, [], 'a record of version 1 has no categories, whatever it holds')
+    },
+  },
+  {
+    id: 'record-v2',
+    name: 'record-v2: custom categories, icons, containers and strips are made whole, a key or id held once in the page',
+    run: async ({ sections }) => {
+      const stored = {
+        version: 2,
+        categories: [{ id: 'cat-a', name: ' Fleet ', icon: 'mdi-rocket-outline' }, { id: 'economy', name: 'Taken', icon: null }, { id: 'cat-a', name: 'Again', icon: null }, { id: 'cat-b', name: '', icon: null }, { id: 'cat-c', name: 'C', icon: 'fa-ship' }],
+        pages: [
+          { id: 'p', name: 'P', category: 'cat-a', icon: 'mdi-fuel', layout: 'flex', entries: [{ key: 'finances.sources', width: '1/2' }, { kind: 'container', id: 'box', width: '1/3', layout: 'diagonal', entries: [{ key: 'finances.sources', width: 'full' }, { key: 'finances.treasury', width: '1/2' }, { kind: 'container', id: 'inner', entries: [] }, { kind: 'tiles', id: 'strip', width: 'full', tiles: [{ key: 'logistics.fuelStock', title: 'Fuel stock' }, { key: 'logistics.fuelStock', title: 'Again' }, { key: 'settings.anything', title: 'App' }, { key: 'nowhere.hook', title: 'None' }] }] }, { kind: 'container', id: 'box', width: 'full', layout: 'row', entries: [] }, { kind: 'tiles', id: 'strip', width: 'full', tiles: [] }, { kind: 'mystery', key: 'finances.cycles' }] },
+          { id: 'q', name: 'Q', category: 'cat-b', icon: 'mdi-Not An Icon', layout: 'flex', entries: [] },
+        ],
+      }
+
+      assert.deepEqual(sections.customRecordIn(stored), {
+        version: 2,
+        categories: [{ id: 'cat-a', name: 'Fleet', icon: 'mdi-rocket-outline' }, { id: 'cat-c', name: 'C', icon: null }],
+        pages: [
+          { id: 'p', name: 'P', category: 'cat-a', icon: 'mdi-fuel', layout: 'flex', entries: [{ key: 'finances.sources', width: '1/2', startsFolded: false, title: 'finances.sources' }, { kind: 'container', id: 'box', width: '1/3', layout: 'column', entries: [{ key: 'finances.treasury', width: '1/2', startsFolded: false, title: 'finances.treasury' }, { kind: 'tiles', id: 'strip', width: 'full', tiles: [{ key: 'logistics.fuelStock', title: 'Fuel stock' }] }] }] },
+          { id: 'q', name: 'Q', category: 'command', icon: null, layout: 'flex', entries: [] },
+        ],
+      }, 'the record made whole')
+    },
+  },
+  {
+    id: 'container-ops',
+    name: 'container-ops: a section moves into a container, within it and out of it, and a container is removed with or without its sections',
+    run: async ({ sections }) => {
+      const s = (key) => ({ key, width: 'full', startsFolded: false, title: key })
+      const page = { id: 'p', name: 'P', category: 'command', icon: null, layout: 'flex', entries: [s('finances.sources'), { kind: 'container', id: 'box', width: '1/3', layout: 'column', entries: [s('finances.treasury')] }, s('finances.cycles')] }
+      const shape = (one) => one.entries.map((entry) => (entry.kind === 'container' ? `${entry.id}[${entry.entries.map((child) => child.key).join(' ')}]` : entry.key))
+      const into = sections.withEntryInContainer(page, 'finances.cycles', 'box')
+      const up = sections.withEntryMoved(into, 'finances.cycles', -1)
+      const out = sections.withEntryOutOfContainer(up, 'finances.treasury')
+
+      assert.deepEqual(shape(into), ['finances.sources', 'box[finances.treasury finances.cycles]'], 'a section moved into the container, last')
+      assert.deepEqual(shape(up), ['finances.sources', 'box[finances.cycles finances.treasury]'], 'moved up within the container')
+      assert.deepEqual(shape(out), ['finances.sources', 'box[finances.cycles]', 'finances.treasury'], 'moved out, right after the container')
+      assert.deepEqual(shape(sections.withEntryInContainer(page, 'box', 'box')), shape(page), 'a container is not put in a container')
+      assert.deepEqual([shape(sections.withoutContainer(up, 'box', true)), shape(sections.withoutContainer(up, 'box', false))], [['finances.sources', 'finances.cycles', 'finances.treasury'], ['finances.sources']], 'a container removed keeping its sections, and with them')
+
+      const added = sections.withNewContainer(page, 1000)
+
+      assert.deepEqual(added.entries[3], { kind: 'container', id: `box-${(1000).toString(36)}`, width: 'full', layout: 'column', entries: [] }, 'a new container, empty, last')
+    },
+  },
+  {
+    id: 'categories',
+    name: 'categories: a custom category is made, renamed and deleted when empty, and listed in the navigation with its icon after the app\'s',
+    run: async ({ sections }) => {
+      const empty = sections.customRecordIn({ version: 2, categories: [], pages: [] })
+      const id = sections.newCategoryId(empty, 5000)
+      const made = sections.withCustomCategory(empty, { id, name: 'Fleet', icon: 'mdi-rocket-outline' })
+      const renamed = sections.withCustomCategory(made, { id, name: 'Fleet desk', icon: 'mdi-rocket-outline' })
+      const used = sections.withCustomPage(renamed, { id: 'p', name: 'P', category: id, icon: 'mdi-fuel', layout: 'flex', entries: [] })
+      const plain = sections.withCustomPage(used, { id: 'r', name: 'R', category: 'economy', icon: null, layout: 'flex', entries: [] })
+
+      assert.deepEqual(renamed.categories, [{ id, name: 'Fleet desk', icon: 'mdi-rocket-outline' }], 'made and renamed')
+      assert.equal(sections.withoutCustomCategory(used, id), null, 'a category in use is not deleted')
+      assert.deepEqual(sections.withoutCustomCategory(renamed, id).categories, [], 'an empty category is deleted')
+      assert.deepEqual(sections.navCategoriesOf(used).map((one) => `${one.id} ${one.icon}`).slice(-2), ['design mdi-pencil-ruler', `${id} mdi-rocket-outline`], 'the navigation lists the custom category last, with its icon')
+      assert.deepEqual(sections.customNavEntries(plain).map((one) => [one.section, one.icon, one.categoryTitle]), [[id, 'mdi-fuel', 'Fleet desk'], ['economy', sections.DEFAULT_PAGE_ICON, null]], 'the custom pages in the navigation, with their icons')
     },
   },
 ]
@@ -98,7 +181,7 @@ const setUp = async () => {
   const server = await startPageServer({ save: file })
   const chrome = await require('playwright').chromium.launch()
 
-  await server.warm(chrome, { routes: ['/finances', '/logistics', '/colony-outlook', '/minerals', '/production', ROWS] })
+  await server.warm(chrome, { routes: ['/finances', '/logistics', '/colony-outlook', '/minerals', '/production', '/commanders', '/lagrange', ROWS] })
   ENV = { server, chrome, folder }
 }
 
@@ -145,6 +228,23 @@ const CUSTOM_STATE = () => {
 
   return { route: $route.fullPath, session: Object.keys($store.state.sections.session).sort(), cells, mounts, columns: grid ? grid.querySelectorAll('.section-grid__column').length : 0, inputs: Object.keys($store.state.freshness.inputs).sort(), record: JSON.parse(JSON.stringify($store.getters.config.get('customPages') || null)), logisticsView: $store.getters.config.get('logisticsView') === undefined ? null : $store.getters.config.get('logisticsView'), listed: flyout }
 }
+
+// In the page: the bounding box of each drawn cell and container, by key (`container:<id>` for a container's cell, `in:<id>` for the grid inside it).
+const BOXES_STATE = () => {
+  const box = (element) => {
+    const rect = element.getBoundingClientRect()
+
+    return { left: Math.round(rect.left), right: Math.round(rect.right), top: Math.round(rect.top), bottom: Math.round(rect.bottom), drawn: rect.height > 0 }
+  }
+  const grid = document.querySelector('[data-custom-grid]')
+  const cells = grid ? Object.fromEntries([...grid.querySelectorAll('[data-cell]')].map((cell) => [cell.dataset.cell, { ...box(cell), section: Boolean(cell.querySelector(`[data-section="${cell.dataset.cell}"]`)) }])) : {}
+  const containers = grid ? Object.fromEntries([...grid.querySelectorAll('[data-custom-container]')].map((one) => [`in:${one.dataset.customContainer}`, box(one)])) : {}
+
+  return { ...cells, ...containers }
+}
+
+// In the page: each rail item's label and icon, in order, and in the Ctrl+K palette the icon drawn beside each custom page.
+const RAIL = () => [...document.querySelectorAll('.rail .rail__item')].map((item) => ({ label: item.querySelector('.rail__label').textContent.trim(), icon: [...item.querySelector('.v-icon').classList].find((name) => name.startsWith('mdi-') && name !== 'mdi') || null }))
 
 const quiet = (page) => page.waitForTimeout(400)
 
@@ -220,8 +320,11 @@ const observe = async (texts, parts) => {
       seen.outletHosts = await page.evaluate(OUTLET_HOSTS)
       // A control of the hosted page sets the pinned view: shown there, never stored.
       seen.pinnedSet = await page.evaluate(async () => {
-        const hosted = [...document.querySelectorAll('[data-custom-mounts] > *')].map((element) => (element.__vue__.host ? element.__vue__ : element.__vue__.$parent)).find((vm) => vm.host.route === '/logistics')
-        const vm = hosted.host.state.vm
+        const hosted = [...document.querySelectorAll('[data-custom-mounts] > *')].map((element) => element.__vue__ && (element.__vue__.host ? element.__vue__ : element.__vue__.$parent)).find((one) => one && one.host && one.host.route === '/logistics')
+        const vm = hosted ? hosted.host.state.vm : null
+
+        // A fault that leaves the page unmounted leaves the view unread.
+        if (!vm) return 'unmounted'
 
         vm.view = 'reserves'
         await new Promise((resolve) => setTimeout(resolve, 300))
@@ -237,14 +340,40 @@ const observe = async (texts, parts) => {
       seen.columns = await page.evaluate(CUSTOM_STATE)
       seen.hostedText['minerals.by-mineral'] = squash(await page.evaluate(SECTION_TEXT, 'minerals.by-mineral'))
       // The checklist folds itself: on the custom page it opens as the entry says, and a fold by hand there is the custom page's own.
-      await page.waitForSelector('[data-section="log.checklist"] [data-diagnostic-toggle]', { timeout: LIMIT })
-      seen.checklistOpen = await page.evaluate(() => document.querySelector('[data-section="log.checklist"] [data-diagnostic-toggle]').getAttribute('aria-expanded'))
-      await page.click('[data-section="log.checklist"] [data-diagnostic-toggle]')
+      // A fault that keeps the checklist from being drawn leaves it unread (null), and the checks that read it fail by that value.
+      const checklist = await page.waitForSelector('[data-section="log.checklist"] [data-diagnostic-toggle]', { timeout: LIMIT }).then(() => true, () => false)
+
+      seen.checklistOpen = checklist ? await page.evaluate(() => document.querySelector('[data-section="log.checklist"] [data-diagnostic-toggle]').getAttribute('aria-expanded')) : null
+      if (checklist) await page.click('[data-section="log.checklist"] [data-diagnostic-toggle]')
       await quiet(page)
       seen.checklistAfter = await page.evaluate(CUSTOM_STATE)
       await page.setViewportSize({ width: 1000, height: 900 })
       await quiet(page)
       seen.narrow = await page.evaluate(CUSTOM_STATE)
+      await page.close()
+    }
+
+    if (parts.includes('boxes')) {
+      const page = await open('/finances')
+
+      await plant(page)
+      await go(page, BOXES)
+      // The sections drawn: each container's two sections, and the Roster.
+      await page.waitForFunction(() => ['commanders.roster', 'logistics.fuel-balance', 'lagrange.stabilisation-ships', 'finances.treasury', 'finances.sources'].every((key) => document.querySelector(`[data-custom-grid] [data-cell="${key}"] [data-section="${key}"]`)), null, { timeout: LIMIT }).catch(() => {})
+      await quiet(page)
+      seen.boxes = await page.evaluate(BOXES_STATE)
+      seen.rail = await page.evaluate(RAIL)
+      await page.keyboard.press('Control+k')
+      await page.waitForSelector('.page-palette', { timeout: 10000 }).catch(() => {})
+      await page.keyboard.type('Fixture containers')
+      await quiet(page)
+      seen.palette = await page.evaluate(() => {
+        const row = [...document.querySelectorAll('.page-palette__row')].find((one) => one.querySelector('.page-palette__name').textContent.trim() === 'Fixture containers')
+        const icon = row && row.querySelector('.page-palette__icon .v-icon')
+
+        return { icon: icon ? [...icon.classList].find((name) => name.startsWith('mdi-') && name !== 'mdi') || null : null, category: row ? row.querySelector('.page-palette__section').textContent.trim() : null }
+      })
+      await page.keyboard.press('Escape')
       await page.close()
     }
 
@@ -302,6 +431,16 @@ const observe = async (texts, parts) => {
         await quiet(page)
         seen.sourcesBack = await page.evaluate(CUSTOM_STATE)
         await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-down]')
+        // A container added, Income and spending by source moved into it and out again, the container removed keeping its sections, and the order put back.
+        seen.containerClicks = [await press(page, '[data-custom-add-container]')]
+        seen.containerAdded = await page.evaluate(CUSTOM_STATE)
+        seen.containerClicks.push(await press(page, '[data-custom-row="finances.sources"] [data-custom-row-into]'), await press(page, '.menuable__content__active [data-custom-into]'))
+        seen.containerInto = await page.evaluate(CUSTOM_STATE)
+        seen.containerClicks.push(await press(page, '[data-custom-row="finances.sources"] [data-custom-row-out]'))
+        seen.containerOut = await page.evaluate(CUSTOM_STATE)
+        seen.containerClicks.push(await press(page, '[data-custom-container-row] [data-custom-row-remove]'), await press(page, '[data-custom-container-keep]'))
+        seen.containerRemoved = await page.evaluate(CUSTOM_STATE)
+        await press(page, '[data-custom-row="finances.sources"] [data-custom-row-up]')
       }
 
       seen.edited = await page.evaluate(CUSTOM_STATE)
@@ -465,6 +604,66 @@ const PAGE = [
     },
   },
   {
+    id: 'container-column',
+    part: 'boxes',
+    name: 'container-column: a stacked 1/3 container draws its two sections one above the other inside its cell, to the right of the 2/3 Roster',
+    run: async (_modules, seen) => {
+      const { boxes } = seen
+      const roster = boxes['commanders.roster']
+      const cell = boxes['container:box-side']
+      const fuel = boxes['logistics.fuel-balance']
+      const ships = boxes['lagrange.stabilisation-ships']
+      const inside = (one) => Boolean(one && cell) && one.left >= cell.left - 1 && one.right <= cell.right + 1 && one.top >= cell.top - 1 && one.bottom <= cell.bottom + 1
+
+      assert.deepEqual([roster && roster.section, fuel && fuel.section, ships && ships.section], [true, true, true], 'the three sections drawn')
+      assert.deepEqual([cell.left >= roster.right, Math.abs(cell.top - roster.top) <= 2], [true, true], `the container beside the Roster (roster ${JSON.stringify(roster)}, container ${JSON.stringify(cell)})`)
+      assert.deepEqual([inside(fuel), inside(ships), Math.abs(fuel.left - ships.left) <= 2, ships.top >= fuel.bottom], [true, true, true, true], `the two sections stacked inside the container (fuel ${JSON.stringify(fuel)}, ships ${JSON.stringify(ships)}, container ${JSON.stringify(cell)})`)
+    },
+  },
+  {
+    id: 'container-row',
+    part: 'boxes',
+    name: 'container-row: a side-by-side container draws its two halves next to each other inside its cell',
+    run: async (_modules, seen) => {
+      const { boxes } = seen
+      const cell = boxes['container:box-row']
+      const left = boxes['finances.treasury']
+      const right = boxes['finances.sources']
+      const inside = (one) => Boolean(one && cell) && one.left >= cell.left - 1 && one.right <= cell.right + 1 && one.top >= cell.top - 1
+
+      assert.deepEqual([left && left.section, right && right.section], [true, true], 'the two sections drawn')
+      assert.deepEqual([inside(left), inside(right), Math.abs(left.top - right.top) <= 2, right.left >= left.right, Math.abs((left.right - left.left) - (right.right - right.left)) <= 2], [true, true, true, true, true], `the two halves side by side inside the container (treasury ${JSON.stringify(left)}, sources ${JSON.stringify(right)}, container ${JSON.stringify(cell)})`)
+    },
+  },
+  {
+    id: 'category-rail',
+    part: 'boxes',
+    name: 'category-rail: a custom category is drawn in the rail after the app\'s with its icon, and a custom page\'s own icon in the palette',
+    run: async (_modules, seen) => {
+      const custom = seen.rail.findIndex((one) => one.label === 'Fleet desk')
+      const design = seen.rail.findIndex((one) => one.label === 'Design')
+
+      assert.deepEqual([custom > design, custom >= 0 ? seen.rail[custom].icon : null], [true, 'mdi-rocket-launch-outline'], `the rail (${seen.rail.map((one) => one.label).join(', ')})`)
+      assert.deepEqual(seen.palette, { icon: 'mdi-fuel', category: 'Fleet desk' }, 'the page in the palette')
+    },
+  },
+  {
+    id: 'container-edit',
+    part: 'create',
+    name: 'container-edit: a container added, a section moved into it and out of it, and the container removed keeping its sections, are each stored',
+    run: async (_modules, seen) => {
+      const shape = (state) => {
+        const one = state.record ? state.record.pages[state.record.pages.length - 1] : { entries: [] }
+
+        return one.entries.map((entry) => (entry.kind === 'container' ? `[${entry.entries.map((child) => child.key).join(' ')}]` : entry.key))
+      }
+
+      assert.deepEqual(seen.containerClicks, [true, true, true, true, true, true], 'the controls pressed')
+      assert.deepEqual([shape(seen.containerAdded), shape(seen.containerInto), shape(seen.containerOut), shape(seen.containerRemoved)], [['finances.sources', 'finances.treasury', '[]'], ['finances.treasury', '[finances.sources]'], ['finances.treasury', '[]', 'finances.sources'], ['finances.treasury', 'finances.sources']], 'the page after each step')
+      assert.equal(seen.containerInto.cells.some((one) => one.key === 'finances.sources' && one.drawn), true, 'the section is drawn inside the container')
+    },
+  },
+  {
     id: 'create',
     part: 'create',
     name: 'create: the add button of a section makes a custom page with it, opens it and lists it under its category',
@@ -542,7 +741,7 @@ const PAGE = [
 ]
 
 const MUTANTS = [
-  { name: 'a repeated key is kept', target: 'sections', from: '.filter((entry) => entry && !seen.has(entry.key) && seen.add(entry.key))', to: '.filter((entry) => entry)', fails: ['record'] },
+  { name: 'a repeated key is kept', target: 'sections', from: 'return one && !keys.has(one.key) && keys.add(one.key) ? one : null', to: 'return one', fails: ['record'] },
   { name: 'a focus wins over the view', target: 'sections', from: 'return pinsIn({ ...(entry.pins || {}), ...view })', to: 'return pinsIn({ ...view, ...(entry.pins || {}) })', fails: ['mounts'] },
   { name: 'every section mounts its page', target: 'sections', from: 'const mountIdOf = (name, pins) => `$' + '{name}?$' + '{JSON.stringify(pins)}`', to: 'let mounted = 0\nconst mountIdOf = (name, pins) => `$' + '{name}?$' + '{JSON.stringify(pins)}#$' + '{mounted++}`', fails: ['shared-mount'] },
   { name: 'the hosted page ignores its host', target: 'registry', from: '  if (vm.sectionHost) {\n    vm.sectionHost.register(key, vm)\n  } else {\n    Vue.set(sectionRegistry.sections, key, vm)\n  }', to: '  Vue.set(sectionRegistry.sections, key, vm)', fails: ['same-figures'] },
@@ -552,19 +751,31 @@ const MUTANTS = [
   { name: 'a hosted page follows its focus onto the route', target: 'deepLink', from: 'return !this.sectionHost && this.$route.path === this.linkPath', to: 'return this.$route.path === this.linkPath', fails: ['deep-link-isolation'] },
   { name: 'a pinned view is stored', target: 'persisted', from: '        this.$_persistedView[name] = serialised(value)\n\n        return [name, value]', to: '        this.$_persistedView[name] = serialised(value)\n        this.$store.getters.config.set(this.persistedViewKey(name, prefix), value)\n\n        return [name, value]', fails: ['pinned-view'] },
   { name: 'the source lines show while viewed', target: 'custom', from: 'const source = this.editing ? [', to: 'const source = true ? [', fails: ['source-lines'] },
-  { name: 'an unknown page\'s key is kept', target: 'sections', from: "if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null", to: "if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !entry.key) return null", fails: ['record'] },
+  { name: 'an unknown page\'s key is kept', target: 'sections', from: "if (!isObject(entry) || entry.kind !== undefined || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null", to: "if (!isObject(entry) || entry.kind !== undefined || typeof entry.key !== 'string' || !entry.key) return null", fails: ['record'] },
   { name: 'the outlet drops the host', target: 'outlet', from: 'sectionHost: this.section.sectionHost || null', to: 'sectionHost: null', fails: ['outlet-host'] },
   { name: 'a pinned field set by a control is stored', target: 'persisted', from: '        if (this.pinnedView(name)) return\n', to: '', fails: ['pinned-view'] },
   { name: 'the checklist folds under its page\'s key', target: 'log', from: "key: this.sectionHost ? this.sectionHost.foldKey('log.checklist') : 'log.checklist'", to: "key: 'log.checklist'", fails: ['own-fold'] },
   { name: 'a fold choice keeps the fold by hand', target: 'custom', from: "      if ('startsFolded' in fields) this.$store.dispatch('sections/unfold', this.foldKeyOf(key))\n", to: '', fails: ['fold-choice'] },
-  { name: 'a removed section keeps its fold by hand', target: 'custom', from: "      this.$store.dispatch('sections/unfold', this.foldKeyOf(entries[index].key))\n", to: '', fails: ['fold-removed'] },
-  { name: 'the widths are ignored', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: this.wide ? 1 / 2 : 1,', fails: ['widths'] },
+  { name: 'a removed section keeps its fold by hand', target: 'custom', from: "      this.$store.dispatch('sections/unfold', this.foldKeyOf(row.id))\n", to: '', fails: ['fold-removed'] },
+  { name: 'the widths are ignored', target: 'custom', from: ': this.layoutCellOf(cell, this.wide ? SHARE[cell.width] : 1)', to: ': this.layoutCellOf(cell, this.wide ? 1 / 2 : 1)', fails: ['widths'] },
   { name: 'the layout is ignored', target: 'custom', from: ':layout="customPage.layout"', to: 'layout="flex"', fails: ['layout'] },
-  { name: 'narrow windows keep the widths', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: SHARE[cell.width],', fails: ['narrow'] },
+  { name: 'narrow windows keep the widths', target: 'custom', from: ': this.layoutCellOf(cell, this.wide ? SHARE[cell.width] : 1)', to: ': this.layoutCellOf(cell, SHARE[cell.width])', fails: ['narrow'] },
   { name: 'a new page is not opened', target: 'dialog', from: "      this.$router.push({ path: '/custom', query: { page: page.id } })\n", to: '', fails: ['create'] },
-  { name: 'a width change is not stored', target: 'custom', from: '@change="(width) => changeEntry(index, { width })"', to: '@change="() => {}"', fails: ['edit'] },
+  { name: 'a width change is not stored', target: 'custom', from: ':label="row.depth ? \'Width in the container\' : \'Width\'" dense outlined hide-details class="custom-editor__width" data-custom-row-width @change="(width) => changeEntry(row.id, { width })"', to: ':label="row.depth ? \'Width in the container\' : \'Width\'" dense outlined hide-details class="custom-editor__width" data-custom-row-width @change="() => {}"', fails: ['edit'] },
   { name: 'custom pages are not read again', target: 'store', from: "    commit('setCustom', storedCustomPages(rootGetters.config))\n", to: '', fails: ['reload'] },
   { name: 'a race switch drops the custom pages', target: 'custom', from: "customPage () { return this.$store.getters['sections/customPage'](this.pageId) },", to: "customPage () { return this.$store.getters.RaceID === 789 ? null : this.$store.getters['sections/customPage'](this.pageId) },", fails: ['race-switch'] },
+  { name: 'a record of version 1 reads as empty', target: 'sections', from: 'isObject(stored) && (stored.version === 1 || stored.version === CUSTOM_VERSION)', to: 'isObject(stored) && stored.version === CUSTOM_VERSION', fails: ['migrate'] },
+  { name: 'a container keeps a container', target: 'sections', from: 'entries: (Array.isArray(entry.entries) ? entry.entries : []).map(inner).filter(Boolean) }', to: 'entries: (Array.isArray(entry.entries) ? entry.entries : []).map(outer).filter(Boolean) }', fails: ['record-v2'] },
+  { name: 'an icon not spelled as a class of the font is kept', target: 'sections', from: 'return { id: one.id, name: one.name.trim(), icon: isIcon(one.icon) ? one.icon : null }', to: 'return { id: one.id, name: one.name.trim(), icon: one.icon || null }', fails: ['record-v2'] },
+  { name: 'a section moved into a container is lost', target: 'sections', from: '{ ...other, entries: [...other.entries, entry] }', to: '{ ...other, entries: other.entries }', fails: ['container-ops', 'container-edit'] },
+  { name: 'a section moved out of a container is lost', target: 'sections', from: 'entries.splice(place.index, 1, { ...container, entries: container.entries.filter((_child, index) => index !== place.inner) }, entry)', to: 'entries.splice(place.index, 1, { ...container, entries: container.entries.filter((_child, index) => index !== place.inner) })', fails: ['container-ops', 'container-edit'] },
+  { name: 'a removed container takes its sections', target: 'sections', from: '(keep ? entry.entries : [])', to: '[]', fails: ['container-ops'] },
+  { name: 'a category in use is deleted', target: 'sections', from: 'export const withoutCustomCategory = (record, id) => (record.pages.some((one) => one.category === id) ? null :', to: 'export const withoutCustomCategory = (record, id) => (false ? null :', fails: ['categories'] },
+  { name: 'a stacked container sets its sections side by side', target: 'custom', from: "container.layout === 'row' && this.wide ? SHARE[cell.width] : 1", to: 'this.wide ? 1 / 2 : 1', fails: ['container-column'] },
+  { name: 'a side-by-side container stacks its sections', target: 'custom', from: "container.layout === 'row' && this.wide ? SHARE[cell.width] : 1", to: '1', fails: ['container-row'] },
+  { name: 'a custom category is not in the rail', target: 'sections', from: 'export const navCategoriesOf = (record) => [...SECTIONS.map((one) => ({ ...one, custom: false })), ...customCategoriesOf(record)]', to: 'export const navCategoriesOf = () => SECTIONS.map((one) => ({ ...one, custom: false }))', fails: ['categories', 'category-rail'] },
+  { name: 'a custom category draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_CATEGORY_ICON, custom: true', to: 'icon: DEFAULT_CATEGORY_ICON, custom: true', fails: ['categories', 'category-rail'] },
+  { name: 'a custom page draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_PAGE_ICON,', to: 'icon: DEFAULT_PAGE_ICON,', fails: ['categories', 'category-rail'] },
   { name: 'a page no section needs is mounted', target: 'custom', from: 'liveMounts () { return this.mounts.filter((mount) => !this.unsupported(mount.route)) },', to: "liveMounts () { return [...this.mounts, { id: 'hauling?{}', page: 'hauling', route: '/hauling', pins: {}, views: {}, keys: [] }].filter((mount) => !this.unsupported(mount.route)) },", fails: ['reads'] },
 ]
 

@@ -7,7 +7,10 @@
         <v-autocomplete v-model="target" :items="targets" label="Custom page" dense outlined hide-details data-custom-target />
         <template v-if="target === NEW">
           <v-text-field v-model="name" label="Name" dense outlined hide-details data-custom-name />
-          <v-select v-model="category" :items="categories" label="Category" dense outlined hide-details data-custom-category />
+          <v-select v-model="category" :items="categories" label="Category" dense outlined hide-details data-custom-category>
+            <template #item="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+            <template #selection="{ item }"><v-icon small class="mr-2">{{ item.icon }}</v-icon>{{ item.text }}</template>
+          </v-select>
           <v-select v-model="layout" :items="LAYOUTS" label="Layout" dense outlined hide-details data-custom-layout />
         </template>
         <v-select v-model="width" :items="WIDTHS" label="Width" dense outlined hide-details data-custom-width />
@@ -25,7 +28,7 @@
 
 <script>
 import { SECTIONS } from '../../utilities/navigation'
-import { CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, customEntry, customPageOf, newCustomPageId, pageOfKey, pageTitleOf, sectionOf } from '../../utilities/sections'
+import { CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, categoryChoicesOf, customEntry, customPageOf, newCustomPageId, pageOfKey, pageTitleOf, sectionOf } from '../../utilities/sections'
 
 const NEW = '__new__'
 
@@ -39,7 +42,7 @@ export default {
   computed: {
     record () { return this.$store.state.sections.custom },
     targets () { return [...this.record.pages.map((one) => ({ value: one.id, text: one.name })), { value: NEW, text: 'A new page' }] },
-    categories () { return SECTIONS.map((one) => ({ value: one.id, text: one.title })) },
+    categories () { return categoryChoicesOf(this.record) },
     sectionTitle () { return this.section && sectionOf(this.section) ? sectionOf(this.section).title : '' },
     pageTitle () { return this.section ? pageTitleOf(pageOfKey(this.section)) : '' },
     // The open page's focus, as its route's query: none for a page with no focus.
@@ -65,7 +68,7 @@ export default {
     async add () {
       const entry = customEntry(this.section, this.width, this.keepFocus ? this.focus : {})
       const existing = customPageOf(this.record, this.target)
-      const page = existing ? { ...existing, entries: [...existing.entries, entry] } : { id: newCustomPageId(this.record), name: this.name.trim(), category: this.category, layout: this.layout, entries: [entry] }
+      const page = existing ? { ...existing, entries: [...existing.entries, entry] } : { id: newCustomPageId(this.record), name: this.name.trim(), category: this.category, icon: null, layout: this.layout, entries: [entry] }
 
       await this.$store.dispatch('sections/putCustomPage', page)
       this.$emit('input', false)
