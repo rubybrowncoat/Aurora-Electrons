@@ -5,7 +5,7 @@
       <v-card-title>Pick an empire</v-card-title>
       <template v-if="games.length">
         <v-card-subtitle>Picking one opens {{ targetTitle }}.</v-card-subtitle>
-        <empire-list :games="games" class="pb-2 px-2" @pick="open" />
+        <empire-list :games="games" show-rules class="pb-2 px-2" @pick="open" />
       </template>
       <v-alert v-else-if="databaseError" type="error" text class="mx-4">Couldn't open the save: {{ databaseError }}</v-alert>
       <v-alert v-else-if="error" type="error" text class="mx-4">Couldn't read the save: {{ error }}. The game may be saving; the list reads it again when it changes.</v-alert>

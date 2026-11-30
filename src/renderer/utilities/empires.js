@@ -2,7 +2,8 @@
 
 import { SPECIAL_NPR_NAMES, gameTime, toBoolean, toNumber } from './aurora'
 import { people } from './colonies'
-import { SHIPPING_LINES, loadGameOption } from './game-options'
+import { NO_RESEARCH, SHIPPING_LINES, loadGameOption } from './game-options'
+import { loadGameRules } from './game-rules'
 import { roundToDecimal, separatedNumber } from './math'
 
 // One row per race, the game's columns repeated. Each race names its capital and the capital's system as that race knows them (`PopName` is its own, the system comes from the race's own survey rows), so nothing here shows what the viewer's race hasn't seen: a row stands for its own empire, and under "spy on NPRs" that is the sanctioned exception.
@@ -44,14 +45,16 @@ const empireKind = ({ NPR, SpecialNPRID }) => {
   return { type: 'npr', label: 'NPR' }
 }
 
-// [{ GameID, GameName, StartYear, GameTime, CivilianShippingLinesActive (true, false or null, utilities/game-options.js), date, Races: [{ RaceID, RaceTitle, NPR, SpecialNPRID, FlagPic, kind, ... }] }]. A game with no race to show is left out. Without `spyNPR`, NPRs are left out.
+// [{ GameID, GameName, StartYear, GameTime, CivilianShippingLinesActive (true, false or null, utilities/game-options.js), rules (the game's non-default rules, utilities/game-rules.js), date, Races: [{ RaceID, RaceTitle, NPR, SpecialNPRID, FlagPic, kind, noResearch (the race's No Research Projects setting: true, false or null), ... }] }]. A game with no race to show is left out. Without `spyNPR`, NPRs are left out.
 export const loadEmpires = async (database, spyNPR) => {
   const [rows] = await database.query(EMPIRES_SQL, { replacements: { spyNPR: spyNPR ? 1 : 0 } })
   const ids = [...new Set(rows.map((row) => row.GameID))]
   const shippingLines = new Map(await Promise.all(ids.map(async (GameID) => [GameID, await loadGameOption(database, { GameID }, SHIPPING_LINES)])))
+  const rules = new Map(await Promise.all(ids.map(async (GameID) => [GameID, await loadGameRules(database, GameID)])))
+  const noResearch = await Promise.all(rows.map((row) => loadGameOption(database, { GameID: row.GameID, RaceID: row.RaceID }, NO_RESEARCH)))
   const games = new Map()
 
-  rows.forEach(({ GameID, GameName, StartYear, GameTime, ...race }) => {
+  rows.forEach(({ GameID, GameName, StartYear, GameTime, ...race }, index) => {
     if (!games.has(GameID)) {
       games.set(GameID, {
         GameID,
@@ -59,6 +62,7 @@ export const loadEmpires = async (database, spyNPR) => {
         StartYear,
         GameTime,
         CivilianShippingLinesActive: shippingLines.get(GameID),
+        rules: rules.get(GameID),
         date: gameTime(StartYear, GameTime).format('YYYY-MM-DD'),
         Races: [],
       })
@@ -66,7 +70,7 @@ export const loadEmpires = async (database, spyNPR) => {
 
     const normalized = { ...race, NPR: toBoolean(race.NPR), SpecialNPRID: toNumber(race.SpecialNPRID) }
 
-    games.get(GameID).Races.push({ ...normalized, kind: empireKind(normalized) })
+    games.get(GameID).Races.push({ ...normalized, kind: empireKind(normalized), noResearch: noResearch[index] })
   })
 
   return [...games.values()]
