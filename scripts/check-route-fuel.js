@@ -112,6 +112,11 @@ const fleetStopChecks = {
     assert.deepEqual(part.map((one) => [one.key, one.permission]), [['fleet:900', 'allowed']], 'the stop is the tanker fleet and no colony')
     near(ledger.stops[1].received.get(1), 85, 'the tanker fills the tank: 100 L less 15 L')
     assert.equal(ledger.status, 'ok', 'the run completes')
+
+    const bare = ledgerOf(ctx, { ships: [hauler(1, 25)], legs: [KM, KM], stops: [HERE, { ...stop, FleetID: 950 }, HERE], sites: sitesOf([], [depot]), cycle: true })
+
+    assert.deepEqual(bare.stops[1].service.services.map((one) => [one.key, one.permission, one.reason]), [['fleet:950', 'blocked', 'no-eligible-tanker']], 'a fleet the sites do not list is a stop that cannot serve, for its tankers, not one passed through')
+    assert.deepEqual([bare.status, bare.rejected.map((entry) => [entry.stop, entry.reason])], ['ok', [[1, 'no-eligible-tanker']]], 'the run goes on past it on its own fuel')
   },
 }
 
@@ -219,6 +224,7 @@ const ownUnknownChecks = {
     assert.equal(ownLedger(ctx, [hauler(1, 5, { SubFleetID: null }), ownTanker(2, 500, 2, { SubFleetID: 1 })]).status, 'unknown', 'a ship whose subfleet is not in the save beside a tanker in Subfleet mode')
     assert.equal(ownLedger(ctx, [hauler(1, 5), ownTanker(2, 500, 1)], { underway: null }).status, 'unknown', 'the underway replenishment rate not in the save')
     assert.equal(ledgerOf(ctx, { ships: [hauler(1, 5), ownTanker(2, 500, 1)], legs: [KM], stops: [HERE, FAR], sites: null }).status, 'unknown', 'the transfer systems of the tanker not read')
+    assert.equal(ledgerOf(ctx, { ships: [hauler(1, 5), ownTanker(2, 500, 1)], legs: [KM], stops: [HERE, FAR], sites: sitesOf() }).status, 'unknown', 'a tanker with a refuel status whose fleet the sites do not list')
   },
 }
 
@@ -237,7 +243,8 @@ const PURE_FAULTS = [
   { name: 'the race\'s underway replenishment rate left out', change: swap('donor.rate * own.rate * span', 'donor.rate * span'), fails: ['own-gates'] },
   { name: 'a fleet of status tankers alone transfers', change: swap("} else if (!holders.includes(false)) {\n    return none(holders.includes(null) ? ['whether every ship of the fleet is a tanker with a refuel status'] : [])\n  } else if", '} else if'), fails: ['own-gates'] },
   { name: 'a ship takes from every tanker each step', change: swap('budget > 0 && !served.has(recipient.id) && room > 0', 'budget > 0 && room > 0'), fails: ['own-gates'] },
-  { name: 'a refuel status not in the save read as None', change: swap('holders[at] === false || row === null', 'holders[at] !== true || row === null'), fails: ['own-unknown'] },
+  { name: 'a refuel status not in the save read as None', change: swap('holders[at] === false ||', 'holders[at] !== true ||'), fails: ['own-unknown'] },
+  { name: 'a tanker with a refuel status missing from the sites read as giving nothing', change: swap('holders[at] === false || (gates', 'holders[at] === false || row === null || (gates'), fails: ['own-unknown'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -534,13 +541,38 @@ const pageTankerChecks = {
   },
 }
 
-const PAGE_CHECKS = [pageCycleChecks, pageCandidateChecks, pageInsertChecks, pageTankerChecks]
+const pageTankerStopChecks = {
+  id: 'page-tanker-stop',
+  name: 'Route Finder, a stationary tanker fleet as a stop: the refuelling there is a lower bound, and the travel time\'s note and the panel both say "at least"',
+  run: async ({ texts }) => {
+    const W = world()
+    const { vm, db, statements } = await pageOf(texts, { stops: [`fleet:${W.fleetIds.F3}`, `fleet:${W.fleetIds.F4}`], cycle: true, fleet: W.fleetIds.F3 })
+
+    try {
+      const ledger = vm.routeFuel
+      const panel = panelOf(texts, vm)
+      const refuel = vm.timeNote(vm.plan).find((piece) => piece.part === 'refuel')
+      const shown = textOf(panel.find('data-fuel-hours-value')[0])
+
+      assert.deepEqual([ledger.status, ledger.stops[1].permission, ledger.stops[1].bound], ['ok', 'allowed', 'at-least'], 'the tanker fleet serves, and its hours are a lower bound')
+      assert.ok(refuel, 'the travel time\'s note gives the refuelling')
+      assert.equal(refuel.text.startsWith('at least '), true, `the note's refuelling is a lower bound: ${refuel.text}`)
+      assert.equal(refuel.text, shown, `the note and the panel give the same hours: ${refuel.text} against ${shown}`)
+      statementsAreReads(statements)
+    } finally {
+      db.close()
+    }
+  },
+}
+
+const PAGE_CHECKS = [pageCycleChecks, pageCandidateChecks, pageInsertChecks, pageTankerChecks, pageTankerStopChecks]
 
 const PAGE_FAULTS = [
-  { name: 'every stop of the route is a refuelling stop', file: 'routes', change: swap('service: colony !== null || tankers }', 'service: true }'), fails: ['page-cycle'] },
+  { name: 'every stop of the route is a refuelling stop', file: 'routes', change: swap('service: colony !== null || fleet !== null }', 'service: true }'), fails: ['page-cycle'] },
   { name: 'Insert puts the site before the start of the dry leg', file: 'routes', change: swap('this.stopKeys.length : leg.to.stopIndex', 'this.stopKeys.length : leg.from.stopIndex'), fails: ['page-insert'] },
   { name: 'the refuel status of the ships not read', file: 'profile', change: swap("'RefuelPriority', 'RefuelStatus', 'SubFleetID',", "'RefuelPriority', 'SubFleetID',"), fails: ['page-fleet-tanker'] },
   { name: 'the panel draws the sites by name, not as the ledger orders them', file: 'routes', change: swap('rows: found.sites.map((site) =>', 'rows: [...found.sites].sort((a, b) => a.name.localeCompare(b.name)).map((site) =>'), fails: ['page-candidates'] },
+  { name: 'the travel time\'s note drops the lower bound of the refuelling', file: 'routes', change: swap("groups.push([{ text: this.routeFuelHours, part: 'refuel' }", "groups.push([{ text: this.span(this.routeFuel.hours * 3600), part: 'refuel' }"), fails: ['page-tanker-stop'] },
 ]
 
 // ---------- the run ----------

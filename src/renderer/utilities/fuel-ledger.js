@@ -387,7 +387,9 @@ const savedOfColony = (site, reserve) => (site && isNumber(site.FuelStockpile) &
 export const serviceAt = (stop, context, wants) => {
   const { ships, fuel, sites, reserves, version, gameTime, levels, ahead = EMPTY_AHEAD, ownFleetId = null } = context
   const colony = colonyAt(stop, sites)
-  const fleets = fleetsAt(stop, colony, sites, ownFleetId)
+  const found = fleetsAt(stop, colony, sites, ownFleetId)
+  // A fleet taken as a stop that the sites do not list holds no ship that can give fuel: it stands in as a fleet of no tanker, which its service rejects for that.
+  const fleets = found.length || !isNumber(stop.FleetID) || stop.FleetID === ownFleetId ? found : [{ FleetID: stop.FleetID, FleetName: stop.name, SystemID: stop.SystemID, LastMoveTime: null, FirstOrderStationary: null, ships: [] }]
   const reserveRead = reserves !== null
   const tanks = ships.filter((entry) => entry.tank)
   const services = []
@@ -480,7 +482,7 @@ export const ownTankersOf = (entries, sites, fleetId) => {
     const row = sites ? (own && own.ships.find((ship) => ship.ShipID === entry.id)) || null : undefined
     const gates = row ? fuelDonor(row).gates.filter((gate) => DONOR_GATES.includes(gate.gate)) : null
 
-    if (holders[at] === false || row === null || (gates && gates.some((gate) => gate.status === 'fail'))) {
+    if (holders[at] === false || (gates && gates.some((gate) => gate.status === 'fail'))) {
       return
     }
 

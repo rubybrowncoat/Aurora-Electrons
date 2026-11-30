@@ -258,13 +258,12 @@ const FUEL_STATUS = {
   unknown: { label: 'Not known', icon: 'mdi-help-circle-outline', color: 'warning' },
 }
 
-// A stop of the route as a stop of the fuel ledger: a colony is a refuelling stop, a fleet other than the route's own is one when it is a tanker fleet (or while the sites that tell are not read), and any other place is passed through.
-const fuelStopOf = (place, sites, ownFleetId) => {
+// A stop of the route as a stop of the fuel ledger: a colony and a fleet other than the route's own are refuelling stops (a fleet with no ship that can give fuel is rejected for it), and any other place is passed through.
+const fuelStopOf = (place, ownFleetId) => {
   const colony = place.kind === 'colony' && place.colony ? place.colony.PopulationID : null
   const fleet = place.kind === 'fleet' && place.fleet && place.fleet.FleetID !== ownFleetId ? place.fleet.FleetID : null
-  const tankers = fleet !== null && (!sites || sites.fleets.some((one) => one.FleetID === fleet))
 
-  return { name: place.name, PopulationID: colony, FleetID: fleet, SystemID: place.SystemID, Xcor: place.Xcor, Ycor: place.Ycor, service: colony !== null || tankers }
+  return { name: place.name, PopulationID: colony, FleetID: fleet, SystemID: place.SystemID, Xcor: place.Xcor, Ycor: place.Ycor, service: colony !== null || fleet !== null }
 }
 
 // The systems a leg crosses, in order: the one it starts in and each it flies through.
@@ -556,7 +555,7 @@ export default {
       }
 
       const sites = this.fuelSitesRead
-      const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, sites, fleet.FleetID))
+      const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, fleet.FleetID))
 
       return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
     },
@@ -603,6 +602,19 @@ export default {
       return notes
     },
 
+    // The hours of refuelling at the stops as the page writes them, led by "at least" where a stationary tanker fleet sets them; empty for a run that is not known or refuels for less than a second.
+    routeFuelHours() {
+      const ledger = this.routeFuel
+
+      if (!ledger || ledger.status === 'unknown' || ledger.hours * 3600 < 1) {
+        return ''
+      }
+
+      const bound = ledger.stops.some((stop) => stop.bound === 'at-least' && stop.hours > 0)
+
+      return `${bound ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${this.span(ledger.hours * 3600)}`
+    },
+
     // The fuel ledger as the panel draws it: the litres of each ship at every stop, the service or the reason against it at each refuelling stop, the ship that limits the run, the hours of refuelling and, on a run that runs dry, the fuel sites on the way.
     routeFuelView() {
       const ledger = this.routeFuel
@@ -645,8 +657,6 @@ export default {
       }
       const { limiting } = ledger
       const found = this.fuelCandidates
-      const timed = ledger.status !== 'unknown' && ledger.hours * 3600 >= 1
-      const bound = ledger.stops.some((stop) => stop.bound === 'at-least' && stop.hours > 0)
       const conditional = [...new Set(ledger.stops.flatMap((stop) => (stop.service ? stop.service.services.flatMap((part) => part.conditional) : [])))]
 
       return {
@@ -657,7 +667,7 @@ export default {
         result: ledger.results.ledger,
         notes: this.fuelNotes,
         verdict: FUEL_STATUS[ledger.status] ? ledgerNote(ledger, { litres, hours: (value) => this.span(value * 3600) }) : 'The fleet cannot be planned on this route.',
-        hours: timed ? `${bound ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${this.span(ledger.hours * 3600)}` : '',
+        hours: this.routeFuelHours,
         columns,
         ships: ledgerRows(ledger).map((row) => ({ id: row.id, name: row.name, cells: columns.map((column) => cellOf(row, column)), returned: row.returned === null ? '—' : litres(row.returned) })),
         stops: ledger.stops.filter((stop) => stop.serving).map((stop) => ({ key: `stop-${stop.index}`, index: stop.index, title: `Refuelling at ${stop.stop.name}`, permission: stop.permission, verdict: stop.service ? '' : SERVICE_REASONS['sites-unread'], parts: stop.service ? stop.service.services.map((part) => partOf(part, stop.index)) : [] })),
@@ -1357,8 +1367,8 @@ export default {
         groups.push([{ text: `${this.timeText(plan.static.km)} static` }])
       }
 
-      if (this.routeFuel && this.routeFuel.status !== 'unknown' && this.routeFuel.hours * 3600 >= 1) {
-        groups.push([{ text: this.span(this.routeFuel.hours * 3600), part: 'refuel' }, { text: ' refuelling at the stops, not counted' }])
+      if (this.routeFuelHours) {
+        groups.push([{ text: this.routeFuelHours, part: 'refuel' }, { text: ' refuelling at the stops, not counted' }])
       }
 
       return groups.flatMap((group, index) => (index ? [{ text: '; ' }, ...group] : group))
