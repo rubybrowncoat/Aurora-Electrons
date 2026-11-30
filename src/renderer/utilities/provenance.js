@@ -7,6 +7,7 @@
 // Three things stay apart: structural support (`structure` on the rule: the tables and columns it reads), formula verification (`verification` on the rule) and scenario assumptions (`assumptions`, on the rule as its standing ones and on the result for the ones this run made).
 // A registered note or standing assumption may name a visible label as `[[ui:…]]`. The registry and every result hold its plain words, so a field read directly never shows the markup; only the projections at the end of this file render the label. An assumption list carries its labels by identity: a list made by registerRule, envelope or joinAssumptions from registered text, or from lists that carry labels, keeps them, while a spread or filtered copy and any string passed loose are data.
 
+import { FEATURES } from './features'
 import { labelRefWords, parseLabelRefs, stripLabelRefs } from './label-ref'
 
 export const STATUS = Object.freeze({
@@ -246,6 +247,9 @@ const named = (name) => (name.includes('.') || /^(?:FCT|DIM|VIR)_/.test(name) ? 
 
 const namedList = (names) => names.split(', ').map(named).join(', ')
 
+// Why a read of the save is refused as a write in the default build, which opens the save read-only (utilities/database.js) and never writes to it: a journal beside the save (`AuroraDB.db-journal`) must be rolled back before it can be read, which only a writer may do. The game leaves one while it saves, and a game that stopped mid-save leaves it there until the game opens the save again. The automatic retries read the save once the journal is gone.
+export const SAVE_JOURNAL_WORDS = 'the game is saving it, or a game that stopped mid-save left its journal beside it'
+
 // The messages SQLite gives, with what each names: a read or a write that the save cannot take.
 const DATABASE_FORMS = [
   [/^no such (?:column|table): (\S+)(?: - should this be a string literal in single-quotes\?)?$/, (_found, name) => `the save lacks ${named(name)}`],
@@ -265,7 +269,7 @@ const DATABASE_FORMS = [
   [/^datatype mismatch$/, () => 'a value is of the wrong type for the save'],
   [/^database is locked$/, () => 'the save is locked by another program'],
   [/^database table is locked$/, () => 'a table of the save is locked by a read that has not ended'],
-  [/^attempt to write a readonly database$/, () => 'the save is read-only'],
+  [/^attempt to write a readonly database$/, () => (FEATURES.positionsAsSqlFile ? SAVE_JOURNAL_WORDS : 'the save is read-only')],
   [/^unable to open database file$/, () => 'the save file cannot be opened'],
   [/^database disk image is malformed$/, () => 'the save file is damaged'],
   [/^database or disk is full$/, () => 'the save or its disk is full'],

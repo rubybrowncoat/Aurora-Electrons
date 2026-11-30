@@ -30,7 +30,7 @@
                       <span>{{ group.label }}</span>
                       <span class="text-no-wrap">{{ group.total }}</span>
                     </div>
-                    <div v-for="line in group.lines" :key="line.label" class="balance-row">
+                    <div v-for="line in group.lines" :key="line.label" class="balance-row" :data-balance-line="line.key">
                       <span>{{ line.label }}</span>
                       <span class="balance-meter"><span class="balance-meter-fill" :class="line.color" :style="{ width: `${line.width}%` }" /></span>
                       <span class="text-no-wrap balance-value">{{ litres(line.value) }}</span>
@@ -162,6 +162,7 @@
               </span>
             </div>
             <section-guide topic="logistics.harvesters" />
+            <load-state v-if="drainFleetState.failed" :failed="drainFleetState.failed" :error="drainFleetState.error" :loading="false" class="ma-3" @retry="retryDrains" />
             <v-data-table v-guide-anchor="'logistics.harvesters.table'" :headers="harvesterHeaders" :items="harvesterRows" item-key="ShipID" :sort-by.sync="harvestersTable.sortBy" :sort-desc.sync="harvestersTable.sortDesc" :items-per-page.sync="harvestersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
               <template #[`item.ShipName`]="{ item }">
                 <div class="py-2" :data-harvester-ship="item.ShipID">
@@ -183,12 +184,22 @@
                   <span class="text--secondary text-no-wrap">—<provenance-mark :result="item.obtainable" /></span>
                   <div class="caption text--secondary">{{ item.idle }}</div>
                 </template>
-                <span v-else-if="item.idle === 'Tanks full'" class="warning--text text-no-wrap">Tanks full</span>
-                <span v-else-if="item.idle" class="text--secondary text-no-wrap">{{ item.idle }}</span>
+                <span v-else-if="item.idle === 'Tanks full' && !item.drained" class="warning--text text-no-wrap">Tanks full</span>
+                <span v-else-if="item.idle && !item.drained" class="text--secondary text-no-wrap">{{ item.idle }}</span>
                 <template v-else>
                   <div class="text-no-wrap">{{ litres(item.obtainableLitres) }}</div>
                   <div class="caption text--secondary">{{ limitText(item) }}</div>
                 </template>
+              </template>
+              <template #[`item.drainOrder`]="{ item }">
+                <div class="py-2" :data-harvester-drain="item.drain ? item.drain.state : 'unread'">
+                  <template v-if="item.drain">
+                    <div class="text-no-wrap" :class="item.drain.state === 'drained' ? 'success--text' : 'text--secondary'">{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" /></div>
+                    <div v-if="item.drain.state === 'drained'" class="caption text--secondary" data-harvester-drain-into>{{ drainIntoText(item.drain) }}</div>
+                    <div v-else class="caption text--secondary">{{ drainText(item.drain).reason }}</div>
+                  </template>
+                  <span v-else class="text--secondary text-no-wrap">{{ drainFleetState.loading ? 'Reading' : 'Not known' }}</span>
+                </div>
               </template>
               <template #[`item.room`]="{ item }">
                 <span v-if="item.room === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.obtainable" /></span>
@@ -348,7 +359,7 @@ import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, gateHarvesterRows, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
-import { donorTexts, loadFuelDonors, tankerReport } from '../utilities/fuel-donors'
+import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
 import { fuelReserveOf } from '../utilities/resource-reserves'
 import { UNKNOWN_TEXT, isKnownNumber, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { wholeCapacity } from '../utilities/minerals'
@@ -371,6 +382,7 @@ const INPUT_LABELS = {
   formulaVersion: 'the save\'s schema',
   mspSupply: 'the incoming minerals',
   fuelDonors: 'the fuel service of the ships',
+  harvesterFleets: 'the fleets of the harvesters',
   summarySources: 'the ships, modules and services of the colony summary',
   ...STATION_LABELS,
 }
@@ -379,8 +391,10 @@ const MSP_INPUTS = ['mspSupply']
 const DONOR_INPUTS = ['fuelDonors']
 const SUMMARY_INPUTS = ['summarySources']
 const OPTIONAL_INPUTS = [...MSP_INPUTS, ...DONOR_INPUTS, ...SUMMARY_INPUTS]
+// The read of the fleets of the harvesters feeds whether each harvester is drained into its fleet alone: until it is in, or when it fails, every harvester keeps the figure held to its own tanks and its drain reads as not known.
+const DRAIN_INPUTS = ['harvesterFleets']
 // The reads behind the fleet stations panel feed that panel alone, each with its own loading, failure and Retry there.
-const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !STATION_INPUTS.includes(key))
+const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !DRAIN_INPUTS.includes(key) && !STATION_INPUTS.includes(key))
 // Classes shown in the burn chart; the rest are folded into "Other classes".
 const BURN_CLASSES = 12
 const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations' }
@@ -479,6 +493,20 @@ export default {
       return this.optionalState(SUMMARY_INPUTS)
     },
 
+    // The read of the fleets of the harvesters, in the same way: no harvester counts as drained from a read that is in flight or failed.
+    drainFleetState() {
+      return this.optionalState(DRAIN_INPUTS)
+    },
+
+    // Whether the game empties each harvester's tanks into its fleet, by ShipID; null until the read of the fleets is in.
+    harvesterDrainMap() {
+      if (!this.harvesterFleets || this.drainFleetState.loading || this.drainFleetState.failed) {
+        return null
+      }
+
+      return harvesterDrains(this.harvesterFleets, { version: this.formulaVersion })
+    },
+
     // The player's fuel reserve that holds for each ship by its ID (its own, else its class's), null for a ship with none.
     reserveByShip() {
       const table = this.fuelReserves && this.fuelReserves.ready ? this.fuelReserves.table : null
@@ -555,18 +583,19 @@ export default {
     },
 
     harvesterRows() {
-      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: this.harvesterHorizon, version: this.formulaVersion }).rows.map((row) => ({
+      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: this.harvesterHorizon, version: this.formulaVersion, drains: this.harvesterDrainMap }).rows.map((row) => ({
         ...row,
         body: row.SystemBodyID ? (row.SystemBodyName ? `${row.SystemName} · ${row.SystemBodyName}` : systemBodyName(row, { Name: row.SystemName })) : `${row.SystemName}, deep space`,
         tanks: row.capacity > 0 ? row.Fuel / row.capacity : 0,
         fuelDonor: this.donorByShip.has(row.ShipID) ? this.donorByShip.get(row.ShipID).donor : null,
         fuelRole: this.donorByShip.has(row.ShipID) ? this.donorByShip.get(row.ShipID).role : null,
+        drainOrder: row.drain ? ['drained', 'unknown', 'not'].indexOf(row.drain.state) : 3,
       }))
     },
 
-    // What the harvesters can fit into their tanks within a year, for the fuel balance: the stock is made per year, so it is held to the room left, not the rate.
+    // What the harvesters add within a year, for the fuel balance: the stock is made per year, so each is held to the room it can fill, its own tanks or, for one drained into its fleet, the tanks it feeds; and the full rate, held to the deposits alone.
     harvesterYear() {
-      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: 1, version: this.formulaVersion })
+      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })
     },
 
     horizonLabel() {
@@ -599,24 +628,29 @@ export default {
       const lifetime = this.burnRows.reduce((sum, row) => sum + row.lifetime, 0)
       const moving = this.burnRows.reduce((sum, row) => sum + row.moving, 0)
 
-      return { colonies, tankers, ships, stock: valueOrNull(stockResult), stockResult, stockUnknown: colonyStock.unknown + tankerStock.unknown + shipStock.unknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, production: refineries === null || harvesters === null ? null : refineries + harvesters, low: Math.min(lifetime, moving), high: Math.max(lifetime, moving), lifetime, moving }
+      return { colonies, tankers, ships, stock: valueOrNull(stockResult), stockResult, stockUnknown: colonyStock.unknown + tankerStock.unknown + shipStock.unknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, harvestersDrainUnknown: this.harvesterYear.drainUnknown, productionAtLeast: this.harvesterYear.drainUnknown > 0, harvestersFull: this.harvesterYear.fullRate.litres, harvestersFullKnown: this.harvesterYear.fullRate.knownLitres, harvestersFullUnknown: this.harvesterYear.fullRate.unknown, production: refineries === null || harvesters === null ? null : refineries + harvesters, low: Math.min(lifetime, moving), high: Math.max(lifetime, moving), lifetime, moving }
     },
 
+    // The Made group: the refineries and the harvesters' fuel that fits, which make its total, and the harvesters' full rate beside them, which the total leaves out.
     fuelBalance() {
       const totals = this.fuelTotals
-      const largest = Math.max((totals.refineries ?? 0) + totals.harvestersKnown, totals.high) || 1
-      const line = (label, value, color) => ({ label, value, color, width: value ? (value / largest) * 100 : 0 })
+      const largest = Math.max((totals.refineries ?? 0) + totals.harvestersKnown, totals.harvestersFullKnown, totals.high) || 1
+      const line = (key, label, value, color) => ({ key, label, value, color, width: value ? (value / largest) * 100 : 0 })
+      const notes = (parts) => (parts.filter(Boolean).length ? ` (${parts.filter(Boolean).join('; ')})` : '')
+      const harvesterLines = this.harvesterRows.length ? [line('harvesters', `Harvesters, fit in tanks${notes([totals.harvestersUnknown ? `${totals.harvestersUnknown} unknown, those known only` : '', totals.harvestersDrainUnknown ? `drain not known for ${totals.harvestersDrainUnknown}` : ''])}`, totals.harvestersKnown, 'success'), line('harvesters-full', `Harvesters, full rate${notes([totals.harvestersFullUnknown ? `${totals.harvestersFullUnknown} unknown, those known only` : ''])}`, totals.harvestersFullKnown, 'grey')] : []
 
       return [
         {
           label: 'Made',
-          total: this.litres(totals.production),
-          lines: [line(`Refineries${totals.refineriesUnknown ? ` (${totals.refineriesUnknown} unknown)` : ''}`, totals.refineries, 'success'), ...(this.harvesterRows.length ? [line(`Harvesters, fit in tanks${totals.harvestersUnknown ? ` (${totals.harvestersUnknown} unknown, those known only)` : ''}`, totals.harvestersKnown, 'success')] : [])],
+          // A harvester whose drain is not known is held to its own tanks, so the total is a minimum while any is.
+          total: `${totals.productionAtLeast && totals.production !== null ? 'at least ' : ''}${this.litres(totals.production)}`,
+          atLeast: totals.productionAtLeast && totals.production !== null,
+          lines: [line('refineries', `Refineries${totals.refineriesUnknown ? ` (${totals.refineriesUnknown} unknown)` : ''}`, totals.refineries, 'success'), ...harvesterLines],
         },
         {
           label: 'Burned (estimate)',
           total: this.litresRange(totals.low, totals.high),
-          lines: [line('Lifetime average', totals.lifetime, 'primary'), line('Moving now, full power', totals.moving, 'primary')],
+          lines: [line('lifetime', 'Lifetime average', totals.lifetime, 'primary'), line('moving', 'Moving now, full power', totals.moving, 'primary')],
         },
       ]
     },
@@ -762,9 +796,10 @@ export default {
         },
         {
           label: 'Fuel per year',
+          hook: 'fuelPerYear',
           value: this.signedLitres(fuelNet),
-          note: `Made ${this.litres(fuel.production)}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuelDown && fuel.stock > 0 && !fuel.stockUnknown ? `: stock lasts ${this.years(fuel.stock / -fuelNet)}` : ''}`,
-          titleProse: [{ text: 'Refineries: ' }, ...describeResultRuns(this.refineryTotals.result), { text: `.${this.harvesterRows.length ? ` Harvesters, fit in tanks: ${fuel.harvestersUnknown ? `${fuel.harvestersUnknown} of ${this.harvesterRows.length} have no figure, so the fuel made and the balance are not given.` : 'every harvester has a figure.'}` : ''} The balance takes the higher of the two burn estimates.` }],
+          note: `Made ${fuel.productionAtLeast && fuel.production !== null ? 'at least ' : ''}${this.litres(fuel.production)}${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuelDown && fuel.stock > 0 && !fuel.stockUnknown ? `: stock lasts ${this.years(fuel.stock / -fuelNet)}` : ''}`,
+          titleProse: [{ text: 'Refineries: ' }, ...describeResultRuns(this.refineryTotals.result), { text: `.${this.harvesterRows.length ? ` Harvesters, fit in tanks: ${fuel.harvestersUnknown ? `${fuel.harvestersUnknown} of ${this.harvesterRows.length} have no figure, so the fuel made and the balance are not given.` : 'every harvester has a figure.'} Harvesters at their full rate would make ${this.litres(fuel.harvestersFull)} if every tank were emptied between harvests; that figure is not counted in the fuel made.` : ''} The balance takes the higher of the two burn estimates.` }],
           icon: fuelNet === null ? null : fuelDown ? 'mdi-trending-down' : 'mdi-trending-up',
           iconColor: fuelDown ? 'error' : 'success',
         },
@@ -806,6 +841,7 @@ export default {
         { text: 'Modules', value: 'modules', align: 'end' },
         { text: 'Rate / yr (uncapped)', value: 'perYear', align: 'end' },
         { text: `Fits in ${this.horizonLabel}`, value: 'obtainableLitres', align: 'end' },
+        { text: 'Drained into fleet', value: 'drainOrder' },
         { text: 'Tank room', value: 'room', align: 'end' },
         { text: 'Tanks fill in', value: 'fillYears', align: 'end' },
         { text: 'Sorium left (t)', value: 'SoriumAmount', align: 'end' },
@@ -867,13 +903,26 @@ export default {
     },
 
     limitText(row) {
-      const text = { tanks: 'Limited by tank room', deposit: 'Limited by the deposit', rate: 'At the full rate' }[row.limit]
+      const text = { tanks: 'Limited by tank room', 'fleet tanks': 'Limited by the tanks it feeds', 'transfer rate': 'Limited by its transfer rate', deposit: 'Limited by the deposit', rate: 'At the full rate' }[row.limit]
+      const fleet = row.overFleet ? '; the drained harvesters of its fleet share tanks that cannot take them all' : ''
 
-      return row.overDeposit ? `${text}; the ${row.ships} ships on it share a deposit that cannot cover them all` : text
+      return row.overDeposit ? `${text}; the ${row.ships} ships on it share a deposit that cannot cover them all${fleet}` : `${text}${fleet}`
     },
 
     fleetRoutesLink(fleetId) {
       return linkTo.routes({ from: placeKey.fleet(fleetId) })
+    },
+
+    // The words of a harvester's drain.
+    drainText(drain) {
+      return drainTexts(drain)
+    },
+
+    // The ships a drained harvester empties into, the first two by name and the rest counted, with its fleet.
+    drainIntoText(drain) {
+      const names = drainTexts(drain).into
+
+      return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''} · ${drain.FleetName}`
     },
 
     // The colony's overall production modifier, null while the save does not give it.
@@ -949,6 +998,10 @@ export default {
 
     retryDonors() {
       DONOR_INPUTS.forEach((key) => this.$asyncComputed[key].update())
+    },
+
+    retryDrains() {
+      DRAIN_INPUTS.forEach((key) => this.$asyncComputed[key].update())
     },
 
     retrySummary() {
@@ -1036,6 +1089,17 @@ export default {
         }
 
         return await loadFuelDonors(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: null,
+    },
+    // Every ship of the fleets that hold a harvester, with its refuel status, class designation, rate, minimum and size, transfer systems and undamaged tanks, and the fleet's queued orders: read for whether each harvester is drained into its fleet alone.
+    harvesterFleets: {
+      get: tracked('harvesterFleets', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return null
+        }
+
+        return await loadHarvesterFleets(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: null,
     },

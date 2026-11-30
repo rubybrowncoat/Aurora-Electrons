@@ -1,4 +1,12 @@
+const { version } = require('./package.json')
+
 const ICONS_DIR = 'build/icons/'
+
+// The executable's name carries the version with its label cut to the first letter (3.3.1-compliant gives aurora-electrons-3.3.1-c.exe); the version itself, the tag and the release name keep the whole label.
+const ARTIFACT_VERSION = version.replace(/-([a-z])[a-z0-9]*$/, '-$1')
+
+// The from-source build that writes Save positions to the save (`bun run build:db-write`, which scripts/build.js runs with AE_POSITIONS_WRITE=1) is named for it, after the version: aurora-electrons-3.3.1-c-db-write.exe. The default build has no suffix.
+const VARIANT = process.env.AE_POSITIONS_WRITE === '1' ? '-db-write' : ''
 
 const windowsOS = {
   win: {
@@ -58,7 +66,7 @@ module.exports = {
   productName: 'Aurora Electrons',
   appId: 'net.nerdship.aurora.electrons',
   // eslint-disable-next-line no-template-curly-in-string
-  artifactName: 'aurora-electrons-${version}.${ext}',
+  artifactName: `aurora-electrons-${ARTIFACT_VERSION}${VARIANT}.` + '${ext}',
   directories: {
     output: 'build',
   },

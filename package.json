@@ -1,11 +1,12 @@
 {
   "name": "aurora-electrons-new",
-  "version": "3.3.1",
+  "version": "3.3.1-compliant",
   "description": "Aurora Electrons",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "node scripts/run-vite.js node_modules/electron-vite/bin/electron-vite.js dev --watch",
     "build": "node scripts/build.js",
+    "build:db-write": "node scripts/build.js --db-write",
     "web": "node scripts/run-vite.js scripts/web.js",
     "web:smoke": "node scripts/web/smoke.js",
     "electron:smoke": "node scripts/run-vite.js scripts/electron-smoke.js",

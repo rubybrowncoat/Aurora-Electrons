@@ -52,10 +52,10 @@ const supportsGroups = (name) => GROUPS_SCRIPTS.has(name)
 // The slowest scripts start first, so the longest one does not begin last and run on alone.
 const FIRST = ['check-light-naval-officers.js', 'check-orbit-two-saves.js', 'check-cmc-longevity.js', 'check-intelligence-classes.js', 'check-help-coverage.js', 'check-glossary.js', 'check-history-backup.js', 'check-sensor-sizing.js', 'check-mine-bootstrap.js', 'check-mineral-supply.js', 'check-event-archive.js', 'check-section-accents.js', 'check-map-hierarchy.js', 'check-warning-snoozes.js', 'check-legacy-consumption.js']
 const ARGS = { 'check-design-rules.js': ['--fixtures'] }
-// The scripts whose gate is several invocations of the same script, one per entry, each printed on its own line and each able to fail the gate: the two-save witness reads one ancestral pair per run and resolves its forced-update count from fixture calibration, and check-harvesters.js reads the played saves A and B and the pair B to C1, whose end tanks reproduce the rule exactly (docs/plans/backlog/evidence/AE-301-08.md § 5), each run about 0.5 s. A-B carries the three original mutants; the other four orbit pairs are head-only even in the full gate. Quick mode is head-only for all five orbit pairs; the harvester runs plant no fault.
+// The scripts whose gate is several invocations of the same script, one per entry, each printed on its own line and each able to fail the gate: the two-save witness reads one ancestral pair per run and resolves its forced-update count from fixture calibration, and check-harvesters.js reads the played saves A and B and the pair B to C1, whose end tanks reproduce the rule exactly (docs/plans/backlog/evidence/AE-301-08.md § 5), each run about 0.5 s, then its --planted run (the drain of a harvester into its fleet, FU-154), the only one that plants faults. A-B carries the three original mutants; the other four orbit pairs are head-only even in the full gate. Quick mode is head-only for all five orbit pairs and for the planted harvester run.
 const PAIRS = {
   'check-orbit-two-saves.js': [['--from=A', '--to=B'], ['--from=B', '--to=C1', '--no-mutations'], ['--from=A', '--to=C1', '--no-mutations'], ['--from=B', '--to=C2', '--no-mutations'], ['--from=A', '--to=C2', '--no-mutations']],
-  'check-harvesters.js': [['A'], ['B'], ['C1', '--since', 'B']],
+  'check-harvesters.js': [['A'], ['B'], ['C1', '--since', 'B'], ['--planted']],
 }
 
 const option = (name) => {

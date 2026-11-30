@@ -5,9 +5,10 @@ import { UNKNOWN_TEXT } from './math'
 import { columnsOf } from './mine-bootstrap-data'
 import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 
-// DIM_ComponentType: Transfer - Fuel, and Harvester.
+// DIM_ComponentType: Transfer - Fuel, Harvester and Fuel Storage.
 const TRANSFER_FUEL = 61
 const HARVESTER = 32
+const FUEL_STORAGE = 3
 // A class rate below this serves only recipients up to the size below (hull spaces, inclusive).
 export const LOW_RATE_LPH = 20000
 export const LOW_RATE_RECIPIENT_HS = 20
@@ -47,7 +48,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_Ship.Fuel', 'FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
   note: 'Whole litres aboard above the larger of the class minimum and local reserve when all donor checks pass, zero when blocked, or unavailable when a check cannot be decided.',
-  assumptions: ['the rate is the class\'s nominal rate, however many transfer systems are undamaged', 'the ship refuel setting is not read because its mode values are not mapped in the save'],
+  assumptions: ['the rate is the class\'s nominal rate, however many transfer systems are undamaged', 'the ship refuel setting is left out: it governs only the automatic transfer within a fleet, not the ordered transfers this surplus serves'],
 })
 
 registerRule({
@@ -58,6 +59,16 @@ registerRule({
   structure: ['FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent'],
   note: 'Determines whether a ship may serve fuel to a recipient (allowed, blocked, or unknown). A failing check blocks the ship even when another check cannot be decided.',
   assumptions: ['the class rate is the nominal rate of one undamaged system, not scaled by remaining undamaged systems'],
+})
+
+registerRule({
+  id: 'fuelService.harvesterDrain',
+  versions: FUEL_SERVICE_VERSIONS,
+  units: '',
+  verification: 'confirmed',
+  structure: ['FCT_ShipClass.FuelTanker, RefuellingRate, MinimumFuel, Size, FuelCapacity', 'FCT_ClassComponent, FCT_ShipDesignComponents.ComponentTypeID and FCT_DamagedComponent (the Transfer - Fuel systems and the undamaged fuel tanks)', 'FCT_Ship.RefuelStatus, SubFleetID, FleetID, Fuel', 'FCT_MoveOrders.FleetID', 'FCT_FleetStandingOrder.FleetID', 'FCT_FleetConditionalOrder.FleetID', 'FCT_Game.MinConstructionPeriod'],
+  note: 'Whether the game empties a harvester\'s tanks by itself between harvests. Every sub-pulse, a fleet with no queued orders passes fuel from each ship of a tanker class that holds a refuel status, an undamaged Transfer - Fuel system and a rate above 0, keeping its class minimum, to the ships its status serves in that fleet: Fleet serves the ships of classes that are not tankers, Subfleet those of them in its own subfleet, Fleet Tankers the other tanker ships; each recipient needs undamaged tanks, and a class rate under 20,000 LPH serves recipients of 20 HS or less only. No transfer runs when every ship of the fleet is a tanker with a refuel status. A fleet with standing or conditional orders can queue moves later, which stop the transfer while they are queued, so its drain is not known. Harvesting lands once per construction cycle, into the room the ship has then, so a drained harvester works at its full rate until the tanks it feeds are full.',
+  assumptions: ['The fleet keeps its ships and refuel statuses over the horizon, and with no standing or conditional order its order list stays empty', 'A harvester that takes the fuel adds no room to the fleet\'s tanks: its room fills with its own harvest'],
 })
 
 export const GATES = Object.freeze(['designation', 'system', 'rate', 'litres', 'recipient'])
@@ -102,6 +113,112 @@ const gatesOf = (ship, recipient) => {
     recipient === undefined || !isNumber(ship.RefuellingRate) || !isLowRate(ship.RefuellingRate) ? pass('recipient') : !isNumber(recipient.size) ? unknown('recipient', 'recipient-unknown') : recipient.size > LOW_RATE_RECIPIENT_HS ? fail('recipient', 'recipient-too-large') : pass('recipient'),
   ]
 }
+
+// FCT_Ship.RefuelStatus: None, Fleet, Subfleet and Fleet Tankers. What a tanker with each status passes its fuel to inside its own fleet.
+export const REFUEL_STATUS = Object.freeze({ none: 0, fleet: 1, subfleet: 2, tankers: 3 })
+
+// The gates of the automatic transfer, in the order they are listed: the donor's own three (from `gatesOf`), its refuel status, the fleet's queued orders, its standing and conditional orders, a ship of the fleet that is not a tanker with a status, a recipient the status serves, and the class minimum and the construction cycle the figure needs.
+export const DRAIN_GATES = Object.freeze(['designation', 'system', 'rate', 'status', 'orders', 'standing', 'fleet', 'recipient', 'limits'])
+const DONOR_DRAIN_GATES = DRAIN_GATES.slice(0, 3)
+
+// What each reason of the automatic transfer says, beside the donor reasons of `REASONS`.
+export const DRAIN_REASONS = Object.freeze({
+  'no-status': 'Its refuel status is None',
+  'status-unknown': 'The refuel status is not in the save',
+  'status-unmapped': 'The refuel status is not one the game\'s rules name',
+  orders: 'The fleet has queued orders',
+  'orders-unknown': 'The fleet\'s orders are not in the save',
+  'standing-orders': 'The fleet has standing or conditional orders, which can queue moves that stop the transfer',
+  'standing-unknown': 'The fleet\'s standing or conditional orders are not in the save',
+  'only-tankers': 'Every ship of the fleet is a tanker with a refuel status',
+  'fleet-unknown': 'Whether the fleet\'s ships are tankers with a refuel status is not in the save',
+  'no-recipient': 'No ship of the fleet takes fuel under its refuel status',
+  'recipient-unknown': 'A ship the refuel status may serve has a designation, subfleet, size or tank level the save does not give',
+  'limits-unknown': 'The class minimum fuel or the construction cycle is not in the save',
+})
+
+export const DRAIN_TEXT = Object.freeze({ drained: 'Drained', not: 'Not drained', unknown: 'Not known' })
+
+const designatedTanker = (ship) => (ship.FuelTanker === null || ship.FuelTanker === undefined ? null : Number(ship.FuelTanker) !== 0)
+
+// Whether a ship of the fleet gives by itself: a tanker with a refuel status. Null when the save does not say.
+const holdsStatus = (ship) => {
+  const tanker = designatedTanker(ship)
+
+  return tanker === false || ship.RefuelStatus === REFUEL_STATUS.none ? false : tanker === null || !isNumber(ship.RefuelStatus) ? null : true
+}
+
+// Three-valued and: false when any part is false, null when any is not known, else true.
+const allOf = (parts) => (parts.includes(false) ? false : parts.includes(null) ? null : true)
+
+// Whether `donor`, with refuel status `status`, passes fuel to `ship` of its fleet: the class the status serves, undamaged tanks, and the 20 HS limit of a low rate. Null when the save does not say.
+const takesFrom = (donor, status, ship) => {
+  const tanker = designatedTanker(ship)
+  const sameSubfleet = isNumber(donor.SubFleetID) && isNumber(ship.SubFleetID) ? donor.SubFleetID === ship.SubFleetID : null
+  const kind = status === REFUEL_STATUS.tankers ? tanker : tanker === null ? null : status === REFUEL_STATUS.subfleet ? allOf([!tanker, sameSubfleet]) : !tanker
+  const tanks = isNumber(ship.FuelCapacity) ? ship.FuelCapacity > 0 : null
+  const size = !isLowRate(donor.RefuellingRate) ? true : isNumber(ship.Size) ? ship.Size <= LOW_RATE_RECIPIENT_HS : null
+
+  return allOf([kind, tanks, size])
+}
+
+const roomOf = (ship) => (isNumber(ship.FuelCapacity) && isNumber(ship.Fuel) ? Math.max(0, ship.FuelCapacity - ship.Fuel) : null)
+
+// Whether the game empties one harvester's tanks by itself between harvests, and into what. `ship` and `fleet` (every ship of its fleet, itself included) are rows of `loadHarvesterFleets`; `version` the save's formula version.
+// The result: `state` ('drained', 'not' or 'unknown'), `gate` and `reason` (the first gate that fails, or for an unknown state the first that cannot be decided, else null; the reason's words are in REASONS or DRAIN_REASONS), `gates`, `recipients` (the ships the status serves: { ShipID, ShipName, room, harvester }), `pool` (the free room of the recipients that are not harvesters, null unless drained), the class `rate` (L/h) and `minimum`, `cycleSeconds` (the construction cycle) and `result` (the state as a provenance result). A failing gate wins over one that cannot be decided.
+export const harvesterDrain = (ship, fleet, version = null) => {
+  const status = isNumber(ship.RefuelStatus) ? ship.RefuelStatus : null
+  const mapped = Object.values(REFUEL_STATUS).includes(status)
+  const statusGate = status === null ? unknown('status', 'status-unknown') : status === REFUEL_STATUS.none ? fail('status', 'no-status') : mapped ? pass('status') : unknown('status', 'status-unmapped')
+  const ordersGate = !isNumber(ship.Orders) ? unknown('orders', 'orders-unknown') : ship.Orders > 0 ? fail('orders', 'orders') : pass('orders')
+  const standingGate = !isNumber(ship.StandingOrders) || !isNumber(ship.ConditionalOrders) ? unknown('standing', 'standing-unknown') : ship.StandingOrders + ship.ConditionalOrders > 0 ? unknown('standing', 'standing-orders') : pass('standing')
+  const holders = fleet.map(holdsStatus)
+  const fleetGate = holders.includes(false) ? pass('fleet') : holders.includes(null) ? unknown('fleet', 'fleet-unknown') : fail('fleet', 'only-tankers')
+  const served = statusGate.status === 'pass' ? fleet.filter((other) => other.ShipID !== ship.ShipID).map((other) => ({ other, takes: takesFrom(ship, status, other) })) : []
+  const recipients = served.filter(({ takes }) => takes === true).map(({ other }) => ({ ShipID: other.ShipID, ShipName: other.ShipName, room: roomOf(other), harvester: other.Harvester === 1 }))
+  const undecided = served.some(({ takes }) => takes === null) || recipients.some((recipient) => recipient.room === null)
+  const recipientGate = statusGate.status !== 'pass' ? [] : [undecided ? unknown('recipient', 'recipient-unknown') : recipients.length ? pass('recipient') : fail('recipient', 'no-recipient')]
+  const limitsGate = isNumber(ship.MinimumFuel) && isNumber(ship.CycleSeconds) && ship.CycleSeconds > 0 ? pass('limits') : unknown('limits', 'limits-unknown')
+  const gates = [...gatesOf(ship).filter(({ gate }) => DONOR_DRAIN_GATES.includes(gate)), statusGate, ordersGate, standingGate, fleetGate, ...recipientGate, limitsGate]
+  const failed = gates.find((gate) => gate.status === 'fail')
+  const undecidedGate = gates.find((gate) => gate.status === 'unknown')
+  const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'
+  const decisive = failed || undecidedGate || null
+  const assumptions = ruleSupports('fuelService.harvesterDrain', version) === true ? [] : [UNVERIFIED_SAVE]
+  const words = decisive ? REASONS[decisive.reason] || DRAIN_REASONS[decisive.reason] : null
+  const present = ['the designation', 'the transfer systems', 'the class rate', 'the refuel status', 'the fleet\'s orders', 'the fleet\'s ships']
+
+  return {
+    state,
+    gate: decisive ? decisive.gate : null,
+    reason: decisive ? decisive.reason : null,
+    gates,
+    recipients,
+    pool: state === 'drained' ? recipients.filter((recipient) => !recipient.harvester).reduce((sum, recipient) => sum + recipient.room, 0) : null,
+    rate: isNumber(ship.RefuellingRate) ? ship.RefuellingRate : null,
+    minimum: isNumber(ship.MinimumFuel) ? ship.MinimumFuel : null,
+    cycleSeconds: isNumber(ship.CycleSeconds) ? ship.CycleSeconds : null,
+    FleetID: ship.FleetID,
+    FleetName: ship.FleetName,
+    result: state === 'unknown' ? unavailable({ rule: 'fuelService.harvesterDrain', missing: [words], present, assumptions }) : ofRule({ rule: 'fuelService.harvesterDrain', value: state, inputs: { present }, assumptions }),
+  }
+}
+
+// The drain of every harvester among the rows of `loadHarvesterFleets`, by its ShipID.
+export const harvesterDrains = (ships, { version = null } = {}) => {
+  const fleets = new Map()
+
+  ships.forEach((ship) => fleets.set(ship.FleetID, [...(fleets.get(ship.FleetID) || []), ship]))
+
+  return new Map(ships.filter((ship) => ship.Harvester === 1).map((ship) => [ship.ShipID, harvesterDrain(ship, fleets.get(ship.FleetID), version)]))
+}
+
+// The words a screen shows for a drain: its state, why it is not drained or not known (null when drained), and the ships it empties into.
+export const drainTexts = (drain) => ({
+  state: DRAIN_TEXT[drain.state],
+  reason: drain.reason ? REASONS[drain.reason] || DRAIN_REASONS[drain.reason] : null,
+  into: drain.state === 'drained' ? drain.recipients.map((recipient) => recipient.ShipName) : [],
+})
 
 // The donor side of one fuel service. `ship` is a row of `loadFuelDonors` (or the same fields); `recipient` is { size } of the recipient in hull spaces, left out when the result is for the donor alone; `playerReserve` the litres the player keeps aboard (a number of 0 or more, null when none is set); `version` the save's formula version (`loadFormulaVersion`, null when not stated).
 // The result: `permission` ('allowed', 'blocked' or 'unknown'), `gate` (the first gate that fails, or for an unknown permission the first that cannot be decided, else null), `reason` (its code in REASONS, else null), `gates` (every gate with its status), the four figures (`stored`, `minimum`, `playerReserve`, `eligibleSurplus`) and `aboveFloors` (the whole litres above the larger of the minimum and the reserve, whatever the permission), `heldByReserve` (what the player's reserve holds back above the class minimum), `recipientLimit` (the largest recipient in hull spaces a low-rate class serves, null otherwise) and `results` (the figures as provenance results). `eligibleSurplus` is `aboveFloors` when allowed, 0 when blocked and null when unknown. The stored fuel is never changed by any gate.
@@ -210,6 +327,30 @@ export const loadFuelDonors = async (database, { GameID, RaceID }) => {
   const fuel = shipColumns.size === 0 || shipColumns.has('Fuel') ? 'FCT_Ship.Fuel' : 'null'
   const columns = CLASS_COLUMNS.map((name) => `${ofClass(name)} as ${name}`).join(', ')
   const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, ${fuel} as Fuel, ${columns}, ${TRANSFER_SYSTEMS_SQL} as TransferSystems, ${UNDAMAGED_TRANSFER_SQL} as UndamagedTransfer, case when ${ofClass('Harvesters')} > 0 or exists (select 1 ${componentRows(HARVESTER)}) then 1 else 0 end as Harvester from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 and (${ofClass('FuelTanker')} = 1 or ${ofClass('RefuellingRate')} > 0 or ${ofClass('Harvesters')} > 0 or exists (select 1 ${TRANSFER_ROWS}) or exists (select 1 ${componentRows(HARVESTER)})) order by FCT_Fleet.FleetName, FCT_Ship.ShipName`
+  const [rows] = await database.query(sql)
+
+  return Object.freeze(rows)
+}
+
+const TANK_ROWS = componentRows(FUEL_STORAGE)
+// The undamaged fuel tanks of the ship in litres: null where a mounted count or a damaged row's number is not stored, or where the class states tanks its component rows do not hold.
+const undamagedTanksSql = (classCapacity) => `case when exists (select 1 ${TANK_ROWS} and (FCT_ClassComponent.NumComponent is null or exists (select 1 ${DAMAGE_ROWS} and FCT_DamagedComponent.Number is null))) then null when not exists (select 1 ${TANK_ROWS}) and ${classCapacity} > 0 then null else coalesce((select sum(max(FCT_ClassComponent.NumComponent - ifnull((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0), 0) * FCT_ShipDesignComponents.ComponentValue) ${TANK_ROWS}), 0) end`
+const FLEET_SHIP_COLUMNS = ['Fuel', 'RefuelStatus', 'SubFleetID']
+const FLEET_CLASS_COLUMNS = ['FuelTanker', 'MinimumFuel', 'RefuellingRate', 'Size', 'Harvesters']
+
+// Every ship of the race's fleets that hold a harvester (its own ships, never a shipping line's), with what the automatic transfer reads: the refuel status and subfleet, the class's designation, minimum, rate and size, the Transfer - Fuel systems it has left, its undamaged tanks and fuel, whether it harvests, the queued, standing and conditional orders of its fleet and the game's construction cycle in seconds. A column or table the save lacks reads as null, never as 0.
+export const loadHarvesterFleets = async (database, { GameID, RaceID }) => {
+  const [shipColumns, classColumns, orderColumns, gameColumns, standingColumns, conditionalColumns] = await Promise.all(['FCT_Ship', 'FCT_ShipClass', 'FCT_MoveOrders', 'FCT_Game', 'FCT_FleetStandingOrder', 'FCT_FleetConditionalOrder'].map((table) => columnsOf(database, table)))
+  const named = (columns, table) => (name) => (columns.has(name) ? `${table}.${name}` : 'null')
+  const ship = named(shipColumns, 'FCT_Ship')
+  const shipClass = named(classColumns, 'FCT_ShipClass')
+  const selected = [...FLEET_SHIP_COLUMNS.map((name) => `${ship(name)} as ${name}`), ...FLEET_CLASS_COLUMNS.map((name) => `${shipClass(name)} as ${name}`)].join(', ')
+  const orders = orderColumns.has('FleetID') && orderColumns.has('GameID') ? '(select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Ship.FleetID and FCT_MoveOrders.GameID = FCT_Ship.GameID)' : 'null'
+  const standing = standingColumns.has('FleetID') ? '(select count(*) from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Ship.FleetID)' : 'null'
+  const conditional = conditionalColumns.has('FleetID') ? '(select count(*) from FCT_FleetConditionalOrder where FCT_FleetConditionalOrder.FleetID = FCT_Ship.FleetID)' : 'null'
+  const cycle = gameColumns.has('MinConstructionPeriod') ? '(select FCT_Game.MinConstructionPeriod from FCT_Game where FCT_Game.GameID = FCT_Ship.GameID)' : 'null'
+  const harvests = `case when ${shipClass('Harvesters')} > 0 or exists (select 1 ${componentRows(HARVESTER)}) then 1 else 0 end`
+  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Fleet.FleetName, ${selected}, ${TRANSFER_SYSTEMS_SQL} as TransferSystems, ${UNDAMAGED_TRANSFER_SQL} as UndamagedTransfer, ${undamagedTanksSql(shipClass('FuelCapacity'))} as FuelCapacity, ${harvests} as Harvester, ${orders} as Orders, ${standing} as StandingOrders, ${conditional} as ConditionalOrders, ${cycle} as CycleSeconds from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.FleetID in (select VIR_Harvester.FleetID from FCT_Ship as VIR_Harvester inner join FCT_ClassComponent as VIR_Part on VIR_Part.ClassID = VIR_Harvester.ShipClassID inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Part.ComponentID and VIR_Type.ComponentTypeID = ${HARVESTER} where VIR_Harvester.GameID = ${GameID} and VIR_Harvester.RaceID = ${RaceID} and VIR_Harvester.ShippingLineID = 0) order by FCT_Ship.FleetID, FCT_Ship.ShipID`
   const [rows] = await database.query(sql)
 
   return Object.freeze(rows)

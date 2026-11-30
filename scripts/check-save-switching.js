@@ -5,7 +5,7 @@
 
   A copy that is refused as a save of another Aurora line (the schema answered with the seven columns Aurora 3.0 added left out) is held by the recorder: its pass ends as held, no campaign is settled and nothing is recorded (one case, and a mutation that leaves the hold out).
 
-  The 57 head cases run in six parts. With 77 mutation descriptors, a full run has 83 isolated variants and 134 checks; --no-mutations has six variants and 57 checks. Existing mutation indexes stay in place when a descriptor is appended.
+  The 58 head cases run in six parts. With 78 mutation descriptors, a full run has 84 isolated variants and 136 checks; --no-mutations has six variants and 58 checks. Existing mutation indexes stay in place when a descriptor is appended.
 
   Each mutation breaks one rule in the text of one source; the named cases must fail, or the case that is meant to guard the rule does not. The suite is cut into parts, and at most four parts or mutations run side by side, each in a process of its own with its own fixtures. CHECK_JOBS budgets scripts, not this suite's isolated variants. Run: bun scripts/check-save-switching.js [--no-mutations] [--only=<start of a case name>] [--mutant=<start of a mutation name>]. Needs the fixture of scripts/lib/fixtures.js.
 */
@@ -354,6 +354,8 @@ const defineSuite = (m, fixtures, base) => {
   const { a, b } = fixtures
   const flags = () => m['renderer/utilities/flags']
   const world = (options) => buildWorld(m, { start: a, saves: fixtures, ...options })
+  // The same app built as the build that writes Save positions (`m.write`): its connection could write, so a case that holds that nothing is written proves it of the app's own code, not of the read-only open.
+  const writableWorld = (options) => buildWorld(m.write, { start: a, saves: fixtures, ...options })
   // A folder of the case's own, removed after the worlds that opened files in it are closed.
   const scratch = async (prefix, work) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -781,7 +783,7 @@ const defineSuite = (m, fixtures, base) => {
 
   // A real database on a copy of a save, with a managed transaction held open between its statements.
   const heldTransaction = async (root, { finish, afterRetire = false, write = false }) => {
-    const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+    const { resetDatabase, retireDatabase } = (write ? m.write : m)['renderer/utilities/database']
     const file = path.join(root, 'AuroraDB.db')
 
     fs.copyFileSync(a, file)
@@ -1124,6 +1126,28 @@ const defineSuite = (m, fixtures, base) => {
       assert.equal(recoveryOf(w).attempt, 0)
       assert.equal(w.store.state.GameID, GAME)
       assert.equal(w.store.state.RaceID, RACE)
+    })
+  })
+
+  test('a read that is waiting on a lock when its database is retired is rejected as retired, not sent to the closed connection manager', async () => {
+    await onCopy('aurora-locked-retire-', async (database) => {
+      const { retireDatabase } = m['renderer/utilities/database']
+      const { isRetired } = m['renderer/utilities/retired']
+      const lock = await lockOf(database.options.storage)
+
+      try {
+        // The read meets the lock and Sequelize retries it, asking for a connection again at each attempt.
+        const waiting = database.query('select count(*) from FCT_Game').then(() => null, (error) => error)
+
+        await sleep(400)
+        await retireDatabase(database)
+
+        const error = await waiting
+
+        assert.ok(error && isRetired(error), `the read waiting on the lock was answered as ${error ? error.name + ': ' + error.message : 'a success'}`)
+      } finally {
+        await lock.release()
+      }
     })
   })
 
@@ -1617,7 +1641,7 @@ const defineSuite = (m, fixtures, base) => {
       const file = await savedIn(root)
       const before = checksumOf(file)
       const listing = fs.readdirSync(root).sort()
-      const w = await world({ start: file, recovery: FAST, recording: true })
+      const w = await writableWorld({ start: file, recovery: FAST, recording: true })
 
       await until(() => w.store.getters.campaignId !== null || Object.keys(w.store.state.history.campaigns).length > 0, 'the recording of the save', 120000)
       await pick(w)
@@ -1633,11 +1657,20 @@ const defineSuite = (m, fixtures, base) => {
       w.store.commit('freshness/retryRequested')
       assert.equal(generationOf(w), 3, 'the manual retry did not open the save at once')
       await until(() => generationOf(w) === 3 && recoveryOf(w).state === 'ok' && w.store.state.freshness.refresh.outcome === 'ok', 'the manual retry to be read', 30000)
-      await m['renderer/utilities/database'].retireDatabase(w.store.state.database)
+      await m.write['renderer/utilities/database'].retireDatabase(w.store.state.database)
 
       assert.equal(checksumOf(file), before, 'reading the save changed its bytes')
       assert.deepEqual(fs.readdirSync(root).sort(), listing, 'something was added beside the save')
       assert.ok(globalThis.__stores.size > 0, 'the history was not kept in the app’s own store')
+
+      // The default build's own open refuses a write outright.
+      const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+      const plain = resetDatabase(file)
+      const refused = await plain.query(`update FCT_Game set GameTime = GameTime + 1 where GameID = ${GAME}`).then(() => null, (error) => [error.original, error.parent, error].map((source) => source && source.code).find(Boolean))
+
+      await retireDatabase(plain)
+      assert.equal(refused, 'SQLITE_READONLY', 'the default build opened the save for writing')
+      assert.equal(checksumOf(file), before, 'the refused write changed the save')
     })
   })
 
@@ -2038,7 +2071,7 @@ const defineSuite = (m, fixtures, base) => {
 
   test('the positions of the Galaxy Map are written through the database they began on: one retired mid-way stops the write, and nothing of it is kept', async () => {
     await scratch('aurora-positions-', async (root) => {
-      const { resetDatabase, retireDatabase } = m['renderer/utilities/database']
+      const { resetDatabase, retireDatabase } = m.write['renderer/utilities/database']
       const { isRetired } = m['renderer/utilities/retired']
       const file = path.join(root, 'AuroraDB.db')
 
@@ -2077,7 +2110,7 @@ const defineSuite = (m, fixtures, base) => {
       globalThis.__positionsDatabase = replacement
 
       try {
-        const saving = m['renderer/utilities/map-positions'].savePositions(database, { GameID: GAME, RaceID: RACE, ids, positions }).then(() => null, (error) => error)
+        const saving = m.write['renderer/utilities/map-positions'].savePositions(database, { GameID: GAME, RaceID: RACE, ids, positions }).then(() => null, (error) => error)
 
         await second
 
@@ -2340,7 +2373,10 @@ const runSuite = async (modules, fixtures, only = null, base = repo, positions =
 // The text of each file of the sources, read once for all the loads of the process: the folder does not change while the checks run, and a mutation's own text is given as `sources`.
 const texts = new Map()
 
-const loadModules = (sources = {}) => loadUtilities(MODULES, { stubs: STUBS, directory: src, sources, texts })
+// The default build opens the save read-only (utilities/database.js), so the cases that write (a held transaction's write, the Galaxy Map's positions) run on the modules of the build that writes Save positions (`bun run build:db-write`): the same sources, a mutation's included, with the switch of utilities/features.js off, as `m.write`.
+const writeBuild = (sources) => ({ ...sources, 'renderer/utilities/features': (sources['renderer/utilities/features'] ?? fs.readFileSync(path.join(src, 'renderer', 'utilities', 'features.js'), 'utf8')).replace(/^ {2}positionsAsSqlFile: [^,\n]+,$/m, '  positionsAsSqlFile: false,') })
+
+const loadModules = async (sources = {}) => ({ ...(await loadUtilities(MODULES, { stubs: STUBS, directory: src, sources, texts })), write: await loadUtilities(MODULES, { stubs: STUBS, directory: src, sources: writeBuild(sources), texts }) })
 
 // What a mutation of a script of the dev server is run against: the two files of it that a case reads from `base`, copied so that the mutation breaks the copy.
 const copyWeb = (copy) => {
@@ -2429,6 +2465,7 @@ const MUTATIONS = [
   { name: 'a watcher that drops the selection when a save is replaced', file: 'renderer/utilities/save-watcher.js', find: "      mine.removed = true\n      store.commit('freshness/watched', { kind: 'unlink'", replace: "      mine.removed = true\n      store.commit('clearSelection')\n      store.commit('freshness/watched', { kind: 'unlink'", fails: ['a save replaced by renaming another file'] },
   // The exhausted count and cleared timer do not by themselves establish the terminal recovery state.
   { name: 'a watcher that reports a spent unreadable save as ok', file: 'renderer/utilities/save-watcher.js', find: "      recovery({ state: 'unreadable', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", replace: "      recovery({ state: 'ok', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", fails: ['a file that stays unreadable'] },
+  { name: 'a database that lets a retried read ask the closed manager for a connection', file: 'renderer/utilities/database.js', find: '      if (retired) {\n        return Promise.reject(new DatabaseRetired())\n      }\n\n      const before = new Set', replace: '      const before = new Set', fails: ['a read that is waiting on a lock when its database is retired'] },
 ]
 
 // Every named head must have a declared fault, and every declared case prefix must name a head. This is catalog validation only: quick runs still plant nothing, and native results must separately prove each edge by an own wrong value.

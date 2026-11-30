@@ -8,6 +8,7 @@
               <span class="d-flex align-center flex-wrap">
                 <span>Aurora Electrons</span>
                 <v-chip small class="ml-3">v{{ version }}</v-chip>
+                <v-chip v-if="writesSave" small outlined color="warning" class="ml-2" data-positions-write>Writes Save positions to the save</v-chip>
                 <v-chip small outlined class="ml-2" data-aurora-line>For Aurora {{ auroraLine }} saves</v-chip>
               </span>
               <span class="caption text--secondary">Looking Inwards</span>
@@ -68,9 +69,9 @@
               <v-list-item>
                 <v-list-item-icon><v-icon>mdi-forum-outline</v-icon></v-list-item-icon>
                 <v-list-item-content>
-                  <v-list-item-title>Aurora 4x forums</v-list-item-title>
+                  <v-list-item-title>Aurora 4x forums and r/aurora</v-list-item-title>
                   <v-list-item-subtitle class="text-wrap">
-                    <external-link v-if="forumsNoteUrl" :href="forumsNoteUrl" class="forum-link">Why Aurora Electrons isn't on the Aurora 4x forums</external-link>
+                    <template v-if="forumsNoteUrl"><external-link :href="forumsNoteUrl" class="forum-link">Why Aurora Electrons isn't on the Aurora 4x forums</external-link><div class="forum-reddit">The same page explains why Aurora Electrons is not allowed on r/aurora.</div></template>
                     <span v-else class="forum-soon">Coming soon</span>
                   </v-list-item-subtitle>
                 </v-list-item-content>
@@ -202,6 +203,7 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import guideTopics from '../mixins/guide-topics'
 import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
+import { FEATURES } from '../utilities/features'
 import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
 import { FORUMS_NOTE_URL } from '../utilities/navigation'
@@ -227,6 +229,8 @@ export default {
     return {
       guideTopics: ABOUT_TOPICS,
       version,
+      // The build writes Save positions to the save (`bun run build:db-write`, utilities/features.js): marked beside the version.
+      writesSave: !FEATURES.positionsAsSqlFile,
       auroraLine: READ_SAVES,
       forumsNoteUrl: FORUMS_NOTE_URL,
       repoUrl: REPO_URL,
@@ -276,6 +280,11 @@ export default {
       'GameID',
       'savePath',
     ]),
+
+    // What the Data guide's copy depends on: whether Save positions writes to the save (utilities/features.js).
+    guideState() {
+      return { positionsAsSqlFile: FEATURES.positionsAsSqlFile }
+    },
 
     settingsPath() {
       return (this.config && this.config.path) || ''
