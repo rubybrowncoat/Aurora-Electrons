@@ -6,7 +6,7 @@ import { CIVILIAN_MINING, LOST_COLONIES, NO_OVERHAULS, NO_SHIELD_TECHNOLOGY, ORB
 const SWITCH_RULES = Object.freeze([
   Object.freeze({ key: SHIPPING_LINES, normal: true, words: 'Civilian shipping lines are off' }),
   Object.freeze({ key: CIVILIAN_MINING, normal: true, words: 'Civilian mining complexes are off' }),
-  Object.freeze({ key: NO_OVERHAULS, normal: false, words: 'No overhauls: ships need no maintenance' }),
+  Object.freeze({ key: NO_OVERHAULS, normal: false, words: 'No overhauls: ships do not age, draw no upkeep and suffer no maintenance failures; damage repairs still use maintenance supplies' }),
   Object.freeze({ key: ORBITAL_MOTION, normal: true, words: 'Planets and moons stay in place' }),
   Object.freeze({ key: SUB_PULSE_MOTION, normal: false, words: 'Planets and moons move in every sub-pulse' }),
   Object.freeze({ key: NO_SHIELD_TECHNOLOGY, normal: false, words: 'No shield technology' }),
