@@ -218,13 +218,18 @@
                         <tr v-for="change in plan.changes" :key="change.fullKey">
                           <td><span class="transfer__field">{{ change.key }}</span></td>
                           <td>{{ change.scope === 'race' ? 'The race' : 'App-wide' }}</td>
-                          <td><span class="transfer__field">{{ shorten(change.old) }}</span></td>
-                          <td><span class="transfer__field">{{ shorten(change.value) }}</span></td>
+                          <td><span class="transfer__field">{{ change.category === 'sections' ? recordText(change.key, change.old) : shorten(change.old) }}</span></td>
+                          <td><span class="transfer__field">{{ change.category === 'sections' ? recordText(change.key, change.value) : shorten(change.value) }}</span></td>
                         </tr>
                       </tbody>
                     </v-simple-table>
                   </div>
                   <div v-else-if="!plan.problems.length" class="caption text--secondary" data-transfer-nothing>{{ nothingNote }}</div>
+                  <ul v-if="sectionsPreview" class="transfer__list caption" data-transfer-sections>
+                    <li v-if="sectionsPreview.pages.length" data-transfer-section-pages>Section choices change on {{ count(sectionsPreview.pages.length) }} {{ sectionsPreview.pages.length === 1 ? 'page' : 'pages' }}: {{ sectionsPreview.pages.join(', ') }}.</li>
+                    <li v-if="sectionsPreview.added.length" data-transfer-custom-added>Custom {{ sectionsPreview.added.length === 1 ? 'page' : 'pages' }} added: {{ sectionsPreview.added.map(({ name }) => name).join(', ') }}.</li>
+                    <li v-if="sectionsPreview.replaced.length" data-transfer-custom-replaced>Custom {{ sectionsPreview.replaced.length === 1 ? 'page' : 'pages' }} replaced: {{ sectionsPreview.replaced.map(({ name }) => name).join(', ') }}.</li>
+                  </ul>
                   <div class="caption text--secondary">{{ unchangedNote }}</div>
                   <div>
                     <div class="caption text--secondary">Not imported:</div>
@@ -238,6 +243,37 @@
                     <v-btn small outlined data-transfer-action="cancel-import" @click="cancelImport">Cancel</v-btn>
                   </div>
                 </template>
+              </div>
+
+              <div class="setting setting--block" data-custom-page-file>
+                <div class="setting__text">
+                  <div class="body-2">One custom page</div>
+                  <div class="caption text--secondary">Saves one custom page to a JSON file of its own, or adds the page of such a file as a new custom page. A name already in use gets a number; a section this version lacks is listed and left out.</div>
+                </div>
+                <div class="presets__actions transfer__page-actions">
+                  <v-select v-model="pageToExport" :items="customPageChoices" label="Custom page" dense outlined hide-details class="transfer__page" no-data-text="No custom page yet" data-custom-page-choice />
+                  <v-btn small depressed color="primary" :disabled="!pageToExport" data-custom-page-action="export" @click="exportCustomPage">Export page</v-btn>
+                  <v-btn small outlined data-custom-page-action="choose" @click="choosePageFile">Import page</v-btn>
+                  <input ref="pageFile" type="file" accept=".json,application/json" hidden aria-label="Custom page file to import" data-custom-page-file-input @change="readPageFile">
+                </div>
+
+                <v-alert v-if="pageImport && pageImport.errors" type="error" text dense class="mb-0" data-custom-page-errors>
+                  <div class="body-2">{{ pageImport.fileName }} is rejected, and nothing is changed.</div>
+                  <ul class="transfer__list">
+                    <li v-for="error in pageImport.errors" :key="error.field"><span class="transfer__field">{{ error.field }}</span> {{ error.message }}</li>
+                  </ul>
+                </v-alert>
+
+                <v-alert v-else-if="pageImport" :type="pageImport.dropped.length ? 'warning' : 'success'" text dense class="mb-0" data-custom-page-imported :data-custom-page-id="pageImport.id">
+                  <div class="body-2">{{ pageImport.fileName }} is added as the custom page {{ pageImport.name }}.</div>
+                  <template v-if="pageImport.dropped.length">
+                    <div class="caption">Left out, because no page of this version has the section:</div>
+                    <ul class="transfer__list">
+                      <li v-for="entry in pageImport.dropped" :key="entry.key" data-custom-page-dropped><span class="transfer__field">{{ entry.key }}</span> {{ entry.title }}</li>
+                    </ul>
+                  </template>
+                  <v-btn small text color="primary" class="px-0" data-custom-page-action="open" @click="openImportedPage">Open the page</v-btn>
+                </v-alert>
               </div>
 
               <div v-if="!backup && backupUnavailable" class="setting" data-transfer-undo-unavailable>
@@ -314,6 +350,8 @@ import { legacyCampaignOf } from '../utilities/campaign'
 import { campaignStorage } from '../utilities/history'
 import { appViews as appViewsOf, empireViews, withoutViews as withoutViewsOf } from '../utilities/remembered-views'
 import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImport, exportName, parseBundle, planImport, sameValue, shorten, undoImport } from '../utilities/preferences'
+import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
+import { downloadText as download } from '../utilities/download'
 
 const SEPARATORS = ['Tick', 'Comma', 'Dash', 'Space', 'None']
 
@@ -346,18 +384,6 @@ const loadDeclarations = () => {
 
 const SHOWN_ERRORS = 12
 
-const download = (text, name) => {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-  const link = document.createElement('a')
-
-  link.href = url
-  link.download = name
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 export default {
   name: 'SettingsPage',
   components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, SectionsSettings, UiProse },
@@ -384,6 +410,9 @@ export default {
       acknowledged: false,
       // The AuroraConfig.xml read last: the `key` of the appearance made of it (the draft, then the kept one once applied) and what the import made of its fields (`report`).
       aurora: null,
+      // One custom page to a file and back: the page chosen to export, and what the last page file read made (`fileName`, then `errors`, or the `id` and `name` of the page added and the entries `dropped`).
+      pageToExport: null,
+      pageImport: null,
     }
   },
   computed: {
@@ -642,6 +671,22 @@ export default {
       return planImport({ store: this.stored, entries: this.parsed.entries, source: this.parsed.bundle.source, target: this.target, categories: this.importCategories })
     },
 
+    // The section choices and custom pages the preview changes: the pages whose choices change, by title, and the custom pages added or replaced. Null when it changes neither.
+    sectionsPreview() {
+      const choices = this.plan ? this.plan.changes.find((change) => change.category === 'sections' && change.key === CHOICES_KEY) : null
+      const custom = this.plan ? this.plan.changes.find((change) => change.category === 'sections' && change.key === CUSTOM_KEY) : null
+
+      if (!choices && !custom) {
+        return null
+      }
+
+      return { pages: choices ? choicesChanged(choices.old, choices.value).map(pageTitleOf) : [], ...(custom ? customPagesChanged(custom.old, custom.value) : { added: [], replaced: [] }) }
+    },
+
+    customPageChoices() {
+      return this.$store.state.sections.custom.pages.map((one) => ({ value: one.id, text: one.name }))
+    },
+
     sourceText() {
       const source = this.parsed.bundle.source
 
@@ -895,7 +940,7 @@ export default {
       this.busy = true
 
       try {
-        return buildSchema({ declarations: await loadDeclarations(), appearance: { key: APPEARANCE_KEY, ids: [...listAppearances().map(({ id }) => id), NO_OVERRIDE], none: NO_OVERRIDE, baselines: BASELINE_POLICIES }, policy: { key: POLICY_KEY, values: POLICIES }, accents: { key: ACCENTS_KEY, values: ACCENT_MODES }, font: { key: FONT_KEY, read: readFont }, separators: SEPARATORS })
+        return buildSchema({ declarations: await loadDeclarations(), appearance: { key: APPEARANCE_KEY, ids: [...listAppearances().map(({ id }) => id), NO_OVERRIDE], none: NO_OVERRIDE, baselines: BASELINE_POLICIES }, policy: { key: POLICY_KEY, values: POLICIES }, accents: { key: ACCENTS_KEY, values: ACCENT_MODES }, font: { key: FONT_KEY, read: readFont }, separators: SEPARATORS, sections: { choices: { key: CHOICES_KEY, read: choicesRecordOf }, custom: { key: CUSTOM_KEY, read: customRecordOf, merge: mergeCustomPages } } })
       } catch (error) {
         console.error("Couldn't load the pages' declared preferences", error)
         this.activateSnackbar({ text: "Couldn't load the list of preferences that can be exported", color: 'error' })
@@ -951,13 +996,65 @@ export default {
       const result = text === null ? { errors: [{ field: 'file', message: `is larger than ${MAX_BYTES / 1024} KiB` }] } : parseBundle(text, schema)
 
       this.parsed = { fileName: file.name, ...result }
-      this.importCategories = ['views', 'mapGroups'].filter((id) => this.bundleCategories.some((category) => category.id === id))
+      this.importCategories = ['views', 'mapGroups', 'sections'].filter((id) => this.bundleCategories.some((category) => category.id === id))
     },
 
     cancelImport() {
       this.parsed = null
       this.importCategories = []
       this.confirmed = false
+    },
+
+    // A record of the sections category as a cell of the preview names it: how many pages it holds choices for, or how many custom pages.
+    recordText(key, record) {
+      if (record === undefined) {
+        return 'none'
+      }
+
+      const pages = key === CUSTOM_KEY ? customRecordIn(record).pages.length : Object.keys((choicesRecordOf(record) || { pages: {} }).pages).length
+
+      return key === CUSTOM_KEY ? `${this.count(pages)} custom ${pages === 1 ? 'page' : 'pages'}` : `choices on ${this.count(pages)} ${pages === 1 ? 'page' : 'pages'}`
+    },
+
+    exportCustomPage() {
+      const one = this.$store.getters['sections/customPage'](this.pageToExport)
+
+      if (one) {
+        download(JSON.stringify(customPageFile(one), null, 2), customPageFileName(one))
+      }
+    },
+
+    choosePageFile() {
+      this.$refs.pageFile.click()
+    },
+
+    // Reads a page file and adds its page as a new custom page, with a fresh id and a free name; a file that fails changes nothing.
+    async readPageFile(event) {
+      const [file] = event.target.files
+
+      event.target.value = ''
+
+      if (!file) {
+        return
+      }
+
+      const result = file.size > PAGE_MAX_BYTES ? { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] } : parseCustomPageFile(await file.text())
+
+      if (result.errors) {
+        this.pageImport = { fileName: file.name, errors: result.errors }
+
+        return
+      }
+
+      const page = importedCustomPage(this.$store.state.sections.custom, result.page)
+
+      await this.$store.dispatch('sections/putCustomPage', page)
+      this.pageImport = { fileName: file.name, id: page.id, name: page.name, dropped: result.dropped }
+      this.activateSnackbar({ text: `${page.name} is added to the custom pages`, color: result.dropped.length ? 'warning' : 'success' })
+    },
+
+    openImportedPage() {
+      this.$router.push({ path: '/custom', query: { page: this.pageImport.id } }, () => {}, () => {})
     },
 
     // The undo kept in its file, as `adoptBackup` offers it: an import made before campaigns were recorded is moved to the campaign that holds that game's settings now, or not offered, with the reason.
@@ -1132,5 +1229,13 @@ export default {
   max-height: 320px;
   overflow: auto;
   border: 1px solid var(--ae-border);
+}
+
+.transfer__page-actions {
+  align-items: center;
+}
+
+.transfer__page {
+  flex: 0 1 280px;
 }
 </style>

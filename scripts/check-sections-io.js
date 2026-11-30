@@ -1,0 +1,233 @@
+/*
+  Checks the export and import of section choices and custom pages: the `sections` category of the preferences bundle (src/renderer/utilities/preferences.js, with the records of src/renderer/utilities/sections.js) and the file of one custom page (utilities/sections.js `customPageFile`, `parseCustomPageFile`, `importedCustomPage`).
+
+  bun scripts/check-sections-io.js [--no-mutations] [--only=<check id prefixes, comma-separated>] [--fault=<fault name prefix>]
+
+  - bundle-round-trip: a bundle exported from settings holding section choices on two pages and two custom pages, read back and imported into empty settings, restores both records as they were.
+  - bundle-preview: imported over settings that hold other choices and custom pages, the preview names the pages whose choices change and the custom pages added and replaced, and the import keeps a stored custom page the file lacks.
+  - bundle-without-category: a bundle exported without the category, imported with every category selected, leaves both records as they were.
+  - page-round-trip: one custom page exported to its own file and imported three times gives three new pages with fresh ids, named "Name", "Name (2)" and "Name (3)", each with the page's category, layout and entries.
+  - page-unknown-key: an entry whose section no page of this version has is listed with its title and left out of the page.
+  - wrong-format: a page file of another format or version, or larger than 1 MiB, and a bundle of another format or version, or with a sections record of another version, are refused by the field at fault.
+  Expected values are hand-worked fixtures. Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
+*/
+const fs = require('fs')
+const path = require('path')
+const { assert, kindOf, isSubjectThrow, subjectModule } = require('./lib/fault-credit')
+const { loadModules } = require('./lib/page-loader')
+const { mutating } = require('./lib/no-mutations')
+const { plantedPatch } = require('./lib/mutant-source')
+
+const root = path.resolve(__dirname, '..')
+const FILES = {
+  sections: 'src/renderer/utilities/sections.js',
+  preferences: 'src/renderer/utilities/preferences.js',
+}
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
+const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
+const args = process.argv.slice(2)
+const option = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || '').split('=')[1] || null
+
+const modulesOf = async (texts) => {
+  const loaded = await loadModules(['utilities/sections', 'utilities/preferences'], { sources: { 'utilities/sections': texts.sections, 'utilities/preferences': texts.preferences } })
+
+  return { sections: subjectModule(loaded['utilities/sections']), preferences: subjectModule(loaded['utilities/preferences']) }
+}
+
+// The records as the settings hold them, written out by hand.
+const CHOICES = { version: 1, pages: { finances: { order: ['finances.sources', 'finances.cycles', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway'], hidden: ['finances.payouts'] }, logistics: { hidden: ['logistics.tankers'], startsFolded: ['logistics.fuel-balance'] } } }
+const ECONOMY = { id: 'page-a', name: 'Economy board', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/2', startsFolded: true, title: 'Income and spending by source' }, { key: 'logistics.tankers', width: 'full', startsFolded: false, title: 'Tankers and fuel service', pins: { system: '7' } }] }
+const FLEET = { id: 'page-b', name: 'Fleet watch', category: 'command', layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/3', startsFolded: false, title: 'Fuel balance per year' }] }
+const CUSTOM = { version: 1, pages: [ECONOMY, FLEET] }
+const SOURCE_STORE = { sectionChoices: CHOICES, customPages: CUSTOM, spyNPR: true }
+
+// Settings that already hold other choices and custom pages: Finances as the file has it, Mineral Breakdown with a hidden section, Fleet watch under its old name and a page the file lacks.
+const KEPT = { id: 'page-c', name: 'Kept', category: 'colonies', layout: 'flex', entries: [{ key: 'minerals.by-mineral', width: 'full', startsFolded: false, title: 'By mineral' }] }
+const TARGET_STORE = () => ({ sectionChoices: { version: 1, pages: { finances: CHOICES.pages.finances, minerals: { hidden: ['minerals.by-mineral'] } } }, customPages: { version: 1, pages: [{ ...FLEET, name: 'Fleet watch (old)' }, KEPT] }, spyNPR: false })
+
+const SOURCE = { gameId: 1, raceId: 2, campaignId: 'c-1', gameName: 'Campaign', raceName: 'Race' }
+const TARGET = { gameId: 1, raceId: 2, campaignId: 'c-1', gameName: 'Campaign', raceName: 'Race' }
+const NOW = new Date('2026-11-30T12:00:00.000Z')
+const ALL_CATEGORIES = ['appearance', 'display', 'views', 'mapGroups', 'sections']
+
+const schemaOf = ({ sections, preferences }) => preferences.buildSchema({ declarations: [], appearance: { key: 'appearance', ids: ['default'], none: 'none', baselines: {} }, policy: { key: 'themePolicy', values: ['light', 'dark'] }, font: { key: 'font', read: () => ({ ok: false }) }, separators: ['Tick', 'Comma'], sections: { choices: { key: 'sectionChoices', read: sections.choicesRecordOf }, custom: { key: 'customPages', read: sections.customRecordOf, merge: sections.mergeCustomPages } } })
+
+// Export from `from` with `categories`, through the text of a file, and import with `chosen` into `into`: the plan and the settings after it.
+const transfer = (modules, from, categories, into, chosen) => {
+  const { preferences } = modules
+  const schema = schemaOf(modules)
+  const { bundle } = preferences.buildExport(schema, from, SOURCE, categories, NOW)
+  const parsed = preferences.parseBundle(JSON.stringify(bundle, null, 2), schema)
+
+  assert.deepEqual(parsed.errors, undefined, 'the exported bundle reads back without errors')
+
+  const plan = preferences.planImport({ store: into, entries: parsed.entries, source: parsed.bundle.source, target: TARGET, categories: chosen })
+  const { store } = preferences.commitImport(into, plan, { target: TARGET, source: parsed.bundle.source, now: NOW })
+
+  return { bundle, parsed, plan, store }
+}
+
+const pageFileText = (sections, one) => JSON.stringify(sections.customPageFile(one, NOW), null, 2)
+
+const fieldsOf = (result) => (result.errors || []).map(({ field }) => field)
+
+const CHECKS = [
+  {
+    id: 'bundle-round-trip',
+    name: 'bundle-round-trip: the section choices and custom pages exported and imported into empty settings come back whole',
+    run: (modules) => {
+      const { bundle, store } = transfer(modules, SOURCE_STORE, ALL_CATEGORIES, {}, ['sections'])
+
+      assert.deepEqual(Object.keys(bundle.categories.sections.app).sort(), ['customPages', 'sectionChoices'], 'the keys of the sections category')
+      assert.deepEqual(store.sectionChoices, CHOICES, 'the section choices after the import')
+      assert.deepEqual(store.customPages, CUSTOM, 'the custom pages after the import')
+      assert.equal(store.spyNPR, undefined, 'a category not selected is not imported')
+    },
+  },
+  {
+    id: 'bundle-preview',
+    name: 'bundle-preview: the preview names the pages whose choices change and the custom pages added and replaced, and a stored page the file lacks stays',
+    run: (modules) => {
+      const { sections } = modules
+      const into = TARGET_STORE()
+      const { plan, store } = transfer(modules, SOURCE_STORE, ['sections'], into, ['sections'])
+      const choices = plan.changes.find((change) => change.key === 'sectionChoices')
+      const custom = plan.changes.find((change) => change.key === 'customPages')
+
+      assert.deepEqual(plan.changes.map((change) => change.key).sort(), ['customPages', 'sectionChoices'], 'the keys the preview changes')
+      assert.deepEqual([...sections.choicesChanged(choices.old, choices.value)].sort(), ['logistics', 'minerals'], 'the pages whose choices change')
+      assert.deepEqual(sections.customPagesChanged(custom.old, custom.value), { added: [{ id: 'page-a', name: 'Economy board' }], replaced: [{ id: 'page-b', name: 'Fleet watch' }] }, 'the custom pages added and replaced')
+      assert.deepEqual(store.sectionChoices, CHOICES, 'the section choices are the file\'s')
+      assert.deepEqual(store.customPages, { version: 1, pages: [FLEET, KEPT, ECONOMY] }, 'the custom pages after the import')
+    },
+  },
+  {
+    id: 'bundle-without-category',
+    name: 'bundle-without-category: a bundle without the sections category leaves both records untouched',
+    run: (modules) => {
+      const into = TARGET_STORE()
+      const { parsed, plan, store } = transfer(modules, SOURCE_STORE, ['display'], into, ALL_CATEGORIES)
+
+      assert.deepEqual([...new Set(parsed.entries.map((entry) => entry.category))], ['display'], 'the categories the file holds')
+      assert.deepEqual(plan.changes.map((change) => change.key), ['spyNPR'], 'the keys the preview changes')
+      assert.deepEqual(store.sectionChoices, TARGET_STORE().sectionChoices, 'the section choices')
+      assert.deepEqual(store.customPages, TARGET_STORE().customPages, 'the custom pages')
+    },
+  },
+  {
+    id: 'page-round-trip',
+    name: 'page-round-trip: one page exported and imported three times gives three new pages, the later two with a number',
+    run: ({ sections }) => {
+      const text = pageFileText(sections, ECONOMY)
+      let record = { version: 1, pages: [] }
+
+      for (let time = 0; time < 3; time++) {
+        const parsed = sections.parseCustomPageFile(text)
+
+        assert.deepEqual(parsed.dropped, [], 'nothing is left out')
+        record = sections.withCustomPage(record, sections.importedCustomPage(record, parsed.page, NOW.getTime()))
+      }
+
+      assert.deepEqual(record.pages.map((one) => one.name), ['Economy board', 'Economy board (2)', 'Economy board (3)'], 'the names of the imported pages')
+      assert.equal(new Set(record.pages.map((one) => one.id)).size, 3, 'each imported page has an id of its own')
+      assert.equal(record.pages.some((one) => one.id === ECONOMY.id), false, 'no imported page takes the id it was exported with')
+      record.pages.forEach((one) => assert.deepEqual({ category: one.category, layout: one.layout, entries: one.entries }, { category: ECONOMY.category, layout: ECONOMY.layout, entries: ECONOMY.entries }, `the page ${one.name}`))
+    },
+  },
+  {
+    id: 'page-unknown-key',
+    name: 'page-unknown-key: an entry whose section this version lacks is listed and left out',
+    run: ({ sections }) => {
+      const one = { ...FLEET, entries: [...FLEET.entries, { key: 'finances.retired-panel', width: 'full', startsFolded: false, title: 'Retired panel' }] }
+      const parsed = sections.parseCustomPageFile(pageFileText(sections, one))
+
+      assert.deepEqual(parsed.dropped, [{ key: 'finances.retired-panel', title: 'Retired panel' }], 'the entries left out')
+      assert.deepEqual(parsed.page.entries.map((entry) => entry.key), ['logistics.fuel-balance'], 'the entries kept')
+    },
+  },
+  {
+    id: 'wrong-format',
+    name: 'wrong-format: a page file or bundle of another format or version, or too large, is refused by the field at fault',
+    run: (modules) => {
+      const { sections, preferences } = modules
+      const file = sections.customPageFile(FLEET, NOW)
+      const schema = schemaOf(modules)
+      const { bundle } = preferences.buildExport(schema, SOURCE_STORE, SOURCE, ['sections'], NOW)
+
+      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, format: 'aurora-electrons-preferences' }))), ['format'], 'a page file of another format')
+      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, version: 2 }))), ['version'], 'a page file of a later version')
+      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, version: '1' }))), ['version'], 'a page file whose version is text')
+      assert.deepEqual(fieldsOf(sections.parseCustomPageFile(JSON.stringify({ ...file, page: { ...file.page, padding: 'x'.repeat(1024 * 1024) } }))), ['file'], 'a page file larger than 1 MiB')
+      assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify(file), schema)), ['format'], 'a page file read as a bundle')
+      assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify({ ...bundle, version: 2 }), schema)), ['version'], 'a bundle of a later version')
+      assert.deepEqual(fieldsOf(preferences.parseBundle(JSON.stringify({ ...bundle, categories: { sections: { app: { ...bundle.categories.sections.app, customPages: { ...CUSTOM, version: 2 } } } } }), schema)), ['categories.sections.app.customPages'], 'a bundle with custom pages of a later version')
+    },
+  },
+]
+
+const MUTANTS = [
+  { name: 'the section choices travel as a remembered view', target: 'preferences', from: "add('sections', 'app', sections.choices.key,", to: "add('views', 'app', sections.choices.key,", fails: ['bundle-round-trip'] },
+  { name: 'an import replaces the custom pages whole', target: 'preferences', from: '.merge = sections.custom.merge', to: '.merge = null', fails: ['bundle-preview'] },
+  { name: 'the preview lists every page the file has choices for', target: 'sections', from: 'export const choicesChanged = (before, after) => Object.keys(SECTION_PAGES).filter((name) => JSON.stringify(choicesIn(before, name)) !== JSON.stringify(choicesIn(after, name)))', to: 'export const choicesChanged = (before, after) => Object.keys(SECTION_PAGES).filter((name) => Boolean(after.pages[name]))', fails: ['bundle-preview'] },
+  { name: 'the export ignores the chosen categories', target: 'preferences', from: 'CATEGORIES.filter(({ id }) => categories.includes(id)).forEach(({ id }) => {', to: 'CATEGORIES.forEach(({ id }) => {', fails: ['bundle-without-category'] },
+  { name: 'an imported page keeps a name in use', target: 'sections', from: 'if (!taken.has(name.toLowerCase())) return name', to: 'if (taken) return name', fails: ['page-round-trip'] },
+  { name: 'an imported page keeps one id', target: 'sections', from: 'id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name)', to: "id: 'page-imported', name: freeCustomPageName(record, page.name)", fails: ['page-round-trip'] },
+  { name: 'an unknown key is kept', target: 'sections', from: 'entries: whole.entries.filter((entry) => sectionOf(entry.key)) }, dropped', to: 'entries: whole.entries }, dropped', fails: ['page-unknown-key'] },
+  { name: 'a page file of any version is read', target: 'sections', from: 'if (file.version !== PAGE_VERSION) return', to: 'if (file.version > PAGE_VERSION) return', fails: ['wrong-format'] },
+]
+
+const run = async (texts, ids) => {
+  const modules = await modulesOf(texts)
+  const failed = []
+
+  for (const one of CHECKS.filter((check) => ids.includes(check.id))) {
+    try {
+      await one.run(modules)
+    } catch (error) {
+      failed.push({ id: one.id, name: one.name, message: error.message, value: kindOf(error) === 'assertion' && !isSubjectThrow(error) })
+    }
+  }
+
+  return failed
+}
+
+const main = async () => {
+  const only = option('only')
+  const faultOnly = option('fault')
+  const ids = CHECKS.map((one) => one.id).filter((id) => !only || only.split(',').some((prefix) => id.startsWith(prefix)))
+  let passed = 0
+  let total = 0
+
+  if (!faultOnly) {
+    const failed = await run(ORIGINALS, ids)
+
+    total += ids.length
+    passed += ids.length - failed.length
+    failed.forEach(({ name, message }) => console.log(`FAIL ${name}\n     ${message.split('\n').join('\n     ')}`))
+    ids.filter((id) => !failed.some((one) => one.id === id)).forEach((id) => console.log(`ok   ${CHECKS.find((one) => one.id === id).name}`))
+  }
+
+  if (mutating() || faultOnly) {
+    for (const mutant of MUTANTS.filter((one) => !faultOnly || one.name.startsWith(faultOnly))) {
+      total++
+
+      const texts = { ...ORIGINALS, [mutant.target]: plantedPatch(path.join(root, FILES[mutant.target]), ORIGINALS[mutant.target], mutant.from, mutant.to) }
+      const failed = await run(texts, mutant.fails)
+
+      if (failed.length && failed.every((one) => one.value)) {
+        passed++
+        console.log(`ok   fault: ${mutant.name} (caught by ${failed.map((one) => one.id).join(', ')})`)
+      } else {
+        console.log(`FAIL fault: ${mutant.name}${failed.length ? ` (failed without a wrong value: ${failed.map((one) => one.message.split('\n')[0]).join('; ')})` : ' (not caught)'}`)
+      }
+    }
+  }
+
+  console.log(`${passed} of ${total} checks passed`)
+  process.exitCode = passed === total ? 0 : 1
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

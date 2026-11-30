@@ -20,6 +20,7 @@
               <v-text-field :value="customPage.name" label="Name" dense outlined hide-details data-custom-name @change="rename" />
               <v-select :value="customPage.category" :items="categories" label="Category" dense outlined hide-details data-custom-category @change="(category) => change({ category })" />
               <v-select :value="customPage.layout" :items="LAYOUTS" label="Layout" dense outlined hide-details data-custom-layout @change="(layout) => change({ layout })" />
+              <v-btn small text data-custom-export @click="exportPage"><v-icon small left>mdi-file-export-outline</v-icon>Export the page</v-btn>
               <v-btn small text color="error" data-custom-delete @click="confirmDelete = true">Delete the page</v-btn>
             </div>
             <ol v-guide-anchor="'custom.editor.sections'" class="custom-editor__list" aria-label="Sections of the custom page">
@@ -70,7 +71,8 @@ import { SectionOutlet, rootClassOf } from '../components/page/section-outlet'
 import guideTopics from '../mixins/guide-topics'
 import { CUSTOM_TOPICS } from '../utilities/guide/custom'
 import { SECTIONS } from '../utilities/navigation'
-import { CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, cellsOf, customEntry, hostableSections, mountsOf, pageTitleOf, routeOfPage } from '../utilities/sections'
+import { CUSTOM_LAYOUT_CHOICES, CUSTOM_WIDTH_CHOICES, cellsOf, customEntry, customPageFile, customPageFileName, hostableSections, mountsOf, pageTitleOf, routeOfPage } from '../utilities/sections'
+import { downloadText } from '../utilities/download'
 
 // The page files, loaded as the router loads them (app/router.js): each source page once, on its first mount.
 const PAGE_FILES = import.meta.glob('./*.vue')
@@ -241,6 +243,10 @@ export default {
         this.adding = null
       })
     },
+    // Saves the page to a file of its own (utilities/sections.js `customPageFile`), which Settings imports as a new page.
+    exportPage () {
+      downloadText(JSON.stringify(customPageFile(this.customPage), null, 2), customPageFileName(this.customPage))
+    },
     deletePage () {
       this.confirmDelete = false
       this.$store.dispatch('sections/removeCustomPage', this.pageId)
@@ -288,7 +294,7 @@ export default {
 
 .custom-editor__page {
   display: grid;
-  grid-template-columns: minmax(160px, 2fr) minmax(140px, 1fr) minmax(120px, 1fr) auto;
+  grid-template-columns: minmax(160px, 2fr) minmax(140px, 1fr) minmax(120px, 1fr) auto auto;
   align-items: center;
   gap: 12px;
 }

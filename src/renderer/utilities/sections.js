@@ -6,6 +6,7 @@
 //
 // Custom pages (pages/custom.vue) are a second app-wide value, `customPages`: `{ version: 1, pages: [{ id, name, category, layout, entries: [{ key, width, startsFolded, title, pins }] }] }`, read and written whole as well. A custom page draws the chosen sections of other pages in its own grid, each at `width` (full, 1/2, 1/3 or 2/3), in rows (`flex`) or balanced columns (`masonry`); `title` is the section's title when it was chosen, shown for a key that no longer exists, and `pins` the focus of its source page it was chosen under (the page's link query), if any.
 
+import { fileSlug } from './file-slug'
 import { PAGES, SECTIONS } from './navigation'
 
 export const STORE_KEY = 'sectionChoices'
@@ -493,3 +494,111 @@ export const cellsOf = (one) => ((one && one.entries) || []).map((entry) => (isH
 
 // The routes of the pages a custom page draws from, in order.
 export const customRoutes = (one) => [...new Set(mountsOf(one).map((mount) => mount.route))]
+
+// Section choices and custom pages in the preferences bundle (utilities/preferences.js, category `sections`): each record travels whole, as the settings hold it.
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// A record of section choices as a bundle carries it, made as `withChoices` stores it: a page or key the registry lacks is dropped, a page with nothing chosen has no entry. Null for a value that is not a record of this version.
+export const choicesRecordOf = (value) => {
+  if (!isObject(value) || value.version !== VERSION || !isObject(value.pages)) return null
+
+  return Object.keys(value.pages).filter((name) => Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)).reduce((record, name) => withChoices(record, name, isObject(value.pages[name]) ? value.pages[name] : {}), { version: VERSION, pages: {} })
+}
+
+// A custom pages record as a bundle carries it, made whole by `customRecordIn`. Null for a value that is not a record of this version, or that holds a page `customRecordIn` would drop (no id or name, an id twice).
+export const customRecordOf = (value) => {
+  if (!isObject(value) || value.version !== VERSION || !Array.isArray(value.pages)) return null
+
+  const record = customRecordIn(value)
+
+  return record.pages.length === value.pages.length ? record : null
+}
+
+// The custom pages after an import of a bundle's record over the stored one: each page of the bundle is added, or put in place of the stored page of its id; a stored page the bundle lacks stays.
+export const mergeCustomPages = (stored, imported) => imported.pages.reduce((record, one) => withCustomPage(record, one), customRecordIn(stored))
+
+// The registry pages whose choices differ between two records of section choices, in registry order.
+export const choicesChanged = (before, after) => Object.keys(SECTION_PAGES).filter((name) => JSON.stringify(choicesIn(before, name)) !== JSON.stringify(choicesIn(after, name)))
+
+// The custom pages of `after` that `before` lacks (`added`) or holds otherwise (`replaced`), as `{ id, name }`; pages held alike are in neither.
+export const customPagesChanged = (before, after) => {
+  const old = customRecordIn(before)
+  const added = []
+  const replaced = []
+
+  customRecordIn(after).pages.forEach((one) => {
+    const kept = customPageOf(old, one.id)
+
+    if (!kept) added.push({ id: one.id, name: one.name })
+    else if (JSON.stringify(kept) !== JSON.stringify(one)) replaced.push({ id: one.id, name: one.name })
+  })
+
+  return { added, replaced }
+}
+
+// One custom page in a file of its own: `{ format, version, exportedAt, page: { name, category, layout, entries } }`. The page's id stays behind: an import always adds a new page.
+
+export const PAGE_FORMAT = 'aurora-electrons-custom-page'
+export const PAGE_VERSION = 1
+// The largest file an import reads. A page of every hostable section is a few tens of kilobytes.
+export const PAGE_MAX_BYTES = 1024 * 1024
+
+const PAGE_FILE_KEYS = ['format', 'version', 'exportedAt', 'page']
+
+export const customPageFile = (one, now = new Date()) => ({ format: PAGE_FORMAT, version: PAGE_VERSION, exportedAt: now.toISOString(), page: { name: one.name, category: one.category, layout: one.layout, entries: one.entries } })
+
+// A file name for a page's export: its name made a file name by `fileSlug` ('page' when nothing of it is left), then the date.
+export const customPageFileName = (one, now = new Date()) => `aurora-electrons-custom-page-${fileSlug(one.name) || 'page'}-${now.toISOString().slice(0, 10)}.json`
+
+// Checks a page file's text, changing nothing. `{ errors }` lists each fault by field name (`{ field, message }`), and an empty list means `{ page, dropped }`: the page as `customRecordIn` makes it whole, without an id, and the entries left out of it because no page of this version has their section, as `{ key, title }`.
+export const parseCustomPageFile = (text) => {
+  if (typeof text !== 'string' || !text.trim()) return { errors: [{ field: 'file', message: 'is empty' }] }
+  if (text.length > PAGE_MAX_BYTES) return { errors: [{ field: 'file', message: `is larger than ${PAGE_MAX_BYTES / 1024} KiB` }] }
+
+  let file
+
+  try {
+    file = JSON.parse(text)
+  } catch (error) {
+    return { errors: [{ field: 'file', message: 'is not JSON' }] }
+  }
+
+  if (!isObject(file)) return { errors: [{ field: 'file', message: 'does not hold an object' }] }
+  if (file.format !== PAGE_FORMAT) return { errors: [{ field: 'format', message: `must be "${PAGE_FORMAT}"` }] }
+  if (file.version !== PAGE_VERSION) return { errors: [{ field: 'version', message: typeof file.version === 'number' && file.version > PAGE_VERSION ? `${file.version} is newer than this version reads (${PAGE_VERSION})` : `must be ${PAGE_VERSION}` }] }
+
+  const errors = Object.keys(file).filter((key) => !PAGE_FILE_KEYS.includes(key)).map((key) => ({ field: key, message: 'is not a field of a page file' }))
+  const { page } = file
+
+  if (!isObject(page)) {
+    errors.push({ field: 'page', message: 'must be an object' })
+  } else {
+    if (typeof page.name !== 'string' || !page.name.trim()) errors.push({ field: 'page.name', message: 'must be text' })
+    if (!Array.isArray(page.entries)) errors.push({ field: 'page.entries', message: 'must be a list' })
+  }
+
+  if (errors.length) return { errors }
+
+  const whole = pageIn({ ...page, id: 'imported' })
+  const dropped = whole.entries.filter((entry) => !sectionOf(entry.key)).map((entry) => ({ key: entry.key, title: entry.title }))
+
+  return { page: { name: whole.name, category: whole.category, layout: whole.layout, entries: whole.entries.filter((entry) => sectionOf(entry.key)) }, dropped }
+}
+
+// A name no page of the record holds, compared without regard to case: the name itself, else the name with the first free number from 2 in brackets ("Name (2)"); a number the name already ends in is replaced.
+export const freeCustomPageName = (record, name) => {
+  const taken = new Set(record.pages.map((one) => one.name.toLowerCase()))
+
+  if (!taken.has(name.toLowerCase())) return name
+
+  const base = name.replace(/ \(\d+\)$/, '')
+  let number = 2
+
+  while (taken.has(`${base} (${number})`.toLowerCase())) number += 1
+
+  return `${base} (${number})`
+}
+
+// A parsed page as a new page of the record: a fresh id, and a free name.
+export const importedCustomPage = (record, page, now = Date.now()) => ({ ...page, id: newCustomPageId(record, now), name: freeCustomPageName(record, page.name) })

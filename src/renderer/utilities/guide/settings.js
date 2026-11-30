@@ -62,6 +62,11 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         body: '[[ui:Empire History]], [[ui:Warnings]] mutes and exclusions, last-visit markers, local scenarios and save paths are never exported or imported.',
         detail: 'Each import keeps one undo snapshot in a separate file beside settings; running another import replaces the previous undo.',
       },
+      {
+        title: 'Sections and custom pages',
+        body: '[[ui:Sections and custom pages]] carries every page\'s section choices and the custom pages. The preview names the pages whose choices change and the custom pages added or replaced.',
+        detail: 'An import replaces the section choices with the file\'s; a custom page of the file is added, or replaces the page it was exported from, and every other custom page stays. A file without the category leaves both untouched. Under [[ui:One custom page]], [[ui:Export page]] saves a single custom page to a file, and [[ui:Import page]] adds a file\'s page as a new one: a name already in use gets a number, such as "Name (2)", and a section this version lacks is listed and left out.',
+      },
     ],
   },
   {
