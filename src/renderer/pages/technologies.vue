@@ -28,12 +28,9 @@
         <v-alert v-else-if="!startPointsKnown" type="warning" outlined dense class="mt-3">
           The starting tech points left are not stored, so whether any can be spent is unknown.<provenance-mark :result="startPointsResult" />
         </v-alert>
-        <v-alert v-if="noResearch.value === true" type="info" outlined dense class="mt-3" data-no-research>
-          {{ noResearchWords }}
-        </v-alert>
-        <v-alert v-else-if="noResearch.value === null" type="warning" outlined dense class="mt-3" data-no-research-unknown>
-          The save does not say whether the race may start research projects, so its idle labs are reported as for any race.
-        </v-alert>
+        <rule-notice v-if="noResearch.value === true" :text="noResearchWords" class="mt-3" data-no-research />
+        <rule-notice v-else-if="noResearch.value === null" unknown text="The save does not say whether the race may start research projects, so its idle labs are reported as for any race." class="mt-3" data-no-research-unknown />
+        <rule-notice v-if="noShield === true" text="Shield technology is off in this game: the game lists no Shield Type, Shield Regeneration Rate or Maximum Shield Generator Size tech for research, so those techs and the ones that need them are out of reach and left out of the available and reachable counts." class="mt-3" data-no-shield />
 
         <stat-tiles :tiles="tiles" class="mt-2" />
 
@@ -54,6 +51,7 @@ import { sectionStyle } from '../components/navigation/section-style'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import FieldsView from '../components/research/FieldsView.vue'
 import LinesView from '../components/research/LinesView.vue'
@@ -68,6 +66,7 @@ import { activeAppearance } from '../utilities/appearance'
 import { gameTime, toBoolean } from '../utilities/aurora'
 import { SERVING_COMMANDER } from '../utilities/commanders'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { NO_SHIELD_TECHNOLOGY, loadGameOption } from '../utilities/game-options'
 import { TECHNOLOGY_TOPICS } from '../utilities/guide/technologies'
 import { tracked } from '../utilities/load-tracking'
 import { isKnownNumber, UNKNOWN_TEXT } from '../utilities/math'
@@ -88,6 +87,7 @@ const INPUT_LABELS = {
   game: 'the game clock',
   race: 'the race',
   noResearch: 'the race\'s No Research Projects setting',
+  noShield: 'the game\'s No Shield Technology option',
 }
 const SECONDS_PER_YEAR = 31536000
 
@@ -101,7 +101,7 @@ const STORED_VIEWS = ['fields', 'lines']
 
 export default {
   name: 'TechnologiesPage',
-  components: { FieldsView, LinesView, LoadState, PathView, ProvenanceMark, SectionGuide, StatTiles },
+  components: { FieldsView, LinesView, LoadState, PathView, ProvenanceMark, RuleNotice, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,
@@ -161,6 +161,7 @@ export default {
         projects: this.projects,
         queued: this.queue.map((row) => row.TechID),
         paused: this.paused,
+        noShieldTechnology: this.noShield === true,
       })
       const info = evaluateResearch(graph, state)
       const groups = groupTechs(graph, info, visible)
@@ -290,13 +291,13 @@ export default {
       const idleText = idle && !exempt ? `, ${this.count(idle)} idle` : ''
       const overText = labs.over ? `, ${this.count(labs.over)} assigned beyond those built` : ''
       const landing = next.project && isAvailable(next.result) ? `about ${this.landing(next.project.years)}, in ${durationLabel(next.project.years, this.separator)}` : ''
-      const nothing = next.unknown ? `${this.count(next.unknown)} ${plural(next.unknown, 'project has', 'projects have')} no landing time${next.causes.length ? `, missing ${next.causes.join(', ')}` : ''}` : schedule.length ? 'Every project is paused or has no scientist or rate' : 'No research project is under way'
+      const nothing = next.unknown ? `${this.count(next.unknown)} ${plural(next.unknown, 'project has', 'projects have')} no landing time${next.causes.length ? `, missing ${next.causes.join(', ')}` : ''}` : schedule.length ? 'Every project is paused or has no scientist or rate' : exempt ? 'Research is off for the race: it starts no research projects' : 'No research project is under way'
 
       return [
         tile({ label: 'Researched', value: `${this.count(done.done.value)} of ${this.count(done.reachable.value)}`, note: `${share}${isAvailable(done.share) ? ' of what the race can research' : ': nothing is reachable to measure against'}${counts[BLOCKED] ? `, ${this.count(counts[BLOCKED])} more out of reach` : ''}`, icon: 'mdi-check-circle', iconColor: 'primary' }, done.done),
         tile({ label: 'Research output', value: isAvailable(output.result) ? `${this.count(output.result.value)} RP a year` : '—', note: `${this.count(output.projects)} ${plural(output.projects, 'project', 'projects')}${unrated}, ${busy} of ${built} labs busy${idleText}${overText}`, icon: idle && !exempt ? 'mdi-alert' : null, iconColor: 'warning' }, output.result),
         next.project ? tile({ label: 'Next to land', value: next.project.Name, note: isAvailable(next.result) ? `${landing}${next.unknown ? `; ${this.count(next.unknown)} ${plural(next.unknown, 'project', 'projects')} with no landing time could land first` : ''}` : `Landing date unavailable: ${next.result.inputs.missing.join(', ')}` }, next.result) : tile({ label: 'Next to land', value: next.unknown ? '—' : 'Nothing running', note: nothing }, next.result),
-        tile({ label: 'Available now', value: `${this.count(available.value)} ${plural(counts[AVAILABLE], 'technology', 'technologies')}`, note: `${this.count(freeScientistsResult(this.scientists).value)} free ${plural(scientists.total, 'scientist', 'scientists')} to run them` }, available),
+        exempt ? tile({ label: 'Available now', value: 'Research off', hook: 'research-off', note: `${this.count(available.value)} ${plural(counts[AVAILABLE], 'technology has', 'technologies have')} every prerequisite, but the race starts no research projects` }, available) : tile({ label: 'Available now', value: `${this.count(available.value)} ${plural(counts[AVAILABLE], 'technology', 'technologies')}`, hook: 'available', note: `${this.count(freeScientistsResult(this.scientists).value)} free ${plural(scientists.total, 'scientist', 'scientists')} to run them` }, available),
       ]
     },
   },
@@ -543,6 +544,18 @@ export default {
         return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_RESEARCH_UNREAD,
+    },
+
+    // Whether shield technology is off in this game (`FCT_Game.NoShieldTechnology`): the game leaves the three shield tech types out of the research list, so the page counts them as out of reach.
+    noShield: {
+      get: tracked('noShield', async function () {
+        if (!this.database || !this.GameID) {
+          return null
+        }
+
+        return await loadGameOption(this.database, { GameID: this.GameID }, NO_SHIELD_TECHNOLOGY)
+      }),
+      default: null,
     },
   },
 }

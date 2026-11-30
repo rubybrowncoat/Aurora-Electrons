@@ -2,8 +2,8 @@
 
 import { NO_RESEARCH, loadGameOption } from './game-options'
 
-// What the pages say of a race that starts no research projects: the game hides the project buttons of such a race and leaves its idle research facilities out of its events, and the race develops components, missiles and ground unit classes with Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.
-export const NO_RESEARCH_WORDS = 'The race starts no research projects, so labs and projects are not warned about for it. It develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.'
+// What the pages say of a race that starts no research projects: the game hides and refuses the project buttons of such a race and labs added to a project by hand, leaves its idle research facilities out of its events, and the race develops components, missiles and ground unit classes with Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.
+export const NO_RESEARCH_WORDS = 'Research is off for the race by its No Research Projects setting: the game starts no research project for it and adds no lab to one by hand, so its idle labs are not warned about. It develops components, missiles and ground unit classes by Engineering, Ordnance and Ground Unit Projects on the Industry tab of Production, each for twice the development cost.'
 
 export const NO_RESEARCH_UNREAD = Object.freeze({ read: false, value: null })
 

@@ -262,6 +262,7 @@ import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmen
 import { describeResultRuns, describeRuleRuns, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES } from '../utilities/refits'
 import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
+import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 import { SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES } from '../utilities/shipyard-growth'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, loadTerraformSources, terraformBreakdown } from '../utilities/terraform-capacity'
 import { NO_PROCUREMENT_SOURCES, loadProcurementSources } from '../utilities/procurement-data'
@@ -282,6 +283,7 @@ const INPUT_LABELS = {
   procurementSources: 'the shipyard tasks, the queued component projects and the colonies',
   shippingLines: 'the classes and engines of shipping lines',
   developments: 'the items of the Engineering, Ordnance and Ground Unit Projects',
+  noResearch: 'the race\'s No Research Projects setting',
 }
 
 const SECONDS_PER_DAY = 86400
@@ -484,7 +486,7 @@ export default {
           finish,
           rateText: this.rateText(rate, this.count, 'RP/yr'),
           rateNote: labs,
-          status: jobStatus({ paused, rate, stalled: { label: 'No labs', note: 'No research facilities are assigned' } }),
+          status: jobStatus({ paused, rate, stalled: this.noResearch.value === true ? { label: 'Research off', note: 'The race starts no research projects, so the game adds no lab to a project by hand; only labs it assigns itself move the project', ruled: true } : { label: 'No labs', note: 'No research facilities are assigned' } }),
         })]
 
         queues.filter((queue) => queue.CurrentProjectID === project.ID).sort((a, b) => a.ResearchOrder - b.ResearchOrder).forEach((queue, index) => {
@@ -863,8 +865,15 @@ export default {
           note: note('construction', construction, 'Every colony is building', 'No construction capacity'),
           titleProse: describeResultRuns(construction.free.result),
         },
-        {
+        this.noResearch.value === true ? {
+          label: 'Research labs',
+          hook: 'research-off',
+          value: 'Research off',
+          note: isAvailable(research.total.result) ? `${this.count(research.total.result.value)} held; the race starts no research projects, so free labs are not idle by fault` : 'The race starts no research projects',
+          titleProse: describeResultRuns(research.total.result),
+        } : {
           label: 'Research labs idle',
+          hook: 'research-idle',
           value: isAvailable(research.free.result) && isAvailable(research.total.result) ? `${this.count(research.free.result.value)} of ${this.count(research.total.result.value)}` : UNKNOWN_TEXT,
           note: note('research', research, 'All researching', 'No research facilities'),
           titleProse: describeResultRuns(research.free.result),
@@ -1322,6 +1331,17 @@ export default {
         return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_DEVELOPMENT_ITEMS,
+    },
+    // Whether the race starts no research projects (`FCT_Race.NoResearchProjects`): its labs left free and its projects without labs are the game's rule for such a race, not idle capacity.
+    noResearch: {
+      get: tracked('noResearch', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return NO_RESEARCH_UNREAD
+        }
+
+        return await loadNoResearchProjects(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: NO_RESEARCH_UNREAD,
     },
   },
 }
