@@ -698,6 +698,8 @@ export default {
   ],
   data() {
     return {
+      // A link followed before the campaign settled, still to be applied over the race's restored settings.
+      linkPending: false,
       // Systems the map or a click on this page's map picked, or bodies the Colonization Planner sent.
       selectedSystemIds: [],
       selectedBodies: [],
@@ -876,6 +878,10 @@ export default {
     },
 
     linkQuery() {
+      if (this.linkPending) {
+        return null
+      }
+
       const { selectedBodies, selectedSystemIds } = this
 
       return linkTo.minerals({ mineral: this.focusId || null, systems: selectedBodies.length ? null : selectedSystemIds, bodies: selectedBodies }).query
@@ -1558,6 +1564,13 @@ export default {
         this.clearSelection()
       }
     },
+
+    // A link followed before the campaign settled holds the route as it is; the race's settings are restored when the campaign settles, and the link is applied over them.
+    persistedViewPrefix(prefix, previous) {
+      if (prefix && !previous && this.linkPending) {
+        this.applyLink(this.$route.query)
+      }
+    },
   },
   methods: {
     cmcCandidateProse(mineral) {
@@ -1572,6 +1585,7 @@ export default {
       const mineral = queryId(query.mineral)
       const bodies = queryBodies(query.bodies)
 
+      this.linkPending = !this.$store.getters.racePrefix && Object.keys(query).length > 0
       this.setUnsaved('focusId', MINERALS.some((item) => item.id === mineral) ? mineral : 0)
       this.selectedBodies = bodies
       this.selectedSystemIds = bodies.length ? [] : queryIds(query.systems)

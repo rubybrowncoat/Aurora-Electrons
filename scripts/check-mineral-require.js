@@ -46,7 +46,7 @@ const PERSISTED_VIEW = `
   export const tableView = (key, defaults) => ({ key, default: defaults })
   export default (fields) => ({ declaredFields: fields, data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])), methods: { setUnsaved(name, value) { this[name] = value } } })
 `
-const STORE = { getters: { config: { get: () => 'Tick' }, 'capabilities/result': {}, 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => ({ groups: { navalRank: true } }) }, state: {} }
+const STORE = { getters: { config: { get: () => 'Tick' }, racePrefix: 'campaign.plant.race.1', 'capabilities/result': {}, 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => ({ groups: { navalRank: true } }) }, state: {} }
 
 const DURANIUM = 1
 const GALLICITE = 11

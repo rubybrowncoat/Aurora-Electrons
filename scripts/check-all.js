@@ -31,6 +31,7 @@ const BROWSER_SCRIPTS = new Set([
   'check-jump-infrastructure.js',
   'check-log-diagnostics.js',
   'check-maintenance-pools.js',
+  'check-minerals-link.js',
   'check-mission-briefs.js',
   'check-recovery-ledger.js',
   'check-refuel-legs.js',
