@@ -45,6 +45,11 @@ const guardQueries = (sequelize) => {
     configurable: true,
     writable: true,
     value: (options) => {
+      // Sequelize retries a read that met a lock (SQLITE_BUSY) and asks for a connection again at each attempt, so a read that was waiting on a lock when the database was retired would otherwise reach the manager after it closed. A connection asked for after the retiring is refused as retired.
+      if (retired) {
+        return Promise.reject(new DatabaseRetired())
+      }
+
       const before = new Set(Object.values(connectionManager.connections))
       const attempt = getConnection(options)
       const created = Object.entries(connectionManager.connections).find(([, handle]) => !before.has(handle))

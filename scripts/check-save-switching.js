@@ -5,7 +5,7 @@
 
   A copy that is refused as a save of another Aurora line (the schema answered with the seven columns Aurora 3.0 added left out) is held by the recorder: its pass ends as held, no campaign is settled and nothing is recorded (one case, and a mutation that leaves the hold out).
 
-  The 57 head cases run in six parts. With 77 mutation descriptors, a full run has 83 isolated variants and 134 checks; --no-mutations has six variants and 57 checks. Existing mutation indexes stay in place when a descriptor is appended.
+  The 58 head cases run in six parts. With 78 mutation descriptors, a full run has 84 isolated variants and 136 checks; --no-mutations has six variants and 58 checks. Existing mutation indexes stay in place when a descriptor is appended.
 
   Each mutation breaks one rule in the text of one source; the named cases must fail, or the case that is meant to guard the rule does not. The suite is cut into parts, and at most four parts or mutations run side by side, each in a process of its own with its own fixtures. CHECK_JOBS budgets scripts, not this suite's isolated variants. Run: bun scripts/check-save-switching.js [--no-mutations] [--only=<start of a case name>] [--mutant=<start of a mutation name>]. Needs the fixture of scripts/lib/fixtures.js.
 */
@@ -1126,6 +1126,28 @@ const defineSuite = (m, fixtures, base) => {
       assert.equal(recoveryOf(w).attempt, 0)
       assert.equal(w.store.state.GameID, GAME)
       assert.equal(w.store.state.RaceID, RACE)
+    })
+  })
+
+  test('a read that is waiting on a lock when its database is retired is rejected as retired, not sent to the closed connection manager', async () => {
+    await onCopy('aurora-locked-retire-', async (database) => {
+      const { retireDatabase } = m['renderer/utilities/database']
+      const { isRetired } = m['renderer/utilities/retired']
+      const lock = await lockOf(database.options.storage)
+
+      try {
+        // The read meets the lock and Sequelize retries it, asking for a connection again at each attempt.
+        const waiting = database.query('select count(*) from FCT_Game').then(() => null, (error) => error)
+
+        await sleep(400)
+        await retireDatabase(database)
+
+        const error = await waiting
+
+        assert.ok(error && isRetired(error), `the read waiting on the lock was answered as ${error ? error.name + ': ' + error.message : 'a success'}`)
+      } finally {
+        await lock.release()
+      }
     })
   })
 
@@ -2443,6 +2465,7 @@ const MUTATIONS = [
   { name: 'a watcher that drops the selection when a save is replaced', file: 'renderer/utilities/save-watcher.js', find: "      mine.removed = true\n      store.commit('freshness/watched', { kind: 'unlink'", replace: "      mine.removed = true\n      store.commit('clearSelection')\n      store.commit('freshness/watched', { kind: 'unlink'", fails: ['a save replaced by renaming another file'] },
   // The exhausted count and cleared timer do not by themselves establish the terminal recovery state.
   { name: 'a watcher that reports a spent unreadable save as ok', file: 'renderer/utilities/save-watcher.js', find: "      recovery({ state: 'unreadable', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", replace: "      recovery({ state: 'ok', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", fails: ['a file that stays unreadable'] },
+  { name: 'a database that lets a retried read ask the closed manager for a connection', file: 'renderer/utilities/database.js', find: '      if (retired) {\n        return Promise.reject(new DatabaseRetired())\n      }\n\n      const before = new Set', replace: '      const before = new Set', fails: ['a read that is waiting on a lock when its database is retired'] },
 ]
 
 // Every named head must have a declared fault, and every declared case prefix must name a head. This is catalog validation only: quick runs still plant nothing, and native results must separately prove each edge by an own wrong value.
