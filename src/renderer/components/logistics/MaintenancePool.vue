@@ -102,6 +102,8 @@
         </v-data-table>
       </div>
 
+      <maintenance-clock :location="location" :days="days" :period="period" />
+
       <div class="pool-block caption" data-pool-section="settled">
         <div class="pool-title">Rules used</div>
         <div v-for="point in points" :key="point.key" :data-pool-point="point.key"><span class="font-weight-medium">{{ point.title }}.</span> {{ point.text }}</div>
@@ -122,13 +124,14 @@ import { linkTo, place as placeKey } from '../../utilities/deep-links'
 import { UNKNOWN_TEXT, isKnownNumber, roundToDecimal } from '../../utilities/math'
 import PageLink from '../page/PageLink.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import MaintenanceClock from './MaintenanceClock.vue'
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 // The drill-down of one maintenance location: its capacity sources, the stock providers in the order the game draws them, the ships it maintains with what each draws over the chosen period, and how the grouping rules were read. `location` is a row of `maintenanceLocations` (utilities/logistics.js); a place with no pool says so.
 export default {
   name: 'MaintenancePool',
-  components: { PageLink, ProvenanceMark },
+  components: { MaintenanceClock, PageLink, ProvenanceMark },
   mixins: [countFormat],
   props: {
     location: { type: Object, required: true },
