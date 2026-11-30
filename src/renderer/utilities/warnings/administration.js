@@ -1,10 +1,7 @@
 import { linkTo } from '../deep-links'
 import { loadNavalHierarchy } from '../naval-hierarchy'
-import { loadNavalReview } from '../naval-review'
+import { FLEETS_NAMED, loadNavalReview } from '../naval-review'
 import { amount, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, lacking, rowsOf, unknownCell, verdictRows } from './common'
-
-// The most fleets a row of the junior holder check names; the rest are counted.
-const FLEETS_NAMED = 5
 
 export const group = { key: 'administration', title: 'Administration', summary: 'Review colonies, naval administrations and sectors missing a required governor or commander.' }
 
@@ -99,7 +96,7 @@ export const checks = checksOf([
       const review = await loadNavalReview(ctx.database, { GameID, RaceID }, model)
       const fleetNames = new Map(review.fleets.map((fleet) => [fleet.id, fleet.name]))
       const fleetsCell = (ids) => (ids.length ? `${ctx.count(ids.length)}: ${ids.slice(0, FLEETS_NAMED).map((id) => fleetNames.get(id)).join(', ')}${ids.length > FLEETS_NAMED ? ` and ${ctx.count(ids.length - FLEETS_NAMED)} more` : ''}` : ctx.count(0))
-      const link = (command) => linkTo.commanders({ commander: command.holder.id })
+      const link = (command) => (command.holder.id === null || command.holder.id === undefined ? linkTo.commanders() : linkTo.commanders({ commander: command.holder.id }))
       const holderText = (command) => `${command.holder.name || `commander ${command.holder.id}`} (${review.rankName(command.holder.priority)})`
       const junior = review.findings.filter((finding) => finding.kind === 'junior').map((finding) => {
         const command = review.commands.get(finding.commandId)
