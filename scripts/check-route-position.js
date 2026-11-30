@@ -30,6 +30,7 @@ const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { inParallel, jobs, runChild, lastJson } = require('./lib/check-pool')
 const { chunksOf, spread } = require('./lib/mutant-chunks')
 const { FIXTURE, PLAYED } = require('./lib/fixtures')
+const { plantedSpecimen } = require('./lib/option-specimens')
 
 const root = path.resolve(__dirname, '..')
 const inRenderer = (...parts) => path.join(root, 'src', 'renderer', ...parts)
@@ -1092,7 +1093,7 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   const database = await databaseOf(SCHEMA, ROWS)
   const facts = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
 
-  assert.deepEqual({ ...facts.clock }, { gameTime: GAME_TIME, lastGrowthTime: BODY_TIME, orbitalMotion: 1, orbitalMovementInSubPulse: 1 }, 'the clock and the update order of the orbit update, and no asteroid switch; the saved sub-pulse and increment lengths are not read')
+  assert.deepEqual({ ...facts.clock }, { gameTime: GAME_TIME, lastGrowthTime: BODY_TIME, orbitalMotion: true, orbitalMovementInSubPulse: true }, 'the clock and the update order of the orbit update, and no asteroid switch; the saved sub-pulse and increment lengths are not read')
   assert.ok(!('orbitalMotionAst' in facts.clock), 'the asteroid switch the save stores is read by nothing')
   assert.deepEqual(Object.keys(facts.fleets).map(Number).sort((a, b) => a - b), [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'the race\'s fleets in the game, no other race\'s or game\'s')
   assert.deepEqual({ ...facts.fleets[5] }, { lastMoveTime: 950000, following: false, group: null, point: 0, mode: 'manual', orders: 0, anchor: 0 })
@@ -1172,6 +1173,9 @@ const SAVES = [[FIXTURE, { subPulseLength: 7200, incrementLength: 432000, modes:
 
 const rowsOf = (raw, sql, ...params) => new Promise((resolve, reject) => raw.all(sql, params, (error, found) => (error ? reject(error) : resolve(found))))
 
+// A switch as the game stores it, read the way the game takes it: 1 on, 0 off, anything else not known.
+const storedSwitch = (stored) => (stored === 1 ? true : stored === 0 ? false : null)
+
 check('real-saves', 'read from each save of the line the clock gives the update order the save stores and no asteroid switch, every fleet has the mode LagrangeStatus stores and the Lagrange point it is anchored to, every waypoint its point, and an eccentric body of the save is advanced in the app\'s fixed 1,800-second steps with the estimate stated, all against queries written another way', async (w) => {
   // The shipped step: this is the consumer and real-save case the fixed-step contract is checked on.
   const modules = await w.shippedModules()
@@ -1195,8 +1199,8 @@ check('real-saves', 'read from each save of the line the clock gives the update 
     const [game] = await rowsOf(raw, 'select GameTime, LastGrowthTime, OrbitalMotion, OrbitalMovementInSubPulse, SubPulseLength from FCT_Game where GameID = ?', save.gameId)
     const read = await rp.loadPositionFacts(database, where)
 
-    assert.deepEqual({ ...read.clock }, { gameTime: game.GameTime, lastGrowthTime: game.LastGrowthTime, orbitalMotion: game.OrbitalMotion, orbitalMovementInSubPulse: game.OrbitalMovementInSubPulse }, label + ': the clock is what the save stores, and not the sub-pulse and increment lengths it also stores')
-    assert.equal(read.clock.orbitalMovementInSubPulse, 1, label + ': the orbit update runs in each sub-pulse')
+    assert.deepEqual({ ...read.clock }, { gameTime: game.GameTime, lastGrowthTime: game.LastGrowthTime, orbitalMotion: storedSwitch(game.OrbitalMotion), orbitalMovementInSubPulse: storedSwitch(game.OrbitalMovementInSubPulse) }, label + ': the clock is what the save stores, and not the sub-pulse and increment lengths it also stores')
+    assert.equal(read.clock.orbitalMovementInSubPulse, true, label + ': the orbit update runs in each sub-pulse')
     assert.equal(orbit.STEP_SECONDS, 1800, label + ': the app advances in fixed 1,800-second steps, whatever length the save stores')
     assert.equal(game.SubPulseLength, expected.subPulseLength, label + ': the length the save stores is still the one the queries read, and no longer selects the step')
     assert.ok(!('orbitalMotionAst' in read.clock), label + ': the asteroid switch the save stores is not read')
@@ -1268,6 +1272,51 @@ check('real-saves', 'read from each save of the line the clock gives the update 
     assert.ok(Math.hypot(record.position.Xcor - forecast.Xcor, record.position.Ycor - forecast.Ycor) <= 1e-6, label + ': recomputed at 1,800-second steps, not re-pinned')
     assert.notDeepEqual({ ...record.position }, { SystemID: body.SystemID, Xcor: body.Xcor, Ycor: body.Ycor }, label + ': a month on it is not where the save has it')
     raw.close()
+  }
+})
+
+check('planted-sub-pulse', 'on the planted sub-pulse-motion-on specimen (the fresh 3.3 save with the orbit update in each sub-pulse) the loader reads the update order on, and a fleet that reaches the race\'s capital world within the first step finds it moved by that step, where the save as stored (the update after the increment) has it at its saved coordinates', async (w) => {
+  const modules = await w.modules()
+  const rp = modules['route-position']
+  const orbit = modules['orbit-propagation']
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-sub-pulse-'))
+  const specimen = plantedSpecimen('sub-pulse-motion-on', folder)
+  const stored = path.join(folder, 'stored.db')
+  const where = { GameID: specimen.gameId, RaceID: specimen.raceId }
+
+  // The capital world as the save stores it, and the record of a 5 km flight to it at 1,000 km/s (faster than the world) from the game time.
+  const flownTo = async (file) => {
+    const raw = new sqlite3.Database(file, sqlite3.OPEN_READONLY)
+
+    try {
+      const [body] = await rowsOf(raw, 'select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID where FCT_Population.GameID = ? and FCT_Population.RaceID = ? and FCT_Population.Capital = 1', where.GameID, where.RaceID)
+      const database = wrapped(raw)
+      const endpoint = { family: 'body', key: `body:${body.SystemBodyID}`, id: body.SystemBodyID, name: 'Capital', SystemID: body.SystemID, Xcor: body.Xcor, Ycor: body.Ycor }
+      const read = await rp.loadPositionFacts(database, where)
+      const facts = { ...read, orbits: await orbit.loadOrbitFacts(database, where, [endpoint]) }
+      const from = { Xcor: body.Xcor, Ycor: body.Ycor + 5 }
+
+      return { body, clock: read.clock, record: rp.positionRecord(endpoint, { facts, adapters: rp.ADAPTERS, at: read.clock.gameTime, from, speed: 1000 }), stepOn: rp.positionRecord(endpoint, { facts, adapters: rp.ADAPTERS, at: read.clock.gameTime + orbit.STEP_SECONDS }) }
+    } finally {
+      await new Promise((resolve) => raw.close(resolve))
+    }
+  }
+
+  try {
+    fs.copyFileSync(path.join(root, specimen.file), stored)
+
+    const on = await flownTo(specimen.copy)
+    const off = await flownTo(stored)
+    const distance = (record, place) => Math.hypot(record.position.Xcor - place.Xcor, record.position.Ycor - place.Ycor)
+
+    assert.equal(on.clock.orbitalMovementInSubPulse, true, 'the specimen reads the update order on')
+    assert.equal(off.clock.orbitalMovementInSubPulse, false, 'the save as stored reads it off')
+    assert.ok(off.record.position && distance(off.record, off.body) <= 1e-3, 'with the update after the increment the fleet finds the world at its saved coordinates')
+    assert.ok(on.record.position && distance(on.record, on.body) > 1000, 'with the update in each sub-pulse the world has moved by the first step')
+    assert.ok(on.stepOn.position && distance(on.record, on.stepOn.position) <= 1e-3, 'to where the world is one step after the game time')
+  } finally {
+    [specimen.copy, stored].filter((file) => fs.existsSync(file)).forEach((file) => fs.unlinkSync(file))
+    fs.rmdirSync(folder)
   }
 })
 
@@ -1457,7 +1506,7 @@ check('loader-motion-matrix', 'whether a place moves with the bodies follows the
         const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, places.map((place) => place.endpoint))
         const facts = { ...read, orbits }
 
-        assert.deepEqual({ orbitalMotion: read.clock.orbitalMotion }, { orbitalMotion: planets }, 'the loader read the switch the save stores')
+        assert.deepEqual({ orbitalMotion: read.clock.orbitalMotion }, { orbitalMotion: storedSwitch(planets) }, 'the loader read the switch the save stores')
         assert.ok(!('orbitalMotionAst' in read.clock), 'and not the asteroid switch it also stores')
         OWNERS.forEach((owner) => {
           const update = gameUpdate(OWNER_ROWS, owner.id, 1)
@@ -3598,7 +3647,7 @@ const FAULTS = [
   ['Route Finder does not mark a distance of the table', 'routesPage', '<provenance-mark v-if="!item.route || item.kmResult.status !== \'confirmed\'" :result="item.kmResult" />', '', ['pages-routes']],
   ['Route Finder marks a distance of the table only when there is a route', 'routesPage', 'v-if="!item.route || item.kmResult.status !== \'confirmed\'"', 'v-if="item.kmResult.status !== \'confirmed\'"', ['pages-routes']],
   ['Transport states no figure of a year', 'transportPage', 'results: runs.map((run) => run.provenance)', 'results: []', ['pages-transport']],
-  ['Transport states no civilian figure of a year', 'transportPage', 'result: this.CivilianShippingLinesActive ? yearOf(civilian, \'transport.civilianFreight\', civilianTonsYear, \'t/yr\') : null,', 'result: null,', ['pages-transport']],
+  ['Transport states no civilian figure of a year', 'transportPage', 'result: this.CivilianShippingLinesActive !== false ? yearOf(civilian, \'transport.civilianFreight\', civilianTonsYear, \'t/yr\') : null,', 'result: null,', ['pages-transport']],
   ['Transport states civilian freight as the race\'s', 'transportPage', '\'transport.civilianFreight\', civilianTonsYear', '\'transport.freightPerYear\', civilianTonsYear', ['pages-transport']],
   ['Transport leaves the freight tile as it was', 'transportPage', 'yearOf(working, \'transport.freightPerYear\', tonsYear, \'t/yr\')', 'null', ['pages-transport']],
   ['Transport leaves the colonists tile as it was', 'transportPage', 'yearOf(working, \'transport.freightPerYear\', colonistsYear, \'colonists/yr\')', 'null', ['pages-transport']],
@@ -3707,9 +3756,9 @@ const FAULTS = [
   ['a Manual fleet takes Lagrange jumps', 'jumpGraph', 'mode === \'manual\' ? false :', 'mode === \'manual\' ? true :', ['lagrange-anchor']],
   ['the mode of a fleet is not handed on', 'position', 'mode: found.mode === undefined ? null : found.mode,', 'mode: null,', ['lagrange-anchor']],
   ['a waypoint at a Lagrange point does not say the point', 'position', ', ...(found.point > 0 ? { lagrange: { point: found.point } } : {})', '', ['waypoint-carried']],
-  ['the update order is not read', 'position', 'orbitalMovementInSubPulse: row.OrbitalMovementInSubPulse === undefined ? null : row.OrbitalMovementInSubPulse }', 'orbitalMovementInSubPulse: null }', ['loader-schema', 'real-saves']],
+  ['the update order is not read', 'position', 'orbitalMovementInSubPulse: motion[SUB_PULSE_MOTION] }', 'orbitalMovementInSubPulse: null }', ['loader-schema', 'real-saves']],
   ['the fixed step is read from the save', 'orbit', 'export const STEP_SECONDS = 1800', 'export const STEP_SECONDS = 7200', ['real-saves']],
-  ['the asteroid switch is read into the clock', 'position', 'orbitalMotion: row.OrbitalMotion === undefined ? null : row.OrbitalMotion, ', 'orbitalMotion: row.OrbitalMotion === undefined ? null : row.OrbitalMotion, orbitalMotionAst: row.OrbitalMotionAst, ', ['loader-schema', 'loader-motion-matrix', 'real-saves']],
+  ['the asteroid switch is read into the clock', 'position', 'orbitalMotion: motion[ORBITAL_MOTION], ', 'orbitalMotion: motion[ORBITAL_MOTION], orbitalMotionAst: motion[ORBITAL_MOTION], ', ['loader-schema', 'loader-motion-matrix', 'real-saves']],
   ['an eccentric position does not state its cadence', 'orbit', 'conditions: state.advanced ? [\'eccentric-cadence\'] : [] }', 'conditions: [] }', ['real-saves']],
   ['unread classification is asserted to move', 'position', "kindGroup(group) === 'unknown' ? null : planets", 'planets', ['unread-classification', 'loader-motion-matrix']],
   ['unread classification is not disclosed', 'position', "planets === null ? 'motion-switch' : 'motion-classification'", "'motion-switch'", ['unread-classification']],
@@ -3747,6 +3796,7 @@ const FAULTS = [
   ['an unread arrival action is silently assumed', 'plan', "'propagation-unavailable', 'visitor-association-unread'", "'propagation-unavailable'", ['anchor-waited-visitors']],
   ['Hauling loses the arrival action', 'haulingPage', 'action: order.MoveActionID, delay:', 'action: 2, delay:', ['anchor-waited-visitors']],
   ['Hauling reuses a cycle across different arrival actions', 'haulingPage', 'hop.leave.key, hop.action, hop.delay', 'hop.leave.key, hop.delay', ['anchor-waited-visitors']],
+  ['the update order is read as off whatever the save stores', 'position', 'orbitalMovementInSubPulse: motion[SUB_PULSE_MOTION] }', 'orbitalMovementInSubPulse: false }', ['planted-sub-pulse', 'real-saves']],
 ]
 /* eslint-enable no-template-curly-in-string */
 

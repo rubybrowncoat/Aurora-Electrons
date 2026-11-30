@@ -9,11 +9,13 @@
   - a Lagrange transfer is flown leg by leg at the time each leg is entered, and its length depends on the direction;
   - a repeated trip arrives at the position the body has reached, waits there and leaves from where the body then is, so each cycle starts from the last arrival;
   - a plan takes the adapted positions, with the saved figure beside it, and every route output states the unsupported cases with their reasons;
-  - orbit fields are read only for systems the race has surveyed, and a propagated result is kept per save, profile and scenario.
+  - orbit fields are read only for systems the race has surveyed, and a propagated result is kept per save, profile and scenario;
+  - on the planted orbital-motion-off specimen (scripts/lib/option-specimens.js: the fixture with planet and moon motion off, copied to a temporary folder) the real loader reads the switch off and every orbiting body of the capital system the adapter places stays at the coordinates the save stores a month on, where the save as stored moves one.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names, both on the real sources and on the sources with every benign edit applied. Each benign edit, alone and all together, must leave every check green. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and a fault whose anchor does not match each set exit code 1. `--no-mutations` skips the faults and the benign edits. When the two saves of one game that the measured comparison names are in saves/, the rebuild of every surveyed asteroid is also checked against them; without them that statement is skipped.
 */
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const sqlite3 = require('sqlite3')
 const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
@@ -21,6 +23,7 @@ const { loadUtilities } = require('./lib/utilities')
 const { patched } = require('./lib/mutant-source')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { inParallel } = require('./lib/check-pool')
+const { plantedSpecimen } = require('./lib/option-specimens')
 
 const root = path.resolve(__dirname, '..')
 const inRenderer = (...parts) => path.join(root, 'src', 'renderer', ...parts)
@@ -781,6 +784,60 @@ check('motion-switch', 'a body that the save does not move stays where it was sa
   })
 })
 
+// A save file read as the pages read it: `query(sql, { replacements })` gives [rows].
+const fileDatabase = (file) => {
+  const raw = new sqlite3.Database(file, sqlite3.OPEN_READONLY)
+
+  return {
+    query: (sql, { replacements = {} } = {}) => new Promise((resolve, reject) => raw.all(sql.replace(/:([A-Za-z]+)\b/g, (_match, name) => String(replacements[name])), (error, found) => (error ? reject(error) : resolve([found])))),
+    close: () => new Promise((resolve) => raw.close(resolve)),
+  }
+}
+
+check('planted-motion-off', 'on the planted orbital-motion-off specimen the loader reads the switch off and every orbiting body of the race\'s capital system is where the save has it a month on, where the save as stored moves one', async (w) => {
+  const m = await w.modules()
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-orbit-motion-'))
+  const specimen = plantedSpecimen('orbital-motion-off', folder)
+  const stored = path.join(folder, 'stored.db')
+  const where = { GameID: specimen.gameId, RaceID: specimen.raceId }
+  const month = 30 * 86400
+
+  // The bodies of the capital system with an orbit, at the coordinates the save stores, and where the adapter puts each a month after the game time.
+  const placed = async (file) => {
+    const database = fileDatabase(file)
+
+    try {
+      const [[capital]] = await database.query(`select SystemID from FCT_Population where GameID = ${where.GameID} and RaceID = ${where.RaceID} and Capital = 1`)
+      const [rows] = await database.query(`select SystemBodyID, SystemID, Xcor, Ycor from FCT_SystemBody where GameID = ${where.GameID} and SystemID = ${capital.SystemID} and OrbitalDistance > 0 order by SystemBodyID`)
+      const endpoints = rows.map((row) => ({ family: 'body', key: `body:${row.SystemBodyID}`, id: row.SystemBodyID, name: `Body ${row.SystemBodyID}`, SystemID: row.SystemID, Xcor: row.Xcor, Ycor: row.Ycor }))
+      const facts = await m['route-position'].loadPositionFacts(database, where)
+      const orbits = await m['orbit-propagation'].loadOrbitFacts(database, where, endpoints)
+
+      return { clock: facts.clock, found: endpoints.map((endpoint) => [endpoint, m['orbit-propagation'].orbitAdapter(endpoint, { facts: { ...facts, orbits }, at: facts.clock.gameTime + month })]) }
+    } finally {
+      await database.close()
+    }
+  }
+
+  try {
+    fs.copyFileSync(path.join(root, specimen.file), stored)
+
+    const off = await placed(specimen.copy)
+    const on = await placed(stored)
+
+    assert.equal(off.clock.orbitalMotion, false, 'the specimen reads the switch off')
+    assert.equal(on.clock.orbitalMotion, true, 'the save as stored reads it on')
+    const placedOff = off.found.filter(([, found]) => found.position)
+
+    assert.ok(placedOff.length > 3, `the orbiting bodies of the capital system the adapter places: ${placedOff.length}`)
+    placedOff.forEach(([endpoint, found]) => assert.ok(between(found.position, endpoint) <= 1e-3, `${endpoint.key} stays at its saved coordinates, to a metre`))
+    assert.ok(on.found.some(([endpoint, found]) => found.position && between(found.position, endpoint) > 1000), 'with the switch as stored a body moves')
+  } finally {
+    [specimen.copy, stored].filter((file) => fs.existsSync(file)).forEach((file) => fs.unlinkSync(file))
+    fs.rmdirSync(folder)
+  }
+})
+
 check('lagrange-transfer', 'a Lagrange transfer is flown leg by leg at the time each is entered, so its length depends on when the fleet leaves and on the direction', async (w) => {
   const scene = await w.scene()
   const m = scene.m
@@ -1221,7 +1278,7 @@ check('anchor-read', 'the loaders select non-fleet followers by same-game/system
 
   assert.deepEqual(asJson(positions.problems), [], 'the planted save reads whole')
   assert.deepEqual(asJson(orbits.problems), [])
-  assert.deepEqual(asJson(positions.clock), asJson(CLOCK), 'the planted clock is the one of the other cases')
+  assert.deepEqual(asJson(positions.clock), asJson({ ...CLOCK, orbitalMotion: CLOCK.orbitalMotion === 1, orbitalMovementInSubPulse: CLOCK.orbitalMovementInSubPulse === 1 }), 'the planted clock is the one of the other cases, its switches read on as stored')
   assert.equal(OBJECTS.length, 28)
 
   OBJECTS.forEach((object) => {
@@ -2061,6 +2118,7 @@ const FAULTS = [
   ['a displaced follower snaps before the ending step update', 'orbit', 'time <= clock.gameTime + STEP_SECONDS', 'time < clock.gameTime + STEP_SECONDS', ['anchor-displaced']],
   ['a static point follower keeps its saved position after the update', 'orbit', "return { Xcor: point.xcor, Ycor: point.ycor, advanced: false, family: 'static' }", "throw unsupported('orbit-family')", ['anchor-static-snap']],
   ['a static follower refusal is silently suppressed', 'position', 'base.moves === false && !base.anchor', 'base.moves === false || Boolean(base.anchor)', ['anchor-static-snap']],
+  ['the motion switch is read as on whatever the save stores', 'position', 'orbitalMotion: motion[ORBITAL_MOTION], ', 'orbitalMotion: true, ', ['planted-motion-off']],
 ]
 /* eslint-enable no-template-curly-in-string */
 
@@ -2130,7 +2188,8 @@ const main = async () => {
       }
     })
 
-    const attempts = FAULTS.flatMap(([label, target, from, to, fails]) => {
+    const focus = process.argv.includes('--fault') ? process.argv[process.argv.indexOf('--fault') + 1] : null
+    const attempts = FAULTS.filter(([label]) => !focus || label.includes(focus)).flatMap(([label, target, from, to, fails]) => {
       const planted = from instanceof RegExp ? { target, at: from, to } : { target, from, to }
 
       return [[label, [planted], fails], [`${label}, on the sources with every benign edit`, [...BENIGN, planted], fails]]
