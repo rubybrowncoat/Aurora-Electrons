@@ -1,12 +1,15 @@
 /*
   Smoke test for the Electron app (`bun run electron:smoke`, through run-vite.js). Builds the app with electron-vite into out/smoke in the `smoke` mode (a production build with Sentry off), so it runs alongside `bun run dev`, `bun run web` or a packaged build without touching theirs, and loads the renderer over app:// as the package does. Then launches Electron through Playwright on a copy of the save and a fresh user-data folder, so your save, settings and history are never touched. Besides visiting every page like web:smoke, it checks what only Electron has: the storage-path IPC, the race-flag IPC, the electron-store files in user data (settings and Empire History), and the save watcher reloading the database. Database calls run in the renderer, so they're counted by wrapping the Sequelize instance.
 
+  In the default build (not AE_POSITIONS_WRITE=1) it also moves a system on /map and saves the positions as an SQL file through the save dialog, which the main process answers; the file applied to a copy of the save moves that system's survey row and changes nothing else, and the save the app has open stays byte for byte as it was and refuses a write.
+
   Env: AURORA_DB (the save to copy, default the fixture of scripts/lib/fixtures.js), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture), SMOKE_OUT (screenshot dir, default <tmp>/aurora-electron-smoke), SMOKE_PAGES (comma-separated routes, default the list in smoke-pages.js). SMOKE_MAP_EXPORT=1 checks complete PNG export, high-DPI borders and layout restoration on /map.
  */
 const os = require('os')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
+const crypto = require('crypto')
 
 const pageLoading = require('./page-loading')
 const { FIXTURE } = require('./lib/fixtures')
@@ -26,6 +29,13 @@ const MAIN_NOISE = [/Debugger (listening|attached|ending)/, /For help, see/, /De
 
 // A 1x1 PNG.
 const FLAG_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+// The project's sqlite3 reads and changes the copies of the save the run checks outside the app.
+const OPEN_READWRITE = 2
+const sqliteOpen = (file, mode) => new Promise((resolve, reject) => {
+  const handle = new (require('sqlite3').Database)(file, mode, (error) => (error ? reject(error) : resolve(handle)))
+})
+const sqliteCall = (handle, method, ...args) => new Promise((resolve, reject) => handle[method](...args, (error, result) => (error ? reject(error) : resolve(result))))
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -344,6 +354,100 @@ const run = async () => {
     }))
 
     results.push({ route, ...stats, problems, screenshot })
+  }
+
+  // Save positions in the default build: one system moved on the map goes to an SQL file through the save dialog (answered here, in the main process). Applied as the sqlite3 command line runs it (the whole text through SQLite's exec) to a copy of the save, the file moves that system's survey row to the rounded place and changes no other row; the save the app has open is as it was, byte for byte, and refuses a write.
+  if (process.env.AE_POSITIONS_WRITE !== '1') {
+    problems = []
+
+    try {
+      const sqlFile = path.join(work, 'map-positions.sql')
+      const applied = path.join(work, 'applied.db')
+      const hash = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+      const savedHash = hash(save)
+      const keys = await page.evaluate(() => ({ GameID: window.$app.$store.state.GameID, RaceID: window.$app.$store.state.RaceID }))
+
+      fs.copyFileSync(save, applied)
+
+      const copy = await sqliteOpen(applied, OPEN_READWRITE)
+      const surveyRows = () => sqliteCall(copy, 'all', 'select * from FCT_RaceSysSurvey order by GameID, RaceID, SystemID', [])
+      const original = await surveyRows()
+      const candidates = original.filter((row) => row.GameID === keys.GameID && row.RaceID === keys.RaceID && Number.isFinite(row.Xcor) && Number.isFinite(row.Ycor)).slice(0, 50).map(({ SystemID, Xcor, Ycor }) => ({ SystemID, Xcor, Ycor }))
+
+      await app.evaluate(({ dialog }, target) => {
+        globalThis.__saveDialogs = []
+        dialog.showSaveDialog = async (options) => {
+          globalThis.__saveDialogs.push({ title: options.title, defaultPath: options.defaultPath, filters: options.filters })
+
+          return { canceled: false, filePath: target }
+        }
+      }, sqlFile)
+
+      await page.evaluate((target) => window.$app.$router.push(target), '/map')
+      await page.waitForFunction(pageLoading.arrived, '/map', { timeout: PAGE_TIMEOUT_MS })
+      await settle()
+
+      await page.evaluate(() => {
+        const find = (component) => (component.$options.name === 'MapPage' ? component : component.$children.map(find).find(Boolean))
+
+        window.__smoke.map = find(window.$app)
+      })
+      await page.waitForFunction(() => Boolean(window.__smoke.map.graph && window.__smoke.map.graph.nodes().length > 0 && !window.__smoke.map.busy), null, { timeout: PAGE_TIMEOUT_MS })
+
+      // One system, moved as a drag leaves it (a fraction of a unit, so the rounding is part of what is checked).
+      const moved = await page.evaluate((rows) => {
+        const { map } = window.__smoke
+        const row = rows.find((candidate) => map.graph.getElementById(String(candidate.SystemID)).nonempty())
+
+        if (!row) {
+          return null
+        }
+
+        const node = map.graph.getElementById(String(row.SystemID))
+
+        node.position({ x: row.Xcor + 37.4, y: row.Ycor - 12.6 })
+        node.emit('dragfree')
+
+        return { row, movedIds: map.movedIds.map(String) }
+      }, candidates)
+
+      if (!moved) {
+        throw new Error('no system of the race with a survey place is on the map')
+      }
+
+      const system = moved.row.SystemID
+      const expected = { Xcor: Math.round(moved.row.Xcor + 37.4), Ycor: Math.round(moved.row.Ycor - 12.6) }
+
+      await page.getByRole('button', { name: /Save positions/ }).click({ timeout: 30000 })
+      await page.locator('[data-positions-file]').getByRole('button', { name: 'Save file' }).click({ timeout: 30000 })
+      await page.waitForFunction(() => !window.__smoke.map.saveDialog, null, { timeout: 30000 })
+
+      const dialogs = await app.evaluate(() => globalThis.__saveDialogs)
+      const text = fs.existsSync(sqlFile) ? fs.readFileSync(sqlFile, 'utf8') : ''
+      const updates = text.split('\n').filter((line) => /^UPDATE /.test(line))
+
+      check('save positions: one system moved, the file saved through the save dialog', moved.movedIds.length === 1 && moved.movedIds[0] === String(system) && dialogs.length === 1 && dialogs[0].filters.some((filter) => filter.extensions.includes('sql')) && updates.length === 1, `moved ${moved.movedIds}, ${dialogs.length} dialog(s), ${updates.length} update(s)`)
+
+      await sqliteCall(copy, 'exec', text)
+
+      const changes = (await sqliteCall(copy, 'all', 'select total_changes() as n', []))[0].n
+      const after = await surveyRows()
+      const wanted = original.map((row) => (row.GameID === keys.GameID && row.RaceID === keys.RaceID && row.SystemID === system ? { ...row, ...expected } : row))
+
+      await sqliteCall(copy, 'close')
+      check('save positions: the file moves that survey row and no other', JSON.stringify(after) === JSON.stringify(wanted) && changes === 1 && (moved.row.Xcor !== expected.Xcor || moved.row.Ycor !== expected.Ycor), `system ${system}: ${moved.row.Xcor},${moved.row.Ycor} -> ${expected.Xcor},${expected.Ycor}; ${changes} row(s) changed in the copy; table ${after.length} of ${original.length} rows`)
+
+      // The app's own refusal: its write through the open database is answered, and the wrapper of this run records the refusal as an error to set aside.
+      const attempt = await page.evaluate(() => window.$app.$store.state.database.query('update FCT_Game set GameName = GameName').then(() => 'accepted', (error) => String(error && error.message)))
+      const { errors } = await smokeState()
+
+      errors.filter((error) => !/:: update FCT_Game set GameName = GameName$/.test(error)).forEach((error) => problems.push(`db: ${error}`))
+      check('save positions: the open save refuses a write and stays as it was', attempt !== 'accepted' && /read-?only/i.test(attempt) && hash(save) === savedHash, `write answered "${attempt.slice(0, 80)}", save ${hash(save) === savedHash ? 'unchanged' : 'CHANGED'}`)
+    } catch (error) {
+      check('save positions file', false, error.message.split('\n')[0])
+    }
+
+    check('save positions: no problems on the way', problems.length === 0, problems.slice(0, 3).join('; '))
   }
 
   problems = []
