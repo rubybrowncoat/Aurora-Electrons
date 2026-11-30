@@ -1,0 +1,260 @@
+<template>
+  <div class="curation">
+    <div class="curation__setting" data-curation-all>
+      <div class="curation__text">
+        <div class="body-2">Every page</div>
+        <div class="caption text--secondary">{{ allNote }}</div>
+      </div>
+      <v-btn outlined color="error" :disabled="!chosenPages.length" data-curation-reset-all @click="resetAll">Reset all</v-btn>
+    </div>
+
+    <div v-if="undo" class="curation__setting" data-curation-undo>
+      <div class="curation__text">
+        <div class="body-2">Undo the last reset</div>
+        <div class="caption text--secondary"><ui-prose :text="undoNote" /></div>
+      </div>
+      <v-btn outlined data-curation-undo-action @click="undoReset">Undo</v-btn>
+    </div>
+
+    <div v-guide-anchor="'settings.sections.pages'" class="curation__groups">
+      <section v-for="group in groups" :key="group.id" class="curation__group" :aria-label="group.title" :data-curation-category="group.id">
+        <div class="curation__category">{{ group.title }}</div>
+        <div v-for="entry in group.pages" :key="entry.name" class="curation__page" :data-curation-page="entry.name">
+          <div class="curation__page-head">
+            <v-btn icon x-small :disabled="!entry.rows.length" :aria-expanded="String(expanded.includes(entry.name))" :aria-label="`Sections of ${entry.title}`" data-curation-expand @click="toggleExpanded(entry.name)"><v-icon small>{{ expanded.includes(entry.name) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+            <span class="curation__page-name">{{ entry.title }}</span>
+            <span class="curation__counts caption text--secondary" data-curation-counts :data-hidden="entry.hidden" :data-starts-folded="entry.startsFolded" :data-ordered="entry.ordered ? '' : null">{{ countsText(entry) }}</span>
+            <v-btn icon x-small :aria-label="`Open ${entry.title}`" data-curation-open @click="openPage(entry)"><v-icon small>mdi-open-in-app</v-icon></v-btn>
+          </div>
+          <template v-if="expanded.includes(entry.name)">
+            <ol class="curation__rows" :aria-label="`Sections of ${entry.title}`">
+              <li v-for="(row, index) in entry.rows" :key="row.key" class="curation__row" :class="{ 'curation__row--hidden': row.hidden }" :data-curation-row="row.key">
+                <span class="curation__name">{{ row.title }}</span>
+                <v-btn icon x-small :aria-label="`Move ${row.title} up`" :disabled="index === 0" data-curation-up @click="move(entry.name, index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
+                <v-btn icon x-small :aria-label="`Move ${row.title} down`" :disabled="index === entry.rows.length - 1" data-curation-down @click="move(entry.name, index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
+                <v-btn icon x-small :aria-label="`Start ${row.title} folded`" :aria-pressed="row.startsFolded ? 'true' : 'false'" :color="row.startsFolded ? 'primary' : null" data-curation-starts-folded @click="toggle(entry.name, row.key, 'startsFolded')"><v-icon small>{{ row.startsFolded ? 'mdi-arrow-collapse-vertical' : 'mdi-arrow-expand-vertical' }}</v-icon></v-btn>
+                <v-btn icon x-small :aria-label="`Show ${row.title}`" :aria-pressed="row.hidden ? 'false' : 'true'" data-curation-shown @click="toggle(entry.name, row.key, 'hidden')"><v-icon small>{{ row.hidden ? 'mdi-eye-off-outline' : 'mdi-eye-outline' }}</v-icon></v-btn>
+              </li>
+            </ol>
+            <div class="curation__page-foot">
+              <v-btn small text :disabled="entry.untouched" data-curation-reset @click="resetPage(entry.name)">Reset the page</v-btn>
+            </div>
+          </template>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<script>
+import Config from 'electron-store'
+
+import UiProse from '../help/UiProse.vue'
+import countFormat from '../../mixins/count-format'
+import { PAGES, SECTIONS } from '../../utilities/navigation'
+import { SECTION_PAGES, choicesIn, pageOfRoute, sectionsOf } from '../../utilities/sections'
+
+// The pages of the navigation that the registry knows, by their sidebar category in the rail's order, then the app's own pages (Empires, Settings, About), which have none.
+const CATEGORIES = [...SECTIONS.map(({ id, title }) => ({ id, title })), { id: 'app', title: 'App' }]
+const LISTED = PAGES.filter((one) => !one.hidden && !one.planned && pageOfRoute(one.route)).map((one) => ({ name: pageOfRoute(one.route), title: one.title, route: one.route, category: one.section || 'app' }))
+
+const plural = (number, one, many) => (number === 1 ? one : many)
+
+// The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. A reset of a page or of every page keeps one undo, the choices it replaced, in a file of its own beside the settings, as the preferences import does; a later reset replaces it.
+export default {
+  name: 'SectionsSettings',
+  components: { UiProse },
+  mixins: [countFormat],
+  data: () => ({ expanded: [], undo: null }),
+  computed: {
+    record () { return this.$store.state.sections.record },
+    groups () {
+      return CATEGORIES.map((category) => ({ ...category, pages: LISTED.filter((one) => one.category === category.id).map((one) => this.entryOf(one)) })).filter((group) => group.pages.length)
+    },
+    // The registry pages with any choice stored.
+    chosenPages () {
+      return Object.keys(SECTION_PAGES).filter((name) => !this.untouched(this.$store.getters['sections/choicesOf'](name)))
+    },
+    allNote () {
+      const pages = this.chosenPages.length
+
+      return pages ? `${this.count(pages)} ${plural(pages, 'page has', 'pages have')} choices of their own; the rest are drawn as designed.` : 'Every page is drawn as designed.'
+    },
+    undoNote () {
+      const pages = Object.keys(this.undo.pages).length
+
+      return `The choices of ${this.count(pages)} ${plural(pages, 'page', 'pages')}, as they stood before the reset on ${new Date(this.undo.at).toLocaleString()}. [[ui:Undo]] puts them back.`
+    },
+  },
+  created () {
+    this.undoStore = new Config({ name: 'section-reset-undo' })
+    this.undo = this.undoStore.get('backup') || null
+  },
+  methods: {
+    untouched (choices) { return !choices.order && !choices.hidden.length && !choices.startsFolded.length },
+    entryOf (one) {
+      const choices = this.$store.getters['sections/choicesOf'](one.name)
+      const titles = Object.fromEntries(sectionsOf(one.name).map((section) => [section.key, section.title]))
+      const rows = this.$store.getters['sections/orderOf'](one.name).map((key) => ({ key, title: titles[key], hidden: choices.hidden.includes(key), startsFolded: choices.startsFolded.includes(key) }))
+
+      return { ...one, rows, hidden: choices.hidden.length, startsFolded: choices.startsFolded.length, ordered: Boolean(choices.order), untouched: this.untouched(choices) }
+    },
+    countsText (entry) {
+      if (!entry.rows.length) return 'No sections'
+
+      const parts = [`${this.count(entry.rows.length)} ${plural(entry.rows.length, 'section', 'sections')}`]
+
+      if (entry.hidden) parts.push(`${this.count(entry.hidden)} hidden`)
+      if (entry.startsFolded) parts.push(`${this.count(entry.startsFolded)} start folded`)
+      if (entry.ordered) parts.push('order chosen')
+
+      return parts.join(' · ')
+    },
+    toggleExpanded (name) {
+      this.expanded = this.expanded.includes(name) ? this.expanded.filter((one) => one !== name) : [...this.expanded, name]
+    },
+    openPage (entry) {
+      this.$router.push(entry.route, () => {}, () => {})
+    },
+    choose (page, change) {
+      const choices = this.$store.getters['sections/choicesOf'](page)
+
+      this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })
+    },
+    toggle (page, key, list) {
+      const keys = this.$store.getters['sections/choicesOf'](page)[list]
+
+      this.choose(page, { [list]: keys.includes(key) ? keys.filter((one) => one !== key) : [...keys, key] })
+    },
+    move (page, index, step) {
+      const order = this.$store.getters['sections/orderOf'](page).slice()
+      const [key] = order.splice(index, 1)
+
+      order.splice(index + step, 0, key)
+      this.choose(page, { order })
+      this.$nextTick(() => {
+        const row = `[data-curation-row="${key}"]`
+        const target = [`${row} [data-curation-${step < 0 ? 'up' : 'down'}]`, `${row} [data-curation-${step < 0 ? 'down' : 'up'}]`, `${row} [data-curation-shown]`].map((selector) => this.$el.querySelector(selector)).find((button) => button && !button.disabled)
+
+        if (target) target.focus()
+      })
+    },
+    // Keeps the choices of the pages given as the undo, then resets each page as its drawer does.
+    reset (pages) {
+      const kept = Object.fromEntries(pages.map((name) => [name, choicesIn(this.record, name)]).filter(([, choices]) => !this.untouched(choices)))
+
+      if (Object.keys(kept).length) {
+        this.undo = { at: Date.now(), pages: kept }
+        this.undoStore.set('backup', this.undo)
+      }
+
+      pages.forEach((name) => this.$store.dispatch('sections/reset', name))
+    },
+    resetPage (name) {
+      this.reset([name])
+    },
+    // Every page with choices, and every page with a fold made by hand this session.
+    resetAll () {
+      const folded = Object.keys(this.$store.state.sections.session).map((key) => key.split('.')[0])
+
+      this.reset([...new Set([...this.chosenPages, ...folded])].filter((name) => SECTION_PAGES[name]))
+    },
+    // Puts back the choices the last reset replaced, page by page, over whatever was chosen since.
+    undoReset () {
+      Object.entries(this.undo.pages).forEach(([page, choices]) => this.$store.dispatch('sections/choose', { page, choices: { order: choices.order || null, hidden: choices.hidden || [], startsFolded: choices.startsFolded || [] } }))
+      this.undoStore.delete('backup')
+      this.undo = null
+    },
+  },
+}
+</script>
+
+<style lang="scss" scoped>
+.curation__setting {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.curation__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.curation__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+  padding-top: 12px;
+  align-items: start;
+}
+
+.curation__category {
+  padding: 0 4px 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ae-muted);
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.curation__page + .curation__page {
+  border-top: 1px solid var(--ae-border);
+}
+
+.curation__page-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.curation__page-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.curation__counts {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.curation__rows {
+  margin: 0;
+  padding: 0 0 4px 28px;
+  list-style: none;
+}
+
+.curation__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.curation__row--hidden .curation__name {
+  color: var(--ae-muted);
+  text-decoration: line-through;
+}
+
+.curation__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.curation__page-foot {
+  padding: 0 0 8px 20px;
+}
+</style>

@@ -1,0 +1,427 @@
+/*
+  Checks the Sections panel of Settings (src/renderer/components/settings/SectionsSettings.vue): every page listed by its sidebar category with its Sections drawer's controls, the panel and each page's drawer (components/page/SectionsDrawer.vue) agreeing both ways through the one store (store/sections.js), and the reset of a page or of every page, each with one undo.
+
+  bun scripts/check-settings-sections.js [--no-mutations] [--only=<check id prefixes, comma-separated>] [--fault=<fault name prefix>]
+
+  All in a browser over the fixture save (scripts/lib/page-server.js), driven through the controls as a player does; a control is checked for its enabled state before it is clicked, so a fault that disables one fails a check by the value it left undone, never by a click's timeout.
+  - listing: every page of the navigation that has a registry entry is listed once, under its sidebar category (the app's own pages last), in the navigation's order; the oracle is the navigation registry read here.
+  - settings-to-page, settings-to-drawer: a section hidden, started folded and moved up in Settings is hidden, folded and moved on Finances, and its drawer shows the same choices.
+  - page-to-settings: choices made in Finances' drawer show in the Settings panel's rows and counts once Settings is opened.
+  - live-both-ways (Settings and its own drawer, one page): a choice made in the drawer shows at once in the panel, and one made in the panel shows at once in the drawer.
+  - counts: each page's hidden and starts-folded counts and its chosen-order mark against the stored record.
+  - reset-page, reset-page-undo: a page's reset leaves its record entry empty and every other page's as it was; undo brings back exactly the choices it replaced.
+  - reset-all, reset-all-undo: Reset all leaves no page with a choice; the undo is still offered after a reload and brings back the whole record.
+  Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
+*/
+const fs = require('fs')
+const path = require('path')
+const { assert, kindOf, isSubjectThrow } = require('./lib/fault-credit')
+const { mutating } = require('./lib/no-mutations')
+const { patched } = require('./lib/mutant-source')
+const { FIXTURE } = require('./lib/fixtures')
+
+const root = path.resolve(__dirname, '..')
+const FILES = {
+  panel: 'src/renderer/components/settings/SectionsSettings.vue',
+}
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
+const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
+const args = process.argv.slice(2)
+const option = (name) => (args.find((arg) => arg.startsWith(`--${name}=`)) || '').split('=')[1] || null
+
+let ENV = null
+const IDS = { game: FIXTURE.gameName, race: FIXTURE.raceName, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
+
+const setUp = async () => {
+  const { startPageServer } = require('./lib/page-server')
+  const server = await startPageServer({ save: path.join(root, FIXTURE.file) })
+  const chrome = await require('playwright').chromium.launch()
+
+  await server.warm(chrome, { routes: ['/settings', '/finances'] })
+  ENV = { server, chrome }
+}
+
+const tearDown = async () => {
+  if (!ENV) return
+  await ENV.chrome.close().catch(() => {})
+  await ENV.server.stop().catch(() => {})
+}
+
+// In the page.
+const RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('sectionChoices') || { version: 1, pages: {} }))
+const TICKS = () => {
+  const nav = document.querySelector('.section-nav-root').__vue__
+
+  nav.scan()
+
+  return nav.sections.map((one) => one.key)
+}
+const SECTION = (key) => {
+  const panel = document.querySelector(`.v-main [data-section="${key}"]`)
+
+  return panel ? { drawn: true, folded: panel.hasAttribute('data-folded') } : { drawn: false }
+}
+// The rows of a list of section rows (the panel's or the drawer's): key, shown, starts folded, from the controls' pressed states.
+const ROWS = ({ row, shown, folded }) => [...document.querySelectorAll(`[${row}]`)].map((element) => ({ key: element.getAttribute(row), shown: element.querySelector(`[${shown}]`).getAttribute('aria-pressed') === 'true', startsFolded: element.querySelector(`[${folded}]`).getAttribute('aria-pressed') === 'true' }))
+const PANEL_ROWS = { row: 'data-curation-row', shown: 'data-curation-shown', folded: 'data-curation-starts-folded' }
+const DRAWER_ROWS = { row: 'data-section-row', shown: 'data-section-shown', folded: 'data-section-starts-folded' }
+// Each listed page's counts as the panel marks them.
+const COUNTS = () => Object.fromEntries([...document.querySelectorAll('[data-curation-page]')].map((element) => {
+  const counts = element.querySelector('[data-curation-counts]')
+
+  return [element.getAttribute('data-curation-page'), { hidden: Number(counts.getAttribute('data-hidden')), startsFolded: Number(counts.getAttribute('data-starts-folded')), ordered: counts.hasAttribute('data-ordered') }]
+}))
+const LISTING = () => [...document.querySelectorAll('[data-curation-category]')].map((group) => ({ category: group.getAttribute('data-curation-category'), pages: [...group.querySelectorAll('[data-curation-page]')].map((one) => one.getAttribute('data-curation-page')) }))
+
+const quiet = (page) => page.waitForTimeout(300)
+
+// Clicks a control and says whether it could: a missing or disabled control is not clicked.
+const click = async (page, selector) => {
+  const target = page.locator(selector).first()
+
+  try {
+    await target.waitFor({ timeout: 5000 })
+  } catch (error) {
+    return false
+  }
+
+  if (await target.isDisabled()) return false
+
+  await target.click()
+  await quiet(page)
+
+  return true
+}
+
+// Opens a page's rows in the panel, once.
+const expand = async (page, name) => {
+  const toggle = `[data-curation-page="${name}"] [data-curation-expand]`
+
+  await page.locator(toggle).waitFor()
+  if ((await page.locator(toggle).getAttribute('aria-expanded')) !== 'true') await click(page, toggle)
+}
+
+const panelClick = (page, key, control) => click(page, `[data-curation-row="${key}"] [${control}]`)
+
+const openDrawer = async (page) => {
+  if (!(await page.locator('[data-sections-drawer].v-navigation-drawer--open').count())) {
+    await page.click('[data-sections-button]')
+    await page.waitForSelector('[data-sections-drawer].v-navigation-drawer--open')
+  }
+}
+
+const drawerClick = async (page, key, control) => {
+  await openDrawer(page)
+
+  return click(page, `[data-sections-drawer] [data-section-row="${key}"] [${control}]`)
+}
+
+const closeDrawer = async (page) => {
+  await page.click('[data-sections-close]')
+  await page.waitForFunction(() => !document.querySelector('[data-sections-drawer].v-navigation-drawer--open') && !document.querySelector('.v-overlay--active'))
+  await quiet(page)
+}
+
+const go = async (page, route) => {
+  await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
+  await page.waitForFunction((target) => window.$app.$route.path === target, route)
+  await page.waitForTimeout(1500)
+}
+
+// Choices planted through the store, as the drawer of each page would store them: the set-up of the reset flows, not under test.
+const plant = (page, pages) => page.evaluate((all) => Promise.all(Object.entries(all).map(([name, choices]) => window.$app.$store.dispatch('sections/choose', { page: name, choices }))), pages)
+
+const PLANTED = {
+  finances: { order: ['finances.payouts', 'finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.shipping-runway'], hidden: ['finances.treasury'], startsFolded: ['finances.cycles'] },
+  log: { order: null, hidden: ['log.timeline'], startsFolded: [] },
+  about: { order: null, hidden: [], startsFolded: ['about.links', 'about.data'] },
+}
+// The record those choices are stored as (an order left out while it is the default one).
+const PLANTED_RECORD = { version: 1, pages: { finances: PLANTED.finances, log: { hidden: ['log.timeline'] }, about: { startsFolded: ['about.links', 'about.data'] } } }
+
+const observe = async (texts, parts) => {
+  const { openRoute } = require('./lib/app-page')
+  const replaced = Object.keys(FILES).filter((name) => texts[name] !== ORIGINALS[name])
+
+  replaced.forEach((name) => ENV.server.replace(FILES[name], texts[name]))
+
+  const seen = { errors: [] }
+  // A page of the app opened on `route`, in `context` (a new one when none is given), as a restart of the app reads the settings that context holds.
+  const fresh = async (route, given = null) => {
+    const context = given || await ENV.chrome.newContext({ viewport: { width: 1920, height: 1080 } })
+    const { page } = await openRoute(context, ENV.server.url, { ...IDS, route })
+
+    page.on('pageerror', (error) => seen.errors.push(error.message))
+    await page.waitForSelector('[data-curation-all]', { timeout: 120000 }).catch(() => {})
+    await quiet(page)
+
+    return { context, page }
+  }
+
+  try {
+    if (parts.includes('agree')) {
+      const { context, page } = await fresh('/settings')
+
+      try {
+        seen.listing = await page.evaluate(LISTING)
+
+        // Settings to the page: Finances' treasury hidden, payouts started folded and moved up past reconciliation.
+        await expand(page, 'finances')
+        seen.clicks = [await panelClick(page, 'finances.treasury', 'data-curation-shown'), await panelClick(page, 'finances.payouts', 'data-curation-starts-folded'), await panelClick(page, 'finances.payouts', 'data-curation-up')]
+        seen.afterSettings = { record: await page.evaluate(RECORD), counts: await page.evaluate(COUNTS) }
+        await go(page, '/finances')
+        seen.onPage = { ticks: await page.evaluate(TICKS), treasury: await page.evaluate(SECTION, 'finances.treasury'), payouts: await page.evaluate(SECTION, 'finances.payouts') }
+        await openDrawer(page)
+        seen.drawerRows = await page.evaluate(ROWS, DRAWER_ROWS)
+
+        // The page's drawer to Settings: treasury shown again, cycles hidden, sources started folded.
+        seen.drawerClicks = [await drawerClick(page, 'finances.treasury', 'data-section-shown'), await drawerClick(page, 'finances.cycles', 'data-section-shown'), await drawerClick(page, 'finances.sources', 'data-section-starts-folded')]
+        await closeDrawer(page)
+        seen.afterDrawer = await page.evaluate(RECORD)
+        await go(page, '/settings')
+        await expand(page, 'finances')
+        seen.panelRows = await page.evaluate(ROWS, PANEL_ROWS)
+        seen.panelCounts = await page.evaluate(COUNTS)
+
+        // Live, on one page: Settings' own drawer against the panel.
+        seen.liveClicks = [await drawerClick(page, 'settings.display', 'data-section-shown')]
+        await closeDrawer(page)
+        await expand(page, 'settings')
+        seen.liveFromDrawer = { rows: await page.evaluate(ROWS, PANEL_ROWS), display: await page.evaluate(SECTION, 'settings.display') }
+        seen.liveClicks.push(await panelClick(page, 'settings.display', 'data-curation-shown'), await panelClick(page, 'settings.remembered-views', 'data-curation-starts-folded'))
+        await openDrawer(page)
+        seen.liveFromPanel = { rows: await page.evaluate(ROWS, DRAWER_ROWS), display: await page.evaluate(SECTION, 'settings.display') }
+        await closeDrawer(page)
+      } finally {
+        await context.close().catch(() => {})
+      }
+    }
+
+    if (parts.includes('reset')) {
+      const opened = await fresh('/settings')
+      const { context } = opened
+      let { page } = opened
+
+      try {
+        await plant(page, PLANTED)
+        await quiet(page)
+        seen.planted = { record: await page.evaluate(RECORD), counts: await page.evaluate(COUNTS) }
+
+        // One page.
+        await expand(page, 'finances')
+        seen.resetPageClick = await click(page, '[data-curation-page="finances"] [data-curation-reset]')
+        seen.afterPageReset = await page.evaluate(RECORD)
+        seen.pageUndoClick = await click(page, '[data-curation-undo-action]')
+        seen.afterPageUndo = await page.evaluate(RECORD)
+
+        // Every page, with the undo taken after a reload.
+        seen.resetAllClick = await click(page, '[data-curation-reset-all]')
+        seen.afterAllReset = await page.evaluate(RECORD)
+        await page.close()
+        ;({ page } = await fresh('/settings', context))
+        seen.reloadedRecord = await page.evaluate(RECORD)
+        seen.allUndoClick = await click(page, '[data-curation-undo-action]')
+        seen.afterAllUndo = await page.evaluate(RECORD)
+        seen.undoLeft = await page.locator('[data-curation-undo]').count()
+      } finally {
+        await context.close().catch(() => {})
+      }
+    }
+  } finally {
+    replaced.forEach((name) => ENV.server.replace(FILES[name], null))
+  }
+
+  return seen
+}
+
+const MOVED_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.payouts', 'finances.reconciliation', 'finances.shipping-runway']
+const SETTINGS_KEYS = ['settings.display-numbers', 'settings.remembered-views', 'settings.display', 'settings.preferences-io', 'settings.sections']
+
+const rowsOf = (keys, hidden, startsFolded) => keys.map((key) => ({ key, shown: !hidden.includes(key), startsFolded: startsFolded.includes(key) }))
+
+const CHECKS = [
+  {
+    id: 'listing',
+    part: 'agree',
+    name: 'listing: every page with a registry entry is listed once under its sidebar category, in the navigation order',
+    run: async (sections, seen) => {
+      const { PAGES, SECTIONS } = sections.navigation
+      const named = PAGES.filter((one) => !one.hidden && !one.planned && sections.SECTION_PAGES[one.route === '/' ? 'empires' : one.route.slice(1)])
+      const expected = [...SECTIONS.map(({ id }) => id), 'app'].map((category) => ({ category, pages: named.filter((one) => (one.section || 'app') === category).map((one) => (one.route === '/' ? 'empires' : one.route.slice(1))) })).filter((group) => group.pages.length)
+
+      assert.deepEqual(seen.listing, expected, 'the listed pages by category')
+    },
+  },
+  {
+    id: 'settings-to-page',
+    part: 'agree',
+    name: 'settings-to-page: a section hidden, started folded and moved in Settings is so on its page',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.clicks, [true, true, true], 'the panel\'s controls could be pressed')
+      assert.deepEqual(seen.afterSettings.record.pages.finances, { order: MOVED_FINANCES, hidden: ['finances.treasury'], startsFolded: ['finances.payouts'] }, 'the stored choices')
+      assert.deepEqual([seen.onPage.ticks, seen.onPage.treasury.drawn, seen.onPage.payouts.folded], [MOVED_FINANCES.filter((key) => key !== 'finances.treasury'), false, true], 'Finances as drawn')
+    },
+  },
+  {
+    id: 'settings-to-drawer',
+    part: 'agree',
+    name: 'settings-to-drawer: the page\'s drawer shows the choices made in Settings',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.drawerRows, rowsOf(MOVED_FINANCES, ['finances.treasury'], ['finances.payouts']), 'the drawer\'s rows')
+    },
+  },
+  {
+    id: 'page-to-settings',
+    part: 'agree',
+    name: 'page-to-settings: choices made in a page\'s drawer show in the Settings panel',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.drawerClicks, [true, true, true], 'the drawer\'s controls could be pressed')
+      assert.deepEqual(seen.afterDrawer.pages.finances, { order: MOVED_FINANCES, hidden: ['finances.cycles'], startsFolded: ['finances.payouts', 'finances.sources'] }, 'the stored choices')
+      assert.deepEqual(seen.panelRows, rowsOf(MOVED_FINANCES, ['finances.cycles'], ['finances.payouts', 'finances.sources']), 'the panel\'s rows')
+    },
+  },
+  {
+    id: 'live-both-ways',
+    part: 'agree',
+    name: 'live-both-ways: on one page, the drawer\'s choice shows at once in the panel and the panel\'s in the drawer',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.liveClicks, [true, true, true], 'the controls could be pressed')
+      assert.deepEqual([seen.liveFromDrawer.rows.filter((row) => row.key.startsWith('settings.')), seen.liveFromDrawer.display.drawn], [rowsOf(SETTINGS_KEYS, ['settings.display'], []), false], 'the panel after the drawer hid Display')
+      assert.deepEqual([seen.liveFromPanel.rows, seen.liveFromPanel.display.drawn], [rowsOf(SETTINGS_KEYS, [], ['settings.remembered-views']), true], 'the drawer after the panel showed Display and started Remembered views folded')
+    },
+  },
+  {
+    id: 'counts',
+    part: 'agree',
+    name: 'counts: each page\'s hidden and starts-folded counts and chosen-order mark agree with the record',
+    run: async (_sections, seen) => {
+      const expected = (record, names) => Object.fromEntries(names.map((name) => {
+        const entry = record.pages[name] || {}
+
+        return [name, { hidden: (entry.hidden || []).length, startsFolded: (entry.startsFolded || []).length, ordered: Boolean(entry.order) }]
+      }))
+      const names = Object.keys(seen.panelCounts)
+
+      assert.deepEqual(seen.afterSettings.counts, expected(seen.afterSettings.record, names), 'after the choices made in Settings')
+      assert.deepEqual(seen.panelCounts, expected(seen.afterDrawer, names), 'after the choices made in the drawer')
+      assert.ok(names.length >= 25, `pages counted (${names.length})`)
+    },
+  },
+  {
+    id: 'reset-page',
+    part: 'reset',
+    name: 'reset-page: a page\'s reset empties its entry and keeps every other page\'s',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.planted.record, PLANTED_RECORD, 'the planted record')
+      assert.deepEqual([seen.resetPageClick, seen.afterPageReset], [true, { version: 1, pages: { log: PLANTED_RECORD.pages.log, about: PLANTED_RECORD.pages.about } }], 'after Reset the page on Finances')
+    },
+  },
+  {
+    id: 'reset-page-undo',
+    part: 'reset',
+    name: 'reset-page-undo: undo brings back exactly the choices the page\'s reset replaced',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.pageUndoClick, seen.afterPageUndo], [true, PLANTED_RECORD], 'after Undo')
+    },
+  },
+  {
+    id: 'reset-all',
+    part: 'reset',
+    name: 'reset-all: Reset all leaves no page with a choice',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.resetAllClick, seen.afterAllReset, seen.reloadedRecord], [true, { version: 1, pages: {} }, { version: 1, pages: {} }], 'after Reset all, and after a reload')
+    },
+  },
+  {
+    id: 'reset-all-undo',
+    part: 'reset',
+    name: 'reset-all-undo: the undo of Reset all is kept past a reload and brings back the whole record, once',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.allUndoClick, seen.afterAllUndo, seen.undoLeft], [true, PLANTED_RECORD, 0], 'after Undo in the reloaded Settings')
+    },
+  },
+]
+
+const MUTANTS = [
+  { name: 'the panel stores a choice under the wrong page', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden,", to: "this.$store.dispatch('sections/choose', { page: 'settings', choices: { order: choices.order, hidden: choices.hidden,", fails: ['settings-to-page'] },
+  { name: 'the panel keeps the choices it read when it opened', target: 'panel', from: "const choices = this.$store.getters['sections/choicesOf'](one.name)", to: 'const choices = choicesIn(this.opened, one.name)', also: ["    this.undoStore = new Config({ name: 'section-reset-undo' })", "    this.opened = this.$store.state.sections.record\n    this.undoStore = new Config({ name: 'section-reset-undo' })"], fails: ['live-both-ways'] },
+  { name: 'the panel writes the settings file past the store', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })", to: 'saveChoices(this.$store.getters.config, page, { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change })', also: ["import { SECTION_PAGES, choicesIn, pageOfRoute, sectionsOf } from '../../utilities/sections'", "import { SECTION_PAGES, choicesIn, pageOfRoute, saveChoices, sectionsOf } from '../../utilities/sections'"], fails: ['settings-to-page', 'live-both-ways'] },
+  { name: 'the panel shows a starts-folded section as hidden', target: 'panel', from: 'hidden: choices.hidden.includes(key), startsFolded', to: 'hidden: choices.startsFolded.includes(key), startsFolded', fails: ['page-to-settings'] },
+  { name: 'the arrows move the wrong way', target: 'panel', from: 'order.splice(index + step, 0, key)', to: 'order.splice(index - step, 0, key)', fails: ['settings-to-page'] },
+  { name: 'the hidden count is the folded count', target: 'panel', from: 'rows, hidden: choices.hidden.length,', to: 'rows, hidden: choices.startsFolded.length,', fails: ['counts'] },
+  { name: 'every page is listed under App', target: 'panel', from: "category: one.section || 'app'", to: "category: 'app'", fails: ['listing'] },
+  { name: 'a page\'s reset resets every page', target: 'panel', from: '    resetPage (name) {\n      this.reset([name])', to: '    resetPage (name) {\n      this.reset(this.chosenPages)', fails: ['reset-page'] },
+  { name: 'the undo puts back no hidden section', target: 'panel', from: 'hidden: choices.hidden || [], startsFolded: choices.startsFolded || []', to: 'hidden: [], startsFolded: choices.startsFolded || []', fails: ['reset-page-undo', 'reset-all-undo'] },
+  { name: 'Reset all resets the first page only', target: 'panel', from: 'this.reset([...new Set([...this.chosenPages, ...folded])].filter((name) => SECTION_PAGES[name]))', to: 'this.reset(this.chosenPages.slice(0, 1))', fails: ['reset-all'] },
+  { name: 'the undo is lost on a reload', target: 'panel', from: "this.undo = this.undoStore.get('backup') || null", to: 'this.undo = null', fails: ['reset-all-undo'] },
+]
+
+const run = async (texts, ids) => {
+  const chosen = CHECKS.filter((one) => ids.includes(one.id))
+  const parts = [...new Set(chosen.map((one) => one.part))]
+  const sections = { navigation: require('../src/renderer/utilities/navigation'), SECTION_PAGES: require('../src/renderer/utilities/sections').SECTION_PAGES }
+  const failed = []
+
+  if (!ENV) await setUp()
+
+  const seen = await observe(texts, parts)
+
+  for (const one of chosen) {
+    try {
+      await one.run(sections, seen)
+    } catch (error) {
+      failed.push({ id: one.id, name: one.name, message: error.message, value: kindOf(error) === 'assertion' && !isSubjectThrow(error) })
+    }
+  }
+
+  return { failed, errors: seen.errors }
+}
+
+const main = async () => {
+  const only = option('only')
+  const faultOnly = option('fault')
+  const ids = CHECKS.map((one) => one.id).filter((id) => !only || only.split(',').some((prefix) => id.startsWith(prefix)))
+  let passed = 0
+  let total = 0
+
+  try {
+    if (!faultOnly) {
+      const { failed, errors } = await run(ORIGINALS, ids)
+
+      total += ids.length
+      passed += ids.length - failed.length
+      failed.forEach(({ name, message }) => console.log(`FAIL ${name}\n     ${message.split('\n').join('\n     ')}`))
+      ids.filter((id) => !failed.some((one) => one.id === id)).forEach((id) => console.log(`ok   ${CHECKS.find((one) => one.id === id).name}`))
+      errors.forEach((error) => console.log(`NOTE page error: ${error}`))
+    }
+
+    if (mutating() || faultOnly) {
+      for (const mutant of MUTANTS.filter((one) => !faultOnly || one.name.startsWith(faultOnly))) {
+        total++
+
+        let text = patched(path.join(root, FILES[mutant.target]), ORIGINALS[mutant.target], mutant.from, mutant.to)
+
+        if (mutant.also) text = patched(path.join(root, FILES[mutant.target]), text, ...mutant.also)
+
+        const { failed } = await run({ ...ORIGINALS, [mutant.target]: text }, mutant.fails)
+
+        if (failed.length && failed.every((one) => one.value)) {
+          passed++
+          console.log(`ok   fault: ${mutant.name} (caught by ${failed.map((one) => one.id).join(', ')})`)
+        } else {
+          console.log(`FAIL fault: ${mutant.name}${failed.length ? ` (failed without a wrong value: ${failed.map((one) => one.message.split('\n')[0]).join('; ')})` : ' (not caught)'}`)
+        }
+      }
+    }
+  } finally {
+    await tearDown()
+  }
+
+  console.log(`${passed} of ${total} checks passed`)
+  process.exitCode = passed === total ? 0 : 1
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

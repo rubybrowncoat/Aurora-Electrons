@@ -259,6 +259,18 @@
         </v-col>
       </v-row>
 
+      <v-row>
+        <v-col cols="12" class="d-flex flex-column">
+          <v-card is="page-section" section="settings.sections" class="panel flex-grow-1" data-summary="Show, hide, fold and order the sections of every page, page by page, as each page's Sections drawer does." elevation="1">
+            <div class="panel-head"><span>Sections</span></div>
+            <section-guide topic="settings.sections" />
+            <div class="panel-body">
+              <sections-settings />
+            </div>
+          </v-card>
+        </v-col>
+      </v-row>
+
       <v-dialog :value="Boolean(pending)" max-width="460" @input="(open) => !open && (pending = null)">
         <v-card v-if="pending">
           <v-card-title class="subtitle-1">{{ pending.title }}</v-card-title>
@@ -285,6 +297,7 @@ import AuroraPalette from '../components/settings/AuroraPalette.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
+import SectionsSettings from '../components/settings/SectionsSettings.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
@@ -347,7 +360,7 @@ const download = (text, name) => {
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, UiProse },
+  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, SectionsSettings, UiProse },
   mixins: [countFormat, guideTopics],
   data() {
     return {

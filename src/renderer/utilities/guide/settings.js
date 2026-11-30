@@ -64,4 +64,22 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       },
     ],
   },
+  {
+    id: 'settings.sections',
+    title: 'Sections',
+    subtitle: 'Choose, page by page, which sections show, which start folded and their order.',
+    cards: [
+      {
+        title: 'Every page in one list',
+        anchor: 'settings.sections.pages',
+        body: 'Pages are listed by their sidebar category. A page\'s row counts its sections and the hidden and folded ones; its arrow lists the sections with the controls of the page\'s [[ui:Sections]] drawer: the eye shows or hides a section, the arrows move it, and the fold mark makes it open folded every time the page opens.',
+        detail: 'Settings and each page\'s drawer hold the same choices, so a change in one shows in the other at once. The choices are app-wide, the same for every empire.',
+      },
+      {
+        title: 'Reset and undo',
+        body: '[[ui:Reset the page]] brings back a page\'s designed order with every section shown and none folded; [[ui:Reset all]] does it for every page.',
+        detail: 'Either reset keeps one undo, the choices it replaced, until the next reset from here. [[ui:Undo]] puts those choices back over anything chosen for the same pages since. A reset from a page\'s drawer keeps no undo.',
+      },
+    ],
+  },
 ])
