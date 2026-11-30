@@ -53,15 +53,20 @@ const colony = (stock) => ({ PopulationID: 1, PopName: 'Colony 1', SystemID: 1, 
 const poolOf = (m, stock, ships) => m.maintenanceClusters({ colonies: [colony(stock)], ships, capacityOf: () => 1e6, racialCapacity: 50 }).clusters[0]
 const rowOf = (run, id) => run.ships.find((row) => row.ShipID === id)
 
+// Every ship's clock follows its support (a stand-in for the runtime modes: only `get` is read).
+const SUPPORTED = { get: () => 'support' }
+
+// The location whose stock runs out: ship 4 has the oldest clock and the highest id, so once every overhaul has ended it is served last; the faster overhaul draw empties the colony first.
 const DRY = { stock: 6000, days: 60, ships: () => [ship(1, 0), ship(2, 0), ship(3, 0), ship(4, 0.02)] }
 
-// A day-by-day oracle of one colony's stock drawn by ships that all start in ordinary upkeep or all under overhaul, written apart from the module. Each day the ships are served by class priority, overhaul first, the oldest clock first, then by id; each draws its day's need (a quarter of its cost a year, the whole cost under overhaul) or what the colony has left; its age then moves by the day less the day times the share it drew, five times that under overhaul, never below 0, and an overhaul at 0 ends.
-const oracle = ({ ships, stock, days, overhaul }) => {
-  const rows = ships.map((entry) => ({ id: entry.ShipID, cost: entry.Cost, priority: entry.MaintPriority, age: (NOW - entry.LastOverhaul) / YEAR, state: overhaul ? 2 : 0, ordinary: 0, overhaul: 0, completed: null, ages: [] }))
+// A day-by-day oracle of one colony's stock drawn by ships that all start in ordinary upkeep or all under overhaul, written apart from the module. Each day the ships are served by class priority, overhaul first, the oldest clock first (a clock not known last), then by id; each draws its day's need (a quarter of its cost a year, the whole cost under overhaul) or what the colony has left; its age then moves by the day less the day times the share it drew, five times that under overhaul, never below 0, and an overhaul at 0 ends. `modes` gives a ship's clock mode by id ('support' when not given): in a shipyard task ('yard') the age is kept and an overhaul never ends; a clock not known ('unknown') has no age.
+const oracle = ({ ships, stock, days, overhaul, modes = {} }) => {
+  const rows = ships.map((entry) => ({ id: entry.ShipID, mode: modes[entry.ShipID] || 'support', cost: entry.Cost, priority: entry.MaintPriority, age: modes[entry.ShipID] === 'unknown' ? null : (NOW - entry.LastOverhaul) / YEAR, state: overhaul ? 2 : 0, ordinary: 0, overhaul: 0, completed: null, ages: [] }))
+  const ageOf = (row) => (row.age === null ? -Infinity : row.age)
   let left = stock
 
   for (let day = 1; day <= days; day++) {
-    rows.sort((a, b) => a.priority - b.priority || b.state - a.state || b.age - a.age || a.id - b.id)
+    rows.sort((a, b) => a.priority - b.priority || b.state - a.state || ageOf(b) - ageOf(a) || a.id - b.id)
 
     for (const row of rows) {
       const need = (row.state === 2 ? row.cost : row.cost / 4) / 365
@@ -69,10 +74,10 @@ const oracle = ({ ships, stock, days, overhaul }) => {
 
       left -= take
       row[row.state === 2 ? 'overhaul' : 'ordinary'] += take
-      row.age = Math.max(0, row.age + (1 - (take / need) * (row.state === 2 ? 5 : 1)) / 365)
+      row.age = row.mode !== 'support' ? row.age : Math.max(0, row.age + (1 - (take / need) * (row.state === 2 ? 5 : 1)) / 365)
       row.ages.push(row.age)
 
-      if (row.state === 2 && row.age === 0) {
+      if (row.mode === 'support' && row.state === 2 && row.age === 0) {
         row.state = 0
         row.completed = day
       }
@@ -103,14 +108,14 @@ const ordinaryCheck = {
   id: 'ordinary',
   name: 'ordinary upkeep: full support holds a two-year clock over a year, half adds half a year, no stock adds the whole year, and the draw is at the ordinary rate',
   run: ({ pools: m }) => {
-    const full = m.clockScenarios(poolOf(m, 1e6, [ship(1, 2)]), { days: 365, coverage: 1, gameTime: NOW })
+    const full = m.clockScenarios(poolOf(m, 1e6, [ship(1, 2)]), { days: 365, coverage: 1, gameTime: NOW, modes: SUPPORTED })
 
     assert.equal(full.available, true, 'the comparison of a location with ample stock is worked out')
     assert.equal(rowOf(full.ordinary, 1).ageEnd, 2, 'full ordinary support holds the age exactly')
     near(rowOf(full.ordinary, 1).drawnOrdinary, 60 * 365, 'a year of ordinary upkeep at 60 MSP a day')
     assert.equal(rowOf(full.ordinary, 1).drawnOverhaul, 0, 'and nothing at the overhaul rate')
-    near(rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 2)]), { days: 365, coverage: 0.5, gameTime: NOW }).ordinary, 1).ageEnd, 2.5, 'half the capacity adds half a year to the clock')
-    near(rowOf(m.clockScenarios(poolOf(m, 0, [ship(1, 2)]), { days: 365, coverage: 1, gameTime: NOW }).ordinary, 1).ageEnd, 3, 'no stock adds the whole year')
+    near(rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 2)]), { days: 365, coverage: 0.5, gameTime: NOW, modes: SUPPORTED }).ordinary, 1).ageEnd, 2.5, 'half the capacity adds half a year to the clock')
+    near(rowOf(m.clockScenarios(poolOf(m, 0, [ship(1, 2)]), { days: 365, coverage: 1, gameTime: NOW, modes: SUPPORTED }).ordinary, 1).ageEnd, 3, 'no stock adds the whole year')
   },
 }
 
@@ -118,21 +123,21 @@ const overhaulCheck = {
   id: 'overhaul',
   name: 'overhaul: a one-year clock at full support ends on day 92 after 92 days at the whole cost and draws ordinary upkeep after; at half support it ends on day 244 and grows again by half the time after; at a fifth of its need the age holds',
   run: ({ pools: m }) => {
-    const full = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 1, gameTime: NOW }).overhaul, 1)
+    const full = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 1, gameTime: NOW, modes: SUPPORTED }).overhaul, 1)
 
     assert.equal(full.completedDay, 92, 'the overhaul of a one-year clock ends on day 92 (four years of age off a year: 91.25 days)')
     assert.equal(full.ageEnd, 0, 'and the clock is at 0 after it')
     near(full.drawnOverhaul, 240 * 92, '92 days at the whole cost of 240 MSP a day')
     near(full.drawnOrdinary, 60 * 273, 'then 273 days of ordinary upkeep')
 
-    const half = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 0.5, gameTime: NOW }).overhaul, 1)
+    const half = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 0.5, gameTime: NOW, modes: SUPPORTED }).overhaul, 1)
 
     assert.equal(half.completedDay, 244, 'at half support the age falls 1.5 years a year and reaches 0 on day 244')
     near(half.drawnOverhaul, 120 * 244, '244 days at half the whole cost')
     near(half.drawnOrdinary, 30 * 121, 'then 121 days at half the ordinary upkeep')
     near(half.ageEnd, 0.5 * 121 / 365, 'and the age grows by half of those 121 days')
 
-    const fifth = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 0.2, gameTime: NOW }).overhaul, 1)
+    const fifth = rowOf(m.clockScenarios(poolOf(m, 1e6, [ship(1, 1)]), { days: 365, coverage: 0.2, gameTime: NOW, modes: SUPPORTED }).overhaul, 1)
 
     near(fifth.ageEnd, 1, 'an overhaul at a fifth of its need holds the age', 1e-6)
     assert.equal(fifth.completedDay, null, 'and does not end')
@@ -144,7 +149,7 @@ const stockCheck = {
   name: 'a location whose stock runs out: per ship and for the location, the age after each run, the day each overhaul ends, the MSP drawn at each rate and the day the overhaul run stops being ahead on clock age agree with a day-by-day oracle',
   run: ({ pools: m }) => {
     const ships = DRY.ships()
-    const result = m.clockScenarios(poolOf(m, DRY.stock, ships), { days: DRY.days, coverage: 1, gameTime: NOW })
+    const result = m.clockScenarios(poolOf(m, DRY.stock, ships), { days: DRY.days, coverage: 1, gameTime: NOW, modes: SUPPORTED })
     const expected = { ordinary: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: false }), overhaul: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: true }) }
 
     assert.equal(result.available, true, 'the comparison is worked out')
@@ -183,7 +188,7 @@ const unknownCheck = {
     assert.equal(none.available, false, 'a game time not read leaves it unavailable')
     assert.deepEqual(none.missing, ['the game time'], 'and names the game time')
     assert.deepEqual([none.ordinary, none.overhaul, none.switchDay, none.completedDay], [null, null, null, null], 'with no run, no switch and no day an overhaul ends')
-    assert.equal(m.clockScenarios(poolOf(m, 1e6, [ship(1, 2, { Cost: null })]), { days: 30, coverage: 1, gameTime: NOW }).available, false, 'a ship of no cost leaves it unavailable too')
+    assert.equal(m.clockScenarios(poolOf(m, 1e6, [ship(1, 2, { Cost: null })]), { days: 30, coverage: 1, gameTime: NOW, modes: SUPPORTED }).available, false, 'a ship of no cost leaves it unavailable too')
 
     const plain = m.simulatePool(pool, { days: 30, coverage: 1 })
 
@@ -192,7 +197,33 @@ const unknownCheck = {
   },
 }
 
-const PURE_CHECKS = [ordinaryCheck, overhaulCheck, stockCheck, unknownCheck]
+const locationCheck = {
+  id: 'location',
+  name: 'the location\'s switch day and last overhaul day count only the ships whose clock follows their support: a ship in a shipyard task does not hold back the last overhaul day, a location with no such ship has none (not day 0), and while a ship\'s clock is not known both are not known',
+  run: ({ pools: m }) => {
+    const pool = poolOf(m, 1e6, [ship(1, 1), ship(2, 3)])
+    const run = (modes) => m.clockScenarios(pool, { days: 365, coverage: 1, gameTime: NOW, modes: new Map(modes) })
+    const yard = run([[1, 'support'], [2, 'yard']])
+
+    assert.equal(yard.completedDay, 92, 'with ship 2 in a shipyard task the last overhaul is ship 1\'s, on day 92')
+    assert.equal(rowOf(yard.overhaul, 2).ageEnd, 3, 'the ship in the shipyard task keeps its age of 3 under the rule')
+    assert.deepEqual(yard.unknownShips, [], 'and no clock is unknown')
+
+    const none = run([[1, 'yard'], [2, 'reset']])
+
+    assert.equal(none.completedDay, null, 'with no ship whose clock follows its support there is no last overhaul day')
+    assert.equal(none.switchDay, null, 'and no switch day')
+
+    const lost = run([[1, 'support']])
+
+    assert.deepEqual(lost.unknownShips, [2], 'a ship with no clock mode is a clock not known')
+    assert.equal(rowOf(lost.overhaul, 2).ageEnd, null, 'whose age after is not known')
+    assert.deepEqual([lost.completedDay, lost.switchDay], [null, null], 'and the location\'s days are not known')
+    assert.equal(lost.ships.find((row) => row.ShipID === 1).switchDay, yard.ships.find((row) => row.ShipID === 1).switchDay, 'while ship 1\'s own switch day stands')
+  },
+}
+
+const PURE_CHECKS = [ordinaryCheck, overhaulCheck, stockCheck, unknownCheck, locationCheck]
 
 /* eslint-disable no-template-curly-in-string */
 const PURE_FAULTS = [
@@ -202,6 +233,9 @@ const PURE_FAULTS = [
   { name: 'the switch is the day before the overhaul run stops being ahead', file: POOLS_FILE, module: 'maintenance-pools', change: swap('    } else if (ahead) {\n      return index + 1', '    } else if (ahead) {\n      return index'), fails: ['stock'] },
   { name: 'the overhaul run leaves the ships in their saved states', file: POOLS_FILE, module: 'maintenance-pools', change: swap('state: OVERHAUL_STATE, clock: gameTime', 'state: null, clock: gameTime'), fails: ['overhaul', 'stock'] },
   { name: 'the overhaul clock moves four times as fast as time', file: RULES_FILE, module: 'design-rules', change: swap('export const OVERHAUL_CLOCK_PROGRESS = 5', 'export const OVERHAUL_CLOCK_PROGRESS = 4'), fails: ['overhaul', 'stock'] },
+  { name: 'the last overhaul day counts a ship in a shipyard task', file: POOLS_FILE, module: 'maintenance-pools', change: swap('stepped.every((row) => row.completedDay !== null) ? Math.max(...stepped.map((row) => row.completedDay))', 'overhaul.ships.every((row) => row.completedDay !== null) ? Math.max(...overhaul.ships.map((row) => row.completedDay))'), fails: ['location'] },
+  { name: 'a clock not known left out of the location\'s days', file: POOLS_FILE, module: 'maintenance-pools', change: swap('const settled = unknownShips.length === 0', 'const settled = true'), fails: ['location'] },
+  { name: 'a location with no stepped ship given a last overhaul on day 0', file: POOLS_FILE, module: 'maintenance-pools', change: swap('completedDay: settled && stepped.length > 0 &&', 'completedDay: stepped.length === 0 ? 0 : settled &&'), fails: ['location'] },
   { name: 'a game time not read left unnamed', file: POOLS_FILE, module: 'maintenance-pools', change: swap("return { ...none, available: false, missing: ['the game time'] }", 'return { ...none, available: false, missing: [] }'), fails: ['unknown'] },
 ]
 /* eslint-enable no-template-curly-in-string */
@@ -211,6 +245,8 @@ const PURE_FAULTS = [
 const envelope = (value) => ({ value, status: 'estimated', rule: 'shipRuntime.observed', inputs: { present: ['a stored figure'], missing: [] }, units: '', assumptions: [] })
 // Ships 1 and 4 have records whose clock follows their support; ship 3's record says it is in a shipyard task; ship 2 has no record. Repair cost 50 MSP and a failure rate of 20% a year at a clock of one year.
 const record = (id, mode = 'support') => ({ ShipID: id, maintenance: { clockMode: mode, clockReason: mode === 'support' ? '' : 'a ship in a shipyard task that is not paused is out of maintenance and failure testing', failureRate: envelope(20) }, class: { repairCost: envelope(50) }, crew: { performance: envelope(1) } })
+// The clock modes the runtime records above give, for the oracle: ship 2 has no record.
+const RENDER_MODES = { 2: 'unknown', 3: 'yard' }
 const RUNTIME = { status: 'ok', revision: { gameTime: NOW }, ships: [record(1), record(3, 'yard'), record(4)] }
 
 const textOf = (node) => (typeof node === 'string' ? node : node && typeof node === 'object' ? (Array.isArray(node) ? node.map(textOf).join('') : textOf(node.children)) : '')
@@ -255,7 +291,7 @@ const renderCheck = {
   run: async ({ pools: m, text }) => {
     const { nodes } = await renderOf(text, { location: locationOf(m) })
     const ships = DRY.ships()
-    const expected = { ordinary: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: false }), overhaul: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: true }) }
+    const expected = { ordinary: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: false, modes: RENDER_MODES }), overhaul: oracle({ ships, stock: DRY.stock, days: DRY.days, overhaul: true, modes: RENDER_MODES }) }
     const compared = [1, 4]
 
     for (const run of ['ordinary', 'overhaul']) {
@@ -298,19 +334,22 @@ const offCheck = {
 
 const unknownRenderCheck = {
   id: 'render-unknown',
-  name: 'a ship with no runtime record, or one in a shipyard task, shows its clock after each run and its allowance as unknown, never 0, and the location\'s allowance and mean clock age are unknown with it',
-  run: async ({ pools: m, text }) => {
+  name: 'a ship with no runtime record shows its clocks after each run, its days and its allowances as unknown, never 0, and the location\'s allowance, mean clock age and last overhaul day are unknown with it; a ship in a shipyard task keeps its clock in both runs',
+  run: async ({ pools: m, text, unknown }) => {
     const { nodes } = await renderOf(text, { location: locationOf(m) })
+    const lost = cellsOf(nodes, 'data-clock-ship', 2)
 
-    for (const id of [2, 3]) {
-      const cells = cellsOf(nodes, 'data-clock-ship', id)
+    assert.ok(lost, 'ship 2 has a row')
 
-      assert.ok(cells, `ship ${id} has a row`)
-      assert.equal(figureOf(cells.ordinaryAllowance), null, `ship ${id}: the allowance after ordinary upkeep is unknown, not ${cells.ordinaryAllowance}`)
-      assert.equal(figureOf(cells.overhaulAllowance), null, `ship ${id}: the allowance after overhaul is unknown, not ${cells.overhaulAllowance}`)
+    for (const cell of ['ordinaryAge', 'overhaulAge', 'completed', 'switch', 'ordinaryAllowance', 'overhaulAllowance']) {
+      assert.equal(lost[cell], unknown, `ship 2: ${cell} is the unknown mark, not ${lost[cell]}`)
     }
 
-    assert.equal(figureOf(cellsOf(nodes, 'data-clock-ship', 3).overhaulAge), null, 'a ship in a shipyard task has no clock after the overhaul run')
+    const yard = cellsOf(nodes, 'data-clock-ship', 3)
+
+    assert.deepEqual([figureOf(yard.ordinaryAge), figureOf(yard.overhaulAge)], [0, 0], 'a ship in a shipyard task keeps its clock of 0 in both runs')
+    assert.equal(figureOf(yard.completed), null, 'and its overhaul does not end')
+    assert.equal(cellsOf(nodes, 'data-clock-row', 'completed').overhaul, unknown, 'the location\'s last overhaul day is the unknown mark while a ship\'s clock is not known')
 
     const allowance = cellsOf(nodes, 'data-clock-row', 'allowance')
 
@@ -324,6 +363,7 @@ const RENDER_CHECKS = [renderCheck, offCheck, unknownRenderCheck]
 const RENDER_FAULTS = [
   { name: 'the comparison drawn with overhauls switched off', file: CLOCK_FILE, change: swap('<rule-notice v-if="location.noOverhauls === true"', '<rule-notice v-if="false"'), fails: ['render-off'] },
   { name: 'each ship\'s clock after the overhaul run drawn from the ordinary run', file: CLOCK_FILE, change: swap('{{ years(item.overhaulAge) }}', '{{ years(item.ordinaryAge) }}'), fails: ['render'] },
+  { name: 'the days of a ship whose clock is not known drawn as known', file: CLOCK_FILE, change: swap('clockKnown: ord.ageEnd !== null && ovh.ageEnd !== null,', 'clockKnown: true,'), fails: ['render-unknown'] },
   { name: 'an allowance not known drawn as 0', file: CLOCK_FILE, change: swap("return unavailable({ rule: 'shipRuntime.supplyDraw', missing: [reason || 'the ship\\'s clock after the period'], units: 'MSP a year' })", "return { value: 0, status: 'estimated', rule: 'shipRuntime.supplyDraw', inputs: { present: [], missing: [] }, units: 'MSP a year', assumptions: [] }"), fails: ['render-unknown'] },
   { name: 'the MSP drawn at the overhaul rate shown from the ordinary run', file: CLOCK_FILE, change: swap("...both((key) => this.msp(drawn(key, 'drawnOverhaul')))", "...both(() => this.msp(drawn('ordinary', 'drawnOverhaul')))"), fails: ['render'] },
 ]
@@ -461,9 +501,9 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 
 const modulesOf = async (variant) => {
   const sources = variant && variant.module ? { [variant.module]: variant.change(read(variant.file)) } : {}
-  const loaded = await loadUtilities(['maintenance-pools', 'design-rules'], { sources })
+  const loaded = await loadUtilities(['maintenance-pools', 'design-rules', 'math'], { sources })
 
-  return { pools: subjectModule(loaded['maintenance-pools'], 'module'), rules: subjectModule(loaded['design-rules'], 'module') }
+  return { pools: subjectModule(loaded['maintenance-pools'], 'module'), rules: subjectModule(loaded['design-rules'], 'module'), unknown: loaded.math.UNKNOWN_TEXT }
 }
 
 const resultsOf = async (list, variant, ids) => {
