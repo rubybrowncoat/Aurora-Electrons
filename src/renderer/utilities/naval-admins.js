@@ -13,7 +13,7 @@ const NO_BLOCKED = new Set()
 const LEVEL_UNKNOWN = 'the naval headquarters level of the command\'s population (an installation amount or value is not in the save)'
 
 // The headquarters level of a population from its terms (mining-data.js `capacityTerms`): the category summed in decimal and cut to a whole level, 0 without a headquarters, null while an amount or value is not in the save.
-const headquartersLevel = (terms) => {
+export const headquartersLevel = (terms) => {
   if (terms === null) {
     return 0
   }
@@ -45,7 +45,7 @@ export const navalAdminReads = (share) => ({
 // What the officers' ranks add to `navalAdminReads`: without them `loadNavalAdmins` runs with `ranks: false` and every command's chain is unknown.
 export const NAVAL_ADMIN_RANK_READS = Object.freeze({
   FCT_Commander: Object.freeze(['RankID']),
-  FCT_Ranks: Object.freeze(['RankID', 'Priority']),
+  FCT_Ranks: Object.freeze(['RankID', 'Priority', 'RaceID', 'RankType']),
   FCT_Fleet: Object.freeze(['ParentCommandID']),
 })
 
@@ -64,7 +64,8 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
     return {}
   }
 
-  const captains = !ranks ? [] : await database.query(`select FCT_Fleet.ParentCommandID as NavalAdminCommandID, min(FCT_Ranks.Priority) as RankPriority, sum(FCT_Ranks.Priority is null) as Unranked from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_Commander on FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_Fleet.GameID = ${GameID} and FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.ParentCommandID > 0 group by FCT_Fleet.ParentCommandID`).then(([items]) => items)
+  // The captains by the command of their fleet, a fleet whose command is none of the race's included: the game attaches such a fleet to the root before it prepares the commands, so its captains count at the root (below).
+  const fleetCaptains = !ranks ? [] : await database.query(`select FCT_Fleet.ParentCommandID as NavalAdminCommandID, min(FCT_Ranks.Priority) as RankPriority, sum(FCT_Ranks.Priority is null) as Unranked from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_Commander on FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_Fleet.GameID = ${GameID} and FCT_Fleet.RaceID = ${RaceID} group by FCT_Fleet.ParentCommandID`).then(([items]) => items)
   const links = await loadJumpLinks(database, { GameID, RaceID })
   const graph = {}
 
@@ -74,7 +75,26 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   })
 
   const byId = Object.fromEntries(admins.map((admin) => [admin.NavalAdminCommandID, admin]))
-  const required = ranks ? navalAdminRequiredRanks(byId, Object.fromEntries(captains.map((captain) => [captain.NavalAdminCommandID, captain.RankPriority]))) : {}
+  // The root: the first command (by id) whose parent is none of the race's commands.
+  const rootId = admins.map((admin) => admin.NavalAdminCommandID).filter((id) => !byId[byId[id].ParentCommandID] || byId[id].ParentCommandID === id).sort((a, b) => a - b)[0]
+  const folded = {}
+
+  fleetCaptains.forEach((row) => {
+    const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : rootId
+
+    if (id === undefined) {
+      return
+    }
+
+    const known = folded[id] || { NavalAdminCommandID: id, RankPriority: null, Unranked: 0 }
+    const ranked = [known.RankPriority, row.RankPriority].filter(Number.isFinite)
+
+    folded[id] = { NavalAdminCommandID: id, RankPriority: ranked.length ? Math.min(...ranked) : null, Unranked: known.Unranked + (row.Unranked || 0) }
+  })
+
+  const captains = Object.values(folded)
+  const ladder = !ranks ? [] : await database.query(`select FCT_Ranks.Priority from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0 and FCT_Ranks.Priority is not null`).then(([items]) => items.map((item) => item.Priority))
+  const required = ranks ? navalAdminRequiredRanks(byId, Object.fromEntries(captains.map((captain) => [captain.NavalAdminCommandID, captain.RankPriority])), ladder) : {}
 
   // The commands whose eligibility rests on a rank that cannot be evaluated: those whose own commander's rank cannot, those with a ship commander in a directly attached fleet whose rank cannot, and each one above them (a required rank counts the ranks below it). A vacant command is never eligible, so it is not unknown.
   const reached = new Set()
@@ -97,7 +117,7 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
     return [admin.NavalAdminCommandID, {
       ...admin,
       Eligible: ranks ? admin.RankPriority != null && admin.RankPriority <= required[admin.NavalAdminCommandID] : null,
-      Unknown: withheld || (ranks ? null : RANKS_UNKNOWN),
+      Unknown: withheld || (!ranks ? RANKS_UNKNOWN : null),
       BonusUnknown: admin.BonusRow && !(Number.isFinite(admin.BonusValue) && Number.isFinite(admin.Share)) ? BONUS_UNKNOWN : null,
       Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius),
       ...(unevaluable ? { Eligible: null, Unknown: withheld || RANK_UNEVALUABLE } : {}),
