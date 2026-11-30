@@ -655,8 +655,9 @@ export const SIZING_WORDS = Object.freeze({
   'not-tanker': 'The class is not a tanker, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
   'no-transfer': 'The class has no Transfer - Fuel system, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
   'no-rate': 'The class refuelling rate is 0, so the game does not empty its tanks by itself; the figures assume they are emptied once per construction cycle',
-  'low-rate': 'A class rate under 20,000 LPH serves storage ships of 20 HS or less only',
+  'low-rate': 'A class rate under 20,000 LPH serves storage ships of 20 HS or less only; the figures assume the storage ships are that small and take what the class rate passes',
   'made-unknown': 'Some production is not known, so the net demand is the most it can be',
+  'draw-unknown': 'A harvester already at the body has a rate that is not known, so the deposit\'s runway is not given and the fuel over the horizon is the most it can be',
   'no-modules': 'The class has no harvester module',
   'no-accessibility': 'The body holds no Sorium the harvesters can reach',
   'no-rate-production': 'The race\'s fuel production rate is 0',
@@ -664,13 +665,13 @@ export const SIZING_WORDS = Object.freeze({
 })
 
 // The size of a harvester fleet against a fuel demand, with a storage fleet to hold its surplus.
-// `cls`: a row of `loadSizingClasses`. `racialRate`: FCT_Race.FuelProduction (L per module per year). `bonus`: the commander's and naval admin Mining bonuses multiplied. `deposit`: { litres, accessibility }, both null where the race has not surveyed the body, when `accessibility` (the one entered) stands in. `demand`: the fuel used per year; `made`: { litres, unknown } of what the race already makes (refineries and harvesters), taken off it. `storage`: the free room of the storage ships in litres. `existing`: the litres per year other harvesters already take from the body. `cycleSeconds`: the construction cycle. `horizon`: years. `count`: the harvesters, null for the number the net demand needs.
+// `cls`: a row of `loadSizingClasses`. `racialRate`: FCT_Race.FuelProduction (L per module per year). `bonus`: the commander's and naval admin Mining bonuses multiplied. `deposit`: { litres, accessibility }, both null where the race has not surveyed the body, when `accessibility` (the one entered) stands in. `demand`: the fuel used per year; `made`: { litres, unknown } of what the race already makes (refineries and harvesters), taken off it. `storage`: the free room of the storage ships in litres. `existing`: the litres per year the other harvesters at the body are known to take from it, and `existingUnknown` how many of them take an amount that is not known. `cycleSeconds`: the construction cycle. `horizon`: years. `count`: the harvesters, null for the number the net demand needs.
 // The result: `status` ('infeasible' when a harvester makes nothing, else 'sized'), `reasons` (why infeasible), `conditions` (what the figures rest on, as codes of SIZING_WORDS), `perShip` (the class's rate at the body) and `perShipHeld` with `heldBy` ('rate', 'tanks' or 'transfer rate'), `net` (the net demand per year), `required`, `count`, `gross` (the fleet's output per year), `surplus` (gross less net; negative is a shortfall), `fill` ({ state: 'fills', years } or { state: 'no-fill', shortfall }), `obtainable` ({ litres, limit } over the horizon: the fleet's output, held to the deposit left and, once the storage is full, to the net demand drawn from it) and `runway` (years the deposit lasts at this fleet's and the other harvesters' rate, null when not known or nothing draws). Fractions of a year are kept.
-export const harvesterSizing = ({ cls, racialRate, bonus = 1, deposit, accessibility = null, demand, made = { litres: 0, unknown: false }, storage = 0, existing = 0, cycleSeconds, horizon = 1, count = null }) => {
+export const harvesterSizing = ({ cls, racialRate, bonus = 1, deposit, accessibility = null, demand, made = { litres: 0, unknown: false }, storage = 0, existing = 0, existingUnknown = 0, cycleSeconds, horizon = 1, count = null }) => {
   const hidden = deposit.accessibility === null
   const reach = hidden ? accessibility : deposit.accessibility
   const cadence = cadenceGaps(cls)
-  const conditions = [...(hidden ? ['deposit-hidden'] : []), ...cadence, ...(made.unknown ? ['made-unknown'] : [])]
+  const conditions = [...(hidden ? ['deposit-hidden'] : []), ...cadence, ...(made.unknown ? ['made-unknown'] : []), ...(existingUnknown > 0 && !hidden ? ['draw-unknown'] : [])]
   const cycles = SECONDS_PER_YEAR / cycleSeconds
   const perShip = cls.Modules * racialRate * bonus * reach
   const tanks = cycles * Math.max(0, cls.Tanks - (cls.MinimumFuel || 0))
@@ -695,7 +696,7 @@ export const harvesterSizing = ({ cls, racialRate, bonus = 1, deposit, accessibi
   const litres = Math.min(...bounds.map(([, value]) => value))
   const draw = gross + existing
 
-  return { status: 'sized', reasons: [], conditions, perShip, perShipHeld, heldBy, net, required, count: ships, gross, surplus, fill, obtainable: { litres, limit: bounds.find(([, value]) => value === litres)[0] }, runway: deposit.litres === null || draw <= 0 ? null : deposit.litres / draw }
+  return { status: 'sized', reasons: [], conditions, perShip, perShipHeld, heldBy, net, required, count: ships, gross, surplus, fill, obtainable: { litres, limit: bounds.find(([, value]) => value === litres)[0] }, runway: deposit.litres === null || existingUnknown > 0 || draw <= 0 ? null : deposit.litres / draw }
 }
 
 // Litres or items at a readable precision, the number and its magnitude suffix apart for a range (`unit` is written beside it, its spacing included): { number: '5.3', magnitude: 'M', unit: ' L' }, so that `rangeText` writes the unit once.
@@ -858,5 +859,5 @@ registerRule({
   verification: 'estimated',
   structure: ['logistics.harvesterOutput', 'logistics.harvesterObtainable', 'fuelService.harvesterDrain', 'FCT_ClassComponent and FCT_ShipDesignComponents (the class\'s harvester modules, fuel tanks and Transfer - Fuel systems)', 'FCT_ShipClass.FuelTanker, RefuellingRate, MinimumFuel', 'FCT_Race.FuelProduction', 'FCT_SystemBodySurveys and FCT_MineralDeposit (the body\'s Sorium)', 'FCT_Game.MinConstructionPeriod'],
   note: 'Sizes a harvester fleet of one saved class at one body against a fuel demand. Each harvester makes its modules times the racial Fuel Production rate, the Mining bonuses entered and the deposit\'s accessibility, held to its tanks emptied to the class minimum once per construction cycle and, where the game empties them into the fleet, to its class refuelling rate. The net demand is the demand less what the race already makes; the harvesters needed are the net demand over one harvester\'s output, rounded up. The surplus fills the storage in its free room over the surplus per year, in fractions of a year; with no surplus the storage never fills. Over the horizon the output is held to the deposit left after the other harvesters there and, once the storage is full, to the demand drawn from it.',
-  assumptions: ['The harvesters are fully crewed and undamaged, with the Mining bonuses entered', 'The harvesters hold the Fleet refuel status beside storage ships that are not tankers, larger than 20 HS, in the same fleet at the body', 'The deposit\'s accessibility holds over the horizon: its fall once less than half of the original amount is left is not applied', 'The demand is drawn from the storage at an even rate'],
+  assumptions: ['The harvesters are fully crewed and undamaged, with the Mining bonuses entered', 'The harvesters hold the Fleet refuel status beside storage ships that are not tankers in the same fleet at the body, and the storage takes what the class rate passes; a class rate under 20,000 LPH serves storage ships of 20 HS or less only, so the sizing then marks itself conditional on storage that small', 'The deposit\'s accessibility holds over the horizon: its fall once less than half of the original amount is left is not applied', 'The demand is drawn from the storage at an even rate'],
 })

@@ -1300,6 +1300,12 @@ const PLANTED_CHECKS = [
 
     assert.ok(close(sizing.obtainable.litres, 60000) && sizing.obtainable.limit === 'deposit', `two years give ${sizing.obtainable.litres} (${sizing.obtainable.limit}), expected 60,000 by the deposit`)
     assert.ok(close(sizing.runway, 1.25), `the deposit lasts ${sizing.runway} y, expected 1.25`)
+    assert.ok(!sizing.conditions.includes('draw-unknown'), 'every draw known: not conditional on it')
+
+    const unsure = await sizeBy(texts, { deposit: { litres: 100000, accessibility: 0.5 }, existing: 20000, existingUnknown: 1, count: 3, horizon: 2, storage: 1e9 })
+
+    assert.ok(unsure.conditions.includes('draw-unknown'), 'a harvester there at a rate not known: conditional')
+    assert.equal(unsure.runway, null, 'a harvester there at a rate not known: no runway')
   }],
   ['sizing-made', 'what the race already makes comes off the demand, and a part not known marks the sizing conditional', async ({ texts, assert }) => {
     const sizing = await sizeBy(texts, { made: { litres: 30000, unknown: true } })
@@ -1336,8 +1342,27 @@ const PLANTED_CHECKS = [
     assert.ok(sizing && close(sizing.perShipHeld, held), `one harvester ${sizing && sizing.perShipHeld}, expected ${held}`)
     assert.ok(close(sizing.net, net), `net demand ${sizing.net}, expected ${net}`)
     assert.equal(sizing.required, required, 'the harvesters needed')
-    assert.ok(close(seen.panel.existing, sql.existing), `the harvesters already there take ${seen.panel.existing}, expected ${sql.existing}`)
+    assert.ok(close(seen.panel.existing.litres, sql.existing) && seen.panel.existing.unknown === 0, `the harvesters already there take ${seen.panel.existing.litres} (${seen.panel.existing.unknown} not known), expected ${sql.existing}`)
     assert.ok(close(sizing.fill.years, 1000000 / (required * held - net)), `the storage fills in ${sizing.fill.years}`)
+  }],
+  ['sizing-unknown-draw', 'a harvester already at the gas giant whose rate is not known leaves the runway unknown and the sizing conditional; one at another body does not', async ({ texts, app, assert }) => {
+    const elsewhere = await sizingCase(texts, app, {}, [{ ShipID: -1, SystemBodyID: -1, idle: null, perYear: null, unknown: true, drained: false }])
+    const seen = await sizingCase(texts, app, {}, [{ ShipID: -2, SystemBodyID: elsewhere.planted.body.SystemBodyID, idle: null, perYear: null, unknown: true, drained: false }])
+
+    assert.equal(elsewhere.panel.existing.unknown, 0, 'a harvester at another body is not counted')
+    assert.ok(!elsewhere.panel.sizing.conditions.includes('draw-unknown'), 'nor makes the sizing conditional')
+    assert.equal(seen.panel.existing.unknown, 1, 'the harvester there at a rate not known is counted')
+    assert.ok(seen.panel.sizing.conditions.includes('draw-unknown'), 'conditional')
+    assert.equal(seen.panel.sizing.runway, null, 'no runway')
+  }],
+  ['sizing-demand-unknown', 'with no fuel burn known and no demand entered there is no sizing; a demand entered sizes the fleet', async ({ texts, app, assert }) => {
+    const totals = { ...SIZING_TOTALS, lifetime: null }
+    const blank = await sizingCase(texts, app, { totals })
+    const entered = await sizingCase(texts, app, { totals, demandText: '50000' })
+
+    assert.equal(blank.panel.demandValue, null, 'no demand')
+    assert.equal(blank.panel.sizing, null, 'no sizing')
+    assert.ok(entered.panel.sizing && close(entered.panel.sizing.net, 50000 - SIZING_TOTALS.refineries - SIZING_TOTALS.harvestersKnown), 'the demand entered, net of what the race makes')
   }],
   ['sizing-page', 'the page hands the panel its harvesters, its fuel totals and its horizon', async ({ texts, app, assert }) => {
     const { renderTree, treeOf, attrsOf } = require('./lib/vue-render')
@@ -1429,7 +1454,11 @@ const PLANTED_FAULTS = [
   { name: 'the harvesters already at the body are not counted', target: 'util', from: 'deposit.litres - existing * horizon', to: 'deposit.litres', fails: ['sizing-deposit'] },
   { name: 'what the race makes is not taken off', target: 'util', from: 'Math.max(0, demand - made.litres)', to: 'Math.max(0, demand)', fails: ['sizing-made'] },
   { name: 'the class tanks are counted as components, not litres', target: 'util', from: 'coalesce(${CLASS_PARTS(3, PART_LITRES)}, 0) as Tanks', to: 'coalesce(${CLASS_PARTS(3, PART_COUNT)}, 0) as Tanks', fails: ['sizing-loaders'] },
-  { name: 'a blank demand is 0', target: 'sizing', from: 'this.totals.lifetime : 0', to: '0 : 0', fails: ['sizing-panel'] },
+  { name: 'a blank demand is 0', target: 'sizing', from: 'isKnownNumber(this.totals.lifetime) ? this.totals.lifetime : null', to: 'isKnownNumber(this.totals.lifetime) ? 0 : null', fails: ['sizing-panel'] },
+  { name: 'a fuel burn not known is a demand of 0', target: 'sizing', from: 'isKnownNumber(this.totals.lifetime) ? this.totals.lifetime : null', to: 'isKnownNumber(this.totals.lifetime) ? this.totals.lifetime : 0', fails: ['sizing-demand-unknown'] },
+  { name: 'a harvester at the body at a rate not known is not counted', target: 'sizing', from: 'unknown: here.filter((row) => row.unknown || !isKnownNumber(row.perYear)).length', to: 'unknown: 0', fails: ['sizing-unknown-draw'] },
+  { name: 'a draw not known is not conditional', target: 'util', from: "...(existingUnknown > 0 && !hidden ? ['draw-unknown'] : [])", to: '...[]', fails: ['sizing-deposit', 'sizing-unknown-draw'] },
+  { name: 'a draw not known still gives a runway', target: 'util', from: 'deposit.litres === null || existingUnknown > 0 || draw <= 0', to: 'deposit.litres === null || draw <= 0', fails: ['sizing-deposit', 'sizing-unknown-draw'] },
   { name: 'every harvester of the race draws on the body', target: 'sizing', from: 'row.SystemBodyID === this.bodyId && ', to: '', fails: ['sizing-panel'] },
   { name: 'the harvesters the race has are not taken off', target: 'sizing', from: '+ (totals.harvestersKnown || 0)', to: '+ 0', fails: ['sizing-panel'] },
   { name: 'the page hands the panel a horizon of one year', target: 'page', from: ':horizon="harvesterHorizon"', to: ':horizon="1"', fails: ['sizing-page'] },

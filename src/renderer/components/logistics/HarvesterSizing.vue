@@ -18,7 +18,7 @@
       <load-state :failed="readState.failed" :error="readState.error" :loading="readState.loading" @retry="retryReads" />
     </div>
     <div v-if="readState.ready && !classChoices.length" class="px-4 pb-3 caption text--secondary" data-sizing-none>The race has no class with a harvester module.</div>
-    <div v-else-if="readState.ready && !sizing" class="px-4 pb-3 caption text--secondary" data-sizing-empty>Pick a harvester class and a gas giant to size a fleet.</div>
+    <div v-else-if="readState.ready && !sizing" class="px-4 pb-3 caption text--secondary" data-sizing-empty>{{ cls && body && demandValue === null ? 'The fuel burn is not known: enter a demand to size a fleet.' : 'Pick a harvester class and a gas giant to size a fleet.' }}</div>
     <div v-else-if="sizing" v-guide-anchor="'logistics.sizing.results'" class="px-4 pb-3" :data-sizing-status="sizing.status">
       <div v-if="sizing.status === 'infeasible'" class="caption warning--text mb-2" data-sizing-infeasible>No fleet of this class meets any demand here: {{ reasonsText }}.</div>
       <v-simple-table dense class="sizing-figures">
@@ -130,25 +130,34 @@ export default {
       return { litres: (isKnownNumber(totals.refineries) ? totals.refineries : 0) + (totals.harvestersKnown || 0), unknown: !isKnownNumber(totals.refineries) || totals.refineriesUnknown > 0 || totals.harvestersUnknown > 0 || Boolean(totals.productionAtLeast) }
     },
 
+    // The lifetime-average burn of the fuel balance, null when it is not known.
     demandDefault() {
-      return isKnownNumber(this.totals.lifetime) ? this.totals.lifetime : 0
+      return isKnownNumber(this.totals.lifetime) ? this.totals.lifetime : null
     },
 
     demandPlaceholder() {
-      return String(Math.round(this.demandDefault))
+      return this.demandDefault === null ? '' : String(Math.round(this.demandDefault))
     },
 
-    // The litres per year the harvesters already at the body take from its deposit.
+    // The demand sized against: the one entered, else the lifetime-average burn; null when neither is known.
+    demandValue() {
+      const entered = fieldNumber(this.demandText)
+
+      return entered === null ? this.demandDefault : entered
+    },
+
+    // What the harvesters already at the body take from its deposit: `litres` a year from those whose rate is known, and `unknown` how many draw on it at a rate that is not known. A harvester draws when it works, or when its fleet drains it with full tanks.
     existing() {
-      return this.harvesters.filter((row) => row.SystemBodyID === this.bodyId && row.idle === null && isKnownNumber(row.perYear)).reduce((sum, row) => sum + row.perYear, 0)
+      const here = this.harvesters.filter((row) => row.SystemBodyID === this.bodyId && (row.idle === null || row.drained || row.unknown))
+
+      return { litres: here.filter((row) => !row.unknown && isKnownNumber(row.perYear)).reduce((sum, row) => sum + row.perYear, 0), unknown: here.filter((row) => row.unknown || !isKnownNumber(row.perYear)).length }
     },
 
     sizing() {
-      if (!this.cls || !this.body || !this.sizingRates) {
+      if (!this.cls || !this.body || !this.sizingRates || this.demandValue === null) {
         return null
       }
 
-      const demand = fieldNumber(this.demandText)
       const bonus = fieldNumber(this.bonusText)
       const accessibility = fieldNumber(this.accessibilityText)
 
@@ -158,10 +167,11 @@ export default {
         bonus: bonus === null ? 1 : bonus,
         deposit: this.body.Surveyed ? { litres: this.body.SoriumAmount * LITRES_PER_TON, accessibility: this.body.SoriumAccessibility } : { litres: null, accessibility: null },
         accessibility: accessibility === null ? 1 : accessibility,
-        demand: demand === null ? this.demandDefault : demand,
+        demand: this.demandValue,
         made: this.made,
         storage: fieldNumber(this.storageText) || 0,
-        existing: this.existing,
+        existing: this.existing.litres,
+        existingUnknown: this.existing.unknown,
         cycleSeconds: this.sizingRates.CycleSeconds,
         horizon: this.horizon,
         count: fieldNumber(this.countText) === null ? null : Math.floor(fieldNumber(this.countText)),
@@ -185,7 +195,7 @@ export default {
         { key: 'surplus', label: s.surplus < 0 ? 'Shortfall' : 'Surplus', value: this.perYear(Math.abs(s.surplus)), note: '' },
         { key: 'fill', label: 'Storage fills in', value: s.fill.state === 'fills' ? this.yearsText(s.fill.years) : 'Never', note: s.fill.state === 'fills' ? '' : 'the output does not exceed the net demand' },
         { key: 'obtainable', label: `Fuel over ${this.yearsText(this.horizon)}`, value: this.litres(s.obtainable.litres), note: s.obtainable.limit ? LIMIT_WORDS[s.obtainable.limit] : '' },
-        { key: 'runway', label: 'Deposit lasts', value: s.runway === null ? UNKNOWN_TEXT : this.yearsText(s.runway), note: s.runway === null ? (this.hidden ? 'the deposit is hidden from the race' : 'nothing draws on it') : `with ${this.perYear(this.existing)} taken by the harvesters already there` },
+        { key: 'runway', label: 'Deposit lasts', value: s.runway === null ? UNKNOWN_TEXT : this.yearsText(s.runway), note: s.runway === null ? (this.hidden ? 'the deposit is hidden from the race' : this.existing.unknown ? 'a harvester already there has a rate that is not known' : 'nothing draws on it') : `with ${this.perYear(this.existing.litres)} taken by the harvesters already there` },
       ]
     },
   },
