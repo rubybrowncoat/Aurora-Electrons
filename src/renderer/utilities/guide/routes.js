@@ -69,6 +69,25 @@ export const ROUTES_TOPICS = admitTopics('routes', [
     terms: ['jump-point', 'lagrange-point', 'speed', 'estimated-output'],
   },
   {
+    id: 'routes.fuel',
+    title: 'Fuel on the route',
+    subtitle: 'Follow the fuel of the first stop\'s fleet leg by leg, with the refuelling at the stops that can serve it.',
+    cards: [
+      {
+        title: 'Fuel of each ship and the stops that serve',
+        body: 'Each ship\'s litres on leaving each stop and on reaching the next, what a colony or a stationary tanker fleet among the stops gives, and why a stop cannot serve.',
+        detail: 'A colony with a spaceport or refuelling station serves from its stock above the local reserve, at the race\'s refuelling rate for each ship. A stationary tanker fleet serves from the fuel above its class minimum and the local reserve. Systems, jump points and the fleet\'s own place are not refuelling stops. The hours of refuelling are shown beside the travel time and are not added to it.',
+        anchor: 'routes.fuel.ledger',
+      },
+      {
+        title: 'Fuel sites on the way',
+        body: 'Where a leg runs dry, the colonies and tanker fleets in the systems it crosses that would serve the fleet and that the fuel aboard reaches, nearest first. [[ui:Insert]] puts the site in the stops before the end of that leg.',
+        anchor: 'routes.fuel.sites',
+      },
+    ],
+    terms: ['speed'],
+  },
+  {
     id: 'routes.distances',
     title: 'Distances from origin',
     subtitle: 'Browse explored-route jumps, distances, and travel times from the first stop to all known systems.',
@@ -96,6 +115,8 @@ export const ROUTES_ANCHORS = freezeContent({
   'routes.map.legend': { component: 'pages/routes.vue', reason: 'Always shown once route inputs load.' },
   'routes.map.canvas': { component: 'pages/routes.vue', reason: 'Always shown once route inputs load.' },
   'routes.detail.table': { component: 'pages/routes.vue', reason: 'Shown once a route has at least one leg.' },
+  'routes.fuel.ledger': { component: 'components/routes/RouteFuel.vue', reason: 'Shown when the first stop is a fleet whose ships are read.' },
+  'routes.fuel.sites': { component: 'components/routes/RouteFuel.vue', reason: 'Shown when a leg runs dry and a fuel site can serve it.' },
   'routes.distances.search': { component: 'pages/routes.vue', reason: 'Always shown once route inputs load.' },
   'routes.distances.table': { component: 'pages/routes.vue', reason: 'Always shown once route inputs load.' },
 })

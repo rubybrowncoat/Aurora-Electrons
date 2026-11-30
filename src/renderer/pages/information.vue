@@ -209,6 +209,7 @@
                   <span>{{ STATUS[item.status].label }}</span><provenance-mark v-if="item.ledger" :result="item.ledger.results.ledger" />
                 </div>
                 <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary" data-fleet-note-text>{{ item.note }}</div>
+                <div v-if="item.status === 'range' && item.ledger" class="caption text--secondary" data-fleet-refuel-link>Fuel sites on the way in Route Finder<page-link class="ml-1" :to="refuelLink(item)" :name="`fuel sites for ${item.FleetName}`" /></div>
               </div>
             </template>
             <template #expanded-item="{ headers, item }">
@@ -265,7 +266,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} The fleet's own tankers are not counted.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
         </v-card>
 
         <v-card class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
@@ -1148,6 +1149,11 @@ export default {
       this.$asyncComputed.fleetShips.update()
     },
 
+    // Route Finder with the fleet as its first stop, then the run's origin and destination and back, where the fuel sites on a leg that runs dry are listed to insert.
+    refuelLink(item) {
+      return linkTo.routes({ stops: [`fleet:${item.FleetID}`, this.origin.key, this.destination.key], cycle: true })
+    },
+
     retryFuelSites() {
       this.$asyncComputed.fuelSites.update()
     },
@@ -1333,7 +1339,7 @@ export default {
         ships,
         stops,
         limiting: limiting ? `Limiting ship: ${limiting.name}, ${limiting.dry ? `runs dry on the way to ${limiting.stop}, short by ${litres(limiting.shortfall)}` : `arrives at ${limiting.stop} with ${this.count(limiting.share * 100)}%`}` : '',
-        notes: [...conditional, 'The fleet\'s own tankers are not counted', ...ledger.assumptions.map(capitalised)],
+        notes: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`), ...ledger.assumptions.map(capitalised)],
       }
     },
 

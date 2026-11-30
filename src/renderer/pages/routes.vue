@@ -1,5 +1,6 @@
 <template>
   <div>
+    <fuel-reserve-reader :key="`${GameID}-${RaceID}`" @reserves="fuelReserveRead = $event" />
     <v-container fluid class="routes-page">
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
@@ -134,6 +135,8 @@
           <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are for flying {{ speedText }}, counted from the first stop.<template v-if="shockFoot">{{ ' ' }}<ui-prose :text="shockFoot" /></template><provenance-mark :result="speedResult" /></div>
         </v-card>
 
+        <route-fuel v-if="routeFuelView" :view="routeFuelView" @insert="insertFuelSite" />
+
         <v-card class="panel" data-summary="Compare explored-route distances, jumps and travel times from the first stop to every known system." elevation="1" data-distance-panel>
           <div class="panel-head">
             <span>Distances from {{ origin ? origin.name : '—' }}<provenance-mark rule="route.reachableCount" label /></span>
@@ -170,12 +173,14 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import FuelReserveReader from '../components/page/FuelReserveReader.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import StopList from '../components/routes/StopList.vue'
+import RouteFuel from '../components/routes/RouteFuel.vue'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -185,6 +190,7 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
+import { loadFormulaVersion } from '../utilities/capabilities'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
 import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeResults, searchRoutes } from '../utilities/jump-graph'
@@ -194,6 +200,7 @@ import { countLargePlaces, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, lo
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
 import { describeResultRuns, describeRuleRuns, failureWords, valueOrNull } from '../utilities/provenance'
 import { fleetProfile, loadFleetShips } from '../utilities/fleet-profile'
+import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, fuelLedger, fuelSiteCandidates, ledgerNote, ledgerRows, loadFuelSites } from '../utilities/fuel-ledger'
 import { avoidance, detailTotal, distanceResult, flightSpeed, planResults, planRoute, stepCounts, transitOptions, travelTime, withoutWaits } from '../utilities/route-plan'
 import { ADAPTERS, ORBIT_FAMILIES, lagrangeEndpoint, lagrangeWords, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
 import { NEBULA_GAP, elapsedResult, fleetTimingOf, loadSystemDust, routeEvents, searchTiming, speedIn, timingGaps, waitResult, walkEvents } from '../utilities/route-time'
@@ -211,10 +218,12 @@ const INPUT_LABELS = {
   placeCounts: 'the bodies and survey locations',
   systemDust: 'the nebula density of the systems',
   routeFleetShips: 'the ships of the route\'s fleet',
+  fuelSites: 'the refuelling sites',
+  formulaVersion: 'the save\'s schema',
   ...POSITION_LABELS,
 }
 // The read that dates the positions alone: the page never waits for it, and the positions note says while it is in flight or failed that their age is unknown.
-const OPTIONAL_INPUTS = ['routeFleetShips', ...POSITION_INPUTS]
+const OPTIONAL_INPUTS = ['routeFleetShips', 'fuelSites', 'formulaVersion', ...POSITION_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 
 // A fleet's movement settings, as the game's auto-route applies them. None of them keeps a route from leaving its origin.
@@ -243,10 +252,30 @@ const EMPTY_LIST = Object.freeze([])
 
 const firstOf = (value) => (Array.isArray(value) ? value[0] : value)
 
+const FUEL_STATUS = {
+  ok: { label: 'Can run', icon: 'mdi-check-circle-outline', color: 'success' },
+  range: { label: 'Out of range', icon: 'mdi-alert-circle-outline', color: 'warning' },
+  unknown: { label: 'Not known', icon: 'mdi-help-circle-outline', color: 'warning' },
+}
+
+const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
+
+// A stop of the route as a stop of the fuel ledger: a colony is a refuelling stop, a fleet other than the route's own is one when it is a tanker fleet (or while the sites that tell are not read), and any other place is passed through.
+const fuelStopOf = (place, sites, ownFleetId) => {
+  const colony = place.kind === 'colony' && place.colony ? place.colony.PopulationID : null
+  const fleet = place.kind === 'fleet' && place.fleet && place.fleet.FleetID !== ownFleetId ? place.fleet.FleetID : null
+  const tankers = fleet !== null && (!sites || sites.fleets.some((one) => one.FleetID === fleet))
+
+  return { name: place.name, PopulationID: colony, FleetID: fleet, SystemID: place.SystemID, Xcor: place.Xcor, Ycor: place.Ycor, service: colony !== null || tankers }
+}
+
+// The systems a leg crosses, in order: the one it starts in and each it flies through.
+const legSystems = (leg) => [...new Set([leg.start.SystemID, ...leg.steps.map((step) => (step.kind === 'fly' ? step.SystemID : step.to.SystemID))])]
+
 // The route as a list of stops, each a place key of utilities/deep-links.js, planned leg by leg (utilities/route-plan.js), with the stops' places drawn on the map and listed with their legs.
 export default {
   name: 'RoutesPage',
-  components: { HelpTooltip, LoadState, PageLink, ProvenanceMark, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
+  components: { FuelReserveReader, HelpTooltip, LoadState, PageLink, ProvenanceMark, RouteFuel, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -283,6 +312,8 @@ export default {
       orders: ORDERS,
       distancePageSizes: DISTANCE_PAGE_SIZES,
       linkTo,
+      // What the reserve reader last reported (`FuelReserveReader`), null before its first report.
+      fuelReserveRead: null,
     }
   },
   computed: {
@@ -503,6 +534,139 @@ export default {
       const crew = this.crewTiming
 
       return crew && crew.shockMissing.length ? `not in the save: ${joinLabels(crew.shockMissing)}` : 'the crew of the fleet is not known'
+    },
+
+    // The refuelling sites the fuel ledger reads, null while they are being read or when the read failed.
+    fuelSitesRead() {
+      return this.loadErrors.fuelSites === null ? this.fuelSites || null : null
+    },
+
+    // The fuel the player keeps at colonies and on ships as the ledger reads it, null while the records are not read.
+    fuelReserveReader() {
+      return this.fuelReserveRead && this.fuelReserveRead.ready ? this.fuelReserveRead.reader : null
+    },
+
+    // The fuel of the route's fleet over the planned legs (`fuelLedger`), when the first stop is that fleet and its ships are read; null otherwise. A colony or a tanker fleet among the stops is a refuelling stop and every other stop is passed through; a leg with no route has no kilometres, so the run is not known from it. Nothing is ordered: the ledger only reads the save.
+    routeFuel() {
+      const fleet = this.routeFleetRow
+      const first = this.plannedStops[0]
+      const ships = this.routeFleetShips
+      const { legs } = this.plan
+
+      if (!fleet || !first || first.key !== this.routeFleet || !legs.length || this.loadErrors.routeFleetShips !== null || !ships.length || ships.some((ship) => ship.FleetID !== fleet.FleetID)) {
+        return null
+      }
+
+      const sites = this.fuelSitesRead
+      const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, sites, fleet.FleetID))
+
+      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
+    },
+
+    // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where the leg starts, and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.
+    fuelCandidates() {
+      const ledger = this.routeFuel
+
+      if (!ledger || ledger.status !== 'range') {
+        return null
+      }
+
+      const leg = this.plan.legs[ledger.dryLeg]
+      const search = searchRoutes(this.jumpPoints, [leg.start], { ...this.searchOptions, timing: this.searchClock })
+      const distanceOf = (site) => {
+        const place = this.placeByKey[`${site.kind === 'colony' ? 'colony' : 'fleet'}:${site.id}`]
+        const route = place ? search.toPlace(place) : null
+
+        return route ? route.km : null
+      }
+      const sites = fuelSiteCandidates(ledger, { sites: this.fuelSitesRead, reserves: this.fuelReserveReader, version: this.formulaVersion, systems: legSystems(leg), distanceOf })
+
+      return { leg, at: leg.closing ? this.stopKeys.length : leg.to.stopIndex, sites, reach: sites.reach }
+    },
+
+    // What the optional reads behind the fuel ledger say while they are in flight or failed: a note for each, with the read to try again when it failed.
+    fuelNotes() {
+      const sites = this.loadErrors.fuelSites
+      const reserves = this.fuelReserveRead
+      const notes = []
+
+      if (sites === undefined) {
+        notes.push({ key: 'sites', tone: 'text--secondary', text: 'Reading the refuelling sites.', retry: null })
+      } else if (typeof sites === 'string') {
+        notes.push({ key: 'sites', tone: 'warning--text', text: `The refuelling sites could not be read: ${sites}`, retry: this.retryFuelSites })
+      }
+
+      if (reserves && reserves.failed) {
+        notes.push({ key: 'reserves', tone: 'warning--text', text: `The fuel reserves could not be read: ${reserves.error}`, retry: reserves.retry })
+      } else if (!reserves || reserves.loading) {
+        notes.push({ key: 'reserves', tone: 'text--secondary', text: 'Reading the fuel reserves.', retry: null })
+      }
+
+      return notes
+    },
+
+    // The fuel ledger as the panel draws it: the litres of each ship at every stop, the service or the reason against it at each refuelling stop, the ship that limits the run, the hours of refuelling and, on a run that runs dry, the fuel sites on the way.
+    routeFuelView() {
+      const ledger = this.routeFuel
+
+      if (!ledger) {
+        return null
+      }
+
+      const litres = (value) => (Number.isFinite(value) ? `${this.count(value)} L` : 'Not known')
+      const share = (value) => (Number.isFinite(value) ? `${this.count(value * 100)}%` : '')
+      const status = FUEL_STATUS[ledger.status] || FUEL_STATUS.unknown
+      const columns = [{ key: 'start', kind: 'start', label: 'Aboard' }]
+
+      ledger.stops.forEach((stop, index) => {
+        if (stop.serving) {
+          columns.push({ key: `received-${index}`, kind: 'received', label: `Received at ${stop.stop.name}`, index })
+        }
+
+        if (index < ledger.legs.length) {
+          columns.push({ key: `arrival-${index}`, kind: 'arrival', label: `Reaches ${ledger.legs[index].to.name}`, index })
+        }
+      })
+
+      const cellOf = (row, column) => {
+        if (column.kind === 'start') {
+          return { key: column.key, kind: column.kind, litres: litres(row.start), share: row.capacity > 0 ? share(row.start / row.capacity) : '' }
+        } else if (column.kind === 'received') {
+          return { key: column.key, kind: column.kind, litres: row.received[column.index] === null ? '—' : litres(row.received[column.index]), share: '' }
+        }
+
+        const leg = row.legs[column.index]
+
+        return leg ? { key: column.key, kind: column.kind, litres: litres(leg.arrival), share: leg.status === 'dry' ? `runs dry, short by ${litres(leg.shortfall)}` : share(leg.arrivalShare), underway: Number.isFinite(leg.underway) && leg.underway !== 0 ? `${leg.underway > 0 ? 'takes' : 'gives'} ${litres(Math.abs(leg.underway))} under way` : '' } : { key: column.key, kind: column.kind, litres: '—', share: '' }
+      }
+      const partOf = (part, index) => {
+        const allowed = part.permission === 'allowed'
+        const hours = part.hours === null ? 'Not known' : `${part.bound === 'at-least' ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${this.span(part.hours * 3600)}`
+
+        return { key: `${index}-${part.key || part.kind}`, kind: SERVICE_KINDS[part.kind], source: part.name, permission: part.permission, reason: part.reason || '', verdict: allowed ? SERVICE_VERDICTS.allowed : `${SERVICE_VERDICTS[part.permission]}: ${SERVICE_REASONS[part.reason]}`, figures: allowed ? [{ key: 'received', label: 'Received by the fleet', text: part.received === null ? 'Not known' : litres(part.received) }, { key: 'residual', label: 'Left after the fleet', text: litres(part.residual) }, { key: 'hours', label: 'Hours', text: hours }] : [] }
+      }
+      const { limiting } = ledger
+      const found = this.fuelCandidates
+      const timed = ledger.status !== 'unknown' && ledger.hours * 3600 >= 1
+      const bound = ledger.stops.some((stop) => stop.bound === 'at-least' && stop.hours > 0)
+      const conditional = [...new Set(ledger.stops.flatMap((stop) => (stop.service ? stop.service.services.flatMap((part) => part.conditional) : [])))]
+
+      return {
+        status: ledger.status,
+        statusText: status.label,
+        statusIcon: status.icon,
+        statusColor: status.color,
+        result: ledger.results.ledger,
+        notes: this.fuelNotes,
+        verdict: FUEL_STATUS[ledger.status] ? ledgerNote(ledger, { litres, hours: (value) => this.span(value * 3600) }) : 'The fleet cannot be planned on this route.',
+        hours: timed ? `${bound ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${this.span(ledger.hours * 3600)}` : '',
+        columns,
+        ships: ledgerRows(ledger).map((row) => ({ id: row.id, name: row.name, cells: columns.map((column) => cellOf(row, column)), returned: row.returned === null ? '—' : litres(row.returned) })),
+        stops: ledger.stops.filter((stop) => stop.serving).map((stop) => ({ key: `stop-${stop.index}`, index: stop.index, title: `Refuelling at ${stop.stop.name}`, permission: stop.permission, verdict: stop.service ? '' : SERVICE_REASONS['sites-unread'], parts: stop.service ? stop.service.services.map((part) => partOf(part, stop.index)) : [] })),
+        limiting: limiting ? `Limiting ship: ${limiting.name}, ${limiting.dry ? `runs dry on the way to ${limiting.stop}, short by ${litres(limiting.shortfall)}` : `arrives at ${limiting.stop} with ${this.count(limiting.share * 100)}%`}` : '',
+        sites: found ? { before: found.leg.to.name, caption: found.sites.length ? `On the way from ${found.leg.from.name} to ${found.leg.to.name} the fuel aboard reaches ${this.distance(found.reach)}; these sites in the systems of that leg can serve the fleet.` : `No colony or tanker fleet in the systems of the leg from ${found.leg.from.name} to ${found.leg.to.name} can serve the fleet within the ${this.distance(found.reach)} the fuel aboard reaches.`, rows: found.sites.map((site) => ({ key: `${site.kind}:${site.id}`, name: site.name, kind: SERVICE_KINDS[site.kind], km: this.distance(site.km), litres: litres(site.litres), candidate: site })) } : null,
+        foot: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`), ...ledger.assumptions.map(capitalised)],
+      }
     },
 
     routeFleetShipsState() {
@@ -1070,6 +1234,20 @@ export default {
       this.stopKeys = stops
     },
 
+    // A fuel site of the dry leg put in the stops before the end of that leg; the ledger then reads it as a refuelling stop.
+    insertFuelSite(site) {
+      const found = this.fuelCandidates
+      const place = this.placeByKey[`${site.kind === 'colony' ? 'colony' : 'fleet'}:${site.id}`]
+
+      if (found && place) {
+        this.insertStop(found.at, place)
+      }
+    },
+
+    retryFuelSites() {
+      this.$asyncComputed.fuelSites.update()
+    },
+
     reverse() {
       this.stopKeys = this.stopKeys.slice().reverse()
     },
@@ -1179,6 +1357,10 @@ export default {
 
       if (plan.static) {
         groups.push([{ text: `${this.timeText(plan.static.km)} static` }])
+      }
+
+      if (this.routeFuel && this.routeFuel.status !== 'unknown' && this.routeFuel.hours * 3600 >= 1) {
+        groups.push([{ text: this.span(this.routeFuel.hours * 3600), part: 'refuel' }, { text: ' refuelling at the stops, not counted' }])
       }
 
       return groups.flatMap((group, index) => (index ? [{ text: '; ' }, ...group] : group))
@@ -1482,6 +1664,28 @@ export default {
         return await loadFleetShips(this.database, { GameID: this.GameID, RaceID: this.RaceID, fleetWhere: `FCT_Fleet.FleetID = ${Number(fleet.FleetID)}` })
       }),
       default: [],
+    },
+    // The colonies and the stationary tanker fleets that can refuel the route's fleet, with the race's refuelling rates (`loadFuelSites`): read only with a fleet as the route's fleet, and optional, so the page renders without it and the fuel panel says while it is in flight or failed.
+    fuelSites: {
+      get: tracked('fuelSites', async function () {
+        if (!this.database || !this.GameID || !this.RaceID || !this.routeFleetRow) {
+          return null
+        }
+
+        return await loadFuelSites(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: null,
+    },
+    // The formula version the save's schema stands for (`loadFormulaVersion`), which the fuel rules are verified for.
+    formulaVersion: {
+      get: tracked('formulaVersion', async function () {
+        if (!this.database) {
+          return null
+        }
+
+        return await loadFormulaVersion(this.database)
+      }),
+      default: null,
     },
   },
 }

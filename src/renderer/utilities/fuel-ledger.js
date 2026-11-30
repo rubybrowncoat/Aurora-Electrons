@@ -2,7 +2,7 @@
 //
 // The module is pure: it takes the fleet's profile (utilities/fleet-profile.js), the legs of the run as kilometres, the stops where the fleet stands, the fuel sites a loader read (`loadFuelSites`) and the player's reserves, and searches nothing. A source shared between ships or between fleets is debited ship by ship and fleet by fleet in the game's own order, never twice: `stocks` carries what each source has available into a plan and `stocksAfter` out of it, so a host threads one fleet's draw into the next (`netLedgers`).
 
-import { LOW_RATE_RECIPIENT_HS, REASONS as DONOR_REASONS, fuelDonor, isLowRate, loadFuelDonors } from './fuel-donors'
+import { LOW_RATE_RECIPIENT_HS, REASONS as DONOR_REASONS, REFUEL_STATUS, fuelDonor, holdsStatus, isLowRate, loadFuelDonors, takesFrom } from './fuel-donors'
 import { columnsOf } from './mine-bootstrap-data'
 import { capacitySum } from './mining-data'
 import { UNVERIFIED_SAVE, joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
@@ -58,6 +58,16 @@ registerRule({
   structure: ['FCT_Ship.Fuel', 'FCT_ShipClass.FuelCapacity', 'fuelService.legBurn', 'fuelService.colonyFill', 'fuelService.tankerFill', 'fuelService.fillHours'],
   note: 'Whether a run fits the fuel the fleet carries and the services it can use: every leg completes for every ship, with the fuel each holds on leaving the stop, after the service there. A service that cannot be decided leaves the verdict unknown, whether or not the fuel aboard would carry the run.',
   assumptions: ['the fleet starts at the first stop with the fuel it has aboard now'],
+})
+
+registerRule({
+  id: 'fuelService.underway',
+  versions: LEDGER_VERSIONS,
+  units: 'L',
+  verification: 'estimated',
+  structure: ['FCT_Ship.RefuelStatus, SubFleetID, RefuelPriority, Fuel', 'FCT_ShipClass.FuelTanker, MinimumFuel, RefuellingRate, RefuelPriority, Size', 'FCT_ClassComponent and FCT_DamagedComponent (the Transfer - Fuel systems)', 'FCT_Race.UnderwayReplenishmentRate'],
+  note: 'What the fleet\'s own tankers pass to its other ships as it sails: a ship of a tanker class with a refuel status and an undamaged Transfer - Fuel system passes, each step of the move, up to its class rate times the race\'s underway replenishment rate, keeping its class minimum, to the ships its status serves in the fleet (Fleet: the ships of classes that are not tankers; Subfleet: those of them in its subfleet; Fleet Tankers: the other tanker ships), each filled towards its tank in the order of its refuelling priority, its class priority and the size of its tank, and served by one tanker a step. A class rate under 20,000 L/h serves ships of 20 HS or less only. No transfer runs in a fleet whose every ship is a tanker with a refuel status. Each status serves its own ships only: the fuel of one is never pooled with another\'s.',
+  assumptions: ['the transfer is worked out in steps of at most an hour, each passing fuel before the ships burn their share of the step, where the game passes it after each move of its subpulse', 'the tankers give in the order of their IDs'],
 })
 
 registerRule({
@@ -352,8 +362,8 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
 // The colony the stop is: the colony row of the sites for the stop's PopulationID, null for a place that is no colony or one the sites do not list.
 const colonyAt = (stop, sites) => (stop.PopulationID === null || stop.PopulationID === undefined ? null : sites.colonies.find((colony) => colony.PopulationID === stop.PopulationID) || null)
 
-// The stationary fleets of the sites at a stop, by FleetID: those in orbit of the colony's body, or for a place that is no colony those in the same system at the stop's position out of any orbit. The fleet that is being planned is never its own source.
-const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
+// The stationary fleets of the sites at a stop, by FleetID: the fleet the stop is (a stop with a FleetID), else those in orbit of the colony's body, or for a place that is no colony those in the same system at the stop's position out of any orbit. The fleet that is being planned is never its own source.
+const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (isNumber(stop.FleetID) ? fleet.FleetID === stop.FleetID : colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
 
 // The litres of a source as the plan sees them: its level entering the plan (the `stocks` the host threaded in, else what the save holds) and its level now (after what this run drew). A level of null is a source whose draw is not known.
 const levelsOf = (stocks) => {
@@ -445,23 +455,132 @@ const entryOf = (participant) => {
 // What a rejected or undecided service says, as a sentence of the form "{stop}: {reason}".
 const rejectionText = (entry) => (entry.reason === 'draw-ahead-unknown' && entry.unknownAhead.length ? `What ${entry.unknownAhead.join(' and ')} draws at ${entry.stopName} is not known, so what is left for this fleet is not` : `${entry.stopName}: ${entry.text}`)
 
-// The ledger of a run. `profile` as `fleetProfile` gives it; `legs` the kilometres of each leg (one fewer than the `stops`); `stops` [{ name, PopulationID, SystemID, Xcor, Ycor }] where the fleet stands; `sites` as `loadFuelSites` gives them (null while not read); `reserves` ({ ship(row), colony(PopulationID) } or null while the records are not read); `target` 'full' (fill every tank) or 'required' (the litres the run to the next stop that serves needs, with the ship's reserve); `stocks` the levels the fleets ahead left (`stocksAfter` of their ledger); `ahead` what they drew; `cycle` whether the last stop is the first again, so the fleet is served there too; `netted` whether the fleets are drawn one after another.
+// The longest step the transfer of a fleet's own tankers on a leg is worked out in, and the most steps a leg is cut into. A step burns at most a tenth of a recipient's tank, so a ship the tankers keep topped up never runs dry between two passes.
+const UNDERWAY_STEP_HOURS = 1
+const UNDERWAY_MAX_STEPS = 20000
+const UNDERWAY_STEP_SHARE = 0.1
+const DONOR_GATES = ['designation', 'system', 'rate']
+const REFUEL_MODES = Object.values(REFUEL_STATUS).filter((status) => status !== REFUEL_STATUS.none)
+
+// The fleet's own tankers that pass fuel to its other ships as it sails, each with the ships its refuel status serves, in the order it serves them. `entries` the ledger's ships (with the refuel status, subfleet and priorities `loadFleetShips` reads); `sites` as `loadFuelSites` gives them, where the transfer systems, rate and minimum of the fleet's tankers are read (null while not read); `fleetId` the fleet's. Returns { donors: [{ entry, status, rate, minimum, recipients }] (the tankers that serve some ship, by ID), rate (the race's underway replenishment rate), missing (what the save does not say that decides a transfer), active (a transfer runs) }.
+export const ownTankersOf = (entries, sites, fleetId) => {
+  const holders = entries.map((entry) => holdsStatus(entry.ship))
+  const own = sites ? sites.fleets.find((fleet) => fleet.FleetID === fleetId) || null : null
+  const rate = sites ? sites.rates.UnderwayReplenishmentRate : null
+  const none = (missing) => ({ donors: [], rate, missing, active: false })
+
+  if (holders.every((holds) => holds === false) || (isNumber(rate) && rate <= 0)) {
+    return none([])
+  }
+
+  const missing = []
+  const donors = []
+
+  entries.forEach((entry, at) => {
+    const row = sites ? (own && own.ships.find((ship) => ship.ShipID === entry.id)) || null : undefined
+    const gates = row ? fuelDonor(row).gates.filter((gate) => DONOR_GATES.includes(gate.gate)) : null
+
+    if (holders[at] === false || row === null || (gates && gates.some((gate) => gate.status === 'fail'))) {
+      return
+    }
+
+    const status = entry.ship.RefuelStatus
+
+    if (!gates || gates.some((gate) => gate.status === 'unknown') || holders[at] === null || !REFUEL_MODES.includes(status) || !isNumber(row.MinimumFuel)) {
+      missing.push(`whether ${entry.name} passes fuel to the fleet as it sails`)
+      return
+    }
+
+    const donor = { ...entry.ship, RefuellingRate: row.RefuellingRate }
+    const taking = entries.filter((other) => other !== entry).map((other) => ({ other, takes: takesFrom(donor, status, other.ship) }))
+    const recipients = taking.filter(({ takes }) => takes === true).map(({ other }) => other).sort((a, b) => rank(a.ship.RefuelPriority) - rank(b.ship.RefuelPriority) || rank(a.ship.ClassRefuelPriority) - rank(b.ship.ClassRefuelPriority) || rank(a.capacity) - rank(b.capacity) || a.id - b.id)
+
+    if (taking.some(({ takes }) => takes === null)) {
+      missing.push(`which ships ${entry.name} passes fuel to as it sails`)
+    } else if (recipients.length > 1 && recipients.some((recipient) => !isNumber(recipient.ship.RefuelPriority) || !isNumber(recipient.ship.ClassRefuelPriority))) {
+      missing.push(`the order ${entry.name} serves its ships in`)
+    } else if (recipients.length) {
+      donors.push({ entry, status, rate: row.RefuellingRate, minimum: row.MinimumFuel, recipients })
+    }
+  })
+
+  if (!donors.length && !missing.length) {
+    return none([])
+  } else if (!holders.includes(false)) {
+    return none(holders.includes(null) ? ['whether every ship of the fleet is a tanker with a refuel status'] : [])
+  } else if (donors.length && !isNumber(rate)) {
+    missing.push('the underway replenishment rate of the race')
+  }
+
+  return { donors: donors.sort((a, b) => a.entry.id - b.entry.id), rate, missing, active: !missing.length && donors.length > 0 && rate > 0 }
+}
+
+// The fuel of each ship over a leg on which the fleet's own tankers pass fuel (`ownTankersOf`): the leg cut into steps, at each step every tanker passes at most its class rate times the race's underway rate for the step, keeping its class minimum, to its ships in turn, each filled towards its tank and served by one tanker a step, then every ship burns its share of the leg. `fuel` Map of the litres each ship leaves with, `litres` Map of what each burns on the leg, `hours` the leg's. Returns { fuel (on arrival, below 0 for a ship that ran dry), low (the least each held), dryAt (the share of the leg at which a ship first ran dry) }.
+export const underwayLeg = (own, entries, fuel, litres, hours) => {
+  const fine = Math.max(0, ...entries.filter((entry) => entry.tank).map((entry) => litres.get(entry.id) / (entry.capacity * UNDERWAY_STEP_SHARE)))
+  const steps = Math.max(1, Math.min(UNDERWAY_MAX_STEPS, Math.ceil(Math.max(hours / UNDERWAY_STEP_HOURS, fine))))
+  const span = hours / steps
+  const now = new Map(fuel)
+  const low = new Map(fuel)
+  const dryAt = new Map()
+
+  for (let step = 0; step < steps; step += 1) {
+    const served = new Set()
+
+    own.donors.forEach((donor) => {
+      const id = donor.entry.id
+      let budget = Math.min(donor.rate * own.rate * span, Math.floor(now.get(id)) - donor.minimum)
+
+      donor.recipients.forEach((recipient) => {
+        const room = recipient.capacity - now.get(recipient.id)
+
+        if (budget > 0 && !served.has(recipient.id) && room > 0) {
+          const give = Math.min(room, budget)
+
+          served.add(recipient.id)
+          budget -= give
+          now.set(id, now.get(id) - give)
+          now.set(recipient.id, now.get(recipient.id) + give)
+        }
+      })
+    })
+
+    entries.forEach((entry) => {
+      const burn = litres.get(entry.id) / steps
+      const before = now.get(entry.id)
+      const after = before - burn
+
+      if (after < -1e-9 * Math.max(1, litres.get(entry.id)) && !dryAt.has(entry.id)) {
+        dryAt.set(entry.id, (step + Math.max(0, before) / burn) / steps)
+      }
+
+      now.set(entry.id, after)
+      low.set(entry.id, Math.min(low.get(entry.id), after))
+    })
+  }
+
+  return { fuel: now, low, dryAt }
+}
+
+// The ledger of a run. `profile` as `fleetProfile` gives it; `legs` the kilometres of each leg (one fewer than the `stops`); `stops` [{ name, PopulationID, FleetID, SystemID, Xcor, Ycor, service }] where the fleet stands, `FleetID` set for a stop that is a tanker fleet and `service` false for a stop where no service is sought (a system, a jump point, the fleet's own place); `sites` as `loadFuelSites` gives them (null while not read); `reserves` ({ ship(row), colony(PopulationID) } or null while the records are not read); `target` 'full' (fill every tank) or 'required' (the litres the run to the next stop that serves needs, with the ship's reserve); `stocks` the levels the fleets ahead left (`stocksAfter` of their ledger); `ahead` what they drew; `cycle` whether the last stop is the first again, so the fleet is served there too; `netted` whether the fleets are drawn one after another.
 // Returns `status` ('ok', 'range' when a leg runs dry with every input known, 'unknown' when an input is missing, or the profile's own status when it cannot run), `unknownAt` (the first stop the run is not known from: that stop's service and every later figure and verdict read not known, null while every input is known), `ships`, `legs` (each with the departure, arrival and shortfall of every ship), `stops` (each with the arrival, the service, what was received and the hours), `returnFuel` (Map of ShipID to litres on arrival at the last stop, before any service there), `limiting` (the ship that arrives with the least of its tank), `rejected` (every service that cannot serve or cannot be decided, by its cause), `required` (the litres per ship and stop the run to the next serving stop needs), `missing`, `stocksAfter`, `drawn` (Map of the litres taken of each source), `tainted` (the sources whose level is no longer known), `assumptions`, `results` ({ ledger }), and the total `hours` of the services.
 export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null, version = null, target = 'full', stocks = new Map(), ahead = EMPTY_AHEAD, cycle = false, netted = false }) => {
   const entries = profile.status === 'ok' ? profile.participants.map(entryOf) : []
-  const base = { status: profile.status, ships: entries, legs: [], stops: [], stopCount: stops.length, returnFuel: null, limiting: null, rejected: [], required: [], missing: [], stocksAfter: new Map(stocks), drawn: new Map(), tainted: [], assumptions: [], results: { ledger: null }, hours: 0, hoursAt: [], dryLeg: null, unknownAt: null, target, cycle }
+  const base = { status: profile.status, fleetId: profile.FleetID, ships: entries, legs: [], stops: [], stopCount: stops.length, returnFuel: null, limiting: null, rejected: [], required: [], missing: [], stocksAfter: new Map(stocks), drawn: new Map(), tainted: [], assumptions: [], results: { ledger: null }, hours: 0, hoursAt: [], dryLeg: null, unknownAt: null, target, cycle }
 
   if (profile.status !== 'ok') {
     return base
   }
 
   const last = stops.length - 1
-  const serving = (index) => index < last || cycle
+  const serving = (index) => (index < last || cycle) && stops[index].service !== false
   const contextOf = (levels, fuel) => ({ ships: entries, fuel, sites, reserves, version, gameTime: sites ? sites.gameTime : null, levels, ahead, ownFleetId: profile.FleetID })
   const probes = stops.map((stop, index) => (sites && serving(index) ? serviceAt(stop, contextOf(levelsOf(stocks), new Map()), new Map()) : null))
   const lacking = entries.flatMap((entry) => [...(!isNumber(entry.capacity) ? [`the fuel capacity of ${entry.name}`] : []), ...((entry.role === 'independent' || entry.tank) && !isNumber(entry.ship.Fuel) ? [`the fuel aboard ${entry.name}`] : [])])
   const supported = ruleSupports('fuelService.ledger', version) === true
-  const assumptions = [...new Set(['the fleet starts at the first stop with the fuel it has aboard now', ...(supported ? [] : [UNVERIFIED_SAVE]), ...(cycle ? ['the closing visit at the first stop fills the ships again, from what the opening visit left'] : []), ...(target === 'required' ? ['each ship takes the litres the run to the next stop that serves needs, with its reserve, not a full tank'] : []), ...(netted ? [NETTING_ASSUMPTION] : [])])]
+  const own = ownTankersOf(entries, sites, profile.FleetID)
+  const giving = new Set(own.active ? own.donors.map((donor) => donor.entry.id) : [])
+  const assumptions = [...new Set(['the fleet starts at the first stop with the fuel it has aboard now', ...(supported ? [] : [UNVERIFIED_SAVE]), ...(cycle ? ['the closing visit at the first stop fills the ships again, from what the opening visit left'] : []), ...(target === 'required' ? ['each ship takes the litres the run to the next stop that serves needs, with its reserve, not a full tank'] : []), ...(target === 'required' && giving.size ? ['a tanker that passes fuel to the fleet as it sails takes a full tank'] : []), ...(own.active ? ['the fleet\'s own tankers pass fuel to the ships their refuel status serves as it sails, worked out in steps of at most an hour'] : []), ...(netted ? [NETTING_ASSUMPTION] : [])])]
 
   if (lacking.length) {
     const levels = levelsOf(stocks)
@@ -568,7 +687,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
 
         required.push({ stop: index, id: entry.id, name: entry.name, litres: needed })
 
-        if (target !== 'required') {
+        if (target !== 'required' || giving.has(entry.id)) {
           wants.set(entry.id, Math.max(0, entry.capacity - fuel.get(entry.id)))
         } else if (needed !== null) {
           wants.set(entry.id, needed)
@@ -606,17 +725,31 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
     stopResults.push({ index, stop: stops[index], serving: serving(index), arrival, departure: unread ? null : new Map(fuel), service, permission: service ? service.permission : serving(index) ? 'unknown' : null, received: !unread && service ? service.received : null, receivedTotal: unread ? null : service ? sum([...service.received.values()]) : 0, hours: service && !unread ? service.hours : null, bound: service ? service.bound : 'exact' })
 
     if (index < last) {
+      const hours = isNumber(legs[index]) && isNumber(profile.cruise) && profile.cruise > 0 ? legs[index] / profile.cruise / SECONDS_PER_HOUR : null
+      const ownDoubt = !unread && own.missing.length > 0
+      const flow = !unread && !ownDoubt && own.active && hours !== null && entries.every((entry) => isNumber(litresOf[index].get(entry.id))) ? underwayLeg(own, entries, fuel, litresOf[index], hours) : null
       const ships = entries.map((entry) => {
         const litres = litresOf[index].get(entry.id)
         const departure = fuel.get(entry.id)
         const known = isNumber(litres)
         const dry = known && departure < litres
 
-        return unread ? { id: entry.id, name: entry.name, departure: null, litres: null, arrival: null, departureShare: null, arrivalShare: null, shortfall: 0, ranKm: null, status: 'unknown' } : { id: entry.id, name: entry.name, departure, litres: known ? litres : null, arrival: known ? Math.max(0, departure - litres) : null, departureShare: entry.tank ? departure / entry.capacity : null, arrivalShare: known && entry.tank ? Math.max(0, departure - litres) / entry.capacity : null, shortfall: dry ? litres - departure : 0, ranKm: dry ? (departure / litres) * legs[index] : null, status: !known ? 'unknown' : dry ? 'dry' : 'ok' }
+        if (unread || ownDoubt) {
+          return { id: entry.id, name: entry.name, departure: unread ? null : departure, litres: unread || !known ? null : litres, arrival: null, departureShare: null, arrivalShare: null, shortfall: 0, ranKm: null, status: 'unknown' }
+        } else if (flow) {
+          const end = flow.fuel.get(entry.id)
+          const low = flow.low.get(entry.id)
+          const short = low < -1e-9 * Math.max(1, litres)
+          const arrival = Math.max(0, end)
+
+          return { id: entry.id, name: entry.name, departure, litres, arrival, departureShare: entry.tank ? departure / entry.capacity : null, arrivalShare: entry.tank ? arrival / entry.capacity : null, shortfall: short ? -low : 0, ranKm: short ? flow.dryAt.get(entry.id) * legs[index] : null, status: short ? 'dry' : 'ok', underway: end - (departure - litres) }
+        }
+
+        return { id: entry.id, name: entry.name, departure, litres: known ? litres : null, arrival: known ? Math.max(0, departure - litres) : null, departureShare: entry.tank ? departure / entry.capacity : null, arrivalShare: known && entry.tank ? Math.max(0, departure - litres) / entry.capacity : null, shortfall: dry ? litres - departure : 0, ranKm: dry ? (departure / litres) * legs[index] : null, status: !known ? 'unknown' : dry ? 'dry' : 'ok' }
       })
       const status = ships.some((row) => row.status === 'dry') ? 'dry' : ships.some((row) => row.status === 'unknown') ? 'unknown' : 'ok'
 
-      legResults.push({ index, from: stops[index], to: stops[index + 1], km: legs[index], status, ships })
+      legResults.push({ index, from: stops[index], to: stops[index + 1], km: legs[index], status, ships, ...(flow ? { underway: own.donors.map((donor) => donor.entry.name) } : {}), ...(ownDoubt ? { ownDoubt: own.missing } : {}) })
       dryLeg = status === 'dry' ? index : null
       legUnknown = !unread && status === 'unknown'
 
@@ -637,7 +770,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
   const dry = dryLeg !== null
   const status = dry ? 'range' : legUnknown || unknownAt !== null ? 'unknown' : 'ok'
   const unknownTexts = rejected.filter((entry) => entry.permission === 'unknown').map(rejectionText)
-  const legMissing = legUnknown ? legResults.filter((leg) => leg.status === 'unknown').map((leg) => `the distance of the leg from ${leg.from.name} to ${leg.to.name}`) : []
+  const legMissing = legUnknown ? legResults.filter((leg) => leg.status === 'unknown').flatMap((leg) => (leg.ownDoubt ? leg.ownDoubt : [`the distance of the leg from ${leg.from.name} to ${leg.to.name}`])) : []
   const missing = [...new Set([...unknownTexts, ...legMissing])]
   const tight = legResults.flatMap((leg) => leg.ships.filter((row) => row.litres > 0 && row.arrivalShare !== null).map((row) => ({ leg, row })))
   const worst = tight.reduce((best, item) => (!best || item.row.arrivalShare < best.row.arrivalShare || (item.row.arrivalShare === best.row.arrivalShare && item.row.shortfall > best.row.shortfall) ? item : best), null)
@@ -685,6 +818,36 @@ export const netLedgers = (fleets, { stocks = new Map(), sites = null, reserves 
   })
 
   return { ledgers, stocks: current, order: fleets.map((fleet) => fleet.name) }
+}
+
+// The fuel sites a run that runs dry could stop at on its dry leg: the colonies and the stationary tanker fleets of the sites in `systems` (the SystemIDs the leg crosses) that would serve the fleet with the fuel it holds leaving the leg's start, at the levels the run left them, and that the fuel aboard reaches. `distanceOf({ kind, id, SystemID })` gives the kilometres from the leg's start to a site (null where no route reaches it); `options` as `fuelLedger` takes them. Returns [] for a run that does not run dry; else the sites nearest first (then colonies before fleets, then by ID), each { kind ('colony' or 'tankers'), id (PopulationID or FleetID), name, SystemID, km, litres (what the site would give) }, with `reach` the kilometres the ship that runs out first gets along the leg.
+export const fuelSiteCandidates = (ledger, { sites, reserves = null, version = null, systems, distanceOf }) => {
+  if (!ledger || ledger.status !== 'range' || !sites) {
+    return Object.assign([], { reach: null })
+  }
+
+  const leg = ledger.legs[ledger.dryLeg]
+  const burning = leg.ships.filter((row) => row.litres > 0)
+  const reach = Math.min(...burning.map((row) => (row.departure / row.litres) * leg.km))
+  const fuel = new Map(leg.ships.map((row) => [row.id, row.departure]))
+  const wants = new Map(ledger.ships.filter((entry) => entry.tank).map((entry) => [entry.id, Math.max(0, entry.capacity - fuel.get(entry.id))]))
+  const context = { ships: ledger.ships, fuel, sites, reserves, version, gameTime: sites.gameTime, levels: levelsOf(ledger.stocksAfter), ahead: EMPTY_AHEAD, ownFleetId: ledger.fleetId }
+  const crossed = new Set(systems)
+  const colonies = sites.colonies.filter((colony) => crossed.has(colony.SystemID)).map((colony) => ({ kind: 'colony', id: colony.PopulationID, name: colony.PopName, SystemID: colony.SystemID, stop: { name: colony.PopName, PopulationID: colony.PopulationID, SystemID: colony.SystemID }, key: colonyKey(colony.PopulationID) }))
+  const fleets = sites.fleets.filter((fleet) => fleet.FleetID !== ledger.fleetId && crossed.has(fleet.SystemID)).map((fleet) => ({ kind: 'tankers', id: fleet.FleetID, name: fleet.FleetName, SystemID: fleet.SystemID, stop: { name: fleet.FleetName, FleetID: fleet.FleetID, SystemID: fleet.SystemID }, key: `fleet:${fleet.FleetID}` }))
+  const found = [...colonies, ...fleets].flatMap((site) => {
+    const part = serviceAt(site.stop, context, wants).services.find((one) => one.key === site.key)
+
+    if (!part || part.permission !== 'allowed' || !(part.received > 0)) {
+      return []
+    }
+
+    const km = distanceOf({ kind: site.kind, id: site.id, SystemID: site.SystemID })
+
+    return isNumber(km) && km <= reach ? [{ kind: site.kind, id: site.id, name: site.name, SystemID: site.SystemID, km, litres: part.received }] : []
+  }).sort((a, b) => a.km - b.km || (a.kind === b.kind ? 0 : a.kind === 'colony' ? -1 : 1) || a.id - b.id)
+
+  return Object.assign(found, { reach })
 }
 
 // The ledger as table rows, one per ship that burns fuel or holds a tank: { id, name, capacity, start, legs (the leg row of the ship for each leg), received (litres at each stop, null where none served or where the run is not known from an earlier stop on), returned }. The ledger itself masks the legs and receipts from the first stop it doubts, so the rows only read them.

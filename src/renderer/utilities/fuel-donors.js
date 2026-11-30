@@ -142,7 +142,7 @@ export const DRAIN_TEXT = Object.freeze({ drained: 'Drained', not: 'Not drained'
 const designatedTanker = (ship) => (ship.FuelTanker === null || ship.FuelTanker === undefined ? null : Number(ship.FuelTanker) !== 0)
 
 // Whether a ship of the fleet gives by itself: a tanker with a refuel status. Null when the save does not say.
-const holdsStatus = (ship) => {
+export const holdsStatus = (ship) => {
   const tanker = designatedTanker(ship)
 
   return tanker === false || ship.RefuelStatus === REFUEL_STATUS.none ? false : tanker === null || !isNumber(ship.RefuelStatus) ? null : true
@@ -152,7 +152,7 @@ const holdsStatus = (ship) => {
 const allOf = (parts) => (parts.includes(false) ? false : parts.includes(null) ? null : true)
 
 // Whether `donor`, with refuel status `status`, passes fuel to `ship` of its fleet: the class the status serves, undamaged tanks, and the 20 HS limit of a low rate. Null when the save does not say.
-const takesFrom = (donor, status, ship) => {
+export const takesFrom = (donor, status, ship) => {
   const tanker = designatedTanker(ship)
   const sameSubfleet = isNumber(donor.SubFleetID) && isNumber(ship.SubFleetID) ? donor.SubFleetID === ship.SubFleetID : null
   const kind = status === REFUEL_STATUS.tankers ? tanker : tanker === null ? null : status === REFUEL_STATUS.subfleet ? allOf([!tanker, sameSubfleet]) : !tanker
