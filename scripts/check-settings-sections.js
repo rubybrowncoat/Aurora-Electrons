@@ -11,6 +11,8 @@
   - counts: each page's hidden and starts-folded counts and its chosen-order mark against the stored record.
   - reset-page, reset-page-undo: a page's reset leaves its record entry empty and every other page's as it was; undo brings back exactly the choices it replaced.
   - reset-all, reset-all-undo: Reset all leaves no page with a choice; the undo is still offered after a reload and brings back the whole record.
+  - custom-listing, custom-rename, custom-category, custom-open, custom-delete, custom-delete-undo (two custom pages planted through the store): each custom page is listed under its category after the built-in pages; a name typed in its row and a category picked there are stored and move the row; open goes to that custom page; delete removes that page alone, and undo puts it back whole.
+  - undo-file (undo files planted in the settings before the app starts): one whose `at` is no number, one without `pages`, and one naming only a page the registry lacks offer no undo and leave the panel drawn; a whole one of the earlier form (no `custom`) is offered.
   Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -37,7 +39,7 @@ const setUp = async () => {
   const server = await startPageServer({ save: path.join(root, FIXTURE.file) })
   const chrome = await require('playwright').chromium.launch()
 
-  await server.warm(chrome, { routes: ['/settings', '/finances'] })
+  await server.warm(chrome, { routes: ['/settings', '/finances', '/custom'] })
   ENV = { server, chrome }
 }
 
@@ -72,6 +74,14 @@ const COUNTS = () => Object.fromEntries([...document.querySelectorAll('[data-cur
   return [element.getAttribute('data-curation-page'), { hidden: Number(counts.getAttribute('data-hidden')), startsFolded: Number(counts.getAttribute('data-starts-folded')), ordered: counts.hasAttribute('data-ordered') }]
 }))
 const LISTING = () => [...document.querySelectorAll('[data-curation-category]')].map((group) => ({ category: group.getAttribute('data-curation-category'), pages: [...group.querySelectorAll('[data-curation-page]')].map((one) => one.getAttribute('data-curation-page')) }))
+// Per category holding a custom page: whether every custom row comes after every built-in row, and the custom pages' ids in order.
+const CUSTOM_LISTING = () => [...document.querySelectorAll('[data-curation-category]')].filter((group) => group.querySelector('[data-curation-custom]')).map((group) => {
+  const kinds = [...group.querySelectorAll('[data-curation-page], [data-curation-custom]')].map((one) => (one.hasAttribute('data-curation-custom') ? 'custom' : 'page'))
+
+  return { category: group.getAttribute('data-curation-category'), customLast: kinds.indexOf('custom') === kinds.length - kinds.filter((kind) => kind === 'custom').length && kinds.includes('page'), custom: [...group.querySelectorAll('[data-curation-custom]')].map((one) => one.getAttribute('data-curation-custom')) }
+})
+const CUSTOM_RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('customPages') || { version: 1, pages: [] }))
+const CUSTOM_NAME = (id) => (document.querySelector(`[data-curation-custom="${id}"] [data-curation-custom-name]`) || { textContent: '' }).textContent.trim()
 
 const quiet = (page) => page.waitForTimeout(300)
 
@@ -138,6 +148,20 @@ const PLANTED = {
 }
 // The record those choices are stored as (an order left out while it is the default one).
 const PLANTED_RECORD = { version: 1, pages: { finances: PLANTED.finances, log: { hidden: ['log.timeline'] }, about: { startsFolded: ['about.links', 'about.data'] } } }
+
+// Two custom pages as the custom page's editor stores them.
+const CUSTOM = [
+  { id: 'page-a', name: 'Fuel watch', category: 'logistics', layout: 'flex', entries: [{ key: 'finances.treasury', width: 'full', startsFolded: false, title: 'Treasury' }] },
+  { id: 'page-b', name: 'Mines', category: 'economy', layout: 'masonry', entries: [] },
+]
+
+// Undo files as a damaged or an earlier settings folder may hold them.
+const UNDO_FILES = {
+  'at-not-a-number': { at: 'yesterday', pages: { finances: { hidden: ['finances.treasury'] } }, custom: [] },
+  'no-pages': { at: 1700000000000, custom: [] },
+  'unknown-page': { at: 1700000000000, pages: { nowhere: { hidden: ['nowhere.part'] } }, custom: [] },
+  whole: { at: 1700000000000, pages: { log: { hidden: ['log.timeline'] } } },
+}
 
 const observe = async (texts, parts) => {
   const { openRoute } = require('./lib/app-page')
@@ -227,6 +251,73 @@ const observe = async (texts, parts) => {
         await context.close().catch(() => {})
       }
     }
+
+    if (parts.includes('undo-file')) {
+      seen.undoFiles = {}
+
+      for (const [name, backup] of Object.entries(UNDO_FILES)) {
+        const context = await ENV.chrome.newContext({ viewport: { width: 1920, height: 1080 } })
+
+        await context.addInitScript((value) => localStorage.setItem('aurora-electrons:section-reset-undo', JSON.stringify({ backup: value })), backup)
+
+        try {
+          const { page } = await fresh('/settings', context)
+
+          seen.undoFiles[name] = { drawn: await page.locator('[data-curation-all]').count(), undo: await page.locator('[data-curation-undo]').count() }
+        } finally {
+          await context.close().catch(() => {})
+        }
+      }
+    }
+
+    if (parts.includes('custom')) {
+      const { context, page } = await fresh('/settings')
+
+      try {
+        await page.evaluate((pages) => pages.reduce((done, one) => done.then(() => window.$app.$store.dispatch('sections/putCustomPage', one)), Promise.resolve()), CUSTOM)
+        await quiet(page)
+        seen.customPlanted = await page.evaluate(CUSTOM_RECORD)
+        seen.customListing = await page.evaluate(CUSTOM_LISTING)
+
+        // Rename and category, in the row of the first page.
+        seen.customExpand = await click(page, '[data-curation-custom="page-a"] [data-curation-expand]')
+
+        const field = page.locator('[data-curation-custom="page-a"] input[data-curation-rename]')
+
+        if (await field.count()) {
+          await field.fill('Fuel desk')
+          await field.press('Enter')
+          await quiet(page)
+        }
+
+        seen.renamed = { record: await page.evaluate(CUSTOM_RECORD), name: await page.evaluate(CUSTOM_NAME, 'page-a') }
+
+        const select = page.locator('[data-curation-custom="page-a"] .v-select')
+
+        if (await select.count()) {
+          await select.locator('.v-select__slot').click()
+          await page.locator('.menuable__content__active .v-list-item').filter({ hasText: 'Exploration' }).click({ timeout: 5000 }).catch(() => {})
+          await quiet(page)
+        }
+
+        seen.recategorised = { record: await page.evaluate(CUSTOM_RECORD), listing: await page.evaluate(CUSTOM_LISTING) }
+
+        // Open.
+        seen.openClick = await click(page, '[data-curation-custom="page-a"] [data-curation-open]')
+        await page.waitForFunction(() => window.$app.$route.path === '/custom', null, { timeout: 10000 }).catch(() => {})
+        seen.opened = await page.evaluate(() => ({ path: window.$app.$route.path, page: window.$app.$route.query.page || null }))
+        await go(page, '/settings')
+        await page.waitForSelector('[data-curation-all]', { timeout: 120000 }).catch(() => {})
+
+        // Delete, and its undo.
+        seen.deleteClick = await click(page, '[data-curation-custom="page-b"] [data-curation-delete]')
+        seen.afterDelete = await page.evaluate(CUSTOM_RECORD)
+        seen.deleteUndoClick = await click(page, '[data-curation-undo-action]')
+        seen.afterDeleteUndo = await page.evaluate(CUSTOM_RECORD)
+      } finally {
+        await context.close().catch(() => {})
+      }
+    }
   } finally {
     replaced.forEach((name) => ENV.server.replace(FILES[name], null))
   }
@@ -239,15 +330,17 @@ const SETTINGS_KEYS = ['settings.display-numbers', 'settings.remembered-views', 
 
 const rowsOf = (keys, hidden, startsFolded) => keys.map((key) => ({ key, shown: !hidden.includes(key), startsFolded: startsFolded.includes(key) }))
 
+// The oracle of what the panel lists: the navigation pages with a registry entry, by route name, as `{ name, category }` in navigation order.
+const listedPages = ({ navigation, SECTION_PAGES }) => navigation.PAGES.filter((one) => !one.hidden && !one.planned && Object.prototype.hasOwnProperty.call(SECTION_PAGES, one.route === '/' ? 'empires' : one.route.slice(1))).map((one) => ({ name: one.route === '/' ? 'empires' : one.route.slice(1), category: one.section || 'app' }))
+
 const CHECKS = [
   {
     id: 'listing',
     part: 'agree',
     name: 'listing: every page with a registry entry is listed once under its sidebar category, in the navigation order',
     run: async (sections, seen) => {
-      const { PAGES, SECTIONS } = sections.navigation
-      const named = PAGES.filter((one) => !one.hidden && !one.planned && sections.SECTION_PAGES[one.route === '/' ? 'empires' : one.route.slice(1)])
-      const expected = [...SECTIONS.map(({ id }) => id), 'app'].map((category) => ({ category, pages: named.filter((one) => (one.section || 'app') === category).map((one) => (one.route === '/' ? 'empires' : one.route.slice(1))) })).filter((group) => group.pages.length)
+      const named = listedPages(sections)
+      const expected = [...sections.navigation.SECTIONS.map(({ id }) => id), 'app'].map((category) => ({ category, pages: named.filter((one) => one.category === category).map((one) => one.name) })).filter((group) => group.pages.length)
 
       assert.deepEqual(seen.listing, expected, 'the listed pages by category')
     },
@@ -294,7 +387,7 @@ const CHECKS = [
     id: 'counts',
     part: 'agree',
     name: 'counts: each page\'s hidden and starts-folded counts and chosen-order mark agree with the record',
-    run: async (_sections, seen) => {
+    run: async (sections, seen) => {
       const expected = (record, names) => Object.fromEntries(names.map((name) => {
         const entry = record.pages[name] || {}
 
@@ -304,7 +397,7 @@ const CHECKS = [
 
       assert.deepEqual(seen.afterSettings.counts, expected(seen.afterSettings.record, names), 'after the choices made in Settings')
       assert.deepEqual(seen.panelCounts, expected(seen.afterDrawer, names), 'after the choices made in the drawer')
-      assert.ok(names.length >= 25, `pages counted (${names.length})`)
+      assert.deepEqual([...names].sort(), listedPages(sections).map((one) => one.name).sort(), 'the pages counted')
     },
   },
   {
@@ -340,20 +433,86 @@ const CHECKS = [
       assert.deepEqual([seen.allUndoClick, seen.afterAllUndo, seen.undoLeft], [true, PLANTED_RECORD, 0], 'after Undo in the reloaded Settings')
     },
   },
+  {
+    id: 'custom-listing',
+    part: 'custom',
+    name: 'custom-listing: each custom page is listed under its category, after the built-in pages',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.customPlanted, { version: 1, pages: CUSTOM }, 'the planted custom pages')
+      assert.deepEqual(seen.customListing, [{ category: 'economy', customLast: true, custom: ['page-b'] }, { category: 'logistics', customLast: true, custom: ['page-a'] }], 'the categories holding custom pages')
+    },
+  },
+  {
+    id: 'custom-rename',
+    part: 'custom',
+    name: 'custom-rename: a name typed in the row is stored and shown',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.customExpand, seen.renamed.record.pages.map((one) => one.name), seen.renamed.name], [true, ['Fuel desk', 'Mines'], 'Fuel desk'], 'after the rename')
+    },
+  },
+  {
+    id: 'custom-category',
+    part: 'custom',
+    name: 'custom-category: a category picked in the row is stored and moves the row',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.recategorised.record.pages.map((one) => one.category), ['exploration', 'economy'], 'the stored categories')
+      assert.deepEqual(seen.recategorised.listing.map(({ category, custom }) => ({ category, custom })), [{ category: 'economy', custom: ['page-b'] }, { category: 'exploration', custom: ['page-a'] }], 'the rows by category')
+    },
+  },
+  {
+    id: 'custom-open',
+    part: 'custom',
+    name: 'custom-open: open goes to that custom page',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.openClick, seen.opened], [true, { path: '/custom', page: 'page-a' }], 'the route after open')
+    },
+  },
+  {
+    id: 'custom-delete',
+    part: 'custom',
+    name: 'custom-delete: delete removes that custom page alone',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.deleteClick, seen.afterDelete.pages.map((one) => one.id)], [true, ['page-a']], 'after deleting Mines')
+    },
+  },
+  {
+    id: 'custom-delete-undo',
+    part: 'custom',
+    name: 'custom-delete-undo: undo puts the deleted custom page back whole',
+    run: async (_sections, seen) => {
+      assert.deepEqual([seen.deleteUndoClick, seen.afterDeleteUndo.pages.find((one) => one.id === 'page-b') || null, seen.afterDeleteUndo.pages.length], [true, CUSTOM[1], 2], 'after Undo')
+    },
+  },
+  {
+    id: 'undo-file',
+    part: 'undo-file',
+    name: 'undo-file: an undo file that is not whole offers no undo and leaves the panel drawn; a whole one of the earlier form is offered',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.undoFiles, { 'at-not-a-number': { drawn: 1, undo: 0 }, 'no-pages': { drawn: 1, undo: 0 }, 'unknown-page': { drawn: 1, undo: 0 }, whole: { drawn: 1, undo: 1 } }, 'the panel and its undo row per planted file')
+    },
+  },
 ]
 
 const MUTANTS = [
   { name: 'the panel stores a choice under the wrong page', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden,", to: "this.$store.dispatch('sections/choose', { page: 'settings', choices: { order: choices.order, hidden: choices.hidden,", fails: ['settings-to-page'] },
   { name: 'the panel keeps the choices it read when it opened', target: 'panel', from: "const choices = this.$store.getters['sections/choicesOf'](one.name)", to: 'const choices = choicesIn(this.opened, one.name)', also: ["    this.undoStore = new Config({ name: 'section-reset-undo' })", "    this.opened = this.$store.state.sections.record\n    this.undoStore = new Config({ name: 'section-reset-undo' })"], fails: ['live-both-ways'] },
-  { name: 'the panel writes the settings file past the store', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })", to: 'saveChoices(this.$store.getters.config, page, { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change })', also: ["import { SECTION_PAGES, choicesIn, pageOfRoute, sectionsOf } from '../../utilities/sections'", "import { SECTION_PAGES, choicesIn, pageOfRoute, saveChoices, sectionsOf } from '../../utilities/sections'"], fails: ['settings-to-page', 'live-both-ways'] },
+  { name: 'the panel writes the settings file past the store', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices: { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change } })", to: 'saveChoices(this.$store.getters.config, page, { order: choices.order, hidden: choices.hidden, startsFolded: choices.startsFolded, ...change })', also: ['pageOfRoute, sectionsOf }', 'pageOfRoute, saveChoices, sectionsOf }'], fails: ['settings-to-page', 'live-both-ways'] },
   { name: 'the panel shows a starts-folded section as hidden', target: 'panel', from: 'hidden: choices.hidden.includes(key), startsFolded', to: 'hidden: choices.startsFolded.includes(key), startsFolded', fails: ['page-to-settings'] },
   { name: 'the arrows move the wrong way', target: 'panel', from: 'order.splice(index + step, 0, key)', to: 'order.splice(index - step, 0, key)', fails: ['settings-to-page'] },
   { name: 'the hidden count is the folded count', target: 'panel', from: 'rows, hidden: choices.hidden.length,', to: 'rows, hidden: choices.startsFolded.length,', fails: ['counts'] },
   { name: 'every page is listed under App', target: 'panel', from: "category: one.section || 'app'", to: "category: 'app'", fails: ['listing'] },
   { name: 'a page\'s reset resets every page', target: 'panel', from: '    resetPage (name) {\n      this.reset([name])', to: '    resetPage (name) {\n      this.reset(this.chosenPages)', fails: ['reset-page'] },
-  { name: 'the undo puts back no hidden section', target: 'panel', from: 'hidden: choices.hidden || [], startsFolded: choices.startsFolded || []', to: 'hidden: [], startsFolded: choices.startsFolded || []', fails: ['reset-page-undo', 'reset-all-undo'] },
+  { name: 'the undo puts back no hidden section', target: 'panel', from: "this.$store.dispatch('sections/choose', { page, choices }))", to: "this.$store.dispatch('sections/choose', { page, choices: { ...choices, hidden: [] } }))", fails: ['reset-page-undo', 'reset-all-undo'] },
   { name: 'Reset all resets the first page only', target: 'panel', from: 'this.reset([...new Set([...this.chosenPages, ...folded])].filter((name) => SECTION_PAGES[name]))', to: 'this.reset(this.chosenPages.slice(0, 1))', fails: ['reset-all'] },
-  { name: 'the undo is lost on a reload', target: 'panel', from: "this.undo = this.undoStore.get('backup') || null", to: 'this.undo = null', fails: ['reset-all-undo'] },
+  { name: 'the undo is lost on a reload', target: 'panel', from: "this.undo = backupIn(this.undoStore.get('backup'))", to: 'this.undo = null', fails: ['reset-all-undo'] },
+  { name: 'an undo file is taken as it is', target: 'panel', from: "this.undo = backupIn(this.undoStore.get('backup'))", to: "this.undo = this.undoStore.get('backup') || null", fails: ['undo-file'] },
+  { name: 'every custom page is listed under Command', target: 'panel', from: 'custom: this.customPages.filter((one) => one.category === category.id)', to: "custom: this.customPages.filter(() => category.id === 'command')", fails: ['custom-listing'] },
+  { name: 'a rename is not stored', target: 'panel', from: 'this.putCustom({ ...one, name: String(name).trim() })', to: 'this.putCustom({ ...one })', fails: ['custom-rename'] },
+  { name: 'a picked category is not stored', target: 'panel', from: '@change="(category) => putCustom({ ...one, category })"', to: '@change="() => putCustom({ ...one })"', fails: ['custom-category'] },
+  { name: 'open loses the custom page', target: 'panel', from: 'query: { page: one.id } }', to: 'query: {} }', fails: ['custom-open'] },
+  { name: 'delete removes the first custom page', target: 'panel', from: "this.$store.dispatch('sections/removeCustomPage', one.id)", to: "this.$store.dispatch('sections/removeCustomPage', this.customPages[0].id)", fails: ['custom-delete'] },
+  { name: 'a deletion keeps no undo', target: 'panel', from: '      this.keepUndo({}, [one])\n', to: '', fails: ['custom-delete-undo'] },
+  { name: 'the undo puts back no deleted page', target: 'panel', from: "      this.undo.custom.forEach((one) => this.$store.dispatch('sections/putCustomPage', one))\n", to: '', fails: ['custom-delete-undo'] },
 ]
 
 const run = async (texts, ids) => {

@@ -10,7 +10,7 @@
 
     <div v-if="undo" class="curation__setting" data-curation-undo>
       <div class="curation__text">
-        <div class="body-2">Undo the last reset</div>
+        <div class="body-2">Undo the last reset or deletion</div>
         <div class="caption text--secondary"><ui-prose :text="undoNote" /></div>
       </div>
       <v-btn outlined data-curation-undo-action @click="undoReset">Undo</v-btn>
@@ -41,6 +41,19 @@
             </div>
           </template>
         </div>
+        <div v-for="one in group.custom" :key="one.id" class="curation__page" :data-curation-custom="one.id">
+          <div class="curation__page-head">
+            <v-btn icon x-small :aria-expanded="String(expanded.includes(`custom:${one.id}`))" :aria-label="`Name and category of ${one.name}`" data-curation-expand @click="toggleExpanded(`custom:${one.id}`)"><v-icon small>{{ expanded.includes(`custom:${one.id}`) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+            <span class="curation__page-name" data-curation-custom-name>{{ one.name }}</span>
+            <span class="curation__counts caption text--secondary" :data-sections="one.entries.length">Custom page · {{ count(one.entries.length) }} {{ one.entries.length === 1 ? 'section' : 'sections' }}</span>
+            <v-btn icon x-small :aria-label="`Open ${one.name}`" data-curation-open @click="openCustom(one)"><v-icon small>mdi-open-in-app</v-icon></v-btn>
+            <v-btn icon x-small :aria-label="`Delete ${one.name}`" data-curation-delete @click="deleteCustom(one)"><v-icon small>mdi-delete-outline</v-icon></v-btn>
+          </div>
+          <div v-if="expanded.includes(`custom:${one.id}`)" class="curation__custom">
+            <v-text-field :value="one.name" label="Name" dense outlined hide-details data-curation-rename @change="(name) => renameCustom(one, name)" />
+            <v-select :value="one.category" :items="categoryItems" label="Category" dense outlined hide-details data-curation-custom-category @change="(category) => putCustom({ ...one, category })" />
+          </div>
+        </div>
       </section>
     </div>
   </div>
@@ -52,7 +65,7 @@ import Config from 'electron-store'
 import UiProse from '../help/UiProse.vue'
 import countFormat from '../../mixins/count-format'
 import { PAGES, SECTIONS } from '../../utilities/navigation'
-import { SECTION_PAGES, choicesIn, pageOfRoute, sectionsOf } from '../../utilities/sections'
+import { SECTION_PAGES, choicesIn, customRecordIn, pageOfRoute, sectionsOf } from '../../utilities/sections'
 
 // The pages of the navigation that the registry knows, by their sidebar category in the rail's order, then the app's own pages (Empires, Settings, About), which have none.
 const CATEGORIES = [...SECTIONS.map(({ id, title }) => ({ id, title })), { id: 'app', title: 'App' }]
@@ -60,7 +73,19 @@ const LISTED = PAGES.filter((one) => !one.hidden && !one.planned && pageOfRoute(
 
 const plural = (number, one, many) => (number === 1 ? one : many)
 
-// The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. A reset of a page or of every page keeps one undo, the choices it replaced, in a file of its own beside the settings, as the preferences import does; a later reset replaces it.
+const untouched = (choices) => !choices.order && !choices.hidden.length && !choices.startsFolded.length
+
+// The undo as the file holds it, made whole: `{ at, pages: { <registry page>: choices }, custom: [custom page] }`, each page's choices and each custom page read as the store reads them (a key or a page they no longer know is dropped). Anything else, or an undo left with nothing to put back, is null.
+const backupIn = (stored) => {
+  if (!stored || typeof stored !== 'object' || !Number.isFinite(stored.at) || !stored.pages || typeof stored.pages !== 'object' || Array.isArray(stored.pages)) return null
+
+  const pages = Object.fromEntries(Object.keys(stored.pages).filter((name) => Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)).map((name) => [name, choicesIn({ pages: stored.pages }, name)]).filter(([, choices]) => !untouched(choices)))
+  const custom = customRecordIn({ version: 1, pages: Array.isArray(stored.custom) ? stored.custom : [] }).pages
+
+  return Object.keys(pages).length || custom.length ? { at: stored.at, pages, custom } : null
+}
+
+// The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. The custom pages (pages/custom.vue) follow the built-in pages of their category, each with its name, category, open and delete. A reset of a page or of every page, and the deletion of a custom page, keep one undo, what they replaced, in a file of its own beside the settings, as the preferences import does; a later reset or deletion replaces it.
 export default {
   name: 'SectionsSettings',
   components: { UiProse },
@@ -68,8 +93,10 @@ export default {
   data: () => ({ expanded: [], undo: null }),
   computed: {
     record () { return this.$store.state.sections.record },
+    customPages () { return this.$store.state.sections.custom.pages },
+    categoryItems () { return SECTIONS.map(({ id, title }) => ({ value: id, text: title })) },
     groups () {
-      return CATEGORIES.map((category) => ({ ...category, pages: LISTED.filter((one) => one.category === category.id).map((one) => this.entryOf(one)) })).filter((group) => group.pages.length)
+      return CATEGORIES.map((category) => ({ ...category, pages: LISTED.filter((one) => one.category === category.id).map((one) => this.entryOf(one)), custom: this.customPages.filter((one) => one.category === category.id) })).filter((group) => group.pages.length || group.custom.length)
     },
     // The registry pages with any choice stored.
     chosenPages () {
@@ -80,18 +107,21 @@ export default {
 
       return pages ? `${this.count(pages)} ${plural(pages, 'page has', 'pages have')} choices of their own; the rest are drawn as designed.` : 'Every page is drawn as designed.'
     },
+    // A reset keeps the choices of pages, a deletion one custom page.
     undoNote () {
       const pages = Object.keys(this.undo.pages).length
+      const deleted = this.undo.custom.map((one) => one.name)
+      const at = new Date(this.undo.at).toLocaleString()
 
-      return `The choices of ${this.count(pages)} ${plural(pages, 'page', 'pages')}, as they stood before the reset on ${new Date(this.undo.at).toLocaleString()}. [[ui:Undo]] puts them back.`
+      return deleted.length ? `The custom page ${deleted.join(', ')}, deleted on ${at}. [[ui:Undo]] puts it back.` : `The choices of ${this.count(pages)} ${plural(pages, 'page', 'pages')}, as they stood before the reset on ${at}. [[ui:Undo]] puts them back.`
     },
   },
   created () {
     this.undoStore = new Config({ name: 'section-reset-undo' })
-    this.undo = this.undoStore.get('backup') || null
+    this.undo = backupIn(this.undoStore.get('backup'))
   },
   methods: {
-    untouched (choices) { return !choices.order && !choices.hidden.length && !choices.startsFolded.length },
+    untouched,
     entryOf (one) {
       const choices = this.$store.getters['sections/choicesOf'](one.name)
       const titles = Object.fromEntries(sectionsOf(one.name).map((section) => [section.key, section.title]))
@@ -115,6 +145,24 @@ export default {
     },
     openPage (entry) {
       this.$router.push(entry.route, () => {}, () => {})
+    },
+    openCustom (one) {
+      this.$router.push({ path: '/custom', query: { page: one.id } }, () => {}, () => {})
+    },
+    putCustom (one) {
+      this.$store.dispatch('sections/putCustomPage', one)
+    },
+    renameCustom (one, name) {
+      if (String(name || '').trim()) this.putCustom({ ...one, name: String(name).trim() })
+    },
+    // Deletes a custom page, keeping it whole as the undo.
+    deleteCustom (one) {
+      this.keepUndo({}, [one])
+      this.$store.dispatch('sections/removeCustomPage', one.id)
+    },
+    keepUndo (pages, custom) {
+      this.undo = { at: Date.now(), pages, custom }
+      this.undoStore.set('backup', this.undo)
     },
     choose (page, change) {
       const choices = this.$store.getters['sections/choicesOf'](page)
@@ -143,10 +191,7 @@ export default {
     reset (pages) {
       const kept = Object.fromEntries(pages.map((name) => [name, choicesIn(this.record, name)]).filter(([, choices]) => !this.untouched(choices)))
 
-      if (Object.keys(kept).length) {
-        this.undo = { at: Date.now(), pages: kept }
-        this.undoStore.set('backup', this.undo)
-      }
+      if (Object.keys(kept).length) this.keepUndo(kept, [])
 
       pages.forEach((name) => this.$store.dispatch('sections/reset', name))
     },
@@ -159,9 +204,10 @@ export default {
 
       this.reset([...new Set([...this.chosenPages, ...folded])].filter((name) => SECTION_PAGES[name]))
     },
-    // Puts back the choices the last reset replaced, page by page, over whatever was chosen since.
+    // Puts back the choices the last reset replaced, page by page, over whatever was chosen since, and a deleted custom page, after the custom pages there are now.
     undoReset () {
-      Object.entries(this.undo.pages).forEach(([page, choices]) => this.$store.dispatch('sections/choose', { page, choices: { order: choices.order || null, hidden: choices.hidden || [], startsFolded: choices.startsFolded || [] } }))
+      Object.entries(this.undo.pages).forEach(([page, choices]) => this.$store.dispatch('sections/choose', { page, choices }))
+      this.undo.custom.forEach((one) => this.$store.dispatch('sections/putCustomPage', one))
       this.undoStore.delete('backup')
       this.undo = null
     },
@@ -256,5 +302,12 @@ export default {
 
 .curation__page-foot {
   padding: 0 0 8px 20px;
+}
+
+.curation__custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 0 8px 28px;
 }
 </style>

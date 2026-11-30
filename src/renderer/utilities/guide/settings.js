@@ -76,9 +76,14 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         detail: 'Settings and each page\'s drawer hold the same choices, so a change in one shows in the other at once. The choices are app-wide, the same for every empire.',
       },
       {
-        title: 'Reset and undo',
+        title: 'Custom pages',
+        body: 'Custom pages follow the built-in pages of their category. Each row opens its page, deletes it, and its arrow sets its [[ui:Name]] and [[ui:Category]], which move it in the sidebar at once.',
+        detail: 'Sections are added to a custom page from the [[ui:Sections]] drawer of their own page, and arranged on the custom page itself.',
+      },
+      {
+        title: 'Reset, delete and undo',
         body: '[[ui:Reset the page]] brings back a page\'s designed order with every section shown and none folded; [[ui:Reset all]] does it for every page.',
-        detail: 'Either reset keeps one undo, the choices it replaced, until the next reset from here. [[ui:Undo]] puts those choices back over anything chosen for the same pages since. A reset from a page\'s drawer keeps no undo.',
+        detail: 'A reset or the deletion of a custom page keeps one undo, what it replaced, until the next reset or deletion from here. [[ui:Undo]] puts the choices back over anything chosen for the same pages since, and a deleted custom page back after the custom pages there are now. A reset from a page\'s drawer, or a deletion from the custom page itself, keeps no undo.',
       },
     ],
   },
