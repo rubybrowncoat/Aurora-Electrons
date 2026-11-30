@@ -33,7 +33,7 @@
     </div>
 
     <div v-else-if="view === 'fleets'" class="panel-body pt-0">
-      <v-data-table :headers="fleetHeaders" :items="fleetRows" item-key="id" dense :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 50, -1] }" :search="fleetSearch" no-data-text="The race has no fleet under a naval admin command." data-review-fleets>
+      <v-data-table :headers="fleetHeaders" :items="fleetRows" item-key="id" dense :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 50, -1] }" :search="fleetSearch" :custom-sort="sortNullLast" no-data-text="The race has no fleet under a naval admin command." data-review-fleets>
         <template #top>
           <v-text-field v-model="fleetSearch" label="Search" placeholder="Fleet or command" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="review-search mb-2" aria-label="Search the fleet chains" />
         </template>
@@ -81,6 +81,7 @@ import PageLink from '../page/PageLink.vue'
 import { linkTo, place } from '../../utilities/deep-links'
 import { countText } from '../../utilities/math'
 import { FINDING_KINDS, REVIEW_BONUSES, reviewSummaryText } from '../../utilities/naval-review'
+import { sortNullLast } from '../../utilities/production'
 
 const VIEWS = [
   { value: 'findings', text: 'Findings' },
@@ -167,7 +168,7 @@ export default {
           command: `${commands.get(fleet.commandId).name}${fleet.viaRoot ? ' (no command: the top command)' : ''}`,
           system: this.review.systemName(fleet.systemId),
           passed: chain.missing ? 'not evaluated' : `${chain.links.length} of ${total}`,
-          // The sort key of the passed column: the number of commands passed, not its text.
+          // The sort key of the passed column: the number of commands passed, not its text; a chain not evaluated (null) sorts after every count in either direction.
           passedLinks: chain.missing ? null : chain.links.length,
           stop: chain.missing ? `not evaluated: the save lacks ${chain.missing}` : stopCommand ? `${stopCommand.name}, ${STOPS[chain.stop.reason]}` : 'reaches the top',
           stopKind: chain.missing ? 'unknown' : chain.stop ? chain.stop.reason : 'none',
@@ -186,6 +187,7 @@ export default {
     },
   },
   methods: {
+    sortNullLast,
     count(value) {
       return countText(value, 0, this.separator)
     },

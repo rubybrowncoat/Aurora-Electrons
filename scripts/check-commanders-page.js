@@ -60,6 +60,8 @@ const PLANTED = [
   `update FCT_Commander set Name = (select Name from FCT_Commander where CommanderID = ${NAMESAKES[0]}) where CommanderID = ${NAMESAKES[1]}`,
   // The fixture holds no shipping line (every fleet of the race is a naval one): the first four fleets of the race that hold a ship become shipping lines, so the Shipping lines switch has rows to add and take off.
   `update FCT_Fleet set ShippingLine = 1 where FleetID in (select f.FleetID from FCT_Fleet f where f.GameID = ${IDS.GameID} and f.RaceID = ${IDS.RaceID} and exists (select 1 from FCT_Ship s where s.FleetID = f.FleetID) order by f.FleetID limit 4)`,
+  // A reference to nothing: the captain of the first ship of a fleet under a command below the top is given a rank no row holds, so the rank that command requires is not known and the chains through it are not evaluated, beside chains that are.
+  `update FCT_Commander set RankID = -1 where CommanderID = (select min(c.CommanderID) from FCT_Commander c join FCT_Ship s on s.ShipID = c.CommandID join FCT_Fleet f on f.FleetID = s.FleetID join FCT_NavalAdminCommand n on n.NavalAdminCommandID = f.ParentCommandID where c.CommandType = 1 and c.GameID = ${IDS.GameID} and c.RaceID = ${IDS.RaceID} and f.RaceID = ${IDS.RaceID} and n.ParentAdminCommandID > 0)`,
 ]
 // The write that makes the app's query cache forget what it kept of the admin commands; it changes no row.
 const CACHE_DROP = 'update FCT_NavalAdminCommand set AdminCommandName = AdminCommandName where 1 = 0'
@@ -549,6 +551,28 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     seen.reveal = { target, focused: await page.evaluate(() => document.activeElement?.getAttribute('data-structure-row') || null) }
   }
 
+  // The fleet chains sorted by the commands they pass, rising then falling, every row shown: the Commands passed cell of each row in the order drawn.
+  if (first.review.panel) {
+    at('the fleet chains are shown, every row, and sorted by the commands passed')
+    await page.locator('[data-review-view="fleets"]').click({ timeout: 30000 })
+    await page.locator('[data-review-fleets] .v-data-footer__select .v-select__slot').click({ timeout: 30000 })
+    await page.locator('.v-menu__content.menuable__content__active .v-list-item:has-text("All")').click({ timeout: 30000 })
+
+    const passedCells = () => page.evaluate(() => {
+      const table = document.querySelector('[data-review-fleets]')
+      const at = [...table.querySelectorAll('thead th')].findIndex((cell) => cell.textContent.includes('Commands passed'))
+
+      return [...table.querySelectorAll('tbody tr')].map((row) => row.children[at]?.textContent.trim() ?? '')
+    })
+    const header = page.locator('[data-review-fleets] thead th:has-text("Commands passed")')
+
+    await header.click({ timeout: 30000 })
+    const rising = await passedCells()
+
+    await header.click({ timeout: 30000 })
+    seen.chainSort = { rising, falling: await passedCells() }
+  }
+
   return seen
 })
 
@@ -646,6 +670,17 @@ const CHECKS = [
   }],
   ['review-summary', 'the summary of the naval command review carries the number of commands and the depth of the tree the save gives', (o, t) => verdict(o.initial.review.summary.length === 1 && o.initial.review.summary[0].commands === t.review.commands && o.initial.review.summary[0].depth === t.review.depth, { summary: o.initial.review.summary, expected: { commands: t.review.commands, depth: t.review.depth } })],
   ['review-reveal', 'the name of a command in a finding, clicked with the tree folded, opens the tree down to that command and focuses its row', (o, t) => verdict(Boolean(o.reveal) && o.reveal.target === t.review.deepestVacant && typeof o.reveal.focused === 'string' && o.reveal.focused.split('/').at(-1) === `command:${t.review.deepestVacant}`, o.reveal)],
+  ['review-chain-sort', 'the fleet chains sorted by the commands they pass list the counts in order, rising and then falling, and the chains not evaluated after every count in both directions', (o) => {
+    const ordered = (cells, falling) => {
+      const counts = cells.map((cell) => (/^(\d+) of \d+$/.exec(cell) || [])[1]).map((value) => (value === undefined ? null : Number(value)))
+      const known = counts.filter((value) => value !== null)
+      const firstUnknown = counts.indexOf(null)
+
+      return firstUnknown !== -1 && counts.slice(firstUnknown).every((value) => value === null) && new Set(known).size > 1 && known.every((value, at) => at === 0 || (falling ? value <= known[at - 1] : value >= known[at - 1]))
+    }
+
+    return verdict(Boolean(o.chainSort) && ordered(o.chainSort.rising, false) && ordered(o.chainSort.falling, true), o.chainSort && { rising: o.chainSort.rising.slice(0, 5), risingEnd: o.chainSort.rising.slice(-3), falling: o.chainSort.falling.slice(0, 5), fallingEnd: o.chainSort.falling.slice(-3) })
+  }],
   ['no-errors', 'the page raises no error', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
 
@@ -708,6 +743,7 @@ const FAULTS = [
   { name: 'the naval command review panel is not displayed', change: swap('elevation="1" data-review>', 'elevation="1" data-review style="display: none">'), fails: ['review-rows', 'review-summary', 'review-reveal'] },
   { name: 'a review finding opens the tree at the command after it', change: swap('reveal(`command:${commandId}`)', 'reveal(`command:${commandId + 1}`)'), fails: ['review-reveal'] },
   { name: 'the review leaves the vacant commands out of its findings', file: REVIEW_FILE, change: swap('finding.kind === this.kind)', 'finding.kind === this.kind) && finding.kind !== \'vacant\''), fails: ['review-rows', 'review-reveal'] },
+  { name: 'a chain not evaluated sorts as no command passed', file: REVIEW_FILE, change: swap(':custom-sort="sortNullLast" ', ''), fails: ['review-chain-sort'] },
 ]
 
 const BENIGN = [
