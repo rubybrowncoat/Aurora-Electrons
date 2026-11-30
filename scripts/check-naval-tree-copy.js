@@ -235,6 +235,8 @@ const prepared = async (context, server) => {
   const { page } = await openRoute(context, server.url, { game: FIXTURE.gameName, race: FIXTURE.raceName, ...IDS, route: '/commanders' })
 
   await page.locator('[data-structure-tree]').waitFor({ state: 'attached', timeout: 60000 })
+  // The naval command review below the tree is read after it; its panel drawn, the page's layout is final and no click lands on a row the panel moves.
+  await page.locator('[data-naval-review]').waitFor({ state: 'attached', timeout: 60000 })
   await page.evaluate(() => document.querySelector('[data-structure-tree]').scrollIntoView())
   await page.locator('[data-structure-row]').first().waitFor({ state: 'attached', timeout: 60000 })
 

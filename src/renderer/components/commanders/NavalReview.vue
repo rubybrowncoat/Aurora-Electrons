@@ -43,6 +43,9 @@
         <template #[`item.command`]="{ item }">
           <a href="#" class="review-link" @click.prevent="$emit('reveal', item.commandId)">{{ item.command }}</a>
         </template>
+        <template #[`item.passedLinks`]="{ item }">
+          {{ item.passed }}
+        </template>
         <template #[`item.stop`]="{ item }">
           <span :class="item.stopTone" :data-review-stop="item.stopKind">{{ item.stop }}</span>
         </template>
@@ -129,7 +132,7 @@ export default {
         { text: 'Fleet', value: 'name' },
         { text: 'Command', value: 'command' },
         { text: 'System', value: 'system' },
-        { text: 'Commands passed', value: 'passed', align: 'end' },
+        { text: 'Commands passed', value: 'passedLinks', align: 'end' },
         { text: 'Stops at', value: 'stop', sortable: false },
         { text: 'Factors that reach it', value: 'factors', sortable: false },
       ],
@@ -164,12 +167,22 @@ export default {
           command: `${commands.get(fleet.commandId).name}${fleet.viaRoot ? ' (no command: the top command)' : ''}`,
           system: this.review.systemName(fleet.systemId),
           passed: chain.missing ? 'not evaluated' : `${chain.links.length} of ${total}`,
+          // The sort key of the passed column: the number of commands passed, not its text.
+          passedLinks: chain.missing ? null : chain.links.length,
           stop: chain.missing ? `not evaluated: the save lacks ${chain.missing}` : stopCommand ? `${stopCommand.name}, ${STOPS[chain.stop.reason]}` : 'reaches the top',
           stopKind: chain.missing ? 'unknown' : chain.stop ? chain.stop.reason : 'none',
           stopTone: chain.missing ? 'text--secondary' : chain.stop ? 'warning--text' : '',
           factors,
         }
       })
+    },
+  },
+  watch: {
+    // A kind no finding has any more (a new review) shows every kind again.
+    kindItems(items) {
+      if (this.kind !== null && !items.some((item) => item.value === this.kind)) {
+        this.kind = null
+      }
     },
   },
   methods: {

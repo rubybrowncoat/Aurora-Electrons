@@ -54,7 +54,7 @@ const FINDING_ORDER = Object.fromEntries(FINDING_KINDS.map((item, at) => [item.k
 // The most candidates a finding names; the rest are counted.
 const CANDIDATES_NAMED = 5
 // The most fleets a finding names; the rest are counted.
-const FLEETS_NAMED = 5
+export const FLEETS_NAMED = 5
 
 const requireIds = ({ GameID, RaceID }) => {
   if (!Number.isInteger(GameID) || !Number.isInteger(RaceID)) {

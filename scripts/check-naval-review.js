@@ -138,13 +138,13 @@ const TABLES = ['FCT_NavalAdminCommand', 'DIM_NavalAdminCommandType', 'FCT_Popul
 const quote = (value) => (value === null ? 'null' : typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`)
 const insert = (table, row) => `insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.values(row).map(quote).join(', ')})`
 
-// The statements that plant the race, with `change` ({ officers, fleets, commands } of the lists above) applied first.
-const plantedRows = ({ officers = OFFICERS, fleets = FLEETS, commands = COMMANDS } = {}) => {
+// The statements that plant the race, with `change` ({ officers, fleets, commands } of the lists above, and `ladder: false` for a race whose ranks are none of them naval) applied first.
+const plantedRows = ({ officers = OFFICERS, fleets = FLEETS, commands = COMMANDS, ladder = true } = {}) => {
   const rows = []
   const hq = (pop) => (pop.capacity ? [insert('FCT_PopulationInstallations', { GameID: G, PopID: pop.id, PlanetaryInstallationID: 44, Amount: pop.capacity })] : [])
 
   for (let priority = 1; priority <= 6; priority++) {
-    rows.push(insert('FCT_Ranks', { RankID: RANK(priority), RaceID: R, GameID: G, RankName: `R${priority}`, Priority: priority, RankType: 0 }))
+    rows.push(insert('FCT_Ranks', { RankID: RANK(priority), RaceID: R, GameID: G, RankName: `R${priority}`, Priority: priority, RankType: ladder ? 0 : 1 }))
   }
 
   rows.push(insert('FCT_Ranks', { RankID: 107, RaceID: R, GameID: G, RankName: 'Ground', Priority: 7, RankType: 1 }))
@@ -476,6 +476,33 @@ const checksOf = (mods, saves) => {
       },
     },
     {
+      id: 'self-parent',
+      name: 'a command that is its own parent stands at the top in the review and in the shared loader alike: the fleet with no command counts at it',
+      run: async () => {
+        // The race of root-fleets with Top stored as its own parent.
+        const change = { commands: [[1, 'Top', 1, 1, 0, TYPE.general, 6, 1], [2, 'Mid', 1, 2, 0, TYPE.naval, 6, 1]], fleets: [[12, 0, 1, 2, false], [2, 2, 3, 6, false]], officers: [[1, 2, 12, 1], [2, 5, 12, 2]] }
+        const result = await review(change)
+        const database = await plantedDatabase(change)
+        const admins = await mods['naval-admins'].loadNavalAdmins(database, { GameID: G, RaceID: R, bonusId: 1, share: 'CrewTraining' }).finally(() => database.close())
+
+        assert.equal(result.summary.root.id, 1, 'the review: Top is the root')
+        assert.deepEqual(findingsOf(result, 'junior').map((finding) => finding.commandId), [1], 'the review: Top\'s R2 holder is junior')
+        assert.deepEqual([admins[1].ParentCommandID, admins[1].Eligible, admins[2].Eligible], [0, false, true], 'the shared loader: Top has no parent and its holder is not eligible')
+      },
+    },
+    {
+      id: 'ladder-unknown',
+      name: 'a race with no naval ranks leaves every command\'s eligibility in the shared loader unknown, with the reason, never false',
+      run: async () => {
+        const change = { commands: [[1, 'Top', 0, 1, 0, TYPE.general, 6, 1], [2, 'Mid', 1, 2, 0, TYPE.naval, 6, 1]], fleets: [[2, 2, 3, 6, false]], officers: [[1, 2, 12, 1], [2, 5, 12, 2]], ladder: false }
+        const database = await plantedDatabase(change)
+        const admins = await mods['naval-admins'].loadNavalAdmins(database, { GameID: G, RaceID: R, bonusId: 1, share: 'CrewTraining' }).finally(() => database.close())
+
+        assert.deepEqual([admins[1].Eligible, admins[2].Eligible], [null, null], 'neither holder is known to be eligible or not')
+        assert.ok(admins[1].Unknown && admins[2].Unknown, 'each says why')
+      },
+    },
+    {
       id: 'warning',
       name: 'the Warnings page lists a naval administration whose commander is junior to the required rank, with the rank, and the fleets that lose the chain there',
       run: async () => {
@@ -558,6 +585,8 @@ const FAULTS = [
   ['a fleet with no command is left out of the root in the shared loader', 'naval-admins', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : rootId', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : undefined', ['root-fleets']],
   ['the warning lists the vacant commands instead of the junior ones', 'warnings/administration', ".filter((finding) => finding.kind === 'junior')", ".filter((finding) => finding.kind === 'vacant')", ['warning']],
   ['the warning names no fleet that loses the chain', 'warnings/administration', 'fleets: fleetsCell(finding.data.lostFleets)', 'fleets: fleetsCell([])', ['warning']],
+  ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ranks && ladder.length ?', 'Eligible: ranks ?', ['ladder-unknown']],
+  ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'admin.ParentCommandID === admin.NavalAdminCommandID || !byId', '!byId', ['self-parent']],
 ]
 
 let checks = 0

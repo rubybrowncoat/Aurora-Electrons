@@ -49,6 +49,9 @@ export const NAVAL_ADMIN_RANK_READS = Object.freeze({
   FCT_Fleet: Object.freeze(['ParentCommandID']),
 })
 
+// Why every command's chain is unknown when the race has no naval rank: the rank a command requires is counted on the race's naval ladder, so the save does not settle it.
+const LADDER_UNKNOWN = 'the race has no naval ranks, so the rank its commands require is not known'
+
 // The race's naval admin commands with one commander bonus, ready for `navalAdminChainBonus`: { [NavalAdminCommandID]: { SystemID, ParentCommandID, BonusValue, Share, Eligible, Systems } }. `bonusId`: the `FCT_CommanderBonuses.BonusID` (6 Mining, 2 Survey, 39 Light Tactical); `share`: the command-type column that scales it, the one `NAVAL_ADMIN_SHARES` pairs with the bonus ('Industrial', 'Survey', 'Tactical'); any other pair throws. An empty map when no command carries the bonus. Radius, required rank and flag bridges: docs/DATABASE.md § Commander bonus rules.
 export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share, ranks = true, blocked = NO_BLOCKED }) => {
   if (!(NAVAL_ADMIN_SHARES[Number(bonusId)] || []).includes(share)) {
@@ -75,8 +78,16 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   })
 
   const byId = Object.fromEntries(admins.map((admin) => [admin.NavalAdminCommandID, admin]))
-  // The root: the first command (by id) whose parent is none of the race's commands.
-  const rootId = admins.map((admin) => admin.NavalAdminCommandID).filter((id) => !byId[byId[id].ParentCommandID] || byId[id].ParentCommandID === id).sort((a, b) => a - b)[0]
+
+  // A command whose parent is itself or none of the race's commands stands at the top, as in the naval command review: its parent is read as none (0).
+  admins.forEach((admin) => {
+    if (admin.ParentCommandID === admin.NavalAdminCommandID || !byId[admin.ParentCommandID]) {
+      admin.ParentCommandID = 0
+    }
+  })
+
+  // The root: the first command (by id) with no parent, the one `fleetCommandChain` takes.
+  const rootId = admins.map((admin) => admin.NavalAdminCommandID).filter((id) => !byId[id].ParentCommandID).sort((a, b) => a - b)[0]
   const folded = {}
 
   fleetCaptains.forEach((row) => {
@@ -116,8 +127,8 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
 
     return [admin.NavalAdminCommandID, {
       ...admin,
-      Eligible: ranks ? admin.RankPriority != null && admin.RankPriority <= required[admin.NavalAdminCommandID] : null,
-      Unknown: withheld || (!ranks ? RANKS_UNKNOWN : null),
+      Eligible: ranks && ladder.length ? admin.RankPriority != null && admin.RankPriority <= required[admin.NavalAdminCommandID] : null,
+      Unknown: withheld || (!ranks ? RANKS_UNKNOWN : ladder.length ? null : LADDER_UNKNOWN),
       BonusUnknown: admin.BonusRow && !(Number.isFinite(admin.BonusValue) && Number.isFinite(admin.Share)) ? BONUS_UNKNOWN : null,
       Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius),
       ...(unevaluable ? { Eligible: null, Unknown: withheld || RANK_UNEVALUABLE } : {}),
