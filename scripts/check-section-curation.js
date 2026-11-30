@@ -341,7 +341,9 @@ const closeDrawer = async (page) => {
 
 // One observation of the curation flows with the files of `texts` served; `parts` picks the flows.
 const observe = async (texts, parts) => {
-  const { openRoute } = require('./lib/app-page')
+  const { openRoute, LIMIT } = require('./lib/app-page')
+  const { settled } = require('./lib/browser-observe')
+  const pageLoading = require('./page-loading')
   const replaced = Object.keys(FILES).filter((name) => texts[name] !== ORIGINALS[name])
 
   replaced.forEach((name) => ENV.server.replace(FILES[name], texts[name]))
@@ -368,7 +370,8 @@ const observe = async (texts, parts) => {
 
       for (const route of require('./smoke-pages')) {
         await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
-        await page.waitForFunction((target) => window.$app.$route.path === target, route)
+        await page.waitForFunction(pageLoading.arrived, route, { timeout: LIMIT })
+        await settled(page, { limit: LIMIT, loading: pageLoading })
         await page.waitForTimeout(1500)
         seen.drawn[route] = await page.evaluate(TICKS)
       }

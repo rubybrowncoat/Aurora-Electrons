@@ -133,8 +133,13 @@ const closeDrawer = async (page) => {
 }
 
 const go = async (page, route) => {
+  const { LIMIT } = require('./lib/app-page')
+  const { settled } = require('./lib/browser-observe')
+  const pageLoading = require('./page-loading')
+
   await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
-  await page.waitForFunction((target) => window.$app.$route.path === target, route)
+  await page.waitForFunction(pageLoading.arrived, route, { timeout: LIMIT })
+  await settled(page, { limit: LIMIT, loading: pageLoading })
   await page.waitForTimeout(1500)
 }
 
