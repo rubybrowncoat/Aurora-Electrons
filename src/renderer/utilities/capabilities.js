@@ -73,7 +73,7 @@ const OPTIONAL = Object.freeze({
   '/production': (key) => key === 'developments',
   // The class summary of the Designed Tech page's class view (`ClassSummary`) reads the class, its templates, the race's rates and ranks and its fire control speed itself: a save without a table or column of them leaves the summary saying in place that the class could not be read, and the rest of the page stays.
   '/designed-tech': (key) => key === 'ClassSummary',
-  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by a loader that names its column first (`loadLostColoniesOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
+  // The Lost Colonies game option of the Intelligence page (`lostColonies`) is read by the game options reader, which names its column first (utilities/game-options.js `loadGameOption`): a save without it leaves the option stated as not stored, and the rest of the page stays.
   '/intelligence': (key) => key === 'lostColonies',
 })
 

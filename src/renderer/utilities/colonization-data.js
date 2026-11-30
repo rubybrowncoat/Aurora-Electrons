@@ -2,6 +2,7 @@
 
 import groupBy from 'lodash/groupBy'
 import { CMC_BLOCKING_INSTALLATIONS, cmcBlocks, cmcStarInReach } from './colonization'
+import { CIVILIAN_MINING, loadGameOption } from './game-options'
 import { climateBaseTemp } from './habitability'
 import { loadJumpPoints } from './jump-graph'
 import { MINERALS, PRODUCTION_TYPES, SECONDS_PER_DAY, mineralOutlook, unloggedMining } from './minerals'
@@ -134,20 +135,18 @@ from FCT_Race
 inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID
 where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`).then(([row]) => row || NO_RACE_RULES)
 
-// Whether a game founds civilian mining complexes, from its `FCT_Game` row. The switch is `FCT_Game.AllowCMC`; a row without it does not count as switched on.
-export const cmcAllowedOf = (game) => game.AllowCMC === 1
-
-// What the game asks of the race before it founds a civilian mining complex: complexes switched on for the game (`FCT_Game.AllowCMC`), a shipyard, more than one colony with people or infrastructure, and per system the millions of people in the race's largest colony there (for colonization.js `cmcSite`).
+// What the game asks of the race before it founds a civilian mining complex: complexes switched on for the game (`FCT_Game.AllowCMC`, read by the game options reader; a switch the save does not hold is not counted as on), a shipyard, more than one colony with people or infrastructure, and per system the millions of people in the race's largest colony there (for colonization.js `cmcSite`).
 export const loadCmcRules = async (database, { GameID, RaceID }) => {
-  const [[race], colonies] = await Promise.all([
-    rows(database, `select FCT_Game.AllowCMC, (select count(*) from FCT_Shipyard where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID}) as Shipyards, (select count(*) from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.Population > 0 or exists (select 1 from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.PlanetaryInstallationID = 9 and FCT_PopulationInstallations.Amount > 0))) as SettledColonies
+  const [[race], colonies, allowed] = await Promise.all([
+    rows(database, `select (select count(*) from FCT_Shipyard where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID}) as Shipyards, (select count(*) from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.Population > 0 or exists (select 1 from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.PlanetaryInstallationID = 9 and FCT_PopulationInstallations.Amount > 0))) as SettledColonies
 from FCT_Game
 where FCT_Game.GameID = ${GameID}`),
     rows(database, `select SystemID, max(Population) as Largest from FCT_Population where GameID = ${GameID} and RaceID = ${RaceID} group by SystemID`),
+    loadGameOption(database, { GameID }, CIVILIAN_MINING),
   ])
 
   return {
-    allowed: !!race && cmcAllowedOf(race),
+    allowed: !!race && allowed === true,
     shipyard: !!race && race.Shipyards > 0,
     settledColonies: race ? race.SettledColonies : 0,
     largestColony: Object.fromEntries(colonies.map((colony) => [colony.SystemID, colony.Largest])),

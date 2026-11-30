@@ -272,16 +272,16 @@
           <div class="panel-head">
             <span class="d-flex align-center">
               <span>Civilian work orders<provenance-mark rule="transport.shipments" label /></span>
-              <template v-if="CivilianShippingLinesActive">
+              <template v-if="CivilianShippingLinesActive !== false">
                 <v-chip small class="ml-3">Supply {{ amount(workTotals.supply) }}</v-chip>
                 <v-chip small class="ml-2">Demand {{ amount(workTotals.demand) }}</v-chip>
                 <v-chip small class="ml-2">En route {{ amount(workTotals.out) }}</v-chip>
               </template>
             </span>
-            <v-text-field v-if="CivilianShippingLinesActive" v-model="ordersSearch" v-guide-anchor="'information.orders.search'" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
+            <v-text-field v-if="CivilianShippingLinesActive !== false" v-model="ordersSearch" v-guide-anchor="'information.orders.search'" label="Search" placeholder="Colony or installation" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="information.orders" />
-          <div v-if="!CivilianShippingLinesActive" class="panel-body">Civilian shipping lines are off in this game, so no colony requests installations and no shipping line ships carry them.</div>
+          <div v-if="CivilianShippingLinesActive === false" class="panel-body">Civilian shipping lines are off in this game, so no colony requests installations and no shipping line ships carry them.</div>
           <v-data-table v-else v-guide-anchor="'information.orders.table'" :headers="orderHeaders" :items="workVisible" item-key="key" group-by="InstallationName" :search="ordersSearch" :custom-filter="filterOrder" :sort-by.sync="ordersTable.sortBy" :sort-desc.sync="ordersTable.sortDesc" :mobile-breakpoint="0" disable-pagination hide-default-footer :no-data-text="workRows.length ? 'No work orders match the filters.' : 'No colony has asked for or offered an installation.'">
             <template #group="{ group, items, headers }">
               <tr :key="`${group}:head`" class="v-row-group__header" :data-order-group="group">
@@ -305,7 +305,7 @@
               </template>
             </template>
           </v-data-table>
-          <div v-if="CivilianShippingLinesActive && idleNote" class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose :text="idleNote" /></div>
+          <div v-if="CivilianShippingLinesActive !== false && idleNote" class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><ui-prose :text="idleNote" /></div>
         </v-card>
       </template>
     </v-container>
@@ -663,7 +663,7 @@ export default {
       }
 
       this.groups.forEach((group) => {
-        if (group.civilian ? !this.CivilianShippingLinesActive : chosen.size && !chosen.has(group.FleetID)) {
+        if (group.civilian ? this.CivilianShippingLinesActive === false : chosen.size && !chosen.has(group.FleetID)) {
           return
         }
 
@@ -789,7 +789,7 @@ export default {
     payoutNote() {
       const { destination, formulaVersion: version, shippingTaxState } = this
 
-      if (!destination || !this.CivilianShippingLinesActive) {
+      if (!destination || this.CivilianShippingLinesActive === false) {
         return null
       }
 
@@ -900,9 +900,9 @@ export default {
         },
         {
           label: 'Civilian freight a year',
-          value: !this.CivilianShippingLinesActive ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
-          result: this.CivilianShippingLinesActive ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
-          note: !this.CivilianShippingLinesActive ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
+          value: this.CivilianShippingLinesActive === false ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
+          result: this.CivilianShippingLinesActive !== false ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
+          note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
         },
       ]
     },
@@ -1566,7 +1566,7 @@ export default {
     // What colonies supply and demand of each installation, while shipping lines run.
     requests: {
       get: tracked('requests', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || !this.CivilianShippingLinesActive) {
+        if (!this.database || !this.GameID || !this.RaceID || this.CivilianShippingLinesActive === false) {
           return []
         }
 
@@ -1577,7 +1577,7 @@ export default {
     // Installations in the holds of shipping line ships, by where they were loaded and where their fleet's unload order sends them (none when the order is not there).
     shipments: {
       get: tracked('shipments', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || !this.CivilianShippingLinesActive) {
+        if (!this.database || !this.GameID || !this.RaceID || this.CivilianShippingLinesActive === false) {
           return []
         }
 

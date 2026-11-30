@@ -394,7 +394,8 @@
             </span>
           </div>
           <section-guide topic="minerals.cmc-systems" />
-          <div v-if="!raceRules.AllowCMC" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
+          <div v-if="raceRules.AllowCMC === false" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
+          <div v-else-if="race && raceRules.AllowCMC === null" class="selection-bar caption warning--text" data-cmc-unknown>Whether civilian mining complexes are switched on for the game is not stored in the save, so the figures below show the potential the race's bodies hold and no body is ranked as a candidate.</div>
           <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
@@ -596,7 +597,8 @@ import { parseLabelRefs } from '../utilities/label-ref'
 import { CMC_PURCHASE_COST, CMC_TAX_INCOME, NO_CMC_POLICY, POLICY_STATES, TARGET_STATES, cmcPolicyRows, loadCmcPolicy } from '../utilities/cmc-policy'
 import { cmcSummary } from '../utilities/cmc-summary'
 import { cmcBodyInReach } from '../utilities/colonization'
-import { SUPPLY_BASE_MILLIONS, cmcAllowedOf, loadCmcBlocks, loadCmcReach, loadRoutes } from '../utilities/colonization-data'
+import { SUPPLY_BASE_MILLIONS, loadCmcBlocks, loadCmcReach, loadRoutes } from '../utilities/colonization-data'
+import { CIVILIAN_MINING, loadGameOption } from '../utilities/game-options'
 import { linkTo, queryBodies, queryId, queryIds } from '../utilities/deep-links'
 import { PRESSING, STOCK_COLUMNS, STOCK_STATES, colonyMineralResults, loadPacketsInFlight, loadQueueNeeds, stockExporting, worstState } from '../utilities/colony-minerals'
 import { KM_PER_AU, buildDistanceMap, jumpLinks, searchRoutes } from '../utilities/jump-graph'
@@ -749,7 +751,7 @@ export default {
     },
 
     raceRules() {
-      return this.race || { MineProduction: null, MaximumOrbitalMiningDiameter: null, AllowCMC: false }
+      return this.race || { MineProduction: null, MaximumOrbitalMiningDiameter: null, AllowCMC: null }
     },
 
     // The race's orbital mining reach and mine output as the options and the foot of the deposits read them, or what the save lacks.
@@ -1422,7 +1424,7 @@ export default {
     },
 
     candidateEmptyText() {
-      return this.raceRules.AllowCMC ? 'No surveyed body in reach, without a complex, holds more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better.' : 'Civilian mining complexes are switched off for the game.'
+      return this.raceRules.AllowCMC ? 'No surveyed body in reach, without a complex, holds more than 10,000 t of Duranium or Gallicite at accessibility 0.7 or better.' : this.raceRules.AllowCMC === false ? 'Civilian mining complexes are switched off for the game.' : 'Whether civilian mining complexes are switched on for the game is not stored in the save.'
     },
 
     policyRows() {
@@ -1868,9 +1870,9 @@ export default {
           return null
         }
 
-        const [[race]] = await this.database.query(`select FCT_Race.MineProduction, FCT_Race.MaximumOrbitalMiningDiameter, (select max(DIM_PlanetaryInstallation.MiningProductionValue) from DIM_PlanetaryInstallation where DIM_PlanetaryInstallation.CivilianInstallation = 1) as ComplexMining, FCT_Game.AllowCMC from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${this.GameID} and FCT_Race.RaceID = ${this.RaceID}`)
+        const [[[race]], AllowCMC] = await Promise.all([this.database.query(`select FCT_Race.MineProduction, FCT_Race.MaximumOrbitalMiningDiameter, (select max(DIM_PlanetaryInstallation.MiningProductionValue) from DIM_PlanetaryInstallation where DIM_PlanetaryInstallation.CivilianInstallation = 1) as ComplexMining from FCT_Race where FCT_Race.GameID = ${this.GameID} and FCT_Race.RaceID = ${this.RaceID}`), loadGameOption(this.database, { GameID: this.GameID }, CIVILIAN_MINING)])
 
-        return race ? { MineProduction: race.MineProduction, MaximumOrbitalMiningDiameter: race.MaximumOrbitalMiningDiameter, ComplexMining: race.ComplexMining, AllowCMC: cmcAllowedOf(race) } : null
+        return race ? { MineProduction: race.MineProduction, MaximumOrbitalMiningDiameter: race.MaximumOrbitalMiningDiameter, ComplexMining: race.ComplexMining, AllowCMC } : null
       }),
       default: null,
     },

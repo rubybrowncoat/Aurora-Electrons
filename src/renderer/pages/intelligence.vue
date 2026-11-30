@@ -290,7 +290,7 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal, separatedNumber } from '../utilities/math'
 import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
 import { loadFormulaVersion } from '../utilities/capabilities'
-import { loadLostColoniesOption, lostColoniesStatement } from '../utilities/game-options'
+import { LOST_COLONIES, loadGameOption, lostColoniesStatement } from '../utilities/game-options'
 
 const INPUT_LABELS = {
   races: 'the known races',
@@ -990,7 +990,7 @@ export default {
           return false
         }
 
-        return await loadLostColoniesOption(this.database, this.GameID)
+        return await loadGameOption(this.database, { GameID: this.GameID }, LOST_COLONIES)
       }),
       default: false,
     },

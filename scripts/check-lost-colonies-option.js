@@ -86,7 +86,7 @@ const CHECKS = [
   {
     name: 'read: stored 1 is on, 0 is off, and anything the save does not hold is not stored',
     run: async ({ options }) => {
-      const read = (database) => options.loadLostColoniesOption(loaderOf(database), FIXTURE.gameId)
+      const read = (database) => options.loadGameOption(loaderOf(database), { GameID: FIXTURE.gameId }, options.LOST_COLONIES)
 
       assert.equal(await read(copyOf('zero')), false, 'stored 0')
       assert.equal(await read(copyOf('one', [`update FCT_Game set LostColonies = 1 where GameID = ${FIXTURE.gameId}`])), true, 'stored 1')
@@ -113,7 +113,7 @@ const CHECKS = [
           for (const { GameID, LostColonies } of database.query('select GameID, LostColonies from FCT_Game').all()) {
             seen++
             assert.equal(LostColonies, 0, `${name} game ${GameID} stores the option`)
-            assert.equal(await options.loadLostColoniesOption(loaderOf(database), GameID), false, `${name} game ${GameID} reads`)
+            assert.equal(await options.loadGameOption(loaderOf(database), { GameID }, options.LOST_COLONIES), false, `${name} game ${GameID} reads`)
           }
         } finally {
           database.close()
@@ -146,7 +146,7 @@ const CHECKS = [
       assert.ok(off.populations.length > 0, 'the fixture holds observed colonies')
       assert.deepEqual(on.populations, off.populations, 'the colonies read')
 
-      const bound = textOf(PAGE).split('\n').filter((line) => /lostColonies/.test(line) && !/data-lost-colonies|lostColoniesText|loadLostColoniesOption|lostColoniesStatement|lostColonies: |tracked\('lostColonies'|Lost Colonies game option/.test(line))
+      const bound = textOf(PAGE).split('\n').filter((line) => /lostColonies/.test(line) && !/data-lost-colonies|lostColoniesText|loadGameOption|LOST_COLONIES|lostColoniesStatement|lostColonies: |tracked\('lostColonies'|Lost Colonies game option/.test(line))
 
       assert.deepEqual(bound, [], 'lines of the page that use the option beyond the statement')
     },
@@ -154,8 +154,8 @@ const CHECKS = [
 ]
 
 const MUTANTS = [
-  { name: 'any stored number read as on', from: 'return stored === 1 ? true : stored === 0 ? false : null', to: 'return stored >= 0 ? true : null', fails: ['read: stored 1', 'statement'] },
-  { name: 'a save without the column read as off', from: 'if (!columns.length) {\n    return null', to: 'if (!columns.length) {\n    return false', fails: ['read: stored 1', 'statement'] },
+  { name: 'any stored number read as on', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' ? raw >= 0', fails: ['read: stored 1', 'statement'] },
+  { name: 'a save without the column read as off', from: 'const values = Object.fromEntries(fields.map((field) => [field, null]))', to: 'const values = Object.fromEntries(fields.map((field) => [field, false]))', fails: ['read: stored 1', 'statement'] },
   { name: 'the statement drawn while the option is off', from: 'if (option === false) {\n    return null', to: 'if (option === 7) {\n    return null', fails: ['statement'] },
 ]
 

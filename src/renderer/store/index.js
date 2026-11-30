@@ -24,7 +24,8 @@ const selection = () => ({
   StartYear: 0,
   GameTime: 0,
 
-  CivilianShippingLinesActive: true,
+  // The game's Civilian Shipping Lines switch (utilities/game-options.js): true, false, or null until a game is read and where the save does not hold it.
+  CivilianShippingLinesActive: null,
 })
 
 export const state = () => {

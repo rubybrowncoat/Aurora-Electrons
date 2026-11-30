@@ -7,6 +7,7 @@
 import { lagrangeModeOf, routeLegs, takesLagrange } from './jump-graph'
 import { ANCHOR_FAMILIES, POINT_OWNER_CLASSES, anchorAdapter, groupOf, motionOf, orbitAdapter, switchOf } from './orbit-propagation'
 import { place } from './deep-links'
+import { ORBITAL_MOTION, SUB_PULSE_MOTION, loadGameOptions } from './game-options'
 import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 
 export const POSITION_BASIS = Object.freeze({ STATIC: 'static', PROPAGATED: 'propagated' })
@@ -699,10 +700,10 @@ export const loadPositionFacts = async (database, { GameID, RaceID }) => {
   let clock = { gameTime: null, lastGrowthTime: null, orbitalMotion: null, orbitalMovementInSubPulse: null }
 
   if (game.has('GameID')) {
-    const [[row]] = await database.query(`select ${gameColumn('GameTime')} as GameTime, ${gameColumn('LastGrowthTime')} as LastGrowthTime, ${gameColumn('OrbitalMotion')} as OrbitalMotion, ${gameColumn('OrbitalMovementInSubPulse')} as OrbitalMovementInSubPulse from FCT_Game where FCT_Game.GameID = :GameID`, { replacements: { GameID } })
+    const [[[row]], motion] = await Promise.all([database.query(`select ${gameColumn('GameTime')} as GameTime, ${gameColumn('LastGrowthTime')} as LastGrowthTime from FCT_Game where FCT_Game.GameID = :GameID`, { replacements: { GameID } }), loadGameOptions(database, { GameID }, [ORBITAL_MOTION, SUB_PULSE_MOTION])])
 
     if (row) {
-      clock = { gameTime: timeOrNull(row.GameTime), lastGrowthTime: timeOrNull(row.LastGrowthTime), orbitalMotion: row.OrbitalMotion === undefined ? null : row.OrbitalMotion, orbitalMovementInSubPulse: row.OrbitalMovementInSubPulse === undefined ? null : row.OrbitalMovementInSubPulse }
+      clock = { gameTime: timeOrNull(row.GameTime), lastGrowthTime: timeOrNull(row.LastGrowthTime), orbitalMotion: motion[ORBITAL_MOTION], orbitalMovementInSubPulse: motion[SUB_PULSE_MOTION] }
     }
   }
 

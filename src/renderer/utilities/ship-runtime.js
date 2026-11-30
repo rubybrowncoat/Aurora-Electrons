@@ -6,6 +6,7 @@ import { averageRepairCost, incrementFailureChance, maintenanceLifeSeries, round
 import { crewFraction } from './crew'
 import { loadFleetShips } from './fleet-profile'
 import { loadFormulaVersion } from './capabilities'
+import { NO_OVERHAULS, loadGameOption } from './game-options'
 import { columnsOf } from './mine-bootstrap-data'
 import { combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 import { SECONDS_PER_YEAR } from './transport'
@@ -459,13 +460,13 @@ const shipyardTasks = async (database, { GameID }) => {
 export const loadShipRuntime = async (database, { GameID, RaceID, classIds = null, generation = null, scenario = {} }) => {
   const asked = requested(classIds)
   const wanted = asked && asked.ids
-  const [gameTimeRead, byClass, noOverhauls, npr, formulaVersion, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), optionalValue(database, 'FCT_Game', 'NoOverhauls', `GameID = ${GameID}`), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), loadFormulaVersion(database), shipyardTasks(database, { GameID })])
+  const [gameTimeRead, byClass, noOverhauls, npr, formulaVersion, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), loadFormulaVersion(database), shipyardTasks(database, { GameID })])
   const owned = Object.keys(byClass).map(Number)
   const rejected = asked ? [...asked.invalid, ...wanted.filter((id) => !owned.includes(id))] : []
   const gameTime = known(gameTimeRead) ? gameTimeRead : null
   const revision = deepFreeze({ key: `${known(generation) ? generation : 'unread'}:${GameID}:${RaceID}:${gameTime === null ? 'unread' : gameTime}`, generation: known(generation) ? generation : null, GameID, RaceID, gameTime })
   const rows = wanted && !owned.length ? [] : await loadFleetShips(database, { GameID, RaceID, fleetWhere: wanted ? `FCT_ShipClass.ShipClassID in (${owned.join(', ')})` : '1 = 1' })
-  const ships = buildShipRuntime(rows, { revision, gameTime, version: formulaVersion, npr: flag(npr), noOverhauls: flag(noOverhauls), yardTasks, classes: byClass, scenario })
+  const ships = buildShipRuntime(rows, { revision, gameTime, version: formulaVersion, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
   const classes = {}
 
   ships.forEach((ship) => {

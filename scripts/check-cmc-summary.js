@@ -224,7 +224,7 @@ const page = (ctx) => {
   })
   add('page: the game\'s own civilian mining switch reads off at 0 and on at 1', async () => {
     const switchOf = (AllowCMC) => {
-      const database = { query: async () => [[{ MineProduction: 100, MaximumOrbitalMiningDiameter: 0, ComplexMining: 20, AllowCMC }]] }
+      const database = { query: async (sql) => [sql.includes('pragma_table_xinfo') ? [{ name: 'GameID' }, { name: 'AllowCMC' }] : sql.includes('from FCT_Game') ? [{ AllowCMC }] : [{ MineProduction: 100, MaximumOrbitalMiningDiameter: 0, ComplexMining: 20 }]] }
       const turned = instantiate(ctx.pageOptions, { $store: STORE, database, GameID: 1, RaceID: 1, data: {} })
 
       return turned.runAsync('race').then(() => turned)
