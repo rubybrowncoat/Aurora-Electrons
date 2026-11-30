@@ -242,11 +242,14 @@ export const SECTION_PAGES = Object.freeze({
   ], { hostable: false, reason: 'custom' }),
 })
 
+// Whether a name is a page of the registry: an own key, so a stored key such as `constructor.x` names none.
+export const isPage = (name) => typeof name === 'string' && Object.prototype.hasOwnProperty.call(SECTION_PAGES, name)
+
 // The page of a route (`/finances` → `finances`, `/` → `empires`); null for a route with no page here.
 export const pageOfRoute = (path) => {
   const name = path === '/' ? 'empires' : String(path || '').replace(/^\//, '').split(/[?#]/)[0]
 
-  return SECTION_PAGES[name] ? name : null
+  return isPage(name) ? name : null
 }
 
 // The page a key belongs to: its first segment.
@@ -254,7 +257,7 @@ export const pageOfKey = (key) => String(key).split('.')[0]
 
 // A page's sections in default order, a family expanded into one entry per item: `{ key, title, width, from, view, ownFold, family }`, where `family` is the key of the family a generated entry belongs to.
 export const sectionsOf = (name) => {
-  const entry = SECTION_PAGES[name]
+  const entry = isPage(name) ? SECTION_PAGES[name] : null
 
   if (!entry) return []
 
@@ -389,8 +392,9 @@ const pinsIn = (pins) => {
   return Object.fromEntries(kept.sort(([a], [b]) => a.localeCompare(b)))
 }
 
+// An entry whose key names no page of the registry is dropped; one whose page has lost the key is kept, shown as removed.
 const entryIn = (entry) => {
-  if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !entry.key) return null
+  if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null
 
   const pins = pinsIn(entry.pins)
   const kept = { key: entry.key, width: CUSTOM_WIDTHS.includes(entry.width) ? entry.width : 'full', startsFolded: entry.startsFolded === true, title: typeof entry.title === 'string' && entry.title ? entry.title : entry.key }

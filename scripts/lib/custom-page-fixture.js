@@ -1,4 +1,4 @@
-// The fixture custom pages (src/renderer/pages/custom.vue): one in each layout, each drawing sections of three pages, one of them under a pinned view and one shared by two sections, and a section whose key no longer exists. web:smoke plants them before it visits `CUSTOM_ROUTES`; scripts/check-custom-pages.js starts from them.
+// The fixture custom pages (src/renderer/pages/custom.vue): one in each layout, each drawing sections of three pages, one of them under a pinned view and one shared by two sections, a section that folds itself, and a section whose key no longer exists. web:smoke plants them before it visits `CUSTOM_ROUTES`; scripts/check-custom-pages.js starts from them.
 const CUSTOM_PAGES = Object.freeze({
   version: 1,
   pages: [
@@ -25,6 +25,7 @@ const CUSTOM_PAGES = Object.freeze({
         { key: 'finances.cycles', width: '1/2', startsFolded: false, title: 'Income and spending per cycle' },
         { key: 'minerals.by-mineral', width: '1/2', startsFolded: false, title: 'By mineral' },
         { key: 'finances.payouts', width: '1/2', startsFolded: true, title: 'Civilian shipping-line payouts' },
+        { key: 'log.checklist', width: '1/2', startsFolded: true, title: 'Short-interval checklist' },
       ],
     },
   ],

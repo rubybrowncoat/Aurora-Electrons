@@ -75,7 +75,7 @@ export default {
       const placeholders = elsewhere ? placeholdersOf(this) : []
       const attrs = {}
 
-      placeholders.slice(1).reverse().forEach((node) => Object.assign(attrs, node.data.attrs))
+      placeholders.slice(1).reverse().forEach((node) => Object.assign(attrs, (node.data || {}).attrs))
       Object.assign(attrs, this.$attrs)
       placeholders.forEach((node) => {
         const scope = node.context && node.context.$options._scopeId
@@ -89,7 +89,7 @@ export default {
         if (this.folded) attrs['data-folded'] = ''
       }
 
-      const data = elsewhere ? { staticClass: placeholders.map((node) => node.data.staticClass).filter(Boolean).join(' ') || undefined, class: placeholders.map((node) => node.data.class), staticStyle: placeholders.map((node) => node.data.staticStyle).filter(Boolean).reduceRight((style, one) => ({ ...style, ...one }), {}), style: placeholders.map((node) => node.data.style) } : {}
+      const data = elsewhere ? { staticClass: placeholders.map((node) => (node.data || {}).staticClass).filter(Boolean).join(' ') || undefined, class: placeholders.map((node) => (node.data || {}).class), staticStyle: placeholders.map((node) => (node.data || {}).staticStyle).filter(Boolean).reduceRight((style, one) => ({ ...style, ...one }), {}), style: placeholders.map((node) => (node.data || {}).style) } : {}
 
       return h(this.tag, { attrs, on: this.$listeners, ...data }, children)
     },

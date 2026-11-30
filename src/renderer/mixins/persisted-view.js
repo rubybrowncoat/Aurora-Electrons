@@ -118,8 +118,9 @@ export default function persistedView (fields) {
     },
     watch,
     methods: {
+      // A field the custom page pins: one of the hosted page's own (the page is the child of the custom page's mount), never a component's field of the same name.
       pinnedView (name) {
-        return Boolean(this.sectionHost) && Object.prototype.hasOwnProperty.call(this.sectionHost.views, name)
+        return Boolean(this.sectionHost) && Boolean(this.$parent) && this.$parent.host === this.sectionHost && Object.prototype.hasOwnProperty.call(this.sectionHost.views, name)
       },
       persistedViewKey (name, prefix) {
         const { key, scope } = fields[name]
@@ -145,6 +146,9 @@ export default function persistedView (fields) {
         return value
       },
       saveView (name, value) {
+        // A pinned field is shown for the custom page alone, whatever a control in its section sets it to.
+        if (this.pinnedView(name)) return
+
         const key = this.persistedViewKey(name, this.persistedViewPrefix)
         const text = serialised(value)
 

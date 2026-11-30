@@ -206,7 +206,7 @@ export default {
       diagnostic: Object.freeze({ key: null, database: null, inputs: null }),
       diagnosticWindow: DEFAULT_WINDOW,
       // Whether the player folded (true) or unfolded (false) the checklist, null until then: the panel is made again when the race changes, so the choice is kept here. It starts as the fold made by hand earlier this session, else folded when the Sections drawer stores it as starting folded (which wins over the panel's own rule), else null.
-      diagnosticHand: this.$store.getters['sections/startHand']('log.checklist'),
+      diagnosticHand: this.sectionHost ? this.sectionHost.startHand('log.checklist') : this.$store.getters['sections/startHand']('log.checklist'),
       diagnosticRun: 0,
       settledContext: null,
       expandedGroups: [],
@@ -217,9 +217,9 @@ export default {
     }
   },
   computed: {
-    // The fold the checklist opens with (store/sections.js `startHand`).
+    // The fold the checklist opens with (store/sections.js `startHand`); on a custom page, the custom page's (its entry's "starts folded" and its own folds by hand, apart from this page's).
     storedDiagnosticHand() {
-      return this.$store.getters['sections/startHand']('log.checklist')
+      return this.sectionHost ? this.sectionHost.startHand('log.checklist') : this.$store.getters['sections/startHand']('log.checklist')
     },
 
     ...mapGetters(['config', 'database', 'GameID', 'GameTime', 'RaceID', 'StartYear', 'racePrefix', 'campaignId']),
@@ -635,7 +635,7 @@ export default {
   watch: {
     // A fold by hand lasts for the session (store/sections.js).
     diagnosticHand (hand) {
-      if (hand !== null && hand !== this.storedDiagnosticHand) this.$store.dispatch('sections/fold', { key: 'log.checklist', folded: hand })
+      if (hand !== null && hand !== this.storedDiagnosticHand) this.$store.dispatch('sections/fold', { key: this.sectionHost ? this.sectionHost.foldKey('log.checklist') : 'log.checklist', folded: hand })
     },
     // A change of the stored fold (the Sections drawer, a reset) reaches the open checklist.
     storedDiagnosticHand(hand) {

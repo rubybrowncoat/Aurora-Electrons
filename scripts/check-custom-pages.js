@@ -34,6 +34,8 @@ const FILES = {
   layout: 'src/renderer/components/page/SectionLayout.vue',
   registry: 'src/renderer/components/page/section-registry.js',
   dialog: 'src/renderer/components/page/CustomPageDialog.vue',
+  outlet: 'src/renderer/components/page/section-outlet.js',
+  log: 'src/renderer/pages/log.vue',
 }
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, read(file)]))
@@ -56,7 +58,7 @@ const UNIT = [
     id: 'record',
     name: 'record: a stored record is made whole, and a removed key is kept for its placeholder',
     run: async ({ sections }) => {
-      const stored = { version: 1, pages: [{ id: 'one', name: ' Mine ', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { b: 2, a: 'x', c: null } }, { key: 'finances.sources', width: 'full' }, { key: 'finances.gone', width: '3/4' }, { width: '1/2' }] }, { id: 'one', name: 'Again', category: 'economy', layout: 'flex', entries: [] }, { id: 'Bad Id', name: 'Bad', category: 'economy', layout: 'flex', entries: [] }, { id: 'two', name: '', category: 'economy', layout: 'flex', entries: [] }, { id: 'three', name: 'Three', category: 'nowhere', layout: 'grid' }] }
+      const stored = { version: 1, pages: [{ id: 'one', name: ' Mine ', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { b: 2, a: 'x', c: null } }, { key: 'finances.sources', width: 'full' }, { key: 'finances.gone', width: '3/4' }, { key: 'constructor.x', width: 'full' }, { key: 'nowhere.y', width: 'full' }, { width: '1/2' }] }, { id: 'one', name: 'Again', category: 'economy', layout: 'flex', entries: [] }, { id: 'Bad Id', name: 'Bad', category: 'economy', layout: 'flex', entries: [] }, { id: 'two', name: '', category: 'economy', layout: 'flex', entries: [] }, { id: 'three', name: 'Three', category: 'nowhere', layout: 'grid' }] }
       assert.deepEqual(sections.customRecordIn(stored), { version: 1, pages: [{ id: 'one', name: 'Mine', category: 'economy', layout: 'masonry', entries: [{ key: 'finances.sources', width: '1/3', startsFolded: true, title: 'Sources', pins: { a: 'x', b: '2' } }, { key: 'finances.gone', width: 'full', startsFolded: false, title: 'finances.gone' }] }, { id: 'three', name: 'Three', category: 'command', layout: 'flex', entries: [] }] }, 'the record made whole')
       assert.deepEqual(sections.customRecordIn({ version: 2, pages: [{ id: 'one', name: 'One', entries: [] }] }).pages, [], 'a record of another version')
     },
@@ -109,6 +111,16 @@ const tearDown = async () => {
 const squash = (text) => (text === null ? null : text.replace(/\s+/g, ' ').trim())
 
 // In the page: the text of a drawn section, null when none is drawn.
+// In the page: for each drawn cell, the route of the host its outlet provides to the components inside the section, null for none.
+const OUTLET_HOSTS = () => Object.fromEntries([...document.querySelectorAll('[data-custom-grid] [data-cell]')].map((cell) => {
+  const panel = cell.querySelector(`[data-section="${cell.dataset.cell}"]`)
+  let vm = panel && panel.__vue__
+
+  while (vm && vm.$options.name !== 'SectionOutlet') vm = vm.$parent
+
+  return [cell.dataset.cell, vm && vm._provided.sectionHost ? vm._provided.sectionHost.route : null]
+}).filter(([, route]) => route !== undefined))
+
 const SECTION_TEXT = (key) => {
   const panel = document.querySelector(`.v-main [data-section="${key}"]`)
 
@@ -120,7 +132,7 @@ const CUSTOM_STATE = () => {
   const { $store, $route } = window.$app
   const grid = document.querySelector('[data-custom-grid]')
   const width = grid ? grid.getBoundingClientRect().width : 0
-  const cells = grid ? [...grid.querySelectorAll('[data-cell]')].map((cell) => ({ key: cell.dataset.cell, share: Math.round((cell.getBoundingClientRect().width / width) * 100) / 100, left: Math.round(cell.getBoundingClientRect().left), top: Math.round(cell.getBoundingClientRect().top), state: (cell.querySelector('[data-custom-cell-state]') || { dataset: {} }).dataset.customCellState || null, text: cell.innerText.replace(/\s+/g, ' ').trim() })) : []
+  const cells = grid ? [...grid.querySelectorAll('[data-cell]')].map((cell) => ({ key: cell.dataset.cell, share: Math.round((cell.getBoundingClientRect().width / width) * 100) / 100, left: Math.round(cell.getBoundingClientRect().left), top: Math.round(cell.getBoundingClientRect().top), state: (cell.querySelector('[data-custom-cell-state]') || { dataset: {} }).dataset.customCellState || null, title: (cell.querySelector('[data-custom-title]') || { dataset: {} }).dataset.customTitle || null, drawn: Boolean(cell.querySelector(`[data-section="${cell.dataset.cell}"]`)), folded: Boolean(cell.querySelector(`[data-section="${cell.dataset.cell}"][data-folded]`)) })) : []
   // Each mount's root element belongs to the hosted page and to the HostedPage around it, whichever Vue last marked it with.
   const mounts = [...document.querySelectorAll('[data-custom-mounts] > *')].map((element) => {
     const vm = element.__vue__
@@ -130,7 +142,7 @@ const CUSTOM_STATE = () => {
   })
   const flyout = window.$app.$children[0].railSections.map((section) => ({ id: section.id, pages: section.pages.filter((page) => page.route.startsWith('/custom')).map((page) => page.route) })).filter((section) => section.pages.length)
 
-  return { route: $route.fullPath, cells, mounts, columns: grid ? grid.querySelectorAll('.section-grid__column').length : 0, inputs: Object.keys($store.state.freshness.inputs).sort(), record: JSON.parse(JSON.stringify($store.getters.config.get('customPages') || null)), logisticsView: $store.getters.config.get('logisticsView') === undefined ? null : $store.getters.config.get('logisticsView'), listed: flyout }
+  return { route: $route.fullPath, session: Object.keys($store.state.sections.session).sort(), cells, mounts, columns: grid ? grid.querySelectorAll('.section-grid__column').length : 0, inputs: Object.keys($store.state.freshness.inputs).sort(), record: JSON.parse(JSON.stringify($store.getters.config.get('customPages') || null)), logisticsView: $store.getters.config.get('logisticsView') === undefined ? null : $store.getters.config.get('logisticsView'), listed: flyout }
 }
 
 const quiet = (page) => page.waitForTimeout(400)
@@ -204,10 +216,31 @@ const observe = async (texts, parts) => {
       // The source lines: none while the page is viewed, one per drawn section while it is edited.
       seen.sourcesViewed = await page.evaluate(() => [...document.querySelectorAll('[data-custom-grid] [data-custom-source]')].map((link) => ({ page: link.dataset.customSource, href: decodeURIComponent(link.getAttribute('href') || '') })))
       seen.editOpened = await press(page, '[data-custom-edit]')
+      seen.outletHosts = await page.evaluate(OUTLET_HOSTS)
+      // A control of the hosted page sets the pinned view: shown there, never stored.
+      seen.pinnedSet = await page.evaluate(async () => {
+        const hosted = [...document.querySelectorAll('[data-custom-mounts] > *')].map((element) => (element.__vue__.host ? element.__vue__ : element.__vue__.$parent)).find((vm) => vm.host.route === '/logistics')
+        const vm = hosted.host.state.vm
+
+        vm.view = 'reserves'
+        await new Promise((resolve) => setTimeout(resolve, 300))
+
+        const stored = window.$app.$store.getters.config.get('logisticsView')
+
+        vm.view = 'maintenance'
+
+        return stored === undefined ? null : stored
+      })
       seen.sourcesEdited = await page.evaluate(() => [...document.querySelectorAll('[data-custom-grid] [data-custom-source]')].map((link) => ({ page: link.dataset.customSource, href: decodeURIComponent(link.getAttribute('href') || '') })))
       await go(page, COLUMNS)
       seen.columns = await page.evaluate(CUSTOM_STATE)
       seen.hostedText['minerals.by-mineral'] = squash(await page.evaluate(SECTION_TEXT, 'minerals.by-mineral'))
+      // The checklist folds itself: on the custom page it opens as the entry says, and a fold by hand there is the custom page's own.
+      await page.waitForSelector('[data-section="log.checklist"] [data-diagnostic-toggle]', { timeout: LIMIT })
+      seen.checklistOpen = await page.evaluate(() => document.querySelector('[data-section="log.checklist"] [data-diagnostic-toggle]').getAttribute('aria-expanded'))
+      await page.click('[data-section="log.checklist"] [data-diagnostic-toggle]')
+      await quiet(page)
+      seen.checklistAfter = await page.evaluate(CUSTOM_STATE)
       await page.setViewportSize({ width: 1000, height: 900 })
       await quiet(page)
       seen.narrow = await page.evaluate(CUSTOM_STATE)
@@ -232,7 +265,7 @@ const observe = async (texts, parts) => {
       await settled(page, { limit: LIMIT, loading: pageLoading })
       await page.waitForTimeout(1500)
       seen.created = await page.evaluate(CUSTOM_STATE)
-      seen.createdText = squash(await page.evaluate(SECTION_TEXT, 'finances.treasury'))
+      seen.createdDrawn = Boolean(await page.evaluate(SECTION_TEXT, 'finances.treasury'))
 
       // The editor: the first section moved down past a second one added from the editor, and its width set.
       const editing = await press(page, '[data-custom-edit]')
@@ -246,8 +279,16 @@ const observe = async (texts, parts) => {
         await quiet(page)
         seen.editMoved = await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-down]')
         await page.click('[data-custom-row="finances.treasury"] .custom-editor__width .v-select__slot')
-        await page.click('.v-menu__content:visible .v-list-item:has-text("One third")')
+        // The fourth width offered, as CUSTOM_WIDTH_CHOICES lists them: 1/3.
+        await page.locator('.v-menu__content:visible .v-list-item').nth(3).click()
         await quiet(page)
+        // A fold by hand, then "starts folded" on and off: each change of the choice drops the fold by hand.
+        await page.click('[data-cell="finances.treasury"] [data-section-fold]')
+        await quiet(page)
+        seen.handFolded = await page.evaluate(CUSTOM_STATE)
+        await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-folded]')
+        await press(page, '[data-custom-row="finances.treasury"] [data-custom-row-folded]')
+        seen.choiceCleared = await page.evaluate(CUSTOM_STATE)
       }
 
       seen.edited = await page.evaluate(CUSTOM_STATE)
@@ -266,7 +307,7 @@ const observe = async (texts, parts) => {
       await page.waitForTimeout(3000)
       await settled(page, { limit: LIMIT, loading: pageLoading })
       seen.back = await page.evaluate(CUSTOM_STATE)
-      seen.backText = squash(await page.evaluate(SECTION_TEXT, 'finances.treasury'))
+      seen.backDrawn = Boolean(await page.evaluate(SECTION_TEXT, 'finances.treasury'))
       await page.close()
       await fresh.close()
     }
@@ -326,7 +367,7 @@ const PAGE = [
     run: async (_modules, seen) => {
       const cell = seen.rows.cells.find((one) => one.key === 'finances.retired-panel')
 
-      assert.deepEqual([cell && cell.state, cell && cell.text.includes('A section since removed')], ['removed', true], 'the removed key\'s cell')
+      assert.deepEqual([cell && cell.state, cell && cell.title], ['removed', 'A section since removed'], 'the removed key\'s cell and its stored title')
       assert.deepEqual(seen.rows.cells.filter((one) => one.key !== 'finances.retired-panel').map((one) => one.state), [null, null, null, null], 'the other cells draw their sections')
     },
   },
@@ -337,6 +378,22 @@ const PAGE = [
     run: async (_modules, seen) => {
       assert.deepEqual([seen.sourcesViewed, seen.editOpened], [[], true], 'the lines while viewed, and the edit control')
       assert.deepEqual(seen.sourcesEdited, [{ page: 'finances', href: '#/finances' }, { page: 'finances', href: '#/finances' }, { page: 'logistics', href: '#/logistics?view=maintenance' }, { page: 'colony-outlook', href: '#/colony-outlook' }], 'the lines while edited')
+    },
+  },
+  {
+    id: 'outlet-host',
+    part: 'hosted',
+    name: 'outlet-host: each drawn section passes its page\'s host on to the components inside it',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.outletHosts, { 'finances.sources': '/finances', 'finances.treasury': '/finances', 'logistics.maintenance-locations': '/logistics', 'colony-outlook.colonies': '/colony-outlook', 'finances.retired-panel': null }, 'the host route each outlet provides')
+    },
+  },
+  {
+    id: 'own-fold',
+    part: 'hosted',
+    name: 'own-fold: a section that folds itself opens as its entry says on the custom page, and its fold by hand there is the custom page\'s own',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.checklistOpen, seen.checklistAfter.session.filter((key) => key.endsWith('log.checklist'))], ['false', ['smoke-columns/log.checklist']], 'the checklist as opened, and the fold kept after a click')
     },
   },
   {
@@ -362,7 +419,7 @@ const PAGE = [
     run: async (_modules, seen) => {
       const cell = seen.rows.cells.find((one) => one.key === 'logistics.maintenance-locations')
 
-      assert.deepEqual([cell && cell.state, seen.columns.logisticsView], [null, seen.logisticsViewBefore], 'the section drawn, and the stored view after hosting')
+      assert.deepEqual([cell && cell.state, seen.pinnedSet, seen.columns.logisticsView], [null, seen.logisticsViewBefore, seen.logisticsViewBefore], 'the section drawn, the stored view after a control set the pinned field, and after hosting')
     },
   },
   {
@@ -403,7 +460,7 @@ const PAGE = [
 
       assert.deepEqual([seen.addEnabled, seen.addConfirmed, made && made.name, made && made.entries.map((entry) => entry.key)], [true, true, 'Treasury watch', ['finances.treasury']], 'the page made')
       assert.deepEqual([seen.created.route, seen.created.listed], [`/custom?page=${made.id}`, [{ id: 'command', pages: [`/custom?page=${made.id}`] }]], 'opened, and listed under its category')
-      assert.ok(seen.createdText && seen.createdText.includes('Treasury'), 'the section is drawn')
+      assert.equal(seen.createdDrawn, true, 'the section is drawn')
     },
   },
   {
@@ -414,6 +471,17 @@ const PAGE = [
       const made = seen.edited.record.pages[seen.edited.record.pages.length - 1]
 
       assert.deepEqual([seen.editUpFirst, seen.editMoved, made.entries.map((entry) => `${entry.key} ${entry.width}`)], [true, true, ['finances.sources full', 'finances.treasury 1/3']], 'the first row\'s up arrow, the move, and the stored entries')
+    },
+  },
+  {
+    id: 'fold-choice',
+    part: 'create',
+    name: 'fold-choice: a change of "starts folded" drops the fold made by hand on the custom page',
+    run: async (_modules, seen) => {
+      const treasury = (state) => state.cells.find((one) => one.key === 'finances.treasury') || {}
+      const made = seen.edited.record.pages[seen.edited.record.pages.length - 1]
+
+      assert.deepEqual([treasury(seen.handFolded).folded, seen.choiceCleared.session.filter((key) => key.startsWith(`${made.id}/`)), treasury(seen.choiceCleared).folded], [true, [], false], 'folded by hand, then the choice set and unset')
     },
   },
   {
@@ -432,7 +500,7 @@ const PAGE = [
     name: 'race-switch: the custom page keeps its sections and listing for another race and back',
     run: async (_modules, seen) => {
       assert.deepEqual([seen.otherRace.listed, seen.otherRace.cells.map((one) => one.key), seen.back.cells.map((one) => one.key), seen.back.route], [seen.reloaded.listed, ['finances.sources', 'finances.treasury'], ['finances.sources', 'finances.treasury'], seen.reloaded.route], 'for the other race, and back')
-      assert.ok(seen.backText && seen.backText.includes('Treasury'), 'the section is drawn again after the switch back')
+      assert.equal(seen.backDrawn, true, 'the section is drawn again after the switch back')
     },
   },
   {
@@ -458,6 +526,11 @@ const MUTANTS = [
   { name: 'a hosted page follows its focus onto the route', target: 'deepLink', from: 'return !this.sectionHost && this.$route.path === this.linkPath', to: 'return this.$route.path === this.linkPath', fails: ['deep-link-isolation'] },
   { name: 'a pinned view is stored', target: 'persisted', from: '        this.$_persistedView[name] = serialised(value)\n\n        return [name, value]', to: '        this.$_persistedView[name] = serialised(value)\n        this.$store.getters.config.set(this.persistedViewKey(name, prefix), value)\n\n        return [name, value]', fails: ['pinned-view'] },
   { name: 'the source lines show while viewed', target: 'custom', from: 'const source = this.editing ? [', to: 'const source = true ? [', fails: ['source-lines'] },
+  { name: 'an unknown page\'s key is kept', target: 'sections', from: "if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !isPage(pageOfKey(entry.key))) return null", to: "if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !entry.key) return null", fails: ['record'] },
+  { name: 'the outlet drops the host', target: 'outlet', from: 'sectionHost: this.section.sectionHost || null', to: 'sectionHost: null', fails: ['outlet-host'] },
+  { name: 'a pinned field set by a control is stored', target: 'persisted', from: '        if (this.pinnedView(name)) return\n', to: '', fails: ['pinned-view'] },
+  { name: 'the checklist folds under its page\'s key', target: 'log', from: "key: this.sectionHost ? this.sectionHost.foldKey('log.checklist') : 'log.checklist'", to: "key: 'log.checklist'", fails: ['own-fold'] },
+  { name: 'a fold choice keeps the fold by hand', target: 'custom', from: "      if ('startsFolded' in fields) this.$store.dispatch('sections/unfold', this.foldKeyOf(key))\n", to: '', fails: ['fold-choice'] },
   { name: 'the widths are ignored', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: this.wide ? 1 / 2 : 1,', fails: ['widths'] },
   { name: 'the layout is ignored', target: 'custom', from: ':layout="customPage.layout"', to: 'layout="flex"', fails: ['layout'] },
   { name: 'narrow windows keep the widths', target: 'custom', from: 'share: this.wide ? SHARE[cell.width] : 1,', to: 'share: SHARE[cell.width],', fails: ['narrow'] },

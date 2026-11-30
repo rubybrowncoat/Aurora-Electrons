@@ -1,4 +1,4 @@
-// One section drawn away from its page, by the section grid (components/page/SectionGrid.vue) or a custom page (pages/custom.vue): the section's own panel, made in this render (components/page/PageSection.vue `drawn`), with the guide topics of the page it comes from (a section guide finds them by the owner its parents provide, and these parents are the grid's).
+// One section drawn away from its page, by the section grid (components/page/SectionGrid.vue) or a custom page (pages/custom.vue): the section's own panel, made in this render (components/page/PageSection.vue `drawn`), with the guide topics of the page it comes from (a section guide finds them by the owner its parents provide, and these parents are the grid's) and, on a custom page, the page's `sectionHost`, so a component inside the section reads under the page's route as the page does.
 export const SectionOutlet = {
   name: 'SectionOutlet',
   props: { section: { type: Object, required: true } },
@@ -7,7 +7,7 @@ export const SectionOutlet = {
 
     while (vm && !vm.guideOwner) vm = vm.$parent
 
-    return { guideOwner: vm ? vm.guideOwner : null }
+    return { guideOwner: vm ? vm.guideOwner : null, sectionHost: this.section.sectionHost || null }
   },
   render (h) {
     // Drawn again whenever the page gives the section new content.

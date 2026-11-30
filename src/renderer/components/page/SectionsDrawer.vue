@@ -26,6 +26,7 @@
 import HelpMarker from '../help/HelpMarker.vue'
 import { SECTION_PAGES, sectionsOf } from '../../utilities/sections'
 import CustomPageDialog from './CustomPageDialog.vue'
+import { focusFirst } from './focus-first'
 
 const HELP = 'Lists the sections of this page in their order. The eye shows or hides a section, the arrows move it up or down (a row can also be dragged), and the fold mark makes a section open folded every time the page opens. A section folded with the arrow in its title stays folded until the app closes. [[ui:Reset the page]] brings back the designed order, every section shown and none folded at the start. The grid button adds a section to a custom page, a new one or one made before, with the page\'s current focus if chosen.'
 
@@ -60,12 +61,6 @@ export default {
     },
   },
   methods: {
-    // Focus on the first of the controls given that can take it: a control just pressed may have become disabled (an arrow at the end of the list, the reset once done).
-    focusFirst (selectors) {
-      const target = selectors.map((selector) => this.$el.querySelector(selector)).find((button) => button && !button.disabled)
-
-      if (target) target.focus()
-    },
     choose (change) {
       this.$store.dispatch('sections/choose', { page: this.page, choices: { order: this.choices.order, hidden: this.choices.hidden, startsFolded: this.choices.startsFolded, ...change } })
     },
@@ -83,7 +78,7 @@ export default {
       this.$nextTick(() => {
         const row = `[data-section-row="${key}"]`
 
-        this.focusFirst([`${row} [data-section-${step < 0 ? 'up' : 'down'}]`, `${row} [data-section-${step < 0 ? 'down' : 'up'}]`, `${row} [data-section-shown]`])
+        focusFirst(this.$el, [`${row} [data-section-${step < 0 ? 'up' : 'down'}]`, `${row} [data-section-${step < 0 ? 'down' : 'up'}]`, `${row} [data-section-shown]`])
       })
     },
     drag (key, event) {
@@ -106,7 +101,7 @@ export default {
     },
     reset () {
       this.$store.dispatch('sections/reset', this.page)
-      this.$nextTick(() => this.focusFirst(['[data-sections-reset]', '[data-section-row] [data-section-shown]', '[data-sections-close]']))
+      this.$nextTick(() => focusFirst(this.$el, ['[data-sections-reset]', '[data-section-row] [data-section-shown]', '[data-sections-close]']))
     },
   },
 }

@@ -608,7 +608,7 @@ const MUTANTS = [
   { name: 'the grid never draws a chosen order', target: 'grid', from: 'active () { return Boolean(this.page) && Boolean(SECTION_PAGES[this.page]) && !isDefaultOrder(this.page, this.order) },', to: 'active () { return false },', fails: ['reload'] },
   { name: 'the arrows move the wrong way', target: 'drawer', from: 'order.splice(index + step, 0, key)', to: 'order.splice(index - step, 0, key)', fails: ['reload'] },
   { name: 'a reset keeps the order', target: 'drawer', from: "this.$store.dispatch('sections/reset', this.page)", to: "this.$store.dispatch('sections/choose', { page: this.page, choices: { order: this.choices.order, hidden: [], startsFolded: [] } })", fails: ['reset'] },
-  { name: 'the checklist ignores its stored fold', target: 'log', from: "diagnosticHand: this.$store.getters['sections/startHand']('log.checklist'),", to: 'diagnosticHand: null,', fails: ['checklist-override'] },
+  { name: 'the checklist ignores its stored fold', target: 'log', from: "diagnosticHand: this.sectionHost ? this.sectionHost.startHand('log.checklist') : this.$store.getters['sections/startHand']('log.checklist'),", to: 'diagnosticHand: null,', fails: ['checklist-override'] },
   { name: 'the ticks are keyed by place and title', target: 'nav', from: 'key: panel.dataset.section || ', to: 'key: ', fails: ['drawn'] },
 ]
 

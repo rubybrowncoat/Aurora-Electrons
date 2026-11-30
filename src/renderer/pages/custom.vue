@@ -33,7 +33,7 @@
                 <v-btn icon x-small :aria-label="`Remove ${row.title}`" data-custom-row-remove @click="remove(index)"><v-icon small>mdi-close</v-icon></v-btn>
               </li>
             </ol>
-            <v-autocomplete v-model="adding" :items="offered" item-value="key" :item-text="(item) => `${item.title} · ${item.pageTitle}`" label="Add a section" dense outlined hide-details clearable class="custom-editor__add" data-custom-add-section @change="add" />
+            <v-autocomplete ref="addPick" :items="offered" item-value="key" :item-text="(item) => `${item.title} · ${item.pageTitle}`" label="Add a section" dense outlined hide-details clearable class="custom-editor__add" data-custom-add-section @change="add" />
           </div>
         </v-card>
 
@@ -67,6 +67,8 @@ import Vue from 'vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import SectionLayout from '../components/page/SectionLayout.vue'
+import { focusFirst } from '../components/page/focus-first'
+import PageSection from '../components/page/PageSection.vue'
 import { SectionOutlet, rootClassOf } from '../components/page/section-outlet'
 import guideTopics from '../mixins/guide-topics'
 import { CUSTOM_TOPICS } from '../utilities/guide/custom'
@@ -113,14 +115,13 @@ const HostedPage = {
 
 // A custom page (`/custom?page=<id>`): the sections chosen from other pages (utilities/sections.js `customPages`, store/sections.js), drawn in its own grid at their widths, in rows or balanced columns. Each distinct source page and focus is mounted once, hidden, and draws its chosen sections here through an outlet, so they show the same figures as on their own page; the page reads under its own route (freshness, capability gates) and takes its focus from the entry, never from this route.
 export default {
-  components: { HostedPage, SectionGuide, SectionLayout, UiProse },
+  components: { HostedPage, PageSection, SectionGuide, SectionLayout, UiProse },
   mixins: [guideTopics],
   data () {
     return {
       LAYOUTS: CUSTOM_LAYOUT_CHOICES,
       WIDTHS: CUSTOM_WIDTH_CHOICES,
       editing: false,
-      adding: null,
       confirmDelete: false,
     }
   },
@@ -151,8 +152,9 @@ export default {
     linkStep: { immediate: true, handler (step) { this.$store.commit('navigation/label', step) } },
   },
   created () {
-    // Every host made so far, by mount id; each keeps what its page registered.
+    // Every host made so far, by mount id; each keeps what its page registered. And how many readers of each route the mounts hold (`retain`, `release`).
     this.hostCache = new Map()
+    this.routeUsers = {}
   },
   methods: {
     unsupported (route) {
@@ -164,7 +166,6 @@ export default {
     hostOf (mount) {
       if (!this.hostCache.has(mount.id)) {
         const owner = this
-        const pageId = this.pageId
 
         this.hostCache.set(mount.id, {
           route: mount.route,
@@ -174,18 +175,32 @@ export default {
           register (key, vm) { Vue.set(this.state.sections, key, vm) },
           unregister (key, vm) { if (this.state.sections[key] === vm) Vue.delete(this.state.sections, key) },
           // A fold by hand on the custom page is its own, apart from the page's (store/sections.js keeps it for the session); it starts as the entry says.
-          foldKey: (key) => `${pageId}/${key}`,
+          foldKey: (key) => owner.foldKeyOf(key),
           folded (key) {
+            const hand = this.startHand(key)
+
+            return hand === null ? false : hand
+          },
+          // For a section that folds itself (the Game Log checklist): the fold it opens with on this custom page, as `sections/startHand` answers on its own page: the fold by hand here, else folded when the entry starts folded, else null (its own rule decides).
+          startHand (key) {
             const hand = owner.$store.getters['sections/handFold'](this.foldKey(key))
             const entry = owner.customPage && owner.customPage.entries.find((one) => one.key === key)
 
-            return hand === null ? Boolean(entry && entry.startsFolded) : hand
+            return hand !== null ? hand : entry && entry.startsFolded ? true : null
+          },
+          // The readers of the route this host's page reads under, across the mounts of the custom page: the last to close closes the route's inputs (mixins/load-state.js).
+          retain () { owner.routeUsers[mount.route] = (owner.routeUsers[mount.route] || 0) + 1 },
+          release () {
+            owner.routeUsers[mount.route] = Math.max(0, (owner.routeUsers[mount.route] || 0) - 1)
+
+            return owner.routeUsers[mount.route] === 0
           },
         })
       }
 
       return this.hostCache.get(mount.id)
     },
+    foldKeyOf (key) { return `${this.pageId}/${key}` },
     // Whether a mount's page is still being made or still reading.
     hostLoading (host) {
       const vm = host.state.vm
@@ -205,7 +220,7 @@ export default {
 
       if (section) return [...source, h(SectionOutlet, { props: { section } })]
 
-      const note = (state, text) => h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-cell-state': state } }, [h('div', { staticClass: 'custom-page__note-title' }, cell.title), h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text } })])])
+      const note = (state, text) => h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-cell-state': state, 'data-custom-title': cell.title } }, [h('div', { staticClass: 'custom-page__note-title' }, cell.title), h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text } })])])
 
       if (!cell.mount) return [note('removed', `${cell.title} is no longer a section of [[ui:${pageTitle}]]. Remove it under [[ui:Edit the page]].`)]
       if (!host) return [...source, note('unsupported', `[[ui:${pageTitle}]] cannot read this save, so the section is not drawn.`)]
@@ -222,8 +237,12 @@ export default {
     rename (name) {
       if (String(name || '').trim()) this.change({ name: String(name).trim() })
     },
+    // A change of "starts folded" drops the fold made by hand on this page, so the section shows the choice at once.
     changeEntry (index, fields) {
+      const key = this.customPage.entries[index].key
+
       this.change({ entries: this.customPage.entries.map((entry, place) => (place === index ? { ...entry, ...fields } : entry)) })
+      if ('startsFolded' in fields) this.$store.dispatch('sections/unfold', this.foldKeyOf(key))
     },
     move (index, step) {
       const entries = this.customPage.entries.slice()
@@ -231,17 +250,24 @@ export default {
 
       entries.splice(index + step, 0, entry)
       this.change({ entries })
+      this.$nextTick(() => {
+        const row = `[data-custom-row="${entry.key}"]`
+
+        focusFirst(this.$el, [`${row} [data-custom-row-${step < 0 ? 'up' : 'down'}]`, `${row} [data-custom-row-${step < 0 ? 'down' : 'up'}]`, `${row} [data-custom-row-remove]`])
+      })
     },
     remove (index) {
-      this.change({ entries: this.customPage.entries.filter((_entry, place) => place !== index) })
+      const entries = this.customPage.entries
+      const next = entries[index + 1] || entries[index - 1]
+
+      this.change({ entries: entries.filter((_entry, place) => place !== index) })
+      this.$nextTick(() => focusFirst(this.$el, [next ? `[data-custom-row="${next.key}"] [data-custom-row-remove]` : null, 'input[data-custom-add-section]'].filter(Boolean)))
     },
     add (key) {
       if (!key) return
 
       this.change({ entries: [...this.customPage.entries, customEntry(key)] })
-      this.$nextTick(() => {
-        this.adding = null
-      })
+      this.$refs.addPick.resetPick()
     },
     // Saves the page to a file of its own (utilities/sections.js `customPageFile`), which Settings imports as a new page.
     exportPage () {
