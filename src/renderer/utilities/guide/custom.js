@@ -9,7 +9,7 @@ export const CUSTOM_TOPICS = admitTopics('custom', [
       {
         title: 'Name, category, icon and layout',
         body: '[[ui:Name]] titles the page, [[ui:Category]] lists it in that part of the navigation after the built-in pages, [[ui:Icon]] draws it in the sidebar, the tabs and [[ui:Go to page]], and [[ui:Layout]] lays the sections out in [[ui:Rows]] in their order or packs them into balanced [[ui:Columns]].',
-        detail: 'A category of the app\'s own or a custom category made under [[ui:Sections]] in [[ui:Settings]]. [[ui:Icon]] searches every icon of the app\'s icon font by name, its words as in "truck fast"; cleared, the page takes the default custom page icon. [[ui:Export the page]] saves the page to a JSON file of its own, which [[ui:Import page]] in [[ui:Settings]] adds as a new custom page. [[ui:Delete the page]] removes the page from the navigation; the pages its sections come from keep every choice made on them.',
+        detail: '[[ui:Category]] takes a category of the app\'s own or a custom category made under [[ui:Sections]] in [[ui:Settings]]. [[ui:Icon]] searches every icon of the app\'s icon font by name, its words as in "truck fast"; cleared, the page takes the default custom page icon. [[ui:Export the page]] saves the page to a JSON file of its own, which [[ui:Import page]] in [[ui:Settings]] adds as a new custom page. [[ui:Delete the page]] removes the page from the navigation; the pages its sections come from keep every choice made on them.',
         anchor: 'custom.editor.page',
       },
       {

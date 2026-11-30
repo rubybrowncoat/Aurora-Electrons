@@ -37,8 +37,8 @@
                 </template>
                 <template v-else-if="row.kind === 'tile'">
                   <span class="custom-editor__name">{{ row.title }}<span class="text--secondary"> · {{ row.pageTitle }}</span></span>
-                  <v-btn icon x-small :aria-label="`Move ${row.title} left in the strip`" :disabled="row.first" data-custom-tile-up @click="moveTile(row, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
-                  <v-btn icon x-small :aria-label="`Move ${row.title} right in the strip`" :disabled="row.last" data-custom-tile-down @click="moveTile(row, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
+                  <v-btn icon x-small :aria-label="`Move ${row.title} up in the strip`" :disabled="row.first" data-custom-tile-up @click="moveTile(row, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
+                  <v-btn icon x-small :aria-label="`Move ${row.title} down in the strip`" :disabled="row.last" data-custom-tile-down @click="moveTile(row, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
                   <v-btn icon x-small :aria-label="`Remove ${row.title} from the strip`" data-custom-tile-remove @click="removeTile(row)"><v-icon small>mdi-close</v-icon></v-btn>
                 </template>
                 <template v-else>

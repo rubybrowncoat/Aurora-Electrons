@@ -9,7 +9,7 @@
         "sqlite3": "^6.0.1",
       },
       "devDependencies": {
-        "@mdi/font": "^7.4.47",
+        "@mdi/font": "7.4.47",
         "@mdi/svg": "7.4.47",
         "@nuxtjs/eslint-config-typescript": "8.0.0",
         "@sentry/electron": "8.1.0",

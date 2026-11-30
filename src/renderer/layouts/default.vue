@@ -30,7 +30,7 @@
       </div>
     </v-navigation-drawer>
 
-    <section-flyout v-if="flyoutSection" :style="flyoutSection.style" :section="flyoutSection" :pages="flyoutSection.pages" :active-route="page.route" :shortcut="railSections.indexOf(flyoutSection) + 1" :peeks="peekLines" @go="go" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail" />
+    <section-flyout v-if="flyoutSection" :style="flyoutSection.style" :section="flyoutSection" :pages="flyoutSection.pages" :active-route="page.route" :shortcut="railSections.indexOf(flyoutSection) < 9 ? railSections.indexOf(flyoutSection) + 1 : null" :peeks="peekLines" @go="go" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail" />
 
     <flyout-panel v-if="flyoutId === EMPIRES_ID && !onEmpiresPage && !refused" class="empire-flyout" :style="neutralStyle" title="Empires" :meta="`${raceCount} ${raceCount === 1 ? 'empire' : 'empires'}`" :width="380" @mouseenter.native="cancelLeave" @mouseleave.native="leaveRail">
       <empire-list :games="games" @pick="flyoutId = null" />

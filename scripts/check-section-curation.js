@@ -13,6 +13,7 @@
   - column, tooltips (Finances and a custom page): the Sections button and a page's own button (the custom page's edit button) sit below the help button in its column, each names itself and opens a tooltip on hover and on focus, and the page's button reaches the page.
   - head-dblclick, head-no-select, head-control, own-fold-dblclick (Finances, About): a double-click on a section's title folds it and a second one unfolds it, selects no text, does nothing on a chip or a button of the head, and works a section's own toggle where it folds itself.
   - drag-live (Finances' drawer, a drag made with the mouse): while a row is dragged the rows stand in the order shown by the gap, the row dragged onto the fourth place stands fourth, and the drop stores the order shown at the drop.
+  - flyout-key (the same rail): the flyout of the ninth category is given and shows Ctrl 9, and the flyout of the tenth is given no key and shows none.
   - rail (1280x720, five custom categories planted, each holding a page): Empires stays at the top and Settings and About at the bottom, fully in the window, before and after every category is focused, and each category, focused, is scrolled fully into the visible part of the rail's category list.
   Each planted fault must fail a check named for it by a wrong value; the benign rewrite must fail none. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -34,6 +35,7 @@ const FILES = {
   grid: 'src/renderer/components/page/SectionGrid.vue',
   drawer: 'src/renderer/components/page/SectionsDrawer.vue',
   layout: 'src/renderer/layouts/default.vue',
+  flyout: 'src/renderer/components/navigation/SectionFlyout.vue',
   nav: 'src/renderer/components/page/SectionNav.vue',
   log: 'src/renderer/pages/log.vue',
   finances: 'src/renderer/pages/finances.vue',
@@ -648,6 +650,21 @@ const observe = async (texts, parts) => {
         })
         await quiet(page)
         seen.rail = await page.evaluate(RAIL_REACH)
+        // The flyouts of the ninth category (Design) and of the tenth (the first planted): the Ctrl key each advertises, as the flyout is given it and as its meta shows it.
+        seen.flyoutKeys = {}
+
+        for (const label of ['Design', 'Rail 1']) {
+          await page.locator('.rail [data-rail-categories] .rail__item').filter({ has: page.locator('.rail__label', { hasText: new RegExp(`^${label}$`) }) }).hover()
+          await page.waitForFunction((title) => { const panel = document.querySelector('.section-flyout'); return Boolean(panel) && panel.textContent.includes(title) }, label, { timeout: 10000 }).catch(() => {})
+          seen.flyoutKeys[label] = await page.evaluate(() => {
+            const panel = document.querySelector('.section-flyout')
+            const flyout = panel && panel.__vue__ && (panel.__vue__.$options.name === 'SectionFlyout' || 'shortcut' in panel.__vue__.$props ? panel.__vue__ : panel.__vue__.$parent)
+            const meta = panel && panel.querySelector('.flyout-panel__meta')
+            const shown = meta ? meta.textContent.match(/Ctrl\s+(\S+)/) : null
+
+            return { given: flyout && flyout.$props && 'shortcut' in flyout.$props ? flyout.shortcut : 'absent', shown: shown ? shown[1] : null }
+          })
+        }
       } finally {
         await small.close().catch(() => {})
       }
@@ -891,6 +908,14 @@ const PAGE = [
       assert.deepEqual(reached, Array(count).fill(true), 'each category in view once focused')
     },
   },
+  {
+    id: 'flyout-key',
+    part: 'rail',
+    name: 'flyout-key: the ninth category\'s flyout advertises Ctrl 9, and a category past the ninth advertises no key, as the key handler takes 1 to 9',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.flyoutKeys, { Design: { given: 9, shown: '9' }, 'Rail 1': { given: null, shown: null } }, 'the key given to each flyout and the key its meta shows')
+    },
+  },
 ]
 
 // A template literal of pixels as a component writes it, `${<expression>}px` in backquotes.
@@ -924,6 +949,9 @@ const MUTANTS = [
   { name: 'a dragged row passes a row only past its whole height', target: 'drawer', from: 'if (edge + elements[key].offsetHeight / 2 >= top) break', to: 'if (edge + elements[key].offsetHeight >= top) break', fails: ['drag-live'] },
   { name: 'the drop puts the row last', target: 'drawer', from: 'const order = this.preview\n', to: 'const order = this.preview.filter((key) => key !== this.dragging).concat(this.dragging)\n', fails: ['drag-live'] },
   { name: 'the moved rows stay where they were seen', target: 'drawer', from: "        element.style.transition = ''\n        element.style.transform = ''\n", to: "        element.style.transition = ''\n", fails: ['drag-live'] },
+  { name: 'a category past the ninth advertises a key', target: 'layout', from: ':shortcut="railSections.indexOf(flyoutSection) < 9 ? railSections.indexOf(flyoutSection) + 1 : null"', to: ':shortcut="railSections.indexOf(flyoutSection) + 1"', fails: ['flyout-key'] },
+  // eslint-disable-next-line no-template-curly-in-string
+  { name: 'the flyout shows a key it was not given', target: 'flyout', from: "${shortcut ? ` · Ctrl ${shortcut}` : ''}", to: ' · Ctrl ${shortcut}', fails: ['flyout-key'] },
   { name: 'the rail\'s categories never scroll', target: 'layout', from: '  overflow-y: auto;\n  overscroll-behavior: contain;\n', to: '', fails: ['rail'] },
 ]
 

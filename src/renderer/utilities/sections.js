@@ -481,10 +481,15 @@ export const customRecordIn = (stored) => {
 
 export const storedCustomPages = (config) => customRecordIn(config.get(CUSTOM_KEY))
 
-// Writes the whole record and returns it as written.
+// Where the first save over a record of version 1 keeps that record as it was, so a return to a release that reads version 1 alone can put it back by hand. Written once and never again.
+export const CUSTOM_V1_KEY = 'customPagesV1'
+
+// Writes the whole record and returns it as written. The first time it writes over a stored record of version 1, it keeps that record unchanged under CUSTOM_V1_KEY first.
 export const saveCustomPages = (config, record) => {
   const whole = customRecordIn({ ...record, version: CUSTOM_VERSION })
+  const stored = config.get(CUSTOM_KEY)
 
+  if (isObject(stored) && stored.version === 1 && config.get(CUSTOM_V1_KEY) === undefined) config.set(CUSTOM_V1_KEY, stored)
   config.set(CUSTOM_KEY, whole)
 
   return whole

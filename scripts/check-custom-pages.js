@@ -8,6 +8,7 @@
   - container-ops, categories (the module): a section moved into a container, up and down within it, and out of it lands where the editor says; a container removed keeps or drops its sections; a category in use is not deleted, an empty one is; the navigation lists custom categories after the app's with their icons, and a custom page with its own icon or the default.
   - container-column, container-row (the fixture page with containers, at 1920 px): a stacked container draws its two sections one above the other inside its 1/3 cell to the right of the 2/3 Roster, and a side-by-side container draws its two halves next to each other inside its cell, by bounding boxes.
   - category-rail: the fixture's custom category is drawn in the rail after the app's categories with its own icon, and the page's own icon is drawn for it in the Ctrl+K palette.
+  - keep-v1 (the module, over a settings store kept in memory): the first save over a stored record of version 1 keeps it, unchanged, under `customPagesV1`; a later save leaves it as kept; a record already kept there is never overwritten; a stored record of version 2 is not kept.
   - container-edit (the editor): a container added, a section moved into it and out again, and the container removed keeping its sections are each stored.
   - tile-mounts, strip-ops (the module): a strip's tiles mount their pages under the view their row is drawn in (utilities/tile-registry.js), sharing a mount with the sections of the same page and view, and a tile the registry no longer has mounts nothing; a strip is added, takes a tile once under its registry label, moves and drops a tile, and moves into a container as a section does.
   - strip-figures, strip-removed, strip-container, strip-edit (the fixture page of tile strips): each picked tile shows the `data-tile` value its own page shows and links to the page under its view; a tile whose hook no longer exists shows its stored title as removed; a strip in a container draws there; and in the editor a tile moved, removed and picked (the picker empty again) and a strip added and moved into a container are stored.
@@ -203,6 +204,33 @@ const UNIT = [
       assert.deepEqual(sections.withoutCustomCategory(renamed, id).categories, [], 'an empty category is deleted')
       assert.deepEqual(sections.navCategoriesOf(used).map((one) => `${one.id} ${one.icon}`).slice(-2), ['design mdi-pencil-ruler', `${id} mdi-rocket-outline`], 'the navigation lists the custom category last, with its icon')
       assert.deepEqual(sections.customNavEntries(plain).map((one) => [one.section, one.icon, one.categoryTitle]), [[id, 'mdi-fuel', 'Fleet desk'], ['economy', sections.DEFAULT_PAGE_ICON, null]], 'the custom pages in the navigation, with their icons')
+    },
+  },
+  {
+    id: 'keep-v1',
+    name: 'keep-v1: the first save over a stored record of version 1 keeps it unchanged under customPagesV1, once, never overwritten',
+    run: async ({ sections }) => {
+      // A settings store as the app's `config` answers: `get` and `set` by key, each value kept as a copy.
+      const configOf = (values) => {
+        const held = JSON.parse(JSON.stringify(values))
+
+        return { held, get: (key) => (key in held ? JSON.parse(JSON.stringify(held[key])) : undefined), set: (key, value) => { held[key] = JSON.parse(JSON.stringify(value)) } }
+      }
+      const v1 = { version: 1, pages: [{ id: 'old', name: 'Old', category: 'logistics', layout: 'flex', entries: [{ key: 'logistics.fuel-balance', width: '1/2', startsFolded: false, title: 'Fuel balance per year' }], extra: 'kept as stored' }] }
+      const page = (name) => ({ id: 'old', name, category: 'logistics', icon: null, layout: 'flex', entries: [] })
+      const fresh = configOf({ customPages: v1 })
+
+      sections.saveCustomPages(fresh, { version: 2, categories: [], pages: [page('First')] })
+      sections.saveCustomPages(fresh, { version: 2, categories: [], pages: [page('Second')] })
+
+      const kept = configOf({ customPages: v1, customPagesV1: { version: 1, pages: [] } })
+      const v2 = configOf({ customPages: { version: 2, categories: [], pages: [] } })
+
+      sections.saveCustomPages(kept, { version: 2, categories: [], pages: [page('First')] })
+      sections.saveCustomPages(v2, { version: 2, categories: [], pages: [page('First')] })
+
+      assert.deepEqual([fresh.held.customPagesV1, fresh.held.customPages.pages.map((one) => one.name)], [v1, ['Second']], 'after two saves over a record of version 1: the record kept as it was, and the record written')
+      assert.deepEqual([kept.held.customPagesV1, 'customPagesV1' in v2.held], [{ version: 1, pages: [] }, false], 'a kept record is never overwritten, and a record of version 2 is not kept')
     },
   },
 ]
@@ -910,6 +938,9 @@ const MUTANTS = [
   { name: 'a custom category is not in the rail', target: 'sections', from: 'export const navCategoriesOf = (record) => [...SECTIONS.map((one) => ({ ...one, custom: false })), ...customCategoriesOf(record)]', to: 'export const navCategoriesOf = () => SECTIONS.map((one) => ({ ...one, custom: false }))', fails: ['categories', 'category-rail'] },
   { name: 'a custom category draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_CATEGORY_ICON, custom: true', to: 'icon: DEFAULT_CATEGORY_ICON, custom: true', fails: ['categories', 'category-rail'] },
   { name: 'a custom page draws the default icon', target: 'sections', from: 'icon: one.icon || DEFAULT_PAGE_ICON,', to: 'icon: DEFAULT_PAGE_ICON,', fails: ['categories', 'category-rail'] },
+  { name: 'the record of version 1 is not kept', target: 'sections', from: '  if (isObject(stored) && stored.version === 1 && config.get(CUSTOM_V1_KEY) === undefined) config.set(CUSTOM_V1_KEY, stored)\n', to: '', fails: ['keep-v1'] },
+  { name: 'the kept record is overwritten', target: 'sections', from: 'stored.version === 1 && config.get(CUSTOM_V1_KEY) === undefined)', to: 'stored.version === 1)', fails: ['keep-v1'] },
+  { name: 'the record is kept as read, not as stored', target: 'sections', from: 'config.set(CUSTOM_V1_KEY, stored)', to: 'config.set(CUSTOM_V1_KEY, customRecordIn(stored))', fails: ['keep-v1'] },
   { name: 'a page no section needs is mounted', target: 'custom', from: 'liveMounts () { return this.mounts.filter((mount) => !this.unsupported(mount.route)) },', to: "liveMounts () { return [...this.mounts, { id: 'hauling?{}', page: 'hauling', route: '/hauling', pins: {}, views: {}, keys: [] }].filter((mount) => !this.unsupported(mount.route)) },", fails: ['reads'] },
   { name: 'a strip tile draws its page\'s first tile', target: 'custom', from: 'const live = liveTileOf(this.tileRowsOf(host), tile.entry)', to: 'const live = (this.tileRowsOf(host)[0] || [])[0] || null', fails: ['strip-figures'] },
   { name: 'a tile links without its view', target: 'custom', from: 'const to = { path: routeOfPage(tile.page), query: { ...tile.pins } }', to: 'const to = { path: routeOfPage(tile.page), query: {} }', fails: ['strip-figures'] },
