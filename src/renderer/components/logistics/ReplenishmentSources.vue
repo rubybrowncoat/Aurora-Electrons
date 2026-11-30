@@ -26,6 +26,7 @@
       <template v-else>
         <div class="px-4 pb-2 caption" data-replenish-summary>
           <span>Asked for <span data-replenish-value="asked">{{ amount(ranking.asked) }}</span><template v-if="isAmountSet"> (set)</template><template v-else> (to fill every ship)</template>.</span>
+          <span v-if="ranking.excess > 0" class="text--secondary" data-replenish-excess> Of that, <span data-replenish-value="excess">{{ amount(ranking.excess) }}</span> is beyond what the ships can hold and is not counted.</span>
           <span v-if="ranking.best"> Fastest: <span class="font-weight-medium" data-replenish-best>{{ ranking.best.name }}</span>, {{ span(ranking.best.elapsedSeconds) }}<template v-if="ranking.best.conditions.length"> (conditional)</template>.</span>
           <span v-if="ranking.best && ranking.best.conditions.length" data-replenish-firm> {{ firmText }}</span>
           <span v-if="!ranking.ranked.length" class="warning--text"> No known source can serve the fleet.</span>
@@ -81,6 +82,7 @@
             </tr>
           </tbody>
         </v-simple-table>
+        <div v-if="ranking.nearbyLeft" class="px-4 pt-1 caption text--secondary" data-replenish-nearby-left>{{ count(ranking.nearbyLeft) }} more {{ ranking.nearbyLeft === 1 ? 'source' : 'sources' }} not shown.</div>
       </template>
       <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Times are at the fleet's maximum speed from the saved positions, without jump shock waits or nebula caps. A tanker or supply ship transfer time is a lower bound. A conditional source may not be the closest feasible one: it moves, or its transfer rate is not validated.</div>
     </template>

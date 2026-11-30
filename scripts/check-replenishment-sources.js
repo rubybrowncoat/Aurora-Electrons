@@ -245,7 +245,7 @@ const routeChecks = {
 
 const amountChecks = {
   id: 'amount',
-  name: 'an amount below what the ships lack is spread over them in proportion to what each lacks, and an amount above the fleet\'s room fills every ship and no more, the rest short',
+  name: 'an amount below what the ships lack is spread over them in proportion to what each lacks, and an amount above the fleet\'s room is held to the room at the source, the part beyond it named once and short at no source',
   run: (ctx) => {
     const world = worldOf([colony(2, 2 * KM)])
     const below = rankOf(ctx, { world, ships: [ship(1), ship(2, { Fuel: 80 })], amount: 20 })
@@ -258,27 +258,33 @@ const amountChecks = {
     near(row.perShip.get(2), 60 * 40 / 110, 'ship 2 takes its share')
     near(row.residual, 940, 'the colony keeps 1,000 L less 60 L')
     assert.equal(row.fulfilment, 'full', 'the need is met')
+    assert.equal(below.excess, 0, 'nothing asked for is beyond the room')
 
     const above = rankOf(ctx, { world, amount: 500 })
     const [over] = above.ranked
 
-    near(over.requested, 520, 'the 500 L asked for and the 20 L burned')
+    near(above.excess, 450, 'the 500 L asked for less the 50 L the tank lacks now')
+    near(over.requested, 70, 'the need is held to what the tank lacks on arrival: 50 L and the 20 L burned')
     near(over.received, 70, 'the ship takes what its tank lacks on arrival and no more')
     near(over.transferHours, 0.7, '70 L at 100 L an hour')
-    assert.equal(over.fulfilment, 'partial', 'the tank holds less than the need')
-    near(over.shortfall, 450, '520 L less the 70 L taken')
+    assert.deepEqual([over.fulfilment, over.shortfall], ['full', 0], 'the tank is filled, nothing short')
   },
 }
 
 const unknownDistanceChecks = {
   id: 'unknown-distance',
-  name: 'a source no explored route reaches is kept among the rejected sources shown beside the ranked ones, its distance not known, and with the position facts not read every source\'s motion is not known',
+  name: 'a source no explored route reaches is kept among the rejected sources shown beside the ranked ones, its distance not known, up to ten of them with the number left out, and with the position facts not read every source\'s motion is not known',
   run: (ctx) => {
     const world = worldOf([colony(1, KM), colony(2, 10 * KM), colony(3, KM, { SystemID: 3 })])
     const ranking = rankOf(ctx, { world, jumpPoints: JUMPS })
 
     assert.deepEqual(keysOf(ranking.ranked), ['colony:1'], 'the near colony serves')
     assert.deepEqual(ranking.nearby.map((row) => [row.key, row.reason, row.km]), [['colony:3', 'no-route', null]], 'the unreached colony is shown with its reason; the one beyond the fuel aboard, farther than the served one, is not')
+    assert.equal(ranking.nearbyLeft, 0, 'none is left out')
+
+    const many = rankOf(ctx, { world: worldOf([colony(1, KM), ...Array.from({ length: 12 }, (_, index) => colony(101 + index, KM, { SystemID: 3 }))]), jumpPoints: JUMPS })
+
+    assert.deepEqual([many.nearby.length, many.nearby.every((row) => row.reason === 'no-route'), many.nearbyLeft], [10, true, 2], 'ten of the twelve unreached colonies are shown, two left out')
 
     const unread = rankOf(ctx, { world: worldOf([colony(1, KM)], [tankerFleet(900, 2 * KM, [{ ShipID: 501 }])]), facts: null })
 
@@ -291,7 +297,7 @@ const PURE_CHECKS = [closerRejectedChecks, slowerCloserChecks, eligibilityChecks
 
 const PURE_FAULTS = [
   { name: 'a source that gives only part ranks by its time alone', change: swap("ranked.sort((a, b) => (a.fulfilment === b.fulfilment ? 0 : a.fulfilment === 'full' ? -1 : 1) || ", 'ranked.sort((a, b) => '), fails: ['closer-rejected'] },
-  { name: 'the trip\'s burn left out of the need at a source', change: swap('const requested = asked + Math.max(0, demand.requested - now.requested)', 'const requested = asked'), fails: ['closer-rejected'] },
+  { name: 'the trip\'s burn left out of the need at a source', change: swap('asked + Math.max(0, demand.requested - now.requested))', 'asked)'), fails: ['closer-rejected'] },
   { name: 'the transfer time left out of the ranking', change: swap('const elapsedSeconds = travelSeconds + transferHours * SECONDS_PER_HOUR', 'const elapsedSeconds = travelSeconds'), fails: ['slower-closer'] },
   { name: 'a colony serves supplies to every ship whatever its support', change: swap('MSP_RATE_PER_HOUR * (shuttleMultiplier(recipient.ship, supported) || 0)', 'MSP_RATE_PER_HOUR * (shuttleMultiplier(recipient.ship, true) || 0)'), fails: ['eligibility-apart'] },
   { name: 'the reserve kept back for each ship', change: swap('      left -= give\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves', '      left -= give + reserve\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves'), fails: ['reserve-once'] },
@@ -301,8 +307,11 @@ const PURE_FAULTS = [
   { name: 'the avoid settings left out of the routes', change: swap("order: 'jumps', transit, avoid })", "order: 'jumps', transit, avoid: null })"), fails: ['route-gates'] },
   { name: 'a source beyond the fuel aboard ranked', change: swap("if (ledger.status === 'range') {", "if (ledger.status === 'never') {"), fails: ['route-gates'] },
   { name: 'every tank filled whatever the amount', change: swap('serviceOf(service, candidate, spreadNeed(demand.recipients, requested), ', 'serviceOf(service, candidate, demand.recipients, '), fails: ['amount'] },
-  { name: 'a ship asked to take more than it holds', change: swap('Math.min(1, needed / total)', 'needed / total'), fails: ['amount'] },
-  { name: 'a source at an unknown distance left out of those shown', change: swap('(row) => !isNumber(row.km) || row.km <= best.km', '(row) => isNumber(row.km) && row.km <= best.km'), fails: ['unknown-distance'] },
+  { name: 'a need above the room not held to it', change: swap('Math.min(demand.requested, asked + Math.max(0, demand.requested - now.requested))', 'asked + Math.max(0, demand.requested - now.requested)'), fails: ['amount'] },
+  { name: 'the part of an amount beyond the room not named', change: swap('const excess = Math.max(0, asked - now.requested)', 'const excess = 0'), fails: ['amount'] },
+  { name: 'a source at an unknown distance left out of those shown', change: swap('...unplaced.slice(0, NEARBY)]', ']'), fails: ['unknown-distance'] },
+  { name: 'every source at an unknown distance shown', change: swap('...unplaced.slice(0, NEARBY)]', '...unplaced]'), fails: ['unknown-distance'] },
+  { name: 'the sources left out not counted', change: swap('best ? Math.max(0, unplaced.length - NEARBY) :', 'best ? 0 :'), fails: ['unknown-distance'] },
 ]
 
 // ---------- the panel over a planted copy ----------
