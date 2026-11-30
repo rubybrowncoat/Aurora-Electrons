@@ -83,8 +83,8 @@
         <template v-else>
           <capability-state v-if="capabilityReport && capabilityReport.status === 'degraded'" :report="capabilityReport" :title="page.title" :checking="capabilityChecking" @retry="recheckCapabilities" />
           <wip-notice v-if="page.wip" :title="page.title" />
-          <router-view :key="$route.path" />
-          <section-grid :key="`grid-${$route.path}`" :page="sectionPage" />
+          <router-view :key="routeKey" />
+          <section-grid :key="`grid-${routeKey}`" :page="sectionPage" />
         </template>
         <section-nav :style="pageStyle" />
       </v-container>
@@ -124,7 +124,7 @@ import { SYSTEM_QUERY, activeAppearance, appearanceStyle, applyPolicy, followSys
 import { REPORT_ROUTES } from '../utilities/capabilities'
 import { PAGES, SECTIONS, needsRace, pageByRoute } from '../utilities/navigation'
 import { peeks } from '../utilities/peeks'
-import { pageOfRoute } from '../utilities/sections'
+import { pageOfRoute, routeKeyOf } from '../utilities/sections'
 
 // The flyout id of the rail's Empires entry; the others are section ids.
 const EMPIRES_ID = 'empires'
@@ -221,8 +221,17 @@ export default {
     hasMoved () {
       return this.entries.length > 1
     },
+    // The open page's entry: a custom page's own (`customEntries`), or the registry's; a custom page that no longer exists keeps the registry's `/custom`.
     page () {
-      return pageByRoute[this.$route.path]
+      return (this.$route.path === '/custom' && this.customEntries.find(({ id }) => id === this.$route.query.page)) || pageByRoute[this.$route.path]
+    },
+    // The router view is keyed by the page shown: each custom page is made anew.
+    routeKey () {
+      return routeKeyOf(this.$route)
+    },
+    // The custom pages (store/sections.js) as entries of the navigation, each under its chosen category after the built-in pages.
+    customEntries () {
+      return this.$store.state.sections.custom.pages.map((one) => ({ id: one.id, route: `/custom?page=${one.id}`, section: one.category, tab: one.name, title: one.name, icon: pageByRoute['/custom'].icon, blurb: `Custom page of ${one.entries.length} ${one.entries.length === 1 ? 'section' : 'sections'}.`, keywords: `custom ${one.entries.map(({ title }) => title).join(' ')}` }))
     },
     // The open page in the section registry, whose sections the section grid draws in a chosen order.
     sectionPage () {
@@ -232,9 +241,9 @@ export default {
     capabilityReport () {
       return this.refused ? null : this.reportOf(this.$route.path)
     },
-    // Whether the open page is a report that the refusal of the save replaces with its notice: every report but the Empires page, which draws the notice itself and keeps the Save panel under it. Settings, About and the rest that read nothing of the save draw as always.
+    // Whether the open page is a report that the refusal of the save replaces with its notice: every report (custom pages included) but the Empires page, which draws the notice itself and keeps the Save panel under it. Settings, About and the rest that read nothing of the save draw as always.
     refusedHere () {
-      return this.refused && this.$route.path !== '/' && REPORT_ROUTES.includes(this.$route.path)
+      return this.refused && this.$route.path !== '/' && (REPORT_ROUTES.includes(this.$route.path) || this.$route.path === '/custom')
     },
     capabilityChecking () {
       return this.capabilityStatus === 'checking'
@@ -264,7 +273,7 @@ export default {
 
     // Every page that appears in the navigation, flagged `disabled` when it shows a race's data and none is picked yet or it needs Empire History the race doesn't have, `planned` when it has no page yet, and `peekable` when the flyout shows a live line under it.
     pages () {
-      return PAGES.filter(({ hidden }) => !hidden).map((page) => {
+      return [...PAGES.filter(({ hidden }) => !hidden), ...this.customEntries].map((page) => {
         const disabled = (!this.RaceID && needsRace(page.route)) || Boolean(page.requiresHistory && !this.historyRecorded)
 
         return { ...page, disabled, peekable: !disabled && !page.planned && Boolean(peeks[page.route]) }
@@ -302,7 +311,7 @@ export default {
     },
   },
   watch: {
-    // The section choices (store/sections.js) are read here, before the page is created, so a page opened first already draws them, and again whenever the settings store is replaced.
+    // The section choices and the custom pages (store/sections.js) are read here, before the page is created, so a page opened first already draws them, and again whenever the settings store is replaced.
     config: {
       immediate: true,
       handler (config) {

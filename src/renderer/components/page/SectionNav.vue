@@ -40,7 +40,7 @@
 import HelpPopover from '../help/HelpPopover.vue'
 import UiProse from '../help/UiProse.vue'
 import { publishOverview } from '../../utilities/guide/registration'
-import { pageOfRoute, sectionsOf } from '../../utilities/sections'
+import { SECTION_PAGES, pageOfRoute, routeKeyOf, sectionsOf } from '../../utilities/sections'
 import SectionsDrawer from './SectionsDrawer.vue'
 
 // Section ticks scroll to existing panels. The help button opens the page index: what the page is for, how it is worked and what the help marks mean. The index reads the page overview from the store like any other guide copy, under an owner of its own; it never changes page state.
@@ -131,7 +131,10 @@ export default {
     helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
     // The page of the open route in the section registry (utilities/sections.js), and the Sections button just left of the help button.
     sectionPage () { return pageOfRoute(this.$route.path) },
-    sectionCount () { return sectionsOf(this.sectionPage).length },
+    // The page shown: its route, and for a custom page the page it shows (each is a page of its own).
+    routeKey () { return routeKeyOf(this.$route) },
+    // A custom page arranges its sections in its own editor, so it has no Sections button.
+    sectionCount () { return this.sectionPage && SECTION_PAGES[this.sectionPage].reason !== 'custom' ? sectionsOf(this.sectionPage).length : 0 },
     hiddenCount () { return this.sectionPage ? this.$store.getters['sections/hiddenCount'](this.sectionPage) : 0 },
     sectionsStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 6}px`, right: `${right + 32}px` } },
     visible () {
@@ -148,7 +151,7 @@ export default {
     },
   },
   watch: {
-    '$route.path' () {
+    routeKey () {
       this.panels = []
       this.pin = null
       this.sections = []

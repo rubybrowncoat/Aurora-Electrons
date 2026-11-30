@@ -43,7 +43,8 @@ const { FIXTURE, PLAYED, PLAYED_NEXT, PLAYED_C1, PLAYED_C2, PLAYED_D2_1, PLAYED_
 const repo = path.resolve(__dirname, '..')
 const OPEN_EXISTING = 0x2
 const READS_FILE = path.join(repo, 'src', 'renderer', 'utilities', 'capability-reads.js')
-const PLANNED_ROUTES = new Set(['/settings', '/about'])
+// The routes that read nothing of the save under their own name: Settings, About, and a custom page, whose hosted pages read under their own routes (src/renderer/pages/custom.vue).
+const PLANNED_ROUTES = new Set(['/settings', '/about', '/custom'])
 
 // The saves the preflight is run on, each with the line it is expected to be of: the shipped 3.0.0, 3.1.0 and 3.2.0 databases, the migrated 3.1 fixture, the six played 3.2 saves, the fresh 3.3.0 database and the played 3.3 save are the 3.3 line (the four releases share one schema), the two saves from before Aurora 3.0 are refused.
 const REAL = [

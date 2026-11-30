@@ -15,6 +15,7 @@ import HelpTooltip from '../help/HelpTooltip.vue'
 import { gameTime } from '../../utilities/aurora'
 import { describeRecovery } from '../../store/freshness'
 import { REFUSALS } from '../../utilities/capabilities'
+import { customRoutes } from '../../utilities/sections'
 
 const TICK_MS = 5000
 
@@ -72,15 +73,19 @@ export default {
     gameDate () {
       return this.gameClock ? gameTime(this.gameClock.StartYear, this.gameClock.GameTime).format('YYYY-MM-DD HH:mm') : null
     },
+    // The routes whose reads the open page shows: its own, or for a custom page those of the pages it draws from (utilities/sections.js `customRoutes`).
+    pageRoutes () {
+      return this.$route.path === '/custom' ? customRoutes(this.$store.getters['sections/customPage'](this.$route.query.page)) : [this.$route.path]
+    },
     // The open page's inputs whose latest read failed: [{ label, readAt }], `readAt` null when the input never read.
     failedInputs () {
-      const page = this.inputs[this.$route.path] || {}
-
-      return Object.values(page).filter(({ failedAt }) => failedAt !== null)
+      return this.pageRoutes.flatMap((route) => Object.values(this.inputs[route] || {})).filter(({ failedAt }) => failedAt !== null)
     },
-    // The open page's capability report, or null while the check has not answered.
+    // The open page's capability report, or null while the check has not answered; for a custom page, the first of its pages' that is not fully supported, else the first.
     pageReport () {
-      return this.reportOf(this.$route.path)
+      const reports = this.pageRoutes.map((route) => this.reportOf(route)).filter(Boolean)
+
+      return reports.find((report) => report.status !== 'supported') || reports[0] || null
     },
     // The words a refusal of the save is told in: null while the save is not refused.
     refusal () {

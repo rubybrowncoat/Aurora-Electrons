@@ -1,7 +1,7 @@
 /*
   Smoke test for web mode (`bun run web` must be running). Needs Playwright's Chromium: run `bunx playwright install chromium` once locally; cloud containers already provide it through PLAYWRIGHT_BROWSERS_PATH. Selects a game/race, visits every page, and reports console errors, page errors, failed database calls, a section without a `data-section` key or with a key drawn twice, and a screenshot per page.
 
-  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js; a game with one race takes that race and ignores AURORA_RACE), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings; a hidden page is opt-in).
+  Env: BASE_URL (http://127.0.0.1:9080), AURORA_GAME and AURORA_RACE (the names the Empires page lists, default those of the fixture of scripts/lib/fixtures.js; a game with one race takes that race and ignores AURORA_RACE), SMOKE_OUT (screenshot dir, default <tmp>/aurora-smoke), SMOKE_PAGES (comma-separated routes, default every tab plus settings and the fixture custom pages of scripts/lib/custom-page-fixture.js, which every run plants; a hidden page is opt-in).
   SMOKE_VIEWPORTS (comma-separated WIDTHxHEIGHT sizes, for example 1280x720,1920x1080,2560x1440) turns on the layout check: every page is visited at every size, screenshots are named <page>-<size>.png, and each page reports layout problems at each size (see LAYOUT_CHECK below). SMOKE_THEME=dark runs that check in the dark theme, and SMOKE_FULLPAGE=1 saves the whole scrolled page instead of the visible window. Without SMOKE_VIEWPORTS the run is unchanged. External requests the network blocks (fonts, CDNs) are reported as notes, not failures.
  */
 const os = require('os')
@@ -16,7 +16,9 @@ const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:9080'
 const GAME = process.env.AURORA_GAME || FIXTURE.gameName
 const RACE = process.env.AURORA_RACE || FIXTURE.raceName
 const OUT = process.env.SMOKE_OUT || path.join(os.tmpdir(), 'aurora-smoke')
-const PAGES = process.env.SMOKE_PAGES ? process.env.SMOKE_PAGES.split(',') : require('../smoke-pages')
+const { CUSTOM_PAGES, CUSTOM_ROUTES } = require('../lib/custom-page-fixture')
+// The default list ends with the fixture custom pages, which the run plants first.
+const PAGES = process.env.SMOKE_PAGES ? process.env.SMOKE_PAGES.split(',') : [...require('../smoke-pages'), ...CUSTOM_ROUTES]
 
 const VIEWPORTS = process.env.SMOKE_VIEWPORTS ? process.env.SMOKE_VIEWPORTS.split(',').map((size) => {
   const [width, height] = size.trim().toLowerCase().split('x').map(Number)
@@ -279,6 +281,13 @@ const run = async () => {
   }, { gameId, raceId }, { timeout: PAGE_TIMEOUT_MS })
 
   await settle()
+
+  // The fixture custom pages (scripts/lib/custom-page-fixture.js), stored as the app stores them and read again.
+  await page.evaluate((record) => {
+    window.$app.$store.getters.config.set('customPages', record)
+
+    return window.$app.$store.dispatch('sections/load')
+  }, CUSTOM_PAGES)
 
   const setupProblems = problems
   const results = []

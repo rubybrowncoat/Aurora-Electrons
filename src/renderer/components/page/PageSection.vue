@@ -24,6 +24,8 @@ const remade = (node, made) => {
 // A top-level section of a page: the panel itself, drawn as a `v-card` with the attributes it is given and its key as `data-section`. Written `<v-card is="page-section" section="<page>.<slug>" class="panel" ...>` in place of the panel's `v-card`, so the panel's content is a slot the page can draw elsewhere. It draws nothing while the section is hidden, and only a hidden marker while the section grid draws the page in a chosen order (components/page/SectionGrid.vue calls `drawn` in its own render). A section that does not fold itself gets a fold toggle at the start of its title; a folded section keeps its head and hides the rest. Without a `section` it is a plain panel.
 export default {
   name: 'PageSection',
+  // A custom page that hosts the page (pages/custom.vue): the section then draws only there, at the custom page's fold.
+  inject: { sectionHost: { default: null } },
   inheritAttrs: false,
   props: {
     section: { type: String, default: null },
@@ -37,9 +39,11 @@ export default {
     // The choices of the store's sections module; a section mounted where the app's store is not (a component mounted on its own) draws as designed.
     choices () { const getters = this.$store && this.$store.getters; return getters && getters['sections/isHidden'] ? getters : null },
     hidden () { return Boolean(this.section) && Boolean(this.choices) && this.choices['sections/isHidden'](this.section) },
-    folded () { return Boolean(this.definition) && !this.definition.ownFold && Boolean(this.choices) && this.choices['sections/isFolded'](this.section) },
+    folded () { return Boolean(this.definition) && !this.definition.ownFold && Boolean(this.choices) && (this.sectionHost ? this.sectionHost.folded(this.section) : this.choices['sections/isFolded'](this.section)) },
+    // The key a fold by hand is kept under: a custom page keeps its own apart from the page's.
+    foldKey () { return this.sectionHost ? this.sectionHost.foldKey(this.section) : this.section },
     // Whether the section grid draws this section: a section of the open route's page while that page's order is not the default one (the grid's own `active` test), known before the first render so the section mounts once, in the grid.
-    inGrid () { return Boolean(this.definition) && Boolean(this.choices) && Boolean(this.$route) && pageOfRoute(this.$route.path) === this.page && !isDefaultOrder(this.page, this.choices['sections/choicesOf'](this.page).order) },
+    inGrid () { return !this.sectionHost && Boolean(this.definition) && Boolean(this.choices) && Boolean(this.$route) && pageOfRoute(this.$route.path) === this.page && !isDefaultOrder(this.page, this.choices['sections/choicesOf'](this.page).order) },
     regionId () { return this.section ? `section-${this.section.replace(/\./g, '-')}` : null },
   },
   watch: {
@@ -52,7 +56,7 @@ export default {
     if (this.section) registerSection(this.section, this)
   },
   updated () {
-    if (this.inGrid) this.renders += 1
+    if (this.inGrid || this.sectionHost) this.renders += 1
   },
   beforeDestroy () {
     if (this.section) unregisterSection(this.section, this)
@@ -96,7 +100,7 @@ export default {
       if (index < 0) return nodes
 
       const head = nodes[index]
-      const toggle = h(SectionFold, { key: 'section-fold', props: { section: this.section, folded: this.folded } })
+      const toggle = h(SectionFold, { key: 'section-fold', props: { section: this.foldKey, folded: this.folded } })
       const inner = head.children || []
       const at = inner.findIndex((node) => node.tag && !node.componentOptions)
       const children = at < 0 ? [toggle, ...inner] : inner.map((node, place) => (place === at ? remade(node, h(node.tag, node.data, [toggle, ...(node.children || [])])) : node))
@@ -105,6 +109,7 @@ export default {
     },
   },
   render (h) {
+    if (this.sectionHost) return h()
     if (this.inGrid) return h('span', { attrs: { 'data-section-placed': this.section, hidden: '' } })
     if (this.hidden) return h()
 

@@ -3,6 +3,10 @@
 // A section's `width` is the share of the row its designed column takes from the `from` breakpoint up (full width below it), which the section grid keeps when the page is drawn in a chosen order; `wider` gives the share from a larger breakpoint up where the designed column changes there; `view` names the page field and value a section is drawn under; `family` lists the ids of a section drawn once per item; `ownFold` marks a section that folds itself (it keeps its own toggle and takes its starting state from here). A page's `layout` is how the section grid lays its sections out in a chosen order: `flex` in rows, `masonry` in balanced columns.
 //
 // The choices are one app-wide settings value, `sectionChoices`: `{ version: 1, pages: { <page>: { order: [key], hidden: [key], startsFolded: [key] } } }`, read and written whole and only through this module, since keys hold dots, which a settings path would take for nesting. A page with nothing chosen has no entry, and `order` is left out while the default order stands.
+//
+// Custom pages (pages/custom.vue) are a second app-wide value, `customPages`: `{ version: 1, pages: [{ id, name, category, layout, entries: [{ key, width, startsFolded, title, pins }] }] }`, read and written whole as well. A custom page draws the chosen sections of other pages in its own grid, each at `width` (full, 1/2, 1/3 or 2/3), in rows (`flex`) or balanced columns (`masonry`); `title` is the section's title when it was chosen, shown for a key that no longer exists, and `pins` the focus of its source page it was chosen under (the page's link query), if any.
+
+import { PAGES, SECTIONS } from './navigation'
 
 export const STORE_KEY = 'sectionChoices'
 export const VERSION = 1
@@ -232,6 +236,9 @@ export const SECTION_PAGES = Object.freeze({
     section('about.credits', 'Credits', { ownFold: true }),
     section('about.contribute', 'Contribute', { ownFold: true }),
   ], { hostable: false, reason: 'app' }),
+  custom: page('flex', [
+    section('custom.editor', 'Edit the page'),
+  ], { hostable: false, reason: 'custom' }),
 })
 
 // The page of a route (`/finances` → `finances`, `/` → `empires`); null for a route with no page here.
@@ -344,3 +351,145 @@ export const foldedOf = (key, record, session) => {
 
   return choicesIn(record, pageOfKey(key)).startsFolded.includes(key)
 }
+
+// Custom pages.
+
+export const CUSTOM_KEY = 'customPages'
+export const CUSTOM_WIDTHS = Object.freeze(['full', '1/2', '1/3', '2/3'])
+export const CUSTOM_LAYOUTS = Object.freeze(['flex', 'masonry'])
+
+// The widths and layouts as the custom page's controls name them.
+export const CUSTOM_WIDTH_CHOICES = Object.freeze([{ value: 'full', text: 'Full' }, { value: '2/3', text: 'Two thirds' }, { value: '1/2', text: 'Half' }, { value: '1/3', text: 'One third' }])
+export const CUSTOM_LAYOUT_CHOICES = Object.freeze([{ value: 'flex', text: 'Rows' }, { value: 'masonry', text: 'Columns' }])
+
+// What the router view of a route is keyed by: its path, and for a custom page the page it shows, so each custom page is a page of its own.
+export const routeKeyOf = (route) => (route.path === '/custom' ? `/custom?page=${route.query.page || ''}` : route.path)
+
+const CATEGORIES = SECTIONS.map((one) => one.id)
+const ID = /^[a-z0-9][a-z0-9-]*$/
+
+// The route of a registry page (`empires` → `/`) and its title in the navigation.
+export const routeOfPage = (name) => (name === 'empires' ? '/' : `/${name}`)
+export const pageTitleOf = (name) => (PAGES.find((one) => one.route === routeOfPage(name)) || { title: name }).title
+
+// Whether a section can be drawn on a custom page: its key is in the registry and its page can be hosted.
+export const isHostable = (key) => Boolean(sectionOf(key)) && SECTION_PAGES[pageOfKey(key)].hostable
+
+// Every section a custom page can draw, page by page in registry order: `{ key, title, page, pageTitle }`.
+export const hostableSections = () => Object.keys(SECTION_PAGES).filter((name) => SECTION_PAGES[name].hostable).flatMap((name) => sectionsOf(name).map((one) => ({ key: one.key, title: one.title, page: name, pageTitle: pageTitleOf(name) })))
+
+// A focus as a link query holds: text, or a list of texts; anything else is dropped, and the names are sorted so one focus has one spelling.
+const pinsIn = (pins) => {
+  if (!pins || typeof pins !== 'object' || Array.isArray(pins)) return {}
+
+  const value = (one) => (typeof one === 'number' && Number.isFinite(one) ? String(one) : one)
+  const kept = Object.entries(pins).map(([name, one]) => [name, Array.isArray(one) ? one.map(value).filter((item) => typeof item === 'string') : value(one)]).filter(([, one]) => (Array.isArray(one) ? one.length > 0 : typeof one === 'string' && one !== ''))
+
+  return Object.fromEntries(kept.sort(([a], [b]) => a.localeCompare(b)))
+}
+
+const entryIn = (entry) => {
+  if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string' || !entry.key) return null
+
+  const pins = pinsIn(entry.pins)
+  const kept = { key: entry.key, width: CUSTOM_WIDTHS.includes(entry.width) ? entry.width : 'full', startsFolded: entry.startsFolded === true, title: typeof entry.title === 'string' && entry.title ? entry.title : entry.key }
+
+  if (Object.keys(pins).length) kept.pins = pins
+
+  return kept
+}
+
+const pageIn = (one) => {
+  if (!one || typeof one !== 'object' || typeof one.id !== 'string' || !ID.test(one.id) || typeof one.name !== 'string' || !one.name.trim()) return null
+
+  const seen = new Set()
+  const entries = (Array.isArray(one.entries) ? one.entries : []).map(entryIn).filter((entry) => entry && !seen.has(entry.key) && seen.add(entry.key))
+
+  return { id: one.id, name: one.name.trim(), category: CATEGORIES.includes(one.category) ? one.category : CATEGORIES[0], layout: CUSTOM_LAYOUTS.includes(one.layout) ? one.layout : 'flex', entries }
+}
+
+// A record as stored, made whole: a page without an id or a name, or with an id taken before it, is dropped; an entry's key is kept even when the registry no longer has it, so the page can show it as removed.
+export const customRecordIn = (stored) => {
+  const ids = new Set()
+  const pages = stored && typeof stored === 'object' && stored.version === VERSION && Array.isArray(stored.pages) ? stored.pages.map(pageIn).filter((one) => one && !ids.has(one.id) && ids.add(one.id)) : []
+
+  return { version: VERSION, pages }
+}
+
+export const storedCustomPages = (config) => customRecordIn(config.get(CUSTOM_KEY))
+
+// Writes the whole record and returns it as written.
+export const saveCustomPages = (config, record) => {
+  const whole = customRecordIn({ ...record, version: VERSION })
+
+  config.set(CUSTOM_KEY, whole)
+
+  return whole
+}
+
+export const customPageOf = (record, id) => (record && Array.isArray(record.pages) ? record.pages.find((one) => one.id === id) || null : null)
+
+// The record with one page put in place of the page of its id, or added last.
+export const withCustomPage = (record, one) => {
+  const pages = record.pages.some((page) => page.id === one.id) ? record.pages.map((page) => (page.id === one.id ? one : page)) : [...record.pages, one]
+
+  return customRecordIn({ version: VERSION, pages })
+}
+
+export const withoutCustomPage = (record, id) => customRecordIn({ version: VERSION, pages: record.pages.filter((one) => one.id !== id) })
+
+// An id no page of the record holds, from the time given.
+export const newCustomPageId = (record, now = Date.now()) => {
+  let step = 0
+  const taken = new Set(record.pages.map((one) => one.id))
+
+  while (taken.has(`page-${(now + step).toString(36)}`)) step += 1
+
+  return `page-${(now + step).toString(36)}`
+}
+
+// A new entry for a section, under the focus of its page given as a link query.
+export const customEntry = (key, width = 'full', pins = {}) => entryIn({ key, width, startsFolded: false, title: (sectionOf(key) || { title: key }).title, pins })
+
+// What a hosted section's page is mounted with: the entry's focus, and the view or mode the section is drawn under, which wins over a focus that names another.
+export const entryPins = (entry) => {
+  const definition = sectionOf(entry.key)
+  const view = definition && definition.view ? { [definition.view.field]: definition.view.value } : {}
+
+  return pinsIn({ ...(entry.pins || {}), ...view })
+}
+
+// The view fields among a section's pins, which the hosted page shows without storing (mixins/persisted-view.js).
+export const entryViews = (entry) => {
+  const definition = sectionOf(entry.key)
+
+  return definition && definition.view ? { [definition.view.field]: definition.view.value } : {}
+}
+
+const mountIdOf = (name, pins) => `${name}?${JSON.stringify(pins)}`
+
+// The source pages a custom page mounts: one per distinct page and pins, in the order of their first section. `{ id, page, route, pins, views, keys }`.
+export const mountsOf = (one) => {
+  const mounts = []
+
+  ;((one && one.entries) || []).filter((entry) => isHostable(entry.key)).forEach((entry) => {
+    const name = pageOfKey(entry.key)
+    const pins = entryPins(entry)
+    const id = mountIdOf(name, pins)
+    const found = mounts.find((mount) => mount.id === id)
+
+    if (found) {
+      found.keys.push(entry.key)
+    } else {
+      mounts.push({ id, page: name, route: routeOfPage(name), pins, views: entryViews(entry), keys: [entry.key] })
+    }
+  })
+
+  return mounts
+}
+
+// The cells of a custom page in its order: each entry with the mount that draws it, or `mount: null` when its key is gone from the registry or its page can no longer be hosted.
+export const cellsOf = (one) => ((one && one.entries) || []).map((entry) => (isHostable(entry.key) ? { ...entry, page: pageOfKey(entry.key), mount: mountIdOf(pageOfKey(entry.key), entryPins(entry)) } : { ...entry, page: pageOfKey(entry.key), mount: null }))
+
+// The routes of the pages a custom page draws from, in order.
+export const customRoutes = (one) => [...new Set(mountsOf(one).map((mount) => mount.route))]

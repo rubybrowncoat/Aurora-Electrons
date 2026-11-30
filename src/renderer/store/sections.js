@@ -1,8 +1,10 @@
-import { choicesIn, foldedOf, ordered, saveChoices, storedRecord } from '../utilities/sections'
+import { choicesIn, customPageOf, foldedOf, ordered, saveChoices, saveCustomPages, storedCustomPages, storedRecord, withCustomPage, withoutCustomPage } from '../utilities/sections'
 
-// The section choices of every page (utilities/sections.js), as the settings hold them, and the folds made by hand in this session, which are never stored: a fold lasts past a restart only as a page's "starts folded" choice. Pages, the section navigation, the Sections drawer and Settings all read this one copy.
+// The section choices of every page and the custom pages (utilities/sections.js), as the settings hold them, and the folds made by hand in this session, which are never stored: a fold lasts past a restart only as a page's "starts folded" choice. Pages, the section navigation, the Sections drawer and Settings all read this one copy.
 export const state = () => ({
   record: { version: 1, pages: {} },
+  // The custom pages (pages/custom.vue), `customPages` as the settings hold it.
+  custom: { version: 1, pages: [] },
   // Key → folded, for each section folded or unfolded by hand since the app started.
   session: {},
 })
@@ -13,6 +15,9 @@ export const getters = {
   isHidden: (state) => (key) => choicesIn(state.record, key.split('.')[0]).hidden.includes(key),
   isFolded: (state) => (key) => foldedOf(key, state.record, state.session),
   hiddenCount: (state) => (name) => choicesIn(state.record, name).hidden.length,
+  customPage: (state) => (id) => customPageOf(state.custom, id),
+  // The fold made by hand this session under a key, null for none: a custom page folds its sections under keys of its own (`<page id>/<key>`).
+  handFold: (state) => (key) => (Object.prototype.hasOwnProperty.call(state.session, key) ? state.session[key] : null),
   // For a section that folds itself: the fold it opens with, as its own `hand` choice: the fold by hand of this session, else folded when it is stored as starting folded, else null (its own rule decides).
   startHand: (state) => (key) => {
     if (Object.prototype.hasOwnProperty.call(state.session, key)) return state.session[key]
@@ -24,6 +29,9 @@ export const getters = {
 export const mutations = {
   setRecord (state, record) {
     state.record = record
+  },
+  setCustom (state, record) {
+    state.custom = record
   },
   setFold (state, { key, folded }) {
     state.session = { ...state.session, [key]: folded }
@@ -37,6 +45,14 @@ export const actions = {
   // Reads the stored choices again: when the app starts and whenever the settings store is replaced.
   load ({ commit, rootGetters }) {
     commit('setRecord', storedRecord(rootGetters.config))
+    commit('setCustom', storedCustomPages(rootGetters.config))
+  },
+  // Stores a custom page whole, in place of the page of its id or as a new one.
+  putCustomPage ({ commit, state, rootGetters }, page) {
+    commit('setCustom', saveCustomPages(rootGetters.config, withCustomPage(state.custom, page)))
+  },
+  removeCustomPage ({ commit, state, rootGetters }, id) {
+    commit('setCustom', saveCustomPages(rootGetters.config, withoutCustomPage(state.custom, id)))
   },
   // Stores a page's choices, `{ order, hidden, startsFolded }`. A section whose "starts folded" choice changes drops its fold by hand, so it shows the choice at once.
   choose ({ commit, state, rootGetters }, { page, choices }) {

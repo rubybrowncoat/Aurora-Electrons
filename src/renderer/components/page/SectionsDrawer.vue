@@ -11,9 +11,11 @@
         <v-btn icon x-small :aria-label="`Move ${row.title} up`" :disabled="index === 0" data-section-up @click="move(index, -1)"><v-icon small>mdi-arrow-up</v-icon></v-btn>
         <v-btn icon x-small :aria-label="`Move ${row.title} down`" :disabled="index === rows.length - 1" data-section-down @click="move(index, 1)"><v-icon small>mdi-arrow-down</v-icon></v-btn>
         <v-btn icon x-small :aria-label="`Start ${row.title} folded`" :aria-pressed="row.startsFolded ? 'true' : 'false'" :color="row.startsFolded ? 'primary' : null" data-section-starts-folded @click="toggle(row.key, 'startsFolded')"><v-icon small>{{ row.startsFolded ? 'mdi-arrow-collapse-vertical' : 'mdi-arrow-expand-vertical' }}</v-icon></v-btn>
+        <v-btn v-if="hostable" icon x-small :aria-label="`Add ${row.title} to a custom page`" data-section-add @click="adding = row.key"><v-icon small>mdi-view-grid-plus-outline</v-icon></v-btn>
         <v-btn icon x-small :aria-label="`Show ${row.title}`" :aria-pressed="row.hidden ? 'false' : 'true'" data-section-shown @click="toggle(row.key, 'hidden')"><v-icon small>{{ row.hidden ? 'mdi-eye-off-outline' : 'mdi-eye-outline' }}</v-icon></v-btn>
       </li>
     </ol>
+    <custom-page-dialog :value="Boolean(adding)" :section="adding" @input="(open) => { if (!open) adding = null }" @added="$emit('input', false)" />
     <div class="sections-drawer__foot">
       <v-btn small text :disabled="untouched" data-sections-reset @click="reset">Reset the page</v-btn>
     </div>
@@ -22,20 +24,23 @@
 
 <script>
 import HelpMarker from '../help/HelpMarker.vue'
-import { sectionsOf } from '../../utilities/sections'
+import { SECTION_PAGES, sectionsOf } from '../../utilities/sections'
+import CustomPageDialog from './CustomPageDialog.vue'
 
-const HELP = 'Lists the sections of this page in their order. The eye shows or hides a section, the arrows move it up or down (a row can also be dragged), and the fold mark makes a section open folded every time the page opens. A section folded with the arrow in its title stays folded until the app closes. [[ui:Reset the page]] brings back the designed order, every section shown and none folded at the start.'
+const HELP = 'Lists the sections of this page in their order. The eye shows or hides a section, the arrows move it up or down (a row can also be dragged), and the fold mark makes a section open folded every time the page opens. A section folded with the arrow in its title stays folded until the app closes. [[ui:Reset the page]] brings back the designed order, every section shown and none folded at the start. The grid button adds a section to a custom page, a new one or one made before, with the page\'s current focus if chosen.'
 
 // The Sections drawer beside the help button: the open page's sections in their order, each shown or hidden, starting folded or not, and moved by the arrows or by dragging. Every choice is stored at once, app-wide (store/sections.js).
 export default {
-  components: { HelpMarker },
+  components: { CustomPageDialog, HelpMarker },
   props: {
     value: { type: Boolean, default: false },
     page: { type: String, default: null },
   },
-  data: () => ({ HELP, dragged: null, over: null }),
+  data: () => ({ HELP, dragged: null, over: null, adding: null }),
   computed: {
     choices () { return this.$store.getters['sections/choicesOf'](this.page) },
+    // Whether a custom page can show this page's sections (utilities/sections.js `hostable`).
+    hostable () { return Boolean(SECTION_PAGES[this.page] && SECTION_PAGES[this.page].hostable) },
     order () { return this.$store.getters['sections/orderOf'](this.page) },
     rows () {
       const titles = Object.fromEntries(sectionsOf(this.page).map((one) => [one.key, one.title]))

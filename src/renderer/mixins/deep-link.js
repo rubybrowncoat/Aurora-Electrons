@@ -9,7 +9,10 @@ import { cleanQuery, sameQuery } from '../utilities/deep-links'
 // - `linkLabel`, an optional computed naming the focus, such as a system's name, for the history menus and trail.
 //
 // While the router leaves the page, the route already belongs to the next one; the page then neither applies that route's query nor follows its own focus onto it.
+//
+// A page a custom page hosts (pages/custom.vue, `sectionHost`) is never on its link path: it neither reads nor writes the custom page's route, and takes its focus from the custom page's entry (`sectionHost.pins`, a link query), applied once as it mounts.
 export default {
+  inject: { sectionHost: { default: null } },
   computed: {
     linkStep () {
       return { path: this.$route.fullPath, label: this.linkLabel || null }
@@ -38,15 +41,21 @@ export default {
     this.linkPath = this.$route.path
   },
   beforeMount () {
-    if (Object.keys(this.$route.query).length) {
-      this.applyLink(this.$route.query)
+    const query = this.linkedQuery()
+
+    if (Object.keys(query).length) {
+      this.applyLink(query)
     }
 
     this.followFocus(this.linkQuery, false)
   },
   methods: {
     onLinkPath () {
-      return this.$route.path === this.linkPath
+      return !this.sectionHost && this.$route.path === this.linkPath
+    },
+    // The query the page's focus comes from: its route's, or the custom page entry's for a hosted page.
+    linkedQuery () {
+      return this.sectionHost ? this.sectionHost.pins : this.$route.query
     },
     followFocus (query, step) {
       if (query && this.onLinkPath() && !sameQuery(query, this.$route.query)) {

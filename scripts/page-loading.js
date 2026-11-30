@@ -7,7 +7,8 @@ const pageLoading = () => {
     return true
   }
 
-  const updating = Object.values(page.$asyncComputed || {}).some((state) => state.updating)
+  // A custom page (pages/custom.vue) is loading while any page it hosts is being made or reading.
+  const updating = Object.values(page.$asyncComputed || {}).some((state) => state.updating) || (typeof page.hostsLoading === 'function' && page.hostsLoading())
   const working = [...document.querySelectorAll('.v-main .v-progress-linear')].some((bar) => bar.offsetParent && bar.querySelector('.v-progress-linear__indeterminate--active'))
 
   return updating || working

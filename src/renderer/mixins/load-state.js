@@ -7,9 +7,11 @@ export default (labels) => {
   const keys = Object.keys(labels)
 
   return {
+    // A page a custom page hosts (pages/custom.vue) records its reads under its own route, never the custom page's.
+    inject: { sectionHost: { default: null } },
     data() {
       return {
-        inputsPage: this.$route ? this.$route.path : null,
+        inputsPage: this.sectionHost ? this.sectionHost.route : this.$route ? this.$route.path : null,
         loadErrors: {},
       }
     },

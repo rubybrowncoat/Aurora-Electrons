@@ -42,6 +42,7 @@ const PAGES = Object.freeze([
   { route: '/shipyards', section: 'design', tab: 'Shipyards', title: 'Shipyard Planner', wip: true, icon: 'mdi-hammer-wrench', blurb: 'Refit costs and times between classes, the yards that can take them, and retooling costs.', keywords: 'refit retool shipyard slipways class yard tooling' },
   { route: '/', section: null, tab: 'Empires', title: 'Empires', noRace: true, icon: 'mdi-flag-variant-outline', blurb: 'Games and empires in the open save; select one for the rest of the app.', keywords: 'games races pick select switch' },
   { route: '/settings', section: null, tab: 'Settings', title: 'Settings', noRace: true, icon: 'mdi-wrench', blurb: 'Appearance, number format, computer-run empires and the views the pages remember.', keywords: 'preferences options thousands separator dark theme npr spy reset views filters' },
+  { route: '/custom', section: null, tab: 'Custom', title: 'Custom page', hidden: true, icon: 'mdi-view-dashboard-edit-outline', blurb: 'A custom page: sections chosen from other pages, each showing the same figures as on its own page, with a line above it naming that page.', keywords: 'custom page sections' },
   { route: '/about', section: null, tab: 'About', title: 'About', noRace: true, icon: 'mdi-information-outline', blurb: 'Version, license, links, how to contribute and where the data lives.', keywords: 'version license github discussions forum feedback suggestions credits contribute help data folder settings file' },
 ])
 PAGES.forEach(Object.freeze)
