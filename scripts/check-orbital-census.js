@@ -9,6 +9,9 @@ const { runChild } = require('./lib/check-pool')
 const { loadUtilities } = require('./lib/utilities')
 const { strictRecords } = require('./lib/csv-records')
 const { PLAYED, PLAYED_NEXT, PLAYED_C1, PLAYED_C2 } = require('./lib/fixtures')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 
 // Plant the exported headers themselves, not a second hand-maintained schema. Reject misspelled fixture cells rather than silently dropping them.
 const TABLES = ['FCT_Population', 'FCT_SystemBody', 'FCT_Fleet', 'FCT_Ship', 'FCT_ShipClass', 'FCT_ClassComponent', 'FCT_ShipDesignComponents', 'FCT_DamagedComponent', 'FCT_ShipCargo', 'FCT_MoveOrders', 'FCT_Species']

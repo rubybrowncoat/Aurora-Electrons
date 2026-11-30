@@ -10,6 +10,9 @@ const { loadPage, instantiate } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { runChild } = require('./lib/check-pool')
 const { mutating } = require('./lib/no-mutations')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 
 const root = path.resolve(__dirname, '..')
 const exportsPath = path.join(root, '.github', 'exports')

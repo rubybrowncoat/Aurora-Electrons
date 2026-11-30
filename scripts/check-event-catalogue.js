@@ -20,6 +20,9 @@ const { loadPage, instantiate, replacing } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { FIXTURE, PLAYED } = require('./lib/fixtures')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 
 const root = path.resolve(__dirname, '..')
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`

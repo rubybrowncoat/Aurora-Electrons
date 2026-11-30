@@ -19,6 +19,9 @@ const { loadUtilities } = require('./lib/utilities')
 const { loadPage, instantiate, replacing } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 
 const rows = fs.readFileSync(path.resolve(__dirname, '..', '.github', 'exports', 'DIM_EventType.csv'), 'utf8').trim().split(/\r?\n/).slice(1).map((line) => line.split(','))
 const EXPORT = rows.map(([id, , , , attack]) => ({ id: Number(id), attack: attack === '1' }))

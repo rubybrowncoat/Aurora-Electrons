@@ -18,6 +18,9 @@ const { loadUtilities } = require('./lib/utilities')
 const { loadModule } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
+const { requireExports } = require('./lib/exports')
+
+requireExports()
 const { FIXTURE, fixturePath, fixtureRows } = require('./lib/fixtures')
 
 const repo = path.resolve(__dirname, '..')
