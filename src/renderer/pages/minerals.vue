@@ -394,8 +394,8 @@
             </span>
           </div>
           <section-guide topic="minerals.cmc-systems" />
-          <div v-if="raceRules.AllowCMC === false" class="selection-bar caption warning--text" data-cmc-off>Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates.</div>
-          <div v-else-if="race && raceRules.AllowCMC === null" class="selection-bar caption warning--text" data-cmc-unknown>Whether civilian mining complexes are switched on for the game is not stored in the save, so the figures below show the potential the race's bodies hold and no body is ranked as a candidate.</div>
+          <rule-notice v-if="raceRules.AllowCMC === false" text="Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates." panel data-cmc-off />
+          <rule-notice v-else-if="race && raceRules.AllowCMC === null" unknown text="Whether civilian mining complexes are switched on for the game is not stored in the save, so the figures below show the potential the race's bodies hold and no body is ranked as a candidate." panel data-cmc-unknown />
           <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
@@ -582,6 +582,7 @@ import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
@@ -669,7 +670,7 @@ const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.Populat
 
 export default {
   name: 'MineralsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, SectionGuide, StatTiles, SystemMap, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
   mixins: [
     capabilityGates,
     countFormat,
