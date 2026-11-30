@@ -1,6 +1,6 @@
 <script>
 import { ordered, isDefaultOrder, SECTION_PAGES, sectionOf } from '../../utilities/sections'
-import { sectionRegistry, setGridPage } from './section-registry'
+import { sectionRegistry } from './section-registry'
 
 const BREAKPOINTS = ['xs', 'sm', 'md', 'lg', 'xl']
 const SHARE = { full: 1, '1/2': 1 / 2, '1/3': 1 / 3, '2/3': 2 / 3, '5/12': 5 / 12, '7/12': 7 / 12 }
@@ -42,25 +42,21 @@ export default {
       return ordered(this.page, this.order).filter((key) => sectionRegistry.sections[key] && !this.$store.getters['sections/isHidden'](key)).map((key) => {
         const definition = sectionOf(key)
         const wide = definition.width === 'full' || !definition.from || at < BREAKPOINTS.indexOf(definition.from)
+        const step = Object.keys(definition.wider || {}).filter((name) => BREAKPOINTS.indexOf(name) <= at).sort((a, b) => BREAKPOINTS.indexOf(b) - BREAKPOINTS.indexOf(a))[0]
 
-        return { key, share: wide ? 1 : SHARE[definition.width] }
+        return { key, share: wide ? 1 : SHARE[step ? definition.wider[step] : definition.width] }
       })
     },
     layout () { return this.page && SECTION_PAGES[this.page] ? SECTION_PAGES[this.page].layout : 'flex' },
   },
   watch: {
-    active: { immediate: true, handler (active) { this.mark(active, this.page) } },
-    page (page, previous) {
-      if (previous) setGridPage(previous, false)
-      this.mark(this.active, page)
-    },
+    active: { immediate: true, handler (active) { if (active) this.$nextTick(this.readRootClass) } },
   },
   mounted () {
     this.resizes = new ResizeObserver(() => this.measure())
   },
   beforeDestroy () {
     this.resizes.disconnect()
-    if (this.page) setGridPage(this.page, false)
   },
   updated () {
     this.resizes.disconnect()
@@ -68,10 +64,6 @@ export default {
     this.measure()
   },
   methods: {
-    mark (active, page) {
-      if (page) setGridPage(page, active)
-      if (active) this.$nextTick(this.readRootClass)
-    },
     // The page's root class (`finances-page` and the like), from the container the page draws.
     readRootClass () {
       const match = this.$route.matched[0]
@@ -95,7 +87,7 @@ export default {
     cell (h, entry, flex) {
       return h('div', { key: entry.key, ref: 'cell', refInFor: true, class: ['section-grid__cell', this.rootClass], attrs: { 'data-cell': entry.key }, style: flex ? { flex: entry.share === 1 ? '0 0 100%' : `0 0 calc(${(entry.share * 100).toFixed(4)}% - ${(GAP * (1 - entry.share)).toFixed(2)}px)` } : null }, [h(SectionOutlet, { props: { section: sectionRegistry.sections[entry.key] } })])
     },
-    // Runs of sections narrower than the page go into as many columns as fit, each into the shortest so far, in order; a full-width section stands alone between runs.
+    // Runs of sections narrower than the page go into as many columns as fit, each into the shortest so far, in order; a full-width section stands alone between runs. The document order, and so the tab order, runs down each column and then across, while the section navigation's ticks run by the top of each section: packing by height has no row order to keep, and a column read top to bottom is the order a column layout is read in.
     masonry (h) {
       const blocks = []
       let run = []
@@ -138,7 +130,8 @@ export default {
 }
 </script>
 
-<style lang="scss" scoped>
+<style lang="scss">
+// Not scoped: a scope of the grid's own would land on every panel it draws, which carries the scopes of its page alone.
 // The page's container ends in its bottom padding, which the page's own sections sit inside of; the grid follows the container, so it takes that padding back.
 .section-grid {
   margin-top: -12px;
@@ -165,15 +158,9 @@ export default {
   flex: 1 1 0;
   min-width: 0;
 }
-</style>
 
-<style lang="scss">
-// While the grid draws the page (the grid follows the page in the layout), a column or row of the page left holding no section takes no room, so the grid starts where the page's first section would.
-:has(~ [data-section-grid]) .row > :empty {
-  display: none;
-}
-
-:has(~ [data-section-grid]) .row:not(:has(> :not(:empty))) {
+// While the grid draws the page (the grid follows the page in the layout), a column of the page that held only sections the grid now draws (each leaves a hidden `data-section-placed` marker) takes no room, so the grid starts where the page's first section would; a row left with no column shown has no height. A column that is empty by design keeps its place.
+:has(~ [data-section-grid]) .row > :has(> [data-section-placed]):not(:has(> :not([data-section-placed]))) {
   display: none;
 }
 </style>

@@ -1127,11 +1127,12 @@ export default {
     revealFormations() {
       if (this.formationsPending && this.formationAll.length && this.ready) {
         this.$nextTick(() => {
-          const panel = this.$refs.formationsPanel
+          // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+          const element = this.$refs.formationsPanel ? this.$refs.formationsPanel.element() : null
 
-          if (this.formationsPending && panel && panel.$el) {
+          if (this.formationsPending && element) {
             this.formationsPending = false
-            this.$vuetify.goTo(panel.$el)
+            this.$vuetify.goTo(element)
           }
         })
       }
@@ -1351,10 +1352,10 @@ export default {
 
       if (this.revealSystem(systemId)) {
         this.$nextTick(() => {
-          const panel = this.$refs.systemsPanel
+          const element = this.$refs.systemsPanel ? this.$refs.systemsPanel.element() : null
 
-          if (panel && panel.$el) {
-            panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }
         })
       }

@@ -134,7 +134,6 @@ export default {
     sectionCount () { return sectionsOf(this.sectionPage).length },
     hiddenCount () { return this.sectionPage ? this.$store.getters['sections/hiddenCount'](this.sectionPage) : 0 },
     sectionsStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 6}px`, right: `${right + 32}px` } },
-    config () { return this.$store.getters.config },
     visible () {
       return this.sections.length > 1 && this.scrolls
     },
@@ -149,11 +148,6 @@ export default {
     },
   },
   watch: {
-    // The section choices are read when the app starts and whenever the settings store is replaced.
-    config: {
-      immediate: true,
-      handler () { this.$store.dispatch('sections/load') },
-    },
     '$route.path' () {
       this.panels = []
       this.pin = null

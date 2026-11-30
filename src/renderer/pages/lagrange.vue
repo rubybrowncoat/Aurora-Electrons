@@ -716,10 +716,11 @@ export default {
       this.selectedSystemId = systemId
       this.search = ''
       this.$nextTick(() => {
-        const panel = this.$refs.bodiesPanel
+        // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+        const element = this.$refs.bodiesPanel ? this.$refs.bodiesPanel.element() : null
 
-        if (panel && panel.$el) {
-          panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'start' })
         }
       })
     },

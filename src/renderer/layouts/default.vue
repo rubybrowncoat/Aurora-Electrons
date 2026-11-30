@@ -302,10 +302,12 @@ export default {
     },
   },
   watch: {
+    // The section choices (store/sections.js) are read here, before the page is created, so a page opened first already draws them, and again whenever the settings store is replaced.
     config: {
       immediate: true,
       handler (config) {
         this.spyNPR = config.get('spyNPR', false)
+        this.$store.dispatch('sections/load')
       },
     },
     nativeSource: {

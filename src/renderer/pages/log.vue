@@ -217,6 +217,11 @@ export default {
     }
   },
   computed: {
+    // The fold the checklist opens with (store/sections.js `startHand`).
+    storedDiagnosticHand() {
+      return this.$store.getters['sections/startHand']('log.checklist')
+    },
+
     ...mapGetters(['config', 'database', 'GameID', 'GameTime', 'RaceID', 'StartYear', 'racePrefix', 'campaignId']),
 
     contextKey() {
@@ -630,7 +635,11 @@ export default {
   watch: {
     // A fold by hand lasts for the session (store/sections.js).
     diagnosticHand (hand) {
-      if (hand !== null) this.$store.dispatch('sections/fold', { key: 'log.checklist', folded: hand })
+      if (hand !== null && hand !== this.storedDiagnosticHand) this.$store.dispatch('sections/fold', { key: 'log.checklist', folded: hand })
+    },
+    // A change of the stored fold (the Sections drawer, a reset) reaches the open checklist.
+    storedDiagnosticHand(hand) {
+      this.diagnosticHand = hand
     },
     contextKey: {
       immediate: true,

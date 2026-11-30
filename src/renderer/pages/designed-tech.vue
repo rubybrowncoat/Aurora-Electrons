@@ -761,8 +761,13 @@ export default {
 
       const panel = this.$refs && this.$refs.classPanel
 
-      if (panel && panel.$el) {
-        this.$nextTick(() => panel.$el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      if (panel) {
+        this.$nextTick(() => {
+          // The section as drawn: in place, in the section grid, or nowhere while it is hidden (components/page/PageSection.vue).
+          const element = panel.element()
+
+          if (element) element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })
       }
     },
 

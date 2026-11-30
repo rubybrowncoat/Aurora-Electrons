@@ -1,6 +1,6 @@
 // The sections of every page and the choices made about them: which are hidden, which start folded and in what order they are drawn. A section is a top-level panel of a page, drawn by components/page/PageSection.vue under its key `<page>.<slug>` (or `<page>.<family>.<id>` for one of a list), which it writes on the panel as `data-section`. The registry lists each page's sections in their default order with a title, so the Sections drawer and Settings can list a page that is not open.
 //
-// A section's `width` is the share of the row its designed column takes from the `from` breakpoint up (full width below it), which the section grid keeps when the page is drawn in a chosen order; `view` names the page field and value a section is drawn under; `family` lists the ids of a section drawn once per item; `ownFold` marks a section that folds itself (it keeps its own toggle and takes its starting state from here). A page's `layout` is how the section grid lays its sections out in a chosen order: `flex` in rows, `masonry` in balanced columns.
+// A section's `width` is the share of the row its designed column takes from the `from` breakpoint up (full width below it), which the section grid keeps when the page is drawn in a chosen order; `wider` gives the share from a larger breakpoint up where the designed column changes there; `view` names the page field and value a section is drawn under; `family` lists the ids of a section drawn once per item; `ownFold` marks a section that folds itself (it keeps its own toggle and takes its starting state from here). A page's `layout` is how the section grid lays its sections out in a chosen order: `flex` in rows, `masonry` in balanced columns.
 //
 // The choices are one app-wide settings value, `sectionChoices`: `{ version: 1, pages: { <page>: { order: [key], hidden: [key], startsFolded: [key] } } }`, read and written whole and only through this module, since keys hold dots, which a settings path would take for nesting. A page with nothing chosen has no entry, and `order` is left out while the default order stands.
 
@@ -9,7 +9,7 @@ export const VERSION = 1
 
 const WIDTHS = ['full', '1/2', '1/3', '2/3', '5/12', '7/12']
 
-const section = (key, title, options = {}) => Object.freeze({ key, title, width: 'full', from: null, view: null, family: null, ownFold: false, ...options })
+const section = (key, title, options = {}) => Object.freeze({ key, title, width: 'full', from: null, wider: null, view: null, family: null, ownFold: false, ...options })
 const half = (from) => ({ width: '1/2', from })
 
 const WARNING_GROUPS = [['industry', 'Industry'], ['research', 'Research'], ['colonies', 'Colonies'], ['fleets', 'Fleets'], ['ships', 'Ships'], ['administration', 'Administration'], ['space', 'Contacts and space']]
@@ -131,8 +131,8 @@ export const SECTION_PAGES = Object.freeze({
     section('survey-progress.formations', 'Ground formations'),
   ]),
   routes: page('flex', [
-    section('routes.stops', 'Stops', { width: '5/12', from: 'lg' }),
-    section('routes.map', 'Route map', { width: '7/12', from: 'lg' }),
+    section('routes.stops', 'Stops', { width: '5/12', from: 'lg', wider: { xl: '1/3' } }),
+    section('routes.map', 'Route map', { width: '7/12', from: 'lg', wider: { xl: '2/3' } }),
     section('routes.detail', 'Route detail'),
     section('routes.fuel', 'Fuel on the route'),
     section('routes.distances', 'Distances from the first stop'),

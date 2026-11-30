@@ -1,5 +1,5 @@
 <template>
-  <v-navigation-drawer :value="value" fixed right temporary width="360" class="sections-drawer" data-sections-drawer @input="$emit('input', $event)" @keydown.native.esc="$emit('input', false)">
+  <v-navigation-drawer :value="value" fixed right temporary width="360" class="sections-drawer" role="dialog" aria-label="Sections of the page" data-sections-drawer @input="$emit('input', $event)" @keydown.native.esc="$emit('input', false)">
     <div class="sections-drawer__head">
       <span class="sections-drawer__title">Sections<help-marker subject="Sections" :prose="HELP" /></span>
       <v-btn icon small aria-label="Close the sections" data-sections-close @click="$emit('input', false)"><v-icon small>mdi-close</v-icon></v-btn>
@@ -44,7 +44,23 @@ export default {
     },
     untouched () { return !this.choices.order && !this.choices.hidden.length && !this.choices.startsFolded.length },
   },
+  watch: {
+    // Focus goes into the drawer as it opens, and back to the Sections button as it closes.
+    value (open) {
+      this.$nextTick(() => {
+        const target = open ? this.$el.querySelector('[data-sections-close]') : document.querySelector('[data-sections-button]')
+
+        if (target) target.focus()
+      })
+    },
+  },
   methods: {
+    // Focus on the first of the controls given that can take it: a control just pressed may have become disabled (an arrow at the end of the list, the reset once done).
+    focusFirst (selectors) {
+      const target = selectors.map((selector) => this.$el.querySelector(selector)).find((button) => button && !button.disabled)
+
+      if (target) target.focus()
+    },
     choose (change) {
       this.$store.dispatch('sections/choose', { page: this.page, choices: { order: this.choices.order, hidden: this.choices.hidden, startsFolded: this.choices.startsFolded, ...change } })
     },
@@ -60,9 +76,9 @@ export default {
       order.splice(index + step, 0, key)
       this.choose({ order })
       this.$nextTick(() => {
-        const button = this.$el.querySelector(`[data-section-row="${key}"] [data-section-${step < 0 ? 'up' : 'down'}]`)
+        const row = `[data-section-row="${key}"]`
 
-        if (button && !button.disabled) button.focus()
+        this.focusFirst([`${row} [data-section-${step < 0 ? 'up' : 'down'}]`, `${row} [data-section-${step < 0 ? 'down' : 'up'}]`, `${row} [data-section-shown]`])
       })
     },
     drag (key, event) {
@@ -85,6 +101,7 @@ export default {
     },
     reset () {
       this.$store.dispatch('sections/reset', this.page)
+      this.$nextTick(() => this.focusFirst(['[data-sections-reset]', '[data-section-row] [data-section-shown]', '[data-sections-close]']))
     },
   },
 }

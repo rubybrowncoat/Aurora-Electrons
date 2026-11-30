@@ -113,7 +113,7 @@ const merged = (parts, key) => Object.assign({}, ...parts.map((part) => part[key
 const DIRECT = { subject: (_label, call) => call(), harness: (call) => call() }
 
 // The getters of the sections module (store/sections.js) with nothing chosen, for a check whose store leaves them out: every section shown, none folded, a section's own fold left to its rule.
-const SECTION_GETTERS = { 'sections/isHidden': () => false, 'sections/isFolded': () => false, 'sections/startHand': () => null, 'sections/hiddenCount': () => 0 }
+const SECTION_GETTERS = { 'sections/isHidden': () => false, 'sections/isFolded': () => false, 'sections/startHand': () => null, 'sections/hiddenCount': () => 0, 'sections/choicesOf': () => ({ order: null, hidden: [], startsFolded: [] }) }
 
 const instantiate = (options, { $store, database = null, GameID = null, RaceID = null, data = {}, nested = false, boundary = DIRECT, emit = () => {} }) => {
   const parts = flatten(options)

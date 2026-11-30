@@ -1,15 +1,14 @@
 <template>
-  <button type="button" class="section-fold" data-section-fold :aria-expanded="folded ? 'false' : 'true'" :aria-controls="controls" :aria-label="folded ? 'Unfold the section' : 'Fold the section'" @click.stop="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></button>
+  <button type="button" class="section-fold" data-section-fold :aria-expanded="folded ? 'false' : 'true'" :aria-label="folded ? 'Unfold the section' : 'Fold the section'" @click.stop="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></button>
 </template>
 
 <script>
-// The fold toggle at the start of a section's title (components/page/PageSection.vue). A fold or unfold made here lasts for this session; it is kept past a restart only as the section's "starts folded" choice in the Sections drawer.
+// The fold toggle at the start of a section's title (components/page/PageSection.vue). It names no `aria-controls`: what it hides is every part of the section but the head it sits in, which has no single element to point at. A fold or unfold made here lasts for this session; it is kept past a restart only as the section's "starts folded" choice in the Sections drawer.
 export default {
   name: 'SectionFold',
   props: {
     section: { type: String, required: true },
     folded: { type: Boolean, default: false },
-    controls: { type: String, default: null },
   },
   methods: {
     toggle () {

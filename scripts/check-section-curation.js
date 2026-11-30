@@ -7,7 +7,9 @@
   - registry (the templates, read with vue/compiler-sfc): every top-level panel of a page or of a component a page mounts is a `page-section` with a key the page's registry entry holds, in the registry's order, and every registry key is drawn by some template.
   - drawn (every smoke route in a browser over a copy of the fixture save, scripts/lib/page-server.js): the section navigation's ticks are keyed by `data-section`, every key belongs to the page and comes in the registry's order.
   - hide, fold, reload, hand-fold-restart, reorder, race-switch, reset (Finances, driven through the drawer and the fold toggle as a player does, a reload standing for a restart): a hidden section leaves the page and its tick, and comes back in its place; a fold keeps the head and its tick and hides the body; a section stored as starting folded opens folded after a reload, one folded by hand opens unfolded; a moved section keeps its place after a reload and a race switch; reset brings back the designed order with nothing hidden or folded.
-  - checklist-override (Game Log, over a copy of the save with one watched event planted in the last day): the Short-interval checklist, open by its own rule while the default window holds an event, opens folded once it is stored as starting folded.
+  - checklist-override, checklist-live (Game Log, over a copy of the save with one watched event planted in the last day): the Short-interval checklist, open by its own rule while the default window holds an event, folds as soon as it is stored as starting folded, and opens folded after a reload.
+  - grid-placement (Game Log drawn in a chosen order): a section drawn by the grid carries the classes, attributes and style scopes it carries in place, those of the panel component it is the root of included, and a section's head keeps the style scope of the component that writes it.
+  - mount-once, direct-open (Finances reopened with a chosen order, About opened first in a fresh window with one): each section is made once, in the grid, never first in place.
   Each planted fault must fail a check named for it by a wrong value; the benign rewrite must fail none. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -27,6 +29,7 @@ const FILES = {
   pageSection: 'src/renderer/components/page/PageSection.vue',
   grid: 'src/renderer/components/page/SectionGrid.vue',
   drawer: 'src/renderer/components/page/SectionsDrawer.vue',
+  layout: 'src/renderer/layouts/default.vue',
   nav: 'src/renderer/components/page/SectionNav.vue',
   log: 'src/renderer/pages/log.vue',
   finances: 'src/renderer/pages/finances.vue',
@@ -285,6 +288,31 @@ const SECTION = (key) => {
 
 const RECORD = () => JSON.parse(JSON.stringify(window.$app.$store.getters.config.get('sectionChoices') || null))
 
+// Run in every page of the context before the app: counts, per key, the elements ever drawn as that section in place, outside the section grid; a page opened with a chosen order draws none of its sections there.
+const COUNT_SECTIONS = () => {
+  const seen = new WeakSet()
+
+  window.__sectionElements = {}
+  new MutationObserver((records) => records.forEach((record) => record.addedNodes.forEach((node) => {
+    if (node.nodeType !== 1) return
+
+    ;[node, ...node.querySelectorAll('[data-section]')].filter((element) => element.dataset.section && !seen.has(element) && !element.closest('[data-section-grid]')).forEach((element) => {
+      seen.add(element)
+      window.__sectionElements[element.dataset.section] = (window.__sectionElements[element.dataset.section] || 0) + 1
+    })
+  }))).observe(document, { childList: true, subtree: true })
+}
+
+// In the page: what a drawn section carries: its classes, its style scopes, those of its head and those of the part after its head.
+const PLACEMENT = (key) => {
+  const panel = document.querySelector(`.v-main [data-section="${key}"]`)
+  const scopes = (element) => (element ? element.getAttributeNames().filter((name) => name.startsWith('data-v-')).sort() : null)
+  const head = [...panel.children].find((child) => child.classList.contains('panel-head'))
+  const body = [...panel.children].find((child) => child !== head && !child.matches('.section-guide, [data-section-guide]'))
+
+  return { classes: [...panel.classList].sort(), attributes: panel.getAttributeNames().filter((name) => !name.startsWith('data-v-') && name !== 'class' && name !== 'style').sort(), scopes: scopes(panel), head: scopes(head), body: scopes(body), grid: Boolean(panel.closest('[data-section-grid]')) }
+}
+
 const quiet = (page) => page.waitForTimeout(400)
 
 // Clicks a control of the drawer and says whether it could: a disabled control is not clicked (the oracles then read what it left undone), so a fault that disables one never ends the run on a click's timeout.
@@ -321,6 +349,8 @@ const observe = async (texts, parts) => {
   const context = await ENV.chrome.newContext({ viewport: { width: 1920, height: 1080 } })
   const seen = { errors: [] }
 
+  await context.addInitScript(COUNT_SECTIONS)
+
   try {
     const open = async (route) => {
       const { page } = await openRoute(context, ENV.server.url, { ...IDS, route })
@@ -353,7 +383,7 @@ const observe = async (texts, parts) => {
       seen.initial = await pick()
       await drawerClick(page, 'finances.treasury', 'data-section-shown')
       seen.hidden = await pick()
-      seen.badge = await page.evaluate(() => document.querySelector('[data-sections-button]').getAttribute('aria-label'))
+      seen.badge = await page.evaluate(() => ({ count: window.$app.$store.getters['sections/hiddenCount']('finances'), badge: document.querySelector('[data-sections-button] .v-badge__badge').textContent.trim() }))
       await drawerClick(page, 'finances.treasury', 'data-section-shown')
       seen.shown = await pick()
       await closeDrawer(page)
@@ -368,6 +398,7 @@ const observe = async (texts, parts) => {
 
       page = await open('/finances')
       seen.reloaded = await pick()
+      seen.reloadedMounts = await page.evaluate(() => window.__sectionElements['finances.payouts'] || 0)
       await page.evaluate((race) => window.$app.$store.commit('setRace', race), OTHER_RACE)
       await page.waitForTimeout(3000)
       seen.otherRace = await pick()
@@ -398,11 +429,34 @@ const observe = async (texts, parts) => {
 
       await ready()
       seen.checklistBefore = await checklist()
+      seen.inPlace = await page.evaluate(PLACEMENT, 'log.pinned')
       await drawerClick(page, 'log.checklist', 'data-section-starts-folded')
+      seen.checklistLive = await checklist()
       await page.close()
       page = await open('/log')
       await ready()
       seen.checklistAfter = await checklist()
+      await page.evaluate(() => {
+        const { getters, dispatch } = window.$app.$store
+
+        return dispatch('sections/choose', { page: 'log', choices: { ...getters['sections/choicesOf']('log'), order: ['log.events', 'log.timeline', 'log.checklist', 'log.archive', 'log.pinned'] } })
+      })
+      await page.waitForSelector('[data-section-grid] [data-section="log.pinned"]')
+      await quiet(page)
+      seen.inGrid = await page.evaluate(PLACEMENT, 'log.pinned')
+      await page.close()
+    }
+
+    if (parts.includes('about')) {
+      // A chosen order for About is stored, then the window opens on About first, as the app does when it starts there.
+      const page = await open('/about')
+
+      await page.evaluate(() => window.$app.$store.dispatch('sections/choose', { page: 'about', choices: { order: ['about.contribute', 'about.credits', 'about.built-with', 'about.data', 'about.links', 'about.app'], hidden: [], startsFolded: [] } }))
+      // The window is on About already, so a reload starts the app there.
+      await page.reload()
+      await page.waitForSelector('[data-section-grid] [data-section="about.app"]', { timeout: 120000 })
+      await page.waitForTimeout(3000)
+      seen.aboutMounts = await page.evaluate(() => window.__sectionElements['about.app'] || 0)
       await page.close()
     }
   } finally {
@@ -442,7 +496,7 @@ const PAGE = [
       assert.deepEqual(seen.initial.ticks, DEFAULT_FINANCES, 'the ticks at first')
       assert.deepEqual([seen.hidden.treasury.drawn, seen.hidden.ticks], [false, DEFAULT_FINANCES.filter((key) => key !== 'finances.treasury')], 'hidden')
       assert.deepEqual([seen.shown.treasury.drawn, seen.shown.ticks], [true, DEFAULT_FINANCES], 'shown again')
-      assert.equal(seen.badge, 'Sections, 1 hidden', 'the button while one section is hidden')
+      assert.deepEqual(seen.badge, { count: 1, badge: '1' }, 'the hidden count and the button\'s badge while one section is hidden')
     },
   },
   {
@@ -493,6 +547,41 @@ const PAGE = [
     },
   },
   {
+    id: 'mount-once',
+    part: 'finances',
+    name: 'mount-once: a page opened with a chosen order makes its sections in the grid only, never first in place',
+    run: async (_modules, seen) => {
+      assert.equal(seen.reloadedMounts, 0, 'elements made in place for finances.payouts')
+    },
+  },
+  {
+    id: 'direct-open',
+    part: 'about',
+    name: 'direct-open: a page the window opens first draws the stored order from its first render',
+    run: async (_modules, seen) => {
+      assert.equal(seen.aboutMounts, 0, 'elements made in place for about.app')
+    },
+  },
+  {
+    id: 'grid-placement',
+    part: 'log',
+    name: 'grid-placement: the grid draws a section with the classes, attributes and style scopes it has in place, and a head keeps its scope',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.inPlace.grid, seen.inGrid.grid], [false, true], 'drawn in place, then by the grid')
+      assert.deepEqual({ classes: seen.inGrid.classes, attributes: seen.inGrid.attributes, scopes: seen.inGrid.scopes }, { classes: seen.inPlace.classes, attributes: seen.inPlace.attributes, scopes: seen.inPlace.scopes }, 'the panel in the grid against in place')
+      assert.ok(seen.inPlace.classes.includes('mb-3') && seen.inPlace.scopes.length >= 2, `the page gives the panel component a class and its scope (${seen.inPlace.classes.join(' ')}; ${seen.inPlace.scopes.join(' ')})`)
+      assert.deepEqual([seen.inPlace.head, seen.inGrid.head], [seen.inPlace.body, seen.inGrid.body], 'the head\'s scopes against the body\'s')
+    },
+  },
+  {
+    id: 'checklist-live',
+    part: 'log',
+    name: 'checklist-live: a "starts folded" stored while the Game Log is open folds the checklist at once',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.checklistBefore, seen.checklistLive], ['true', 'false'], 'open by its rule, then folded by the choice')
+    },
+  },
+  {
     id: 'checklist-override',
     part: 'log',
     name: 'checklist-override: a stored "starts folded" folds the checklist that its own rule opens',
@@ -509,7 +598,11 @@ const MUTANTS = [
   { name: 'a fold by hand is stored', target: 'store', from: "  fold ({ commit }, { key, folded }) {\n    commit('setFold', { key, folded })", to: "  fold ({ commit, state, rootGetters }, { key, folded }) {\n    commit('setFold', { key, folded })\n    const choices = choicesIn(state.record, key.split('.')[0])\n    commit('setRecord', saveChoices(rootGetters.config, key.split('.')[0], { ...choices, startsFolded: folded ? [...choices.startsFolded, key] : choices.startsFolded.filter((one) => one !== key) }))", fails: ['fold-state', 'hand-fold-restart'] },
   { name: 'a reset keeps the folds by hand', target: 'store', from: "    Object.keys(state.session).filter((key) => key.split('.')[0] === page).forEach((key) => commit('clearFold', key))\n", to: '', fails: ['reset-record'] },
   { name: 'a page key that is not in the registry', target: 'finances', from: 'section="finances.payouts"', to: 'section="finances.payout"', fails: ['registry'] },
-  { name: 'a hidden section is drawn', target: 'pageSection', from: 'if (this.hidden || this.inGrid) return h()', to: 'if (this.inGrid) return h()', fails: ['hide'] },
+  { name: 'a hidden section is drawn', target: 'pageSection', from: '    if (this.hidden) return h()\n', to: '', fails: ['hide'] },
+  { name: 'the grid drops the classes of the panel component', target: 'pageSection', from: 'const placeholders = elsewhere ? placeholdersOf(this) : []', to: 'const placeholders = elsewhere ? [this.$vnode] : []', fails: ['grid-placement'] },
+  { name: 'a section first mounts in place', target: 'pageSection', from: "if (this.inGrid) return h('span',", to: "if (this.inGrid && this._isMounted) return h('span',", fails: ['mount-once'] },
+  { name: 'the choices load after the page is made', target: 'layout', from: "        this.$store.dispatch('sections/load')", to: "        this.$router.onReady(() => setTimeout(() => this.$store.dispatch('sections/load'), 1500))", fails: ['direct-open'] },
+  { name: 'the checklist keeps the fold it opened with', target: 'log', from: '    storedDiagnosticHand(hand) {\n      this.diagnosticHand = hand\n    },\n', to: '', fails: ['checklist-live'] },
   { name: 'a folded section keeps its body', target: 'pageSection', from: "if (this.folded) attrs['data-folded'] = ''", to: 'void this.folded', fails: ['fold'] },
   { name: 'a choice is not stored', target: 'store', from: "commit('setRecord', saveChoices(rootGetters.config, page, choices))", to: "commit('setRecord', withChoices(state.record, page, choices))", fromImport: true, fails: ['reload'] },
   { name: 'the grid never draws a chosen order', target: 'grid', from: 'active () { return Boolean(this.page) && Boolean(SECTION_PAGES[this.page]) && !isDefaultOrder(this.page, this.order) },', to: 'active () { return false },', fails: ['reload'] },

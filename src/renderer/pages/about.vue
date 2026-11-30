@@ -300,6 +300,9 @@ export default {
       return registryStore().path || ''
     },
     // The folder the history files live in: the registry file locates it, else it sits beside the settings.
+    // The fold each of Credits and Contribute opens with (store/sections.js `startHand`).
+    creditsHand () { return this.$store.getters['sections/startHand']('about.credits') },
+    contributeHand () { return this.$store.getters['sections/startHand']('about.contribute') },
     historyPath() {
       if (this.historyFile) {
         return folderOf(this.historyFile)
@@ -309,8 +312,11 @@ export default {
     },
   },
   watch: {
-    creditsOpen (open) { this.$store.dispatch('sections/fold', { key: 'about.credits', folded: !open }) },
-    contributeOpen (open) { this.$store.dispatch('sections/fold', { key: 'about.contribute', folded: !open }) },
+    // A fold by hand is stored for the session; a change of the stored fold (the Sections drawer, a reset) reaches the open panel.
+    creditsOpen (open) { if (open !== (this.creditsHand === false)) this.$store.dispatch('sections/fold', { key: 'about.credits', folded: !open }) },
+    contributeOpen (open) { if (open !== (this.contributeHand === false)) this.$store.dispatch('sections/fold', { key: 'about.contribute', folded: !open }) },
+    creditsHand (hand) { this.creditsOpen = hand === false },
+    contributeHand (hand) { this.contributeOpen = hand === false },
   },
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),
