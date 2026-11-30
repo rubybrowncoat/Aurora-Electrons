@@ -56,6 +56,10 @@ const PROBES = {
     '',
     "console.log(`1 of 1 checks passed (planted 0, flag false, env #{process.env.CHECK_NO_MUTATIONS || 'unset'})`)"
   ),
+  'check-probe-pass.js': source("console.log('1 of 1 checks passed (probe ran)')"),
+  'check-probe-none.js': source("console.log('0 of 0 checks passed')"),
+  'check-probe-failing.js': source("console.log('0 of 1 checks passed')", 'process.exitCode = 1'),
+  'check-probe-skipping.js': source("console.log('SKIP something')", "console.log('2 of 2 checks passed')"),
 }
 
 // A folder of its own under .check-runs (where `acorn`, which `patched` needs, resolves from the repository) holding the files of the guard and the probe scripts, with each fault of `faults` ([file, find, replace]) planted in its file.
@@ -177,7 +181,7 @@ const allChecks = (directory) => [
     const result = await checkAll(directory, ['--quick', '--only=probe-ignoring'])
 
     assert.equal(result.code, 1, outputOf(result))
-    // check-all.js:104,108 extracts and forwards the child summary; the parenthesised field is injected by the probe above.
+    // The summary extraction and the forwarding of the child's output in main() of check-all.js; the parenthesised field is injected by the probe above.
     assert.match(outputOf(result), /0 of 1 checks passed \(guard-refused true\)/)
   }],
   ['the same script passes check-all without --quick, with the variable unset', async () => {
@@ -203,6 +207,31 @@ const allChecks = (directory) => [
 
     assert.equal(result.code, 0, outputOf(result))
     assert.match(outputOf(result), /planted 0, flag false, env 1/)
+  }],
+  ['unknown --only name fails', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-pass,nosuch'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /nosuch/)
+    assert.equal(outputOf(result).includes('probe ran'), false, outputOf(result))
+  }],
+  ['script that ran no check is SKIP and fails', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-none'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^SKIP\s.*check-probe-none\.js/m)
+  }],
+  ['failing script fails the run', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-failing'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^FAIL\s.*check-probe-failing\.js/m)
+  }],
+  ['case-level skips are counted, run passes', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-skipping'])
+
+    assert.equal(result.code, 0, outputOf(result))
+    assert.match(outputOf(result), /^ok\s.*check-probe-skipping\.js.*\(1 skipped\)$/m)
   }],
 ].filter(([, , planting]) => FULL || !planting)
 

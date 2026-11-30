@@ -1441,7 +1441,7 @@ const observe = async (sources, needs, checks = null, contexts = {}) => {
   return seen
 }
 
-// Summary totals are consumed by scripts/run-check.js:279 and scripts/affected-checks.js:99–101; the fixture's HARNESS JSON and PASS/FAIL record keys are consumed here.
+// The fixture's HARNESS JSON and PASS/FAIL record keys are consumed here.
 const printed = (stdout) => stdout.split('\n').map((line) => /^(?:PASS|FAIL) {2}(?:variant )?(\S+)/.exec(line)).filter(Boolean).map((match) => match[1])
 const totalsOf = (stdout) => (/(\d+ of \d+) checks passed/.exec(stdout) || [])[1] || null
 const harnessOf = (stdout) => JSON.parse((/^HARNESS (.*)$/m.exec(stdout) || [null, '[]'])[1])
