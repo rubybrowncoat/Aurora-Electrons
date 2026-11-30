@@ -244,6 +244,29 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     ],
     terms: ['fuel-litres', 'maintenance-supply', 'jump-point', 'estimated-output'],
   },
+  {
+    id: 'logistics.base-checklist',
+    title: 'Frontier base checklist',
+    subtitle: 'Check what a prospective base gives a planned roster of ships and what it lacks.',
+    cards: [
+      {
+        title: 'Base, roster and thresholds',
+        body: 'Pick the [[ui:System]] and the [[ui:Body]] of the base, add each [[ui:Ship class]] of the roster with its number of [[ui:Ships]], and set the coverage, the years of supplies and the fuel asked for. Mark the services the base is meant to gain in [[ui:Planned services]], then keep the checklist with [[ui:Keep checklist]]; [[ui:Kept checklist]] opens one again.',
+        detail: 'The roster sits at the body\'s coordinates. A ship class that is renamed or rebuilt under the same ID is not taken for the one kept: its line counts as not known until the class is picked again. The checklist is the player\'s own and gives no order to the game.',
+      },
+      {
+        title: 'Items, each on its own',
+        body: 'Read each item apart: the maintenance capacity against the ships already there and the whole roster, the repair yards against the largest ship of the roster, the supplies and the fuel above the reserves kept against the thresholds, shore leave, and the known protection.',
+        detail: 'Capacity covers the tonnage of every ship at the location together, at the race\'s economic modifier, while a repair yard must take the largest ship by itself. Supplies count the firm output of the location\'s colonies with incoming minerals once that panel has read them, and the output of stocked minerals until then. Shore leave needs a colony of the race of at least 0.05 million people, or a fleet of the race with an undamaged recreational module, within one unit in the same system; only classes with a planned deployment need it, and ships under a Training command never take it. With overhauls switched off, no ship draws upkeep, so capacity and supplies are not needed for it.',
+      },
+      {
+        title: 'Present, prospective and not known',
+        body: 'A service counts only when the save shows it at the base now. A service queued in a colony\'s construction or marked as planned is prospective and never fills a shortfall; the roster\'s own protection value is shown beside the danger as prospective too.',
+        detail: 'A danger rating of 0 says only that the race knows of no danger there. A protection the save cannot settle, a deposit the race has not surveyed and a class that is not known stay not known, never 0. The four shortfalls at the top, maintenance, shore leave, protection and supply, are kept apart: one never makes up for another.',
+      },
+    ],
+    terms: ['maintenance-supply', 'fuel-litres', 'estimated-output'],
+  },
 ])
 
 export const LOGISTICS_ANCHORS = freezeContent({

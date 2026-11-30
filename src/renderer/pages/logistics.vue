@@ -298,6 +298,8 @@
 
           <msp-supply :key="`${GameID}-${RaceID}`" :rows="mspSupplyTable" :state="mspSupplyState" :problems="mspSupply ? mspSupply.problems : []" :years="mspHorizon" :horizons="mspHorizonOptions" @years="mspHorizon = $event" @retry="retryMspSupply" />
 
+          <base-checklist :key="`checklist-${GameID}-${RaceID}`" class="mt-3" :colonies="colonies" :locations="locations" :ships="maintenanceShips" :no-overhauls="noOverhauls" :supplied="mspSupplyTable" :years="mspHorizon" />
+
           <v-card v-if="supplyFleets.length" class="panel" data-summary="Review the fleets with supply ships and the supplies they have above their class minimums." elevation="1">
             <div class="panel-head">
               <span>Supply ships</span>
@@ -339,6 +341,7 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
+import BaseChecklist from '../components/logistics/BaseChecklist.vue'
 import MaintenancePool from '../components/logistics/MaintenancePool.vue'
 import EmpireSummary from '../components/logistics/EmpireSummary.vue'
 import MspSupply from '../components/logistics/MspSupply.vue'
