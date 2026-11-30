@@ -10,6 +10,9 @@
   - checklist-override, checklist-live (Game Log, over a copy of the save with one watched event planted in the last day): the Short-interval checklist, open by its own rule while the default window holds an event, folds as soon as it is stored as starting folded, and opens folded after a reload.
   - grid-placement (Game Log drawn in a chosen order): a section drawn by the grid carries the classes, attributes and style scopes it carries in place, those of the panel component it is the root of included, and a section's head keeps the style scope of the component that writes it.
   - mount-once, direct-open (Finances reopened with a chosen order, About opened first in a fresh window with one): each section is made once, in the grid, never first in place.
+  - column, tooltips (Finances and a custom page): the Sections button and a page's own button (the custom page's edit button) sit below the help button in its column, each names itself and opens a tooltip on hover and on focus, and the page's button reaches the page.
+  - head-dblclick, head-no-select, head-control, own-fold-dblclick (Finances, About): a double-click on a section's title folds it and a second one unfolds it, selects no text, does nothing on a chip or a button of the head, and works a section's own toggle where it folds itself.
+  - drag-live (Finances' drawer, a drag made with the mouse): while a row is dragged the rows stand in the order shown by the gap, the row dragged onto the fourth place stands fourth, and the drop stores the order shown at the drop.
   Each planted fault must fail a check named for it by a wrong value; the benign rewrite must fail none. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -315,6 +318,93 @@ const PLACEMENT = (key) => {
 
 const quiet = (page) => page.waitForTimeout(400)
 
+// In the page: a box of an element, null when there is none.
+const BOX = (selector) => {
+  const element = document.querySelector(selector)
+
+  if (!element) return null
+
+  const { top, bottom, left, right } = element.getBoundingClientRect()
+
+  return { top, bottom, left, right }
+}
+
+// In the page: the middle of the first letters of a section's title, off every control of its head, once the section is scrolled into view.
+const TITLE_POINT = (key) => {
+  const panel = document.querySelector(`.v-main [data-section="${key}"]`)
+  const head = [...panel.children].find((child) => child.classList.contains('panel-head'))
+  const walker = document.createTreeWalker(head, NodeFilter.SHOW_TEXT)
+
+  head.scrollIntoView({ block: 'center', behavior: 'instant' })
+
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent.trim().length >= 4 && !node.parentElement.closest('a, button, [tabindex], .v-btn, .v-chip')) {
+      const start = node.textContent.search(/\S/)
+      const range = document.createRange()
+
+      range.setStart(node, start)
+      range.setEnd(node, start + 4)
+
+      const { left, top, width, height } = range.getBoundingClientRect()
+
+      return { x: left + width / 2, y: top + height / 2 }
+    }
+  }
+
+  return null
+}
+
+// In the page: the middle of an element, once it is scrolled into view.
+const MIDDLE = (selector) => {
+  const element = document.querySelector(selector)
+
+  element.scrollIntoView({ block: 'center', behavior: 'instant' })
+
+  const { left, top, width, height } = element.getBoundingClientRect()
+
+  return { x: left + width / 2, y: top + height / 2 }
+}
+
+// In the page: the drawer's rows in the order of the list, and in the order they are seen from the top, with the middle of each name; `apart` says whether each row seen stands a whole row below the one above it, so none covers another and the gap shows.
+const DRAWER_ROWS = () => {
+  const rows = [...document.querySelectorAll('[data-sections-drawer] [data-section-row]')].map((row) => {
+    const box = row.getBoundingClientRect()
+    const name = row.querySelector('.sections-drawer__name').getBoundingClientRect()
+
+    return { key: row.dataset.sectionRow, middle: box.top + box.height / 2, height: box.height, x: name.left + name.width / 2 }
+  })
+  const seen = rows.slice().sort((a, b) => a.middle - b.middle)
+
+  return { listed: rows.map((row) => row.key), seen: seen.map((row) => row.key), apart: seen.every((row, index) => !index || row.middle - seen[index - 1].middle >= row.height - 1), rows }
+}
+
+// Whether hovering or focusing the control opens a tooltip it is described by, and whether it names itself; the tooltip is closed again before it returns.
+const tooltipOf = async (page, selector, how) => {
+  const target = page.locator(selector).first()
+  const described = (one) => {
+    const element = document.querySelector(one)
+    const ids = ((element && element.getAttribute('aria-describedby')) || '').split(/\s+/).filter(Boolean)
+
+    return ids.some((id) => {
+      const tip = document.getElementById(id)
+
+      return Boolean(tip) && tip.getAttribute('role') === 'tooltip' && tip.getClientRects().length > 0
+    })
+  }
+
+  if (how === 'hover') await target.hover()
+  else await target.focus()
+
+  const shown = await page.waitForFunction(described, selector, { timeout: 5000 }).then(() => true, () => false)
+  const named = Boolean((await target.getAttribute('aria-label')) || '')
+
+  await page.mouse.move(700, 20)
+  await target.evaluate((element) => element.blur())
+  await page.waitForFunction((one) => !document.querySelector('.ae-help-tooltip.menuable__content__active') && document.querySelector(one), selector, { timeout: 5000 }).catch(() => {})
+
+  return { shown, named }
+}
+
 // Clicks a control of the drawer and says whether it could: a disabled control is not clicked (the oracles then read what it left undone), so a fault that disables one never ends the run on a click's timeout.
 const drawerClick = async (page, key, control) => {
   if (!(await page.locator('[data-sections-drawer].v-navigation-drawer--open').count())) {
@@ -462,6 +552,84 @@ const observe = async (texts, parts) => {
       seen.aboutMounts = await page.evaluate(() => window.__sectionElements['about.app'] || 0)
       await page.close()
     }
+
+    if (parts.includes('ui')) {
+      let page = await open('/finances')
+      const folded = (key) => page.evaluate((one) => document.querySelector(`.v-main [data-section="${one}"]`).hasAttribute('data-folded'), key)
+
+      await page.evaluate(() => window.$app.$store.dispatch('sections/reset', 'finances'))
+      await quiet(page)
+      seen.column = { help: await page.evaluate(BOX, '.section-nav__help .ae-help-popover__trigger'), sections: await page.evaluate(BOX, '[data-sections-button]') }
+      seen.tips = { sectionsHover: await tooltipOf(page, '[data-sections-button]', 'hover'), sectionsFocus: await tooltipOf(page, '[data-sections-button]', 'focus') }
+
+      // A double-click on the title, then another; then on a chip and on a button of a head.
+      const title = await page.evaluate(TITLE_POINT, 'finances.sources')
+
+      await page.evaluate(() => window.getSelection().removeAllRanges())
+      await page.mouse.dblclick(title.x, title.y)
+      await quiet(page)
+      seen.dbl = { first: await folded('finances.sources'), selection: await page.evaluate(() => window.getSelection().toString()) }
+      await page.mouse.dblclick(title.x, title.y)
+      await quiet(page)
+      seen.dbl.second = await folded('finances.sources')
+
+      const chip = await page.evaluate(MIDDLE, '.v-main [data-section="finances.reconciliation"] > .panel-head .v-chip')
+
+      await page.mouse.dblclick(chip.x, chip.y)
+      await quiet(page)
+      seen.dbl.chip = await folded('finances.reconciliation')
+
+      const button = await page.evaluate(MIDDLE, '.v-main [data-section="finances.cycles"] > .panel-head .v-btn-toggle .v-btn')
+
+      await page.mouse.dblclick(button.x, button.y)
+      await quiet(page)
+      seen.dbl.button = await folded('finances.cycles')
+
+      // A drag of the first row with the mouse onto the place of the fourth, read while held, then dropped.
+      await page.click('[data-sections-button]')
+      await page.waitForSelector('[data-sections-drawer].v-navigation-drawer--open')
+      await quiet(page)
+
+      const start = await page.evaluate(DRAWER_ROWS)
+      const [grabbed, , , fourth] = start.rows
+      const settledRows = () => page.waitForFunction(() => [...document.querySelectorAll('[data-sections-drawer] [data-section-row]')].every((row) => !row.getAnimations().length), null, { timeout: 5000 })
+
+      await page.mouse.move(grabbed.x, grabbed.middle)
+      await page.mouse.down()
+      await page.mouse.move(grabbed.x, fourth.middle, { steps: 12 })
+      await settledRows()
+      seen.drag = { before: start.listed, during: await page.evaluate(DRAWER_ROWS) }
+      await page.mouse.up()
+      await quiet(page)
+      seen.drag.after = await page.evaluate(DRAWER_ROWS)
+      seen.drag.stored = await page.evaluate(() => window.$app.$store.getters['sections/orderOf']('finances'))
+      await page.close()
+
+      // About's credits fold themselves: a double-click on their title works their own toggle.
+      page = await open('/about')
+
+      const expanded = () => page.evaluate(() => document.querySelector('[data-about-toggle="credits"]').getAttribute('aria-expanded'))
+      const credits = await page.evaluate(TITLE_POINT, 'about.credits')
+
+      seen.own = { before: await expanded() }
+      await page.mouse.dblclick(credits.x, credits.y)
+      await quiet(page)
+      seen.own.after = await expanded()
+
+      // A custom page puts its edit button in the column.
+      await page.evaluate(() => window.$app.$store.dispatch('sections/putCustomPage', { id: 'page-curation', name: 'Curation', category: 'economy', layout: 'flex', entries: [] }))
+      await page.evaluate(() => window.$app.$router.push('/custom?page=page-curation', () => {}, () => {}))
+      await page.waitForSelector('[data-custom-edit]')
+      await quiet(page)
+      seen.column.customHelp = await page.evaluate(BOX, '.section-nav__help .ae-help-popover__trigger')
+      seen.column.edit = await page.evaluate(BOX, '[data-custom-edit]')
+      seen.tips.editHover = await tooltipOf(page, '[data-custom-edit]', 'hover')
+      seen.tips.editFocus = await tooltipOf(page, '[data-custom-edit]', 'focus')
+      await page.click('[data-custom-edit]')
+      await quiet(page)
+      seen.column.editPressed = await page.evaluate(() => ({ pressed: document.querySelector('[data-custom-edit]').getAttribute('aria-pressed'), editor: Boolean(document.querySelector('.v-main [data-section="custom.editor"]')) }))
+      await page.close()
+    }
   } finally {
     await context.close().catch(() => {})
     replaced.forEach((name) => ENV.server.replace(FILES[name], null))
@@ -472,6 +640,10 @@ const observe = async (texts, parts) => {
 
 const DEFAULT_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.payouts', 'finances.shipping-runway']
 const MOVED_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.payouts', 'finances.reconciliation', 'finances.shipping-runway']
+const FOURTH_PLACE = ['finances.sources', 'finances.treasury', 'finances.reconciliation', 'finances.cycles', 'finances.payouts', 'finances.shipping-runway']
+
+// A button stands below another in its column: under it, centred on the same line within 2 px, with less than a button's height between them.
+const below = (upper, lower) => Boolean(upper && lower) && lower.top >= upper.bottom && lower.top - upper.bottom < 24 && Math.abs((lower.left + lower.right) / 2 - (upper.left + upper.right) / 2) <= 2
 
 const PAGE = [
   {
@@ -592,7 +764,76 @@ const PAGE = [
       assert.deepEqual([seen.checklistBefore, seen.checklistAfter], ['true', 'false'], 'open by its rule, then folded by the stored choice')
     },
   },
+  {
+    id: 'column',
+    part: 'ui',
+    name: 'column: the Sections button and a page\'s own button sit below the help button, and the page\'s button reaches the page',
+    run: async (_modules, seen) => {
+      const { help, sections, customHelp, edit, editPressed } = seen.column
+
+      assert.deepEqual([below(help, sections), below(customHelp, edit)], [true, true], `below the help button (help ${JSON.stringify(help)}, sections ${JSON.stringify(sections)}; custom help ${JSON.stringify(customHelp)}, edit ${JSON.stringify(edit)})`)
+      assert.deepEqual(editPressed, { pressed: 'true', editor: true }, 'the edit button pressed, and the editor drawn')
+    },
+  },
+  {
+    id: 'tooltips',
+    part: 'ui',
+    name: 'tooltips: each button of the column names itself and opens a tooltip it is described by on hover and on focus',
+    run: async (_modules, seen) => {
+      const expected = { shown: true, named: true }
+
+      assert.deepEqual(seen.tips, { sectionsHover: expected, sectionsFocus: expected, editHover: expected, editFocus: expected }, 'the tooltips and names')
+    },
+  },
+  {
+    id: 'head-dblclick',
+    part: 'ui',
+    name: 'head-dblclick: a double-click on a section\'s title folds it, and a second unfolds it',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.dbl.first, seen.dbl.second], [true, false], 'folded after one double-click, unfolded after another')
+    },
+  },
+  {
+    id: 'head-no-select',
+    part: 'ui',
+    name: 'head-no-select: a double-click on a section\'s title selects no text',
+    run: async (_modules, seen) => {
+      assert.equal(seen.dbl.selection, '', 'the text selected')
+    },
+  },
+  {
+    id: 'head-control',
+    part: 'ui',
+    name: 'head-control: a double-click on a chip or a button of a head folds nothing',
+    run: async (_modules, seen) => {
+      assert.deepEqual([seen.dbl.chip, seen.dbl.button], [false, false], 'folded after a double-click on a chip, on a button')
+    },
+  },
+  {
+    id: 'own-fold-dblclick',
+    part: 'ui',
+    name: 'own-fold-dblclick: a double-click on the title of a section that folds itself works its own toggle',
+    run: async (_modules, seen) => {
+      assert.ok(['true', 'false'].includes(seen.own.before), `the credits' toggle is read (${seen.own.before})`)
+      assert.equal(seen.own.after, seen.own.before === 'true' ? 'false' : 'true', 'the credits\' toggle after a double-click')
+    },
+  },
+  {
+    id: 'drag-live',
+    part: 'ui',
+    name: 'drag-live: while dragged, the rows stand in the order the drop stores, the row dragged onto the fourth place standing fourth',
+    run: async (_modules, seen) => {
+      const { before, during, after, stored } = seen.drag
+
+      assert.deepEqual(before, DEFAULT_FINANCES, 'the rows before the drag')
+      assert.deepEqual([during.listed, during.seen, during.apart], [FOURTH_PLACE, FOURTH_PLACE, true], 'the rows during the drag, listed, as seen, and whether each stands a whole row apart')
+      assert.deepEqual([after.listed, after.seen, stored], [during.seen, during.seen, during.seen], 'the rows after the drop, and the stored order, against those seen at the drop')
+    },
+  },
 ]
+
+// A template literal of pixels as a component writes it, `${<expression>}px` in backquotes.
+const pixels = (expression) => ['`$', '{', expression, '}px`'].join('')
 
 const MUTANTS = [
   { name: 'a new key goes last', target: 'sections', from: 'result.splice(before === undefined ? 0 : result.indexOf(before) + 1, 0, key)', to: 'result.push(key)', fails: ['order-new-key'] },
@@ -613,6 +854,15 @@ const MUTANTS = [
   { name: 'a reset keeps the order', target: 'drawer', from: "this.$store.dispatch('sections/reset', this.page)", to: "this.$store.dispatch('sections/choose', { page: this.page, choices: { order: this.choices.order, hidden: [], startsFolded: [] } })", fails: ['reset'] },
   { name: 'the checklist ignores its stored fold', target: 'log', from: "diagnosticHand: this.sectionHost ? this.sectionHost.startHand('log.checklist') : this.$store.getters['sections/startHand']('log.checklist'),", to: 'diagnosticHand: null,', fails: ['checklist-override'] },
   { name: 'the ticks are keyed by place and title', target: 'nav', from: 'key: panel.dataset.section || ', to: 'key: ', fails: ['drawn'] },
+  { name: 'the column stays left of the help button', target: 'nav', from: `return { top: ${pixels('bar + top + COLUMN_TOP + COLUMN_BUTTON + COLUMN_GAP')}, right: ${pixels('right')} }`, to: `return { top: ${pixels('bar + top + 6')}, right: ${pixels('right + 32')} }`, fails: ['column'] },
+  { name: 'the Sections button has no tooltip', target: 'nav', from: 'text="Sections of the page" placement="left"', to: 'text="Sections of the page" placement="left" disabled', fails: ['tooltips'] },
+  { name: 'a double-click on a head works no toggle', target: 'pageSection', from: 'if (toggle) toggle.click()', to: 'void toggle', fails: ['head-dblclick', 'own-fold-dblclick'] },
+  { name: 'a double-click on a head selects its text', target: 'pageSection', from: 'if (event.detail > 1 && offControl(event)) event.preventDefault()', to: 'void offControl', fails: ['head-no-select'] },
+  { name: 'a double-click on a head control folds the section', target: 'pageSection', from: 'return !control || !event.currentTarget.contains(control)', to: 'return true', fails: ['head-control'] },
+  { name: 'a section that folds itself looks for the fold toggle', target: 'pageSection', from: "ownFold ? OWN_TOGGLE : '[data-section-fold]'", to: "'[data-section-fold]'", fails: ['own-fold-dblclick'] },
+  { name: 'a dragged row passes a row only past its whole height', target: 'drawer', from: 'if (edge + elements[key].offsetHeight / 2 >= top) break', to: 'if (edge + elements[key].offsetHeight >= top) break', fails: ['drag-live'] },
+  { name: 'the drop puts the row last', target: 'drawer', from: 'const order = this.preview\n', to: 'const order = this.preview.filter((key) => key !== this.dragging).concat(this.dragging)\n', fails: ['drag-live'] },
+  { name: 'the moved rows stay where they were seen', target: 'drawer', from: "        element.style.transition = ''\n        element.style.transform = ''\n", to: "        element.style.transition = ''\n", fails: ['drag-live'] },
 ]
 
 // A rewrite that says the same thing: the stored order completed by walking the default order once.

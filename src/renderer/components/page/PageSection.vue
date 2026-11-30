@@ -21,7 +21,37 @@ const remade = (node, made) => {
   return made
 }
 
-// A top-level section of a page: the panel itself, drawn as a `v-card` with the attributes it is given and its key as `data-section`. Written `<v-card is="page-section" section="<page>.<slug>" class="panel" ...>` in place of the panel's `v-card`, so the panel's content is a slot the page can draw elsewhere. It draws nothing while the section is hidden, and only a hidden marker while the section grid draws the page in a chosen order (components/page/SectionGrid.vue calls `drawn` in its own render). A section that does not fold itself gets a fold toggle at the start of its title; a folded section keeps its head and hides the rest. Without a `section` it is a plain panel.
+// What in a head takes a double-click as its own: its controls, links, tabs, chips and focusable marks.
+const HEAD_CONTROLS = 'a, button, input, select, textarea, label, [role="button"], [role="tab"], [role="link"], [role="checkbox"], [role="switch"], [tabindex], .v-btn, .v-chip, .v-input, .v-tab'
+
+// The toggle a section that folds itself keeps in its head (the Game Log's checklist, About's credits).
+const OWN_TOGGLE = '[aria-expanded][aria-controls]'
+
+// Whether the event happened in its head off every control there.
+const offControl = (event) => {
+  const control = event.target.closest(HEAD_CONTROLS)
+
+  return !control || !event.currentTarget.contains(control)
+}
+
+// A double-click on a head, off its controls, folds or unfolds the section through the head's toggle: the fold toggle, or the own toggle of a section that folds itself. The second press of a double-click selects no text there.
+const headListeners = (ownFold) => ({
+  mousedown: (event) => {
+    if (event.detail > 1 && offControl(event)) event.preventDefault()
+  },
+  dblclick: (event) => {
+    if (!offControl(event)) return
+
+    const toggle = event.currentTarget.querySelector(ownFold ? OWN_TOGGLE : '[data-section-fold]')
+
+    if (toggle) toggle.click()
+  },
+})
+
+// The listeners of a node's data with the given ones added after its own.
+const withListeners = (on = {}, added) => ({ ...on, ...Object.fromEntries(Object.entries(added).map(([name, handler]) => [name, on[name] ? [].concat(on[name], handler) : handler])) })
+
+// A top-level section of a page: the panel itself, drawn as a `v-card` with the attributes it is given and its key as `data-section`. Written `<v-card is="page-section" section="<page>.<slug>" class="panel" ...>` in place of the panel's `v-card`, so the panel's content is a slot the page can draw elsewhere. It draws nothing while the section is hidden, and only a hidden marker while the section grid draws the page in a chosen order (components/page/SectionGrid.vue calls `drawn` in its own render). A section that does not fold itself gets a fold toggle at the start of its title; a folded section keeps its head and hides the rest. A double-click on the head folds or unfolds any section. Without a `section` it is a plain panel.
 export default {
   name: 'PageSection',
   // A custom page that hosts the page (pages/custom.vue): the section then draws only there, at the custom page's fold.
@@ -71,7 +101,7 @@ export default {
     // The panel as drawn, made with `h` of whichever render calls it: this section's own, or, `elsewhere`, the section grid's, which also needs what the page gave the section and the components it is the root of (Vue puts those on a component's own root only): classes, styles, attributes and style scopes.
     drawn (h, elsewhere = false) {
       const slot = this.$scopedSlots.default ? this.$scopedSlots.default({}) || [] : []
-      const children = this.definition && !this.definition.ownFold ? this.withToggle(h, slot) : slot
+      const children = this.definition ? this.withHead(h, slot) : slot
       const placeholders = elsewhere ? placeholdersOf(this) : []
       const attrs = {}
 
@@ -93,19 +123,21 @@ export default {
 
       return h(this.tag, { attrs, on: this.$listeners, ...data }, children)
     },
-    // The slot's nodes with the toggle first in the title, the head's first element, so the head keeps its layout and the section navigation keeps reading the title. The head and title are made anew, never changed in place (a static part of a template is one node the page keeps between renders), with the owner and style scope of the page's own nodes.
-    withToggle (h, nodes) {
+    // The slot's nodes with the head made to fold the section on a double-click and, for a section that does not fold itself, with the toggle first in the title, the head's first element, so the head keeps its layout and the section navigation keeps reading the title. The head and title are made anew, never changed in place (a static part of a template is one node the page keeps between renders), with the owner and style scope of the page's own nodes.
+    withHead (h, nodes) {
       const index = nodes.findIndex((node) => node.tag && node.data && /(^|\s)panel-head(\s|$)/.test(node.data.staticClass || ''))
 
       if (index < 0) return nodes
 
+      const { ownFold } = this.definition
       const head = nodes[index]
-      const toggle = h(SectionFold, { key: 'section-fold', props: { section: this.foldKey, folded: this.folded } })
       const inner = head.children || []
+      const toggle = ownFold ? null : h(SectionFold, { key: 'section-fold', props: { section: this.foldKey, folded: this.folded } })
       const at = inner.findIndex((node) => node.tag && !node.componentOptions)
-      const children = at < 0 ? [toggle, ...inner] : inner.map((node, place) => (place === at ? remade(node, h(node.tag, node.data, [toggle, ...(node.children || [])])) : node))
+      const children = ownFold ? inner : at < 0 ? [toggle, ...inner] : inner.map((node, place) => (place === at ? remade(node, h(node.tag, node.data, [toggle, ...(node.children || [])])) : node))
+      const data = { ...head.data, on: withListeners(head.data.on, headListeners(ownFold)) }
 
-      return nodes.map((node, place) => (place === index ? remade(head, h(head.tag, head.data, children)) : node))
+      return nodes.map((node, place) => (place === index ? remade(head, h(head.tag, data, children)) : node))
     },
   },
   render (h) {

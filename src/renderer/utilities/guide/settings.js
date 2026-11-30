@@ -81,6 +81,11 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         detail: 'Settings and each page\'s drawer hold the same choices, so a change in one shows in the other at once. The choices are app-wide, the same for every empire.',
       },
       {
+        title: 'Folding and moving on the page',
+        body: 'A double-click on a section\'s title bar folds or unfolds it, as the arrow in its title does; a double-click on a control in the bar does neither. In a page\'s [[ui:Sections]] drawer a row can also be dragged: the other rows make room as it moves, and it lands in the gap shown.',
+        detail: 'A fold made on the page lasts until the app closes; the fold mark is the choice that is kept.',
+      },
+      {
         title: 'Custom pages',
         body: 'Custom pages follow the built-in pages of their category. Each row opens its page, deletes it, and its arrow sets its [[ui:Name]] and [[ui:Category]], which move it in the sidebar at once.',
         detail: 'Sections are added to a custom page from the [[ui:Sections]] drawer of their own page, and arranged on the custom page itself.',

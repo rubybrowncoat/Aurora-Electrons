@@ -29,18 +29,21 @@
       </div>
     </help-popover>
 
-    <v-btn v-if="sectionPage && sectionCount" icon small class="section-nav__sections" :style="sectionsStyle" :aria-label="hiddenCount ? `Sections, ${hiddenCount} hidden` : 'Sections'" data-sections-button @click="drawer = true">
-      <v-badge :value="hiddenCount > 0" :content="hiddenCount" color="primary" overlap bordered><v-icon small>mdi-view-agenda-outline</v-icon></v-badge>
-    </v-btn>
+    <div v-if="actionCount" class="section-nav__actions" :style="actionsStyle" data-page-actions>
+      <help-tooltip v-if="sectionCount" text="Sections of the page" placement="left"><template #activator="{ on, attrs }"><v-btn icon small class="section-nav__action" :aria-label="hiddenCount ? `Sections, ${hiddenCount} hidden` : 'Sections'" data-sections-button v-bind="attrs" v-on="on" @click="drawer = true"><v-badge :value="hiddenCount > 0" :content="hiddenCount" color="primary" overlap bordered><v-icon small>mdi-view-agenda-outline</v-icon></v-badge></v-btn></template></help-tooltip>
+      <help-tooltip v-for="action in actions" :key="action._uid" :text="action.label" placement="left"><template #activator="{ on, attrs }"><v-btn icon small class="section-nav__action" :class="{ 'section-nav__action--pressed': action.pressed }" :aria-label="action.label" :aria-pressed="action.pressed === null ? null : String(action.pressed)" v-bind="{ ...action.$attrs, ...attrs }" v-on="on" @click="action.$emit('click', $event)"><v-icon small>{{ action.icon }}</v-icon></v-btn></template></help-tooltip>
+    </div>
     <sections-drawer v-if="sectionPage" v-model="drawer" :page="sectionPage" />
   </div>
 </template>
 
 <script>
 import HelpPopover from '../help/HelpPopover.vue'
+import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import { publishOverview } from '../../utilities/guide/registration'
 import { SECTION_PAGES, pageOfRoute, routeKeyOf, sectionsOf } from '../../utilities/sections'
+import { pageActions } from './PageAction.vue'
 import SectionsDrawer from './SectionsDrawer.vue'
 
 // Section ticks scroll to existing panels. The help button opens the page index: what the page is for, how it is worked and what the help marks mean. The index reads the page overview from the store like any other guide copy, under an owner of its own; it never changes page state.
@@ -54,6 +57,11 @@ const SCROLL_MARGIN = 12
 // What in a head is a figure rather than the title, and what is neither.
 const FIGURES = '.v-chip, .caption, .text--secondary'
 const CONTROLS = '.legend, .v-btn, .v-input'
+
+// The column under the app bar at the right: the help button, then the Sections button and the page's own buttons, each 24 px with 8 px between them.
+const COLUMN_TOP = 8
+const COLUMN_BUTTON = 24
+const COLUMN_GAP = 8
 
 const squash = (text) => text.replace(/\s+/g, ' ').trim()
 
@@ -110,7 +118,7 @@ const describe = (panel) => {
 }
 
 export default {
-  components: { HelpPopover, SectionsDrawer, UiProse },
+  components: { HelpPopover, HelpTooltip, SectionsDrawer, UiProse },
   data () {
     return {
       sections: [],
@@ -128,23 +136,27 @@ export default {
     usage () { return this.pageIndex.cards.slice(1).map(({ body }) => body) },
     // What the help marks mean is said once, in the index of the Empires page, where a save is opened.
     legendShown () { return this.$route.path === '/' },
-    helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 8}px`, right: `${right}px` } },
-    // The page of the open route in the section registry (utilities/sections.js), and the Sections button just left of the help button.
+    helpStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + COLUMN_TOP}px`, right: `${right}px` } },
+    // The page of the open route in the section registry (utilities/sections.js), whose Sections button sits below the help button.
     sectionPage () { return pageOfRoute(this.$route.path) },
     // The page shown: its route, and for a custom page the page it shows (each is a page of its own).
     routeKey () { return routeKeyOf(this.$route) },
     // A custom page arranges its sections in its own editor, so it has no Sections button.
     sectionCount () { return this.sectionPage && SECTION_PAGES[this.sectionPage].reason !== 'custom' ? sectionsOf(this.sectionPage).length : 0 },
     hiddenCount () { return this.sectionPage ? this.$store.getters['sections/hiddenCount'](this.sectionPage) : 0 },
-    sectionsStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + 6}px`, right: `${right + 32}px` } },
+    // The buttons of the open page (components/page/PageAction.vue), below the Sections button.
+    actions () { return pageActions.list },
+    actionCount () { return (this.sectionCount ? 1 : 0) + this.actions.length },
+    actionsStyle () { const { bar, top, right } = this.$vuetify.application; return { top: `${bar + top + COLUMN_TOP + COLUMN_BUTTON + COLUMN_GAP}px`, right: `${right}px` } },
     visible () {
       return this.sections.length > 1 && this.scrolls
     },
+    // The strip starts below the column of buttons, so no tick lies under one.
     frame () {
       const { bar, top, bottom, footer, insetFooter, right } = this.$vuetify.application
 
       return {
-        top: `${bar + top}px`,
+        top: `${bar + top + COLUMN_TOP + (1 + this.actionCount) * (COLUMN_BUTTON + COLUMN_GAP)}px`,
         bottom: `${footer + insetFooter + bottom}px`,
         right: `${right}px`,
       }
@@ -318,7 +330,11 @@ export default {
 
 <style lang="scss" scoped>
 .section-nav__help { position: fixed; z-index: 7; }
-.section-nav__sections { position: fixed; z-index: 7; }
+.section-nav__actions { position: fixed; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+// The buttons of the column take the help button's light round border.
+.section-nav__action.v-btn.v-btn--icon { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); }
+.section-nav__action.v-btn.v-btn--icon:hover { color: var(--ae-ink); }
+.section-nav__action--pressed.v-btn.v-btn--icon { color: var(--help-accent-text, var(--ae-primary)); border-color: var(--help-accent, var(--ae-primary)); }
 .section-nav__help ::v-deep .ae-help-popover__trigger { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
 // A definite width keeps the popover from being squeezed against the right edge of the window; the popover itself scrolls when the index is taller than the window.
 .page-index { width: min(440px, calc(100vw - 96px)); }
