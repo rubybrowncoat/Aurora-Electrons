@@ -27,6 +27,12 @@ const MIRRORED = ['check-all.js', 'lib/check-pool.js', 'lib/check-tiers.js', 'li
 const dollars = (text) => text.replaceAll('#{', '$' + '{')
 const source = (...lines) => dollars(lines.join('\n')) + '\n'
 
+const browserProbe = source(
+  '// chromium.' + 'launch(',
+  "const mode = process.argv.includes('--groups') ? 'groups' : process.argv.includes('--no-mutations') ? 'heads' : 'faults'",
+  "console.log(`1 of 1 checks passed (mode #{mode}, env #{process.env.CHECK_NO_MUTATIONS || 'unset'})`)"
+)
+
 const PROBES = {
   'check-probe-ignoring.js': source(
     "const { plantedPatch } = require('./lib/mutant-source')",
@@ -61,6 +67,8 @@ const PROBES = {
   'check-probe-failing.js': source("console.log('0 of 1 checks passed')", 'process.exitCode = 1'),
   'check-probe-skipping.js': source("console.log('SKIP something')", "console.log('2 of 2 checks passed')"),
   'check-probe-noline.js': source("console.log('all good')"),
+  'check-probe-browser.js': browserProbe,
+  'check-resource-ledger.js': browserProbe,
 }
 
 // A folder of its own under .check-runs (where `acorn`, which `patched` needs, resolves from the repository) holding the files of the guard and the probe scripts, with each fault of `faults` ([file, find, replace]) planted in its file.
@@ -208,6 +216,21 @@ const allChecks = (directory) => [
 
     assert.equal(result.code, 0, outputOf(result))
     assert.match(outputOf(result), /planted 0, flag false, env 1/)
+  }],
+  ['full run uses browser heads and declared groups without planting browser faults', async () => {
+    const result = await checkAll(directory, ['--only=probe-browser,resource-ledger'])
+    const output = outputOf(result)
+
+    assert.equal(result.code, 0, output)
+    assert.match(output, /check-probe-browser\.js.*\(mode heads, env 1\)/)
+    assert.match(output, /check-resource-ledger\.js.*\(mode groups, env unset\)/)
+  }],
+  ['browser tier uses heads even for a script that declares groups', async () => {
+    const result = await checkAll(directory, ['--browser', '--only=resource-ledger'])
+    const output = outputOf(result)
+
+    assert.equal(result.code, 0, output)
+    assert.match(output, /check-resource-ledger\.js.*\(mode heads, env 1\)/)
   }],
   ['unknown --only name fails', async () => {
     const result = await checkAll(directory, ['--quick', '--only=probe-pass,nosuch'])

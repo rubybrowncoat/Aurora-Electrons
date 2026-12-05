@@ -113,7 +113,7 @@ const main = async () => {
     try {
       const source = sourceOf(name)
       // The quick and browser tiers run heads only; so does the full gate for a script that drives Chromium, because a browser fault costs 10 to 50 s and the gate's displayed-binding credit is the grouped e2e pass (owner, 2026-11-01, D1 option B: the full gate keeps a grouped pass rather than one fault per binding).
-      const heads = quick || browserMode || drivesBrowser(name)
+      const heads = quick || browserMode || drivesBrowser(source)
       // A browser script that declares groups runs them in the full gate: the grouped pass is the gate's displayed-binding credit, one page open for every member of a group (owner, 2026-11-01, D1 option B).
       const groups = !quick && !browserMode && heads && supportsGroups(name)
       const args = [...(ARGS[name] || []), ...extra, ...(groups ? ['--groups'] : heads && source.includes('--no-mutations') ? ['--no-mutations'] : [])]
