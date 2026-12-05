@@ -248,6 +248,7 @@ import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
 import { isAvailable } from '../utilities/provenance'
 import { sensorModeOf } from '../utilities/sensor-view'
+import { shortClassLabel } from '../utilities/ship-class-label'
 
 const INPUT_LABELS = {
   categories: 'the research categories',
@@ -368,7 +369,7 @@ export default {
 
     // The classes of the race for the picker, each named by its hull abbreviation and name as the game names it.
     classOptions() {
-      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: `${shipClass.HullAbbr == null ? '—' : shipClass.HullAbbr} ${shipClass.ClassName}` }))
+      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: shortClassLabel(shipClass.ClassName, shipClass.HullAbbr) }))
     },
 
     // The class the panel shows: the one picked, while the race still has it.

@@ -23,11 +23,11 @@ const opened = () => {
   const raw = new Database(':memory:')
 
   raw.exec(`
-    create table FCT_Ship (ShipID, FleetID, ShipName, ShippingLineID, GameID, RaceID);
+    create table FCT_Ship (ShipID, FleetID, ShipName, ShippingLineID, GameID, RaceID, ShipClassID);
     create table FCT_Fleet (FleetID, FleetName);
     create table FCT_DamagedComponent (ShipID, ComponentID, Number, GameID);
     create table FCT_ShipDesignComponents (SDComponentID, Name, Cost);
-    insert into FCT_Ship values (1, 1, 'Ship', 0, 1, 1);
+    insert into FCT_Ship values (1, 1, 'Ship', 0, 1, 1, 10);
     insert into FCT_Fleet values (1, 'Fleet');
     insert into FCT_ShipDesignComponents values (10, 'Gun', 10);
     insert into FCT_ShipDesignComponents values (11, 'Engine', 4);
@@ -36,7 +36,7 @@ const opened = () => {
   return raw
 }
 
-const read = async (modules, plant = () => {}) => {
+const read = async (modules, plant = () => {}, key = 'damaged-ships') => {
   const raw = opened()
 
   try {
@@ -44,7 +44,7 @@ const read = async (modules, plant = () => {}) => {
 
     const ctx = { GameID: 1, RaceID: 1, separator: ',', count: (value) => value === null ? '[[unknown]]' : `[[cost:${value}]]`, database: { query: async (sql) => [raw.query(sql).all()] } }
 
-    return await modules['warnings/index'].checkByKey['damaged-ships'].read(ctx)
+    return await modules['warnings/index'].checkByKey[key].read(ctx)
   } finally {
     raw.close()
   }
@@ -56,6 +56,25 @@ const repairFigures = (cell) => [...(typeof cell === 'string' ? cell : cell.text
 const costNotStored = (raw) => raw.exec('update FCT_ShipDesignComponents set Cost = null where SDComponentID = 10')
 
 const CASES = [
+  {
+    name: 'quarter-warning-hull-label',
+    run: async (modules) => {
+      const rows = await read(modules, (raw) => raw.exec(`
+        create table FCT_HullDescription (HullDescriptionID, HullAbbr);
+        create table FCT_Race (RaceID, GameID, CrewDesignEfficiency);
+        create table FCT_ShipClass (ShipClassID, GameID, RaceID, ClassName, HullDescriptionID, Obsolete, ClassShippingLineID, OtherRaceClassID, Crew, CrewDesignEfficiency, Locked);
+        insert into FCT_HullDescription values (1, 'BB');
+        insert into FCT_Race values (1, 1, 0.1), (2, 1, 0.1);
+        insert into FCT_ShipClass values
+          (10, 1, 1, 'Indefatigable', 1, 0, 0, 0, 100, 0.3, 0),
+          (11, 1, 1, 'Mule', 99, 0, 0, 0, 10, 0.2, 0),
+          (12, 1, 1, 'Current', 1, 0, 0, 0, 100, 0.1, 0),
+          (13, 1, 2, 'Foreign', 1, 0, 0, 0, 100, 0.3, 0);
+      `), 'outdated-crew-quarters')
+
+      assert.deepEqual(rows.map(({ id, cells }) => [id, cells.class, cells.ships]), [['class:10', 'BB Indefatigable', '[[cost:1]]'], ['class:11', 'Mule', '[[cost:0]]']])
+    },
+  },
   {
     name: 'repair-cost',
     run: async (modules) => {

@@ -5,6 +5,7 @@ import { isKnownNumber, roundToDecimal } from '../math'
 import { loadFormulaVersion } from '../capabilities'
 import { compare, fromString, toNumber } from '../decimal'
 import { loadOrbitalCensus } from '../orbital-census'
+import { shortClassLabel } from '../ship-class-label'
 import { QUARTER, TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, anyOf, bandOf, bandWords, categoriesOf, checksOf, classText, colonyText, COLONY_COLUMNS, COLONY_JOINS, countWords, figure, lacking, levelTone, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'ships', title: 'Ships', summary: 'Review ships and ship classes with crew, damage, maintenance, training or design problems.' }
@@ -582,14 +583,14 @@ export const checks = checksOf([
       const CLASS_EFFICIENCY = 'the crew quarters efficiency of the ship class'
       const RACE_EFFICIENCY = 'the crew quarters efficiency of the race'
 
-      const classes = await rowsOf(ctx, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID, FCT_ShipClass.Crew, FCT_ShipClass.CrewDesignEfficiency as ClassEfficiency, FCT_Race.CrewDesignEfficiency as RaceEfficiency, FCT_ShipClass.Locked, ${OUTDATED} as Verdict, (select count(*) from FCT_Ship where FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID) as Ships from FCT_ShipClass inner join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${OUTDATED} is not 0 order by FCT_ShipClass.ClassName`)
+      const classes = await rowsOf(ctx, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_HullDescription.HullAbbr, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID, FCT_ShipClass.Crew, FCT_ShipClass.CrewDesignEfficiency as ClassEfficiency, FCT_Race.CrewDesignEfficiency as RaceEfficiency, FCT_ShipClass.Locked, ${OUTDATED} as Verdict, (select count(*) from FCT_Ship where FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID) as Ships from FCT_ShipClass inner join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${OUTDATED} is not 0 order by FCT_ShipClass.ClassName`)
 
       return verdictRows(ctx, classes, {
         missing: (shipClass) => lacking(shipClass, { Obsolete: 'the obsolete flag of the ship class', ClassShippingLineID: 'whether the class belongs to a shipping line', OtherRaceClassID: 'whether the class is another race\'s', Crew: 'the crew the ship class needs', ClassEfficiency: CLASS_EFFICIENCY, RaceEfficiency: RACE_EFFICIENCY }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
           cells: {
-            class: classText(shipClass),
+            class: shortClassLabel(shipClass.ClassName, shipClass.HullAbbr) || classText(shipClass),
             quarters: pairCell(ctx, { left: isKnownNumber(shipClass.ClassEfficiency) ? shipClass.ClassEfficiency * 100 : null, right: isKnownNumber(shipClass.RaceEfficiency) ? shipClass.RaceEfficiency * 100 : null, stack: true, leftUnit: '%', rightUnit: '% possible', leftName: CLASS_EFFICIENCY, rightName: RACE_EFFICIENCY }),
             ships: ctx.count(shipClass.Ships),
           },
