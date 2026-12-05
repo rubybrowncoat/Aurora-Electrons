@@ -462,6 +462,7 @@ import StatTiles from '../components/page/StatTiles.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
+import classLabels from '../mixins/ship-class-label'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -666,6 +667,7 @@ export default {
   name: 'PropulsionPage',
   components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -791,7 +793,11 @@ export default {
     },
 
     classItems() {
-      const items = this.classes.map((shipClass) => ({ text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name, value: shipClass.id }))
+      const items = this.classes.map((shipClass) => {
+        const name = this.shipClassLabel(shipClass.name, shipClass.id)
+
+        return { text: shipClass.obsolete ? `${name} (obsolete)` : name, value: shipClass.id }
+      })
 
       return withoutShippingLines(items, this.shippingLines.classIds, { idOf: (item) => item.value, held: this.target.kind === 'class' ? [this.target.value] : [] })
     },
@@ -1135,7 +1141,7 @@ export default {
         key: 'class',
         pinned: true,
         rank: null,
-        name: shipClass.name,
+        name: this.shipClassLabel(shipClass.name, shipClass.id),
         detail: `Saved class: ${this.count(shipClass.engineHS, 2)} HS of engines, ${this.count(shipClass.tankHS, 2)} HS of tanks`,
         count: shipClass.engineCount,
         thrust: single ? single.thrust : null,
@@ -1445,7 +1451,7 @@ export default {
     },
 
     linkLabel() {
-      return this.selectedClass ? this.selectedClass.name : this.existingEngine ? this.existingEngine.name : ''
+      return this.selectedClass ? this.shipClassLabel(this.selectedClass.name, this.selectedClass.id) : this.existingEngine ? this.existingEngine.name : ''
     },
   },
   watch: {
@@ -1791,7 +1797,7 @@ export default {
         const fields = basis.map(exportFields)
         const results = row.provenance.tanks ? [...basis, row.provenance.tanks] : basis
 
-        return [row.pinned ? 'Saved class' : row.rank, row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
+        return [row.pinned ? 'Saved class' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
       })
 
       const csv = [header, ...lines].map((line) => line.map((value) => csvCell(value)).join(',')).join('\n')

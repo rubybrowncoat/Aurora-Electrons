@@ -46,22 +46,22 @@ export const gameMinimumOf = (colony, resource) => {
   return isNumber(value) ? { applies: true, value, why: '' } : { applies: true, value: null, why: 'The save does not record the colony\'s reserve of this mineral.' }
 }
 
-// The most a ship class in service keeps back of fuel or of supplies, and the class that keeps it: `{ applies, value, className, classes, positive, unknown, why }`. A mineral has none; with the classes not read there is no figure, and one whose column is blank leaves the figure to the classes that have one.
+// The most a ship class in service keeps back of fuel or of supplies, and the class that keeps it: `{ applies, value, className, shipClassId, classes, positive, unknown, why }`. A mineral has none; with the classes not read there is no figure, and one whose column is blank leaves the figure to the classes that have one.
 export const classMinimumOf = (classes, resource) => {
   const column = SUPPLY_COLUMNS[resource]
 
   if (!column) {
-    return { applies: false, value: null, className: null, classes: 0, positive: 0, unknown: 0, why: 'A ship class has no mineral minimum.' }
+    return { applies: false, value: null, className: null, shipClassId: null, classes: 0, positive: 0, unknown: 0, why: 'A ship class has no mineral minimum.' }
   }
 
   if (!classes) {
-    return { applies: true, value: null, className: null, classes: 0, positive: 0, unknown: 0, why: 'The ship classes were not read.' }
+    return { applies: true, value: null, className: null, shipClassId: null, classes: 0, positive: 0, unknown: 0, why: 'The ship classes were not read.' }
   }
 
   const known = classes.filter((shipClass) => isNumber(shipClass[column]))
   const top = known.reduce((best, shipClass) => (!best || shipClass[column] > best[column] ? shipClass : best), null)
 
-  return { applies: true, value: top ? top[column] : null, className: top && top[column] > 0 ? top.ClassName : null, classes: known.length, positive: known.filter((shipClass) => shipClass[column] > 0).length, unknown: classes.length - known.length, why: top ? '' : 'No ship class with ships records a minimum.' }
+  return { applies: true, value: top ? top[column] : null, className: top && top[column] > 0 ? top.ClassName : null, shipClassId: top && top[column] > 0 ? top.ShipClassID : null, classes: known.length, positive: known.filter((shipClass) => shipClass[column] > 0).length, unknown: classes.length - known.length, why: top ? '' : 'No ship class with ships records a minimum.' }
 }
 
 const stockOf = (value) => (isNumber(value) && value >= 0 ? value : null)

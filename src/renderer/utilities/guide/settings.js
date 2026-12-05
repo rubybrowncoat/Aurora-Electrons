@@ -3,13 +3,13 @@ import { admitTopics } from './registration'
 export const SETTINGS_TOPICS = admitTopics('settings', [
   {
     id: 'settings.format',
-    title: 'Number format and Computer-run empires',
-    subtitle: 'Set how large numbers appear and whether computer-run empires can be inspected.',
+    title: 'Formats and computer-run empires',
+    subtitle: 'Set how large numbers and ship class names appear and whether computer-run empires can be inspected.',
     cards: [
       {
         title: 'Formatting and empire visibility',
-        body: 'Choose the [[ui:Thousands separator]] used across every page, and decide whether computer-run empires are listed on the [[ui:Empires]] page and the [[ui:Rivals]] chart is added to [[ui:Empire History]].',
-        detail: 'Both changes apply immediately and are written to the settings file (see [[ui:About]] for the file path).',
+        body: 'Choose the [[ui:Thousands separator]] used across every page. [[ui:Ship class names]] shows the class alone or prefixes its short or full hull designation when known. [[ui:Computer-run empires]] lists those empires alongside player empires and adds the [[ui:Rivals]] chart to [[ui:Empire History]].',
+        detail: 'These changes apply immediately and are written to the settings file (see [[ui:About]] for the file path).',
       },
     ],
   },

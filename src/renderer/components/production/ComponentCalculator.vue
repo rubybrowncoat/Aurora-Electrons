@@ -74,6 +74,7 @@ import StatTiles from '../page/StatTiles.vue'
 import WipNotice from '../page/WipNotice.vue'
 import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
+import classLabels from '../../mixins/ship-class-label'
 import { gameTime } from '../../utilities/aurora'
 import { planRun, requirements, stockWith } from '../../utilities/component-calc'
 import { linkTo } from '../../utilities/deep-links'
@@ -113,7 +114,7 @@ const wholeNumber = (text) => {
 export default {
   name: 'ComponentCalculator',
   components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles, WipNotice },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     // What the page read: { classes, parts, stock, minerals } as `sourcesOf` shapes them.
     sources: { type: Object, required: true },
@@ -121,6 +122,7 @@ export default {
     colonies: { type: Array, required: true },
     // The industrial projects of every colony, as the page reads them.
     industry: { type: Array, required: true },
+    projectClassLabels: { type: Object, required: true },
     // The stock entered by hand on the page, which the forecast counts.
     arrivals: { type: Array, required: true },
     npr: { type: Boolean, default: false },
@@ -144,7 +146,11 @@ export default {
     },
 
     classItems() {
-      return this.classes.map((shipClass) => ({ id: shipClass.id, text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name }))
+      return this.classes.map((shipClass) => {
+        const name = this.shipClassLabel(shipClass.name, shipClass.id)
+
+        return { id: shipClass.id, text: shipClass.obsolete ? `${name} (obsolete)` : name }
+      })
     },
 
     // The class and colony the form names, or the first class not obsolete and the colony with the most construction capacity until one is chosen.
@@ -356,7 +362,7 @@ export default {
 
       const when = (days) => (days === null ? 'never' : this.dateIn(days))
 
-      return plan.displaced.map((entry) => `Starting the batch moves ${entry.name} from ${when(entry.before)} to ${when(entry.after)}.`)
+      return plan.displaced.map((entry) => `Starting the batch moves ${this.projectClassLabels[entry.id] || entry.name} from ${when(entry.before)} to ${when(entry.after)}.`)
     },
   },
   watch: {
@@ -422,7 +428,7 @@ export default {
 
     // The other projects' release a share above the free one assumes, as text: each project with its share before and after.
     releaseText(plan) {
-      return plan.release.map((entry) => `${entry.name}${entry.paused ? ' (paused)' : ''} from ${this.count(entry.from, 2)}% to ${this.count(entry.to, 2)}%`).join(', ')
+      return plan.release.map((entry) => `${this.projectClassLabels[entry.id] || entry.name}${entry.paused ? ' (paused)' : ''} from ${this.count(entry.from, 2)}% to ${this.count(entry.to, 2)}%`).join(', ')
     },
 
     // What the stock cell shows: the figure typed over the colony's stock, or the stock itself.

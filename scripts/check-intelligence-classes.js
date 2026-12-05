@@ -482,7 +482,7 @@ check('page', 'the page\'s own script groups the classes of each alien race by t
 
   // The class cell of the page's own template: a class saved under another type shows the saved type beside its name, one saved under the type the rule gives shows nothing.
   const staleRows = await everyClass(copyOf('stale'))
-  const cell = rendered(`<v-data-table :items="rows">${templateBlock(w.texts.intelligencePage, '<template #[`item.ClassName`]')}</v-data-table>`, { rows: [], engineType: (code) => `engine ${code}`, classRole: (code) => `role ${code}`, flagged: (result) => result })
+  const cell = rendered(`<v-data-table :items="rows">${templateBlock(w.texts.intelligencePage, '<template #[`item.ClassName`]')}</v-data-table>`, { rows: [], alienClassLabel: page.alienClassLabel, engineType: (code) => `engine ${code}`, classRole: (code) => `role ${code}`, flagged: (result) => result })
   const classCell = treeOf(cell).find((node) => node.tag === 'v-data-table').data.scopedSlots['item.ClassName']
   const staleItem = staleRows.find((row) => row.branch === 'Military' && row.typeResult.value?.differs)
 

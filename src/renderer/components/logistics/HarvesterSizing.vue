@@ -37,6 +37,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../../mixins/ship-class-label'
 
 import SectionGuide from '../guide/SectionGuide.vue'
 import LoadState from '../page/LoadState.vue'
@@ -72,6 +73,7 @@ export default {
   name: 'HarvesterSizing',
   components: { LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
+    classLabels,
     persistedView({
       classId: { key: 'logisticsSizingClass', default: null, scope: 'race', valid: (value) => value === null || Number.isInteger(value) },
       bodyId: { key: 'logisticsSizingBody', default: null, scope: 'race', valid: (value) => value === null || Number.isInteger(value) },
@@ -104,7 +106,7 @@ export default {
     },
 
     classChoices() {
-      return (this.sizingClasses || []).map((cls) => ({ value: cls.ShipClassID, text: `${cls.ClassName} (${cls.Modules} ${cls.Modules === 1 ? 'module' : 'modules'})${cls.Obsolete ? ', obsolete' : ''}` }))
+      return (this.sizingClasses || []).map((cls) => ({ value: cls.ShipClassID, text: `${this.shipClassLabel(cls.ClassName, cls.ShipClassID)} (${cls.Modules} ${cls.Modules === 1 ? 'module' : 'modules'})${cls.Obsolete ? ', obsolete' : ''}` }))
     },
 
     bodyChoices() {

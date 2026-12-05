@@ -407,6 +407,7 @@ export const checks = checksOf([
         missing: (shipyard) => [...lacking(shipyard, { BuildClassID: 'the class the shipyard builds' }), ...(isKnownNumber(shipyard.BuildClassID) && !isKnownNumber(shipyard.ClassObsolete) ? ['the stored obsolete flag of the class the shipyard builds'] : [])],
         build: (shipyard) => ({
           id: `shipyard:${shipyard.ShipyardID}`,
+          classLabel: { cell: 'class', id: shipyard.BuildClassID, name: shipyard.ClassName },
           cells: {
             shipyard: shipyard.ShipyardName,
             class: shipyard.ClassName ? `${shipyard.ClassName} Class` : unknownCell(ctx, ['the class the shipyard builds']),

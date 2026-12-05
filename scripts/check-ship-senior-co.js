@@ -457,7 +457,7 @@ check('rendered-bindings', 'the Senior CO ship, post and roster slots draw the s
 
   assert.ok(names.every((name) => Boolean(name)) && names.every((name, index) => names.every((other, otherIndex) => index === otherIndex || !other.includes(name))), 'the saved names independently identify their bindings')
   const rankName = (level) => `⟦rank:${level}⟧`
-  const vm = { rankName, declaredText: () => '', systemLink: () => '/map', colonyLink: () => '/colonies' }
+  const vm = { rankName, shipClassLabel: (name) => name, declaredText: () => '', systemLink: () => '/map', colonyLink: () => '/colonies' }
   const draw = (name, item) => {
     const { tree, errors } = renderTree(`<template><v-data-table>${slotBlock(text, name)}</v-data-table></template>`, vm)
 
@@ -594,7 +594,7 @@ const FAULTS = [
   { name: 'a save without the flag column loses the ranks as well', target: 'capabilities', from: '\'FCT_ShipClass.RankRequired\']) }),', to: '\'FCT_ShipClass.RankRequired\', \'FCT_Ship.ShipSeniorCO\']) }),', fails: ['capability'] },
   { name: 'the page leaves the roster mark out of its roster read', target: 'commandersPage', from: 'end as AssignmentName, ${parts.shipFlag}', to: 'end as AssignmentName, null as AssignmentSeniorCO', fails: ['page'] },
   { name: 'the Senior CO ship cell drops the ship name', target: 'commandersPage', from: '{{ item.ship.ShipName }}<page-link', to: '{{ item.ship.ClassName }}<page-link', fails: ['rendered-bindings'] },
-  { name: 'the Senior CO ship cell drops the class name', target: 'commandersPage', from: '{{ item.ship.ClassName }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
+  { name: 'the Senior CO ship cell drops the class name', target: 'commandersPage', from: '{{ shipClassLabel(item.ship.ClassName, item.ship.ShipClassID) }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
   { name: 'the Senior CO ship cell drops the fleet name', target: 'commandersPage', from: '{{ item.ship.FleetName }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
   { name: 'the Senior CO post cell shows the unraised class rank', target: 'commandersPage', from: 'rankName(item.post.level)', to: 'rankName(item.ship.RankRequired)', fails: ['rendered-bindings'] },
   { name: 'the Senior CO roster cell drops the saved assignment name', target: 'commandersPage', from: '{{ item.AssignmentName }}', to: '{{ item.CommandID }}', fails: ['rendered-bindings'] },

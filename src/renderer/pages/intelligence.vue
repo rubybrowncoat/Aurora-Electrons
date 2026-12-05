@@ -169,7 +169,7 @@
                     </template>
                     <template #[`item.ClassName`]="{ item }">
                       <div class="py-1">
-                        <div class="font-weight-medium">{{ item.ClassName }}</div>
+                        <div class="font-weight-medium">{{ alienClassLabel(item.ClassName, item.AlienClassID) }}</div>
                         <div class="caption text--secondary">
                           {{ engineType(item.EngineType) }} · {{ classRole(item.AlienClassRole) }}<span v-if="item.DiplomaticShip"> · diplomatic</span><span v-if="item.ObservedMissileDefence"> · point defence</span>
                         </div>
@@ -281,6 +281,7 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
+import classLabels from '../mixins/ship-class-label'
 import { activeAppearance, toneColor } from '../utilities/appearance'
 import { gameTime } from '../utilities/aurora'
 import { linkTo, queryId } from '../utilities/deep-links'
@@ -364,6 +365,7 @@ export default {
   name: 'IntelligencePage',
   components: { ChartCanvas, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     deepLink,
     guideTopics,
     loadState(INPUT_LABELS),

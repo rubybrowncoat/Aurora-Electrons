@@ -83,7 +83,7 @@
         <template v-else>
           <capability-state v-if="capabilityReport && capabilityReport.status === 'degraded'" :report="capabilityReport" :title="page.title" :checking="capabilityChecking" @retry="recheckCapabilities" />
           <wip-notice v-if="page.wip" :title="page.title" />
-          <router-view :key="routeKey" />
+          <router-view :key="raceViewKey" />
           <section-grid :key="`grid-${routeKey}`" :page="sectionPage" />
         </template>
         <section-nav :style="pageStyle" />
@@ -225,9 +225,13 @@ export default {
     page () {
       return (this.$route.path === '/custom' && this.customEntries.find(({ id }) => id === this.$route.query.page)) || pageByRoute[this.$route.path]
     },
-    // The router view is keyed by the page shown: each custom page is made anew.
+    // Each custom page is made anew; query-only navigation within it keeps its instance.
     routeKey () {
       return routeKeyOf(this.$route)
+    },
+    // A race pick can happen in the rail without leaving the route. Do not retain the previous race's rows.
+    raceViewKey () {
+      return needsRace(this.$route.path) ? `${this.routeKey}:${this.GameID}:${this.RaceID}` : this.routeKey
     },
     // The custom pages (store/sections.js) as entries of the navigation, each under its chosen category after the built-in pages, with its icon.
     customEntries () {

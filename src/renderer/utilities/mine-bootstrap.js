@@ -222,17 +222,18 @@ export const localRoute = ({ requirement, capacity, usage, colony, workers, stoc
 const FUEL_INPUTS = { EnginePower: 'the engine power', FuelEfficiency: 'the fuel use per engine power', FuelCapacity: 'the fuel capacity' }
 
 // The fuel inputs of a freighter class that are not known (null or not read), as names.
-const fuelGaps = (shipClass) => Object.entries(FUEL_INPUTS).filter(([key]) => !isNumber(shipClass[key])).map(([, label]) => `${label} of ${shipClass.ClassName}`)
+const fuelGaps = (shipClass, name) => Object.entries(FUEL_INPUTS).filter(([key]) => !isNumber(shipClass[key])).map(([, label]) => `${label} of ${name}`)
 
 // What a haul of the mines takes by each freighter class: `freighters` is [{ ClassName, CargoCapacity, MaxSpeed, Ships, Size, MilitaryEngines, Drive, AnyDrive, ... }] as the Hauling Planner reads them, `route` the route as `builderOptions` gives it ({ jumps, km, ungated }) and `gatedRoute` the route over stabilised jump points only (or null). A class whose jump drives cover its size crosses unstabilised jump points on its own; any other class takes the stabilised route when there is one, and otherwise needs a jump-capable tender (`transit.tender` 'required', or 'unknown' when the save does not say what drives the class has). Returns the classes timed ({ shipClass, estimate, lift, deficit, trips, transit }) with the quickest that can run without a tender first.
-export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, version }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
+export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, version, classLabel = (name) => name }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
   const driveKnown = [shipClass.Drive, shipClass.AnyDrive, shipClass.MilitaryEngines, shipClass.Size].every(isNumber)
   const covered = route.ungated === 0 ? true : driveKnown ? fleetCanTransit([{ Size: shipClass.Size, MilitaryEngines: shipClass.MilitaryEngines, Drive: shipClass.Drive, AnyDrive: shipClass.AnyDrive }]) : null
   const detour = covered !== true && gatedRoute
   const leg = detour ? gatedRoute : route
   const tender = covered === true || detour ? 'none' : covered === false ? 'required' : 'unknown'
-  const fuel = fuelGaps(shipClass)
-  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, version, 'installations')
+  const name = classLabel(shipClass.ClassName, shipClass.ShipClassID)
+  const fuel = fuelGaps(shipClass, name)
+  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, version, 'installations', name)
   const estimate = fuel.length && (timed.status === 'ok' || timed.status === 'range') ? { ...timed, status: 'unknown', problems: [{ where: 'route', status: 'unsupported', code: 'fuel', text: `${fuel.join(', ')} not known` }], tripSeconds: null, trips: null, tripDays: null, oneShipDays: null, classDays: null, fuelPerShip: null, fuelShare: null } : timed
   const lift = Math.max(1, shipClass.Ships) * shipClass.CargoCapacity
 
@@ -261,7 +262,7 @@ export const builderOptions = ({ requirement, target, builders, jumpPoints }) =>
 }
 
 // Route 1: the mines built at `builder` ({ colony, rate, stock, route, gatedRoute, buildDays } of `builderOptions`, null when no colony is a candidate) and carried to `target`. `freighters`, `shuttleTechnology` and `version` as `freightOptions` takes them; `workers` and `format` as `localRoute` takes them (the target's workers); `gaps` the reads that failed, which leave the route unavailable.
-export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber }) => {
+export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber, classLabel = (name) => name }) => {
   const t = texts(format)
   const route = routeBase('import', 'Import')
   const missing = [...new Set([requirement.bp, requirement.tonnes, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
@@ -312,7 +313,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
     return { ...route, status: 'blocked', figures: { ...figures, results: untimed(`the idle construction capacity of ${builder.colony.PopName}`) }, limits: [`${builder.colony.PopName} has no idle construction capacity.`], missing: [...unread, ...gaps.missing] }
   }
 
-  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, version })
+  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, version, classLabel })
   const unaided = options.find((option) => option.estimate.status === 'ok' && option.transit.tender === 'none') || null
   const tendered = unaided ? null : options.find((option) => option.estimate.status === 'ok') || null
   const best = unaided || tendered
@@ -352,14 +353,14 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   if (best) {
     const jumps = best.transit.jumps
 
-    worksNow.push(`${builder.colony.PopName} builds the mines in ${t.days(builder.buildDays)}; ${best.shipClass.ClassName} (${best.shipClass.Ships} ${plural(best.shipClass.Ships, 'ship')}) carries them over ${jumps} ${plural(jumps, 'jump')} in ${best.trips} ${plural(best.trips, 'trip')}, ${t.days(best.estimate.classDays)}${tendered ? ', if a tender takes it through' : ''}.`)
+    worksNow.push(`${builder.colony.PopName} builds the mines in ${t.days(builder.buildDays)}; ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} (${best.shipClass.Ships} ${plural(best.shipClass.Ships, 'ship')}) carries them over ${jumps} ${plural(jumps, 'jump')} in ${best.trips} ${plural(best.trips, 'trip')}, ${t.days(best.estimate.classDays)}${tendered ? ', if a tender takes it through' : ''}.`)
 
     if (best.transit.detour) {
-      worksNow.push(`The freighters take a route over stabilised jump points only, ${t.figure(best.transit.km)} km: ${best.shipClass.ClassName} has no jump drive that covers its size.`)
+      worksNow.push(`The freighters take a route over stabilised jump points only, ${t.figure(best.transit.km)} km: ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} has no jump drive that covers its size.`)
     }
 
     if (tendered) {
-      limits.push(`Jump tender needed: ${best.transit.ungated} ${plural(best.transit.ungated, 'jump point on the route is', 'jump points on the route are')} not stabilised on both sides and ${best.shipClass.ClassName} ${best.transit.tender === 'required' ? 'has no jump drive that covers its size' : 'is not known to have one'}. The haul runs only with a jump-capable ship that takes it through.`)
+      limits.push(`Jump tender needed: ${best.transit.ungated} ${plural(best.transit.ungated, 'jump point on the route is', 'jump points on the route are')} not stabilised on both sides and ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} ${best.transit.tender === 'required' ? 'has no jump drive that covers its size' : 'is not known to have one'}. The haul runs only with a jump-capable ship that takes it through.`)
       unread.push(best.transit.tender === 'required' ? 'A jump-capable tender for the freighters (or stabilised jump points on the route)' : 'The jump drives of the freighter classes')
     }
 

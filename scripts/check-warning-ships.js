@@ -73,6 +73,14 @@ const CASES = [
       `), 'outdated-crew-quarters')
 
       assert.deepEqual(rows.map(({ id, cells }) => [id, cells.class, cells.ships]), [['class:10', 'BB Indefatigable', '[[cost:1]]'], ['class:11', 'Mule', '[[cost:0]]']])
+
+      const { normalizeRows, withWarningClassLabel } = modules['warnings/common']
+      const check = modules['warnings/index'].checkByKey['outdated-crew-quarters']
+      const [row] = normalizeRows(rows, check)
+      const shown = withWarningClassLabel(row, (name) => `Battleship ${name}`)
+
+      assert.deepEqual([shown.id, shown.cells.ships, shown.cells.class, row.cells.class], ['class:10', '[[cost:1]]', 'Battleship Indefatigable', 'BB Indefatigable'])
+      assert.ok(shown.text.includes('battleship indefatigable') && !shown.text.includes('bb indefatigable'), 'search uses the displayed designation')
     },
   },
   {

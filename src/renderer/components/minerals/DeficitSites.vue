@@ -80,6 +80,7 @@
 </template>
 
 <script>
+import classLabels from '../../mixins/ship-class-label'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import LoadState from '../page/LoadState.vue'
@@ -134,6 +135,7 @@ export default {
   name: 'DeficitSites',
   components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
+    classLabels,
     countFormat,
     persistedView({
       destinationId: { key: 'deficitSitesDestination', default: null, scope: 'race', valid: Number.isInteger },
@@ -214,7 +216,7 @@ export default {
     classItems() {
       const drives = { drive: 'its own jump drive carries it', gates: 'no jump drive that carries it' }
 
-      return this.sources.classes.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${shipClass.ClassName}: ${this.count(shipClass.MaxSpeed)} km/s, ${shipClass.CargoCapacity > 0 ? `${this.count(shipClass.CargoCapacity)} t of hold` : 'no cargo figure'}, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
+      return this.sources.classes.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}: ${this.count(shipClass.MaxSpeed)} km/s, ${shipClass.CargoCapacity > 0 ? `${this.count(shipClass.CargoCapacity)} t of hold` : 'no cargo figure'}, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
     },
     // The ship class whose speed, drive and cargo are the ones set, or null when they match none.
     pickedClass() {

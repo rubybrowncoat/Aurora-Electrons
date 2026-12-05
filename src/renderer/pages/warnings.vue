@@ -27,7 +27,7 @@
 
             <div class="subtitle-2 mt-4">Maintenance supplies</div>
             <v-slider :value="maintenanceThreshold" min="10" max="100" :hint="`List ships under ${maintenanceThreshold}% maintenance`" thumb-label persistent-hint class="mt-6" @change="(value) => setOption('maintenanceThreshold', value)" />
-            <v-autocomplete :value="maintenanceExclusions" :items="shipClasses" label="Excluded ship classes" item-text="ClassName" item-value="ShipClassID" multiple small-chips deletable-chips clearable dense outlined hide-details class="mt-4" @change="(value) => setOption('maintenanceExclusions', [...(value || [])])" />
+            <v-autocomplete :value="maintenanceExclusions" :items="shipClasses" label="Excluded ship classes" :item-text="maintenanceClassLabel" item-value="ShipClassID" multiple small-chips deletable-chips clearable dense outlined hide-details class="mt-4" @change="(value) => setOption('maintenanceExclusions', [...(value || [])])" />
             <v-btn v-if="!isMaintenanceDefault" small text class="mt-2" @click="resetMaintenance">Reset maintenance</v-btn>
           </v-card>
         </v-menu>
@@ -185,6 +185,7 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
+import classLabels from '../mixins/ship-class-label'
 import { readRegistry } from '../utilities/campaign'
 import { linkTo } from '../utilities/deep-links'
 import { campaignStorage } from '../utilities/history'
@@ -193,6 +194,7 @@ import { joinLabels, tracked } from '../utilities/load-tracking'
 import { isKnownNumber } from '../utilities/math'
 import { WARNING_TOPICS } from '../utilities/guide/warnings'
 import { CHECKS, GROUPS, IDLE_FLEETS_KEY, PARKED_PLACES, SEPARATOR_WORDS, SEVERITIES, checkByKey, checkLabel, describeSignature, normalizeRows } from '../utilities/warnings'
+import { withWarningClassLabel } from '../utilities/warnings/common'
 import { ENDED, REASON_LENGTH, addRecord, emptyStore, endRecords, evaluate, forBranch, makeRecord, pruned, readStamps, readStore, seeded, untilText } from '../utilities/warnings/snoozes'
 
 // Rows a check shows before "Show all".
@@ -236,6 +238,7 @@ export default {
   components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles },
   mixins: [
     countFormat,
+    classLabels,
     deepLink,
     guideTopics,
     loadState(INPUT_LABELS),
@@ -547,8 +550,9 @@ export default {
         const mutedIds = this.mutedSets[check.key] || NO_IDS
         const inScope = focused ? check.key === this.checkFilter : (!this.filters.severity || check.severity === this.filters.severity) && (!this.filters.group || check.group === this.filters.group)
         const visible = inScope && (this.showMuted || !checkMuted)
+        const label = (row) => withWarningClassLabel(row, this.shipClassLabel, this.alienClassLabel)
         const matches = (row) => focused || !search || row.text.includes(search)
-        const listed = visible ? rows.filter((row) => matches(row) && (this.showMuted || !mutedIds.has(row.id))) : []
+        const listed = visible ? rows.filter((row) => this.showMuted || !mutedIds.has(row.id)).map(label).filter(matches) : []
         const parked = this.snoozedIds(check, rows, mutedIds)
         const shown = listed.filter((row) => !parked.has(row.id))
         const view = this.snoozeViews[check.key]
@@ -564,7 +568,7 @@ export default {
           keptSnoozes: visible && failure ? (this.snoozeRecords[check.key] || []).length : 0,
           ended,
           endedChecks: visible ? ended.filter((note) => note.rowId === null).map((note) => note.text) : [],
-          unevaluated: visible ? unevaluated.filter(matches) : [],
+          unevaluated: visible ? unevaluated.map(label).filter(matches) : [],
           failure: visible ? failure : null,
           checkMuted,
           mutedIds,
@@ -643,6 +647,10 @@ export default {
   },
   methods: {
     checkLabel,
+
+    maintenanceClassLabel(shipClass) {
+      return this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
+    },
 
     // A link's check focuses it and keeps the severity and group filters for when it is closed; without one, the severity and group come from the link, and one it leaves out is cleared.
     applyLink(query) {

@@ -3,8 +3,8 @@
     <v-container fluid class="settings-page">
       <v-row>
         <v-col cols="12" md="6" class="d-flex flex-column">
-          <v-card is="page-section" section="settings.display-numbers" class="panel flex-grow-1" data-summary="Set number formatting and whether computer-run empires appear alongside player empires." elevation="1">
-            <div class="panel-head"><span>Number format and Computer-run empires</span></div>
+          <v-card is="page-section" section="settings.display-numbers" class="panel flex-grow-1" data-summary="Set number and ship class formats and choose which empires appear." elevation="1">
+            <div class="panel-head"><span>Formats and computer-run empires</span></div>
             <section-guide topic="settings.format" />
             <div class="panel-body">
               <div class="setting">
@@ -13,6 +13,13 @@
                   <div class="caption text--secondary">How every page writes large numbers.</div>
                 </div>
                 <v-select :value="separatorName" :items="separatorOptions" aria-label="Thousands separator" class="setting__control" dense outlined hide-details @change="setSeparator" />
+              </div>
+              <div class="setting" data-ship-class-format>
+                <div class="setting__text">
+                  <div class="body-2">Ship class names</div>
+                  <div class="caption text--secondary">Choose how a class's hull designation appears beside its name.</div>
+                </div>
+                <v-select :value="classNameMode" :items="classNameOptions" aria-label="Ship class names" class="setting__control" dense outlined hide-details @change="setClassNameMode" />
               </div>
               <div class="setting">
                 <div class="setting__text">
@@ -355,11 +362,18 @@ import { appViews as appViewsOf, empireViews, withoutViews as withoutViewsOf } f
 import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImport, exportName, parseBundle, planImport, sameValue, shorten, undoImport } from '../utilities/preferences'
 import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, missingCategoryOf, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
 import { downloadText as download } from '../utilities/download'
+import { CLASS_LABEL_KEY, classLabelMode } from '../utilities/ship-class-label'
 
 const SEPARATORS = ['Tick', 'Comma', 'Dash', 'Space', 'None']
 
-// The settings the Display and the Number format and Computer-run empires panels hold, and the Game Log's saved presets, which are written by hand and not a view. A reset keeps them. `darkMode` is no longer written; a file that still holds it keeps it.
-const APP_SETTINGS = [...APPEARANCE_SETTINGS, 'darkMode', 'spyNPR', 'selectedSeparator', 'logPresets']
+const CLASS_NAME_OPTIONS = [
+  { value: 'name', text: 'Class name only' },
+  { value: 'short', text: 'Short designation' },
+  { value: 'full', text: 'Full designation' },
+]
+
+// App settings and the Game Log's saved presets are not remembered views. A reset keeps them. `darkMode` is no longer written but kept where present.
+const APP_SETTINGS = [...APPEARANCE_SETTINGS, 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
 
 // The theme policies as the Theme control offers them.
 const THEMES = POLICIES.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))
@@ -428,6 +442,14 @@ export default {
 
     separatorOptions() {
       return SEPARATORS.map((name) => ({ value: name, text: `${name} · ${separatedNumber(1234567, thousandsSeparator(name))}` }))
+    },
+
+    classNameMode() {
+      return classLabelMode(this.config.get(CLASS_LABEL_KEY))
+    },
+
+    classNameOptions() {
+      return CLASS_NAME_OPTIONS
     },
 
     policies() {
@@ -767,6 +789,10 @@ export default {
 
     setSeparator(name) {
       this.save('selectedSeparator', name)
+    },
+
+    setClassNameMode(mode) {
+      this.save(CLASS_LABEL_KEY, mode)
     },
 
     // A theme at once, ending the named appearance that replaced the previous one.

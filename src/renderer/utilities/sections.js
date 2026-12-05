@@ -225,7 +225,7 @@ export const SECTION_PAGES = Object.freeze({
     section('empires.save', 'Save'),
   ], { hostable: false, reason: 'app' }),
   settings: page('masonry', [
-    section('settings.display-numbers', 'Number format and Computer-run empires', half('md')),
+    section('settings.display-numbers', 'Formats and computer-run empires', half('md')),
     section('settings.remembered-views', 'Remembered views', half('md')),
     section('settings.display', 'Display'),
     section('settings.preferences-io', 'Export and import preferences'),

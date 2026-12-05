@@ -104,6 +104,7 @@ import FuelReserveReader from '../page/FuelReserveReader.vue'
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
+import classLabels from '../../mixins/ship-class-label'
 import { readRegistry } from '../../utilities/campaign'
 import { campaignStorage } from '../../utilities/history'
 import { branchLineage } from '../../utilities/history-milestones'
@@ -170,7 +171,7 @@ const messageOf = (error) => (error && error.message ? error.message : String(er
 export default {
   name: 'BaseChecklist',
   components: { FuelReserveReader, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     colonies: { type: Array, required: true },
     locations: { type: Array, required: true },
@@ -285,7 +286,7 @@ export default {
     },
 
     classChoices() {
-      return this.checklistClasses ? [...this.checklistClasses.values()].map((row) => ({ value: row.id, text: `${row.name}${isKnownNumber(row.sizeHS) ? ` · ${compact(row.sizeHS * 50)} t` : ''}` })) : []
+      return this.checklistClasses ? [...this.checklistClasses.values()].map((row) => ({ value: row.id, text: `${this.shipClassLabel(row.name, row.id)}${isKnownNumber(row.sizeHS) ? ` · ${compact(row.sizeHS * 50)} t` : ''}` })) : []
     },
 
     body() {
@@ -339,7 +340,7 @@ export default {
 
       return [
         { key: 'maintenance', title: 'Maintenance capacity', state: maintenance.state, figures: `${this.tons(maintenance.capacity)} capacity for ${this.tons(maintenance.existing)} there and ${this.tons(maintenance.roster)} of roster (${this.count(list.roster.ships)} ships${list.roster.unknown ? `, ${list.roster.unknown} lines not known` : ''}); coverage ${percent(maintenance.coverage)}${maintenance.threshold === null ? '' : ` of ${percent(maintenance.threshold)} asked`}${maintenance.short > 0 ? `; ${this.tons(maintenance.short)} short` : ''}`, link: this.links.maintenance },
-        { key: 'repair', title: 'Repair of the largest ship', state: repair.state, figures: repair.largest ? `${repair.largest.name}, ${this.tons(repair.largest.sizeHS * 50)}; ${this.count(repair.yards.length)} ${repair.yards.length === 1 ? 'yard' : 'yards'} at the base` : repair.state === 'unknown' ? 'A class of the roster is not known' : '', link: this.links.repair },
+        { key: 'repair', title: 'Repair of the largest ship', state: repair.state, figures: repair.largest ? `${this.shipClassLabel(repair.largest.name, repair.largest.id)}, ${this.tons(repair.largest.sizeHS * 50)}; ${this.count(repair.yards.length)} ${repair.yards.length === 1 ? 'yard' : 'yards'} at the base` : repair.state === 'unknown' ? 'A class of the roster is not known' : '', link: this.links.repair },
         { key: 'supplies', title: 'Maintenance supplies', state: supplies.state, figures: `${this.msp(supplies.usable)} above reserves (${this.msp(supplies.kept)} kept back); made ${this.msp(supplies.production)}/yr ${supplies.basis === 'incoming' ? 'with incoming minerals' : 'from stocked minerals'}, used ${this.msp(supplies.upkeep)}/yr; lasts ${supplies.runway === Infinity ? 'without running out' : this.yearsText(supplies.runway)}${supplies.threshold === null ? '' : ` of ${this.yearsText(supplies.threshold)} asked`}`, link: this.links.supplies },
         { key: 'fuel', title: 'Fuel', state: fuel.state, figures: `${this.litres(fuel.usable)} above reserves (${this.litres(fuel.kept)} kept back)${fuel.threshold === null ? '' : ` of ${this.litres(fuel.threshold)} asked`}`, link: this.links.fuel },
         { key: 'recreation', title: 'Shore leave', state: recreation.needed === false ? 'not-needed' : recreation.state, figures: `${this.count(recreation.colonies.length)} populated ${recreation.colonies.length === 1 ? 'colony' : 'colonies'}, ${this.count(recreation.fleets.length)} ${recreation.fleets.length === 1 ? 'fleet' : 'fleets'} with a recreational module`, link: this.links.recreation },

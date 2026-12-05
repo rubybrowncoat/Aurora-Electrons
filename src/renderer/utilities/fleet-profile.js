@@ -383,6 +383,7 @@ export const participantRows = (profile, trip = null) => profile.participants.ma
     key: ship.ShipID,
     ship: participant.name,
     className: ship.ClassName,
+    shipClassId: ship.ShipClassID,
     role: participant.role,
     roleText: participant.roleText,
     speed: participant.engine ? participant.engine.speed : null,

@@ -216,7 +216,7 @@
           </v-col>
         </v-row>
 
-        <component-calculator :sources="componentSources" :colonies="componentColonies" :industry="industry" :arrivals="arrivals" :npr="RaceNPR" />
+        <component-calculator :sources="componentSources" :colonies="componentColonies" :industry="industry" :project-class-labels="projectClassLabels" :arrivals="arrivals" :npr="RaceNPR" />
         <procurement-manifest :sources="componentSources" :procurement="procurementSources" :shipping-lines="shippingLines" />
       </template>
     </v-container>
@@ -240,6 +240,7 @@ import ComponentCalculator from '../components/production/ComponentCalculator.vu
 import ProcurementManifest from '../components/production/ProcurementManifest.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
+import classLabels from '../mixins/ship-class-label'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -356,6 +357,7 @@ export default {
   name: 'ProductionPage',
   components: { ChartCanvas, ComponentCalculator, HelpTooltip, LoadState, PageLink, PageSection, ProcurementManifest, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -436,6 +438,18 @@ export default {
       const { quantity } = this.arrivalForm
 
       return quantity !== null && quantity !== '' && Number.isFinite(Number(quantity)) && Number(quantity) > 0 && !fitsDouble(Number(quantity)) ? 'That quantity is more than the game\'s decimal type holds (about 7.9 × 10^28); enter a smaller quantity' : ''
+    },
+
+    projectClassLabels() {
+      const labels = {}
+
+      this.industry.forEach((project) => {
+        if (project.ProjectClassName) {
+          labels[project.ID] = this.shipClassLabel(project.ProjectClassName, project.ItemID)
+        }
+      })
+
+      return labels
     },
 
     // Each colony's industrial projects made ready for the cycle forecast: { [PopulationID]: { gaps } or the colony ready to run }. Nothing is run here.
@@ -603,7 +617,7 @@ export default {
             key: `industry-${project.ID}`,
             type: 'industry',
             PopulationID,
-            name: `${this.units(project.Amount)} × ${project.Name}`,
+            name: `${this.units(project.Amount)} × ${this.projectClassLabels[project.ID] || project.Name}`,
             detail: PRODUCTION_TYPE_NAMES[project.ProductionType],
             terms: isDevelopmentType(project.ProductionType) ? this.developmentLine(project) : '',
             components: credit.lines,
@@ -645,7 +659,7 @@ export default {
           name: ship.Name,
           components: box,
           componentResult: box.length ? taskUseComponents(ship).result : null,
-          detail: [SHIPYARD_TASK_TYPES[ship.ShipyardTaskType], ship.ClassName, ship.Hulls > 1 ? `1 of ${this.count(ship.Hulls)} ships left` : ''].filter(Boolean).join(' · '),
+          detail: [SHIPYARD_TASK_TYPES[ship.ShipyardTaskType], this.shipClassLabel(ship.ClassName, ship.ClassID), ship.Hulls > 1 ? `1 of ${this.count(ship.Hulls)} ships left` : ''].filter(Boolean).join(' · '),
           rate,
           finish,
           rateText: this.rateText(rate, this.bp, 'BP/yr'),
@@ -660,7 +674,7 @@ export default {
         const modifiers = this.populationProductionModifiers[shipyard.PopulationID]
         const rate = shipyardUpgradeRate(modifiers, shipyard)
         const finish = shipyardFinish(modifiers, shipyard, rate)
-        const target = shipyard.UpgradeTaskType === 7 && shipyard.ClassName ? ` to ${shipyard.ClassName}` : shipyard.UpgradeTaskType === 8 ? ` to ${this.count(shipyard.CapacityTarget)} t` : ''
+        const target = shipyard.UpgradeTaskType === 7 && shipyard.ClassName ? ` to ${this.shipClassLabel(shipyard.ClassName, shipyard.RetoolClassID)}` : shipyard.UpgradeTaskType === 8 ? ` to ${this.count(shipyard.CapacityTarget)} t` : ''
 
         return this.job({
           key: `shipyard-${shipyard.ID}`,
@@ -1185,7 +1199,7 @@ export default {
         const needs = MINERALS.map((mineral) => `FCT_IndustrialProjects.${mineral.name}`).join(', ')
         const stocks = MINERALS.map((mineral) => `FCT_Population.${mineral.name} as Stock${mineral.name}`).join(', ')
 
-        const [rows] = await this.database.query(`select FCT_IndustrialProjects.ProjectID as ID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.ProductionID as ItemID, FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.Description as Name, FCT_IndustrialProjects.Percentage, FCT_IndustrialProjects.Amount, FCT_IndustrialProjects.PartialCompletion, FCT_IndustrialProjects.ProdPerUnit, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Pause as Paused, FCT_IndustrialProjects.FuelRequired, ${needs}, ${stocks}, FCT_Population.FuelStockpile as StockFuel, FCT_ShipClass.Cost as ClassCost, DIM_PlanetaryInstallation.ConversionFrom as ConversionFrom, case when DIM_PlanetaryInstallation.ConversionFrom is null then null else (select case when sum(FCT_PopulationInstallations.Amount is null) > 0 then null else coalesce(sum(FCT_PopulationInstallations.Amount), 0) end from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_IndustrialProjects.PopulationID and FCT_PopulationInstallations.PlanetaryInstallationID = DIM_PlanetaryInstallation.ConversionFrom) end as ConversionSource from FCT_IndustrialProjects inner join FCT_Population on FCT_Population.PopulationID = FCT_IndustrialProjects.PopulationID left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID and FCT_IndustrialProjects.ProductionType = 0 and DIM_PlanetaryInstallation.ConversionTo > 0 left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_IndustrialProjects.ProductionID and FCT_ShipClass.GameID = FCT_IndustrialProjects.GameID and FCT_IndustrialProjects.ProductionType in (${PRODUCTION_TYPE.LIGHT_NAVAL}, ${PRODUCTION_TYPE.SPACE_STATION}) where FCT_IndustrialProjects.GameID = ${this.GameID} and FCT_IndustrialProjects.RaceID = ${this.RaceID} and ${loadedProject()}`)
+        const [rows] = await this.database.query(`select FCT_IndustrialProjects.ProjectID as ID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.ProductionID as ItemID, FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.Description as Name, FCT_IndustrialProjects.Percentage, FCT_IndustrialProjects.Amount, FCT_IndustrialProjects.PartialCompletion, FCT_IndustrialProjects.ProdPerUnit, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Pause as Paused, FCT_IndustrialProjects.FuelRequired, ${needs}, ${stocks}, FCT_Population.FuelStockpile as StockFuel, FCT_ShipClass.Cost as ClassCost, case when FCT_ShipClass.RaceID = FCT_IndustrialProjects.RaceID then FCT_ShipClass.ClassName end as ProjectClassName, DIM_PlanetaryInstallation.ConversionFrom as ConversionFrom, case when DIM_PlanetaryInstallation.ConversionFrom is null then null else (select case when sum(FCT_PopulationInstallations.Amount is null) > 0 then null else coalesce(sum(FCT_PopulationInstallations.Amount), 0) end from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_IndustrialProjects.PopulationID and FCT_PopulationInstallations.PlanetaryInstallationID = DIM_PlanetaryInstallation.ConversionFrom) end as ConversionSource from FCT_IndustrialProjects inner join FCT_Population on FCT_Population.PopulationID = FCT_IndustrialProjects.PopulationID left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID and FCT_IndustrialProjects.ProductionType = 0 and DIM_PlanetaryInstallation.ConversionTo > 0 left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_IndustrialProjects.ProductionID and FCT_ShipClass.GameID = FCT_IndustrialProjects.GameID and FCT_IndustrialProjects.ProductionType in (${PRODUCTION_TYPE.LIGHT_NAVAL}, ${PRODUCTION_TYPE.SPACE_STATION}) where FCT_IndustrialProjects.GameID = ${this.GameID} and FCT_IndustrialProjects.RaceID = ${this.RaceID} and ${loadedProject()}`)
 
         return rows
       }),
@@ -1197,7 +1211,7 @@ export default {
           return []
         }
 
-        const [rows] = await this.database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.UseComponents, FCT_Shipyard.ShipyardName, TaskClass.ClassName, (case when FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) then TargetClass.Size else TaskClass.Size end) as Size, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.NumShips as Hulls, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, FCT_ShipyardTask.Paused, (case when FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) then (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) else (case when TaskClass.Commercial = 0 then 1.0 when TaskClass.Commercial is null then null else 0.25 end) end) as CommercialModifier from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = ${this.GameID} and FCT_ShipyardTask.RaceID = ${this.RaceID}`)
+        const [rows] = await this.database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.UseComponents, FCT_Shipyard.ShipyardName, FCT_ShipyardTask.ClassID, TaskClass.ClassName, (case when FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) then TargetClass.Size else TaskClass.Size end) as Size, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.NumShips as Hulls, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, FCT_ShipyardTask.Paused, (case when FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) then (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) else (case when TaskClass.Commercial = 0 then 1.0 when TaskClass.Commercial is null then null else 0.25 end) end) as CommercialModifier from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = ${this.GameID} and FCT_ShipyardTask.RaceID = ${this.RaceID}`)
 
         return rows
       }),

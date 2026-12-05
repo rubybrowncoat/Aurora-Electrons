@@ -100,6 +100,7 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import PageSection from '../page/PageSection.vue'
 import countFormat from '../../mixins/count-format'
+import classLabels from '../../mixins/ship-class-label'
 import { TASK_TYPE, defaultTarget, developmentNote, manifestCsv, manifestText, reconcile } from '../../utilities/procurement-manifest'
 import { NO_SHIPPING_LINE_DESIGNS, withoutShippingLines } from '../../utilities/shipping-lines'
 
@@ -155,7 +156,7 @@ let serial = 0
 export default {
   name: 'ProcurementManifest',
   components: { HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     // What the page read for the Component calculator: { classes, parts, stock, minerals } as `sourcesOf` shapes them.
     sources: { type: Object, required: true },
@@ -181,7 +182,11 @@ export default {
     },
 
     classItems() {
-      const items = this.classes.map((shipClass) => ({ id: shipClass.id, text: shipClass.obsolete ? `${shipClass.name} (obsolete)` : shipClass.name }))
+      const items = this.classes.map((shipClass) => {
+        const name = this.shipClassLabel(shipClass.name, shipClass.id)
+
+        return { id: shipClass.id, text: shipClass.obsolete ? `${name} (obsolete)` : name }
+      })
 
       return withoutShippingLines(items, this.shippingLines.classIds, { idOf: (item) => item.id, held: this.plans.map((plan) => plan.classId) })
     },
@@ -227,11 +232,10 @@ export default {
       return [...seen].map(([id, name]) => ({ id, text: name }))
     },
 
-    manifest() {
+    manifestInputs() {
       const { read } = this.procurement
 
-      return reconcile({
-        plans: this.planList,
+      return {
         parts: this.sources.parts,
         stock: this.sources.stock,
         colonies: this.procurement.colonies,
@@ -242,7 +246,17 @@ export default {
         tasksRead: read.tasks,
         entered: this.entered.map((entry) => ({ populationId: entry.populationId, componentId: entry.componentId, units: numberOf(entry.units) })),
         components: this.procurement.components,
-      })
+      }
+    },
+
+    manifest() {
+      const plans = this.planList.map((plan) => ({ ...plan, className: this.shipClassLabel(plan.className, plan.classId) }))
+
+      return reconcile({ ...this.manifestInputs, plans })
+    },
+
+    exportManifest() {
+      return reconcile({ ...this.manifestInputs, plans: this.planList })
     },
 
     developmentText() {
@@ -308,7 +322,7 @@ export default {
     planClassName(plan) {
       const shipClass = this.classes.find((entry) => entry.id === this.planClass(plan))
 
-      return shipClass ? shipClass.name : 'the class'
+      return shipClass ? this.shipClassLabel(shipClass.name, shipClass.id) : 'the class'
     },
 
     setPlanClass(plan, classId) {
@@ -348,7 +362,7 @@ export default {
     downloadCsv() {
       const link = document.createElement('a')
 
-      link.href = URL.createObjectURL(new Blob([manifestCsv(this.manifest)], { type: 'text/csv' }))
+      link.href = URL.createObjectURL(new Blob([manifestCsv(this.exportManifest)], { type: 'text/csv' }))
       link.download = 'procurement-manifest.csv'
       link.click()
       URL.revokeObjectURL(link.href)
@@ -356,7 +370,7 @@ export default {
 
     async copyText() {
       try {
-        await navigator.clipboard.writeText(manifestText(this.manifest, { count: (value) => this.figure(value) }))
+        await navigator.clipboard.writeText(manifestText(this.exportManifest, { count: (value) => this.figure(value) }))
         this.message = 'The text was copied.'
       } catch (error) {
         this.message = `The text could not be copied (${error && error.message ? error.message : 'the clipboard is not available'}).`

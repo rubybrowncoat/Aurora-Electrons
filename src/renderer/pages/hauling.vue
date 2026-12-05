@@ -39,7 +39,7 @@
             </template>
             <template #[`item.bestSort`]="{ item }">
               <template v-if="item.best">
-                <div class="text-no-wrap">{{ item.best.shipClass.ClassName }}</div>
+                <div class="text-no-wrap">{{ shipClassLabel(item.best.shipClass.ClassName, item.best.shipClass.ShipClassID) }}</div>
                 <div class="caption text--secondary text-no-wrap">{{ count(item.best.holds) }} {{ item.best.holds === 1 ? 'hold' : 'holds' }}, {{ fixed(item.best.oneShipDays, 1) }} d for one ship<provenance-mark v-if="item.best.oneShipResult" :result="item.best.oneShipResult" /></div>
               </template>
               <span v-else class="text--secondary">{{ freighters.length ? 'No class can' : 'No freighters' }}</span>
@@ -61,7 +61,7 @@
                   </thead>
                   <tbody>
                     <tr v-for="estimate in item.estimates" :key="estimate.shipClass.ShipClassID">
-                      <td class="caption">{{ estimate.shipClass.ClassName }}</td>
+                      <td class="caption">{{ shipClassLabel(estimate.shipClass.ClassName, estimate.shipClass.ShipClassID) }}</td>
                       <td class="caption text-right">{{ count(estimate.holds) }}</td>
                       <td class="caption text-right text-no-wrap">{{ estimate.timed ? `${fixed(estimate.tripDays, 1)} d` : '—' }}<provenance-mark v-if="estimate.result" :result="estimate.result" /></td>
                       <td class="caption text-right">
@@ -202,8 +202,7 @@
               <section-guide topic="hauling.classes" />
               <v-data-table :headers="classHeaders" :items="classRows" item-key="ShipClassID" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
                 <template #[`item.ClassName`]="{ item }">
-                  <span class="font-weight-medium">{{ item.ClassName }}</span>
-                  <span class="caption text--secondary"> {{ item.HullAbbr }}</span>
+                  <span class="font-weight-medium">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</span>
                 </template>
                 <template #[`item.CargoCapacity`]="{ item }">{{ tons(item.CargoCapacity) }}</template>
                 <template #[`item.ColonistCapacity`]="{ item }">{{ count(item.ColonistCapacity) }}</template>
@@ -221,6 +220,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import FleetProfile from '../components/page/FleetProfile.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
@@ -342,6 +342,7 @@ export default {
   name: 'HaulingPage',
   components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
   mixins: [
+    classLabels,
     avoidRoutes,
     capabilityGates,
     guideTopics,
@@ -631,9 +632,10 @@ export default {
         const positions = routePositions([colonyPlaceEndpoint(haul.from), colonyPlaceEndpoint(haul.to)], { facts: this.positionRead })
         const route = this.positionRead ? routeOf(haul) : null
         const estimates = freighters.map((shipClass) => {
-          const held = haulByClass(haul, shipClass, shuttleTechnology, formulaVersion)
+          const name = this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
+          const held = haulByClass(haul, shipClass, shuttleTechnology, formulaVersion, 'minerals', name)
           const flown = this.flyHaul(haul, route, shipClass, held)
-          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, formulaVersion) : held
+          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, formulaVersion, 'minerals', name) : held
           const problems = estimate.problems.map((problem) => problem.text).join('; ')
           const note = estimate.status === 'range' ? 'A round trip needs more fuel than its tanks hold' : estimate.status === 'blocked' ? `Can't load or unload: ${problems}` : estimate.status === 'unknown' ? `Not known: ${problems}` : estimate.status === 'immobile' ? 'The class has no speed' : ''
 
@@ -924,7 +926,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_HullDescription.HullAbbr, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower * FCT_ShipClass.FuelEfficiency as FuelPerHour, FCT_ShipClass.Size, ${CLASS_SHUTTLE_STRENGTH_COLUMNS}, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.FuelCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} and (FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.ColonistCapacity > 0) and FCT_ShipClass.MaxSpeed > 1 group by FCT_ShipClass.ShipClassID order by Ships desc`).then(([items]) => items)
+        return await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower * FCT_ShipClass.FuelEfficiency as FuelPerHour, FCT_ShipClass.Size, ${CLASS_SHUTTLE_STRENGTH_COLUMNS}, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.FuelCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} and (FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.ColonistCapacity > 0) and FCT_ShipClass.MaxSpeed > 1 group by FCT_ShipClass.ShipClassID order by Ships desc`).then(([items]) => items)
       }),
       default: [],
     },

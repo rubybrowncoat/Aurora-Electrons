@@ -107,7 +107,7 @@
                   <tbody>
                     <tr v-for="shipClass in item.classes" :key="shipClass.id">
                       <td>
-                        <span class="font-weight-medium">{{ shipClass.name }}</span><v-btn icon x-small class="ml-1" :aria-label="`Show the class ${shipClass.name}`" data-pick-class :data-class-id="shipClass.id" @click.stop="pickClass(shipClass.id)"><v-icon x-small>mdi-arrow-down-circle-outline</v-icon></v-btn>
+                        <span class="font-weight-medium">{{ shipClassLabel(shipClass.name, shipClass.id) }}</span><v-btn icon x-small class="ml-1" :aria-label="`Show the class ${shipClassLabel(shipClass.name, shipClass.id)}`" data-pick-class :data-class-id="shipClass.id" @click.stop="pickClass(shipClass.id)"><v-icon x-small>mdi-arrow-down-circle-outline</v-icon></v-btn>
                         <span v-if="shipClass.obsolete" class="warning--text caption"> · Obsolete class</span>
                         <span v-else-if="shipClass.obsolete === null" class="text--secondary caption"> · Obsolete flag not stored</span>
                         <design-marks v-if="crewMarksOf(item, shipClass).length" :marks="crewMarksOf(item, shipClass)" class="ml-2 caption" data-usage-marks :data-class-id="shipClass.id" />
@@ -237,6 +237,7 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
+import classLabels from '../mixins/ship-class-label'
 import { activeAppearance } from '../utilities/appearance'
 import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
@@ -248,7 +249,6 @@ import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
 import { isAvailable } from '../utilities/provenance'
 import { sensorModeOf } from '../utilities/sensor-view'
-import { shortClassLabel } from '../utilities/ship-class-label'
 
 const INPUT_LABELS = {
   categories: 'the research categories',
@@ -296,6 +296,7 @@ export default {
   components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
+    classLabels,
     deepLink,
     guideTopics,
     loadState(INPUT_LABELS),
@@ -367,9 +368,9 @@ export default {
       return !allLoaded(this.loadErrors, CLASS_INPUTS) && !this.classFailed.length
     },
 
-    // The classes of the race for the picker, each named by its hull abbreviation and name as the game names it.
+    // Keep the stored name and ID; the label is only for the picker and its panel heading.
     classOptions() {
-      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: shortClassLabel(shipClass.ClassName, shipClass.HullAbbr) }))
+      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID, { abbreviation: shipClass.HullAbbr }) }))
     },
 
     // The class the panel shows: the one picked, while the race still has it.

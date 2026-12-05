@@ -2,10 +2,11 @@
 //
 // A bundle is `{ format, version, exportedAt, source: { gameId, raceId, gameName, raceName }, categories }`. `categories` holds only the categories chosen, each as `{ app?: { <key>: value }, race?: { <key>: value } }`. An `app` key is stored as it is; a `race` key is stored under `campaign.<campaign id>.race.<RaceID>.` of the empire it was exported from (the campaign is the app's own record of a campaign, see `utilities/campaign.js`), and travels without that prefix, so an import joins it to the prefix of the empire it is imported into. The source ids and names are there to tell the person which empire the file came from; they never decide where a key goes, and the campaign id never leaves the installation.
 //
-// The allowlist is the settings the app itself writes as preferences: the persisted-view fields (`mixins/persisted-view.js`, which keeps the registry of what every page and component declares, with the `normalise` and `valid` it restores them with), the theme policy and the named colour preset, the typeface and text size, the two settings of the Number format and Computer-run empires panel, and the section choices and custom pages (`utilities/sections.js`). Nothing outside it is exported, and a key outside it is rejected on import. Not supported, and so never exported or imported: see EXCLUDED.
+// The allowlist is the settings the app itself writes as preferences: the persisted-view fields (`mixins/persisted-view.js`), theme and appearance, number and ship class formats, computer-run empire visibility, and the section choices and custom pages (`utilities/sections.js`). Nothing outside it is exported, and a key outside it is rejected on import. See EXCLUDED for settings kept elsewhere.
 
 import { raceKeyPrefix } from './campaign'
 import { fileSlug } from './file-slug'
+import { CLASS_LABEL_KEY, CLASS_LABEL_MODES } from './ship-class-label'
 
 export const FORMAT = 'aurora-electrons-preferences'
 export const VERSION = 1
@@ -16,7 +17,7 @@ export const MAX_BYTES = 1024 * 1024
 
 export const CATEGORIES = [
   { id: 'appearance', title: 'Theme, colour preset, section accents, typeface and text size', note: 'The theme (Light, Dark or System), the named colour preset that replaces it, how the section accents are drawn, the typeface and the text size applied to every page. App-wide.' },
-  { id: 'display', title: 'Number format and Computer-run empires', note: 'The thousands separator and whether Computer-run empires are listed. App-wide.' },
+  { id: 'display', title: 'Formats and computer-run empires', note: 'The thousands separator, the format of ship class names and whether computer-run empires are listed. App-wide.' },
   { id: 'views', title: 'Remembered views', note: "Each page's options, filters, searches, views and each table's sort and rows per page: app-wide, or for the one empire where a value is about its own things." },
   { id: 'mapGroups', title: 'Galaxy Map pins and clusters', note: "The Galaxy Map's pinned systems and clusters of the empire. They name the systems of one campaign." },
   { id: 'sections', title: 'Sections and custom pages', note: "Each page's shown, folded and ordered sections, and the custom pages with their custom categories. A page's choices are replaced by the file's; a custom page is added, or replaces the one it was exported from. App-wide." },
@@ -34,7 +35,7 @@ const EXCLUDED = [
 const MAP_GROUP_KEYS = ['mapPinned', 'mapGroups']
 // Declared as views, but a suppression of warnings, so left out with the mutes.
 const EXCLUDED_KEYS = ['maintenanceExclusions']
-const DISPLAY_KEYS = ['spyNPR', 'selectedSeparator']
+const DISPLAY_KEYS = ['spyNPR', 'selectedSeparator', CLASS_LABEL_KEY]
 
 const UNSAFE_SEGMENTS = ['__proto__', 'constructor', 'prototype']
 const SEGMENT = /^[A-Za-z0-9_]+$/
@@ -159,7 +160,7 @@ const checkDeclared = (declarations) => (value) => {
 //   policy: `{ key, values }`, the settings key of the theme policy and the policies this version has.
 //   accents (optional): `{ key, values }`, the settings key of how the section accents are drawn and the modes this version has; without it the setting is not part of the allowlist.
 //   font: `{ key, read }`, the settings key of the typeface and text size and `readFont` of utilities/appearance-font.js, which says whether a value names a typeface and a text size this version offers.
-//   separators: the thousands separators the Number format and Computer-run empires panel offers.
+//   separators: the supported thousands separators.
 //   sections (optional): `{ choices: { key, read }, custom: { key, read, merge } }`, the settings keys of the section choices and of the custom pages, each with `read`, which gives the record as it is kept or null for a value that is not one (`choicesRecordOf` and `customRecordOf` of utilities/sections.js), and for the custom pages `merge(stored, imported)`, the record an import writes over the stored one (`mergeCustomPages`); without it neither is part of the allowlist.
 export const buildSchema = ({ declarations, appearance, policy, accents = null, font, separators, sections = null }) => {
   const fields = new Map()
@@ -181,6 +182,7 @@ export const buildSchema = ({ declarations, appearance, policy, accents = null, 
   })
   add('display', 'app', 'spyNPR', (value) => (typeof value === 'boolean' ? { ok: true, value } : { ok: false, reason: 'must be true or false' }))
   add('display', 'app', 'selectedSeparator', (value) => (separators.includes(value) ? { ok: true, value } : { ok: false, reason: `must be one of ${separators.join(', ')}` }))
+  add('display', 'app', CLASS_LABEL_KEY, (value) => (CLASS_LABEL_MODES.includes(value) ? { ok: true, value } : { ok: false, reason: `must be one of ${CLASS_LABEL_MODES.join(', ')}` }))
 
   if (sections) {
     add('sections', 'app', sections.choices.key, (value) => {

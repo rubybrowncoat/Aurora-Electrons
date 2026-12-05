@@ -159,6 +159,24 @@ export const COLONY_COLUMNS = 'FCT_RaceSysSurvey.Name as SystemName, FCT_SystemB
 
 export const COLONY_JOINS = 'left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_SystemBodyName on FCT_SystemBody.SystemBodyID = FCT_SystemBodyName.SystemBodyID and FCT_Population.RaceID = FCT_SystemBodyName.RaceID left join FCT_RaceSysSurvey on FCT_Population.SystemID = FCT_RaceSysSurvey.SystemID and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID left join FCT_Star on FCT_SystemBody.StarID = FCT_Star.StarID'
 
+const rowSearchText = (cells, caption) => {
+  const texts = Object.values(cells).flatMap((cell) => (cell !== null && typeof cell === 'object' ? [cell.text, cell.sub] : [cell]))
+
+  return [...texts, caption].filter((text) => text !== undefined && text !== null).join(' ').toLowerCase()
+}
+
+export const withWarningClassLabel = (row, own, alien) => {
+  const ref = row.classLabel
+
+  if (!ref?.name) return row
+
+  const label = (ref.alien ? alien : own)(ref.name, ref.id, ref.hull)
+  const cells = ref.cell && row.cells[ref.cell] !== label ? { ...row.cells, [ref.cell]: label } : row.cells
+  const caption = ref.cell ? row.caption : `${ref.prefix}${label}`
+
+  return cells === row.cells && caption === row.caption ? row : { ...row, cells, caption, text: rowSearchText(cells, caption) }
+}
+
 // Rows as the page keeps them: frozen, so Vue doesn't observe each cell, with the text a search looks in, and with an id made unique where a query returned one twice. `raw` is the id the query gave, and `ambiguous` is true for every row of an id that came back more than once: such a row cannot be told apart from its twin across reads, so a snooze never holds it per item. A cell of a column the check shows that is missing (null or undefined) becomes a dash with an unavailable result naming the column, so no blank cell passes for a known empty one.
 export const normalizeRows = (rows, check) => {
   const seen = new Map()
@@ -167,7 +185,6 @@ export const normalizeRows = (rows, check) => {
   return rows.map((row) => {
     const times = seen.get(row.id) || 0
     const cells = Object.fromEntries(check.columns.map((column) => [column.key, isMissing(row.cells[column.key]) ? { text: UNKNOWN_TEXT, result: unavailable({ rule: check.provenance, missing: [`the stored value behind the ${column.text} column`], units: 'rows' }) } : row.cells[column.key]]))
-    const texts = Object.values(cells).flatMap((cell) => (cell !== null && typeof cell === 'object' ? [cell.text, cell.sub] : [cell]))
 
     seen.set(row.id, times + 1)
 
@@ -177,7 +194,7 @@ export const normalizeRows = (rows, check) => {
       raw: row.id,
       ambiguous: totals.get(row.id) > 1,
       id: times ? `${row.id}#${times + 1}` : row.id,
-      text: [...texts, row.caption].filter((text) => text !== undefined && text !== null).join(' ').toLowerCase(),
+      text: rowSearchText(cells, row.caption),
     })
   })
 }

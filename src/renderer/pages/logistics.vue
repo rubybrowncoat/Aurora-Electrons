@@ -123,7 +123,7 @@
                 </template>
                 <template #[`item.role`]="{ item }">
                   <div :data-service-site="item.site ? 'yes' : 'no'" data-donor-cell="role">{{ item.role }}</div>
-                  <div class="caption text--secondary"><span data-donor-cell="class">{{ item.ClassName }}</span><template v-if="!item.counted"> · <span data-donor-cell="uncounted">not in the tanker stock</span></template></div>
+                  <div class="caption text--secondary"><span data-donor-cell="class">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</span><template v-if="!item.counted"> · <span data-donor-cell="uncounted">not in the tanker stock</span></template></div>
                 </template>
                 <template #[`item.Fuel`]="{ item }">
                   <span v-if="item.Fuel === null" class="text--secondary">—</span>
@@ -337,6 +337,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
@@ -430,6 +431,7 @@ export default {
   name: 'LogisticsPage',
   components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     fleetStations,
@@ -678,7 +680,7 @@ export default {
       const [first, second] = this.theme.categorical
 
       return {
-        labels: rows.map((row) => row.ClassName),
+        labels: rows.map((row) => this.shipClassLabel(row.ClassName, row.ShipClassID)),
         datasets: [
           { label: 'Lifetime average', data: rows.map((row) => row.lifetime), backgroundColor: first, maxBarThickness: 10 },
           { label: 'Moving now, full power', data: rows.map((row) => row.moving), backgroundColor: second, maxBarThickness: 10 },

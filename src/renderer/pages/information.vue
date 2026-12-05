@@ -101,7 +101,7 @@
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.FleetName }}</div>
-                <div class="caption text--secondary">{{ item.ClassName }}</div>
+                <div class="caption text--secondary">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</div>
               </div>
             </template>
             <template #[`item.ships`]="{ item }">{{ count(item.ships) }}</template>
@@ -315,6 +315,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import FleetProfile from '../components/page/FleetProfile.vue'
 import FuelReserveReader from '../components/page/FuelReserveReader.vue'
@@ -433,6 +434,7 @@ export default {
   name: 'TransportPage',
   components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, UiProse },
   mixins: [
+    classLabels,
     avoidRoutes,
     capabilityGates,
     countFormat,
@@ -594,7 +596,7 @@ export default {
       return this.militaryGroups.map((group) => ({
         FleetID: group.FleetID,
         FleetName: group.FleetName,
-        summary: group.classes.map((shipClass) => `${shipClass.ships.length} × ${shipClass.ClassName}`).join(', '),
+        summary: group.classes.map((shipClass) => `${shipClass.ships.length} × ${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}`).join(', '),
       })).sort((a, b) => a.FleetName.localeCompare(b.FleetName))
     },
 
@@ -1054,6 +1056,7 @@ export default {
         FleetID: group.FleetID,
         FleetName: group.FleetName,
         ClassName: shipClass.ClassName,
+        ShipClassID: shipClass.ShipClassID,
         civilian: group.civilian,
         ships: count,
         cargo: Number.isFinite(first.CargoCapacity) ? count * first.CargoCapacity : null,

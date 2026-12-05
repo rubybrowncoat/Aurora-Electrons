@@ -25,8 +25,8 @@
           <v-btn-toggle v-if="!draft.uuid" v-model="draft.type" mandatory dense data-fuel-type>
             <v-btn v-for="option in typeItems" :key="option.value" :value="option.value" small :data-fuel-type-option="option.value">{{ option.text }}</v-btn>
           </v-btn-toggle>
-          <v-autocomplete v-if="!draft.uuid" v-model="draft.pick" :items="choices" item-text="text" item-value="id" return-object :label="typeWords[draft.type]" dense outlined clearable hide-details class="fuel-reserves__pick" data-fuel-pick />
-          <div v-else class="fuel-reserves__pick" data-fuel-name>{{ draftEntry ? `${typeWords[draftEntry.source.type]}: ${draftEntry.source.name}` : '' }}</div>
+          <v-autocomplete v-if="!draft.uuid" v-model="draft.pick" :items="choices" :item-text="choiceText" item-value="id" return-object :label="typeWords[draft.type]" dense outlined clearable hide-details class="fuel-reserves__pick" data-fuel-pick />
+          <div v-else class="fuel-reserves__pick" data-fuel-name>{{ draftEntry ? `${typeWords[draftEntry.source.type]}: ${sourceLabel(draftEntry.source)}` : '' }}</div>
           <v-combobox v-if="!draft.uuid" v-model="draft.scenario" :items="scenarioNames" label="Scenario" :counter="scenarioLength" dense outlined hide-details class="fuel-reserves__scenario" data-fuel-scenario-pick />
           <div v-else class="fuel-reserves__scenario" data-fuel-scenario-name>Scenario: {{ draftEntry ? draftEntry.scenario : '' }}</div>
           <v-text-field v-model="draft.fuel" label="Fuel reserve (L)" dense outlined hide-details class="fuel-reserves__amount" data-fuel-input />
@@ -52,7 +52,7 @@
         <div v-if="!entries.length" class="caption text--secondary" data-fuel-no-records>No reserve is kept for a ship or a ship class yet.</div>
         <div v-for="entry in entries" :key="entry.uuid" class="fuel-reserves__line" :data-fuel-record="entry.uuid" :data-fuel-applied="entry.applied ? 'yes' : 'no'">
           <v-chip x-small outlined class="mr-1" data-fuel-record-type>{{ typeWords[entry.source.type] }}</v-chip>
-          <span class="font-weight-medium" data-fuel-record-name>{{ entry.source.name }}</span><span v-if="entry.source.nowNamed" class="text--secondary"> (now {{ entry.source.nowNamed }})</span>
+          <span class="font-weight-medium" data-fuel-record-name>{{ sourceLabel(entry.source) }}</span><span v-if="entry.source.nowNamed" class="text--secondary"> (now {{ sourceLabel(entry.source, entry.source.nowNamed) }})</span>
           <span class="text--secondary"> · {{ entry.scenario }} · <span data-fuel-record-amount>{{ amountText(entry) }}</span> · {{ entry.policy === 'branch' ? 'this branch only' : 'every branch' }}<template v-if="entry.otherBranch">, made on another branch</template></span>
           <help-tooltip :text="entry.source.verdict.reason" :disabled="!entry.source.verdict.reason" dedicated><template #activator="{ on, attrs }"><v-chip x-small outlined class="ml-1" data-fuel-verdict v-bind="attrs" v-on="on">{{ verdictText(entry) }}</v-chip></template></help-tooltip>
           <v-chip v-if="!entry.applied" x-small color="warning" text-color="white" class="ml-1">{{ entry.ahead ? 'Made after this save' : 'Not applied' }}</v-chip>
@@ -76,6 +76,7 @@
 </template>
 
 <script>
+import classLabels from '../../mixins/ship-class-label'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
@@ -103,6 +104,7 @@ export default {
   name: 'FuelReserves',
   components: { HelpTooltip, LoadState, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     resourceReserves,
     persistedView({
@@ -211,6 +213,16 @@ export default {
     },
   },
   methods: {
+    choiceText(choice) {
+      const { row } = choice
+
+      return row.type === 'class' ? this.shipClassLabel(row.name, row.id) : row.group ? `${row.name} · ${this.shipClassLabel(row.group, row.shipClassId)}` : choice.text
+    },
+
+    sourceLabel(source, name = source.name) {
+      return source.type === 'class' && source.verdict.state === 'held' ? this.shipClassLabel(name, source.id) : name
+    },
+
     say(text, type = 'warning') {
       this.message = text
       this.messageType = type
