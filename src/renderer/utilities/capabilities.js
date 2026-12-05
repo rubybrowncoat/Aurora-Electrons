@@ -59,7 +59,7 @@ const OPTIONAL = Object.freeze({
   '/finances': (key) => key === 'shippingTax',
   '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets' || key === 'noOverhauls' || key === 'ReplenishmentSources' || key === 'BaseChecklist',
   '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts' || key === 'fuelSites' || key === 'FuelReserveReader',
-  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
+  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'tugClasses' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
   '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
   // The life pods and wrecks of the recovery ledger of the Galaxy Map (`recoveryObjects`) are read only when the ledger is opened: a save that lacks a table or column of them leaves the ledger without them, and the ledger says so in place. The formations read for an observation (`observationRead`) are reached through the choice of the ledger's observation, which names every observed kind; the map reads no formation for it.
@@ -86,6 +86,8 @@ const navalRank = (affects) => Object.freeze({ key: 'navalRank', label: 'Naval a
 // The reads of the panels the Logistics page mounts beside its own, each with its own loading, failure and Retry: the fleet stations and their picker, the station objects and bodies, the resource reserves and the fuel reserves. The scan cannot tell a component's reads from the page's own, so these fields stay in its `page` input, which is required; the group takes them out of what the page cannot do without, so a save without one degrades the report and each panel names what it could not read instead of the page being withheld. The fields are the page's reads that an optional input of the page also names and no required input does: the six tables only these panels read, and the one column each of FCT_RaceSysSurvey and FCT_SystemBodyName that their queries add to the columns the page's own reads name.
 const STATION_PANEL_READS = Object.freeze({ key: 'stationPanels', label: 'The station and reserve panels', affects: 'the fleet stations, the station objects and bodies, the resource reserves and the fuel reserves, each of which names what it could not read in its own panel, with its own Retry', fields: Object.freeze(['DIM_TechType.*', 'FCT_FleetHistory.*', 'FCT_RaceSysSurvey.DiscoveredTime', 'FCT_RaceTech.*', 'FCT_System.*', 'FCT_SystemBodyName.GameID', 'FCT_TechSystem.*', 'FCT_Waypoint.*']) })
 
+const YARD_TOW = Object.freeze({ key: 'yardTow', label: 'Shipyard tow mass', affects: 'the speed of fleets towing a shipyard', fields: Object.freeze(['FCT_Shipyard.*']) })
+
 // The column groups a report can lose without the rest of it. `fields` are 'Table.Column', or 'Table.*' for a whole table that only the group reads. A group's columns still count as missing for the report's inputs, but degrade the report instead of making it unsupported, and the page leaves them out of its queries (`groupsOf`).
 export const SOFT = Object.freeze({
   '/commanders': Object.freeze([
@@ -99,8 +101,9 @@ export const SOFT = Object.freeze({
   '/habitability': Object.freeze([navalRank('the mining outlook of the mass-driver colonies, which rests on the ranks of the naval admin commanders')]),
   '/logistics': Object.freeze([navalRank('the fuel output of the Sorium harvesters, which rests on the ranks of the naval admin commanders'), STATION_PANEL_READS]),
   '/survey-progress': Object.freeze([navalRank('the survey rates of the fleets, which rest on the ranks of the naval admin commanders')]),
-  '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
-  '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
+  '/routes': Object.freeze([YARD_TOW]),
+  '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders'), YARD_TOW]),
+  '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders'), YARD_TOW]),
   '/designed-tech': Object.freeze([Object.freeze({ key: 'assignedMothership', label: 'Assigned motherships', affects: 'the Assigned mothership column of the class\'s ship list, which shows unknown while the save does not store the column', fields: Object.freeze(['FCT_Ship.AssignedMSID']) })]),
 })
 

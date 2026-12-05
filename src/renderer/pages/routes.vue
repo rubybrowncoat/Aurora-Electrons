@@ -465,7 +465,7 @@ export default {
         return null
       }
 
-      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum' }).participants, this.systemDust)
+      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }).participants, this.systemDust)
     },
 
     // The timing of the plan: the speed, the nebula caps at the fleet's thinnest armour and the shock the crew draws; null with no speed. The shock is null (not known) with no fleet taken as the first stop.
@@ -560,7 +560,7 @@ export default {
       const sites = this.fuelSitesRead
       const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, fleet.FleetID))
 
-      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
+      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
     },
 
     // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where the leg starts, and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.

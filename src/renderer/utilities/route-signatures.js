@@ -553,7 +553,7 @@ export const memberState = (figure, needs = []) => {
   } else if (!figure.holds) {
     return { state: 'incompatible', reason: 'no ship of the fleet has a cargo hold or berths' }
   } else if (figure.profile === 'unsupported') {
-    return { state: 'incompatible', reason: 'no hold of the fleet is counted: every hold is in a hangar or under tow, or the fleet is a configuration the planner does not handle' }
+    return { state: 'incompatible', reason: 'the fleet has no usable cargo profile' }
   } else if (figure.profile === 'unknown') {
     return { state: 'unknown', reason: 'an input of the fleet\'s ships is not in the save' }
   } else if (!figure.traced) {

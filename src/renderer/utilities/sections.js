@@ -116,6 +116,7 @@ export const SECTION_PAGES = Object.freeze({
   information: page('flex', [
     section('information.fleets-on-run', 'Fleets on this run'),
     section('information.fleets-together', 'Fleets sailing together'),
+    section('information.tug-packages', 'Tug and barge comparison'),
     section('information.work-orders', 'Civilian work orders'),
   ]),
   map: page('flex', [], { hostable: false, reason: 'no-sections' }),

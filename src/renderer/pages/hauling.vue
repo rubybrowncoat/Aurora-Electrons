@@ -460,7 +460,7 @@ export default {
         const offset = orders.some((order) => order.MinDistance > 0)
         const route = walkRoute(orders)
         const ships = this.shipsByFleet[fleet.FleetID] || []
-        const profile = fleetProfile(ships, fleet, { basis: 'saved' })
+        const profile = fleetProfile(ships, fleet, { basis: 'saved', version: this.formulaVersion })
         const sailing = hauledFleet(fleet, profile)
         const cargo = cycleCargo(orders, sailing)
         const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { version: this.formulaVersion, support: this.officerSupport })

@@ -4,15 +4,15 @@
   Every statement runs on ships, fleets and a small SQLite database made here and on the real utilities, component and pages. The three statements of the fleet transfer and the tonnage read the interim fixture and the save the game wrote under the present line, both read-only and skipped when the file is not there. The statements cover the acceptance of AE-085-01 and the fleet reads of AE-309-12:
   - a fleet of fast and slow ships shares one travel cycle at the speed of its slowest ship, and each ship burns at its own share of its own speed;
   - the saved fleet speed and the recomputed effective maximum stay apart, and the saved speed is held to what the fleet can reach;
-  - a ship in a hangar or under tow burns no fuel of its own and does not limit the fleet, and its holds are not counted but marked as left out;
+  - a ship in a hangar or under tow adds its own holds and transfer time on a verified line but no fuel burn;
   - the mass of a ship in tow slows the tug, and damaged or overhaul-reduced engines slow a ship;
   - a fleet with nothing to push it, or a saved speed of 0, is not a route: it gives no trip and no yearly figure;
-  - nested hangars, tow chains, a shipyard in tow, a carrier that is elsewhere and holds that are all in tow are unsupported and say why, and a link the save does not state is unknown, never free;
+  - nested hangars, tow chains and inconsistent links cannot give a feasible trip, and a link the save does not state is unknown;
   - the slowest ship sets each loading stop and the ship with the shortest range sets the fuel;
   - the loader reads the engines, links and towed mass from the tables as they are, reads a column the save lacks as null and keeps to the fleets asked for;
   - the pages take speed, burn and counted cargo from the profile, say why a fleet is left out, and track the optional read under the key the page labels it with;
   - the race's military and commercial tonnage (the History snapshot) is the hull spaces of its ships summed as the class sizes are stored, fractional, and converted once at 50 t: on the fixture and on the played save it equals a sum written apart from the module, while the earlier line's cut of the summed hull spaces and a rounding of each ship's tons each give another figure;
-  - a parasite counts under the fleet its own row names, which is the fleet the game's transfer writes to it: the profile holds exactly the fleet's rows, every hangared ship rides a carrier of that same fleet, its role is the hangar's and its holds are left out of the cargo;
+  - a carried ship counts under its own fleet row: the fixture and played save compare the profile's membership and counted holds against the fleet rows;
   - the fleet's speed follows the game's refresh after a transfer: a hand-set speed below the maximum is kept, one above it is held to the maximum, and a fleet set to its maximum takes it. Neither save states a hand-set speed, so these cases are planted on the real fleet rows, which only changes the two fleet values;
   - no source reads a rearming figure: no file of the tree names one of the rule's tables or columns (the ordnance series, the class's and the ship's ordnance templates, the assignment, the stored missiles and the weapons, with the columns that name a stored load), apart from the catalogue's declaration of the two ordnance series tables, and the ordnance figures the app has are the stored production and capacity rows.
 
@@ -82,6 +82,7 @@ const ship = (extra = {}) => ({
   Size: 20,
   ShuttleStrength: 2,
   DesignedShuttleStrength: 2,
+  CargoShuttleStrength: 2,
   CurrentCrew: 100,
   ClassCrew: 100,
   CargoCapacity: 1000,
@@ -255,7 +256,7 @@ const worldOf = (edits = []) => {
 // What a trip of the fleet takes from the origin colony to the destination colony, for the ships `ships` read as `basis` says.
 const tripOf = async (w, ships, { km = KM, basis = 'maximum', colonists = true } = {}) => {
   const { 'fleet-profile': fp, transport } = await w.modules()
-  const profile = fp.fleetProfile(ships, null, { basis })
+  const profile = fp.fleetProfile(ships, null, { basis, version: VERSION })
   const endpoints = { origin: transport.colonyEndpoint(colony()), destination: transport.colonyEndpoint(colony({ PopulationID: 8, ShuttleCapacity: 0 })) }
 
   return { fp, transport, profile, endpoints, trip: fp.fleetTrip(profile, km, endpoints, { colonists, version: VERSION, support: null }) }
@@ -365,40 +366,41 @@ check('saved-speed', 'the saved fleet speed and the recomputed effective maximum
   assert.ok(codesOf(unknown).includes('saved-speed'))
 })
 
-check('carried', 'a ship in a hangar or under tow burns no fuel of its own and does not limit the fleet, and its holds are left out and marked, not counted', async (w) => {
-  const { fp, trip: hangarTrip } = await tripOf(w, [ship(), craft()])
-  const [carrier, carried] = fp.fleetProfile([ship(), craft()]).participants
+check('carried', 'a valid carried or towed ship adds its holds but not speed or fuel burn; unverified versions leave those holds out', async (w) => {
+  const { fp, profile, trip: hangarTrip } = await tripOf(w, [ship(), craft()])
+  const [carrier, carried] = profile.participants
   const alone = fp.fleetProfile([ship()])
 
   assert.equal(carrier.role, 'independent')
   assert.equal(carried.role, 'hangared')
   assert.equal(carried.burn, 0)
   assert.equal(carried.engine, null, 'it has no engines of its own to give a speed')
-  assert.equal(carried.cargoStatus, 'unsupported')
-  near(fp.fleetProfile([ship(), craft()]).fuelPerHour, alone.fuelPerHour, 'the hangared craft adds no burn')
-  assert.equal(fp.fleetProfile([ship(), craft()]).effectiveMax, 1000, 'a craft with no engines does not hold the fleet at its own 1 km/s')
+  assert.equal(carried.cargoStatus, 'counted')
+  near(profile.fuelPerHour, alone.fuelPerHour)
+  assert.equal(profile.effectiveMax, 1000)
   assert.equal(hangarTrip.fuel.length, 1)
   assert.equal(hangarTrip.fuel[0].ship.ShipID, 1)
 
-  const profile = fp.fleetProfile([ship(), craft()])
+  assert.deepEqual(profile.cargo.counted, { cargo: 2000, colonists: 400 })
+  assert.equal(profile.cargo.left.cargo, 0)
+  near(hangarTrip.tonsYear, 2000 * hangarTrip.trips)
 
-  assert.equal(profile.cargo.counted.cargo, 1000, 'only the carrier\'s hold is counted')
-  assert.equal(profile.cargo.counted.colonists, 200)
-  assert.equal(profile.cargo.left.cargo, 1000, 'the craft\'s hold is named as left out')
-  assert.deepEqual(profile.cargo.left.ships.map((one) => one.ShipID), [3])
-  assert.ok(profile.notes.some((note) => note.code === 'cargo-in-hangar'))
-  near(hangarTrip.tonsYear, 1000 * hangarTrip.trips, 'the yearly cargo counts the one hold')
+  for (const version of [null, '4.0.0']) {
+    const unverified = fp.fleetProfile([ship(), craft()], null, { version })
 
-  const towed = fp.fleetProfile([tug(), barge()])
+    assert.equal(unverified.cargo.counted.cargo, 1000)
+    assert.deepEqual(unverified.cargo.left.ships.map((one) => one.ShipID), [3])
+    assert.ok(unverified.notes.some((note) => note.code === 'cargo-in-hangar'))
+  }
+
+  const { profile: towed } = await tripOf(w, [tug(), barge()])
   const [pulling, pulled] = towed.participants
 
   assert.equal(pulled.role, 'towed')
   assert.equal(pulled.burn, 0)
-  assert.equal(pulled.cargoStatus, 'unsupported')
-  assert.equal(towed.cargo.counted.cargo, 1000)
-  assert.equal(towed.cargo.left.cargo, 1000)
-  assert.deepEqual(towed.cargo.left.ships.map((one) => one.ShipID), [4])
-  assert.ok(towed.notes.some((note) => note.code === 'cargo-in-tow'))
+  assert.equal(pulled.cargoStatus, 'counted')
+  assert.deepEqual(towed.cargo.counted, { cargo: 2000, colonists: 400 })
+  assert.deepEqual(towed.cargo.left.ships, [])
   assert.equal(towed.limiting.ship.ShipID, 1, 'the tug limits, not the barge with a class speed of 1')
   assert.equal(pulling.role, 'independent')
   near(towed.fuelPerHour, pulling.burn, 'the barge adds no burn')
@@ -425,6 +427,13 @@ check('tow-mass', 'the mass of a ship in tow slows the tug', async (w) => {
   assert.equal(profile.effectiveMax, 500)
   assert.equal(profile.designMax, 1000, 'the class rating is kept apart from what the tow leaves')
   assert.equal(profile.cruise, 500)
+
+  const light = await tripOf(w, [tug(), barge()])
+  const heavy = await tripOf(w, [tug({ TowedSize: 41 }), barge({ Size: 41 })])
+
+  assert.equal(heavy.profile.cruise, 327)
+  assert.ok(heavy.trip.tripSeconds > light.trip.tripSeconds)
+  near(heavy.trip.fuelPerTrip, 10 * (2 * KM / 327 / 3600))
 })
 
 check('damage-overhaul', 'damaged engines and an overhaul below 1 lower a ship\'s speed, and the burn base is the engine power it has undamaged', async (w) => {
@@ -479,6 +488,30 @@ check('no-propulsion', 'a fleet with nothing to push it gives no trip and no yea
   // A ship with no engines of its own is no problem when something carries or tows it.
   assert.equal(fp.fleetProfile([tug(), barge()]).status, 'ok')
   assert.equal(fp.fleetProfile([ship(), craft()]).status, 'ok')
+})
+
+check('tow-members', 'unmatched tow links, multiple targets and malformed containment cannot supply a feasible fleet', async (w) => {
+  const cases = [
+    ['tow-member', [tug()]],
+    ['tow-member', [ship(), barge({ TractorParentShipID: 9 })]],
+    ['tow-elsewhere', [tug(), barge({ FleetID: 9 })]],
+    ['tow-mismatch', [ship(), barge()]],
+    ['tow-mismatch', [tug(), barge({ TractorParentShipID: 7 })]],
+    ['yard-and-tow', [tug({ TractorTargetShipyardID: 9, TowedYardSize: 50 }), barge()]],
+    ['tow-chain', [tug(), barge({ TractorTargetShipID: 1 })]],
+    ['carrier-missing', [ship(), craft({ MothershipID: 9 })]],
+    ['nested-hangar', [ship(), craft(), craft({ ShipID: 8, MothershipID: 3 })]],
+    ['hangared-tug', [ship(), craft({ TractorTargetShipID: 4, TowedSize: 20, TowedTargetShipID: 0 }), barge({ TractorParentShipID: 3 })]],
+  ]
+
+  for (const [code, ships] of cases) {
+    const { profile, trip } = await tripOf(w, ships)
+
+    assert.ok(codesOf(profile).includes(code), code)
+    assert.equal(profile.cruise, null)
+    assert.equal(profile.cargo.ships.length, 0)
+    assert.equal(trip.tonsYear, null)
+  }
 })
 
 check('unsupported', 'nested hangars, tow chains, a shipyard in tow, a carrier that is elsewhere or missing, no ship under its own power and holds that are all in tow are unsupported and say why', async (w) => {
@@ -579,13 +612,14 @@ check('unknown', 'a link, an engine, a hold, a tank or a fleet speed setting the
     assert.ok(tank.trip.problems.some((problem) => problem.code === 'fuel-capacity'))
     assert.equal(tank.trip.tonsYear, null)
     assert.equal(tank.trip.fuelShare, null)
+    assert.equal(tank.trip.fuel.find((entry) => entry.ship.FuelCapacity === null).share, null)
     assert.equal(provenance.isAvailable(tank.fp.fleetTripResult(tank.trip, tank.profile)), false)
   }
 
   assert.equal(fp.fleetProfile([tug({ TowedSize: null }), barge()]).status, 'unknown', 'a tow whose mass is not known')
 })
 
-check('stop-bottleneck', 'every loading stop is as long as its slowest counted ship, and a ship in tow sets none', async (w) => {
+check('stop-bottleneck', 'each ship works at its own transfer strength, including a weak ship carried or under tow', async (w) => {
   const slowLoader = ship({ ShipID: 1, ShipName: 'Weak', ShuttleStrength: 1, DesignedShuttleStrength: 1 })
   const strongLoader = ship({ ShipID: 2, ShipName: 'Strong', ShuttleStrength: 4, DesignedShuttleStrength: 4 })
   const both = await tripOf(w, [strongLoader, slowLoader])
@@ -598,16 +632,16 @@ check('stop-bottleneck', 'every loading stop is as long as its slowest counted s
   assert.equal(both.trip.limiting.ship.ShipID, 1)
   assert.equal(both.profile.cargo.counted.cargo, 2000, 'both holds are counted')
 
-  // A weak craft in a hangar or under tow does not slow the stops.
-  const carried = await tripOf(w, [strongLoader, craft({ ShuttleStrength: 0.5, DesignedShuttleStrength: 0.5 })])
+  const carried = await tripOf(w, [strongLoader, craft({ MothershipID: 2, ShuttleStrength: 0.5, DesignedShuttleStrength: 0.5 })])
 
-  near(carried.trip.handlingSeconds, strongAlone.trip.handlingSeconds, 'a carried craft sets no stop')
-  assert.equal(carried.trip.limiting.ship.ShipID, 2)
+  assert.ok(carried.trip.handlingSeconds > strongAlone.trip.handlingSeconds)
+  assert.equal(carried.trip.limiting.ship.ShipID, 3)
 
   const towed = await tripOf(w, [tug({ ShuttleStrength: 4, DesignedShuttleStrength: 4 }), barge({ ShuttleStrength: 0.5, DesignedShuttleStrength: 0.5 })])
   const tugAlone = await tripOf(w, [ship({ ShuttleStrength: 4, DesignedShuttleStrength: 4 })])
 
-  near(towed.trip.handlingSeconds, tugAlone.trip.handlingSeconds, 'a towed barge sets no stop')
+  assert.ok(towed.trip.handlingSeconds > tugAlone.trip.handlingSeconds)
+  assert.equal(towed.trip.limiting.ship.ShipID, 4)
 
   // The cargo alone is quicker than cargo and colonists.
   const cargoOnly = await tripOf(w, [slowLoader, strongLoader], { colonists: false })
@@ -639,6 +673,14 @@ check('fuel-range', 'the ship with the least range sets the fuel limit, at its o
   const noTank = await tripOf(w, [ship({ FuelCapacity: 0 })])
 
   assert.equal(noTank.trip.status, 'range', 'an engine that burns with no tank to burn from')
+
+  const blocked = await tripOf(w, [tug(), barge({ CurrentCrew: 0 })])
+
+  assert.equal(blocked.trip.status, 'blocked')
+  assert.equal(blocked.trip.fuel[0].perTrip, null)
+  assert.equal(blocked.trip.fuel[0].share, null)
+  assert.equal(blocked.trip.fuelPerTrip, null)
+  assert.equal(blocked.trip.fuelLimiting, null)
 })
 
 check('hauling-fleet', 'a repeating fleet takes its speed, burn and counted holds from the profile, and none of them when it cannot be profiled', async (w) => {
@@ -660,6 +702,34 @@ check('hauling-fleet', 'a repeating fleet takes its speed, burn and counted hold
   assert.equal(stuck.Speed, 0)
   assert.equal(stuck.FuelPerHour, 0)
   assert.equal(stuck.CargoCapacity, 0)
+})
+
+check('yard-mass', 'only the owned yard that names the tug adds capacity / 25 times slipways to its mass', async (w) => {
+  const { 'fleet-profile': fp } = await w.modules()
+  const database = await databaseOf(SCHEMA, ROWS)
+  const profile = async (version = VERSION) => fp.fleetProfile(await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Ship.ShipID = 1' }), null, { version })
+
+  try {
+    await database.query('update FCT_Ship set TractorTargetShipID = 0, TractorTargetShipyardID = 9 where ShipID = 1')
+    assert.ok(codesOf(await profile()).includes('yard-mass'), 'missing table')
+    await database.query('create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, Capacity integer, Slipways integer)')
+    assert.ok(codesOf(await profile()).includes('yard-mass'), 'missing parent column')
+    await database.query('alter table FCT_Shipyard add column TractorParentShipID integer')
+    await database.query('insert into FCT_Shipyard values (9, 2, 2, 100, 1, 1), (9, 1, 3, 100, 1, 1), (9, 1, 2, 100, 1, 99), (8, 1, 2, 100, 1, 1)')
+    assert.ok(codesOf(await profile()).includes('yard-mass'), 'no matching target')
+    await database.query('insert into FCT_Shipyard values (9, 1, 2, 135, 3, 1)')
+    const valid = await profile()
+
+    assert.equal(valid.cruise, 441, '20 x 0.8 x 1000 / (20 + 135 / 25 x 3), truncated')
+    near(valid.participants[0].engine.mass, 36.2)
+    assert.ok(codesOf(await profile(null)).includes('tows-shipyard'))
+    await database.query('update FCT_Shipyard set Capacity = null')
+    assert.ok(codesOf(await profile()).includes('yard-mass'), 'unknown capacity is not zero')
+    await database.query('update FCT_Ship set TractorTargetShipID = 3, TractorTargetShipyardID = 0 where ShipID = 1')
+    assert.ok(codesOf(await profile()).includes('tow-elsewhere'), 'the owned target belongs to another fleet')
+  } finally {
+    database.close()
+  }
 })
 
 check('loader', 'the loader reads the engines, links and towed mass from the tables, keeps to the fleets asked for and reads a column the save lacks as null', async (w) => {
@@ -695,12 +765,12 @@ check('loader', 'the loader reads the engines, links and towed mass from the tab
   assert.equal(byId[6].TowedSize, null, 'a ship that tows nothing has no towed size')
 
   // What the rows make of a fleet: the tug at 0.8 of 20 over 40 is 400 km/s.
-  const fleet = fp.fleetProfile(rows.filter((row) => [1, 2, 6].includes(row.ShipID)))
+  const fleet = fp.fleetProfile(rows.filter((row) => [1, 2, 6].includes(row.ShipID)), null, { version: VERSION })
 
   assert.equal(fleet.status, 'ok')
   assert.equal(fleet.cruise, 400)
-  assert.equal(fleet.cargo.counted.cargo, 1000)
-  assert.equal(fleet.cargo.left.cargo, 2000)
+  assert.equal(fleet.cargo.counted.cargo, 3000)
+  assert.equal(fleet.cargo.left.cargo, 0)
   assert.equal(fp.fleetProfile(rows.filter((row) => [1, 6, 8].includes(row.ShipID))).status, 'unsupported', 'the nested hangar')
 
   const only = await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 8' })
@@ -1088,7 +1158,7 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
 
   near(burnPerHour, 20 * (300 / 500) * 0.5, 'the tug burns at its own share of its own speed')
   assert.ok(row.handlingRows.length > 0)
-  assert.ok(row.handlingRows.every((one) => one.ship === 'Hauler'), 'the barge in tow loads nothing and sets no stop')
+  assert.ok(row.handlingRows.every((one) => one.ship === 'Barge'), 'the weak barge sets the handling stops')
   assert.equal(row.participantRows.length, 2)
 
   // A mixed fleet sailing below its fastest ship's maximum: the yearly fuel is each ship's own burn at its own share of its own top speed (0.3 and 0.6 of 1000 and 500 km/s: 3 and 6 L/h), and its provenance is the fleet rule for that, not the full-power burn of the class plan.
@@ -1116,8 +1186,8 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
 
   const [allTowed] = haulingVm([tug({ CargoCapacity: 0, ColonistCapacity: 0 }), barge()]).routeRows
 
-  assert.equal(allTowed.year, null)
-  assert.deepEqual(codesOf(allTowed.profile), ['cargo-left'])
+  assert.ok(allTowed.year, 'the tug moves the only hold')
+  assert.equal(allTowed.profile.cargo.counted.cargo, 1000)
 
   // Transport: the fleets sailing together.
   const transportVm = (state, data = {}) => transportVmOf(transportPage, state, data)
@@ -1133,9 +1203,9 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
   assert.equal(run.speeds.effectiveMax, 500)
   assert.equal(run.ships, 3)
   assert.equal(run.independent, 2)
-  assert.equal(run.cargo, 2000, 'the craft in the hangar adds no hold')
+  assert.equal(run.cargo, 3000)
   near(run.travelSeconds, (2 * KM) / 500)
-  near(run.tonsYear, 2000 * run.trips)
+  near(run.tonsYear, 3000 * run.trips)
   near(run.fuel, 15 * (run.travelSeconds / 3600))
   assert.equal(run.participantRows.length, 3)
   assert.ok(run.provenance)
@@ -1202,6 +1272,27 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
   assert.equal(unsureRun.status, 'unknown', 'the page shows it as unknown, not as absent')
   assert.equal(unsureRun.cargo, null)
   unsure.close()
+})
+
+check('freight-orders', 'the same tug package and actual fleet need the same directional offer of freight orders', async (w) => {
+  const page = await w.transport()
+  const { 'tug-packages': { tugPackageRows }, transport } = await loadUtilities(['tug-packages', 'transport'])
+  const bayless = { Size: 15, ShuttleStrength: 0, DesignedShuttleStrength: 0, CargoShuttleStrength: 0, ColonistCapacity: 0 }
+  const ships = [tug({ ...bayless, ShipClassID: 1, TractorCapacity: 1, CargoCapacity: 0, TowedSize: 15 }), barge({ ...bayless, ShipClassID: 2 })]
+  const port = PLACE
+  const noPort = { kind: 'colony', name: 'Venus', colony: colony({ PopulationID: 8, ShuttleCapacity: 0 }) }
+
+  for (const [origin, destination, status] of [[port, noPort, 'ok'], [noPort, port, 'blocked']]) {
+    const [actual] = transportVmOf(page, null, { fleetShips: ships, origin, destination }).fleetRuns
+    const [design] = tugPackageRows({ classes: ships, tugId: 1, bargeIds: [2], freighterId: null, version: VERSION, endpoints: { origin: transport.colonyEndpoint(origin.colony, origin.name), destination: transport.colonyEndpoint(destination.colony, destination.name) }, systemDust: {}, reachOf: () => REACH })
+
+    assert.deepEqual([actual.status, design.status], [status, status])
+    if (status === 'blocked') {
+      assert.deepEqual([actual.tonsYear, actual.draw, design.tonsYear], [null, null, null])
+    } else {
+      assert.ok(actual.tonsYear > 0 && design.tonsYear > 0)
+    }
+  }
 })
 
 const shownNumbers = (text) => [...text.replace(/(?<=\d)['’, \u00A0\u202F](?=\d{3}\b)/g, '').matchAll(/(?<![\d.])[+\u2212-]?\d+(?:\.\d+)?/g)].map(([number]) => Number(number.replace('−', '-')))
@@ -1564,7 +1655,7 @@ const fleetsOf = (ships) => {
 const roleOf = (ship) => (ship.MothershipID > 0 ? 'hangared' : ship.TractorParentShipID > 0 ? 'towed' : 'independent')
 
 // The profile of a fleet of a save at its maximum, named by the fleet's own row.
-const profileOf = (fp, fleetId, ships) => fp.fleetProfile(ships, { FleetID: fleetId, FleetName: ships[0].FleetName })
+const profileOf = (fp, fleetId, ships) => fp.fleetProfile(ships, { FleetID: fleetId, FleetName: ships[0].FleetName }, { version: VERSION })
 
 // The saves a statement reads, printing the one that is not there and returning the ones it read.
 const eachSave = async (name, body) => {
@@ -1614,7 +1705,7 @@ check('tonnage', 'the race\'s military and commercial tonnage is the hull spaces
   })
 })
 
-check('parasites', 'a parasite counts under the fleet its own row names, the fleet the game\'s transfer writes, with the role its links give it and its holds left out of that fleet\'s cargo: every carried ship rides a carrier of the same fleet on the saves, the profile holds exactly the fleet\'s rows, and the fixture witnesses a hangar while the played save witnesses a tow', async (w) => {
+check('parasites', 'the fleet contains its own rows and counts the surviving holds of every member of a valid tow or hangar', async (w) => {
   const { 'fleet-profile': fp, provenance } = await w.modules()
 
   assert.ok(provenance.getRule('transport.fleetCargo').versions.includes('3.3.x'), 'the holds rule holds for this line')
@@ -1627,6 +1718,23 @@ check('parasites', 'a parasite counts under the fleet its own row names, the fle
 
     const ships = await fp.loadFleetShips(database, { GameID: save.game, RaceID: save.race })
     const fleets = fleetsOf(ships)
+    const [intactTows] = await database.query(`select B.FleetID, B.ShipID, T.ShipID as TugID, C.CargoCapacity, C.ColonistCapacity from FCT_Ship B join FCT_Ship T on T.GameID = B.GameID and T.RaceID = B.RaceID and T.FleetID = B.FleetID and T.ShipID = B.TractorParentShipID and T.TractorTargetShipID = B.ShipID join FCT_ShipClass C on C.ShipClassID = B.ShipClassID where B.GameID = ${save.game} and B.RaceID = ${save.race} and B.MothershipID = 0 and B.TractorTargetShipID = 0 and B.TractorTargetShipyardID = 0 and T.MothershipID = 0 and T.TractorParentShipID = 0 and T.TractorTargetShipyardID = 0 and (C.CargoCapacity > 0 or C.ColonistCapacity > 0) and not exists (select 1 from FCT_DamagedComponent D where D.GameID = B.GameID and D.ShipID = B.ShipID)`)
+
+    for (const tow of intactTows) {
+      const pair = fleets.get(tow.FleetID).filter((row) => row.ShipID === tow.TugID || row.ShipID === tow.ShipID)
+      const pairProfile = profileOf(fp, tow.FleetID, pair)
+      const carriedHull = pairProfile.participants.find((one) => one.ship.ShipID === tow.ShipID)
+
+      assert.equal(carriedHull.cargoStatus, 'counted', save.label)
+      assert.equal(carriedHull.ship.CargoCapacity, tow.CargoCapacity)
+      assert.equal(carriedHull.ship.ColonistCapacity, tow.ColonistCapacity)
+
+      if (pairProfile.status === 'ok') {
+        assert.equal(carriedHull.burn, 0)
+        assert.ok(pairProfile.cargo.ships.includes(carriedHull.ship))
+      }
+    }
+
     const withParasites = [...fleets.entries()].map(([id, list]) => ({ id, list, carried: list.filter((ship) => ship.MothershipID > 0).length })).filter((fleet) => fleet.carried > 0).sort((a, b) => b.carried - a.carried)
     const withTowed = [...fleets.entries()].map(([id, list]) => ({ id, list, towed: list.filter((ship) => ship.TractorParentShipID > 0).length })).filter((fleet) => fleet.towed > 0).sort((a, b) => b.towed - a.towed)
     const chosen = withParasites[0] || withTowed[0]
@@ -1642,11 +1750,11 @@ check('parasites', 'a parasite counts under the fleet its own row names, the fle
     assert.ok(!profile.reasons.some((reason) => reason.code === 'carrier-elsewhere'), `${save.label}: no ship is in the hangar of a ship of another fleet`)
 
     if (profile.status === 'ok') {
-      const counted = fleetRows.filter((ship) => roleOf(ship) === 'independent' && (ship.CargoCapacity > 0 || ship.ColonistCapacity > 0))
+      const counted = fleetRows.filter((ship) => ship.CargoCapacity > 0 || ship.ColonistCapacity > 0)
 
-      assert.ok(profile.cargo.ships.every((ship) => roleOf(ship) === 'independent'), `${save.label}: no carried or towed ship's holds are counted`)
-      assert.equal(profile.cargo.counted.cargo, counted.reduce((total, ship) => total + ship.CargoCapacity, 0), `${save.label}: the counted holds are the free ships'`)
-      assert.equal(profile.cargo.counted.colonists, counted.reduce((total, ship) => total + ship.ColonistCapacity, 0), `${save.label}: the counted berths are the free ships'`)
+      assert.deepEqual(profile.cargo.ships.map((ship) => ship.ShipID), counted.map((ship) => ship.ShipID), save.label)
+      assert.equal(profile.cargo.counted.cargo, counted.reduce((total, ship) => total + ship.CargoCapacity, 0), save.label)
+      assert.equal(profile.cargo.counted.colonists, counted.reduce((total, ship) => total + ship.ColonistCapacity, 0), save.label)
     }
 
     if (chosen.carried > 0) {
@@ -1750,9 +1858,9 @@ const REARMING_READS = [
 
 const FAULTS = [
   ['a ship in a hangar or under tow is taken as under its own power', 'profile', 'const role = hangared ? \'hangared\' : towed ? \'towed\' : \'independent\'', 'const role = \'independent\'', ['carried']],
-  ['the holds of carried and towed ships are counted', 'profile', 'const loaders = independent.filter((participant) => participant.cargoStatus === \'counted\').map((participant) => participant.ship)', 'const loaders = participants.filter((participant) => participant.cargoStatus !== \'none\').map((participant) => participant.ship)', ['carried', 'stop-bottleneck']],
+  ['unverified carried holds enter the fleet total', 'profile', 'const loaders = participants.filter((participant) => participant.cargoStatus === \'counted\')', 'const loaders = participants.filter((participant) => participant.cargoStatus !== \'none\')', ['carried']],
   ['the overhaul is left out of a ship\'s speed', 'profile', 'const thrust = power * overhaul', 'const thrust = power', ['damage-overhaul']],
-  ['the mass of the ship in tow is left out', 'profile', 'const mass = ship.Size + (towing ? ship.TowedSize : 0)', 'const mass = ship.Size', ['tow-mass']],
+  ['the mass of the ship in tow is left out', 'profile', 'const mass = ship.Size + towMass', 'const mass = ship.Size', ['tow-mass']],
   ['the fleet takes the class speeds as its limit', 'profile', 'const speeds = independent.map((participant) => participant.engine.speed)', 'const speeds = independent.map((participant) => participant.ship.MaxSpeed)', ['damage-overhaul', 'tow-mass']],
   ['every ship burns at its full speed', 'profile', 'const fraction = cruise / participant.engine.speed', 'const fraction = 1', ['shared-cycle']],
   ['the burn base is the overhaul-reduced thrust', 'profile', 'enginePower: participant.ship.UndamagedEnginePower', 'enginePower: participant.engine.thrust', ['damage-overhaul']],
@@ -1762,7 +1870,7 @@ const FAULTS = [
   ['a hangar inside a hangar is supported', 'profile', 'if (linked(ship.CarrierMothershipID)) {', 'if (false) {', ['unsupported']],
   ['a ship that is towed and tows is supported', 'profile', 'if (towed && towing) {', 'if (false) {', ['unsupported']],
   ['a ship that tows a ship that tows is supported', 'profile', '} else if (towing && linked(ship.TowedTargetShipID)) {', '} else if (false) {', ['unsupported']],
-  ['a shipyard in tow is supported', 'profile', 'if (shipyard) {', 'if (false) {', ['unsupported']],
+  ['a shipyard in tow is supported on an unverified line', 'profile', 'if (shipyard && !members) {', 'if (false) {', ['unsupported']],
   ['a carrier of another fleet is supported', 'profile', '} else if (ship.CarrierFleetID !== fleetId) {', '} else if (false) {', ['unsupported']],
   ['a saved speed above the maximum is not held to it', 'profile', 'saved > effectiveMax ? [effectiveMax, \'saved-capped\'] : [saved, \'saved\']', '[saved, \'saved\']', ['saved-speed']],
   ['the maximum basis sails at the saved speed', 'profile', 'basis === \'maximum\' || useMaximumSpeed === true', 'useMaximumSpeed === true', ['saved-speed']],
@@ -1783,7 +1891,7 @@ const FAULTS = [
   ['the loader leaves the towed mass out', 'profile', 'const mass = through(\'TractorTargetShipID\', \'OTHER_CLASS.Size\')', 'const mass = through(\'TractorTargetShipID\', \'0\')', ['loader']],
   ['the loader leaves the carrier\'s fleet out', 'profile', 'const carrierFleet = through(\'MothershipID\', \'OTHER.FleetID\')', 'const carrierFleet = through(\'MothershipID\', \'0\')', ['loader']],
   ['the loader leaves the carrier\'s own carrier out', 'profile', 'const carrierOfCarrier = through(\'MothershipID\', \'OTHER.MothershipID\')', 'const carrierOfCarrier = through(\'MothershipID\', \'0\')', ['loader']],
-  ['Transport sails the fleet at its saved speed', 'transportPage', 'const profile = fleetProfile(fleet.ships, fleet, { basis: \'maximum\' })', 'const profile = fleetProfile(fleet.ships, fleet, { basis: \'saved\' })', ['pages']],
+  ['Transport sails the fleet at its saved speed', 'transportPage', /fleetProfile\(fleet\.ships, fleet, \{ basis: 'maximum'/, (m) => m[0].replace('maximum', 'saved'), ['pages']],
   ['Transport waits for the ships of the fleets', 'transportPage', /(const OPTIONAL_INPUTS = \[[^\]]*?)(?:'fleetShips', |, 'fleetShips')/, (m) => m[1], ['pages']],
   ['Transport labels the read under another key', 'transportPage', /^( {2})fleetShips(: ')/m, (m) => `${m[1]}fleetShipRows${m[2]}`, ['pages']],
   ['Transport tracks the read under another key', 'transportPage', 'get: tracked(\'fleetShips\', async function () {', 'get: tracked(\'fleetShipRows\', async function () {', ['pages']],
@@ -1791,9 +1899,8 @@ const FAULTS = [
   ['Transport shows no mark on the speed', 'transportPage', /(data-fleet-panel[^]*?\{\{ count\(item\.speed\) \}\}[^<]*)<provenance-mark [^>]*\/>/, (m) => m[1], ['template']],
   ['Transport shows no profile of the fleet', 'transportPage', ':speeds="item.speeds" :reasons="item.reasons"', ':speeds="{}" :reasons="item.reasons"', ['template']],
   ['Hauling reads fleets that do not repeat their orders', 'haulingPage', 'fleetWhere: \'FCT_Fleet.CycleMoves = 1 and FCT_Fleet.ShippingLine = 0\'', 'fleetWhere: \'FCT_Fleet.ShippingLine = 0\'', ['pages']],
-  ['Hauling sails the fleet at the maximum, not its set speed', 'haulingPage', 'const profile = fleetProfile(ships, fleet, { basis: \'saved\' })', 'const profile = fleetProfile(ships, fleet, { basis: \'maximum\' })', ['pages']],
+  ['Hauling sails the fleet at the maximum, not its set speed', 'haulingPage', /fleetProfile\(ships, fleet, \{ basis: 'saved'/, (m) => m[0].replace('saved', 'maximum'), ['pages']],
   ['Hauling keeps the saved speed', 'haulingPage', 'Speed: sailing.Speed,', 'Speed: fleet.Speed,', ['pages']],
-  ['Hauling times the stops on every ship, the towed ones too', 'haulingPage', 'cycleHandling(orders, cargo, sailing, profile.cargo.ships,', 'cycleHandling(orders, cargo, sailing, ships,', ['pages']],
   ['Hauling shows no profile of the fleet', 'haulingPage', ':participants="item.participantRows"', ':participants="[]"', ['template']],
   ['the component hides the carried ships', 'component', 'v-for="row in participants"', 'v-for="row in participants.filter((one) => one.role === \'independent\')"', ['template']],
   ['the component shows a burn for a carried ship', 'profile', 'burn: participant.burn === undefined || participant.role !== \'independent\' ? null : participant.burn,', 'burn: participant.burn === undefined ? null : participant.burn,', ['carried']],
@@ -1826,7 +1933,7 @@ const FAULTS = [
   ['a speed setting the save leaves empty is taken as hand-set', 'profile', 'const modeUnknown = basis === \'saved\' && useMaximumSpeed === null && saved !== null && Math.min(saved, effectiveMax) !== effectiveMax', 'const modeUnknown = false', ['unknown']],
   ['a speed setting that changes nothing makes the speed unknown', 'profile', ' && Math.min(saved, effectiveMax) !== effectiveMax', '', ['unknown']],
   ['the maximum basis reads the speed setting', 'profile', 'const modeUnknown = basis === \'saved\' && ', 'const modeUnknown = ', ['unknown']],
-  ['a tank the save leaves empty is a tank of 0', 'profile', 'share: known(capacity) ? (capacity > 0 ? perTrip / capacity : perTrip > 0 ? Infinity : 0) : null', 'share: capacity > 0 ? perTrip / capacity : perTrip > 0 ? Infinity : 0', ['unknown']],
+  ['a tank the save leaves empty is a tank of 0', 'profile', 'perTrip !== null && known(capacity) ?', 'perTrip !== null ?', ['unknown']],
   ['a trip with an unknown tank is run', 'profile', 'const status = trip.status === \'ok\' && tanks.length ? \'unknown\' : ranged', 'const status = ranged', ['unknown']],
   ['the fuel of a trip follows the seconds under way', 'profile', 'trip.fuelSeconds / 3600', 'trip.travelSeconds / 3600', ['nebula-fuel']],
   // eslint-disable-next-line no-template-curly-in-string

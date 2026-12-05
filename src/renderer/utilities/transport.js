@@ -458,6 +458,30 @@ const NO_SERVICE = Object.freeze({ origin: 0, destination: 0 })
 
 const stopVerb = (where) => (where === 'origin' ? 'loading at the origin' : 'unloading at the destination')
 
+// The order menu's freight gate is a fleet-wide test, distinct from the strength each ship uses to execute a transfer. For unloading only, a fleet made entirely of hulls up to 20 HS also qualifies.
+export const freightRunProblem = (ships, { origin, destination }) => {
+  const selfShuttled = ships.some((ship) => Number.isFinite(ship.CargoCapacity) && ship.CargoCapacity >= 0 && (ship.CargoShuttleStrength > 0 || (ship.Size > 0 && ship.Size <= SMALL_CRAFT_SIZE)))
+  const allLight = ships.every((ship) => ship.Size > 0 && ship.Size <= 20)
+  const sizeUnknown = !ships.some((ship) => ship.Size > 20) && ships.some((ship) => !Number.isFinite(ship.Size))
+  const shuttleUnknown = ships.some((ship) => !Number.isFinite(ship.CargoCapacity) || !Number.isFinite(ship.CargoShuttleStrength) || !Number.isFinite(ship.Size))
+
+  const problemAt = (endpoint, unloading) => {
+    if (!endpoint) {
+      return { status: 'unknown', note: 'Select a colony at each end of the run.' }
+    } else if (!endpoint.colony) {
+      return { status: 'blocked', note: `${endpoint.place} has no colony.` }
+    } else if (endpoint.service || selfShuttled || (unloading && allLight)) {
+      return null
+    }
+
+    const action = unloading ? 'unload' : 'load'
+
+    return endpoint.service !== false || shuttleUnknown || (unloading && sizeUnknown) ? { status: 'unknown', note: `It is not known whether the fleet can ${action} freight at ${endpoint.place}.` } : { status: 'blocked', note: `No freight ${action} order is available at ${endpoint.place}: there is no colony shuttle service or qualifying ship support.` }
+  }
+
+  return problemAt(origin, false) || problemAt(destination, true)
+}
+
 // One group of ships (one class in one fleet) on a route of `km` one way: the round trip is 2 x km at top speed plus loading cargo and colonists at the origin and unloading them at the destination, each stop taking the slowest ship's time (`stopHandling`); `colonists: false` times the cargo alone. Ships are [{ ShipName, ClassName, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity }], the first one standing for the group's speed and fuel. `endpoints`: { origin, destination }, each a `colonyEndpoint` or `bareEndpoint`. `version`: the formula version (`loadFormulaVersion`), null when the save's is not known.
 // `timing` (`fleetTimingOf` of utilities/route-time.js with the route's `steps`): the fleet's crew, which adds the waits for the jump shock to the cycle; `jumps` is the transits one way of a class timed alone, which the result then names as left out.
 // `service` ({ origin, destination } in seconds, none by default): the time a refuelling at each end takes, which joins the stop's own handling in the cycle and in the trip's time; `serviceSeconds` and `service` are returned, and `handlingSeconds` stays the loading and unloading alone.
