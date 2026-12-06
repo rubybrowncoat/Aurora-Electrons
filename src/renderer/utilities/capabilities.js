@@ -59,7 +59,7 @@ const OPTIONAL = Object.freeze({
   '/finances': (key) => key === 'shippingTax',
   '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets' || key === 'noOverhauls' || key === 'ReplenishmentSources' || key === 'BaseChecklist',
   '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts' || key === 'fuelSites' || key === 'FuelReserveReader',
-  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'tugClasses' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
+  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'tugClasses' || key === 'manifestInputs' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
   '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
   // The life pods and wrecks of the recovery ledger of the Galaxy Map (`recoveryObjects`) are read only when the ledger is opened: a save that lacks a table or column of them leaves the ledger without them, and the ledger says so in place. The formations read for an observation (`observationRead`) are reached through the choice of the ledger's observation, which names every observed kind; the map reads no formation for it.
@@ -259,15 +259,16 @@ const EXTRA_READS = Object.freeze({
   '/shipyards': Object.freeze({ populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
 })
 
+const PLAIN_COMPONENT_READS = Object.freeze({
+  FCT_Game: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
+  FCT_Increments: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
+  FCT_System: 'the component read here skips the system fingerprint (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
+})
+
 // Reads of an input that guard themselves, so the preflight does not check their columns: { [route]: { [input]: { [table]: why } } }. The table still has to exist.
 const TOLERATED = Object.freeze({
-  '/production': Object.freeze({
-    procurementSources: Object.freeze({
-      FCT_Game: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-      FCT_Increments: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-      FCT_System: 'the component read here skips the system fingerprint (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-    }),
-  }),
+  '/production': Object.freeze({ procurementSources: PLAIN_COMPONENT_READS }),
+  '/information': Object.freeze({ manifestInputs: PLAIN_COMPONENT_READS }),
   '/warnings': Object.freeze({
     'check:mining-redeployment': Object.freeze({
       FCT_Fleet: 'the fleet speed is read only when the save has the column (warnings/common.js readRedeploymentSites) and is listed as an unknown travel input otherwise; the other columns of the table are read, and so checked, by the mining checks beside it',

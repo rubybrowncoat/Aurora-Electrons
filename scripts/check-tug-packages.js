@@ -7,7 +7,7 @@ const design = (ShipClassID, ClassName, fields) => ({ ShipClassID, ClassName, Si
 const tug = design(1, 'Tug', { TractorCapacity: 1, AnyDrive: 50, AnyDriveUpper: 50 })
 const light = design(2, 'Light barge', { Size: 40, Cost: 55, CargoCapacity: 1000, EnginePower: 0, UndamagedEnginePower: 0, MaxSpeed: 1, ShuttleStrength: 0, CargoShuttleStrength: 0 })
 const heavy = { ...light, ShipClassID: 3, ClassName: 'Heavy barge', Size: 70, CargoCapacity: 1500, EnginePower: 15, UndamagedEnginePower: 15, FuelCapacity: 0 }
-const freighter = design(4, 'Freighter', { Size: 30, CargoCapacity: 900, MaxSpeed: 2000, ShuttleStrength: 2, CargoShuttleStrength: 2, FuelEfficiency: 0.25 })
+const freighter = design(4, 'Freighter', { Size: 30, CargoCapacity: 900, CargoHoldPoints: 900, MaxSpeed: 2000, ShuttleStrength: 2, CargoShuttleStrength: 2, FuelEfficiency: 0.25 })
 const endpoints = { origin: { place: 'A', colony: true, service: false }, destination: { place: 'B', colony: true, service: true } }
 const point = (SystemID) => ({ SystemID, JumpGateStrength: 1 })
 const flight = (at, km, previous = null) => ({ kind: 'fly', at, legKm: km, previous, origin: point(1) })
@@ -17,10 +17,53 @@ const gated = { km: 1998000, jumps: 2, end: flight(point(3), 999000, jump(point(
 const near = (actual, expected) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${actual} should equal ${expected}`)
 
 const main = async () => {
-  const { 'tug-packages': { loadTugClasses, tugPackageRows } } = await loadUtilities(['tug-packages'])
+  const { 'tug-packages': { loadTugClasses, tugPackageRows }, 'hold-packages': { cargoManifest, planManifestTrips }, 'manifest-run': { manifestRuns } } = await loadUtilities(['tug-packages', 'hold-packages', 'manifest-run'])
   const args = { classes: [tug, light, heavy, freighter], tugId: 1, bargeIds: [2, 3], freighterId: 4, version: '3.3.x', endpoints, systemDust: {}, reachOf: () => ({ route, pending: false, blockers: [] }) }
   const first = (overrides = {}) => tugPackageRows({ ...args, ...overrides })[0]
   const checks = {
+    'Saved hull timing charges the free capacity at each typed load and the actual payload at unload'() {
+      const mine = { kind: 'installation', id: 7, quantity: 4 }
+      const ore = { kind: 'mineral', id: 'Duranium', quantity: 600 }
+      const installations = [{ id: 7, name: 'Mine', points: 600 }]
+      const plansFor = (entries) => {
+        const manifest = cargoManifest(entries, installations)
+
+        return { whole: planManifestTrips(manifest, 900, 'whole'), fractional: planManifestTrips(manifest, 900, 'fractional') }
+      }
+      const mixed = plansFor([mine, ore])
+      const runs = manifestRuns({ ...freighter, CargoCapacity: 899 }, mixed, args)
+
+      // Whole: four trips, each starts orders at 900 and 300 points. The game plan loads only one order on three of those trips.
+      assert.deepEqual([runs.whole.status, runs.whole.handlingSeconds, runs.whole.timeLow, runs.whole.time], ['ok', 36000, 43992, 43992])
+      assert.deepEqual([runs.fractional.status, runs.fractional.handlingSeconds, runs.fractional.time], ['ok', 31500, 39492])
+      near(runs.fractional.fuel, 33.3)
+      near(runs.whole.pointsPerYearPerBP, 3600 * 31536000 / (43992 * 100))
+
+      // Only 100 points are aboard on the second trip, but the loading timer still starts from an empty 900-point hold.
+      const partialTrip = manifestRuns(freighter, plansFor([{ ...ore, quantity: 500 }]), args).whole
+
+      assert.deepEqual([partialTrip.handlingSeconds, partialTrip.time], [12333, 16329])
+      near(partialTrip.fuel, 16.65)
+
+      const remainder = manifestRuns(freighter, plansFor([{ ...mine, quantity: 1.5 }]), args)
+
+      assert.deepEqual([remainder.whole.status, remainder.whole.time, remainder.whole.pointsPerYearPerBP, remainder.fractional.status], ['partial', null, null, 'ok'])
+      const blocked = manifestRuns({ ...freighter, CargoShuttleStrength: 0, ShuttleStrength: 0 }, mixed, args).whole
+      const ranged = manifestRuns({ ...freighter, FuelCapacity: 1 }, mixed, args).fractional
+
+      assert.deepEqual([blocked.status, blocked.time, blocked.pointsPerYearPerBP], ['blocked', null, null])
+      assert.deepEqual([ranged.status, ranged.time, ranged.pointsPerYearPerBP], ['range', null, null])
+    },
+    'Both typed load orders count toward jump-shock recovery before the next cycle'() {
+      const request = cargoManifest([{ kind: 'installation', id: 7, quantity: 1 }, { kind: 'mineral', id: 'Duranium', quantity: 0.5 }], [{ id: 7, name: 'Mine', points: 3 }])
+      const plan = planManifestTrips(request, 16, 'whole')
+      const short = { km: 40000, jumps: 2, end: flight(point(3), 20000, jump(point(3), flight(point(2), 0, jump(point(2), flight(point(1), 20000))))) }
+      const run = manifestRuns({ ...freighter, CargoHoldPoints: 16 }, { whole: plan, fractional: plan }, { ...args, reachOf: () => ({ route: short, pending: false }) }).whole
+
+      // Loading takes 80 + 65 s; unloading takes 10 + 3 s. The origin interval spans 165 s and clears the low 121 s shock. The other three take 121 s each at minimum; all four take 43,380 s at maximum.
+      assert.deepEqual([run.status, run.handlingSeconds, run.timeLow, run.time], ['ok', 158, 528, 173520])
+      near(run.fuel, 15 * 40 / 3600)
+    },
     'Combined hull mass changes truncated speed, fuel and cycle; a powered barge burns nothing under tow'() {
       const rows = tugPackageRows(args)
       const a = rows.find((row) => row.key === 'tow:1:2')
@@ -98,8 +141,8 @@ const main = async () => {
         db.run('create table FCT_ShipDesignComponents (GameID, SDComponentID, ComponentTypeID, ComponentValue, SpecialFunction)')
         db.run("insert into FCT_ShipClass values (1,9,1,'Tug',20,100,10,2,60,3000,0.5,100,10,0,9,1),(1,8,2,'Foreign',1,1,1,1,1,1,1,1,1,0,1,0),(2,9,3,'Other game',1,1,1,1,1,1,1,1,1,0,1,0)")
         db.run('insert into FCT_Race values (1,9,1,3),(2,9,0,99)')
-        db.run('insert into FCT_ShipDesignComponents values (0,10,1,20.25,0),(1,11,37,1,0),(1,12,14,2,0),(1,13,16,30,0),(1,14,16,50,0),(1,15,16,10,1)')
-        db.run('insert into FCT_ClassComponent values (1,1,10,3),(1,1,11,1),(1,1,12,2),(1,1,13,1),(1,1,14,1),(1,1,15,1),(2,1,10,77)')
+        db.run('insert into FCT_ShipDesignComponents values (0,10,1,20.25,0),(1,11,37,1,0),(1,12,14,2,0),(1,13,16,30,0),(1,14,16,50,0),(1,15,16,10,1),(0,16,4,5.75,0)')
+        db.run('insert into FCT_ClassComponent values (1,1,10,3),(1,1,11,1),(1,1,12,2),(1,1,13,1),(1,1,14,1),(1,1,15,1),(1,1,16,2),(2,1,10,77)')
         const database = { query: async (sql, { replacements }) => [db.query(sql.replace(/:(\w+)/g, (_, key) => replacements[key])).all()] }
         const read = () => loadTugClasses(database, { GameID: 1, RaceID: 9 })
         const [cls, ...others] = await read()
@@ -107,6 +150,7 @@ const main = async () => {
         assert.deepEqual(others, [])
         assert.deepEqual([cls.ShipClassID, cls.CurrentCrew, cls.RaceNPR, cls.UndamagedEnginePower, cls.TractorCapacity, cls.ShuttleTechnology, cls.CargoShuttleStrength, cls.ShuttleStrength], [1, 10, 1, 60.75, 1, 3, 9, 4])
         assert.deepEqual([cls.Drive, cls.DriveUpper, cls.AnyDrive, cls.AnyDriveUpper], [30, 50, 10, 50])
+        assert.deepEqual([cls.CargoCapacity, cls.CargoHoldPoints], [10, 11.5])
         const uncertain = first({ classes: [cls, { ...light, MilitaryEngines: 1 }], reachOf: ({ canTransit }) => ({ route: canTransit ? route : null }) })
         assert.deepEqual([uncertain.canTransit, uncertain.status, uncertain.tonsYear], [null, 'unknown', null])
         db.run('update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 10')

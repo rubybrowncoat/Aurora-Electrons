@@ -10,6 +10,7 @@ const THERMAL_TECH_TYPE = 127
 
 const COMPONENT_ENGINE = 1
 const COMPONENT_FUEL_TANK = 3
+const COMPONENT_CARGO_HOLD = 4
 const COMPONENT_JUMP_DRIVE = 16
 
 const CLASSES_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.FuelCapacity, FCT_ShipClass.MaxSpeed, FCT_ShipClass.Commercial, FCT_ShipClass.Cost, FCT_ShipClass.Crew, FCT_ShipClass.Obsolete from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName'
@@ -174,6 +175,7 @@ export const COMPONENT_TYPES = Object.freeze({
   [COMPONENT_ENGINE]: Object.freeze({ key: 'engine', quantities: [ENGINE_POWER] }),
   2: Object.freeze({ key: 'crewQuarters', quantities: [definition('crewHoused', 'crew housed', 'crew', 'ComponentValue')] }),
   [COMPONENT_FUEL_TANK]: Object.freeze({ key: 'fuelStorage', quantities: [definition('fuelLitres', 'fuel capacity', 'L', 'ComponentValue')] }),
+  [COMPONENT_CARGO_HOLD]: Object.freeze({ key: 'cargoHold', quantities: [definition('cargoPoints', 'cargo capacity', 'cargo points', 'ComponentValue')] }),
   8: Object.freeze({ key: 'thermalSensor', quantities: [SENSOR_STRENGTH] }),
   [COMPONENT_JUMP_DRIVE]: Object.freeze({ key: 'jumpDrive', quantities: [definition('jumpCapacityHS', 'jump capacity', 'HS', 'ComponentValue'), definition('jumpSquadronSize', 'jump squadron size', '', 'JumpRating'), definition('jumpRadius', 'jump radius', '', 'JumpDistance')] }),
   18: Object.freeze({ key: 'reactor', quantities: [definition('powerOutput', 'power output', '', 'ComponentValue')] }),

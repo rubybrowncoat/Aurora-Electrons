@@ -279,6 +279,18 @@
           </div>
         </v-card>
 
+        <v-card is="page-section" section="information.cargo-manifest" class="panel" data-summary="Size cargo holds and compare how a saved hull can deliver a manifest of minerals and installations." elevation="1">
+          <div class="panel-head"><span>Cargo manifest</span></div>
+          <section-guide topic="information.cargo-manifest" />
+          <div v-if="loadErrors.manifestInputs === undefined" class="panel-body py-2 caption text--secondary">Reading installations and researched holds.</div>
+          <div v-else-if="loadErrors.manifestInputs !== null" class="panel-body py-2 caption warning--text">The cargo catalogue could not be read: {{ loadErrors.manifestInputs }}<v-btn x-small text class="ml-2" @click="retryManifestInputs">Retry</v-btn></div>
+          <div v-else v-guide-anchor="'information.cargo-manifest.calculator'">
+            <div v-if="loadErrors.tugClasses === undefined" class="panel-body py-2 caption text--secondary">Reading saved ship classes for the delivery comparison.</div>
+            <div v-else-if="loadErrors.tugClasses !== null" class="panel-body py-2 caption warning--text">Saved ship classes could not be read: {{ loadErrors.tugClasses }}<v-btn x-small text class="ml-2" @click="retryTugClasses">Retry</v-btn></div>
+            <cargo-manifest :entries.sync="manifestEntries" :installations="manifestInputs.installations" :manifest="manifest" :packages="manifestPackages" :classes="manifestClasses" :class-id.sync="manifestClassId" :plans="manifestPlans" :runs="manifestRouteRuns" />
+          </div>
+        </v-card>
+
         <v-card is="page-section" section="information.work-orders" class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
           <div class="panel-head">
             <span class="d-flex align-center">
@@ -327,6 +339,7 @@
 import { mapGetters } from 'vuex'
 import classLabels from '../mixins/ship-class-label'
 
+import CargoManifest from '../components/page/CargoManifest.vue'
 import FleetProfile from '../components/page/FleetProfile.vue'
 import FuelReserveReader from '../components/page/FuelReserveReader.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
@@ -371,6 +384,8 @@ import { distanceResult, simulateCycles } from '../utilities/route-plan'
 import { fleetTimingOf, flightOnly, loadSystemDust, waitResult } from '../utilities/route-time'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, figureOf, lagrangeEndpoint, placeEndpoint, routePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
+import { cargoManifest, holdPackages, loadCargoManifestInputs, planManifestTrips } from '../utilities/hold-packages'
+import { manifestRuns } from '../utilities/manifest-run'
 import { loadTugClasses, tugPackageRows } from '../utilities/tug-packages'
 
 const INPUT_LABELS = {
@@ -387,16 +402,19 @@ const INPUT_LABELS = {
   avoidSystems: 'the danger and control of the systems',
   fleetShips: 'the ships of the fleets',
   tugClasses: 'the tug, barge and freighter designs',
+  manifestInputs: 'the installations and researched cargo holds',
   fuelSites: 'the refuelling sites',
   systemDust: 'the nebula density of the systems',
   ...POSITION_LABELS,
 }
 // The reads that feed one optional feature alone: the page never waits for them, and each has its own note when it is not in (the officers' Logistics bonuses, the danger and control the avoid settings read, the ships of the fleets sailing together, the race's shipping-line tax the payout note takes out of the fare).
-const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'fleetShips', 'tugClasses', 'fuelSites', 'shippingTax', ...POSITION_INPUTS]
+const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'fleetShips', 'tugClasses', 'manifestInputs', 'fuelSites', 'shippingTax', ...POSITION_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 const SECONDS_PER_DAY = 86400
 const PAGE_SIZES = [15, 30, -1]
 const classId = (value) => Number.isSafeInteger(value) && value > 0
+const manifestEntry = (row) => row && (row.kind === 'installation' || row.kind === 'mineral') && (row.id === null || typeof row.id === 'string' || classId(row.id)) && (typeof row.quantity === 'string' || Number.isFinite(row.quantity) || row.quantity === null)
+const EMPTY_MANIFEST_INPUTS = Object.freeze({ installations: [], holds: [] })
 
 const OPTIONS = [
   { key: 'gatesOnly', config: 'transportGatesOnly', default: false, label: 'Stabilised jump points only', hint: 'Ships with a jump drive that covers their size use only jump points stabilised on both sides too, as the others always do.' },
@@ -446,7 +464,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, TugPackages, UiProse },
+  components: { AvoidOptions, CargoManifest, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, TugPackages, UiProse },
   mixins: [
     classLabels,
     avoidRoutes,
@@ -469,6 +487,8 @@ export default {
       tugId: { key: 'transportTug', default: null, scope: 'race', valid: classId },
       bargeIds: { key: 'transportBarges', default: [], scope: 'race', valid: (value) => Array.isArray(value) && value.every(classId) },
       freighterId: { key: 'transportFreighter', default: null, scope: 'race', valid: classId },
+      manifestEntries: { key: 'transportCargoManifest', default: [], scope: 'race', valid: (value) => Array.isArray(value) && value.every(manifestEntry) },
+      manifestClassId: { key: 'transportCargoClass', default: null, scope: 'race', valid: classId },
       ordersTable: tableView('transportOrdersTable', { sortBy: ['demand'], sortDesc: [true] }),
     }),
   ],
@@ -678,10 +698,40 @@ export default {
       return this.tugClasses.map((ship) => ({ ...ship, label: this.shipClassLabel(ship.ClassName, ship.ShipClassID) }))
     },
 
-    tugRows() {
+    designRouteOptions() {
       const endpoint = (place) => !place ? null : place.kind === 'colony' ? colonyEndpoint(place.colony, place.name) : bareEndpoint(place.name)
 
-      return tugPackageRows({ classes: this.tugClassChoices, tugId: this.tugId, bargeIds: this.bargeIds, freighterId: this.freighterId, version: this.formulaVersion, endpoints: { origin: endpoint(this.origin), destination: endpoint(this.destination) }, systemDust: this.systemDust, reachOf: this.reachOf })
+      return { version: this.formulaVersion, endpoints: { origin: endpoint(this.origin), destination: endpoint(this.destination) }, systemDust: this.systemDust, reachOf: this.reachOf }
+    },
+
+    tugRows() {
+      return tugPackageRows({ classes: this.tugClassChoices, tugId: this.tugId, bargeIds: this.bargeIds, freighterId: this.freighterId, ...this.designRouteOptions })
+    },
+
+    manifestClasses() {
+      return this.loadErrors.tugClasses === null ? this.tugClassChoices.filter(({ CargoCapacity, CargoHoldPoints }) => CargoCapacity > 0 || CargoHoldPoints >= 1) : []
+    },
+
+    manifestClass() {
+      return this.manifestClasses.find(({ ShipClassID }) => ShipClassID === this.manifestClassId)
+    },
+
+    manifest() {
+      return cargoManifest(this.manifestEntries, this.manifestInputs.installations)
+    },
+
+    manifestPackages() {
+      return holdPackages(this.manifest, this.manifestInputs.holds)
+    },
+
+    manifestPlans() {
+      const selected = this.manifestClass
+
+      return selected ? { whole: planManifestTrips(this.manifest, selected.CargoHoldPoints, 'whole'), fractional: planManifestTrips(this.manifest, selected.CargoHoldPoints, 'fractional') } : { whole: null, fractional: null }
+    },
+
+    manifestRouteRuns() {
+      return this.manifestClass ? manifestRuns(this.manifestClass, this.manifestPlans, this.designRouteOptions) : { whole: null, fractional: null }
     },
 
     // One entry per class in each fleet that is picked (every shipping line fleet too, while shipping lines are on), timed on its own.
@@ -1189,6 +1239,10 @@ export default {
       this.$asyncComputed.tugClasses.update()
     },
 
+    retryManifestInputs() {
+      this.$asyncComputed.manifestInputs.update()
+    },
+
     // Route Finder with the fleet as its first stop, then the run's origin and destination and back, where the fuel sites on a leg that runs dry are listed to insert.
     refuelLink(item) {
       return linkTo.routes({ stops: [`fleet:${item.FleetID}`, this.origin.key, this.destination.key], cycle: true })
@@ -1599,6 +1653,16 @@ export default {
         return await loadTugClasses(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
+    },
+    manifestInputs: {
+      get: tracked('manifestInputs', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return EMPTY_MANIFEST_INPUTS
+        }
+
+        return await loadCargoManifestInputs(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: EMPTY_MANIFEST_INPUTS,
     },
     // The colonies and the stationary tanker fleets that can serve a ship at a stop, with the race's refuelling rates (`loadFuelSites`): optional, so the page renders without it and a refuelling that cannot be decided reads as not known.
     fuelSites: {

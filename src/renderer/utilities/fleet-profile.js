@@ -365,7 +365,7 @@ export const fleetProfile = (ships, fleet = null, { basis = 'maximum', version =
 }
 
 // What one round trip of the fleet takes: the shared travel cycle, the stops and the fuel of each burning ship. `profile` as `fleetProfile` gives it, `km` the route one way, `endpoints` { origin, destination } as roundTrip takes them; `colonists: false` times the cargo alone; `version` and `support` as roundTrip. Returns roundTrip's `status` and fields (the fleet's one speed is the travel speed, so `travelSeconds` is shared by every ship) with the profile's own status where it can't run (`unsupported`, `immobile`, `unknown`, `none`), `fuel` [{ ship, burn, perTrip, share }] for the ships that burn, `fuelPerTrip` (all of them), `fuelShare` (the highest, of the tank of `fuelLimiting`), the round trip's `cargo` and `colonists` per trip and `tonsYear`/`colonistsYear` (null unless the trip runs). A trip whose longest-range ship needs more fuel than its tank holds is 'range'.
-export const fleetTrip = (profile, km, endpoints, { colonists = true, version = null, support = null, timing = null, service = null } = {}) => {
+export const fleetTrip = (profile, km, endpoints, { colonists = true, version = null, support = null, timing = null, service = null, freightOrders = null } = {}) => {
   const empty = { problems: [], stops: [], limiting: null, estimate: false, known: [], unknown: [], versionSupported: false, travelSeconds: null, handlingSeconds: null, waitSeconds: null, transitSeconds: null, cycle: null, tripSecondsLow: null, tripSeconds: null, trips: null, fuel: [], fuelPerTrip: null, fuelShare: null, fuelLimiting: null, cargo: 0, colonists: 0, tonsYear: null, colonistsYear: null }
 
   if (profile.status !== 'ok') {
@@ -379,7 +379,7 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
   }
 
   const [head, ...rest] = loaders
-  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, version, support, timing, ...(service ? { service } : {}) })
+  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, version, support, timing, freightOrders, ...(service ? { service } : {}) })
   const hours = known(trip.tripSeconds) && known(trip.fuelSeconds) ? trip.fuelSeconds / 3600 : null
   const fuel = profile.participants.filter((participant) => participant.role === 'independent').map((participant) => {
     const perTrip = hours === null ? null : participant.burn * hours
@@ -392,6 +392,7 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
   const ranged = trip.status === 'ok' && tightest && tightest.share > 1 ? 'range' : trip.status
   const status = trip.status === 'ok' && tanks.length ? 'unknown' : ranged
   const runs = status === 'ok' || status === 'range'
+  const cargo = freightOrders ? freightOrders.unload.reduce((total, points) => total + points, 0) : counted.cargo
 
   return {
     ...empty,
@@ -402,9 +403,9 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
     fuelPerTrip: hours === null || tanks.length ? null : fuel.reduce((total, entry) => total + entry.perTrip, 0),
     fuelShare: hours === null || tanks.length || !tightest ? null : tightest.share,
     fuelLimiting: tanks.length || !tightest ? null : tightest.ship,
-    cargo: counted.cargo,
+    cargo,
     colonists: colonists ? counted.colonists : 0,
-    tonsYear: runs ? counted.cargo * trip.trips : null,
+    tonsYear: runs ? cargo * trip.trips : null,
     colonistsYear: runs && colonists ? counted.colonists * trip.trips : null,
   }
 }

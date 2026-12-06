@@ -5,6 +5,7 @@ import { fleetTimingOf } from './route-time'
 import { fleetCanTransit, freightRunProblem, loadingRulesHold } from './transport'
 
 const ENGINE = 1
+const HOLD = 4
 const SHUTTLE = 14
 const DRIVE = 16
 const TRACTOR = 37
@@ -38,7 +39,7 @@ export const loadTugClasses = async (database, { GameID, RaceID }) => {
   const options = { replacements: { GameID, RaceID } }
   const [[classes], [parts]] = await Promise.all([
     database.query('select c.ShipClassID, c.ClassName, c.Cost, c.Size, c.Crew as ClassCrew, c.Crew as CurrentCrew, c.ArmourThickness, c.EnginePower, c.MaxSpeed, c.FuelEfficiency, c.FuelCapacity, c.CargoCapacity, c.ColonistCapacity, c.CargoShuttleStrength, c.MilitaryEngines, r.NPR as RaceNPR, r.CargoShuttleLoadModifier as ShuttleTechnology from FCT_ShipClass c left join FCT_Race r on r.GameID = c.GameID and r.RaceID = c.RaceID where c.GameID = :GameID and c.RaceID = :RaceID order by c.ClassName, c.ShipClassID', options),
-    database.query(`select m.ClassID, m.NumComponent, p.ComponentTypeID, p.ComponentValue, p.SpecialFunction from FCT_ClassComponent m inner join FCT_ShipClass c on c.GameID = m.GameID and c.ShipClassID = m.ClassID left join FCT_ShipDesignComponents p on p.SDComponentID = m.ComponentID and p.GameID in (0, m.GameID) where c.GameID = :GameID and c.RaceID = :RaceID and (m.NumComponent > 0 or m.NumComponent is null) and (p.ComponentTypeID in (${ENGINE}, ${SHUTTLE}, ${DRIVE}, ${TRACTOR}) or p.ComponentTypeID is null)`, options),
+    database.query(`select m.ClassID, m.NumComponent, p.ComponentTypeID, p.ComponentValue, p.SpecialFunction from FCT_ClassComponent m inner join FCT_ShipClass c on c.GameID = m.GameID and c.ShipClassID = m.ClassID left join FCT_ShipDesignComponents p on p.SDComponentID = m.ComponentID and p.GameID in (0, m.GameID) where c.GameID = :GameID and c.RaceID = :RaceID and (m.NumComponent > 0 or m.NumComponent is null) and (p.ComponentTypeID in (${ENGINE}, ${HOLD}, ${SHUTTLE}, ${DRIVE}, ${TRACTOR}) or p.ComponentTypeID is null)`, options),
   ])
   const byClass = new Map()
 
@@ -52,7 +53,7 @@ export const loadTugClasses = async (database, { GameID, RaceID }) => {
     const ordinary = driveBounds(mounts, true)
     const any = driveBounds(mounts, false)
 
-    return { ...cls, UndamagedEnginePower: capacity(mounts, ENGINE), TractorCapacity: capacity(mounts, TRACTOR), ShuttleStrength: capacity(mounts, SHUTTLE), Drive: ordinary.low, AnyDrive: any.low, DriveUpper: ordinary.high, AnyDriveUpper: any.high }
+    return { ...cls, CargoHoldPoints: capacity(mounts, HOLD), UndamagedEnginePower: capacity(mounts, ENGINE), TractorCapacity: capacity(mounts, TRACTOR), ShuttleStrength: capacity(mounts, SHUTTLE), Drive: ordinary.low, AnyDrive: any.low, DriveUpper: ordinary.high, AnyDriveUpper: any.high }
   })
 }
 
@@ -82,14 +83,14 @@ const transitOf = (ships) => {
 
 const emptyRow = (kind, key, name) => ({ key, kind, name, status: 'unknown', note: '', baylessBarge: false, canTransit: null, cargo: null, speed: null, cost: null, fuelPerHour: null, fuelPerTrip: null, handlingSeconds: null, tripSecondsLow: null, tripSeconds: null, tonsYear: null, provenance: null })
 
-const compare = (row, ships, { version, endpoints, systemDust, reachOf }) => {
+const designRoute = (row, ships, { version, endpoints, systemDust, reachOf }) => {
   const profile = fleetProfile(ships, null, { version })
   const valid = profile.status === 'ok' && !profile.cargo.left.ships.length
   const canTransit = transitOf(ships)
   const base = { ...row, canTransit, cost: ships.every((ship) => known(ship.Cost)) ? ships.reduce((total, ship) => total + ship.Cost, 0) : null, cargo: valid ? profile.cargo.counted.cargo : null, speed: profile.cruise, fuelPerHour: profile.fuelPerHour }
 
   if (!loadingRulesHold(version)) { return { ...base, note: 'Cargo handling is not verified for this save.' } }
-  if (!valid) { return { ...base, note: [...profile.reasons, ...profile.notes].map((issue) => issue.text).join('; ') } }
+  if (!valid) { return { ...base, status: profile.status === 'immobile' ? 'immobile' : 'unknown', note: [...profile.reasons, ...profile.notes].map((issue) => issue.text).join('; ') } }
   const problem = freightRunProblem(ships, endpoints)
 
   if (problem) { return { ...base, ...problem } }
@@ -112,7 +113,18 @@ const compare = (row, ships, { version, endpoints, systemDust, reachOf }) => {
 
   if (steps.length - flights.length !== route.jumps || flights.some((step) => !known(step.SystemID) || !known(step.km) || step.km < 0) || flights.reduce((km, step) => km + step.km, 0) !== route.km) { return { ...base, note: 'The saved route legs are incomplete.' } }
   const timing = { ...fleetTimingOf(profile.participants, systemDust), steps }
-  const trip = fleetTrip(profile, route.km, endpoints, { version, colonists: false, timing, support: CLASS_ONLY })
+
+  return { ...base, profile, tripFor: (freightOrders = null) => fleetTrip(profile, route.km, endpoints, { version, colonists: false, timing, support: CLASS_ONLY, freightOrders }) }
+}
+
+export const freighterRoute = (cls, route) => designRoute(emptyRow('freighter', `freighter:${cls.ShipClassID}`, label(cls)), [fresh(cls, 1)], route)
+
+const compare = (row, ships, route) => {
+  const { profile, tripFor, ...base } = designRoute(row, ships, route)
+
+  if (!tripFor) { return base }
+
+  const trip = tripFor()
   const timed = trip.status === 'ok' || trip.status === 'range'
 
   return { ...base, status: trip.status, handlingSeconds: trip.handlingSeconds, tripSecondsLow: trip.tripSecondsLow, tripSeconds: trip.tripSeconds, fuelPerTrip: timed ? trip.fuelPerTrip : null, tonsYear: trip.status === 'ok' ? trip.tonsYear : null, provenance: fleetTripResult(trip, profile), note: trip.problems.map((problem) => problem.text).join('; ') }
